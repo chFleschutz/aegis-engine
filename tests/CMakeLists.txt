@@ -421,6 +421,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 10 --no-overlay
         LABELS mesh-shaders
     )
+    # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
+    # there; the end of each hold averages within half a stop of middle grey, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-auto-exposure
+        ARGS --headless --auto-exposure --no-overlay --frames 320
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-auto-exposure
+        ARGS --headless --gpu-driven --auto-exposure --no-overlay --frames 320
+        LABELS mesh-shaders
+    )
     # Sponza's masked, double-sided materials (foliage, #135): cut out by their alpha, both sides drawn.
     aegis_add_device_test(
         aegis-test-golden-sponza
