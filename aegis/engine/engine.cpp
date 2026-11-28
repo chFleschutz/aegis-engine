@@ -808,7 +808,7 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
 auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& instances, const std::vector<RenderView>& views)
     -> render_graph::FrameScene
 {
-    auto scene = aegis::extractFrameScene(shown, instances);
+    auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta());
     // The views the graph renders, from the list it was built from (graphViews), in its order. A main view renders
     // through the camera of the shell's view of its name asked for this frame, else the world's main camera; without
     // views of its own (the graph follows the shell's from the next frame) always the main camera, onto the target.

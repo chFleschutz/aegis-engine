@@ -34,7 +34,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
     {
         aegis::world::World world;
         const InstanceStore instances;
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         REQUIRE(scene.views.size() == 1);
         CHECK(scene.views[0].name == "Main");
         CHECK(scene.views[0].kind == aegis::render_graph::ViewKind::Main);
@@ -66,7 +66,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.get<aegis::GlobalTransform>(camera).matrix = math::transformMatrix(math::Float3{ 5.0f, 6.0f, 7.0f }, math::Quat::identity(), math::Float3{ 1.0f });
         world.setMainCamera(camera);
 
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         const auto mainCamera = scene.camera(0);
         REQUIRE(mainCamera.has_value());
         CHECK(equal(mainCamera->view, matrices.view));
@@ -85,12 +85,19 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.add<aegis::PostProcess>(registry.create("Other"), aegis::PostProcess{ .exposure = 3.0f });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances).postProcess;
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
         // The component's defaults are the frame's
         const aegis::PostProcess component;
         CHECK(settings.toneMapping == aegis::render_graph::ToneMapping::Aces);
         CHECK(component.toneMapping == aegis::ToneMapping::Aces);
+        CHECK(settings.exposureMode == aegis::render_graph::ExposureMode::Manual);
+        CHECK(component.exposureMode == aegis::ExposureMode::Manual);
         CHECK(settings.exposure == component.exposure);
+        CHECK(settings.exposureCompensation == component.exposureCompensation);
+        CHECK(settings.minExposure == component.minExposure);
+        CHECK(settings.maxExposure == component.maxExposure);
+        CHECK(settings.adaptationSpeedUp == component.adaptationSpeedUp);
+        CHECK(settings.adaptationSpeedDown == component.adaptationSpeedDown);
         CHECK(settings.gamma == component.gamma);
         CHECK(settings.bloomIntensity == component.bloomIntensity);
         CHECK(settings.bloomThreshold == component.bloomThreshold);
@@ -106,7 +113,13 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.add<aegis::Camera>(camera);
         registry.add<aegis::PostProcess>(camera, aegis::PostProcess{
                                                      .toneMapping = aegis::ToneMapping::Reinhard,
+                                                     .exposureMode = aegis::ExposureMode::Auto,
                                                      .exposure = 2.0f,
+                                                     .exposureCompensation = 1.5f,
+                                                     .minExposure = -3.0f,
+                                                     .maxExposure = 7.0f,
+                                                     .adaptationSpeedUp = 4.0f,
+                                                     .adaptationSpeedDown = 0.5f,
                                                      .gamma = 1.8f,
                                                      .bloomIntensity = 0.5f,
                                                      .bloomThreshold = 1.0f,
@@ -114,13 +127,26 @@ TEST_SUITE("render_bridge::extractFrameScene")
                                                  });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances).postProcess;
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
         CHECK(settings.toneMapping == aegis::render_graph::ToneMapping::Reinhard);
+        CHECK(settings.exposureMode == aegis::render_graph::ExposureMode::Auto);
         CHECK(settings.exposure == 2.0f);
+        CHECK(settings.exposureCompensation == 1.5f);
+        CHECK(settings.minExposure == -3.0f);
+        CHECK(settings.maxExposure == 7.0f);
+        CHECK(settings.adaptationSpeedUp == 4.0f);
+        CHECK(settings.adaptationSpeedDown == 0.5f);
         CHECK(settings.gamma == 1.8f);
         CHECK(settings.bloomIntensity == 0.5f);
         CHECK(settings.bloomThreshold == 1.0f);
         CHECK(settings.bloomSoftThreshold == 0.25f);
+    }
+
+    TEST_CASE("carries the frame's delta time")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        CHECK(aegis::extractFrameScene(world, instances, 0.025f).deltaSeconds == 0.025f);
     }
 
     TEST_CASE("copies ambient and directional light with the direction normalized")
@@ -135,7 +161,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         const auto rotation = aegis::math::Quat::fromEuler(math::radians(math::Float3{ 60.0f, 0.0f, 45.0f }));
         registry.get<aegis::GlobalTransform>(sun).matrix = math::transformMatrix(math::Float3{}, rotation, math::Float3{ 1.0f });
 
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         REQUIRE(scene.ambientLight.has_value());
         CHECK(equal(scene.ambientLight->color, math::Float3{ 0.1f, 0.2f, 0.3f }));
         CHECK(scene.ambientLight->intensity == 0.5f);
@@ -163,7 +189,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
             transform.matrix = math::transformMatrix(math::Float3{ static_cast<float>(i), 0.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f, 4.0f, 8.0f });
         }
 
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         REQUIRE(scene.pointLights.size() == count);
         CHECK(equal(scene.pointLights[0].color, math::Float3{ 1.0f, 0.0f, 0.0f }));
         CHECK(scene.pointLights[0].intensity == 3.0f);
@@ -182,7 +208,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         const auto rotation = aegis::math::Quat::fromEuler(math::Float3{ 0.3f, 0.0f, 1.2f });
         transform.matrix = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, rotation, math::Float3{ 1.0f });
 
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         REQUIRE(scene.spotLights.size() == 1);
         const auto& spot = scene.spotLights[0];
         CHECK(equal(spot.position, math::Float3{ 1.0f, 2.0f, 3.0f }));
@@ -208,7 +234,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         auto& registry = world.registry();
         registry.add<aegis::Sky>(registry.create("Sky"));
 
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
@@ -221,7 +247,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
     {
         aegis::world::World world;
         const InstanceStore instances;
-        const auto scene = aegis::extractFrameScene(world, instances);
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         CHECK(&scene.instances == &instances);
     }
 }

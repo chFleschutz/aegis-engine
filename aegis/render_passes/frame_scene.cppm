@@ -16,6 +16,13 @@ enum class ToneMapping : std::int32_t
     Aces = 1,
 };
 
+/// @brief Where PostProcessingPass takes the exposure from.
+enum class ExposureMode
+{
+    Manual, // FrameScene::PostProcess::exposure
+    Auto,   // "Exposure", metered and adapted by AutoExposurePass
+};
+
 /// @brief What a view is for. Each kind renders with its own passes (addScenePasses).
 enum class ViewKind
 {
@@ -115,7 +122,14 @@ struct FrameScene
     struct PostProcess
     {
         ToneMapping toneMapping{ ToneMapping::Aces };
+        ExposureMode exposureMode{ ExposureMode::Manual };
         float exposure{ 1.0f };
+        // Auto exposure (AutoExposurePass), in EV: log2 of the scene's luminance
+        float exposureCompensation{ 0.0f }; // Added to the metered exposure
+        float minExposure{ -10.0f };        // The clamp of the metered luminance
+        float maxExposure{ 10.0f };
+        float adaptationSpeedUp{ 3.0f };   // Per second, as the scene gets brighter
+        float adaptationSpeedDown{ 1.0f }; // Per second, as the scene gets darker
         float gamma{ 2.2f };
         float bloomIntensity{ 0.1f };
         float bloomThreshold{ 0.0f };
@@ -131,6 +145,9 @@ struct FrameScene
     std::vector<SpotLight> spotLights;
     Environment environment;
     PostProcess postProcess;
+    /// @brief Seconds since the last frame, unscaled by any world's time scale or pause (what the engine's clock
+    ///        ticked): what time-based effects such as auto exposure advance by.
+    float deltaSeconds{ 0.0f };
 
     /// @brief The camera of the view at 'view' in views; none without one, or past the end.
     [[nodiscard]] auto camera(std::uint32_t view) const -> std::optional<Camera>

@@ -16,6 +16,16 @@ struct aegis::reflect::EnumNames<aegis::ToneMapping>
     });
 };
 
+// The save-file names of PostProcess's exposure mode
+export template<>
+struct aegis::reflect::EnumNames<aegis::ExposureMode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ExposureMode>>({
+        { "Manual", aegis::ExposureMode::Manual },
+        { "Auto", aegis::ExposureMode::Auto },
+    });
+};
+
 export namespace aegis::world
 {
 /// @brief Reaches a registered component on an entity without naming its type, for code that works only
