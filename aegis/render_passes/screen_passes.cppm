@@ -33,7 +33,7 @@ private:
 
 /// @brief Tone maps "TemporalColor" (plus "Bloom", if enabled) into "Final" (RGBA16F), gamma encoded
 ///        unless the frame's target is an sRGB format that encodes by itself. The settings are the frame's
-///        (FrameScene::PostProcess).
+///        (FrameScene::PostProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure".
 class PostProcessingPass : public RenderPass
 {
 public:
@@ -44,6 +44,9 @@ public:
         bool targetEncodes{ false };
         /// @brief Read "Bloom" (a BloomPass must be in the graph); otherwise bloom is off.
         bool bloom{ true };
+        /// @brief Read "Exposure" in ExposureMode::Auto (an AutoExposurePass must be in the graph); otherwise the
+        ///        exposure is always FrameScene::PostProcess::exposure.
+        bool autoExposure{ true };
     };
 
     PostProcessingPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
@@ -58,6 +61,7 @@ private:
     PipelineLibrary& m_pipelines;
     ResourceId m_color; // "TemporalColor"
     std::optional<ResourceId> m_bloom;
+    std::optional<ResourceId> m_exposure;
     ResourceId m_final;
     bool m_targetEncodes;
     const rhi::Pipeline* m_pipeline{ nullptr };

@@ -89,20 +89,28 @@
     barrier Edit/MotionVectors: ColorAttachment -> SampledCompute
     barrier Edit/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Edit/TemporalColor: last frame's SampledCompute -> StorageWrite
-12. Edit/Bloom
+12. Edit/Auto Exposure
+    use    Edit/TemporalColor StorageRead
+    create Edit/ExposureHistogram StorageWrite
+    create Edit/Exposure StorageWrite
+    barrier Edit/TemporalColor: StorageWrite -> StorageRead
+    barrier Edit/ExposureHistogram: last frame's StorageWrite -> StorageWrite
+    barrier Edit/Exposure: last frame's StorageRead -> StorageWrite
+13. Edit/Bloom
     use    Edit/TemporalColor StorageRead
     create Edit/Bloom StorageWrite
-    barrier Edit/TemporalColor: StorageWrite -> StorageRead
     barrier Edit/Bloom: undefined -> StorageWrite
-13. Edit/Post Processing
+14. Edit/Post Processing
     use    Edit/TemporalColor StorageRead
     use    Edit/Bloom StorageRead
+    use    Edit/Exposure StorageRead
     create Edit/Final StorageWrite
     barrier Edit/Bloom: StorageWrite -> StorageRead
+    barrier Edit/Exposure: StorageWrite -> StorageRead
     barrier Edit/Final: undefined -> StorageWrite
-14. Play/Scene Update
+15. Play/Scene Update
     create Play/CameraData HostWrite
-15. Play/Culling
+16. Play/Culling
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -111,7 +119,7 @@
     create Play/IndirectDrawCommands StorageWrite
     barrier Play/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Play/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
-16. Play/Draw Compaction
+17. Play/Draw Compaction
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite
     use    Play/IndirectDrawCommands StorageWrite
@@ -119,7 +127,7 @@
     barrier Play/VisibleInstances: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCommands: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite
-17. Play/GPU Driven Geometry
+18. Play/GPU Driven Geometry
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -143,7 +151,7 @@
     barrier Play/Emissive: undefined -> ColorAttachment
     barrier Play/MotionVectors: undefined -> ColorAttachment
     barrier Play/Depth: undefined -> DepthAttachment
-18. Play/Lighting
+19. Play/Lighting
     use    Play/Position StorageRead
     use    Play/Normal StorageRead
     use    Play/Albedo StorageRead
@@ -158,24 +166,24 @@
     barrier Play/ARM: ColorAttachment -> StorageRead
     barrier Play/Emissive: ColorAttachment -> StorageRead
     barrier Play/SceneColor: undefined -> StorageWrite
-19. Play/Sky Box
+20. Play/Sky Box
     use    Play/Depth DepthRead
     use    Play/SceneColor ColorAttachment
     barrier Play/Depth: DepthAttachment -> DepthRead
     barrier Play/SceneColor: StorageWrite -> ColorAttachment
-20. Play/Forward
+21. Play/Forward
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/LightingUniforms ShaderRead
     use    Lights ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-21. Play/Transparent
+22. Play/Transparent
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-22. Play/Temporal AA
+23. Play/Temporal AA
     use    Play/SceneColor StorageRead
     use    Play/Depth SampledCompute
     use    Play/MotionVectors SampledCompute
@@ -185,18 +193,26 @@
     barrier Play/MotionVectors: ColorAttachment -> SampledCompute
     barrier Play/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Play/TemporalColor: last frame's SampledCompute -> StorageWrite
-23. Play/Bloom
+24. Play/Auto Exposure
+    use    Play/TemporalColor StorageRead
+    create Play/ExposureHistogram StorageWrite
+    create Play/Exposure StorageWrite
+    barrier Play/TemporalColor: StorageWrite -> StorageRead
+    barrier Play/ExposureHistogram: last frame's StorageWrite -> StorageWrite
+    barrier Play/Exposure: last frame's StorageRead -> StorageWrite
+25. Play/Bloom
     use    Play/TemporalColor StorageRead
     create Play/Bloom StorageWrite
-    barrier Play/TemporalColor: StorageWrite -> StorageRead
     barrier Play/Bloom: undefined -> StorageWrite
-24. Play/Post Processing
+26. Play/Post Processing
     use    Play/TemporalColor StorageRead
     use    Play/Bloom StorageRead
+    use    Play/Exposure StorageRead
     create Play/Final StorageWrite
     barrier Play/Bloom: StorageWrite -> StorageRead
+    barrier Play/Exposure: StorageWrite -> StorageRead
     barrier Play/Final: undefined -> StorageWrite
-25. UI
+27. UI
     use    Edit/Final SampledFragment
     use    Play/Final SampledFragment
     import Target ColorAttachment
@@ -224,6 +240,8 @@ resources
     Edit/SceneColor: texture RGBA16_SFLOAT
     Edit/LightingUniforms: buffer, host written
     Edit/TemporalColor: texture RGBA16_SFLOAT, history pair
+    Edit/ExposureHistogram: buffer
+    Edit/Exposure: texture R32_SFLOAT, persistent
     Edit/Bloom: texture RGBA16_SFLOAT
     Edit/Final: texture RGBA16_SFLOAT
     Play/CameraData: buffer, host written
@@ -240,6 +258,8 @@ resources
     Play/SceneColor: texture RGBA16_SFLOAT
     Play/LightingUniforms: buffer, host written
     Play/TemporalColor: texture RGBA16_SFLOAT, history pair
+    Play/ExposureHistogram: buffer
+    Play/Exposure: texture R32_SFLOAT, persistent
     Play/Bloom: texture RGBA16_SFLOAT
     Play/Final: texture RGBA16_SFLOAT
     Target: imported texture BGRA8_SRGB

@@ -72,6 +72,7 @@ PostProcessingPass::PostProcessingPass(ResourceDeclarations& declarations, const
     m_pipelines{ pipelines },
     m_color{ declarations.addReference(names::temporalColor, Usage::StorageRead) },
     m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, Usage::StorageRead) } : std::nullopt },
+    m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, Usage::StorageRead) } : std::nullopt },
     // 16-bit: the image may stay linear until the blit onto an sRGB target encodes it (see execute). As a
     // view's target it is also copied out, for a screenshot.
     m_final{ declarations.addTexture(names::finalImage, Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
@@ -97,6 +98,7 @@ auto PostProcessingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo)
 {
     const auto& settings = m_scene.current().postProcess;
     const auto color = pool.storageDescriptor(m_color);
+    const bool autoExposure = m_exposure && settings.exposureMode == ExposureMode::Auto;
     const auto& cmd = frameInfo.cmd;
     cmd.bindPipeline(*m_pipeline);
     cmd.pushConstants(PostProcessConstants{
@@ -109,6 +111,8 @@ auto PostProcessingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo)
         // An sRGB target (the swapchain prefers one) encodes on write. A view's "Final" reaches the same target
         // through the UI, so the same holds for it.
         .gamma = m_targetEncodes ? 1.0f : settings.gamma,
+        .exposureImage = autoExposure ? pool.storageDescriptor(*m_exposure) : color,
+        .autoExposure = autoExposure ? 1u : 0u,
     });
     const auto extent = pool.extent(m_final);
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));

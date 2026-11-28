@@ -240,7 +240,30 @@ TEST_SUITE("render_graph::gpu_types")
         CHECK(offsetof(PostProcessConstants, bloomIntensity) == 16);
         CHECK(offsetof(PostProcessConstants, exposure) == 20);
         CHECK(offsetof(PostProcessConstants, gamma) == 24);
-        CHECK(sizeof(PostProcessConstants) == 28);
+        CHECK(offsetof(PostProcessConstants, exposureImage) == 28);
+        CHECK(offsetof(PostProcessConstants, autoExposure) == 32);
+        CHECK(sizeof(PostProcessConstants) == 36);
+    }
+
+    TEST_CASE("the auto exposure constants match auto_exposure/*.slang")
+    {
+        CHECK(offsetof(ExposureClearConstants, histogram) == 0);
+        CHECK(sizeof(ExposureClearConstants) == 8);
+
+        CHECK(offsetof(ExposureHistogramConstants, histogram) == 0);
+        CHECK(offsetof(ExposureHistogramConstants, color) == 8);
+        CHECK(offsetof(ExposureHistogramConstants, minExposure) == 12);
+        CHECK(offsetof(ExposureHistogramConstants, maxExposure) == 16);
+        CHECK(sizeof(ExposureHistogramConstants) == 24); // 20 rounded up to the pointer's alignment
+
+        CHECK(offsetof(ExposureAverageConstants, histogram) == 0);
+        CHECK(offsetof(ExposureAverageConstants, exposure) == 8);
+        CHECK(offsetof(ExposureAverageConstants, minExposure) == 12);
+        CHECK(offsetof(ExposureAverageConstants, maxExposure) == 16);
+        CHECK(offsetof(ExposureAverageConstants, compensation) == 20);
+        CHECK(offsetof(ExposureAverageConstants, brighter) == 24);
+        CHECK(offsetof(ExposureAverageConstants, darker) == 28);
+        CHECK(sizeof(ExposureAverageConstants) == 32);
     }
 
     TEST_CASE("TemporalAaConstants matches temporal_aa.slang")
@@ -313,6 +336,9 @@ TEST_SUITE("render_graph::gpu_types")
         CHECK(sizeof(SkyBoxConstants) <= limit);
         CHECK(sizeof(PostProcessConstants) <= limit);
         CHECK(sizeof(TemporalAaConstants) <= limit);
+        CHECK(sizeof(ExposureClearConstants) <= limit);
+        CHECK(sizeof(ExposureHistogramConstants) <= limit);
+        CHECK(sizeof(ExposureAverageConstants) <= limit);
         CHECK(sizeof(PointLightConstants) <= limit);
         CHECK(sizeof(BloomThresholdConstants) <= limit);
         CHECK(sizeof(BloomDownsampleConstants) <= limit);
