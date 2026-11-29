@@ -11,9 +11,45 @@ import :device;
 import :vulkan_conversions;
 import vulkan;
 import aegis.rhi.types;
+import aegis.core;
 
 namespace aegis::rhi
 {
+namespace
+{
+auto subresourceRange(Format format, std::uint32_t baseMipLevel, std::uint32_t levelCount,
+    std::uint32_t baseArrayLayer, std::uint32_t layerCount) -> vk::ImageSubresourceRange
+{
+    return vk::ImageSubresourceRange{
+        .aspectMask = deriveImageAspectFlags(format),
+        .baseMipLevel = baseMipLevel,
+        .levelCount = levelCount,
+        .baseArrayLayer = baseArrayLayer,
+        .layerCount = layerCount,
+    };
+}
+
+// The barrier moving 'range' of 'image' from 'oldState' to 'newState'; every image transition builds its barrier here.
+auto imageBarrier(vk::Image image, const vk::ImageSubresourceRange& range, ResourceState oldState,
+    ResourceState newState) -> vk::ImageMemoryBarrier2
+{
+    const auto src = toVulkan(oldState);
+    const auto dst = toVulkan(newState);
+    return vk::ImageMemoryBarrier2{
+        .srcStageMask = src.stageMask,
+        .srcAccessMask = src.accessMask,
+        .dstStageMask = dst.stageMask,
+        .dstAccessMask = dst.accessMask,
+        .oldLayout = src.layout,
+        .newLayout = dst.layout,
+        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+        .image = image,
+        .subresourceRange = range,
+    };
+}
+}
+
 auto Attachment::color(ImageViewHandle view, ClearColor clear) -> Attachment
 {
     return Attachment{
@@ -278,68 +314,68 @@ auto CommandBuffer::blit(ImageViewHandle src, ImageViewHandle dst, Filter filter
     });
 }
 
+auto CommandBuffer::transition(std::span<const ImageTransition> images,
+    std::span<const MemoryDependency> memory) const -> void
+{
+    if (images.empty() && memory.empty())
+        return;
+
+    std::vector<vk::ImageMemoryBarrier2> imageBarriers;
+    imageBarriers.reserve(images.size());
+    for (const auto& transition : images)
+    {
+        imageBarriers.push_back(core::match(
+            transition.target,
+            [&](ImageHandle handle) {
+                const auto& image = m_device.get(handle);
+                return imageBarrier(image.vk(),
+                    subresourceRange(image.format(), 0, image.mipLevels(), 0, image.arrayLayers()),
+                    transition.oldState, transition.newState);
+            },
+            [&](ImageViewHandle handle) {
+                const auto& view = m_device.get(handle);
+                const auto range = view.range();
+                return imageBarrier(view.vkImage(),
+                    subresourceRange(view.format(), range.baseMipLevel, range.mipLevelCount, range.baseArrayLayer,
+                        range.arrayLayerCount),
+                    transition.oldState, transition.newState);
+            }));
+    }
+
+    std::vector<vk::MemoryBarrier2> memoryBarriers;
+    memoryBarriers.reserve(memory.size());
+    for (const auto& dependency : memory)
+    {
+        const auto src = toVulkan(dependency.before);
+        const auto dst = toVulkan(dependency.after);
+        memoryBarriers.push_back(vk::MemoryBarrier2{
+            .srcStageMask = src.stageMask,
+            .srcAccessMask = src.accessMask,
+            .dstStageMask = dst.stageMask,
+            .dstAccessMask = dst.accessMask,
+        });
+    }
+
+    m_commandBuffer.pipelineBarrier2(vk::DependencyInfo{
+        .memoryBarrierCount = static_cast<std::uint32_t>(memoryBarriers.size()),
+        .pMemoryBarriers = memoryBarriers.data(),
+        .imageMemoryBarrierCount = static_cast<std::uint32_t>(imageBarriers.size()),
+        .pImageMemoryBarriers = imageBarriers.data(),
+    });
+}
+
 auto CommandBuffer::transitionImageLayout(ImageViewHandle imageViewHandle, ResourceState oldState,
     ResourceState newState) const -> void
 {
-    auto& view = m_device.get(imageViewHandle);
-    auto [srcLayout, srcStage, srcAccess] = toVulkan(oldState);
-    auto [dstLayout, dstStage, dstAccess] = toVulkan(newState);
-
-    vk::ImageMemoryBarrier2 barrier{
-        .srcStageMask = srcStage,
-        .srcAccessMask = srcAccess,
-        .dstStageMask = dstStage,
-        .dstAccessMask = dstAccess,
-        .oldLayout = srcLayout,
-        .newLayout = dstLayout,
-        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = view.vkImage(),
-        .subresourceRange = vk::ImageSubresourceRange{
-            .aspectMask = deriveImageAspectFlags(view.format()),
-            .baseMipLevel = view.range().baseMipLevel,
-            .levelCount = view.range().mipLevelCount,
-            .baseArrayLayer = view.range().baseArrayLayer,
-            .layerCount = view.range().arrayLayerCount,
-        },
-    };
-
-    m_commandBuffer.pipelineBarrier2(vk::DependencyInfo{
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &barrier,
-    });
+    const ImageTransition transition{ .target = imageViewHandle, .oldState = oldState, .newState = newState };
+    this->transition({ &transition, 1 });
 }
 
 auto CommandBuffer::transitionImageLayout(ImageHandle imageHandle, ResourceState oldState,
     ResourceState newState) const -> void
 {
-    auto& image = m_device.get(imageHandle);
-    auto [srcLayout, srcStage, srcAccess] = toVulkan(oldState);
-    auto [dstLayout, dstStage, dstAccess] = toVulkan(newState);
-
-    vk::ImageMemoryBarrier2 barrier{
-        .srcStageMask = srcStage,
-        .srcAccessMask = srcAccess,
-        .dstStageMask = dstStage,
-        .dstAccessMask = dstAccess,
-        .oldLayout = srcLayout,
-        .newLayout = dstLayout,
-        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = image.vk(),
-        .subresourceRange = vk::ImageSubresourceRange{
-            .aspectMask = deriveImageAspectFlags(image.format()),
-            .baseMipLevel = 0,
-            .levelCount = image.mipLevels(),
-            .baseArrayLayer = 0,
-            .layerCount = image.arrayLayers(),
-        },
-    };
-
-    m_commandBuffer.pipelineBarrier2(vk::DependencyInfo{
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &barrier,
-    });
+    const ImageTransition transition{ .target = imageHandle, .oldState = oldState, .newState = newState };
+    this->transition({ &transition, 1 });
 }
 
 auto CommandBuffer::makeTransferWritesVisible() const -> void
@@ -359,19 +395,8 @@ auto CommandBuffer::makeTransferWritesVisible() const -> void
 
 auto CommandBuffer::memoryBarrier(ResourceState before, ResourceState after) const -> void
 {
-    const auto src = toVulkan(before);
-    const auto dst = toVulkan(after);
-    vk::MemoryBarrier2 barrier{
-        .srcStageMask = src.stageMask,
-        .srcAccessMask = src.accessMask,
-        .dstStageMask = dst.stageMask,
-        .dstAccessMask = dst.accessMask,
-    };
-
-    m_commandBuffer.pipelineBarrier2(vk::DependencyInfo{
-        .memoryBarrierCount = 1,
-        .pMemoryBarriers = &barrier,
-    });
+    const MemoryDependency dependency{ .before = before, .after = after };
+    transition({}, { &dependency, 1 });
 }
 
 auto CommandBuffer::generateMipmaps(ImageHandle imageHandle, ResourceState currentState) const
@@ -383,25 +408,9 @@ auto CommandBuffer::generateMipmaps(ImageHandle imageHandle, ResourceState curre
     auto& image = m_device.get(imageHandle);
     assert(m_device.supportsMipGeneration(image.format()) && "Format cannot be mip-mapped by linear blits");
     auto aspectMask = deriveImageAspectFlags(image.format());
-    auto [srcLayout, srcStage, srcAccess] = toVulkan(ResourceState::CopyDst);
-    auto [dstLayout, dstStage, dstAccess] = toVulkan(ResourceState::CopySrc);
-    vk::ImageMemoryBarrier2 mipToTransferSrcBarrier{
-        .srcStageMask = srcStage,
-        .srcAccessMask = srcAccess,
-        .dstStageMask = dstStage,
-        .dstAccessMask = dstAccess,
-        .oldLayout = srcLayout,
-        .newLayout = dstLayout,
-        .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
-        .image = image.vk(),
-        .subresourceRange = vk::ImageSubresourceRange{
-            .aspectMask = aspectMask,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = image.arrayLayers(),
-        }
-    };
+    auto mipToTransferSrcBarrier = imageBarrier(image.vk(),
+        subresourceRange(image.format(), 0, 1, 0, image.arrayLayers()), ResourceState::CopyDst,
+        ResourceState::CopySrc);
 
     vk::ImageBlit2 blit{
         .srcSubresource = vk::ImageSubresourceLayers{

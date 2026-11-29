@@ -57,6 +57,25 @@ Device::~Device()
     waitIdle();
 }
 
+template<typename T>
+auto Device::retire(T&& object, RetiredSlots slots) -> void
+{
+    // The slots go back to the heap only once the GPU is done, or a new resource could overwrite a
+    // descriptor that an in-flight frame still reads.
+    if (slots.sampled || slots.storage || slots.sampler)
+    {
+        m_deletionQueue.defer(retireValue(), [this, slots] {
+            if (slots.sampled)
+                m_bindlessHeap.freeSampledImage(*slots.sampled);
+            if (slots.storage)
+                m_bindlessHeap.freeStorageImage(*slots.storage);
+            if (slots.sampler)
+                m_bindlessHeap.freeSampler(*slots.sampler);
+        });
+    }
+    m_deletionQueue.push(retireValue(), std::forward<T>(object));
+}
+
 auto Device::physicalDevice() const noexcept -> const vk::raii::PhysicalDevice&
 {
     return m_physicalDevice;
@@ -81,25 +100,23 @@ auto Device::createImage(const Image::Desc& desc) -> std::expected<ImageHandle, 
 auto Device::createImageView(ImageHandle image, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
-    return ImageView::create(*this, image, desc)
-        .and_then([&](auto&& view) -> std::expected<ImageViewHandle, Error> {
-            if (auto written = m_bindlessHeap.writeImageView(*this, view, desc.usage); !written)
-                return std::unexpected{ written.error() };
-
-            return m_imageViews.push(std::move(view));
-        });
+    const auto& source = get(image);
+    return ImageView::create(*this, source.vk(), image, source.type(), desc)
+        .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
 
 auto Device::createImageView(vk::Image imageSrc, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
-    return ImageView::create(*this, imageSrc, desc)
-        .and_then([&](auto&& view) -> std::expected<ImageViewHandle, Error> {
-            if (auto written = m_bindlessHeap.writeImageView(*this, view, desc.usage); !written)
-                return std::unexpected{ written.error() };
+    return ImageView::create(*this, imageSrc, std::nullopt, ImageType::Dim2D, desc)
+        .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
+}
 
-            return m_imageViews.push(std::move(view));
-        });
+auto Device::addImageView(ImageView&& view, ImageUsage usage) -> std::expected<ImageViewHandle, Error>
+{
+    if (auto written = m_bindlessHeap.writeImageView(*this, view, usage); !written)
+        return std::unexpected{ written.error() };
+    return m_imageViews.push(std::move(view));
 }
 
 auto Device::createSampler(const Sampler::Desc& desc) -> std::expected<SamplerHandle, Error>
@@ -120,8 +137,7 @@ auto Device::replace(BufferHandle handle, const Buffer::Desc& desc)
 {
     return Buffer::create(*this, desc)
         .transform([&](auto&& buffer) {
-            auto oldBuffer = m_buffers.replace(handle, std::move(buffer));
-            m_deletionQueue.push(retireValue(), std::move(oldBuffer));
+            retire(m_buffers.replace(handle, std::move(buffer)));
             return handle;
         });
 }
@@ -131,8 +147,7 @@ auto Device::replace(ImageHandle handle, const Image::Desc& desc)
 {
     return Image::create(*this, desc)
         .transform([&](auto&& image) {
-            auto oldImage = m_images.replace(handle, std::move(image));
-            m_deletionQueue.push(retireValue(), std::move(oldImage));
+            retire(m_images.replace(handle, std::move(image)));
             return handle;
         });
 }
@@ -140,62 +155,44 @@ auto Device::replace(ImageHandle handle, const Image::Desc& desc)
 auto Device::replace(ImageViewHandle view, ImageHandle image, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
-    return ImageView::create(*this, image, desc)
+    const auto& source = get(image);
+    return ImageView::create(*this, source.vk(), image, source.type(), desc)
         .and_then([&](auto&& imageView) -> std::expected<ImageViewHandle, Error> {
             auto& oldView = m_imageViews.get(view);
             if (auto written = m_bindlessHeap.writeImageView(*this, imageView, desc.usage, &oldView); !written)
                 return std::unexpected{ written.error() };
 
-            // A usage bit the new view drops leaves its old slot unused: return it once the GPU is done.
-            const auto droppedSampled = imageView.sampledDescriptor() ? std::nullopt : oldView.sampledDescriptor();
-            const auto droppedStorage = imageView.storageDescriptor() ? std::nullopt : oldView.storageDescriptor();
-            if (droppedSampled || droppedStorage)
-            {
-                m_deletionQueue.defer(retireValue(), [this, droppedSampled, droppedStorage] {
-                    if (droppedSampled)
-                        m_bindlessHeap.freeSampledImage(*droppedSampled);
-                    if (droppedStorage)
-                        m_bindlessHeap.freeStorageImage(*droppedStorage);
-                });
-            }
-
-            m_deletionQueue.push(retireValue(), m_imageViews.replace(view, std::move(imageView)));
+            // The new view reuses the old one's slots; one for a usage bit it drops goes back to the heap.
+            const RetiredSlots dropped{
+                .sampled = imageView.sampledDescriptor() ? std::nullopt : oldView.sampledDescriptor(),
+                .storage = imageView.storageDescriptor() ? std::nullopt : oldView.storageDescriptor(),
+            };
+            retire(m_imageViews.replace(view, std::move(imageView)), dropped);
             return view;
         });
 }
 
 auto Device::free(BufferHandle handle) -> void
 {
-    m_deletionQueue.push(retireValue(), m_buffers.pop(handle));
+    retire(m_buffers.pop(handle));
 }
 
 auto Device::free(ImageHandle handle) -> void
 {
-    m_deletionQueue.push(retireValue(), m_images.pop(handle));
+    retire(m_images.pop(handle));
 }
 
 auto Device::free(ImageViewHandle handle) -> void
 {
-    // The slots go back to the heap only once the GPU is done, or a new resource could overwrite a
-    // descriptor that an in-flight frame still reads.
     const auto& view = m_imageViews.get(handle);
-    m_deletionQueue.defer(retireValue(),
-        [this, sampled = view.sampledDescriptor(), storage = view.storageDescriptor()] {
-            if (sampled)
-                m_bindlessHeap.freeSampledImage(*sampled);
-            if (storage)
-                m_bindlessHeap.freeStorageImage(*storage);
-        });
-    m_deletionQueue.push(retireValue(), m_imageViews.pop(handle));
+    const RetiredSlots slots{ .sampled = view.sampledDescriptor(), .storage = view.storageDescriptor() };
+    retire(m_imageViews.pop(handle), slots);
 }
 
 auto Device::free(SamplerHandle handle) -> void
 {
-    m_deletionQueue.defer(retireValue(),
-        [this, descriptor = m_samplers.get(handle).descriptor()] {
-            m_bindlessHeap.freeSampler(descriptor);
-        });
-    m_deletionQueue.push(retireValue(), m_samplers.pop(handle));
+    const RetiredSlots slots{ .sampler = m_samplers.get(handle).descriptor() };
+    retire(m_samplers.pop(handle), slots);
 }
 
 auto Device::supportsMipGeneration(Format format) const -> bool

@@ -58,6 +58,39 @@ private:
     const rhi::Pipeline* m_pipeline{ nullptr };
 };
 
+/// @brief Auto exposure: meters the luminance of "TemporalColor" and adapts the exposure towards middle grey over time,
+///        into the persistent texture "Exposure" (R32F, 1x1), which PostProcessingPass multiplies the frame by in
+///        ExposureMode::Auto. Three dispatches: one clears "ExposureHistogram", one counts the pixels into its
+///        exposureHistogramBins bins of log2 luminance (from FrameScene::PostProcess::minExposure to maxExposure; in
+///        workgroup-shared memory, then with atomics into the buffer), and one workgroup averages the bins, leaving out
+///        the darkest and brightest exposureHistogramTrim of the pixels (detail::meteredExposure), turns the average into
+///        a target exposure (detail::targetExposure) and moves last frame's "Exposure" towards it by the frame's delta
+///        time (detail::exposureAdaptation). It snaps to the target while "Exposure" is fresh, on the view's camera cut
+///        and in the first frame in Auto; in ExposureMode::Manual it records nothing.
+class AutoExposurePass : public RenderPass
+{
+public:
+    /// @param view The index of the view in FrameScene::views whose camera cut snaps its exposure.
+    AutoExposurePass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+        std::uint32_t view = 0);
+
+    [[nodiscard]] auto name() const -> std::string_view override;
+    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
+    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+
+private:
+    const FrameSceneSource& m_scene;
+    PipelineLibrary& m_pipelines;
+    std::uint32_t m_view;
+    ResourceId m_temporalColor;
+    ResourceId m_histogram;
+    ResourceId m_exposure;
+    bool m_adapted{ false }; // The last frame wrote "Exposure" (it was in Auto)
+    const rhi::Pipeline* m_clear{ nullptr };
+    const rhi::Pipeline* m_count{ nullptr };
+    const rhi::Pipeline* m_average{ nullptr };
+};
+
 /// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into
 ///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the frame's
 ///        (FrameScene::PostProcess).
@@ -154,6 +187,41 @@ export namespace aegis::render_graph::detail
 ///        (ResourcePool::isFresh: the first frame, a resize, a graph rebuild), on the view's camera cut
 ///        (FrameScene::Camera::cut) and while the pass is disabled; otherwise what the current frame's weight leaves.
 [[nodiscard]] auto historyWeight(bool fresh, bool cut, const TemporalAaPass::Settings& settings) -> float;
+
+// The C++ twins of auto_exposure/histogram.slang and average.slang, so tests can pin them. Change them together. EV is
+// log2 of a luminance; a range whose maximum isn't above its minimum counts as minExposureRange wide.
+
+/// @brief The narrowest EV range the histogram spans.
+inline constexpr float minExposureRange{ 0.001f };
+
+/// @brief The bin of "ExposureHistogram" a pixel of 'luminance' counts in: the exposureHistogramBins bins split the
+///        EV range evenly, a luminance below it (black included) counts in the first and one above it in the last.
+[[nodiscard]] auto exposureHistogramBin(float luminance, float minExposure, float maxExposure) -> std::uint32_t;
+
+/// @brief The EV of the pixels counted in 'bins' (exposureHistogramBins of them): the average of their bin centres,
+///        leaving out the darkest and the brightest exposureHistogramTrim of the pixels (a bin on the edge counts in
+///        part). An empty histogram meters the middle of the range.
+[[nodiscard]] auto meteredExposure(std::span<const std::uint32_t> bins, float minExposure, float maxExposure) -> float;
+
+/// @brief The exposure that maps a scene metered at 'metered' EV to middle grey, times 2^exposureCompensation; the
+///        metered EV is clamped to the settings' range first.
+[[nodiscard]] auto targetExposure(float metered, const FrameScene::PostProcess& settings) -> float;
+
+/// @brief How far one frame moves the exposure towards its target, in log2: 0 keeps it, 1 snaps to the target.
+struct ExposureAdaptation
+{
+    float brighter; // When the scene got brighter (the target exposure is lower)
+    float darker;   // When it got darker
+};
+
+/// @brief One frame's ExposureAdaptation: exponential by 'deltaSeconds' at the settings' speeds (1 - e^(-speed * dt)),
+///        or 1 for both when it snaps (a fresh "Exposure", a camera cut, the first frame in Auto).
+[[nodiscard]] auto exposureAdaptation(float deltaSeconds, const FrameScene::PostProcess& settings, bool snap)
+    -> ExposureAdaptation;
+
+/// @brief The exposure after one frame: 'current' moved towards 'target' in log2 space by 'adaptation'. A step of 1
+///        is the target, whatever 'current' holds.
+[[nodiscard]] auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -> float;
 
 /// @brief The billboard of one point light: its size grows with intensity and scale.
 [[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera)

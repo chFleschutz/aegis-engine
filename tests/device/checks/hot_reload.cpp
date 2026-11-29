@@ -15,7 +15,9 @@ import aegis.world;
 // texture object (the material keeps its descriptor). Deleting the texture falls back to the engine's checker (magenta
 // and black), and writing it back brings the blue back. A glTF of two meshes, A and B, each drawn by an entity, then loses
 // B: its part falls back to the engine's cube with one warning while A gets its new contents, and B comes back with its
-// ID once the file has it again.
+// ID once the file has it again. Moving the texture with its sidecar reloads nothing and warns about nothing: the cube
+// stays blue through the same object. Last, rewriting only the external buffer of a second glTF gives its mesh C the
+// new geometry.
 namespace aegis::test
 {
 namespace
@@ -24,10 +26,15 @@ constexpr std::string_view textureFile{ "textures/swatch.bmp" };
 constexpr std::string_view materialFile{ "materials/swatch.material" };
 constexpr std::string_view sceneFile{ "scenes/hot_reload.scene" };
 constexpr std::string_view modelFile{ "models/parts.gltf" };
+constexpr std::string_view bufferedFile{ "models/buffered.gltf" };
+constexpr std::string_view bufferFile{ "models/buffered.bin" };
+constexpr std::string_view movedTextureFile{ "textures/moved/swatch.bmp" };
 constexpr assets::AssetId textureId{ 0x5d0c9e2a71b4f386 };
 constexpr assets::AssetId modelId{ 0x93b1f5e07a2c6d48 };
 constexpr assets::AssetId meshA{ 0x1c7f2a09e3b5d864 }; // "StaticMesh/A/0" in the model's sidecar
 constexpr assets::AssetId meshB{ 0x6e48d3b1f07a2c95 }; // "StaticMesh/B/0"
+constexpr assets::AssetId bufferedId{ 0x2f9a64c1d8e03b75 };
+constexpr assets::AssetId meshC{ 0xb3e07d2a5c6f1948 }; // "StaticMesh/C/0" in the buffered model's sidecar
 
 // The engine content's cube mesh (content/cube.obj.meta, "StaticMesh/cube/0").
 constexpr std::string_view cubeMesh{ "ebb588c4f30352a9" };
@@ -122,6 +129,37 @@ auto gltfText(bool withB) -> std::string
         withB ? R"(, { "name": "B", "primitives": [ { "attributes": { "POSITION": 1 } } ] })" : "", buffer, accessor(0), accessor(1));
 }
 
+// The buffer of the buffered glTF: one triangle whose corners are 'scale' from the origin.
+auto bufferBytes(float scale) -> std::string
+{
+    const std::array<float, 9> positions{ -scale, 0, 0, scale, 0, 0, 0, 0, scale };
+    const auto bytes = std::as_bytes(std::span{ positions });
+    return { reinterpret_cast<const char*>(bytes.data()), bytes.size() };
+}
+
+// A glTF of one mesh, C, whose triangle is in the external buffer file (bufferFile).
+auto bufferedGltfText() -> std::string
+{
+    return R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [0] } ],
+  "nodes": [ { "name": "C", "mesh": 0 } ],
+  "meshes": [ { "name": "C", "primitives": [ { "attributes": { "POSITION": 0 } } ] } ],
+  "buffers": [ { "byteLength": 36, "uri": "buffered.bin" } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+  "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, 0, 0], "max": [1, 0, 1] } ]
+}
+)";
+}
+
+auto bufferedSidecarText() -> std::string
+{
+    assets::Sidecar sidecar{ .id = bufferedId, .importer = "model" };
+    sidecar.subAssets.emplace("StaticMesh/C/0", meshC);
+    return assets::writeSidecar(sidecar);
+}
+
 auto modelSidecarText() -> std::string
 {
     assets::Sidecar sidecar{ .id = modelId, .importer = "model" };
@@ -202,11 +240,20 @@ auto sceneText() -> std::string
         "MeshRenderer": {{ "mesh": "{}", "material": "8e31b07c4a5d92f6" }},
         "Transform": {{ "location": [0, 20, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] }}
       }}
+    }},
+    {{
+      "id": "5c19e7a3b08d42f6",
+      "name": "C",
+      "children": [],
+      "components": {{
+        "MeshRenderer": {{ "mesh": "{}", "material": "8e31b07c4a5d92f6" }},
+        "Transform": {{ "location": [0, 20, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] }}
+      }}
     }}
   ]
 }}
 )",
-        cubeMesh, meshA, meshB);
+        cubeMesh, meshA, meshB, meshC);
 }
 
 auto writeFile(const std::filesystem::path& file, std::string_view bytes) -> std::expected<void, std::string>
@@ -261,14 +308,16 @@ auto colourPixels(std::span<const std::byte> pixels, const Colour& colour) -> st
 constexpr Colour magenta{ 255, 0, 255 }; // The checker's bright squares
 
 // The steps of the run, by frame: each reads the frame before it, then changes the texture's file and reloads it; the
-// last two change the model's.
+// next two change the model's, then the texture moves and the buffered model's buffer changes.
 constexpr std::uint32_t blueFrame{ 4 };
 constexpr std::uint32_t removeFrame{ 8 };
 constexpr std::uint32_t restoreFrame{ 12 };
 constexpr std::uint32_t partRemoveFrame{ 16 };
 constexpr std::uint32_t partRestoreFrame{ 20 };
-constexpr std::uint32_t lastFrame{ partRestoreFrame };
-constexpr std::size_t steps{ 6 };
+constexpr std::uint32_t moveFrame{ 24 };
+constexpr std::uint32_t bufferFrame{ 28 };
+constexpr std::uint32_t lastFrame{ bufferFrame };
+constexpr std::size_t steps{ 8 };
 
 // Reads the main view each step, and writes, deletes and rewrites the texture's file, reloading after each.
 class HotReloadShell final : public Shell
@@ -283,10 +332,12 @@ public:
     auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
-        // Counts the warnings that name B, next to stderr
+        // Counts the warnings that name B or the texture, next to stderr
         m_sink = log::addSink([this](log::Level level, std::string_view message) {
             if (level == log::Level::Warn && message.contains(meshB.toString()))
                 ++m_warningsOfB;
+            if (level == log::Level::Warn && message.contains(textureId.toString()))
+                ++m_warningsOfTexture;
         });
         return {};
     }
@@ -316,7 +367,9 @@ private:
     {
         if (m_frame == partRemoveFrame || m_frame == partRestoreFrame)
             return changeModel(frame);
-        if (m_frame != blueFrame && m_frame != removeFrame && m_frame != restoreFrame && m_frame != partRemoveFrame - 1)
+        if (m_frame == moveFrame)
+            return moveTexture(frame);
+        if (m_frame != blueFrame && m_frame != removeFrame && m_frame != restoreFrame && m_frame != partRemoveFrame - 1 && m_frame != bufferFrame)
             return {};
 
         auto pixels = m_engine->readView(render_graph::names::mainView);
@@ -362,11 +415,77 @@ private:
             if (auto written = writeFile(texturePath, bmp(blue)); !written)
                 return written;
         }
+        else if (m_frame == bufferFrame)
+        {
+            if (auto shown = expect("After the texture was moved", "blue", bluePixels, redPixels + checkerPixels); !shown)
+                return shown;
+            if (m_warningsOfTexture != m_warningsBeforeMove)
+                return std::unexpected{ std::format("moving the texture logged {} warning(s) naming it", m_warningsOfTexture - m_warningsBeforeMove) };
+            return changeBuffer(frame);
+        }
         else
         {
             return expect("After the texture was written back", "blue", bluePixels, redPixels + checkerPixels);
         }
         return reload(frame, textureId).transform([](bool) {});
+    }
+
+    // The texture moves with its sidecar: nothing reloads, and the material keeps the same texture object.
+    auto moveTexture(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        m_warningsBeforeMove = m_warningsOfTexture;
+        const auto from = m_content / textureFile;
+        const auto to = m_content / movedTextureFile;
+        std::error_code error;
+        std::filesystem::create_directories(to.parent_path(), error);
+        for (const auto* extension : { "", ".meta" })
+        {
+            std::filesystem::rename(from.string() + extension, to.string() + extension, error);
+            if (error)
+                return std::unexpected{ std::format("cannot move '{}{}': {}", from.string(), extension, error.message()) };
+        }
+        auto changes = frame.assets.rescan();
+        if (!changes)
+            return std::unexpected{ std::format("the rescan failed: {}", describe(changes.error())) };
+        if (changes->moved.size() != 1 || !changes->changed.empty() || !changes->added.empty() || !changes->removed.empty())
+            return std::unexpected{ std::format("the rescan found {} moved, {} changed, {} added and {} removed sources, expected one moved",
+                changes->moved.size(), changes->changed.size(), changes->added.size(), changes->removed.size()) };
+        const auto reloaded = frame.assets.reload(*changes);
+        if (!reloaded.reloaded.empty() || reloaded.resync)
+            return std::unexpected{ std::format("moving the texture reloaded {} asset(s)", reloaded.reloaded.size()) };
+        const auto texture = frame.assets.loadTexture(textureId);
+        if (texture.get() != m_texture || texture.state() != assets::AssetState::Ready)
+            return std::unexpected{ "the moved texture is not the texture object it was" };
+        if (frame.assets.find(movedTextureFile) != textureId)
+            return std::unexpected{ "the moved texture is not found by its new path" };
+        return {};
+    }
+
+    // Only the buffered model's external buffer changes: its mesh C gets the new, larger triangle.
+    auto changeBuffer(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        const auto c = frame.assets.loadMesh(meshC);
+        if (c.state() != assets::AssetState::Ready)
+            return std::unexpected{ "the mesh C is not loaded" };
+        const auto* cBefore = c.get();
+        const auto radiusBefore = c->bounds().radius;
+        if (auto written = writeFile(m_content / bufferFile, bufferBytes(2.0f)); !written)
+            return written;
+        auto changes = frame.assets.rescan();
+        if (!changes)
+            return std::unexpected{ std::format("the rescan failed: {}", describe(changes.error())) };
+        if (changes->files.size() != 1 || !changes->changed.empty())
+            return std::unexpected{ std::format("the rescan found {} changed files and {} changed sources, expected the buffer alone",
+                changes->files.size(), changes->changed.size()) };
+        const auto reloaded = frame.assets.reload(*changes);
+        if (!std::ranges::contains(reloaded.reloaded, bufferedId) || !std::ranges::contains(reloaded.reloaded, meshC) || !reloaded.resync)
+            return std::unexpected{ "rewriting the buffer did not reload the model that reads it" };
+        frame.world.registry().invalidateStatic(); // As the editor does
+        if (c.get() == cBefore || c.state() != assets::AssetState::Ready || !(c->bounds().radius > radiusBefore * 1.5f))
+            return std::unexpected{ std::format("the mesh C did not get the new buffer's triangle (radius {} before, {} after)", radiusBefore,
+                c->bounds().radius) };
+        m_counts.push_back("C reloaded");
+        return {};
     }
 
     // The model loses B, then gets it back.
@@ -431,6 +550,8 @@ private:
     std::vector<std::string> m_counts;           // What each step saw, for the summary
     log::SinkId m_sink{};
     int m_warningsOfB{ 0 };
+    int m_warningsOfTexture{ 0 };
+    int m_warningsBeforeMove{ 0 }; // Of the texture, when it moved
 };
 }
 
@@ -445,7 +566,9 @@ auto runHotReload(const Options& options) -> int
     const auto texture = std::string{ textureFile };
     for (const auto& [file, bytes] : { std::pair{ content / textureFile, bmp(red) }, std::pair{ content / (texture + ".meta"), sidecarText() },
              std::pair{ content / materialFile, materialText() }, std::pair{ content / sceneFile, sceneText() },
-             std::pair{ content / modelFile, gltfText(true) }, std::pair{ content / (std::string{ modelFile } + ".meta"), modelSidecarText() } })
+             std::pair{ content / modelFile, gltfText(true) }, std::pair{ content / (std::string{ modelFile } + ".meta"), modelSidecarText() },
+             std::pair{ content / bufferedFile, bufferedGltfText() }, std::pair{ content / (std::string{ bufferedFile } + ".meta"), bufferedSidecarText() },
+             std::pair{ content / bufferFile, bufferBytes(1.0f) } })
     {
         if (auto written = writeFile(file, bytes); !written)
             return fail(written.error());
@@ -491,8 +614,9 @@ auto runHotReload(const Options& options) -> int
     if (counts.size() != steps)
         return fail(std::format("the run took {} of its {} steps; it needs at least {} frames", counts.size(), steps, lastFrame + 1));
     std::println("Hot reload verified: the cube showed {}, then {} after a reload, {} once the texture was deleted and {} once it was back; "
-                 "a glTF's removed part fell back with one warning and came back with its ID",
-        counts[0], counts[1], counts[2], counts[3]);
+                 "a glTF's removed part fell back with one warning and came back with its ID; the texture moved with its sidecar still showed "
+                 "{} with no reload or warning; a glTF reloaded when only its buffer changed",
+        counts[0], counts[1], counts[2], counts[3], counts[6]);
     return exitSuccess;
 }
 }

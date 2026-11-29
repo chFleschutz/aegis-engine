@@ -309,6 +309,21 @@ private:
     ///        work may reference it, and so may the frame being recorded, which is submitted next.
     [[nodiscard]] auto retireValue() const noexcept -> TimelineValue;
 
+    /// @brief Bindless slots that go back to the heap with a retired object.
+    struct RetiredSlots
+    {
+        std::optional<SampledImageDescriptor> sampled;
+        std::optional<StorageImageDescriptor> storage;
+        std::optional<SamplerDescriptor> sampler;
+    };
+
+    /// @brief Keeps 'object' alive, and 'slots' allocated, until retireValue() completes.
+    template<typename T>
+    auto retire(T&& object, RetiredSlots slots = {}) -> void;
+
+    /// @brief Writes the bindless descriptors of the new 'view' and adds it to the pool.
+    [[nodiscard]] auto addImageView(ImageView&& view, ImageUsage usage) -> std::expected<ImageViewHandle, Error>;
+
     vk::raii::PhysicalDevice m_physicalDevice;
     vk::raii::Device m_device;
     Allocator m_allocator;

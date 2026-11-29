@@ -310,6 +310,16 @@ TEST_SUITE("assets::ImportCache")
         CHECK(std::ranges::any_of(vertices, [](const auto& v) { return v.position.x == 0.5f; }));
     }
 
+    TEST_CASE("the manifest lists the dependencies also after one changed, and none before an import")
+    {
+        const Fixture fixture;
+        CHECK(fixture.cache.dependencies(fixture.model, {}).error().code == ErrorCode::FileNotFound);
+        (void)fixture.load();
+        fixture.write("tri.bin", triangleBuffer(0.5f));
+        CHECK(fixture.cache.dependencies(fixture.model, {}) == std::vector<std::string>{ "tri.bin" });
+        CHECK(fixture.cache.dependencies(fixture.root / "missing.gltf", {}).error().code == ErrorCode::FileNotFound);
+    }
+
     TEST_CASE("changing the settings reimports")
     {
         const Fixture fixture;

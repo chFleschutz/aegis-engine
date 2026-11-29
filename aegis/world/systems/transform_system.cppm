@@ -17,9 +17,9 @@ export namespace aegis::world::detail
 
 export namespace aegis::world
 {
-/// @brief Computes the global transforms from the hierarchy: every one at begin, then each frame the dynamic
-///        entities' (parents first, so a dynamic child follows its parent in the same frame) and the static ones
-///        marked with Registry::markStaticDirty
+/// @brief Computes the global transforms from the hierarchy: every one at begin (invalidating the static set), then
+///        each frame the dynamic entities' (parents first, so a dynamic child follows its parent in the same frame)
+///        and the static ones marked with Registry::markStaticDirty, each of which it tags with RenderDirtyTag
 /// @note An entity that loses its DynamicTag gets its global transform once more, from where its Transform puts it.
 class TransformSystem : public System
 {
@@ -53,8 +53,7 @@ private:
     void updateDynamic(Registry& registry);
 
     // Recomputes the global transforms of the entities marked with Registry::markStaticDirty and of
-    // their descendants from their parents' current ones, then invalidates the static set once more:
-    // a consumer may have rebuilt it from the old values after the mark.
+    // their descendants from their parents' current ones, and tags each of them with RenderDirtyTag.
     static void updateStaticDirty(Registry& registry);
 
     static void updateSubtree(Registry& registry, Entity entity);

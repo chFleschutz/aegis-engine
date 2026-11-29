@@ -95,8 +95,8 @@ struct Children
 ///    more from where its Transform puts it, then freezes there.
 ///  - A one-off edit of a static entity (the editor's gizmo and inspector) calls
 ///    Registry::markStaticDirty(entity) after changing its Transform.
-///  - Creating or destroying entities and adding or removing MeshRenderer need nothing: the
-///    Registry's static-set version tracks them.
+///  - Creating or destroying entities and adding or removing MeshRenderer need nothing: the instance
+///    bridge follows them through the registry's signals.
 /// The tag does not pass down the hierarchy: tag each entity that moves on its own (descendants
 /// of a moving entity follow it only if they are tagged too).
 struct DynamicTag
@@ -106,6 +106,13 @@ struct DynamicTag
 /// @brief Marks a static entity whose global transform must be recomputed (Registry::markStaticDirty).
 ///        The TransformSystem recomputes it with its descendants and removes the tag.
 struct StaticDirtyTag
+{
+};
+
+/// @brief Marks a static entity whose rendering must be read again: the TransformSystem leaves it on each entity whose
+///        global transform it recomputed, and a changed MeshRenderer on its entity. The instance bridge reads the
+///        tagged entities at its next sync and removes the tag. Runtime only: scene files do not hold it.
+struct RenderDirtyTag
 {
 };
 
@@ -181,12 +188,26 @@ enum class ToneMapping
     Aces,
 };
 
+/// @brief Where PostProcess's exposure comes from
+enum class ExposureMode
+{
+    Manual, // The fixed 'exposure' multiplier
+    Auto,   // Auto exposure: metered from the frame and adapted over time towards middle grey
+};
+
 /// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma and bloom. Read from the
 ///        main camera's entity; a main camera without one renders with these defaults.
+/// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
 struct PostProcess
 {
     ToneMapping toneMapping = ToneMapping::Aces;
-    float exposure = 1.0f;
+    ExposureMode exposureMode = ExposureMode::Manual;
+    float exposure = 1.0f;             // Manual: the multiplier of the frame's colors
+    float exposureCompensation = 0.0f; // Auto: EV added to the metered exposure (positive: brighter)
+    float minExposure = -10.0f;        // Auto: the darkest scene luminance metered, in EV; darker scenes stay darker
+    float maxExposure = 10.0f;         // Auto: the brightest scene luminance metered, in EV; brighter scenes stay brighter
+    float adaptationSpeedUp = 3.0f;    // Auto: per second, how fast it adapts as the scene gets brighter
+    float adaptationSpeedDown = 1.0f;  // Auto: per second, how fast it adapts as the scene gets darker
     float gamma = 2.2f;
     float bloomIntensity = 0.1f;
     float bloomThreshold = 0.0f;     // The brightness bloom starts at

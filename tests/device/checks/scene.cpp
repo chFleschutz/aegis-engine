@@ -159,6 +159,43 @@ constexpr PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
+// --auto-exposure: the main camera's settings. Reinhard, unlike ACES, inverts exactly (exposedLuminance), and without
+// bloom the frame holds only what the meter read.
+constexpr PostProcess autoExposureSettings{
+    .toneMapping = ToneMapping::Reinhard,
+    .exposureMode = ExposureMode::Auto,
+    .bloomIntensity = 0.0f,
+};
+
+// --auto-exposure: the sun's intensity, for a courtyard much brighter than its arcades (the scene file's is 1).
+constexpr float autoExposureSunIntensity{ 16.0f };
+
+// --auto-exposure: the EV (log2) of the luminance the frame 'pixels' (RGBA8, gamma encoded with 'gamma', Reinhard tone
+// mapped) had after exposure, averaged in log2 like the meter, leaving out the darkest and the brightest
+// render_graph::exposureHistogramTrim of the pixels. Converged auto exposure puts it at middle grey.
+auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
+{
+    std::vector<float> evs;
+    evs.reserve(pixels.size() / 4);
+    for (std::size_t i = 0; i + 3 < pixels.size(); i += 4)
+    {
+        math::Float3 linear;
+        for (std::size_t channel = 0; channel < 3; ++channel)
+        {
+            // Undo the gamma, then Reinhard (y = x / (1 + x)); a saturated channel counts as just below white.
+            const float encoded = std::min(static_cast<float>(std::to_integer<int>(pixels[i + channel])), 254.5f) / 255.0f;
+            const float mapped = std::pow(encoded, gamma);
+            linear[channel] = mapped / (1.0f - mapped);
+        }
+        const float luminance = math::dot(linear, math::Float3{ 0.2126f, 0.7152f, 0.0722f });
+        evs.push_back(std::log2(std::max(luminance, 1e-6f)));
+    }
+    std::ranges::sort(evs);
+    const auto trimmed = static_cast<std::ptrdiff_t>(static_cast<float>(evs.size()) * render_graph::exposureHistogramTrim);
+    const std::span kept{ evs.begin() + trimmed, evs.end() - trimmed };
+    return std::accumulate(kept.begin(), kept.end(), 0.0f) / static_cast<float>(kept.size());
+}
+
 // --views: the pixels of 'pixels' (RGBA8) that show --unlit's cube colour unlit (see verifyUnlit).
 auto unlitPixels(std::span<const std::byte> pixels) -> std::size_t
 {
@@ -208,6 +245,12 @@ public:
         {
             if (auto disabled = test::disableTemporalAa(frame.frameGraph); !disabled)
                 m_result.errors.push_back(std::format("Disabling temporal AA failed: {}", disabled.error()));
+        }
+        if (m_options.autoExposure)
+        {
+            m_movingCamera = autoExposureCamera();
+            if (auto checked = checkAutoExposure(); !checked)
+                m_result.errors.push_back(std::format("Auto exposure check failed: {}", checked.error()));
         }
         if (m_options.movingCamera)
         {
@@ -299,7 +342,7 @@ public:
                 return { RenderView{ .extent = sceneExtent } };
             return {};
         }
-        if (m_options.movingCamera)
+        if (m_options.movingCamera || m_options.autoExposure)
             return { RenderView{ .name = std::string{ mainView }, .camera = m_movingCamera, .extent = sceneExtent } };
         if (m_options.views)
         {
@@ -402,12 +445,26 @@ private:
             registry.markStaticDirty(m_helmet);
         }
 
-        if (m_options.postProcess)
+        if (m_options.postProcess || m_options.autoExposure)
         {
             if (const auto camera = world.mainCamera())
-                registry.add<PostProcess>(camera, postProcessSettings);
+                registry.add<PostProcess>(camera, m_options.autoExposure ? autoExposureSettings : postProcessSettings);
             else
                 m_result.errors.push_back(std::format("{} has no main camera", m_options.sceneFile));
+        }
+        if (m_options.autoExposure)
+        {
+            // A midday sun: the courtyard several stops brighter than the arcades it doesn't reach, so no one fixed
+            // exposure puts both near middle grey.
+            if (const auto sun = world.directionalLight(); sun && registry.has<DirectionalLight>(sun))
+            {
+                registry.get<DirectionalLight>(sun).intensity = autoExposureSunIntensity;
+                // Nearly overhead, so it reaches the courtyard's floor; its forward axis points towards it.
+                registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(88.0f));
+                registry.markStaticDirty(sun);
+            }
+            else
+                m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
         }
 
         if (m_options.view || m_options.views)
@@ -481,6 +538,50 @@ private:
                 cameraCutSettleFrames, differing, total, tolerance, largest) };
         std::println("Camera cut verified: the frame after the cut matches the one {} frames later ({} of {} pixels differ by more than {}, up to {})",
             cameraCutSettleFrames, differing, total, tolerance, largest);
+        return {};
+    }
+
+    // --auto-exposure: this frame's camera. It holds in the arcade along +y, looking down it in the shade of its vaults,
+    // for autoExposureHoldFrames, moves (no cut) into the middle of the courtyard over autoExposureMoveFrames, turning
+    // down to its sunlit floor, and holds there. Rendered without auto exposure, the arcade averages about -3.7 EV and
+    // the courtyard -1.2 EV: 2.5 EV apart, so no one exposure puts both within the check's half stop of middle grey.
+    [[nodiscard]] auto autoExposureCamera() const -> RenderView::Camera
+    {
+        const math::Float3 arcade{ -8.0f, 4.8f, 1.6f };
+        const math::Float3 arcadeForward{ 1.0f, 0.0f, -0.05f };
+        const math::Float3 courtyard{ 0.0f, 0.0f, 1.7f };
+        const math::Float3 courtyardForward{ 1.0f, 0.0f, -0.8f };
+        const auto since = static_cast<float>(m_frame) - static_cast<float>(autoExposureHoldFrames);
+        const float moved = std::clamp(since / static_cast<float>(autoExposureMoveFrames), 0.0f, 1.0f);
+        const auto position = arcade + (courtyard - arcade) * moved;
+        const auto forward = arcadeForward + (courtyardForward - arcadeForward) * moved;
+        const auto aspect = static_cast<float>(sceneExtent.x) / static_cast<float>(sceneExtent.y);
+        return RenderView::Camera{
+            .view = math::viewMatrix(position, forward),
+            .projection = math::perspective(math::radians(60.0f), aspect, 0.1f, 1000.0f),
+            .position = position,
+        };
+    }
+
+    // --auto-exposure, at the safe point: the view's image of the last frame of the arcade's hold (read the frame after
+    // it) and of the run's last but one frame, at least autoExposureHoldFrames into the courtyard's hold, must average
+    // within half a stop of middle grey (exposedLuminance) once auto exposure has had the hold to adapt.
+    auto checkAutoExposure() -> std::expected<void, std::string>
+    {
+        constexpr float tolerance{ 0.5f }; // EV
+        const bool arcadeHeld = m_frame == autoExposureHoldFrames;
+        const bool courtyardHeld = m_frame + 1 == m_options.frames;
+        if (!arcadeHeld && !courtyardHeld)
+            return {};
+        auto pixels = m_engine->readView(mainView);
+        if (!pixels)
+            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+        const auto* where = arcadeHeld ? "arcade" : "courtyard";
+        const float grey = std::log2(render_graph::middleGrey);
+        const float ev = exposedLuminance(*pixels, autoExposureSettings.gamma);
+        if (std::abs(ev - grey) > tolerance)
+            return std::unexpected{ std::format("the {} averages {:.2f} EV, {:+.2f} EV from middle grey ({:.2f} EV), more than {} EV off", where, ev, ev - grey, grey, tolerance) };
+        std::println("Auto exposure verified in the {}: the frame averages {:.2f} EV, {:+.2f} EV from middle grey", where, ev, ev - grey);
         return {};
     }
 
@@ -1118,7 +1219,7 @@ private:
     world::Entity m_viewCamera;                                            // --view, --views: the camera the view renders through, not the main one
     ViewsShown m_viewsShown{ ViewsShown::Both };                           // --views: the views rendered
     std::map<std::string, std::vector<std::byte>, std::less<>> m_together; // --views: each view's image, rendered with the other
-    std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera: this frame's camera
+    std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera, --auto-exposure: this frame's camera
     std::vector<std::byte> m_afterCut;                                     // --moving-camera: the view's image of the cut's frame
     std::uint32_t m_staticDrawn{ 0 };                                      // --mutate-scene: drawable static entities before the last change
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner

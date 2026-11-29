@@ -157,6 +157,14 @@ public:
     [[nodiscard]] auto entryDirectory(const std::filesystem::path& source, const ImportSettings& settings) const
         -> std::expected<std::filesystem::path, Error>;
 
+    /// @brief The files the import of model file 'source' with 'settings' read besides it, as its manifest lists them
+    ///        (ModelData::dependencies). The manifest is named by the source alone, so it still lists them once one
+    ///        of them changed: what maps a changed `.bin` to its models (modelsReading).
+    /// @return ErrorCode::FileNotFound if the source or its manifest does not exist (it has not been imported as it
+    ///         is now, or the import failed).
+    [[nodiscard]] auto dependencies(const std::filesystem::path& source, const ImportSettings& settings) const
+        -> std::expected<std::vector<std::string>, Error>;
+
     struct EvictDesc
     {
         /// @brief Entries unused for longer are deleted.

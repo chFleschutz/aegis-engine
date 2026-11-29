@@ -718,6 +718,19 @@ auto ImportCache::entryDirectory(const std::filesystem::path& source, const Impo
     return m_directory / keyText(keyOf(*sourceBytes, sourceDirectory, *dependencies, settings));
 }
 
+auto ImportCache::dependencies(const std::filesystem::path& source, const ImportSettings& settings) const
+    -> std::expected<std::vector<std::string>, Error>
+{
+    const auto sourceBytes = readBytes(source);
+    if (!sourceBytes)
+        return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", source.string()));
+    const auto manifest = manifestPath(m_directory, keyOf(*sourceBytes, source.parent_path(), {}, settings));
+    auto dependencies = readManifest(manifest);
+    if (!dependencies)
+        return makeError(ErrorCode::FileNotFound, std::format("No cache manifest '{}': '{}' has not been imported as it is now", manifest.generic_string(), source.generic_string()));
+    return std::move(*dependencies);
+}
+
 auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSettings& settings) const -> std::expected<ModelLoad, Error>
 {
     if (m_directory.empty())

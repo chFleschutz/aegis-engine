@@ -87,6 +87,88 @@ auto TemporalAaPass::settings() -> std::optional<PassSettings>
     return PassSettings{ .type = *type, .object = &m_settings };
 }
 
+// Auto exposure --------------------------------------------------------------------------------------
+
+AutoExposurePass::AutoExposurePass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+    PipelineLibrary& pipelines, std::uint32_t view) :
+    m_scene{ scene },
+    m_pipelines{ pipelines },
+    m_view{ view },
+    m_temporalColor{ declarations.addReference(names::temporalColor, Usage::StorageRead) },
+    m_histogram{ declarations.addBuffer(names::exposureHistogram, Usage::StorageWrite,
+        { .size = sizeof(std::uint32_t) * exposureHistogramBins }) },
+    m_exposure{ declarations.addTexture(names::exposure, Usage::StorageWrite,
+        { .format = rhi::Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = Lifetime::Persistent }) }
+{
+}
+
+auto AutoExposurePass::name() const -> std::string_view
+{
+    return "Auto Exposure";
+}
+
+auto AutoExposurePass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+{
+    for (auto [pipeline, name, path] : {
+             std::tuple{ &m_clear, "ExposureClear", "auto_exposure/clear.slang.spv" },
+             std::tuple{ &m_count, "ExposureHistogram", "auto_exposure/histogram.slang.spv" },
+             std::tuple{ &m_average, "ExposureAverage", "auto_exposure/average.slang.spv" },
+         })
+    {
+        auto found = m_pipelines.compute(pool.device(), name, path);
+        if (!found)
+            return std::unexpected{ found.error() };
+        *pipeline = *found;
+    }
+    return {};
+}
+
+auto AutoExposurePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+{
+    const auto& scene = m_scene.current();
+    const auto& settings = scene.postProcess;
+    if (settings.exposureMode != ExposureMode::Auto)
+    {
+        m_adapted = false;
+        return;
+    }
+    const auto camera = scene.camera(m_view);
+    const bool snap = pool.isFresh(m_exposure) || !m_adapted || !camera || camera->cut;
+    m_adapted = true;
+
+    const auto& cmd = frameInfo.cmd;
+    const auto histogram = pool.bufferAddress(m_histogram);
+    // The graph synchronized the buffer for compute storage; the three dispatches run one after another.
+    cmd.bindPipeline(*m_clear);
+    cmd.pushConstants(ExposureClearConstants{ .histogram = histogram });
+    cmd.dispatch(1);
+    cmd.memoryBarrier(rhi::ResourceState::ComputeStorage, rhi::ResourceState::ComputeStorage);
+
+    cmd.bindPipeline(*m_count);
+    cmd.pushConstants(ExposureHistogramConstants{
+        .histogram = histogram,
+        .color = pool.storageDescriptor(m_temporalColor),
+        .minExposure = settings.minExposure,
+        .maxExposure = settings.maxExposure,
+    });
+    const auto extent = pool.extent(m_temporalColor);
+    cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));
+    cmd.memoryBarrier(rhi::ResourceState::ComputeStorage, rhi::ResourceState::ComputeStorage);
+
+    const auto adaptation = detail::exposureAdaptation(scene.deltaSeconds, settings, snap);
+    cmd.bindPipeline(*m_average);
+    cmd.pushConstants(ExposureAverageConstants{
+        .histogram = histogram,
+        .exposure = pool.storageDescriptor(m_exposure),
+        .minExposure = settings.minExposure,
+        .maxExposure = settings.maxExposure,
+        .compensation = settings.exposureCompensation,
+        .brighter = adaptation.brighter,
+        .darker = adaptation.darker,
+    });
+    cmd.dispatch(1);
+}
+
 // Bloom ----------------------------------------------------------------------------------------------
 
 BloomPass::BloomPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
@@ -320,6 +402,63 @@ auto historyWeight(bool fresh, bool cut, const TemporalAaPass::Settings& setting
     if (fresh || cut || !settings.enabled)
         return 0.0f;
     return 1.0f - std::clamp(settings.currentWeight, 0.0f, 1.0f);
+}
+
+auto exposureHistogramBin(float luminance, float minExposure, float maxExposure) -> std::uint32_t
+{
+    const float range = std::max(maxExposure - minExposure, minExposureRange);
+    // A floor above zero keeps log2 finite; black lands below any range worth metering.
+    const float ev = std::log2(std::max(luminance, 1e-10f));
+    const float position = std::clamp((ev - minExposure) / range, 0.0f, 1.0f);
+    return std::min(static_cast<std::uint32_t>(position * static_cast<float>(exposureHistogramBins)), exposureHistogramBins - 1);
+}
+
+auto meteredExposure(std::span<const std::uint32_t> bins, float minExposure, float maxExposure) -> float
+{
+    assert(bins.size() == exposureHistogramBins && "One count per bin");
+    const float range = std::max(maxExposure - minExposure, minExposureRange);
+    float total{ 0.0f };
+    for (const auto count : bins)
+        total += static_cast<float>(count);
+    const float low = total * exposureHistogramTrim;
+    const float high = total * (1.0f - exposureHistogramTrim);
+
+    float counted{ 0.0f };
+    float weighted{ 0.0f };
+    float weights{ 0.0f };
+    for (std::uint32_t bin = 0; bin < bins.size(); ++bin)
+    {
+        const float count = static_cast<float>(bins[bin]);
+        const float weight = std::max(std::min(counted + count, high) - std::max(counted, low), 0.0f);
+        const float centre = minExposure + (static_cast<float>(bin) + 0.5f) / static_cast<float>(exposureHistogramBins) * range;
+        weighted += weight * centre;
+        weights += weight;
+        counted += count;
+    }
+    return weights > 0.0f ? weighted / weights : minExposure + 0.5f * range;
+}
+
+auto targetExposure(float metered, const FrameScene::PostProcess& settings) -> float
+{
+    const float ev = std::clamp(metered, settings.minExposure, std::max(settings.maxExposure, settings.minExposure));
+    return std::exp2(std::log2(middleGrey) - ev + settings.exposureCompensation);
+}
+
+auto exposureAdaptation(float deltaSeconds, const FrameScene::PostProcess& settings, bool snap) -> ExposureAdaptation
+{
+    if (snap)
+        return { .brighter = 1.0f, .darker = 1.0f };
+    const auto step = [&](float speed) { return 1.0f - std::exp(-std::max(speed, 0.0f) * std::max(deltaSeconds, 0.0f)); };
+    return { .brighter = step(settings.adaptationSpeedUp), .darker = step(settings.adaptationSpeedDown) };
+}
+
+auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -> float
+{
+    // A brighter scene asks for less exposure.
+    const float step = target < current ? adaptation.brighter : adaptation.darker;
+    if (step >= 1.0f)
+        return target;
+    return std::exp2(std::lerp(std::log2(current), std::log2(target), step));
 }
 
 auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera) -> PointLightConstants

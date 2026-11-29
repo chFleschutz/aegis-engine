@@ -70,6 +70,9 @@ public:
         pushConstants(std::as_bytes(std::span{ &value, 1 }), offset);
     }
 
+    /// @brief Records all of 'images' and 'memory' as one pipeline barrier.
+    auto transition(std::span<const ImageTransition> images, std::span<const MemoryDependency> memory = {}) const
+        -> void;
     auto transitionImageLayout(ImageViewHandle imageViewHandle, ResourceState oldState,
         ResourceState newState) const -> void;
     auto transitionImageLayout(ImageHandle imageHandle, ResourceState oldState,
@@ -77,8 +80,7 @@ public:
     /// @brief Makes every earlier copy and blit write available and visible to all later commands.
     ///        Buffers have no layout, so this is the only dependency an uploaded buffer needs.
     auto makeTransferWritesVisible() const -> void;
-    /// @brief Orders all memory accesses of state 'before' against later ones of state 'after'. Image
-    ///        layouts are ignored; this is the dependency a buffer, which has no layout, needs.
+    /// @brief Records one MemoryDependency{ before, after } as its own pipeline barrier.
     auto memoryBarrier(ResourceState before, ResourceState after) const -> void;
 
     auto generateMipmaps(ImageHandle imageHandle, ResourceState currentState) const -> void;

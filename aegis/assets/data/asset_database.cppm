@@ -28,6 +28,16 @@ struct SourceFile
     [[nodiscard]] friend auto operator==(const SourceFile&, const SourceFile&) -> bool = default;
 };
 
+/// @brief A source that went from one path to another with its IDs: a foreign file moved with its sidecar, or a native
+///        file, whose header carries its ID.
+struct SourceMove
+{
+    SourceFile from;
+    SourceFile to;
+
+    [[nodiscard]] friend auto operator==(const SourceMove&, const SourceMove&) -> bool = default;
+};
+
 /// @brief The sources a rescan found changed since the scan before it (AssetDatabase::rescan), each list ordered by
 ///        root and path. A foreign file counts by its source and its sidecar together.
 struct SourceChanges
@@ -35,10 +45,32 @@ struct SourceChanges
     std::vector<SourceFile> changed; // Written since: the source's (or its sidecar's) modification time or size differs
     std::vector<SourceFile> added;   // New since, or back after it was removed
     std::vector<SourceFile> removed; // Gone since: the source (its sidecar may stay, keeping its IDs), or its sidecar too
-    std::vector<AssetId> gone;       // IDs no longer in the database (a removed native file's, a removed sidecar's), sorted
+    /// @brief A removed and an added source with the same main ID, in neither list: its IDs, and so the slots and
+    ///        references that name them, stay. A move that also changed the file (its source's or sidecar's
+    ///        modification time or size differs) lists its new path in 'changed' too. Ordered by the new path.
+    std::vector<SourceMove> moved;
+    std::vector<AssetId> gone; // IDs no longer in the database (a removed native file's, a removed sidecar's), sorted
+    /// @brief Files that are no asset source (neither a native file nor one with a sidecar, such as a glTF's `.bin`)
+    ///        written, added or removed since; the models whose import read one depend on it (see modelsReading).
+    std::vector<SourceFile> files;
 
-    [[nodiscard]] auto empty() const noexcept -> bool { return changed.empty() && added.empty() && removed.empty() && gone.empty(); }
+    [[nodiscard]] auto empty() const noexcept -> bool
+    {
+        return changed.empty() && added.empty() && removed.empty() && moved.empty() && gone.empty() && files.empty();
+    }
 };
+
+/// @brief A model file and the files its import read besides it (ImportCache::dependencies, from the import cache's
+///        manifest): relative to the model's folder, with '/', as ModelData::dependencies holds them.
+struct ModelDependencies
+{
+    SourceFile model;
+    std::vector<std::string> dependencies;
+};
+
+/// @brief The models of 'models' whose import read one of 'files' (SourceChanges::files, relative to their roots), in
+///        the order of 'models'. A dependency outside the model's root names no file of it.
+[[nodiscard]] auto modelsReading(std::span<const SourceFile> files, std::span<const ModelDependencies> models) -> std::vector<SourceFile>;
 
 /// @brief The index of every asset in the project and the engine content: `ID → path (+ key)`, the one place
 ///        paths exist. Built by scanning the roots for sidecars (`<file>.<ext>.meta`) and native files
@@ -97,7 +129,8 @@ public:
     /// @brief Scans again with the scan's settings, picking up files changed since, and reports the sources that changed,
     ///        came or went since the last scan (or addFile, which records a file as it is then). Only changed files are
     ///        read again and the index is written only if something changed, so polling it is cheap. On failure the
-    ///        database keeps its entries.
+    ///        database keeps its entries. Files that are no asset source are compared by their stamps in memory only
+    ///        (not in the index), so the first rescan after a start reports none changed while the program was off.
     [[nodiscard]] auto rescan() -> std::expected<SourceChanges, Error>;
 
     /// @brief The file of an entry on disk.
@@ -136,15 +169,28 @@ private:
     };
     using CachedFiles = std::map<std::pair<std::size_t, std::string>, CachedFile>;
 
+    // A file of a root that is no asset source (see SourceChanges::files), with its stamp.
+    struct OtherFile
+    {
+        std::size_t root{ 0 };
+        std::string path; // Relative to the root
+        std::int64_t modified{ 0 };
+        std::uint64_t size{ 0 };
+    };
+
     [[nodiscard]] static auto scanWith(ScanDesc desc, const CachedFiles& cached) -> std::expected<AssetDatabase, Error>;
     [[nodiscard]] static auto record(std::size_t root, std::string relative, const std::filesystem::path& file) -> IndexedFile;
     // The changes from 'before' to 'after' (both sorted by root and path).
     [[nodiscard]] static auto diff(std::span<const IndexedFile> before, std::span<const IndexedFile> after) -> SourceChanges;
+    // The files of 'after' that 'before' lacks or had with another stamp, and those of 'before' that 'after' lacks
+    // (both sorted by root and path), ordered by root and path.
+    [[nodiscard]] static auto diffOthers(std::span<const OtherFile> before, std::span<const OtherFile> after) -> std::vector<SourceFile>;
     auto writeIndex() const -> void;
 
     ScanDesc m_desc;
     std::vector<AssetEntry> m_entries; // Sorted by ID
     std::vector<IndexedFile> m_files;  // Sorted by root and path
+    std::vector<OtherFile> m_others;   // Sorted by root and path
     std::size_t m_filesRead{ 0 };
 };
 

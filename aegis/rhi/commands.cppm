@@ -5,11 +5,20 @@ import :resource_handle;
 
 export namespace aegis::rhi
 {
-struct ImageLayoutTransition
+/// @brief A layout transition of a whole image, or of the mips and layers of a view.
+struct ImageTransition
 {
-    ImageViewHandle imageView;
+    std::variant<ImageHandle, ImageViewHandle> target;
     ResourceState oldState;
     ResourceState newState;
+};
+
+/// @brief Orders all memory accesses of state 'before' against later ones of state 'after', ignoring
+///        image layouts: the dependency a buffer, which has no layout, needs.
+struct MemoryDependency
+{
+    ResourceState before;
+    ResourceState after;
 };
 
 struct Attachment

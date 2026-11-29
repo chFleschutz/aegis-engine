@@ -29,6 +29,14 @@ inline constexpr std::uint32_t cullingGroupSize{ 64 };
 /// @brief Threads per workgroup of the draw compaction shader: GROUP_SIZE in gpu_driven/compaction.slang. Each
 ///        workgroup packs one draw batch.
 inline constexpr std::uint32_t compactionGroupSize{ 64 };
+/// @brief BIN_COUNT in auto_exposure/*.slang: the bins of "ExposureHistogram", which span the log2 luminance from
+///        FrameScene::PostProcess::minExposure to maxExposure. Also the threads of the clear and average workgroup.
+inline constexpr std::uint32_t exposureHistogramBins{ 256 };
+/// @brief TRIM in auto_exposure/average.slang: the share of the darkest and of the brightest pixels the metered
+///        average leaves out.
+inline constexpr float exposureHistogramTrim{ 0.05f };
+/// @brief MIDDLE_GREY in auto_exposure/average.slang: the luminance auto exposure maps the metered average to.
+inline constexpr float middleGrey{ 0.18f };
 /// @brief MAX_REFLECTION_LOD in modules/lighting.slang: the last mip of the prefiltered environment map (checked
 ///        against Ibl::prefilteredMipLevels).
 inline constexpr float maxReflectionLod{ 4.0f };
@@ -254,8 +262,37 @@ struct PostProcessConstants
     rhi::StorageImageDescriptor bloom;
     ToneMapping toneMapping; // FrameScene's
     float bloomIntensity;
-    float exposure;
+    float exposure; // Unless autoExposure
     float gamma;
+    rhi::StorageImageDescriptor exposureImage; // "Exposure" (texel 0, 0) instead of 'exposure', if autoExposure
+    std::uint32_t autoExposure;
+};
+
+/// @brief auto_exposure/clear.slang
+struct ExposureClearConstants
+{
+    rhi::DeviceAddress histogram; // "ExposureHistogram": exposureHistogramBins 32-bit counts
+};
+
+/// @brief auto_exposure/histogram.slang
+struct ExposureHistogramConstants
+{
+    rhi::DeviceAddress histogram;      // "ExposureHistogram"
+    rhi::StorageImageDescriptor color; // "TemporalColor"
+    float minExposure;                 // EV: the low end of the first bin
+    float maxExposure;                 // EV: the high end of the last bin
+};
+
+/// @brief auto_exposure/average.slang
+struct ExposureAverageConstants
+{
+    rhi::DeviceAddress histogram;         // "ExposureHistogram"
+    rhi::StorageImageDescriptor exposure; // "Exposure": read as the last frame's, written as this frame's
+    float minExposure;
+    float maxExposure;
+    float compensation;
+    float brighter; // detail::ExposureAdaptation
+    float darker;
 };
 
 /// @brief point_light.slang

@@ -260,7 +260,7 @@ TEST_SUITE("world::ComponentStorage")
         static_cast<aegis::Transform*>(storage.find(registry, entity))->location.x = 3.0f;
         storage.changed(registry, entity);
         CHECK(registry.has<aegis::StaticDirtyTag>(entity));
-        CHECK(registry.staticVersion() > before);
+        CHECK(registry.staticVersion() == before); // Its subtree is read again, not the whole static set
     }
 
     TEST_CASE("a changed Transform leaves a dynamic entity alone")
@@ -277,7 +277,7 @@ TEST_SUITE("world::ComponentStorage")
         CHECK(registry.staticVersion() == before);
     }
 
-    TEST_CASE("a changed MeshRenderer invalidates the static set")
+    TEST_CASE("a changed MeshRenderer tags its entity render-dirty")
     {
         TypeRegistry types;
         REQUIRE(aegis::world::registerComponents(types).has_value());
@@ -286,8 +286,11 @@ TEST_SUITE("world::ComponentStorage")
         registry.add<aegis::MeshRenderer>(entity);
 
         const auto before = registry.staticVersion();
-        storageOf(types, "MeshRenderer").changed(registry, entity);
-        CHECK(registry.staticVersion() > before);
+        const auto& storage = storageOf(types, "MeshRenderer");
+        storage.changed(registry, entity);
+        storage.changed(registry, entity); // Twice before the tag is taken is fine
+        CHECK(registry.has<aegis::RenderDirtyTag>(entity));
+        CHECK(registry.staticVersion() == before);
         CHECK_FALSE(registry.has<aegis::StaticDirtyTag>(entity));
     }
 

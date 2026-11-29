@@ -16,6 +16,16 @@ struct aegis::reflect::EnumNames<aegis::ToneMapping>
     });
 };
 
+// The save-file names of PostProcess's exposure mode
+export template<>
+struct aegis::reflect::EnumNames<aegis::ExposureMode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ExposureMode>>({
+        { "Manual", aegis::ExposureMode::Manual },
+        { "Auto", aegis::ExposureMode::Auto },
+    });
+};
+
 export namespace aegis::world
 {
 /// @brief Reaches a registered component on an entity without naming its type, for code that works only
@@ -37,8 +47,8 @@ struct ComponentStorage
     std::function<bool(Registry&, Entity)> remove;
     /// @brief Call it after writing the entity's component through find's pointer, which entt cannot observe. It
     ///        keeps the type's rule for such writes in one place (docs/adr/0002-static-dynamic-hybrid.md): a static
-    ///        entity's Transform marks it static-dirty, a MeshRenderer invalidates the static set. Does nothing for
-    ///        the other types.
+    ///        entity's Transform marks it static-dirty, a MeshRenderer tags its entity with RenderDirtyTag. Does nothing
+    ///        for the other types.
     Hook changed;
     /// @brief The first entity that has one (a null Entity if none does)
     std::function<Entity(Registry&)> first;
@@ -61,8 +71,11 @@ auto changedHook() -> ComponentStorage::Hook
     }
     else if constexpr (std::same_as<T, MeshRenderer>)
     {
-        // The instance bridge re-reads the static entities' mesh and material
-        return [](Registry& registry, Entity) { registry.invalidateStatic(); };
+        // The instance bridge reads the entity's mesh and material again
+        return [](Registry& registry, Entity entity) {
+            if (!registry.has<RenderDirtyTag>(entity))
+                registry.add<RenderDirtyTag>(entity);
+        };
     }
     else
     {
@@ -149,7 +162,7 @@ template<typename T>
 /// @brief Registers the built-in components a scene file holds, under their C++ names, with their editor metadata
 /// @note Not registered, because the file holds them another way or they are rebuilt at run time: Name and
 ///       StableId (an entity's "name" and "id"), Parent, Siblings and Children (its "children"),
-///       GlobalTransform and StaticDirtyTag (computed by the TransformSystem), CameraMatrices (computed by the
+///       GlobalTransform, StaticDirtyTag and RenderDirtyTag (computed by the TransformSystem), CameraMatrices (computed by the
 ///       CameraSystem), and Scripts (scripts are registered types of their own).
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

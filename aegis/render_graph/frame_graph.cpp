@@ -193,12 +193,15 @@ auto FrameGraph::describePasses() const -> std::vector<PassDescription>
 auto FrameGraph::recordTransitions(const rhi::CommandBuffer& cmd,
     const std::vector<detail::Transition>& transitions) const -> void
 {
+    // One barrier command for the whole set.
+    std::vector<rhi::ImageTransition> images;
+    std::vector<rhi::MemoryDependency> memory;
     for (const auto& transition : transitions)
     {
         const auto toState = detail::toResourceState(transition.to);
         if (m_kinds[transition.resource] != detail::ResourceKind::Image)
         {
-            cmd.memoryBarrier(detail::toResourceState(*transition.from), toState);
+            memory.push_back({ .before = detail::toResourceState(*transition.from), .after = toState });
             continue;
         }
         // A fresh image was never accessed in a previous frame: its contents are undefined.
@@ -206,10 +209,10 @@ auto FrameGraph::recordTransitions(const rhi::CommandBuffer& cmd,
         const auto fromState = undefined ? rhi::ResourceState::Unknown : detail::toResourceState(*transition.from);
         // An imported image bound by its view alone (a swapchain image) has no image handle.
         const auto& texture = m_pool.textureAt(transition.resource, transition.previous);
+        auto& image = images.emplace_back(texture.view, fromState, toState);
         if (texture.image.isValid())
-            cmd.transitionImageLayout(texture.image, fromState, toState);
-        else
-            cmd.transitionImageLayout(texture.view, fromState, toState);
+            image.target = texture.image;
     }
+    cmd.transition(images, memory);
 }
 }
