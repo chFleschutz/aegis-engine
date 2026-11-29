@@ -569,7 +569,7 @@ private:
     void resetWorld();
     auto saveScreenshot() -> std::expected<void, std::string>;
     /// @brief Reads 'image' back as RGBA8: the offscreen target, or a view's "Final" (RGBA16F, rounded). The device is idle.
-    auto readBack(const renderer::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>;
+    auto readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>;
 
     /// @brief Longest frame time the scene and scripts see.
     static constexpr float MAX_FRAME_DELTA_SEC{ 0.1f };

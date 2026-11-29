@@ -124,7 +124,7 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
         return std::unexpected{ "Failed to create overlay pipeline" };
     harness.m_overlayPipeline = std::move(*overlay);
 
-    auto depthTexture = renderer::createTexture(*harness.m_device, harness.depthDesc());
+    auto depthTexture = rhi::createTexture(*harness.m_device, harness.depthDesc());
     if (!depthTexture)
         return std::unexpected{ "Failed to create depth image" };
     harness.m_depthTexture = std::move(*depthTexture);
@@ -207,7 +207,7 @@ auto Harness::run() -> int
                     return 1;
                 }
                 m_window->resetResized();
-                if (auto recreated = renderer::recreateTexture(*m_device, m_depthTexture, depthDesc()); !recreated)
+                if (auto recreated = rhi::recreateTexture(*m_device, m_depthTexture, depthDesc()); !recreated)
                 {
                     std::println("Depth resize failed");
                     return 1;
@@ -294,7 +294,7 @@ auto Harness::drawFrame(const renderer::Renderer::FrameInfo& frameInfo) -> void
 }
 
 // The triangle's depth buffer follows the renderer's extent; recreate it after Renderer::resize.
-auto Harness::depthDesc() const -> renderer::Texture::Desc
+auto Harness::depthDesc() const -> rhi::Texture::Desc
 {
     return {
         .name = "SceneDepth",

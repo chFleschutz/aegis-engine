@@ -70,7 +70,7 @@ public:
     /// @brief Sets the image behind an imported texture ('resource' from ResourceDeclarations::importTexture or
     ///        find), in the state it was declared to be in when a frame starts. Call after create and before
     ///        the first execute; it stays bound until bound again. The graph never frees it.
-    auto bind(ResourceId resource, const renderer::Texture& texture) -> void { m_pool.bind(resource, texture); }
+    auto bind(ResourceId resource, const rhi::Texture& texture) -> void { m_pool.bind(resource, texture); }
     /// @brief Sets the image behind an imported texture by its view alone, for an image with no rhi::ImageHandle (a
     ///        swapchain image); the graph's barriers cover the view's subresources.
     auto bind(ResourceId resource, rhi::ImageViewHandle view) -> void { m_pool.bind(resource, view); }

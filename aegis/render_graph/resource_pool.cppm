@@ -42,7 +42,7 @@ public:
 
     /// @brief The texture behind the declaration. Of a history pair: this frame's image, or the previous
     ///        frame's for an id from ResourceDeclarations::addHistoryReference.
-    [[nodiscard]] auto texture(ResourceId handle) const -> const renderer::Texture&;
+    [[nodiscard]] auto texture(ResourceId handle) const -> const rhi::Texture&;
     /// @brief Whether a persistent texture or a history pair holds nothing of the previous frame yet: in the
     ///        first frame, after a resize recreated it and after a graph rebuild. A pass then starts over with
     ///        what it accumulates. False for every other resource.
@@ -80,7 +80,7 @@ public:
 private:
     struct CreatedTexture
     {
-        std::array<renderer::Texture, 2> textures;                 // A history pair has two, every other texture the first
+        std::array<rhi::Texture, 2> textures;                      // A history pair has two, every other texture the first
         std::array<std::vector<rhi::ImageViewHandle>, 2> mipViews; // Per image: a view per mip, for more than one mip
         Lifetime lifetime;
         rhi::ImageUsage usage; // The merged usage it was created with, kept to recreate it
@@ -89,7 +89,7 @@ private:
 
     struct ImportedTexture
     {
-        std::optional<renderer::Texture> texture; // None until bound
+        std::optional<rhi::Texture> texture; // None until bound
     };
 
     struct ImportedBuffer
@@ -121,7 +121,7 @@ private:
     auto beginFrame(std::uint32_t frameIndex) -> void;
     /// @brief After a frame was recorded: nothing is fresh any more, the history pairs swap, and no frame is recorded.
     auto endFrame() -> void;
-    auto bind(ResourceId handle, const renderer::Texture& texture) -> void;
+    auto bind(ResourceId handle, const rhi::Texture& texture) -> void;
     auto bind(ResourceId handle, rhi::ImageViewHandle view) -> void;
     auto bind(ResourceId handle, rhi::BufferHandle buffer) -> void;
     [[nodiscard]] auto actual(ResourceId handle) const -> std::uint32_t;
@@ -131,11 +131,11 @@ private:
     [[nodiscard]] auto imageIndex(const CreatedTexture& created, bool previous) const -> std::size_t;
     /// @brief The image of the created or imported entry 'entry'; of a history pair the current one, or with
     ///        'previous' the previous frame's.
-    [[nodiscard]] auto textureAt(std::uint32_t entry, bool previous) const -> const renderer::Texture&;
+    [[nodiscard]] auto textureAt(std::uint32_t entry, bool previous) const -> const rhi::Texture&;
     /// @brief Whether the created entry 'entry' is a fresh persistent texture or history pair.
     [[nodiscard]] auto isFreshAt(std::uint32_t entry) const -> bool;
     /// @brief The description of the texture entry 'entry' at the current output extent.
-    [[nodiscard]] auto textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> renderer::Texture::Desc;
+    [[nodiscard]] auto textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> rhi::Texture::Desc;
 
     rhi::Device& m_device;
     const ResourceDeclarations& m_declarations;

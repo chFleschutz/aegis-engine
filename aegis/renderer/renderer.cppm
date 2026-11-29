@@ -4,7 +4,6 @@ module;
 export module aegis.renderer;
 import std;
 export import :error;
-export import :texture;
 import aegis.rhi;
 import aegis.platform;
 
@@ -59,7 +58,7 @@ public:
     [[nodiscard]] auto targetFormat() const noexcept -> rhi::Format { return m_targetFormat; }
 
     /// @brief The offscreen target of frame slot 'frameIndex'. Offscreen only.
-    [[nodiscard]] auto offscreenTarget(std::uint32_t frameIndex) const -> const Texture&;
+    [[nodiscard]] auto offscreenTarget(std::uint32_t frameIndex) const -> const rhi::Texture&;
 
     /// @brief The milliseconds the last renderFrame spent blocked rather than working: waiting for the frame slot's
     ///        previous submission (the GPU), for a swapchain image and for the present (the display). A frame's time
@@ -102,8 +101,8 @@ private:
 
     rhi::Context& m_context;
     rhi::Device& m_device;
-    std::optional<rhi::Swapchain> m_swapchain; // nullopt when offscreen
-    std::vector<Texture> m_offscreenTargets;   // One per frame in flight; empty with a swapchain
+    std::optional<rhi::Swapchain> m_swapchain;    // nullopt when offscreen
+    std::vector<rhi::Texture> m_offscreenTargets; // One per frame in flight; empty with a swapchain
     rhi::Extent2D m_extent;
     rhi::Format m_targetFormat;
     rhi::CommandPool m_commandPool;

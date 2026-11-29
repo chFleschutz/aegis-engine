@@ -12,7 +12,7 @@ namespace
 // One per frame in flight, like swapchain images: a frame never draws into a target that the
 // previous, possibly still running, frame draws into. TransferSrc allows reading a frame back,
 // TransferDst blitting one in, as onto a swapchain image.
-auto offscreenTargetDesc(std::string_view name, rhi::Extent2D extent, rhi::Format format) -> Texture::Desc
+auto offscreenTargetDesc(std::string_view name, rhi::Extent2D extent, rhi::Format format) -> rhi::Texture::Desc
 {
     return {
         .name = name,
@@ -110,87 +110,13 @@ Renderer::~Renderer()
 {
     m_device.waitIdle();
     for (const auto& target : m_offscreenTargets)
-        freeTexture(m_device, target);
+        rhi::freeTexture(m_device, target);
 }
 
-auto Renderer::offscreenTarget(std::uint32_t frameIndex) const -> const Texture&
+auto Renderer::offscreenTarget(std::uint32_t frameIndex) const -> const rhi::Texture&
 {
     assert(offscreen() && "Only an offscreen renderer has offscreen targets");
     return m_offscreenTargets[frameIndex];
-}
-
-auto createTexture(rhi::Device& device, const Texture::Desc& desc) -> std::expected<Texture, rhi::Error>
-{
-    auto image = device.createImage(rhi::Image::Desc{
-        .name = desc.name,
-        .type = desc.type,
-        .extent = desc.extent,
-        .format = desc.format,
-        .usage = desc.usage,
-        .mipLevels = desc.mipLevels,
-        .arrayLayers = desc.arrayLayers,
-    });
-    if (!image)
-        return std::unexpected{ image.error() };
-
-    // The resolved mip count: desc.mipLevels may be the fullMipChain sentinel. The usage is what makes
-    // Device write the view's bindless descriptors; without it the texture is invisible to shaders.
-    auto view = device.createImageView(*image,
-        rhi::ImageView::Desc{
-            .name = desc.name,
-            .extent = desc.extent,
-            .format = desc.format,
-            .range = rhi::ImageView::Range{
-                .baseMipLevel = 0,
-                .mipLevelCount = device.get(*image).mipLevels(),
-                .baseArrayLayer = 0,
-                .arrayLayerCount = desc.arrayLayers,
-            },
-            .usage = desc.usage,
-        });
-    if (!view)
-        return std::unexpected{ view.error() };
-
-    return Texture{ *image, *view };
-}
-
-auto recreateTexture(rhi::Device& device, const Texture& texture, const Texture::Desc& desc)
-    -> std::expected<void, rhi::Error>
-{
-    auto image = device.replace(texture.image,
-        rhi::Image::Desc{
-            .name = desc.name,
-            .type = desc.type,
-            .extent = desc.extent,
-            .format = desc.format,
-            .usage = desc.usage,
-            .mipLevels = desc.mipLevels,
-            .arrayLayers = desc.arrayLayers,
-        });
-    if (!image)
-        return std::unexpected{ image.error() };
-
-    auto view = device.replace(texture.view,
-        *image,
-        rhi::ImageView::Desc{
-            .name = desc.name,
-            .extent = desc.extent,
-            .format = desc.format,
-            .range = rhi::ImageView::Range{
-                .mipLevelCount = device.get(*image).mipLevels(),
-                .arrayLayerCount = desc.arrayLayers,
-            },
-            .usage = desc.usage,
-        });
-    if (!view)
-        return std::unexpected{ view.error() };
-    return {};
-}
-
-auto freeTexture(rhi::Device& device, const Texture& texture) -> void
-{
-    device.free(texture.view);
-    device.free(texture.image);
 }
 
 auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc) noexcept
@@ -275,7 +201,7 @@ auto Renderer::resize(rhi::Extent2D newSize) -> std::expected<void, Error>
     for (std::uint32_t i = 0; i < m_offscreenTargets.size(); ++i)
     {
         const auto name = std::format("OffscreenTarget{}", i);
-        if (auto recreated = recreateTexture(m_device, m_offscreenTargets[i], offscreenTargetDesc(name, m_extent, m_targetFormat));
+        if (auto recreated = rhi::recreateTexture(m_device, m_offscreenTargets[i], offscreenTargetDesc(name, m_extent, m_targetFormat));
             !recreated)
         {
             return makeError(ErrorCode::ResourceRecreateFailed,
@@ -321,7 +247,7 @@ auto Renderer::createOffscreenTargets() -> std::expected<void, Error>
     for (std::uint32_t i = 0; i < maxFramesInFlight; ++i)
     {
         const auto name = std::format("OffscreenTarget{}", i);
-        auto target = createTexture(m_device, offscreenTargetDesc(name, m_extent, m_targetFormat));
+        auto target = rhi::createTexture(m_device, offscreenTargetDesc(name, m_extent, m_targetFormat));
         if (!target)
             return makeError(ErrorCode::RHIInitializationFailed, std::format("Failed to create OffscreenTarget{}", i), target.error());
         m_offscreenTargets.emplace_back(*target);

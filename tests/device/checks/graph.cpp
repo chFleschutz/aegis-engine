@@ -248,12 +248,12 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
     constexpr std::uint32_t framesAfter{ 3 };
 
     const auto liveBefore = m_device->liveResources();
-    auto exported = renderer::createTexture(*m_device, {
-                                                           .name = "GraphHistoryExport",
-                                                           .extent = { size, size, 1 },
-                                                           .format = rhi::Format::RGBA16_SFLOAT,
-                                                           .usage = rhi::ImageUsage::TransferDst | rhi::ImageUsage::TransferSrc | rhi::ImageUsage::Sampled, // Sampled: its view needs a usage
-                                                       });
+    auto exported = rhi::createTexture(*m_device, {
+                                                      .name = "GraphHistoryExport",
+                                                      .extent = { size, size, 1 },
+                                                      .format = rhi::Format::RGBA16_SFLOAT,
+                                                      .usage = rhi::ImageUsage::TransferDst | rhi::ImageUsage::TransferSrc | rhi::ImageUsage::Sampled, // Sampled: its view needs a usage
+                                                  });
     if (!exported)
         return std::unexpected{ "Failed to create the export texture" };
 
@@ -298,7 +298,7 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
         auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), { size, size });
         if (!created)
         {
-            renderer::freeTexture(*m_device, *exported);
+            rhi::freeTexture(*m_device, *exported);
             return std::unexpected{ std::format("Compiling the history graph: {}", describe(created.error())) };
         }
         auto& graph = **created;
@@ -364,7 +364,7 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
         }();
         m_device->waitIdle();
     }
-    renderer::freeTexture(*m_device, *exported);
+    rhi::freeTexture(*m_device, *exported);
     if (!result)
         return result;
     if (m_device->liveResources() != liveBefore)

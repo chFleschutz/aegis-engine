@@ -846,7 +846,7 @@ auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& 
     return scene;
 }
 
-auto Engine::readBack(const renderer::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
+auto Engine::readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
 {
     // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
     const auto state = view ? rhi::ResourceState::ShaderReadFragment : rhi::ResourceState::ColorAttachment;
