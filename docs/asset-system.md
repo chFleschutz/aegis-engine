@@ -249,7 +249,9 @@ marks its key as extracted; it is an idea, not planned (#245).
   modification time and size, so a later start rereads only changed files. The editor rescans about twice a
   second (`AssetDatabase::rescan`, which compares each source's and sidecar's stamp with the scan before and
   reports the sources changed, added and removed) and adds a file it wrote (`addFile`), so its own writes are no
-  change. A move or rename shows as a removal and an addition; following it with the IDs kept is #539. Every entry
+  change. A removed and an added source with the same main ID (a source moved or renamed with its sidecar, or a
+  native file) is a move (`SourceChanges::moved`): the index takes the new path and the IDs stay. Files that are no
+  asset source (a glTF's `.bin`) are stamped too, in memory only, and reported as `SourceChanges::files`. Every entry
   carries its asset type: from the sidecar's importer, the sub-asset key prefix or the native header.
 - *Shipping:* the cook writes a sorted ID table into the pak; no scan, no paths. Godot
   (`uid_cache.bin`), Unity (`Library/`) and Unreal (`AssetRegistry.bin`) do the same.
@@ -439,6 +441,9 @@ implemented synchronously first; the slot lets hot reload swap contents.
   need no update; a mesh or material gets a new object, and the editor has the worlds read their static sets
   again (`ReloadResult::resync`). A model's loaded parts get the new import's parts by key; a part it lost, a
   removed source and a source that fails to import fall back with one warning and come back with their IDs.
+  A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose manifests list it, and a moved
+  source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
+  gets a new one with new IDs and its old IDs fall back.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
   (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF until #260.
   `aegis-test --hot-reload` checks it on a temporary project.
@@ -504,8 +509,8 @@ implemented synchronously first; the slot lets hot reload swap contents.
   needs no format change later.
 - **Reimport:** the editor polls the project; a start without the editor checks the keys. The unit
   of reimport is a file: its parts are matched by key, matched parts' slots get the new contents,
-  removed parts fall back and new parts are added (hot reload, #143). The manifest will map a changed
-  `.bin` to the models that read it (#539).
+  removed parts fall back and new parts are added (hot reload, #143). The manifest maps a changed
+  `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
 - **Cook** (`<Name>-Editor --cook <out>`): follow `AssetRef`s from the project's scenes (plus an
   "always include" list), import what the cache lacks, compile native files to binary, pack with an
   ID table. Importers then leave the shipped executable.
