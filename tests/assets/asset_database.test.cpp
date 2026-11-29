@@ -587,6 +587,130 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(database->find(0, "a.gltf", "StaticMesh/Cube/0") == AssetId{ 2 });
     }
 
+    TEST_CASE("a source moved with its sidecar is a move that keeps its IDs")
+    {
+        TempRoot root;
+        root.writeSidecarFor("textures/a.png", sidecarOf(AssetId{ 1 }, {}, "texture"));
+        root.writeSidecarFor("models/m.gltf", sidecarOf(AssetId{ 2 }, { { "StaticMesh/Cube/0", AssetId{ 3 } } }));
+        root.write("scenes/s.scene", R"({"type":"Scene","id":"0000000000000004","version":1})");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        std::filesystem::create_directories(root.path / "moved");
+        for (const auto* file : { "textures/a.png", "textures/a.png.meta", "models/m.gltf", "models/m.gltf.meta" })
+            std::filesystem::rename(root.path / file, root.path / "moved" / std::filesystem::path{ file }.filename());
+        std::filesystem::rename(root.path / "scenes/s.scene", root.path / "scenes/t.scene");
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->moved == std::vector<SourceMove>{ { { 0, "textures/a.png" }, { 0, "moved/a.png" } },
+                                    { { 0, "models/m.gltf" }, { 0, "moved/m.gltf" } }, { { 0, "scenes/s.scene" }, { 0, "scenes/t.scene" } } });
+        CHECK(changes->changed.empty());
+        CHECK(changes->added.empty());
+        CHECK(changes->removed.empty());
+        CHECK(changes->gone.empty());
+        CHECK(database->find(AssetId{ 1 })->path == "moved/a.png");
+        CHECK(database->find(0, "moved/m.gltf", "StaticMesh/Cube/0") == AssetId{ 3 });
+        CHECK(database->find(AssetId{ 4 })->path == "scenes/t.scene");
+
+        const auto again = database->rescan();
+        REQUIRE(again);
+        CHECK(again->empty());
+    }
+
+    TEST_CASE("a move that also changed the file is a change of its new path too")
+    {
+        TempRoot root;
+        root.writeSidecarFor("a.png", sidecarOf(AssetId{ 1 }, {}, "texture"));
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        std::filesystem::rename(root.path / "a.png.meta", root.path / "b.png.meta");
+        std::filesystem::remove(root.path / "a.png");
+        root.write("b.png", "a longer source");
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->moved == std::vector<SourceMove>{ { { 0, "a.png" }, { 0, "b.png" } } });
+        CHECK(changes->changed == std::vector<SourceFile>{ { 0, "b.png" } });
+    }
+
+    TEST_CASE("a source moved without its sidecar is no move")
+    {
+        TempRoot root;
+        root.writeSidecarFor("a.png", sidecarOf(AssetId{ 1 }, {}, "texture"));
+        auto database = AssetDatabase::scan({ .roots = { { root.path } }, .createSidecars = true });
+        REQUIRE(database);
+
+        std::filesystem::rename(root.path / "a.png", root.path / "b.png");
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->moved.empty());
+        CHECK(changes->added == std::vector<SourceFile>{ { 0, "b.png" } });
+        CHECK(changes->removed == std::vector<SourceFile>{ { 0, "a.png" } });
+        CHECK(database->find(AssetId{ 1 })->path == "a.png"); // Its sidecar stays, keeping the ID
+    }
+
+    TEST_CASE("files that are no asset source are reported when written, added or removed")
+    {
+        TempRoot root;
+        root.writeSidecarFor("models/m.gltf", sidecarOf(AssetId{ 1 }));
+        root.write("models/m.bin", "buffer");
+        root.write("models/old.bin", "buffer");
+        root.write("models/same.bin", "buffer");
+        root.write(".hidden/x.bin", "buffer");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        const auto nothing = database->rescan();
+        REQUIRE(nothing);
+        CHECK(nothing->empty());
+
+        root.write("models/m.bin", "a longer buffer");
+        root.write("models/new.bin", "buffer");
+        std::filesystem::remove(root.path / "models/old.bin");
+        root.write(".hidden/x.bin", "a longer buffer"); // Dot-folders are not scanned
+        root.write("models/m.gltf", "a longer source"); // An asset source: a change, not a file
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->files == std::vector<SourceFile>{ { 0, "models/m.bin" }, { 0, "models/new.bin" }, { 0, "models/old.bin" } });
+        CHECK(changes->changed == std::vector<SourceFile>{ { 0, "models/m.gltf" } });
+
+        const auto again = database->rescan();
+        REQUIRE(again);
+        CHECK(again->empty());
+    }
+
+    TEST_CASE("a foreign file that gets its sidecar is no longer one of the other files")
+    {
+        TempRoot root;
+        root.write("a.png", "source");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        root.write("a.png.meta", writeSidecar(sidecarOf(AssetId{ 1 }, {}, "texture")));
+        REQUIRE(database->addFile(0, "a.png"));
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->empty());
+    }
+
+    TEST_CASE("a changed file maps to the models whose import read it")
+    {
+        const std::vector<ModelDependencies> models{
+            { { 0, "models/a.gltf" }, { "a.bin" } },
+            { { 0, "models/sub/b.gltf" }, { "../shared.bin", "b.bin" } },
+            { { 0, "c.gltf" }, { "models/shared.bin" } },
+            { { 1, "models/a.gltf" }, { "a.bin" } }, // Another root
+            { { 0, "models/d.gltf" }, { "../../outside.bin" } },
+        };
+        CHECK(modelsReading(std::vector<SourceFile>{ { 0, "models/a.bin" } }, models) == std::vector<SourceFile>{ { 0, "models/a.gltf" } });
+        CHECK(modelsReading(std::vector<SourceFile>{ { 0, "models/shared.bin" } }, models) ==
+              std::vector<SourceFile>{ { 0, "models/sub/b.gltf" }, { 0, "c.gltf" } });
+        CHECK(modelsReading(std::vector<SourceFile>{ { 0, "models/sub/b.bin" }, { 1, "models/a.bin" } }, models) ==
+              std::vector<SourceFile>{ { 0, "models/sub/b.gltf" }, { 1, "models/a.gltf" } });
+        CHECK(modelsReading(std::vector<SourceFile>{ { 0, "outside.bin" }, { 0, "models/other.bin" } }, models).empty());
+        CHECK(modelsReading({}, models).empty());
+    }
+
     TEST_CASE("a file added after the scan is no change for the next rescan")
     {
         TempRoot root;

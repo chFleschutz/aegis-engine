@@ -58,9 +58,11 @@ public:
     auto reload(const assets::SourceChanges& changes) -> ReloadResult
     {
         ReloadResult result;
+        // A changed file that is no asset (a glTF's buffer) reloads the loaded models whose import read it, as changed
+        const auto dependents = loadedModelsReading(changes.files);
         // A texture's descriptor is rewritten in place, and no frame may still draw what is swapped out: the device
-        // idles first, once, if anything loaded is affected (a new file or a saved scene is not)
-        if (!affectsLoaded(changes))
+        // idles first, once, if anything loaded is affected (a new file, a moved one or a saved scene is not)
+        if (dependents.empty() && !affectsLoaded(changes))
             return result;
         m_device->waitIdle();
 
@@ -73,10 +75,15 @@ public:
                 return type == assets::StaticMesh::assetType || type == assets::Material::assetType || type == assets::Model::assetType;
             });
         };
-        for (const auto* files : { &changes.changed, &changes.added, &changes.removed })
+        for (const auto* files : { &changes.changed, &changes.added, &changes.removed, &dependents })
         {
             for (const auto& file : *files)
+            {
+                // A model whose source and buffer both changed reloads once
+                if (files == &dependents && std::ranges::contains(changes.changed, file))
+                    continue;
                 reloadFile(file, result, reloadId);
+            }
         }
         // The IDs that left the database (a removed material file's, say): their loads now fail, giving the fallback
         for (const auto id : changes.gone)
@@ -290,6 +297,23 @@ public:
     }
 
 private:
+    // The model files with a loaded asset whose import read one of 'files' (assets::SourceChanges::files), found through
+    // the import cache's manifests. A model without a manifest (its import failed) maps to none.
+    auto loadedModelsReading(std::span<const assets::SourceFile> files) const -> std::vector<assets::SourceFile>
+    {
+        if (files.empty())
+            return {};
+        std::vector<assets::ModelDependencies> models;
+        for (const auto& entry : m_database.entries())
+        {
+            if (!entry.key.empty() || entry.type != serialize::Scene::assetType || assets::isNativeFile(entry.path) || !m_cache.loaded(entry.id))
+                continue;
+            if (auto dependencies = m_importCache.dependencies(m_database.absolutePath(entry), entry.settings); dependencies && !dependencies->empty())
+                models.push_back({ { entry.root, entry.path }, std::move(*dependencies) });
+        }
+        return assets::modelsReading(files, models);
+    }
+
     // Whether a reload of 'changes' would touch a loaded asset: one of the files' IDs, or a gone ID, has a slot.
     auto affectsLoaded(const assets::SourceChanges& changes) const -> bool
     {

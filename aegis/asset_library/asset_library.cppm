@@ -181,7 +181,9 @@ public:
     ///        back to engine content with one warning each, and come back with their IDs once restored. A texture keeps
     ///        its object and its descriptors (assets::Texture::adopt), so the materials that hold it need no update; a
     ///        mesh or material gets a new object (see ReloadResult::resync). A source with nothing loaded only updates the
-    ///        index. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
+    ///        index. A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as
+    ///        the import cache's manifests list them; a moved source keeps its slots as they are (its IDs stay) and
+    ///        reloads only if it changed too. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
     ///        freed once their last user lets go (deferred). A model file's scene (its node tree) is not read again, so
     ///        new instances of it keep the old tree, and placed scenes are not updated entity by entity.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
