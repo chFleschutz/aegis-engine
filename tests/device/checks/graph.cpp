@@ -63,7 +63,7 @@ auto Harness::verifyGraphTextures() -> std::expected<void, std::string>
     {
         render_graph::GraphBuilder builder;
         const auto& probe = builder.add<OutputProbePass>();
-        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent());
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the probe graph: {}", describe(created.error())) };
         auto& graph = **created;
@@ -248,12 +248,12 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
     constexpr std::uint32_t framesAfter{ 3 };
 
     const auto liveBefore = m_device->liveResources();
-    auto exported = renderer::createTexture(*m_device, {
-                                                           .name = "GraphHistoryExport",
-                                                           .extent = { size, size, 1 },
-                                                           .format = rhi::Format::RGBA16_SFLOAT,
-                                                           .usage = rhi::ImageUsage::TransferDst | rhi::ImageUsage::TransferSrc | rhi::ImageUsage::Sampled, // Sampled: its view needs a usage
-                                                       });
+    auto exported = rhi::createTexture(*m_device, {
+                                                      .name = "GraphHistoryExport",
+                                                      .extent = { size, size, 1 },
+                                                      .format = rhi::Format::RGBA16_SFLOAT,
+                                                      .usage = rhi::ImageUsage::TransferDst | rhi::ImageUsage::TransferSrc | rhi::ImageUsage::Sampled, // Sampled: its view needs a usage
+                                                  });
     if (!exported)
         return std::unexpected{ "Failed to create the export texture" };
 
@@ -295,10 +295,10 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
         render_graph::GraphBuilder builder;
         const auto& accumulate = builder.add<AccumulatePass>();
         const auto& exporting = builder.add<ExportPass>();
-        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), { size, size });
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), { size, size }, renderer::Renderer::maxFramesInFlight);
         if (!created)
         {
-            renderer::freeTexture(*m_device, *exported);
+            rhi::freeTexture(*m_device, *exported);
             return std::unexpected{ std::format("Compiling the history graph: {}", describe(created.error())) };
         }
         auto& graph = **created;
@@ -364,7 +364,7 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
         }();
         m_device->waitIdle();
     }
-    renderer::freeTexture(*m_device, *exported);
+    rhi::freeTexture(*m_device, *exported);
     if (!result)
         return result;
     if (m_device->liveResources() != liveBefore)
@@ -389,7 +389,7 @@ auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::str
     const auto build = [&](std::unique_ptr<render_graph::FrameGraph>& graph) -> std::expected<void, std::string> {
         render_graph::GraphBuilder builder;
         render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat() });
-        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent());
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the default graph: {}", describe(created.error())) };
         graph = std::move(*created);
@@ -447,7 +447,7 @@ auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::
         render_graph::addShadowViews(views);
         render_graph::GraphBuilder builder;
         render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat(), .views = std::move(views) });
-        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent());
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the default graph: {}", describe(created.error())) };
         m_device->waitIdle();

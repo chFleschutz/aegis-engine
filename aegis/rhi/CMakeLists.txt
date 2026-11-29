@@ -94,6 +94,7 @@ target_sources(
                 pipeline.cppm
                 swapchain.cppm
                 sync.cppm
+                texture.cppm
                 types.cppm
                 upload_manager.cppm
                 vulkan_conversions.cppm
@@ -114,6 +115,7 @@ target_sources(
         pipeline.cpp
         swapchain.cpp
         sync.cpp
+        texture.cpp
         upload_manager.cpp
         vma_impl.cpp
 )

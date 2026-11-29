@@ -6,7 +6,6 @@ import :graph_builder;
 import :render_pass;
 import :resource_pool;
 import :schedule;
-import aegis.renderer;
 import aegis.rhi;
 
 export namespace aegis::render_graph
@@ -56,7 +55,10 @@ public:
     ///        references, orders the passes, creates every resource, lets each pass create its own
     ///        (RenderPass::createResources), and plans the barriers.
     /// @param output The extent of textures that follow the output (usually renderer::Renderer::extent()).
-    [[nodiscard]] static auto create(rhi::Device& device, GraphBuilder&& builder, rhi::Extent2D output)
+    /// @param framesInFlight How many frames the GPU may run at once (usually renderer::Renderer::maxFramesInFlight):
+    ///        execute's frame index is below it, and per-frame buffers and timestamp queries get one copy per frame.
+    [[nodiscard]] static auto create(rhi::Device& device, GraphBuilder&& builder, rhi::Extent2D output,
+        std::uint32_t framesInFlight)
         -> std::expected<std::unique_ptr<FrameGraph>, Error>;
 
     /// @brief Call after renderer::Renderer::resize with its new extent: recreates the textures that follow
@@ -70,7 +72,7 @@ public:
     /// @brief Sets the image behind an imported texture ('resource' from ResourceDeclarations::importTexture or
     ///        find), in the state it was declared to be in when a frame starts. Call after create and before
     ///        the first execute; it stays bound until bound again. The graph never frees it.
-    auto bind(ResourceId resource, const renderer::Texture& texture) -> void { m_pool.bind(resource, texture); }
+    auto bind(ResourceId resource, const rhi::Texture& texture) -> void { m_pool.bind(resource, texture); }
     /// @brief Sets the image behind an imported texture by its view alone, for an image with no rhi::ImageHandle (a
     ///        swapchain image); the graph's barriers cover the view's subresources.
     auto bind(ResourceId resource, rhi::ImageViewHandle view) -> void { m_pool.bind(resource, view); }
@@ -105,7 +107,7 @@ public:
 
 private:
     FrameGraph(rhi::Device& device, ResourceDeclarations&& declarations, std::vector<std::unique_ptr<RenderPass>>&& passes,
-        rhi::Extent2D output);
+        rhi::Extent2D output, std::uint32_t framesInFlight);
 
     [[nodiscard]] auto build() -> std::expected<void, Error>;
     auto recordTransitions(const rhi::CommandBuffer& cmd, const std::vector<detail::Transition>& transitions) const -> void;

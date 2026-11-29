@@ -3,7 +3,6 @@ module;
 
 module aegis.render_graph;
 import std;
-import aegis.renderer;
 import aegis.rhi;
 
 namespace aegis::render_graph
@@ -17,18 +16,18 @@ auto declareFrameTarget(ResourceDeclarations& declarations, Usage usage, rhi::Fo
 }
 
 FrameGraph::FrameGraph(rhi::Device& device, ResourceDeclarations&& declarations,
-    std::vector<std::unique_ptr<RenderPass>>&& passes, rhi::Extent2D output) :
+    std::vector<std::unique_ptr<RenderPass>>&& passes, rhi::Extent2D output, std::uint32_t framesInFlight) :
     m_declarations{ std::move(declarations) },
     m_passes{ std::move(passes) },
-    m_pool{ device, m_declarations, output }
+    m_pool{ device, m_declarations, output, framesInFlight }
 {
 }
 
-auto FrameGraph::create(rhi::Device& device, GraphBuilder&& builder, rhi::Extent2D output)
+auto FrameGraph::create(rhi::Device& device, GraphBuilder&& builder, rhi::Extent2D output, std::uint32_t framesInFlight)
     -> std::expected<std::unique_ptr<FrameGraph>, Error>
 {
     // The pool refers to the graph's declarations, so the graph stays where it is created.
-    std::unique_ptr<FrameGraph> graph{ new FrameGraph{ device, std::move(builder.m_declarations), std::move(builder.m_passes), output } };
+    std::unique_ptr<FrameGraph> graph{ new FrameGraph{ device, std::move(builder.m_declarations), std::move(builder.m_passes), output, framesInFlight } };
     if (auto built = graph->build(); !built)
         return std::unexpected{ std::move(built.error()) };
     return graph;
@@ -59,7 +58,7 @@ auto FrameGraph::build() -> std::expected<void, Error>
     m_endOfFrame = std::move(plan->endOfFrame);
 
     const auto queryCount = static_cast<std::uint32_t>(2 * m_order.size());
-    for (std::uint32_t i = 0; i < renderer::Renderer::maxFramesInFlight && queryCount > 0; ++i)
+    for (std::uint32_t i = 0; i < m_pool.framesInFlight() && queryCount > 0; ++i)
     {
         auto pool = m_pool.device().createQueryPool({ .name = "FrameGraphTimestamps", .count = queryCount });
         if (!pool)

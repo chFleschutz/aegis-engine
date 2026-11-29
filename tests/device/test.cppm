@@ -119,7 +119,7 @@ public:
     static auto create(const Options& options) -> std::expected<Harness, std::string>;
     auto run() -> int;
     auto drawFrame(const renderer::Renderer::FrameInfo& frameInfo) -> void;
-    auto depthDesc() const -> renderer::Texture::Desc;
+    auto depthDesc() const -> rhi::Texture::Desc;
 
     // checks/uploads.cpp
     auto verifyUploads() -> std::expected<void, std::string>;
@@ -219,7 +219,7 @@ private:
 
     std::optional<rhi::Pipeline> m_pipeline;
     std::optional<rhi::Pipeline> m_overlayPipeline;
-    renderer::Texture m_depthTexture;
+    rhi::Texture m_depthTexture;
     std::vector<FrameTimer> m_frameTimers;
     std::uint32_t m_timedFrames{ 0 };
     std::uint32_t m_frameTimeErrors{ 0 };

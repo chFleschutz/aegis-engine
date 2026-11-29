@@ -3,7 +3,6 @@ module;
 
 module aegis.render_graph;
 import std;
-import aegis.renderer;
 import aegis.core;
 import aegis.rhi;
 
@@ -15,11 +14,14 @@ namespace
 constexpr std::size_t perFrameAlignment{ 256 };
 }
 
-ResourcePool::ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output) :
+ResourcePool::ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output,
+    std::uint32_t framesInFlight) :
     m_device{ device },
     m_declarations{ declarations },
-    m_output{ output }
+    m_output{ output },
+    m_framesInFlight{ framesInFlight }
 {
+    assert(framesInFlight > 0 && "A frame graph needs at least one frame in flight");
 }
 
 ResourcePool::~ResourcePool()
@@ -36,7 +38,7 @@ ResourcePool::~ResourcePool()
             for (const auto& image : texture->textures)
             {
                 if (image.image.isValid())
-                    renderer::freeTexture(m_device, image);
+                    rhi::freeTexture(m_device, image);
             }
         }
         else if (const auto* buffer = std::get_if<CreatedBuffer>(&created))
@@ -52,7 +54,7 @@ auto ResourcePool::actual(ResourceId handle) const -> std::uint32_t
     return m_targets[handle.index];
 }
 
-auto ResourcePool::textureAt(std::uint32_t entry, bool previous) const -> const renderer::Texture&
+auto ResourcePool::textureAt(std::uint32_t entry, bool previous) const -> const rhi::Texture&
 {
     if (const auto* imported = std::get_if<ImportedTexture>(&m_created[entry]))
     {
@@ -119,7 +121,7 @@ auto ResourcePool::updateMipViews(std::uint32_t entry) -> std::expected<void, Er
     return {};
 }
 
-auto ResourcePool::texture(ResourceId handle) const -> const renderer::Texture&
+auto ResourcePool::texture(ResourceId handle) const -> const rhi::Texture&
 {
     return textureAt(actual(handle), m_previous[handle.index]);
 }
@@ -137,6 +139,7 @@ auto ResourcePool::isFresh(ResourceId handle) const -> bool
 
 auto ResourcePool::beginFrame(std::uint32_t frameIndex) -> void
 {
+    assert(frameIndex < m_framesInFlight && "Frame index out of range: it picks one of the frames in flight");
     m_frameIndex = frameIndex;
 }
 
@@ -151,7 +154,7 @@ auto ResourcePool::endFrame() -> void
     ++m_frame;
 }
 
-auto ResourcePool::bind(ResourceId handle, const renderer::Texture& texture) -> void
+auto ResourcePool::bind(ResourceId handle, const rhi::Texture& texture) -> void
 {
     auto* imported = std::get_if<ImportedTexture>(&m_created[actual(handle)]);
     assert(imported && "Frame graph resource is not an imported texture");
@@ -160,7 +163,7 @@ auto ResourcePool::bind(ResourceId handle, const renderer::Texture& texture) -> 
 
 auto ResourcePool::bind(ResourceId handle, rhi::ImageViewHandle view) -> void
 {
-    bind(handle, renderer::Texture{ .image = {}, .view = view });
+    bind(handle, rhi::Texture{ .image = {}, .view = view });
 }
 
 auto ResourcePool::bind(ResourceId handle, rhi::BufferHandle buffer) -> void
@@ -258,11 +261,10 @@ auto ResourcePool::resizeBuffer(ResourceId handle, std::size_t size) -> std::exp
 auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc, rhi::BufferUsage usage,
     rhi::MemoryUsage memory) const -> std::expected<CreatedBuffer, Error>
 {
-    constexpr auto frames = renderer::Renderer::maxFramesInFlight;
     const auto stride = desc.perFrame ? core::alignTo(desc.size, perFrameAlignment) : 0;
     auto buffer = m_device.createBuffer({
         .name = name,
-        .size = desc.perFrame ? stride * frames : desc.size,
+        .size = desc.perFrame ? stride * m_framesInFlight : desc.size,
         .usage = usage,
         .memory = memory,
     });
@@ -271,7 +273,7 @@ auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc,
     return CreatedBuffer{ *buffer, stride, usage, memory, desc.size };
 }
 
-auto ResourcePool::textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> renderer::Texture::Desc
+auto ResourcePool::textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> rhi::Texture::Desc
 {
     const auto& declared = m_declarations.entries()[entry];
     const auto& desc = std::get<TextureDesc>(declared.info);
@@ -314,7 +316,7 @@ auto ResourcePool::recreateFollowing(const std::function<bool(std::optional<std:
             continue;
         for (std::size_t image = 0; image < (created->lifetime == Lifetime::History ? 2u : 1u); ++image)
         {
-            if (auto recreated = renderer::recreateTexture(m_device, created->textures[image], textureDesc(i, created->usage)); !recreated)
+            if (auto recreated = rhi::recreateTexture(m_device, created->textures[image], textureDesc(i, created->usage)); !recreated)
                 return makeError(ErrorCode::ResourceCreationFailed,
                     std::format("Failed to recreate frame graph texture '{}'", m_declarations.entries()[i].name), recreated.error());
         }
@@ -343,7 +345,7 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
             auto& created = m_created[i].emplace<CreatedTexture>(CreatedTexture{ .lifetime = desc->lifetime, .usage = plan.imageUsage[i] });
             for (std::size_t image = 0; image < (desc->lifetime == Lifetime::History ? 2u : 1u); ++image)
             {
-                auto texture = renderer::createTexture(m_device, textureDesc(i, plan.imageUsage[i]));
+                auto texture = rhi::createTexture(m_device, textureDesc(i, plan.imageUsage[i]));
                 if (!texture)
                     return makeError(ErrorCode::ResourceCreationFailed, std::format("Failed to create frame graph texture '{}'", entry.name), texture.error());
                 created.textures[image] = *texture;
