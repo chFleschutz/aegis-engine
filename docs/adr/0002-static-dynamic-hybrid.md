@@ -10,3 +10,9 @@ scripts that move their entity use `DynamicTag`. The rule is documented at `Dyna
 AGENTS.md. Why: all writes go through component references, which entt can't observe; automatic
 tracking would need a setter API everywhere. Revisit with `InstanceStore` (7.1, [#86](https://github.com/chFleschutz/aegis-engine/issues/86)). → 1.7
 ([#40](https://github.com/chFleschutz/aegis-engine/issues/40)), 1.9 ([#44](https://github.com/chFleschutz/aegis-engine/issues/44)).
+
+**Update 2026-11-29 ([#348](https://github.com/chFleschutz/aegis-engine/issues/348)):** structural changes and
+static edits no longer bump the version. The instance bridge keeps a dirty list from the same signals, and the
+`TransformSystem` tags each entity it recomputes with `RenderDirtyTag`, so a sync reads only the static entities
+that changed. The version now means "read the whole static set again": connect, a cleared registry, `begin`, an
+asset reload.

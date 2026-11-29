@@ -45,6 +45,7 @@ auto InstanceBridge::connect(world::Registry& registry) -> void
     disconnect();
     m_store.clear();
     m_syncedVersion.reset();
+    m_dirty.clear();
     m_registry = &registry;
 
     for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
@@ -76,6 +77,7 @@ auto InstanceBridge::disconnect() -> void
     for (const auto entity : tracked)
         m_registry->remove<RenderInstance>(world::Entity{ entity });
     m_store.clear();
+    m_dirty.clear();
     m_registry = nullptr;
 }
 
@@ -85,12 +87,40 @@ auto InstanceBridge::sync() -> void
         return;
 
     const auto version = m_registry->staticVersion();
-    if (m_syncedVersion != version)
+    const bool readAll = m_syncedVersion != version;
+    m_syncedVersion = version;
+    m_staticReads = 0;
+
+    // The tags are taken on a full read too, so none is left over for the next sync.
+    for (const auto entity : m_registry->view<RenderDirtyTag>())
+        m_dirty.push_back(entity);
+    std::ranges::sort(m_dirty);
+    const auto [duplicates, end] = std::ranges::unique(m_dirty);
+    m_dirty.erase(duplicates, end);
+    for (const auto id : m_dirty)
     {
-        m_syncedVersion = version;
+        const world::Entity entity{ id };
+        if (!m_registry->valid(entity)) // Destroyed since
+            continue;
+        if (m_registry->has<RenderDirtyTag>(entity))
+            m_registry->remove<RenderDirtyTag>(entity);
+        if (readAll || m_registry->has<DynamicTag>(entity) ||
+            !m_registry->has<RenderInstance, MeshRenderer, GlobalTransform>(entity))
+            continue;
+        refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity),
+            m_registry->get<GlobalTransform>(entity), false);
+        ++m_staticReads;
+    }
+    m_dirty.clear();
+
+    if (readAll)
+    {
         auto statics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform>(entt::exclude<DynamicTag>);
         for (auto&& [entity, instance, renderer, transform] : statics.each())
+        {
             refresh(instance, renderer, transform, false);
+            ++m_staticReads;
+        }
     }
     // DynamicTag is empty, so the view's each() does not yield it.
     auto dynamics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform, DynamicTag>();
@@ -161,25 +191,28 @@ auto InstanceBridge::setDynamic(entt::registry& registry, entt::entity entity, b
 {
     if (const auto* instance = registry.try_get<RenderInstance>(entity); instance && instance->id)
         m_store.setDynamic(*instance->id, dynamic);
-    m_registry->invalidateStatic();
+    // A dynamic instance is read every sync; one that became static is read once more, as it is now.
+    if (!dynamic)
+        m_dirty.push_back(entity);
 }
 
 auto InstanceBridge::onRendererConstruct(entt::registry& registry, entt::entity entity) -> void
 {
     registry.emplace<RenderInstance>(entity);
-    // The next sync() adds it: every frame for a dynamic entity, and once its global transform is computed
-    // for a static one.
-    if (registry.all_of<DynamicTag>(entity))
-        m_registry->invalidateStatic();
-    else
+    // The next sync() adds it: every frame for a dynamic entity, and from the dirty list for a static one, after
+    // the TransformSystem computed its global transform.
+    if (!registry.all_of<DynamicTag>(entity))
+    {
         m_registry->markStaticDirty(world::Entity{ entity });
+        m_dirty.push_back(entity);
+    }
 }
 
 auto InstanceBridge::onRendererDestroy(entt::registry& registry, entt::entity entity) -> void
 {
-    // Already gone if the entity is being destroyed and its RenderInstance went first.
+    // Already gone if the entity is being destroyed and its RenderInstance went first. Removing it removes the
+    // instance (onInstanceDestroy).
     registry.remove<RenderInstance>(entity);
-    m_registry->invalidateStatic();
 }
 
 auto InstanceBridge::onInstanceDestroy(entt::registry& registry, entt::entity entity) -> void

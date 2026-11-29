@@ -59,6 +59,7 @@ void TransformSystem::onBegin(Registry& registry)
             globalTransform = detail::compose(globalTransform, registry.get<Transform>(e));
         }
     }
+    registry.invalidateStatic(); // Every global transform may have moved
 }
 
 void TransformSystem::onUpdate(Registry& registry, float deltaSeconds)
@@ -111,7 +112,6 @@ void TransformSystem::updateStaticDirty(Registry& registry)
         updateSubtree(registry, entity);
         registry.remove<StaticDirtyTag>(entity);
     }
-    registry.invalidateStatic();
 }
 
 void TransformSystem::updateSubtree(Registry& registry, Entity entity)
@@ -123,6 +123,8 @@ void TransformSystem::updateSubtree(Registry& registry, Entity entity)
     const GlobalTransform parentGlobal =
         parent && registry.has<GlobalTransform>(parent) ? registry.get<GlobalTransform>(parent) : GlobalTransform{};
     registry.get<GlobalTransform>(entity) = detail::compose(parentGlobal, registry.get<Transform>(entity));
+    if (!registry.has<RenderDirtyTag>(entity))
+        registry.add<RenderDirtyTag>(entity);
 
     for (Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
         updateSubtree(registry, child);

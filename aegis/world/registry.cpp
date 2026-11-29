@@ -218,7 +218,6 @@ auto Registry::markStaticDirty(Entity entity) -> void
         return;
 
     m_registry.get_or_emplace<StaticDirtyTag>(entity.id());
-    invalidateStatic();
 }
 
 void Registry::detach(Entity child)
