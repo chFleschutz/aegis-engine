@@ -223,7 +223,13 @@ TEST_SUITE("serialize::scene")
         original.add<aegis::Camera>(camera);
         original.add<aegis::PostProcess>(camera, aegis::PostProcess{
                                                      .toneMapping = aegis::ToneMapping::Reinhard,
+                                                     .exposureMode = aegis::ExposureMode::Auto,
                                                      .exposure = 2.5f,
+                                                     .exposureCompensation = -1.5f,
+                                                     .minExposure = -4.0f,
+                                                     .maxExposure = 6.0f,
+                                                     .adaptationSpeedUp = 2.0f,
+                                                     .adaptationSpeedDown = 0.5f,
                                                      .gamma = 2.0f,
                                                      .bloomIntensity = 0.75f,
                                                      .bloomThreshold = 1.25f,
@@ -231,6 +237,7 @@ TEST_SUITE("serialize::scene")
                                                  });
         const std::string text = saveText(original, types);
         CHECK(text.find(R"("toneMapping": "Reinhard")") != std::string::npos);
+        CHECK(text.find(R"("exposureMode": "Auto")") != std::string::npos);
 
         auto scene = parse(text, types);
         REQUIRE(scene.has_value());
@@ -240,7 +247,13 @@ TEST_SUITE("serialize::scene")
         REQUIRE(loaded.has<aegis::PostProcess>(loadedCamera));
         const auto& settings = loaded.get<aegis::PostProcess>(loadedCamera);
         CHECK(settings.toneMapping == aegis::ToneMapping::Reinhard);
+        CHECK(settings.exposureMode == aegis::ExposureMode::Auto);
         CHECK(settings.exposure == 2.5f);
+        CHECK(settings.exposureCompensation == -1.5f);
+        CHECK(settings.minExposure == -4.0f);
+        CHECK(settings.maxExposure == 6.0f);
+        CHECK(settings.adaptationSpeedUp == 2.0f);
+        CHECK(settings.adaptationSpeedDown == 0.5f);
         CHECK(settings.gamma == 2.0f);
         CHECK(settings.bloomIntensity == 0.75f);
         CHECK(settings.bloomThreshold == 1.25f);

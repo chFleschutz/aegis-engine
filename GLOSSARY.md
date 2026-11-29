@@ -79,6 +79,10 @@ _Avoid_: subpixel offset, camera shake
 A frame in which a main view's camera comes from elsewhere than in the last frame (another camera, another world, the shell's camera instead of the main camera): nothing the view kept of earlier frames carries over.
 _Avoid_: camera switch, history reset
 
+**Auto exposure**:
+A main view's exposure metered from its own frame and adapted over time: the average log2 luminance of its pixels (the darkest and brightest few percent left out) sets a target that maps it to middle grey, and the exposure moves towards it by the frame's time, snapping on a camera cut. It lives in the view's persistent texture "Exposure". The camera's `PostProcess` picks it (`ExposureMode::Auto`) or a fixed exposure (`Manual`, the default). EV here is log2 of a luminance, 0 being a luminance of 1.
+_Avoid_: eye adaptation, auto-exposure (hyphenated), tone adaptation
+
 **Motion vector**:
 How far the surface at a pixel moved on screen since the last frame, in uv, from the unjittered camera and the instance's model then and now; the geometry paths write it to the G-buffer's "MotionVectors". Where nothing opaque was drawn it is zero.
 _Avoid_: velocity, optical flow

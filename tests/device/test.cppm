@@ -21,6 +21,8 @@ export namespace aegis::test
 {
 // DamagedHelmet under the Kloppenheim sky, a camera and three lights, in the sample project: what --scene loads.
 inline constexpr std::string_view testSceneFile{ "scenes/tests/aegis_test.scene" };
+// The atrium, its arcades and its courtyard under the sun, in the sample project: what --auto-exposure loads.
+inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A looping, spatial AudioSource that plays on begin, in the sample project: what --audio loads.
 inline constexpr std::string_view audioSceneFile{ "scenes/audio.scene" };
 // Dynamic boxes dropped onto a static floor, in the sample project: what --physics loads.
@@ -61,6 +63,9 @@ struct Options
                                 // frame graph halfway (a view for the first half of the frames, none after it)
     bool movingCamera{ false }; // With --scene: render through a camera that moves past the helmet, then cuts to a pose facing
                                 // the sky, and check that no history from before the cut shows (see SceneShell::checkCameraCut)
+    bool autoExposure{ false }; // Load the Sponza scene (sponzaSceneFile) with auto exposure, hold the camera in an arcade, move it
+                                // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
+                                // each hold (see SceneShell::checkAutoExposure)
     bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
     bool audio{ false };        // Run the audio scene (audioSceneFile) and check that its one sound started and still plays
     bool physics{ false };      // Run the physics scene (physicsSceneFile) and check that its dynamic bodies fell, stayed above the
@@ -83,6 +88,10 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 // --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
 inline constexpr std::uint32_t cameraCutFrame{ 40 };
 inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
+// --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
+// headless). Two seconds leave e^-6 of a step at the default speed up (3 per second) and e^-2 at the speed down.
+inline constexpr std::uint32_t autoExposureHoldFrames{ 120 };
+inline constexpr std::uint32_t autoExposureMoveFrames{ 60 };
 // --gameplay: the target's size, small since it renders about 1400 frames.
 inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
 

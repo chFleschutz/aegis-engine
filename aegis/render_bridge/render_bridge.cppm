@@ -68,10 +68,10 @@ private:
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, the main camera's PostProcess (the defaults
 ///        without one), the ambient and directional light, every point light, the environment of the first
-///        aegis::Sky, and 'instances' (kept by an InstanceBridge).
+///        aegis::Sky, 'instances' (kept by an InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time).
 ///        Reads the world, never writes it.
-[[nodiscard]] auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances)
-    -> render_graph::FrameScene;
+[[nodiscard]] auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances,
+    float deltaSeconds) -> render_graph::FrameScene;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an
 ///        InstanceBridge keeps in step with the world. A world is set up (its systems added) when it is created and

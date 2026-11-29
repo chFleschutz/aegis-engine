@@ -9,8 +9,10 @@ struct PushConstants
     bindless::StorageImageDescriptor bloom; // Without a bloom pass: color, with bloomIntensity 0
     int toneMappingMode;
     float bloomIntensity;
-    float exposure;
+    float exposure; // Unless autoExposure
     float gamma;
+    bindless::StorageImageDescriptor exposureImage; // "Exposure": auto exposure's multiplier in texel (0, 0)
+    uint autoExposure;
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -54,7 +56,8 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
     float3 bloomColor = bindless::storage2D(push.bloom)[dispatchID.xy].rgb;
 
     float3 color = sceneColor + push.bloomIntensity * bloomColor;
-    color = applyToneMapping(color * push.exposure);
+    let exposure = push.autoExposure != 0 ? bindless::storage2D(push.exposureImage)[uint2(0, 0)].r : push.exposure;
+    color = applyToneMapping(color * exposure);
     color = pow(color, float3(1.0 / push.gamma));
     finalMap[dispatchID.xy] = float4(color, 1.0);
 }

@@ -355,21 +355,29 @@
     barrier Main/MotionVectors: ColorAttachment -> SampledCompute
     barrier Main/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Main/TemporalColor: last frame's SampledCompute -> StorageWrite
-45. Main/Bloom
+45. Main/Auto Exposure
+    use    Main/TemporalColor StorageRead
+    create Main/ExposureHistogram StorageWrite
+    create Main/Exposure StorageWrite
+    barrier Main/TemporalColor: StorageWrite -> StorageRead
+    barrier Main/ExposureHistogram: last frame's StorageWrite -> StorageWrite
+    barrier Main/Exposure: last frame's StorageRead -> StorageWrite
+46. Main/Bloom
     use    Main/TemporalColor StorageRead
     create Main/Bloom StorageWrite
-    barrier Main/TemporalColor: StorageWrite -> StorageRead
     barrier Main/Bloom: undefined -> StorageWrite
-46. Main/Post Processing
+47. Main/Post Processing
     use    Main/TemporalColor StorageRead
     use    Main/Bloom StorageRead
+    use    Main/Exposure StorageRead
     create Main/Final StorageWrite
     barrier Main/Bloom: StorageWrite -> StorageRead
+    barrier Main/Exposure: StorageWrite -> StorageRead
     barrier Main/Final: undefined -> StorageWrite
-47. UI
+48. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite -> ColorAttachment
-48. Present
+49. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -412,6 +420,8 @@ resources
     Main/SceneColor: texture RGBA16_SFLOAT
     Main/LightingUniforms: buffer, host written
     Main/TemporalColor: texture RGBA16_SFLOAT, history pair
+    Main/ExposureHistogram: buffer
+    Main/Exposure: texture R32_SFLOAT, persistent
     Main/Bloom: texture RGBA16_SFLOAT
     Main/Final: texture RGBA16_SFLOAT
     MainShadow0/CameraData: buffer, host written

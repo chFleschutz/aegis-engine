@@ -200,11 +200,12 @@ auto InstanceBridge::onDynamicDestroy(entt::registry& registry, entt::entity ent
 
 // Frame scene ----------------------------------------------------------------------------------------
 
-auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances) -> render_graph::FrameScene
+auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances, float deltaSeconds)
+    -> render_graph::FrameScene
 {
     using render_graph::FrameScene;
     auto& registry = world.registry();
-    FrameScene scene{ .instances = instances };
+    FrameScene scene{ .instances = instances, .deltaSeconds = deltaSeconds };
 
     auto& view = scene.views.emplace_back(FrameScene::View{ .name = std::string{ render_graph::names::mainView } });
     if (const auto camera = world.mainCamera(); camera && registry.has<CameraMatrices, GlobalTransform>(camera))
@@ -222,7 +223,14 @@ auto extractFrameScene(world::World& world, const render_graph::InstanceStore& i
         scene.postProcess = FrameScene::PostProcess{
             .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_graph::ToneMapping::Reinhard
                                                                          : render_graph::ToneMapping::Aces,
+            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_graph::ExposureMode::Auto
+                                                                        : render_graph::ExposureMode::Manual,
             .exposure = settings.exposure,
+            .exposureCompensation = settings.exposureCompensation,
+            .minExposure = settings.minExposure,
+            .maxExposure = settings.maxExposure,
+            .adaptationSpeedUp = settings.adaptationSpeedUp,
+            .adaptationSpeedDown = settings.adaptationSpeedDown,
             .gamma = settings.gamma,
             .bloomIntensity = settings.bloomIntensity,
             .bloomThreshold = settings.bloomThreshold,

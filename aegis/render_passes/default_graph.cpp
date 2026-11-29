@@ -108,6 +108,7 @@ auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const Vi
     graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow).addRenderSystem<StaticMeshRenderSystem>(Technique::Forward);
     graph.add<TransparentPass>(scene, desc.pipelines, view.index).addRenderSystem<PointLightRenderSystem>();
     graph.add<TemporalAaPass>(scene, desc.pipelines, desc.settings.temporalAa, view.index);
+    graph.add<AutoExposurePass>(scene, desc.pipelines, view.index);
     graph.add<BloomPass>(scene, desc.pipelines, desc.settings.bloom);
     graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .targetEncodes = desc.targetEncodes() });
 }
