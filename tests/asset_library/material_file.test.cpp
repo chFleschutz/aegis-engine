@@ -1,0 +1,147 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.math;
+import aegis.reflect;
+import aegis.serialize;
+
+namespace
+{
+using namespace aegis;
+using assets::AssetId;
+
+// A non-null texture pointer the template stores and never dereferences (a real Texture needs a device). The pointers
+// repeat every 8 calls; a test that compares them makes fewer.
+auto fakeTexture() -> std::shared_ptr<assets::Texture>
+{
+    static std::array<char, 8> storage{};
+    static std::size_t next{ 0 };
+    return std::shared_ptr<assets::Texture>{ std::shared_ptr<void>{}, reinterpret_cast<assets::Texture*>(&storage[next++ % storage.size()]) };
+}
+
+// The unlit template: a colour, its map and a cutoff.
+auto unlitTemplate() -> std::shared_ptr<const assets::MaterialTemplate>
+{
+    static const auto created = [] {
+        const assets::DefaultTextures textures{ .white = fakeTexture(), .black = fakeTexture(), .normal = fakeTexture() };
+        assets::MaterialTemplateDesc desc{
+            .surface = "unlit",
+            .parameters = {
+                { .name = "color", .defaultValue = math::Float3{ 1.0f } },
+                { .name = "colorMap", .defaultValue = assets::DefaultTexture::White },
+                { .name = "cutoff", .defaultValue = 0.5f },
+            },
+        };
+        const assets::SurfaceBlock block{
+            .fields = {
+                { .name = "color", .offset = 0, .size = 12, .type = assets::ParameterType::Vec3 },
+                { .name = "colorMap", .offset = 12, .size = 8, .type = assets::ParameterType::Texture },
+                { .name = "cutoff", .offset = 20, .size = 4, .type = assets::ParameterType::Float },
+            },
+            .size = 24,
+        };
+        auto materialTemplate = assets::MaterialTemplate::create(desc, block, textures);
+        REQUIRE(materialTemplate);
+        return std::make_shared<const assets::MaterialTemplate>(std::move(*materialTemplate));
+    }();
+    return created;
+}
+
+// The parameter values of a material file of the PBR template with 'parameters' (the members' text).
+auto fileOf(std::string_view parameters, AssetId templateId = assets::engine::pbrTemplate) -> serialize::MaterialFile
+{
+    auto file = serialize::parseMaterial(std::format(R"({{ "type": "Material", "id": "00000000000000bb", "version": 1, "template": "{:016x}", "parameters": {{ {} }} }})",
+        templateId.value, parameters));
+    REQUIRE(file);
+    return std::move(*file);
+}
+
+auto noTextures(AssetId) -> std::shared_ptr<assets::Texture>
+{
+    FAIL("no texture is loaded");
+    return nullptr;
+}
+}
+
+TEST_SUITE("detail::materialFileTemplate")
+{
+    TEST_CASE("the PBR template's ID names the given template")
+    {
+        const auto pbr = unlitTemplate();
+        const auto found = detail::materialFileTemplate(fileOf(""), pbr);
+        REQUIRE(found);
+        CHECK(*found == pbr);
+    }
+
+    TEST_CASE("another ID is no template, named in the error")
+    {
+        const auto found = detail::materialFileTemplate(fileOf("", AssetId{ 0xcc }), unlitTemplate());
+        REQUIRE_FALSE(found);
+        CHECK(found.error().contains(std::format("{}", AssetId{ 0xcc })));
+    }
+}
+
+TEST_SUITE("detail::materialFileValue")
+{
+    TEST_CASE("reads a value as the kind of the parameter's default")
+    {
+        const auto file = fileOf(R"("color": [0.25, 0.5, 0.75], "cutoff": 0.25)");
+        REQUIRE(file.parameters.items.size() == 2);
+        for (const auto& value : file.parameters.items)
+        {
+            CAPTURE(value.key);
+            const auto converted = detail::materialFileValue(*unlitTemplate(), value, noTextures);
+            REQUIRE(converted);
+            if (value.key == "color")
+            {
+                const auto* color = std::get_if<math::Float3>(&*converted);
+                REQUIRE(color);
+                CHECK(color->x == 0.25f);
+                CHECK(color->y == 0.5f);
+                CHECK(color->z == 0.75f);
+            }
+            else
+            {
+                CHECK(std::get<float>(*converted) == 0.25f);
+            }
+        }
+    }
+
+    TEST_CASE("a texture loads by its ID")
+    {
+        const auto file = fileOf(R"("colorMap": "00000000000000dd")");
+        const auto texture = fakeTexture();
+        std::vector<AssetId> loaded;
+        const auto load = [&](AssetId id) {
+            loaded.push_back(id);
+            return texture;
+        };
+        const auto converted = detail::materialFileValue(*unlitTemplate(), file.parameters.items.at(0), load);
+        REQUIRE(converted);
+        CHECK(std::get<std::shared_ptr<assets::Texture>>(*converted) == texture);
+        CHECK(loaded == std::vector<AssetId>{ AssetId{ 0xdd } });
+    }
+
+    TEST_CASE("a parameter the template lacks is an error naming it")
+    {
+        const auto file = fileOf(R"("roughness": 0.5)");
+        const auto converted = detail::materialFileValue(*unlitTemplate(), file.parameters.items.at(0), noTextures);
+        REQUIRE_FALSE(converted);
+        CHECK(converted.error().contains("no parameter 'roughness'"));
+    }
+
+    TEST_CASE("a value of another kind is an error naming the parameter")
+    {
+        for (const std::string_view parameters : { R"("cutoff": [1, 2, 3])", R"("colorMap": 7)" })
+        {
+            CAPTURE(parameters);
+            const auto file = fileOf(parameters);
+            const auto& value = file.parameters.items.at(0);
+            const auto converted = detail::materialFileValue(*unlitTemplate(), value, noTextures);
+            REQUIRE_FALSE(converted);
+            CHECK(converted.error().starts_with(std::format("'{}': ", value.key)));
+        }
+    }
+}

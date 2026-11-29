@@ -1,5 +1,20 @@
 aegis_add_test(
     asset_library
-    SOURCES asset_cache.test.cpp error.test.cpp
-    LIBS aegis-asset-library aegis-core
+    SOURCES
+        asset_cache.test.cpp
+        asset_library.test.cpp
+        error.test.cpp
+        material_file.test.cpp
+        model_parts.test.cpp
+    LIBS
+        aegis-asset-library
+        aegis-audio # AudioSource, whose clip a scene's components name
+        aegis-core
+        aegis-paths # The engine content and the compiled shaders' layouts
+)
+
+# asset_library.test.cpp copies the mono tone of the audio tests into its projects.
+target_compile_definitions(
+    aegis-tests-asset_library
+    PRIVATE AEGIS_TEST_AUDIO_DIR="${PROJECT_SOURCE_DIR}/tests/audio/data"
 )
