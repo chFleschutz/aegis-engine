@@ -68,6 +68,14 @@ public:
     [[nodiscard]] static auto create(rhi::Device& device, std::uint32_t framesInFlight, const Sources& sources = Sources::standard())
         -> std::expected<AssetLibrary, AssetLibraryError>;
 
+    /// @brief A library without a device, for code that needs no GPU asset (the unit tests): it scans 'sources' and
+    ///        loads scene files, audio clips and the types registered with registerLoader as one with a device does.
+    ///        The GPU types (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model)
+    ///        fail to load, with no fallback; createMaterial and copyMaterial fail, defaults() is empty and
+    ///        defaultEnvironment() has no maps.
+    /// @return ReadFailed if the sources cannot be scanned.
+    [[nodiscard]] static auto create(const Sources& sources) -> std::expected<AssetLibrary, AssetLibraryError>;
+
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
     ///        with '/') and a sub-asset key ("" for the file's main asset).
     [[nodiscard]] auto find(std::string_view path, std::string_view key = {}) const -> std::optional<assets::AssetId>;
