@@ -644,43 +644,17 @@ private:
         return std::move(*material);
     }
 
-    // The template a material file names. Only one exists until custom shaders: the engine content's PBR template,
-    // built in code.
+    // The template a material file names (detail::materialFileTemplate).
     auto fileTemplate(const serialize::MaterialFile& file) const -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, std::string>
     {
-        if (AssetId{ file.templateId } != assets::engine::pbrTemplate)
-            return std::unexpected{ std::format("{} is not a material template", AssetId{ file.templateId }) };
-        return m_defaults.pbrTemplate;
+        return detail::materialFileTemplate(file, m_defaults.pbrTemplate);
     }
 
-    // A material file's value of the parameter 'value.key', read as the kind of the parameter's default. A texture
-    // loads by its ID (the checker if it fails).
+    // A material file's value of the parameter 'value.key' (detail::materialFileValue). A texture loads by its ID (the
+    // checker if it fails).
     auto convertParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value) -> std::expected<assets::MaterialValue, std::string>
     {
-        const auto* parameter = materialTemplate.parameter(value.key);
-        if (!parameter)
-            return std::unexpected{ std::format("the template has no parameter '{}'", value.key) };
-
-        return std::visit(
-            [&](const auto& defaultValue) -> std::expected<assets::MaterialValue, std::string> {
-                using T = std::decay_t<decltype(defaultValue)>;
-                if constexpr (std::same_as<T, std::shared_ptr<assets::Texture>>)
-                {
-                    auto textureId = reflect::fromNode(reflect::FieldKind::AssetRef, value);
-                    if (!textureId)
-                        return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(textureId.error())) };
-                    return m_cache.load<assets::Texture>(AssetId{ std::get<std::uint64_t>(*textureId) }).shared();
-                }
-                else
-                {
-                    using Conversion = reflect::FieldConversion<T>;
-                    auto read = reflect::fromNode(Conversion::kind, value).and_then(Conversion::fromValue);
-                    if (!read)
-                        return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(read.error())) };
-                    return *read;
-                }
-            },
-            parameter->defaultValue);
+        return detail::materialFileValue(materialTemplate, value, [this](AssetId id) { return m_cache.load<assets::Texture>(id).shared(); });
     }
 
     // Loads the model file that 'part' belongs to, which fills the slots of all its parts.
@@ -790,43 +764,44 @@ private:
         auto& [sidecar, keepReason] = modelSidecar;
         const auto known = sidecar.subAssets.size();
 
+        // The parts' keys depend on the names and on which primitives have a material of the file
+        std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
+        detail::ModelShape shape;
+        for (const auto& material : model.materials)
+        {
+            shape.materials.push_back(material.name);
+            materialRefs.emplace(material.material.get(), AssetRef<assets::Material>{});
+        }
+        for (const auto& mesh : model.meshes)
+        {
+            auto& meshShape = shape.meshes.emplace_back(detail::ModelShape::Mesh{ .name = mesh.name, .fileMaterial = {} });
+            for (const auto& primitive : mesh.primitives)
+                meshShape.fileMaterial.push_back(materialRefs.contains(primitive.material.get()));
+        }
+        auto partKeys = detail::modelPartKeys(imageKeys, shape, keys);
+        if (!partKeys)
+            return std::unexpected{ std::move(partKeys.error()) };
+
         std::vector<std::pair<std::string, AssetId>> parts;
         const auto addPart = [&](const std::string& key) {
             const auto id = sidecar.subAssetId(key);
             parts.emplace_back(key, id);
             return id;
         };
-
         std::vector<AssetId> textureIds, materialIds;
-        for (const auto& key : imageKeys) // Model::textures holds the embedded images in this order
-        {
-            if (!key.empty())
-                textureIds.push_back(addPart(key));
-        }
-        std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
-        for (std::size_t i = 0; i < model.materials.size(); ++i)
-        {
-            auto key = keys.name("Material", model.materials[i].name, i);
-            if (!key)
-                return std::unexpected{ std::move(key.error()) };
-            materialIds.push_back(addPart(*key));
-            materialRefs.emplace(model.materials[i].material.get(), AssetRef<assets::Material>{});
-        }
+        for (const auto& key : partKeys->textures)
+            textureIds.push_back(addPart(key));
+        for (const auto& key : partKeys->materials)
+            materialIds.push_back(addPart(key));
         std::vector<std::vector<AssetId>> meshIds;
-        AssetId defaultMaterialId; // Of the load's default material, if a primitive has no material of the file
-        for (std::size_t i = 0; i < model.meshes.size(); ++i)
+        for (const auto& primitives : partKeys->meshes)
         {
-            auto key = keys.name("StaticMesh", model.meshes[i].name, i);
-            if (!key)
-                return std::unexpected{ std::move(key.error()) };
             auto& ids = meshIds.emplace_back();
-            for (std::size_t j = 0; j < model.meshes[i].primitives.size(); ++j)
-            {
-                ids.push_back(addPart(assets::SubAssetKeys::withIndex(*key, j)));
-                if (!defaultMaterialId.valid() && !materialRefs.contains(model.meshes[i].primitives[j].material.get()))
-                    defaultMaterialId = addPart(std::string{ assets::SubAssetKeys::defaultMaterial });
-            }
+            for (const auto& key : primitives)
+                ids.push_back(addPart(key));
         }
+        // Of the load's default material, if a primitive has no material of the file
+        const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
 
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
         if (auto added = m_database.addSubAssets(entry.root, entry.path, parts); !added)
