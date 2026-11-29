@@ -600,6 +600,21 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(changes->empty());
     }
 
+    // addFile stamps the sidecar and its source by path, a rescan by its directory walk: the stamps must agree
+    TEST_CASE("a foreign file added after the scan is no change for the next rescan, which reads no file")
+    {
+        TempRoot root;
+        auto database = AssetDatabase::scan({ .roots = { { root.path } }, .createSidecars = true });
+        REQUIRE(database);
+
+        root.write("wood.png", "source");
+        REQUIRE(database->addFile(0, "wood.png"));
+        const auto changes = database->rescan();
+        REQUIRE(changes);
+        CHECK(changes->empty());
+        CHECK(database->filesRead() == 0);
+    }
+
     TEST_CASE("parts added after the scan stay through a rescan and in the index")
     {
         TempRoot root;

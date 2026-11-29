@@ -191,6 +191,20 @@ auto stampOf(const std::filesystem::path& file) -> FileStamp
     return { static_cast<std::int64_t>(time.time_since_epoch().count()), static_cast<std::uint64_t>(size) };
 }
 
+// The stamp of a file met by a directory walk. On Windows the entry holds it from the walk, where asking the path
+// opens the file each time; the editor rescans the whole content folder twice a second (hot reload).
+auto stampOf(const std::filesystem::directory_entry& file) -> FileStamp
+{
+    std::error_code ec;
+    const auto time = file.last_write_time(ec);
+    if (ec)
+        return {};
+    const auto size = file.file_size(ec);
+    if (ec)
+        return {};
+    return { static_cast<std::int64_t>(time.time_since_epoch().count()), static_cast<std::uint64_t>(size) };
+}
+
 auto loadIndex(const std::filesystem::path& indexFile) -> IndexFile
 {
     IndexFile index;
@@ -324,7 +338,8 @@ auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> s
 
         std::vector<std::string> allPaths;
         std::vector<std::filesystem::path> files;
-        std::vector<std::filesystem::path> sources; // Foreign files that may need a sidecar
+        std::vector<std::filesystem::path> sources;        // Foreign files that may need a sidecar
+        std::unordered_map<std::string, FileStamp> walked; // The regular files' stamps, by relative path
         // An error while walking ends the walk, so it fails the scan instead of leaving assets out.
         std::error_code walkError;
         for (auto it = std::filesystem::recursive_directory_iterator{ rootPath, walkError };
@@ -341,6 +356,7 @@ auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> s
                 continue;
             const auto relative = it->path().lexically_relative(rootPath).generic_string();
             allPaths.push_back(relative);
+            walked.emplace(relative, stampOf(*it));
             if (isSidecar(it->path()) || isNativeFile(it->path()))
                 files.push_back(it->path());
             else if (database.m_desc.createSidecars && !roots[root].readOnly && !importerFor(it->path()).empty())
@@ -351,7 +367,7 @@ auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> s
                 std::format("cannot read the asset root '{}': {}", rootPath.generic_string(), walkError.message()));
         for (const auto& source : sources)
         {
-            if (std::filesystem::exists(sidecarPath(source), ec))
+            if (walked.contains(sidecarPath(source).lexically_relative(rootPath).generic_string()))
                 continue;
             auto meta = createSidecar(source);
             if (!meta)
@@ -367,7 +383,22 @@ auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> s
         for (const auto& file : files)
         {
             const auto relative = file.lexically_relative(rootPath).generic_string();
-            auto record = AssetDatabase::record(root, relative, file);
+            // As record() makes it, with the stamps from the walk; a sidecar this scan created is not in it
+            auto record = [&] {
+                const auto stamp = walked.find(relative);
+                if (stamp == walked.end())
+                    return AssetDatabase::record(root, relative, file);
+                IndexedFile walkedRecord{ root, relative, stamp->second.modified, stamp->second.size, {} };
+                // The source of a sidecar is its path without ".meta"; a native file is its own
+                const auto source = isSidecar(file) ? walked.find(relative.substr(0, relative.size() - sidecarExtension.size())) : stamp;
+                walkedRecord.sourceExists = source != walked.end();
+                if (walkedRecord.sourceExists)
+                {
+                    walkedRecord.sourceModified = source->second.modified;
+                    walkedRecord.sourceSize = source->second.size;
+                }
+                return walkedRecord;
+            }();
 
             std::optional<std::vector<AssetEntry>> entries;
             if (const auto found = cachedFiles.find({ root, relative });
