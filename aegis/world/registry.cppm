@@ -189,16 +189,17 @@ public:
     /// @brief Detaches every child of the entity
     auto removeChildren(Entity entity) -> std::expected<void, HierarchyError>;
 
-    /// @brief Counts the changes to the set of static entities: it grows with every invalidateStatic()
-    ///        and markStaticDirty(). Consumers that cache the static set (the GPU-driven instance buffers)
-    ///        rebuild it when the version differs from the one they built.
+    /// @brief Counts the changes to the static entities that consumers cannot follow entity by entity: it grows with
+    ///        every invalidateStatic(). Consumers that cache the static set (the instance bridge) read all of it again
+    ///        when the version differs from the one they read; single entities they follow through RenderDirtyTag.
     [[nodiscard]] auto staticVersion() const noexcept -> std::uint64_t { return m_staticVersion; }
 
-    /// @brief The static set changed (an instance came or went, or moved between static and dynamic).
+    /// @brief Everything static may have changed (the registry was cleared, the world began, a shared mesh or
+    ///        material was reloaded): consumers read the whole static set again.
     auto invalidateStatic() noexcept -> void { ++m_staticVersion; }
 
     /// @brief A static entity's Transform (or its ancestors') was edited. Its global transform and its
-    ///        descendants' are recomputed by the TransformSystem, and the static set is invalidated.
+    ///        descendants' are recomputed by the TransformSystem, which tags each of them with RenderDirtyTag.
     auto markStaticDirty(Entity entity) -> void;
 
     /// @brief Changes whenever what a hierarchy view shows may have changed: an entity created or destroyed, a parent

@@ -128,13 +128,48 @@ TEST_SUITE("world::TransformSystem static dirty")
         CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 0.0f, 0.0f })); // Static: frozen
 
         registry.markStaticDirty(parent);
-        const auto marked = registry.staticVersion();
         system.onUpdate(registry, 0.0f);
 
         CHECK(near(registry.get<GlobalTransform>(parent).location(), { 0.0f, 5.0f, 0.0f }));
         CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 5.0f, 0.0f }));
         CHECK(!registry.has<aegis::StaticDirtyTag>(parent));
-        CHECK(registry.staticVersion() != marked); // Whoever rebuilt after the mark rebuilds again
+    }
+
+    TEST_CASE("tags the recomputed subtree render-dirty and leaves the static version alone")
+    {
+        Registry registry;
+        const auto root = registry.create("root");
+        const auto parent = registry.create("parent");
+        const auto child = registry.create("child");
+        const auto grandchild = registry.create("grandchild");
+        const auto sibling = registry.create("sibling");
+        REQUIRE(registry.setParent(parent, root));
+        REQUIRE(registry.setParent(child, parent));
+        REQUIRE(registry.setParent(grandchild, child));
+        REQUIRE(registry.setParent(sibling, root));
+
+        TransformSystem system;
+        system.onBegin(registry);
+        registry.markStaticDirty(parent);
+        const auto before = registry.staticVersion();
+        system.onUpdate(registry, 0.0f);
+
+        CHECK(registry.has<aegis::RenderDirtyTag>(parent));
+        CHECK(registry.has<aegis::RenderDirtyTag>(child));
+        CHECK(registry.has<aegis::RenderDirtyTag>(grandchild));
+        CHECK(!registry.has<aegis::RenderDirtyTag>(root));
+        CHECK(!registry.has<aegis::RenderDirtyTag>(sibling));
+        CHECK(registry.staticVersion() == before);
+    }
+
+    TEST_CASE("begin moves the static version")
+    {
+        Registry registry;
+        registry.create();
+        TransformSystem system;
+        const auto before = registry.staticVersion();
+        system.onBegin(registry);
+        CHECK(registry.staticVersion() != before);
     }
 
     TEST_CASE("leaves the static version alone when nothing is marked")
@@ -242,11 +277,11 @@ TEST_SUITE("world::TransformSystem DynamicTag at run time")
         // Moved and made static in the same frame: the move still counts, for the static child too
         registry.get<Transform>(entity).location = { 4.0f, 0.0f, 0.0f };
         registry.remove<DynamicTag>(entity);
-        const auto before = registry.staticVersion();
         scene.update(0.0f);
         CHECK(near(registry.get<GlobalTransform>(entity).location(), { 4.0f, 0.0f, 0.0f }));
         CHECK(near(registry.get<GlobalTransform>(child).location(), { 5.0f, 0.0f, 0.0f }));
-        CHECK(registry.staticVersion() != before); // The static set it joined is rebuilt
+        CHECK(registry.has<aegis::RenderDirtyTag>(entity)); // Read again where it froze
+        CHECK(registry.has<aegis::RenderDirtyTag>(child));
 
         registry.get<Transform>(entity).location = { 8.0f, 0.0f, 0.0f };
         scene.update(0.0f);

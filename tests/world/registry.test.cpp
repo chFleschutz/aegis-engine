@@ -392,19 +392,17 @@ TEST_SUITE("world::Registry")
         CHECK(!registry.valid(entity));
     }
 
-    TEST_CASE("markStaticDirty tags the entity and moves the static version")
+    TEST_CASE("markStaticDirty tags the entity and leaves the static version alone")
     {
         Registry registry;
         const auto entity = registry.create();
         const auto before = registry.staticVersion();
 
         registry.markStaticDirty(entity);
-        CHECK(registry.staticVersion() != before);
         CHECK(registry.has<aegis::StaticDirtyTag>(entity));
-
-        const auto marked = registry.staticVersion();
-        registry.markStaticDirty(entity); // Marking again is fine and still moves the version
-        CHECK(registry.staticVersion() != marked);
+        registry.markStaticDirty(entity); // Marking again is fine
+        CHECK(registry.has<aegis::StaticDirtyTag>(entity));
+        CHECK(registry.staticVersion() == before);
     }
 
     TEST_CASE("markStaticDirty ignores a null or destroyed entity")

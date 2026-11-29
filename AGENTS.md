@@ -166,10 +166,12 @@ profiler; any module may import it.
   rhi}` (rhi keeps `{code, debug location}`), built with `makeError(code, msg)` /
   `makeError(lowerError, msg)` and printed only through the module's `describe(const Error&)`. A
   layer adds context and copies the cause; it never re-stringifies.
-- *Static/dynamic entities:* entity create/destroy and
-  `Mesh`/`Material` add/remove bump a static-set version through the entt signals and the static set
-  is rebuilt. Moving a static entity is explicit: the editor calls `markStaticDirty(entity)` after
-  gizmo/inspector edits, and scripts that move their entity use `DynamicTag`.
+- *Static/dynamic entities:* the instance bridge follows `MeshRenderer` add/remove (an entity's
+  destroy included) and `DynamicTag` changes through the entt signals, and re-reads only the static entities that changed (its dirty
+  list and `RenderDirtyTag`); the static version means "read everything again" (connect, clear,
+  begin, an asset reload). Moving a static entity is explicit: the editor calls
+  `markStaticDirty(entity)` after gizmo/inspector edits, and scripts that move their entity use
+  `DynamicTag`.
 
 **Link visibility:** link a library `PUBLIC` when its `.cppm` module interfaces import it (or export
 its names, like EnTT from `aegis-world`), `PRIVATE` when only `.cpp` implementation units use it.

@@ -33,43 +33,142 @@ TEST_SUITE("render_bridge::InstanceBridge")
         CHECK(store.instanceCount() == 0);
     }
 
-    TEST_CASE("the static version moves when mesh renderers come and go")
+    TEST_CASE("mesh renderers that come and go leave the static version alone")
     {
         aegis::world::Registry scene;
         InstanceStore store;
         InstanceBridge bridge{ store };
         bridge.connect(scene);
         const auto entity = scene.create();
+        const auto version = scene.staticVersion();
 
-        auto version = scene.staticVersion();
         scene.add<aegis::MeshRenderer>(entity);
-        CHECK(scene.staticVersion() != version);
-
-        version = scene.staticVersion();
         scene.remove<aegis::MeshRenderer>(entity);
-        CHECK(scene.staticVersion() != version);
-
         scene.add<aegis::MeshRenderer>(entity);
-        version = scene.staticVersion();
         scene.destroy(entity);
-        CHECK(scene.staticVersion() != version);
+        CHECK(scene.staticVersion() == version);
     }
 
-    TEST_CASE("the static version moves when an entity changes between static and dynamic")
+    TEST_CASE("an entity that changes between static and dynamic leaves the static version alone")
     {
         aegis::world::Registry scene;
         InstanceStore store;
         InstanceBridge bridge{ store };
         bridge.connect(scene);
         const auto entity = scene.create();
+        const auto version = scene.staticVersion();
 
-        auto version = scene.staticVersion();
         scene.add<aegis::DynamicTag>(entity);
-        CHECK(scene.staticVersion() != version);
-
-        version = scene.staticVersion();
         scene.remove<aegis::DynamicTag>(entity);
-        CHECK(scene.staticVersion() != version);
+        CHECK(scene.staticVersion() == version);
+    }
+
+    TEST_CASE("sync reads every static renderer after connect, then only the changed ones")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        for (int i = 0; i < 3; ++i)
+            scene.add<aegis::MeshRenderer>(scene.create());
+        bridge.connect(scene);
+
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 3);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0);
+    }
+
+    TEST_CASE("sync reads a new renderer, a renderer tagged render-dirty and an entity that became static alone")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+        for (int i = 0; i < 3; ++i)
+            scene.add<aegis::MeshRenderer>(scene.create());
+        bridge.sync();
+
+        const auto added = scene.create();
+        scene.add<aegis::MeshRenderer>(added);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 1);
+
+        scene.add<aegis::RenderDirtyTag>(added);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 1);
+        CHECK(!scene.has<aegis::RenderDirtyTag>(added));
+
+        scene.add<aegis::DynamicTag>(added);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0); // Read as a dynamic instance
+        scene.remove<aegis::DynamicTag>(added);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 1);
+
+        scene.destroy(added);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0);
+    }
+
+    TEST_CASE("sync reads every static renderer again when the static version moved or the registry was cleared")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+        for (int i = 0; i < 3; ++i)
+            scene.add<aegis::MeshRenderer>(scene.create());
+        bridge.sync();
+
+        scene.invalidateStatic();
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 3);
+
+        scene.clear();
+        scene.add<aegis::MeshRenderer>(scene.create());
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 1);
+    }
+
+    TEST_CASE("sync after one static edit reads only the edited subtree")
+    {
+        aegis::world::World world;
+        world.addSystem<aegis::world::TransformSystem>();
+        auto& scene = world.registry();
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+
+        const auto parent = scene.create("parent");
+        const auto child = scene.create("child");
+        REQUIRE(scene.setParent(child, parent));
+        scene.add<aegis::MeshRenderer>(parent);
+        scene.add<aegis::MeshRenderer>(child);
+        std::vector<aegis::world::Entity> others;
+        for (int i = 0; i < 4; ++i)
+        {
+            others.push_back(scene.create());
+            scene.add<aegis::MeshRenderer>(others.back());
+        }
+        world.begin();
+        world.update(0.0f);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 6);
+        world.update(0.0f);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0);
+
+        scene.get<aegis::Transform>(parent).location.x = 2.0f;
+        scene.markStaticDirty(parent);
+        world.update(0.0f);
+        CHECK(scene.has<aegis::RenderDirtyTag>(parent));
+        CHECK(scene.has<aegis::RenderDirtyTag>(child));
+        for (const auto other : others)
+            CHECK(!scene.has<aegis::RenderDirtyTag>(other));
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 2);
+        CHECK(!scene.has<aegis::RenderDirtyTag>(parent));
+        CHECK(!scene.has<aegis::RenderDirtyTag>(child));
     }
 
     TEST_CASE("a new static renderer is marked for a transform update, a dynamic one is not")
@@ -142,8 +241,9 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.connect(scene);
         bridge.disconnect();
 
-        const auto before = scene.staticVersion();
-        scene.add<aegis::MeshRenderer>(scene.create());
-        CHECK(scene.staticVersion() == before);
+        const auto entity = scene.create();
+        scene.add<aegis::MeshRenderer>(entity);
+        CHECK(!scene.has<aegis::RenderInstance>(entity));
+        CHECK(!scene.has<aegis::StaticDirtyTag>(entity));
     }
 }

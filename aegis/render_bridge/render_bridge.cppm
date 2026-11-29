@@ -21,9 +21,11 @@ struct RenderInstance
 ///        are followed through the registry's signals; what an instance draws is read by sync(). Each renderer's
 ///        entity holds the id of its instance in a RenderInstance.
 ///
-///        Static entities follow the static/dynamic rule (aegis::DynamicTag): sync() reads them again only when
-///        the registry's static version changed. It also reports every change to the static set to that version,
-///        and marks new static entities dirty so the TransformSystem computes their global transforms.
+///        Static entities follow the static/dynamic rule (aegis::DynamicTag): sync() reads only the ones that changed
+///        since the last sync, which are the new renderers, entities that became static, and those tagged with
+///        aegis::RenderDirtyTag (a recomputed global transform or a changed renderer). It reads all of them again when
+///        the registry's static version moved (connect, a cleared registry, a world that began). New static entities
+///        are marked dirty so the TransformSystem computes their global transforms.
 class InstanceBridge
 {
 public:
@@ -42,9 +44,14 @@ public:
     auto disconnect() -> void;
 
     /// @brief Brings the store up to date with the world, after its update: every dynamic instance, the static
-    ///        ones if the static version changed, and the batches of materials whose variant changed (static
-    ///        instances included). A renderer is drawn while it has a mesh and a material.
+    ///        ones that changed (all of them if the static version moved), and the batches of materials whose variant
+    ///        changed (static instances included). Removes every RenderDirtyTag. A renderer is drawn while it has a
+    ///        mesh and a material.
     auto sync() -> void;
+
+    /// @brief The static entities the last sync() read: all of them after the static version moved, otherwise the
+    ///        ones that changed since the sync before.
+    [[nodiscard]] auto staticReadCount() const noexcept -> std::size_t { return m_staticReads; }
 
 private:
     auto onRendererConstruct(entt::registry& registry, entt::entity entity) -> void;
@@ -62,6 +69,8 @@ private:
     render_graph::InstanceStore& m_store;
     world::Registry* m_registry{ nullptr };
     std::optional<std::uint64_t> m_syncedVersion; // The static version sync() last read the static entities at
+    std::vector<entt::entity> m_dirty;            // New static renderers and entities that became static, since the last sync
+    std::size_t m_staticReads{ 0 };               // The static entities the last sync() read
     bool m_warned{ false };                       // A renderer could not be stored as it is; logged once
 };
 
