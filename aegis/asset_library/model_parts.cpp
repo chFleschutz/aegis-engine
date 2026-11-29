@@ -1,0 +1,41 @@
+module aegis.asset_library;
+
+import std;
+import aegis.assets;
+
+namespace aegis::detail
+{
+auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& shape, assets::SubAssetKeys& keys)
+    -> std::expected<ModelPartKeys, assets::Error>
+{
+    ModelPartKeys result;
+    for (const auto& key : imageKeys) // Model::textures holds the embedded images in this order
+    {
+        if (!key.empty())
+            result.textures.push_back(key);
+    }
+    for (std::size_t i = 0; i < shape.materials.size(); ++i)
+    {
+        auto key = keys.name("Material", shape.materials[i], i);
+        if (!key)
+            return std::unexpected{ std::move(key.error()) };
+        result.materials.push_back(std::move(*key));
+    }
+    for (std::size_t i = 0; i < shape.meshes.size(); ++i)
+    {
+        const auto& mesh = shape.meshes[i];
+        auto key = keys.name("StaticMesh", mesh.name, i);
+        if (!key)
+            return std::unexpected{ std::move(key.error()) };
+        auto& primitives = result.meshes.emplace_back();
+        for (std::size_t j = 0; j < mesh.fileMaterial.size(); ++j)
+        {
+            primitives.push_back(assets::SubAssetKeys::withIndex(*key, j));
+            // Primitives without a material of the file share the load's one default material (see Loader)
+            if (!result.defaultMaterial && !mesh.fileMaterial[j])
+                result.defaultMaterial = std::string{ assets::SubAssetKeys::defaultMaterial };
+        }
+    }
+    return result;
+}
+}

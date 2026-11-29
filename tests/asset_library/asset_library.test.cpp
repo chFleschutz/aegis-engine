@@ -1,0 +1,894 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.audio;
+import aegis.core;
+import aegis.paths;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.world;
+
+// AssetLibrary without a device (AssetLibrary::create(Sources)): what it does that needs no GPU. Loading the GPU
+// asset types, createMaterial and copyMaterial succeed only with a device; aegis-test's verifyAssetLibrary checks those.
+
+namespace
+{
+using namespace aegis;
+using assets::AssetId;
+using assets::AssetRef;
+using assets::AssetState;
+
+constexpr AssetId levelId{ 0x00000000000000a1 };
+constexpr AssetId propId{ 0x00000000000000a2 };
+constexpr AssetId brokenId{ 0x00000000000000a3 };
+constexpr AssetId materialId{ 0x00000000000000a4 };
+constexpr AssetId boxId{ 0x00000000000000b0 };
+constexpr AssetId boxMeshId{ 0x00000000000000b1 };
+constexpr AssetId boxMaterialId{ 0x00000000000000b2 };
+
+// A component of a game whose asset references are no engine component's.
+struct ClipHolder
+{
+    AssetRef<assets::AudioClip> clip;
+    AssetRef<assets::Texture> texture;
+};
+
+// An asset type a game defines.
+struct Dialogue
+{
+    static constexpr std::string_view assetType{ "Dialogue" };
+
+    std::string text;
+};
+
+// The component types the test scenes use: the engine's, the audio source and ClipHolder.
+auto componentTypes() -> const reflect::TypeRegistry&
+{
+    static const auto types = [] {
+        reflect::TypeRegistry registry;
+        REQUIRE(world::registerComponents(registry));
+        REQUIRE(serialize::registerComponents(registry));
+        REQUIRE(audio::registerComponents(registry));
+        auto holder = world::registerComponent<ClipHolder>(registry, "ClipHolder");
+        REQUIRE(holder);
+        holder->field("clip", &ClipHolder::clip).field("texture", &ClipHolder::texture);
+        REQUIRE(holder->status());
+        return registry;
+    }();
+    return types;
+}
+
+// The text of a scene file 'id' with 'entities' (each from entityText).
+auto sceneText(AssetId id, std::initializer_list<std::string> entities) -> std::string
+{
+    std::string list;
+    for (const auto& entity : entities)
+        list += std::format("{}    {}\n", list.empty() ? "" : ",", entity);
+    return std::format(R"({{
+  "type": "Scene",
+  "id": "{:016x}",
+  "version": 1,
+  "types": {{ "AudioSource": 1, "ClipHolder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Sky": 1, "Transform": 1 }},
+  "entities": [
+{}  ]
+}}
+)",
+        id.value, list);
+}
+
+auto entityText(std::uint64_t id, std::string_view name, std::string_view rest = {}) -> std::string
+{
+    return std::format(R"({{ "id": "{:016x}", "name": "{}"{} }})", id, name, rest);
+}
+
+auto componentsText(std::string_view components) -> std::string
+{
+    return std::format(R"(, "components": {{ {} }})", components);
+}
+
+auto materialText(AssetId id) -> std::string
+{
+    return std::format(R"({{ "type": "Material", "id": "{:016x}", "version": 1, "template": "{:016x}", "parameters": {{}} }})", id.value,
+        assets::engine::pbrTemplate.value);
+}
+
+auto readBytes(const std::filesystem::path& path) -> std::string
+{
+    std::ifstream file{ path, std::ios::binary };
+    REQUIRE(file);
+    return std::string{ std::istreambuf_iterator<char>{ file }, {} };
+}
+
+// The mono WAV of the audio tests.
+auto toneWav() -> std::string
+{
+    return readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav");
+}
+
+// A scratch project (its assets in content/) that removes itself, with the engine content beside it. What the library
+// logs while the project lives is kept, not printed.
+class TempProject
+{
+public:
+    TempProject()
+    {
+        static std::atomic<int> counter{ 0 };
+        m_root = std::filesystem::temp_directory_path() / std::format("aegis-library-test-{}-{}", AssetId::generate().toString(), counter++);
+        std::filesystem::create_directories(content());
+        log::setSink([this](log::Level, std::string_view message) { m_messages.emplace_back(message); });
+    }
+    ~TempProject()
+    {
+        log::setSink({});
+        std::error_code error;
+        std::filesystem::remove_all(m_root, error);
+    }
+    TempProject(const TempProject&) = delete;
+    auto operator=(const TempProject&) -> TempProject& = delete;
+
+    [[nodiscard]] auto root() const -> const std::filesystem::path& { return m_root; }
+    [[nodiscard]] auto content() const -> std::filesystem::path { return paths::projectContent(m_root); }
+    [[nodiscard]] auto messages() const -> const std::vector<std::string>& { return m_messages; }
+
+    // Writes 'text' to 'relative' in content/, with a newer modification time than any earlier write, so a rescan
+    // sees the change even when the size stays.
+    void write(const std::string& relative, std::string_view text) const
+    {
+        const auto file = content() / relative;
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream{ file, std::ios::binary } << text;
+        static auto stamp = std::filesystem::file_time_type::clock::now();
+        stamp += std::chrono::seconds{ 2 };
+        std::filesystem::last_write_time(file, stamp);
+    }
+
+    // A model file 'relative' whose sidecar records the IDs of its box mesh and its material.
+    void writeBox(const std::string& relative) const
+    {
+        write(relative, "o box\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        assets::Sidecar sidecar;
+        sidecar.id = boxId;
+        sidecar.importer = "model";
+        sidecar.subAssets.emplace("StaticMesh/box/0", boxMeshId);
+        sidecar.subAssets.emplace("Material/box", boxMaterialId);
+        write(relative + ".meta", assets::writeSidecar(sidecar));
+    }
+
+    [[nodiscard]] auto sources() const -> AssetLibrary::Sources
+    {
+        return { .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = {} };
+    }
+
+    [[nodiscard]] auto library() const -> AssetLibrary
+    {
+        auto library = AssetLibrary::create(sources());
+        REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
+        return std::move(*library);
+    }
+
+private:
+    std::filesystem::path m_root;
+    std::vector<std::string> m_messages;
+};
+
+// A project with a level (a parent with a child, and an instance of the prop), the prop, a scene file whose entity
+// has no ID, a material file, a sound and a model.
+auto writeLevel(const TempProject& project) -> void
+{
+    project.write("scenes/level.scene", sceneText(levelId, {
+                                                               entityText(1, "Parent", R"(, "children": ["0000000000000002"])"),
+                                                               entityText(2, "Child"),
+                                                               entityText(3, "Holder", componentsText(std::format(R"("SceneInstance": {{ "scene": "{:016x}" }})", propId.value))),
+                                                           }));
+    project.write("scenes/prop.scene", sceneText(propId, { entityText(1, "Lamp", R"(, "children": ["0000000000000002"])"), entityText(2, "Bulb") }));
+    project.write("scenes/broken.scene", std::format(R"({{ "type": "Scene", "id": "{:016x}", "version": 1, "entities": [ {{ "name": "No ID" }} ] }})", brokenId.value));
+    project.write("materials/red.material", materialText(materialId));
+    project.write("sounds/tone.wav", toneWav());
+    project.writeBox("models/box.obj");
+}
+
+auto stableId(world::Registry& registry, world::Entity entity) -> std::uint64_t
+{
+    return registry.get<StableId>(entity).value;
+}
+
+auto contains(const std::vector<std::string>& messages, std::string_view part) -> bool
+{
+    return std::ranges::any_of(messages, [part](const std::string& message) { return message.contains(part); });
+}
+}
+
+TEST_SUITE("AssetLibrary::create")
+{
+    TEST_CASE("a library without a device scans the project and the engine content")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto library = project.library();
+
+        const auto* level = library.database().find(levelId);
+        REQUIRE(level);
+        CHECK(level->root == 0);
+        CHECK(level->path == "scenes/level.scene");
+        const auto* checker = library.database().find(assets::engine::checker);
+        REQUIRE(checker);
+        CHECK(checker->root == 1);
+        // New foreign sources get a sidecar
+        CHECK(std::filesystem::exists(project.content() / "sounds/tone.wav.meta"));
+        CHECK_FALSE(library.defaults().pbrTemplate);
+    }
+
+    TEST_CASE("a project without a content folder fails with ReadFailed")
+    {
+        TempProject project;
+        auto sources = project.sources();
+        sources.project = project.root() / "missing";
+        const auto library = AssetLibrary::create(sources);
+        REQUIRE_FALSE(library);
+        CHECK(library.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(library.error().assets);
+    }
+}
+
+TEST_SUITE("AssetLibrary::find")
+{
+    TEST_CASE("gives the ID of a project file and of a part by its key")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto library = project.library();
+        CHECK(library.find("scenes/level.scene") == levelId);
+        CHECK(library.find("models/box.obj") == boxId);
+        CHECK(library.find("models/box.obj", "StaticMesh/box/0") == boxMeshId);
+        CHECK(library.find("models/box.obj", "Material/box") == boxMaterialId);
+    }
+
+    TEST_CASE("gives nothing for an unknown path or key, or for a file of the engine content")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto library = project.library();
+        CHECK_FALSE(library.find("scenes/missing.scene"));
+        CHECK_FALSE(library.find("models/box.obj", "StaticMesh/missing/0"));
+        CHECK_FALSE(library.find("checker.png")); // Paths name the project's files only
+    }
+}
+
+TEST_SUITE("AssetLibrary::id")
+{
+    TEST_CASE("gives the ID of a known path")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto library = project.library();
+        const auto id = library.id("models/box.obj", "Material/box");
+        REQUIRE(id);
+        CHECK(*id == boxMaterialId);
+    }
+
+    TEST_CASE("an unknown path is NotFound naming the path and the key")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto library = project.library();
+        const auto file = library.id("scenes/missing.scene");
+        REQUIRE_FALSE(file);
+        CHECK(file.error().code == AssetLibraryErrorCode::NotFound);
+        CHECK(file.error().message.contains("scenes/missing.scene"));
+
+        const auto part = library.id("models/box.obj", "StaticMesh/missing/0");
+        REQUIRE_FALSE(part);
+        CHECK(part.error().code == AssetLibraryErrorCode::NotFound);
+        CHECK(part.error().message.contains("'models/box.obj' / StaticMesh/missing/0"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::load")
+{
+    TEST_CASE("an audio clip loads once by ID and is shared")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+
+        const auto first = library.loadAudioClip(*tone);
+        REQUIRE(first.state() == AssetState::Ready);
+        CHECK(first->channels == 1);
+        CHECK(first->frames == 4410);
+        const auto second = library.load<assets::AudioClip>(*tone);
+        CHECK(second.slot() == first.slot());
+    }
+
+    TEST_CASE("an unknown ID, another type's ID and a file that does not decode fail with no clip")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.write("sounds/junk.wav", "not audio");
+        auto library = project.library();
+        const auto junk = library.find("sounds/junk.wav");
+        REQUIRE(junk);
+
+        const auto unknown = library.loadAudioClip(AssetId{ 0x0123456789abcdefULL });
+        CHECK(unknown.state() == AssetState::Failed);
+        CHECK_FALSE(unknown);
+        CHECK(unknown.slot()->message == "no asset has this ID");
+
+        const auto scene = library.loadAudioClip(levelId);
+        CHECK(scene.state() == AssetState::Failed);
+        CHECK(scene.slot()->message.contains("'scenes/level.scene' is not an audio file"));
+
+        const auto undecodable = library.loadAudioClip(*junk);
+        CHECK(undecodable.state() == AssetState::Failed);
+        CHECK_FALSE(undecodable);
+        CHECK(undecodable.slot()->message.contains("junk.wav"));
+        // A failure is logged once, when the slot keeps it
+        CHECK(library.loadAudioClip(*junk).slot() == undecodable.slot());
+        CHECK(std::ranges::count_if(project.messages(), [](const std::string& message) { return message.contains("junk.wav"); }) == 1);
+    }
+
+    TEST_CASE("the GPU asset types fail without a device, with no fallback")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto texture = library.loadTexture(assets::engine::checker);
+        const auto mesh = library.loadMesh(boxMeshId);
+        const auto material = library.loadMaterial(materialId);
+        const auto environment = library.loadEnvironment(AssetId{ 0x0123456789abcdefULL });
+        const auto model = library.loadModel(assets::engine::cube);
+        CHECK(texture.state() == AssetState::Failed);
+        CHECK(mesh.state() == AssetState::Failed);
+        CHECK(material.state() == AssetState::Failed);
+        CHECK(environment.state() == AssetState::Failed);
+        CHECK(model.state() == AssetState::Failed);
+        CHECK_FALSE(texture);
+        CHECK_FALSE(mesh);
+        CHECK_FALSE(material);
+        CHECK_FALSE(environment);
+        CHECK_FALSE(model);
+        CHECK(texture.slot()->message.contains("no device"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::registerLoader")
+{
+    TEST_CASE("a game's asset type loads through its loader")
+    {
+        TempProject project;
+        auto library = project.library();
+        constexpr AssetId hello{ 0x1111 };
+        AssetLoader<Dialogue> loader;
+        loader.load = [hello](AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+            if (id != hello)
+                return std::unexpected{ "no such line" };
+            return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
+        };
+        REQUIRE(library.registerLoader<Dialogue>(std::move(loader)));
+
+        const auto line = library.load<Dialogue>(hello);
+        REQUIRE(line.state() == AssetState::Ready);
+        CHECK(line->text == "Hello");
+        CHECK(library.load<Dialogue>(AssetId{ 0x2222 }).state() == AssetState::Failed);
+    }
+
+    TEST_CASE("an engine asset type cannot be registered again")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto registered = library.registerLoader<assets::AudioClip>({});
+        REQUIRE_FALSE(registered);
+        CHECK(registered.error().code == AssetLibraryErrorCode::AlreadyRegistered);
+    }
+
+    TEST_CASE("a type without a loader fails to load")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto line = library.load<Dialogue>(AssetId{ 0x1111 });
+        CHECK(line.state() == AssetState::Failed);
+        CHECK(line.slot()->message.contains("no asset loader"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::add")
+{
+    TEST_CASE("a run-time asset gets a new ID and loads back as itself")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto first = library.add(std::make_shared<Dialogue>(Dialogue{ .text = "Hi" }));
+        const auto second = library.add(std::make_shared<Dialogue>(Dialogue{ .text = "Bye" }));
+        REQUIRE(first.state() == AssetState::Ready);
+        CHECK(first.id().valid());
+        CHECK(first.id() != second.id());
+        CHECK(library.load<Dialogue>(first.id()).get() == first.get());
+        // It is no file: nothing in the database names it
+        CHECK(library.database().find(first.id()) == nullptr);
+    }
+}
+
+TEST_SUITE("AssetLibrary::addFile")
+{
+    TEST_CASE("a scene written after the scan is found by ID once added")
+    {
+        TempProject project;
+        auto library = project.library();
+        project.write("scenes/new.scene", sceneText(propId, { entityText(1, "Lamp") }));
+        CHECK_FALSE(library.find("scenes/new.scene"));
+
+        const auto added = library.addFile("scenes/new.scene");
+        REQUIRE(added);
+        CHECK(*added == propId);
+        CHECK(library.find("scenes/new.scene") == propId);
+    }
+
+    TEST_CASE("a missing file and a file that is no asset fail with ReadFailed naming the path")
+    {
+        TempProject project;
+        project.write("notes.txt", "no asset");
+        auto library = project.library();
+        for (const std::string_view path : { "scenes/missing.scene", "notes.txt" })
+        {
+            CAPTURE(path);
+            const auto added = library.addFile(path);
+            REQUIRE_FALSE(added);
+            CHECK(added.error().code == AssetLibraryErrorCode::ReadFailed);
+            CHECK(added.error().message.contains(path));
+        }
+    }
+}
+
+TEST_SUITE("AssetLibrary::instantiateScene")
+{
+    TEST_CASE("a world's root scene creates its entities with their own IDs and hierarchy")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), levelId));
+
+        auto& registry = world.registry();
+        // Three of the level, and the prop's two under the holder
+        CHECK(registry.entityCount() == 5);
+        const auto parent = registry.find(StableId{ 1 });
+        const auto child = registry.find(StableId{ 2 });
+        const auto holder = registry.find(StableId{ 3 });
+        REQUIRE(parent);
+        REQUIRE(child);
+        REQUIRE(holder);
+        CHECK(registry.get<Name>(parent).name == "Parent");
+        CHECK(registry.get<Parent>(child).entity == parent);
+
+        // The scene the holder names is instantiated under it, its entities' IDs derived from the holder's
+        const auto lamp = registry.find(StableId{ serialize::deriveEntityId(3, 1) });
+        const auto bulb = registry.find(StableId{ serialize::deriveEntityId(3, 2) });
+        REQUIRE(lamp);
+        REQUIRE(bulb);
+        CHECK(registry.get<Parent>(lamp).entity == holder);
+        CHECK(registry.get<Parent>(bulb).entity == lamp);
+        CHECK(registry.get<serialize::SceneInstance>(holder).scene.state() == AssetState::Ready);
+    }
+
+    TEST_CASE("the assets a scene's components name are loaded as they join their entity")
+    {
+        TempProject project;
+        writeLevel(project);
+        const auto tone = std::format("{:016x}", project.library().find("sounds/tone.wav")->value);
+        constexpr AssetId sceneId{ 0x00000000000000c1 };
+        project.write("scenes/assets.scene",
+            sceneText(sceneId, {
+                                   entityText(1, "Speaker", componentsText(std::format(R"("AudioSource": {{ "clip": "{}" }})", tone))),
+                                   entityText(2, "Sky", componentsText(R"("Sky": {})")),
+                                   entityText(3, "Box", componentsText(std::format(R"("MeshRenderer": {{ "mesh": "{:016x}" }})", boxMeshId.value))),
+                               }));
+        auto library = project.library();
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+
+        auto& registry = world.registry();
+        const auto& clip = registry.get<audio::AudioSource>(registry.find(StableId{ 1 })).clip;
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(clip.get() == library.loadAudioClip(clip.id()).get());
+        // A sky without an environment gets the default one
+        const auto& sky = registry.get<Sky>(registry.find(StableId{ 2 }));
+        CHECK(sky.environment.get() == library.defaultEnvironment().get());
+        // Without a device the mesh fails: the renderer holds the failed reference, so it is not drawn
+        const auto& renderer = registry.get<MeshRenderer>(registry.find(StableId{ 3 }));
+        CHECK(renderer.mesh.id() == boxMeshId);
+        CHECK(renderer.mesh.state() == AssetState::Failed);
+        CHECK_FALSE(renderer.material.id().valid());
+    }
+
+    TEST_CASE("a root scene fails for an unknown ID, another type and a file that does not parse, leaving the world unchanged")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const std::array cases{
+            std::pair{ AssetId{ 0x0123456789abcdefULL }, AssetLibraryErrorCode::NotFound },
+            std::pair{ *tone, AssetLibraryErrorCode::WrongType },
+            std::pair{ brokenId, AssetLibraryErrorCode::ReadFailed },
+        };
+        for (const auto& [id, code] : cases)
+        {
+            CAPTURE(id);
+            world::World world;
+            const auto created = library.instantiateScene(world, componentTypes(), id);
+            REQUIRE_FALSE(created);
+            CHECK(created.error().code == code);
+            CHECK(world.registry().entityCount() == 0);
+        }
+        // The parser's error is the cause, with the file's path
+        world::World world;
+        const auto broken = library.instantiateScene(world, componentTypes(), brokenId);
+        REQUIRE_FALSE(broken);
+        CHECK(broken.error().serialize);
+        CHECK(broken.error().message.contains("scenes/broken.scene"));
+    }
+
+    TEST_CASE("a root scene whose IDs the world has fails with InstantiateFailed")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), propId));
+        const auto count = world.registry().entityCount();
+
+        const auto again = library.instantiateScene(world, componentTypes(), propId);
+        REQUIRE_FALSE(again);
+        CHECK(again.error().code == AssetLibraryErrorCode::InstantiateFailed);
+        CHECK(world.registry().entityCount() == count);
+    }
+
+    TEST_CASE("an instance is held by a new entity named after the file, under its parent")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        world::World world;
+        auto& registry = world.registry();
+        const auto parent = registry.create("Parent");
+
+        const auto first = library.instantiateScene(world, componentTypes(), propId, parent, 0x40);
+        REQUIRE(first);
+        CHECK(stableId(registry, *first) == 0x40);
+        CHECK(registry.get<Name>(*first).name == "prop");
+        CHECK(registry.get<Parent>(*first).entity == parent);
+        const auto lamp = registry.find(StableId{ serialize::deriveEntityId(0x40, 1) });
+        REQUIRE(lamp);
+        CHECK(registry.get<Parent>(lamp).entity == *first);
+
+        // A second instance gets IDs of its own, from a random holder ID, and shares the scene file's asset
+        const auto second = library.instantiateScene(world, componentTypes(), propId, world::Entity{});
+        REQUIRE(second);
+        CHECK(registry.entityCount() == 7);
+        CHECK(stableId(registry, *second) != 0x40);
+        CHECK_FALSE(registry.get<Parent>(*second).entity); // A root entity
+        CHECK(registry.get<serialize::SceneInstance>(*second).scene.slot() == registry.get<serialize::SceneInstance>(*first).scene.slot());
+    }
+
+    TEST_CASE("an instance fails for a holder ID in use, a scene that does not load and a model without a device")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), propId, world::Entity{}, 0x40));
+        const auto count = world.registry().entityCount();
+
+        for (const auto id : { propId, brokenId, AssetId{ 0x0123456789abcdefULL }, boxId })
+        {
+            CAPTURE(id);
+            const auto created = library.instantiateScene(world, componentTypes(), id, world::Entity{}, 0x40);
+            REQUIRE_FALSE(created);
+            CHECK(created.error().code == AssetLibraryErrorCode::InstantiateFailed);
+            CHECK(world.registry().entityCount() == count);
+        }
+        const auto broken = library.instantiateScene(world, componentTypes(), brokenId, world::Entity{});
+        REQUIRE_FALSE(broken);
+        CHECK(broken.error().message.contains("scenes/broken.scene"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::resolve")
+{
+    TEST_CASE("loads the references that are IDs without a slot")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto& types = componentTypes();
+
+        serialize::SceneInstance instance;
+        instance.scene = AssetRef<serialize::Scene>{ propId };
+        library.resolve(*types.find<serialize::SceneInstance>(), &instance, types);
+        CHECK(instance.scene.state() == AssetState::Ready);
+        CHECK(instance.scene->entities.size() == 2);
+
+        audio::AudioSource source;
+        source.clip = AssetRef<assets::AudioClip>{ *tone };
+        library.resolve(*types.find<audio::AudioSource>(), &source, types);
+        CHECK(source.clip.state() == AssetState::Ready);
+
+        Sky sky;
+        library.resolve(*types.find<Sky>(), &sky, types);
+        CHECK(sky.environment.get() == library.defaultEnvironment().get());
+
+        // Any other type's asset fields that a member holds, a script's say
+        ClipHolder holder{ .clip = AssetRef<assets::AudioClip>{ *tone }, .texture = AssetRef<assets::Texture>{ assets::engine::checker } };
+        library.resolve(*types.find<ClipHolder>(), &holder, types);
+        CHECK(holder.clip.get() == source.clip.get());
+        CHECK(holder.texture.state() == AssetState::Failed); // No device
+    }
+
+    TEST_CASE("leaves a reference with a slot and an empty one, and fails an unknown ID")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto& types = componentTypes();
+
+        const auto own = AssetRef<assets::AudioClip>::ready(AssetId{ 0x77 }, std::make_shared<assets::AudioClip>());
+        ClipHolder holder{ .clip = own, .texture = {} };
+        library.resolve(*types.find<ClipHolder>(), &holder, types);
+        CHECK(holder.clip.slot() == own.slot());
+        CHECK_FALSE(holder.texture.id().valid());
+        CHECK_FALSE(holder.texture.slot());
+
+        audio::AudioSource source;
+        source.clip = AssetRef<assets::AudioClip>{ AssetId{ 0x0123456789abcdefULL } };
+        library.resolve(*types.find<audio::AudioSource>(), &source, types);
+        CHECK(source.clip.state() == AssetState::Failed);
+    }
+}
+
+TEST_SUITE("AssetLibrary::createMaterial")
+{
+    TEST_CASE("fails with CreateFailed without a device")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto material = library.createMaterial();
+        REQUIRE_FALSE(material);
+        CHECK(material.error().code == AssetLibraryErrorCode::CreateFailed);
+    }
+}
+
+TEST_SUITE("AssetLibrary::copyMaterial")
+{
+    TEST_CASE("a copy of no material is a new one, which fails with CreateFailed without a device")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto copy = library.copyMaterial({});
+        REQUIRE_FALSE(copy);
+        CHECK(copy.error().code == AssetLibraryErrorCode::CreateFailed);
+    }
+}
+
+TEST_SUITE("AssetLibrary::applyMaterialFile")
+{
+    TEST_CASE("fails for an unknown ID, an asset that is no material file and a material that did not load")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        auto file = serialize::parseMaterial(materialText(materialId));
+        REQUIRE(file);
+
+        const std::array cases{
+            std::pair{ AssetId{ 0x0123456789abcdefULL }, AssetLibraryErrorCode::NotFound },
+            std::pair{ levelId, AssetLibraryErrorCode::WrongType },
+            std::pair{ boxMaterialId, AssetLibraryErrorCode::WrongType }, // A model's material is no file
+            std::pair{ materialId, AssetLibraryErrorCode::ReadFailed },   // It needs a device
+        };
+        for (const auto& [id, code] : cases)
+        {
+            CAPTURE(id);
+            const auto applied = library.applyMaterialFile(id, *file);
+            REQUIRE_FALSE(applied);
+            CHECK(applied.error().code == code);
+        }
+        const auto unloaded = library.applyMaterialFile(materialId, *file);
+        REQUIRE_FALSE(unloaded);
+        CHECK(unloaded.error().message.contains("materials/red.material"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::rescan")
+{
+    TEST_CASE("reports the sources changed, added and removed since the scan")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        project.write("scenes/prop.scene", sceneText(propId, { entityText(1, "Lamp") }));
+        project.write("scenes/new.scene", sceneText(AssetId{ 0xc2 }, { entityText(1, "New") }));
+        std::filesystem::remove(project.content() / "scenes/broken.scene");
+
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto paths = [](const std::vector<assets::SourceFile>& files) {
+            std::vector<std::string> result;
+            for (const auto& file : files)
+                result.push_back(file.path);
+            return result;
+        };
+        CHECK(paths(changes->changed) == std::vector<std::string>{ "scenes/prop.scene" });
+        CHECK(paths(changes->added) == std::vector<std::string>{ "scenes/new.scene" });
+        CHECK(paths(changes->removed) == std::vector<std::string>{ "scenes/broken.scene" });
+        CHECK(changes->gone == std::vector<AssetId>{ brokenId });
+        CHECK(library.find("scenes/new.scene") == AssetId{ 0xc2 });
+        CHECK_FALSE(library.find("scenes/broken.scene"));
+    }
+
+    TEST_CASE("a project that cannot be scanned fails with ReadFailed and keeps the database")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        std::filesystem::remove_all(project.content());
+
+        const auto changes = library.rescan();
+        REQUIRE_FALSE(changes);
+        CHECK(changes.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(library.find("scenes/level.scene") == levelId);
+    }
+}
+
+TEST_SUITE("AssetLibrary::reload")
+{
+    TEST_CASE("a changed source with nothing loaded reloads nothing")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        project.write("sounds/tone.wav", "changed");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        REQUIRE(changes->changed.size() == 1);
+
+        const auto reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded.empty());
+        CHECK_FALSE(reloaded.resync);
+    }
+
+    TEST_CASE("a loaded clip gets the new contents of its source, failing when it no longer decodes")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.loadAudioClip(*tone);
+        REQUIRE(clip.state() == AssetState::Ready);
+
+        project.write("sounds/tone.wav", "not audio");
+        auto changes = library.rescan();
+        REQUIRE(changes);
+        auto reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded == std::vector<AssetId>{ *tone });
+        CHECK_FALSE(reloaded.resync);
+        // The reference sees its slot's new state: a clip has no fallback
+        CHECK(clip.state() == AssetState::Failed);
+        CHECK_FALSE(clip);
+        CHECK(contains(project.messages(), "tone.wav"));
+
+        // Restored, it loads again under the same ID
+        project.write("sounds/tone.wav", toneWav());
+        changes = library.rescan();
+        REQUIRE(changes);
+        reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded == std::vector<AssetId>{ *tone });
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(clip->frames == 4410);
+    }
+
+    TEST_CASE("a loaded asset whose ID left the database falls back")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.write("sounds/second.wav", toneWav());
+        auto library = project.library();
+        const auto second = library.find("sounds/second.wav");
+        REQUIRE(second);
+        const auto clip = library.loadAudioClip(*second);
+        REQUIRE(clip.state() == AssetState::Ready);
+
+        std::filesystem::remove(project.content() / "sounds/second.wav");
+        std::filesystem::remove(project.content() / "sounds/second.wav.meta");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(changes->gone == std::vector<AssetId>{ *second });
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, *second));
+        CHECK(clip.state() == AssetState::Failed);
+    }
+}
+
+TEST_SUITE("AssetLibrary::defaultEnvironment")
+{
+    TEST_CASE("is one ready environment under its own ID, with no maps without a device")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto first = library.defaultEnvironment();
+        const auto second = library.defaultEnvironment();
+        REQUIRE(first.state() == AssetState::Ready);
+        CHECK(first.slot() == second.slot());
+        CHECK(first.id().valid());
+        CHECK(library.load<assets::Environment>(first.id()).get() == first.get());
+        CHECK_FALSE(first->skybox);
+    }
+}
+
+TEST_SUITE("AssetLibrary::importCache")
+{
+    TEST_CASE("is the import cache of the sources, which a load fills")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto sources = project.sources();
+        sources.importCache = project.root() / "imported";
+        auto library = AssetLibrary::create(sources);
+        REQUIRE(library);
+        const auto tone = library->find("sounds/tone.wav");
+        REQUIRE(tone);
+        REQUIRE(library->loadAudioClip(*tone).state() == AssetState::Ready);
+
+        const auto cached = library->importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        REQUIRE(cached);
+        CHECK(cached->cached);
+        CHECK_FALSE(library->importCache().loadAudioFile(project.content() / "sounds/missing.wav"));
+    }
+
+    TEST_CASE("is a cache that keeps nothing without a folder")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        REQUIRE(library.loadAudioClip(*tone).state() == AssetState::Ready);
+        const auto again = library.importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        REQUIRE(again);
+        CHECK_FALSE(again->cached);
+    }
+}
+
+TEST_SUITE("loadEngineTemplates")
+{
+    TEST_CASE("reads the PBR and unlit templates of the engine content")
+    {
+        const auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+        REQUIRE(templates);
+        CHECK(templates->pbr.name == "pbr.template");
+        CHECK(templates->unlit.name == "unlit.template");
+        CHECK(templates->pbr.desc.surface == "pbr");
+        CHECK_FALSE(templates->pbr.block.fields.empty());
+    }
+
+    TEST_CASE("a folder without the templates or their layouts fails with ReadFailed naming the file")
+    {
+        TempProject project;
+        const auto noTemplates = loadEngineTemplates(project.root(), paths::shaders());
+        REQUIRE_FALSE(noTemplates);
+        CHECK(noTemplates.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(noTemplates.error().message.contains("pbr.template"));
+
+        const auto noLayouts = loadEngineTemplates(paths::content(), project.root());
+        REQUIRE_FALSE(noLayouts);
+        CHECK(noLayouts.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(noLayouts.error().message.contains("pbr.layout.json"));
+    }
+}

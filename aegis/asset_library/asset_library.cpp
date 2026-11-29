@@ -35,9 +35,10 @@ public:
     template<class T>
     using Loaded = std::expected<std::shared_ptr<T>, std::string>;
 
-    Impl(rhi::Device& device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, render_graph::Ibl ibl,
+    // 'device' and 'ibl' are null and empty for a library without a device
+    Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, std::optional<render_graph::Ibl> ibl,
         assets::AssetDatabase database, assets::ImportCache importCache) :
-        m_device{ &device },
+        m_device{ device },
         m_framesInFlight{ framesInFlight },
         m_defaults{ std::move(defaults) },
         m_ibl{ std::move(ibl) },
@@ -64,7 +65,8 @@ public:
         // idles first, once, if anything loaded is affected (a new file, a moved one or a saved scene is not)
         if (dependents.empty() && !affectsLoaded(changes))
             return result;
-        m_device->waitIdle();
+        if (m_device)
+            m_device->waitIdle();
 
         const auto reloadId = [&](AssetId id, bool log) {
             const auto types = m_cache.reload(id, log);
@@ -93,9 +95,11 @@ public:
     [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return m_importCache; }
     [[nodiscard]] auto cache() -> AssetCache& { return m_cache; }
 
-    // Registers the asset loaders of the engine's asset types.
+    // Registers the asset loaders of the engine's asset types. Without a device, the GPU types' loads fail.
     [[nodiscard]] auto registerLoaders() -> std::expected<void, AssetLibraryError>
     {
+        if (!m_device)
+            return registerDeviceFreeLoaders();
         const auto registered = std::array{
             // A reloaded texture keeps its object and descriptors, which materials hold
             m_cache.registerLoader<assets::Texture>({
@@ -132,12 +136,7 @@ public:
                 .logFailures = false,
             }),
         };
-        for (const auto& result : registered)
-        {
-            if (!result)
-                return std::unexpected{ result.error() };
-        }
-        return {};
+        return firstError(registered);
     }
 
     // Reads the scene file 'id', checked against 'types'. A model file's scene is the one loadScene keeps.
@@ -232,6 +231,8 @@ public:
 
     auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>
     {
+        if (!m_device)
+            return makeError(AssetLibraryErrorCode::CreateFailed, "cannot create a material: the asset library has no device");
         if (!materialTemplate)
             materialTemplate = m_defaults.pbrTemplate;
         auto material = assets::Material::create(*m_device, std::move(materialTemplate), m_framesInFlight);
@@ -297,6 +298,44 @@ public:
     }
 
 private:
+    template<std::size_t N>
+    static auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& results) -> std::expected<void, AssetLibraryError>
+    {
+        for (const auto& result : results)
+        {
+            if (!result)
+                return std::unexpected{ result.error() };
+        }
+        return {};
+    }
+
+    // A GPU type's loader in a library without a device: every load fails, with no fallback.
+    template<class T>
+    static auto noDeviceLoader() -> AssetLoader<T>
+    {
+        return { .load = [](AssetId) -> Loaded<T> { return std::unexpected{ "the asset library has no device" }; } };
+    }
+
+    // The loaders of a library without a device: the GPU types fail, the others load as with one.
+    [[nodiscard]] auto registerDeviceFreeLoaders() -> std::expected<void, AssetLibraryError>
+    {
+        const auto registered = std::array{
+            m_cache.registerLoader<assets::Texture>(noDeviceLoader<assets::Texture>()),
+            m_cache.registerLoader<assets::StaticMesh>(noDeviceLoader<assets::StaticMesh>()),
+            m_cache.registerLoader<assets::Material>(noDeviceLoader<assets::Material>()),
+            m_cache.registerLoader<assets::Environment>(noDeviceLoader<assets::Environment>()),
+            m_cache.registerLoader<assets::Model>(noDeviceLoader<assets::Model>()),
+            m_cache.registerLoader<assets::AudioClip>({ .load = [this](AssetId id) { return loadAudioClip(id); } }),
+            m_cache.registerLoader<serialize::Scene>({
+                .load = [this](AssetId id) { return loadSceneAsset(id); },
+                .fallback = [this](AssetId id) { return sceneFallback(id); },
+                .ready = [this] { return m_types != nullptr; },
+                .logFailures = false,
+            }),
+        };
+        return firstError(registered);
+    }
+
     // The model files with a loaded asset whose import read one of 'files' (assets::SourceChanges::files), found through
     // the import cache's manifests. A model without a manifest (its import failed) maps to none.
     auto loadedModelsReading(std::span<const assets::SourceFile> files) const -> std::vector<assets::SourceFile>
@@ -468,10 +507,10 @@ private:
         auto texture = assets::Texture::create(*m_device, equirect->texture, entry->path, { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
         if (!texture)
             return std::unexpected{ assets::describe(texture.error()) };
-        auto cube = m_ibl.cubeFromEquirectangular(**texture);
+        auto cube = m_ibl->cubeFromEquirectangular(**texture);
         if (!cube)
             return std::unexpected{ render_graph::describe(cube.error()) };
-        auto environment = m_ibl.environmentFrom(std::move(*cube));
+        auto environment = m_ibl->environmentFrom(std::move(*cube));
         if (!environment)
             return std::unexpected{ render_graph::describe(environment.error()) };
         return std::move(*environment);
@@ -605,43 +644,17 @@ private:
         return std::move(*material);
     }
 
-    // The template a material file names. Only one exists until custom shaders: the engine content's PBR template,
-    // built in code.
+    // The template a material file names (detail::materialFileTemplate).
     auto fileTemplate(const serialize::MaterialFile& file) const -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, std::string>
     {
-        if (AssetId{ file.templateId } != assets::engine::pbrTemplate)
-            return std::unexpected{ std::format("{} is not a material template", AssetId{ file.templateId }) };
-        return m_defaults.pbrTemplate;
+        return detail::materialFileTemplate(file, m_defaults.pbrTemplate);
     }
 
-    // A material file's value of the parameter 'value.key', read as the kind of the parameter's default. A texture
-    // loads by its ID (the checker if it fails).
+    // A material file's value of the parameter 'value.key' (detail::materialFileValue). A texture loads by its ID (the
+    // checker if it fails).
     auto convertParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value) -> std::expected<assets::MaterialValue, std::string>
     {
-        const auto* parameter = materialTemplate.parameter(value.key);
-        if (!parameter)
-            return std::unexpected{ std::format("the template has no parameter '{}'", value.key) };
-
-        return std::visit(
-            [&](const auto& defaultValue) -> std::expected<assets::MaterialValue, std::string> {
-                using T = std::decay_t<decltype(defaultValue)>;
-                if constexpr (std::same_as<T, std::shared_ptr<assets::Texture>>)
-                {
-                    auto textureId = reflect::fromNode(reflect::FieldKind::AssetRef, value);
-                    if (!textureId)
-                        return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(textureId.error())) };
-                    return m_cache.load<assets::Texture>(AssetId{ std::get<std::uint64_t>(*textureId) }).shared();
-                }
-                else
-                {
-                    using Conversion = reflect::FieldConversion<T>;
-                    auto read = reflect::fromNode(Conversion::kind, value).and_then(Conversion::fromValue);
-                    if (!read)
-                        return std::unexpected{ std::format("'{}': {}", value.key, reflect::describe(read.error())) };
-                    return *read;
-                }
-            },
-            parameter->defaultValue);
+        return detail::materialFileValue(materialTemplate, value, [this](AssetId id) { return m_cache.load<assets::Texture>(id).shared(); });
     }
 
     // Loads the model file that 'part' belongs to, which fills the slots of all its parts.
@@ -751,43 +764,44 @@ private:
         auto& [sidecar, keepReason] = modelSidecar;
         const auto known = sidecar.subAssets.size();
 
+        // The parts' keys depend on the names and on which primitives have a material of the file
+        std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
+        detail::ModelShape shape;
+        for (const auto& material : model.materials)
+        {
+            shape.materials.push_back(material.name);
+            materialRefs.emplace(material.material.get(), AssetRef<assets::Material>{});
+        }
+        for (const auto& mesh : model.meshes)
+        {
+            auto& meshShape = shape.meshes.emplace_back(detail::ModelShape::Mesh{ .name = mesh.name, .fileMaterial = {} });
+            for (const auto& primitive : mesh.primitives)
+                meshShape.fileMaterial.push_back(materialRefs.contains(primitive.material.get()));
+        }
+        auto partKeys = detail::modelPartKeys(imageKeys, shape, keys);
+        if (!partKeys)
+            return std::unexpected{ std::move(partKeys.error()) };
+
         std::vector<std::pair<std::string, AssetId>> parts;
         const auto addPart = [&](const std::string& key) {
             const auto id = sidecar.subAssetId(key);
             parts.emplace_back(key, id);
             return id;
         };
-
         std::vector<AssetId> textureIds, materialIds;
-        for (const auto& key : imageKeys) // Model::textures holds the embedded images in this order
-        {
-            if (!key.empty())
-                textureIds.push_back(addPart(key));
-        }
-        std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
-        for (std::size_t i = 0; i < model.materials.size(); ++i)
-        {
-            auto key = keys.name("Material", model.materials[i].name, i);
-            if (!key)
-                return std::unexpected{ std::move(key.error()) };
-            materialIds.push_back(addPart(*key));
-            materialRefs.emplace(model.materials[i].material.get(), AssetRef<assets::Material>{});
-        }
+        for (const auto& key : partKeys->textures)
+            textureIds.push_back(addPart(key));
+        for (const auto& key : partKeys->materials)
+            materialIds.push_back(addPart(key));
         std::vector<std::vector<AssetId>> meshIds;
-        AssetId defaultMaterialId; // Of the load's default material, if a primitive has no material of the file
-        for (std::size_t i = 0; i < model.meshes.size(); ++i)
+        for (const auto& primitives : partKeys->meshes)
         {
-            auto key = keys.name("StaticMesh", model.meshes[i].name, i);
-            if (!key)
-                return std::unexpected{ std::move(key.error()) };
             auto& ids = meshIds.emplace_back();
-            for (std::size_t j = 0; j < model.meshes[i].primitives.size(); ++j)
-            {
-                ids.push_back(addPart(assets::SubAssetKeys::withIndex(*key, j)));
-                if (!defaultMaterialId.valid() && !materialRefs.contains(model.meshes[i].primitives[j].material.get()))
-                    defaultMaterialId = addPart(std::string{ assets::SubAssetKeys::defaultMaterial });
-            }
+            for (const auto& key : primitives)
+                ids.push_back(addPart(key));
         }
+        // Of the load's default material, if a primitive has no material of the file
+        const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
 
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
         if (auto added = m_database.addSubAssets(entry.root, entry.path, parts); !added)
@@ -821,10 +835,10 @@ private:
         return {};
     }
 
-    rhi::Device* m_device;
+    rhi::Device* m_device; // Null for a library without a device
     std::uint32_t m_framesInFlight;
     assets::DefaultAssets m_defaults;
-    render_graph::Ibl m_ibl;
+    std::optional<render_graph::Ibl> m_ibl;
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
     AssetId m_defaultEnvironment;
@@ -900,8 +914,9 @@ auto loadEngineTemplates(const std::filesystem::path& engineContent, const std::
     return assets::EngineTemplates{ .pbr = std::move(*pbr), .unlit = std::move(*unlit) };
 }
 
-auto AssetLibrary::create(rhi::Device& device, std::uint32_t framesInFlight, const Sources& sources)
-    -> std::expected<AssetLibrary, AssetLibraryError>
+namespace
+{
+auto scanSources(const AssetLibrary::Sources& sources) -> std::expected<assets::AssetDatabase, AssetLibraryError>
 {
     auto database = assets::AssetDatabase::scan({
         .roots = { { paths::projectContent(sources.project) }, { sources.engineContent, true } },
@@ -910,6 +925,24 @@ auto AssetLibrary::create(rhi::Device& device, std::uint32_t framesInFlight, con
     });
     if (!database)
         return makeError(AssetLibraryErrorCode::ReadFailed, database.error(), "failed to scan the assets");
+    return std::move(*database);
+}
+
+// Entries unused for long, or past the size limit, are deleted once per start.
+auto openImportCache(const AssetLibrary::Sources& sources) -> assets::ImportCache
+{
+    assets::ImportCache importCache{ sources.importCache };
+    (void)importCache.evict();
+    return importCache;
+}
+}
+
+auto AssetLibrary::create(rhi::Device& device, std::uint32_t framesInFlight, const Sources& sources)
+    -> std::expected<AssetLibrary, AssetLibraryError>
+{
+    auto database = scanSources(sources);
+    if (!database)
+        return std::unexpected{ std::move(database.error()) };
 
     auto templates = loadEngineTemplates(sources.engineContent, paths::shaders());
     if (!templates)
@@ -924,11 +957,18 @@ auto AssetLibrary::create(rhi::Device& device, std::uint32_t framesInFlight, con
     if (!ibl)
         return makeError(AssetLibraryErrorCode::CreateFailed, std::format("failed to create the IBL pipelines: {}", render_graph::describe(ibl.error())));
 
-    // Entries unused for long, or past the size limit, are deleted once per start.
-    assets::ImportCache importCache{ sources.importCache };
-    (void)importCache.evict();
+    auto impl = std::make_unique<Impl>(&device, framesInFlight, std::move(*defaults), std::move(*ibl), std::move(*database), openImportCache(sources));
+    if (auto registered = impl->registerLoaders(); !registered)
+        return std::unexpected{ std::move(registered.error()) };
+    return AssetLibrary{ std::move(impl) };
+}
 
-    auto impl = std::make_unique<Impl>(device, framesInFlight, std::move(*defaults), std::move(*ibl), std::move(*database), std::move(importCache));
+auto AssetLibrary::create(const Sources& sources) -> std::expected<AssetLibrary, AssetLibraryError>
+{
+    auto database = scanSources(sources);
+    if (!database)
+        return std::unexpected{ std::move(database.error()) };
+    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, std::nullopt, std::move(*database), openImportCache(sources));
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     return AssetLibrary{ std::move(impl) };

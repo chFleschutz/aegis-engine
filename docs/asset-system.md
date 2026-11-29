@@ -447,6 +447,11 @@ implemented synchronously first; the slot lets hot reload swap contents.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
   (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF until #260.
   `aegis-test --hot-reload` checks it on a temporary project.
+- **Testing it:** `AssetLibrary::create(sources)` makes a library with no device: scene files, audio clips and a
+  game's types load as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
+  covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
+  `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
+  goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
 - **Two modules:** `aegis.assets.data` (`aegis/assets/data/`) is the CPU side: IDs, the database,
   sidecars, importers, the import cache and their data. It imports `aegis.rhi.types`, never `aegis.rhi`,
   so rhi edits don't rebuild it. `aegis.assets` (`aegis/assets/`) re-exports it and adds what needs a
