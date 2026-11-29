@@ -199,7 +199,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
     };
     render_graph::GraphBuilder builder;
     m_declare(builder, desc);
-    auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent());
+    auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
     if (!created)
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to compile the frame graph: {}", describe(created.error()))) };
     m_frameGraph = std::move(*created);

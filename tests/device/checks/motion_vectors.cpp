@@ -105,7 +105,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             builder.add<render_graph::GeometryPass>(source, pipelines).addRenderSystem<render_graph::StaticMeshRenderSystem>();
         }
         builder.add<MotionReadbackPass>(*readback);
-        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), extent);
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), extent, renderer::Renderer::maxFramesInFlight);
         if (!created)
         {
             m_device->free(*readback);

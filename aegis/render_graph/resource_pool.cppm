@@ -3,7 +3,6 @@ import std;
 import :declarations;
 import :error;
 import :resource;
-import aegis.renderer;
 import aegis.rhi;
 
 export namespace aegis::render_graph
@@ -19,7 +18,9 @@ class ResourcePool
 
 public:
     /// @param output The extent textures without a fixed one are sized by (usually the renderer's).
-    ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output);
+    /// @param framesInFlight How many frames the GPU may run at once: per-frame buffers get a copy for each.
+    ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output,
+        std::uint32_t framesInFlight);
     ResourcePool(const ResourcePool&) = delete;
     ResourcePool(ResourcePool&&) = delete;
     ~ResourcePool();
@@ -30,6 +31,8 @@ public:
     [[nodiscard]] auto device() const noexcept -> rhi::Device& { return m_device; }
     /// @brief The extent unscoped textures that follow the output are sized by.
     [[nodiscard]] auto output() const noexcept -> rhi::Extent2D { return m_output; }
+    /// @brief How many frames the GPU may run at once, so how many slots FrameGraph::execute's frame index picks from.
+    [[nodiscard]] auto framesInFlight() const noexcept -> std::uint32_t { return m_framesInFlight; }
     /// @brief The extent the textures of the scope 'scope' (an index into ResourceDeclarations::scopes) that have none
     ///        of their own are sized by: the scope's, or the output's. Valid once FrameGraph::create returned.
     [[nodiscard]] auto scopeExtent(std::uint32_t scope) const -> rhi::Extent2D;
@@ -140,6 +143,7 @@ private:
     rhi::Device& m_device;
     const ResourceDeclarations& m_declarations;
     rhi::Extent2D m_output;
+    std::uint32_t m_framesInFlight;
     std::vector<std::optional<rhi::Extent2D>> m_scopeExtents;                                                            // Per scope: its own extent, or none to follow the output
     std::vector<std::uint32_t> m_targets;                                                                                // Per entry: the entry creating its resource
     std::vector<bool> m_previous;                                                                                        // Per entry: it reads the previous frame's image of a history pair

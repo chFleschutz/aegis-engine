@@ -3,7 +3,6 @@ module;
 
 module aegis.render_graph;
 import std;
-import aegis.renderer;
 import aegis.core;
 import aegis.rhi;
 
@@ -15,11 +14,14 @@ namespace
 constexpr std::size_t perFrameAlignment{ 256 };
 }
 
-ResourcePool::ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output) :
+ResourcePool::ResourcePool(rhi::Device& device, const ResourceDeclarations& declarations, rhi::Extent2D output,
+    std::uint32_t framesInFlight) :
     m_device{ device },
     m_declarations{ declarations },
-    m_output{ output }
+    m_output{ output },
+    m_framesInFlight{ framesInFlight }
 {
+    assert(framesInFlight > 0 && "A frame graph needs at least one frame in flight");
 }
 
 ResourcePool::~ResourcePool()
@@ -137,6 +139,7 @@ auto ResourcePool::isFresh(ResourceId handle) const -> bool
 
 auto ResourcePool::beginFrame(std::uint32_t frameIndex) -> void
 {
+    assert(frameIndex < m_framesInFlight && "Frame index out of range: it picks one of the frames in flight");
     m_frameIndex = frameIndex;
 }
 
@@ -258,11 +261,10 @@ auto ResourcePool::resizeBuffer(ResourceId handle, std::size_t size) -> std::exp
 auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc, rhi::BufferUsage usage,
     rhi::MemoryUsage memory) const -> std::expected<CreatedBuffer, Error>
 {
-    constexpr auto frames = renderer::Renderer::maxFramesInFlight;
     const auto stride = desc.perFrame ? core::alignTo(desc.size, perFrameAlignment) : 0;
     auto buffer = m_device.createBuffer({
         .name = name,
-        .size = desc.perFrame ? stride * frames : desc.size,
+        .size = desc.perFrame ? stride * m_framesInFlight : desc.size,
         .usage = usage,
         .memory = memory,
     });
