@@ -28,7 +28,8 @@ Branch `<kind>/<slug>` · size <S|M|L>
 
 - **Problem** for a bug: what happens, what should happen instead, and the smallest reproduction (an
   `aegis-test` flag, an `Examples` scene, a test). For a feature: the gap it fills, as a fact about
-  today's code.
+  today's code. A claim about missing tests is checked against the tests that import the module
+  (`git grep -l "import aegis.<module>;" tests/`): they may sit under another module's folder.
 - **Hazards** for a repro or test that can hang the GPU (it freezes the machine, so it runs only with the
   owner's OK, as in [`diagnose`](../diagnose/SKILL.md)), a public API it breaks.
 - **Verification** names only what AGENTS.md's "Verify each commit" doesn't already require of every
