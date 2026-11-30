@@ -171,6 +171,8 @@ struct MaterialVariant
     };
 };
 
+extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
+{
 /// @brief A template's parameters with per-material overrides, in a GPU block per frame in flight
 ///        that shaders read through parameterAddress().
 /// @note Holds the Device and frees its buffer on destruction (deferred until the GPU is done).
@@ -178,7 +180,7 @@ class Material
 {
 public:
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
-    static constexpr std::string_view assetType{ "Material" };
+    static constexpr std::string_view assetType{ AssetTypeName<Material>::value };
 
     /// @param framesInFlight One parameter block per frame, so updating one never races a frame the
     ///        GPU is still reading (renderer::Renderer::maxFramesInFlight).
@@ -251,6 +253,7 @@ private:
     std::size_t m_blockStride;
     std::vector<bool> m_dirty; // Per frame slot
 };
+}
 }
 
 export namespace aegis::assets::detail

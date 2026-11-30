@@ -218,6 +218,8 @@ auto MaterialTemplate::checkBlock(const SurfaceBlock& block) const -> std::expec
     return {};
 }
 
+extern "C++" // Material is attached to the global module (aegis.assets.data, :asset_types)
+{
 auto Material::create(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
     std::uint32_t framesInFlight) -> std::expected<std::shared_ptr<Material>, Error>
 {
@@ -311,5 +313,6 @@ auto Material::update(std::uint32_t frameIndex) -> void
 auto Material::parameterAddress(std::uint32_t frameIndex) const -> rhi::DeviceAddress
 {
     return m_device.get(m_buffer).deviceAddress() + frameIndex * m_blockStride;
+}
 }
 }

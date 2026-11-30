@@ -7,6 +7,7 @@ export import :audio_clip;
 export import :asset_id;
 export import :asset_key;
 export import :asset_ref;
+export import :asset_types;
 export import :embedded_images;
 export import :engine_content;
 export import :error;

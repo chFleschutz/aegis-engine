@@ -15,6 +15,8 @@ auto isRgba8(rhi::Format format) -> bool
 }
 }
 
+extern "C++" // Texture is attached to the global module (aegis.assets.data, :asset_types)
+{
 auto Texture::create(rhi::Device& device, const Desc& desc) -> std::expected<std::shared_ptr<Texture>, Error>
 {
     auto image = device.createImage(rhi::Image::Desc{
@@ -288,5 +290,6 @@ auto Texture::samplerDescriptor() const -> rhi::SamplerDescriptor
 auto Texture::descriptor() const -> rhi::TextureDescriptor
 {
     return { sampledDescriptor(), samplerDescriptor() };
+}
 }
 }

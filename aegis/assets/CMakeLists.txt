@@ -29,6 +29,7 @@ target_sources(
                 data/asset_id.cppm
                 data/asset_key.cppm
                 data/asset_ref.cppm
+                data/asset_types.cppm
                 data/data.cppm
                 data/embedded_images.cppm
                 data/engine_content.cppm
