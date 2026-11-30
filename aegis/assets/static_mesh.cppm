@@ -5,13 +5,15 @@ import aegis.rhi;
 
 export namespace aegis::assets
 {
+extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
+{
 /// @brief A mesh in GPU buffers, reached by shaders through buffer device addresses.
 /// @note Holds the Device and frees its buffers on destruction (deferred until the GPU is done).
 class StaticMesh
 {
 public:
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
-    static constexpr std::string_view assetType{ "StaticMesh" };
+    static constexpr std::string_view assetType{ AssetTypeName<StaticMesh>::value };
 
     /// @brief What meshDataAddress() points at; the layout shaders read (scalar).
     using GpuData = MeshGpuData;
@@ -57,4 +59,5 @@ private:
     std::array<rhi::BufferHandle, BufferCount> m_buffers;
     GpuData m_gpuData;
 };
+}
 }

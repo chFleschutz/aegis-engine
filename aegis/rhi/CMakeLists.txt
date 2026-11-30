@@ -53,6 +53,14 @@ target_compile_definitions(
 # The module keeps its debug info: Clang emits the vk:: types' debug info only in the module's own
 # object, so -g0 here (about 2 s off its compile) leaves every vk:: struct opaque in the debugger.
 
+###################################################
+# RHI value types: aegis.rhi.types, without vulkan
+
+# What code without a GPU names (the error, addresses, descriptors, the cull mode): it links this, not aegis-rhi.
+add_library(aegis-rhi-types STATIC)
+
+target_sources(aegis-rhi-types PUBLIC FILE_SET CXX_MODULES FILES types.cppm)
+
 #############
 # RHI library
 
@@ -60,7 +68,7 @@ add_library(aegis-rhi STATIC)
 
 target_link_libraries(
     aegis-rhi
-    PUBLIC aegis-core aegis-platform
+    PUBLIC aegis-core aegis-platform aegis-rhi-types
     PRIVATE
         vulkan-module
         GPUOpen::VulkanMemoryAllocator
@@ -99,7 +107,6 @@ target_sources(
                 swapchain.cppm
                 sync.cppm
                 texture.cppm
-                types.cppm
                 upload_manager.cppm
                 vulkan_conversions.cppm
     PRIVATE

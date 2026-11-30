@@ -124,12 +124,12 @@ public:
         return fail<T>(id, std::move(loaded.error()), std::move(fallback), loader->logFailures);
     }
 
-    /// @brief load for the asset type whose C++ type is 'type', known only at run time (a reflected AssetRef field's,
-    ///        reflect::AssetSlotAccess::asset): the slot of the reference load<T> returns, type-erased (an AssetSlot<T>).
+    /// @brief load for the asset type named 'assetType', known only at run time (a reflected AssetRef field's,
+    ///        reflect::FieldInfo::assetType): the slot of the reference load<T> returns, type-erased (an AssetSlot<T>).
     /// @return Null for a type the cache never saw (no loader, load or fill of it), for which it can make no AssetSlot<T>.
-    auto loadSlot(std::type_index type, assets::AssetId id) -> std::shared_ptr<void>
+    auto loadSlot(std::string_view assetType, assets::AssetId id) -> std::shared_ptr<void>
     {
-        const auto entry = m_types.find(type);
+        const auto entry = std::ranges::find(m_types, assetType, [](const auto& type) { return type.second.name; });
         if (entry == m_types.end() || !entry->second.load)
             return nullptr;
         return entry->second.load(*this, id);

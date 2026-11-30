@@ -52,21 +52,6 @@ auto parameterType(const MaterialValue& value) -> ParameterType
     return static_cast<ParameterType>(value.index());
 }
 
-auto parameterTypeName(ParameterType type) -> std::string_view
-{
-    switch (type)
-    {
-    case ParameterType::Int: return "int";
-    case ParameterType::UInt: return "uint";
-    case ParameterType::Float: return "float";
-    case ParameterType::Vec2: return "vec2";
-    case ParameterType::Vec3: return "vec3";
-    case ParameterType::Vec4: return "vec4";
-    case ParameterType::Texture: return "texture";
-    }
-    return "unknown";
-}
-
 namespace detail
 {
 auto scalarAlignment(const MaterialValue& /*value*/) -> std::size_t
@@ -218,6 +203,8 @@ auto MaterialTemplate::checkBlock(const SurfaceBlock& block) const -> std::expec
     return {};
 }
 
+extern "C++" // Material is attached to the global module (aegis.assets.data, :asset_types)
+{
 auto Material::create(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
     std::uint32_t framesInFlight) -> std::expected<std::shared_ptr<Material>, Error>
 {
@@ -311,5 +298,6 @@ auto Material::update(std::uint32_t frameIndex) -> void
 auto Material::parameterAddress(std::uint32_t frameIndex) const -> rhi::DeviceAddress
 {
     return m_device.get(m_buffer).deviceAddress() + frameIndex * m_blockStride;
+}
 }
 }

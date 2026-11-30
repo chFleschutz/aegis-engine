@@ -455,10 +455,17 @@ implemented synchronously first; the slot lets hot reload swap contents.
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
   `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
   goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
-- **Two modules:** `aegis.assets.data` (`aegis/assets/data/`) is the CPU side: IDs, the database,
-  sidecars, importers, the import cache and their data. It imports `aegis.rhi.types`, never `aegis.rhi`,
-  so rhi edits don't rebuild it. `aegis.assets` (`aegis/assets/`) re-exports it and adds what needs a
-  device (`Texture`, `StaticMesh`, `Material`, the loader). New code that needs no device goes in `data/`.
+- **Two modules, two targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
+  the CPU side: IDs, the database, sidecars, importers, the import cache, material template files, the loaded
+  `Model` and their data. It imports `aegis.rhi.types` (target `aegis-rhi-types`), never `aegis.rhi`, so rhi
+  edits don't rebuild it and it links no GPU library. `aegis.assets` (`aegis/assets/`, `aegis-assets`)
+  re-exports it and adds what needs a device (`Texture`, `StaticMesh`, `Material`, the loader). New code that
+  needs no device goes in `data/`.
+- **Naming GPU assets without the GPU:** `aegis.assets.data` declares `StaticMesh`, `Material`, `Texture` and
+  `Environment` (`:asset_types`, `extern "C++"`, see `docs/agent-notes.md`), so the world's components, scene
+  files, scripts and the editor's documents hold `AssetRef<StaticMesh>` and link `aegis-assets-data` only.
+  `AssetTypeName<T>` names an asset type without its definition. The world, serialize and editor tests
+  forbid `vulkan-module` and VMA with `aegis_forbid_links` (`cmake/AegisLinkCheck.cmake`).
 - **Code names assets by path inside the library:** `assets.id("models/basic/cube.obj")` (an
   `std::expected`: an unknown path is `NotFound`), then `aegis::instantiate(context, id)` for a model or
   scene file, or `assets.loadEnvironment(id)`. The

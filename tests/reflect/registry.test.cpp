@@ -609,10 +609,6 @@ struct Holder
 };
 
 // Stands in for an assets::AssetRef<T> that shares a slot: its traits give the slot access too.
-struct FakeMesh
-{
-};
-
 struct FakeSlotRef
 {
     std::uint64_t id{ 0 };
@@ -630,7 +626,6 @@ struct SlotHolder
 template<>
 struct aegis::reflect::AssetFieldTraits<FakeSlotRef>
 {
-    using Asset = FakeMesh;
     static auto id(const FakeSlotRef& ref) -> std::uint64_t { return ref.id; }
     static auto make(std::uint64_t id) -> FakeSlotRef { return FakeSlotRef{ id, nullptr }; }
     static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> FakeSlotRef { return FakeSlotRef{ id, std::move(slot) }; }
@@ -714,7 +709,7 @@ TEST_SUITE("reflect::AssetRef")
             CAPTURE(name);
             const FieldInfo* field = info->findField(name);
             REQUIRE(field->assetSlot);
-            CHECK(field->assetSlot->asset == std::type_index{ typeid(FakeMesh) });
+            CHECK(field->assetType == "StaticMesh");
 
             SlotHolder holder{ .mesh = FakeSlotRef{ 0x12, nullptr }, .hidden = FakeSlotRef{ 0x12, nullptr } };
             CHECK_FALSE(field->assetSlot->hasSlot(&holder));

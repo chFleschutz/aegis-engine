@@ -75,6 +75,12 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 - **`Engine` member order is destruction order.** Everything owning GPU resources must be destroyed
   before the device. Construct `platform::Input` before `ImGui_ImplGlfw_InitForVulkan`, so that
   ImGui's GLFW callbacks forward to it.
+- **A class declared in one module and defined in another is `extern "C++"` in both.** That is how
+  `aegis.assets.data` (`:asset_types`) names `StaticMesh`, `Material`, `Texture` and `Environment`
+  for code without a GPU. Their member functions defined out of line in `module aegis.assets;` units
+  need an `extern "C++" { }` block too, or Clang fails with "declaration of 'f' in module aegis.assets
+  follows declaration in the global module". Keep free functions outside the block: those are
+  attached to `aegis.assets`.
 - **The facade's "log, assert, return `T{}`" helper needs a default-constructible `T`.**
   `render_passes::Ibl` isn't one, so it is created explicitly.
 

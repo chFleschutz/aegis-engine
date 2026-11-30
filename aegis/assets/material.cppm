@@ -16,31 +16,6 @@ enum class MaterialType
 using MaterialValue = std::variant<std::int32_t, std::uint32_t, float, math::Float2, math::Float3, math::Float4,
     std::shared_ptr<Texture>>;
 
-/// @brief A material parameter's type, in MaterialValue's alternative order.
-enum class ParameterType
-{
-    Int,
-    UInt,
-    Float,
-    Vec2,
-    Vec3,
-    Vec4,
-    Texture,
-};
-
-[[nodiscard]] auto parameterType(const MaterialValue& value) -> ParameterType;
-
-/// @brief The type's name in template files and errors: "int", "uint", "float", "vec2", "vec3", "vec4", "texture".
-[[nodiscard]] auto parameterTypeName(ParameterType type) -> std::string_view;
-
-/// @brief A texture parameter's default in a template file: one of DefaultAssets' solid colours.
-enum class DefaultTexture
-{
-    White,
-    Black,
-    Normal,
-};
-
 /// @brief The textures DefaultTexture names, which MaterialTemplate::create resolves a template's defaults to.
 struct DefaultTextures
 {
@@ -49,39 +24,8 @@ struct DefaultTextures
     std::shared_ptr<Texture> normal;
 };
 
-/// @brief A parameter's default as a template file gives it: MaterialValue with a DefaultTexture for a texture.
-using ParameterDefault = std::variant<std::int32_t, std::uint32_t, float, math::Float2, math::Float3, math::Float4, DefaultTexture>;
-
-struct TemplateParameter
-{
-    std::string name;
-    ParameterDefault defaultValue;
-};
-
-/// @brief A material template as its file describes it (serialize::parseTemplate): its surface shader and its
-///        parameters, in the order of the surface shader's parameter block.
-struct MaterialTemplateDesc
-{
-    std::string surface;
-    std::vector<TemplateParameter> parameters;
-};
-
-/// @brief One field of a surface shader's parameter block, as the shader's reflection describes it.
-struct BlockField
-{
-    std::string name;
-    std::size_t offset{ 0 };
-    std::size_t size{ 0 };
-    std::optional<ParameterType> type; // None: a type no material parameter has
-};
-
-/// @brief A surface shader's parameter block as the build reflects it (shaders/surfaces/<surface>.layout.json, read
-///        by serialize::parseSurfaceLayout).
-struct SurfaceBlock
-{
-    std::vector<BlockField> fields;
-    std::size_t size{ 0 };
-};
+/// @brief The type of 'value' (ParameterType lists MaterialValue's alternatives in order).
+[[nodiscard]] auto parameterType(const MaterialValue& value) -> ParameterType;
 
 /// @brief Where a parameter lives in a material's parameter block, laid out with scalar rules
 ///        (C++ packing, as the new stack's shaders read blocks; see shaders/modules/README.md).
@@ -171,6 +115,8 @@ struct MaterialVariant
     };
 };
 
+extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
+{
 /// @brief A template's parameters with per-material overrides, in a GPU block per frame in flight
 ///        that shaders read through parameterAddress().
 /// @note Holds the Device and frees its buffer on destruction (deferred until the GPU is done).
@@ -178,7 +124,7 @@ class Material
 {
 public:
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
-    static constexpr std::string_view assetType{ "Material" };
+    static constexpr std::string_view assetType{ AssetTypeName<Material>::value };
 
     /// @param framesInFlight One parameter block per frame, so updating one never races a frame the
     ///        GPU is still reading (renderer::Renderer::maxFramesInFlight).
@@ -251,6 +197,7 @@ private:
     std::size_t m_blockStride;
     std::vector<bool> m_dirty; // Per frame slot
 };
+}
 }
 
 export namespace aegis::assets::detail

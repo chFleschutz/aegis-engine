@@ -6,6 +6,8 @@ import aegis.math;
 
 export namespace aegis::assets
 {
+extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
+{
 /// @brief A sampled image plus the sampler to read it with, both in the bindless heap. Shaders get
 ///        sampledDescriptor() and samplerDescriptor(); the image is in ResourceState::ShaderRead
 ///        once its upload completes (with the next Device::flushUploads).
@@ -14,7 +16,7 @@ class Texture
 {
 public:
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
-    static constexpr std::string_view assetType{ "Texture" };
+    static constexpr std::string_view assetType{ AssetTypeName<Texture>::value };
 
     struct Desc
     {
@@ -121,4 +123,5 @@ private:
     rhi::ImageViewHandle m_view;
     rhi::SamplerHandle m_sampler;
 };
+}
 }

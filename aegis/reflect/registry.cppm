@@ -47,7 +47,6 @@ public:
         {
             using Traits = AssetFieldTraits<Member>;
             info.assetSlot = AssetSlotAccess{
-                .asset = typeid(typename Traits::Asset),
                 .hasSlot = [member](const void* object) { return Traits::slot(static_cast<const T*>(object)->*member) != nullptr; },
                 .setSlot = [member](void* object, std::shared_ptr<void> slot) {
                     auto& ref = static_cast<T*>(object)->*member;
@@ -84,7 +83,6 @@ public:
         {
             using Traits = AssetFieldTraits<Member>;
             info.assetSlot = AssetSlotAccess{
-                .asset = typeid(typename Traits::Asset),
                 .hasSlot = [get](const void* object) { return Traits::slot(get(*static_cast<const T*>(object))) != nullptr; },
                 .setSlot = [get, set](void* object, std::shared_ptr<void> slot) {
                     auto& owner = *static_cast<T*>(object);

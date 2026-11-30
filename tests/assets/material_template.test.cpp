@@ -3,6 +3,7 @@
 import std;
 import aegis.assets;
 import aegis.math;
+import aegis.serialize;
 
 namespace math = aegis::math;
 
@@ -23,6 +24,13 @@ auto textures() -> const DefaultTextures&
 {
     static const DefaultTextures defaults{ .white = fakeTexture(), .black = fakeTexture(), .normal = fakeTexture() };
     return defaults;
+}
+
+auto readFile(const std::filesystem::path& path) -> std::string
+{
+    std::ifstream file{ path, std::ios::binary };
+    REQUIRE_MESSAGE(file.good(), path.string());
+    return { std::istreambuf_iterator<char>{ file }, {} };
 }
 
 // The unlit template: a colour and its map.
@@ -169,5 +177,41 @@ TEST_SUITE("assets::MaterialTemplate::checkBlock")
         auto block = unlitBlock();
         block.size = 32;
         CHECK(blockError(block) == "the parameters take 20 bytes, the parameter block of surface shader 'unlit' 32");
+    }
+}
+
+// The engine content's template files (serialize::parseTemplate) against what aegis.assets makes of them.
+TEST_SUITE("engine material templates")
+{
+    using aegis::serialize::parseSurfaceLayout;
+    using aegis::serialize::parseTemplate;
+
+#ifdef AEGIS_TEST_SHADER_DIR // The shaders are built (COMPILE_SHADERS)
+    // The engine content's templates against the layouts the build reflects from their surface shaders: what
+    // DefaultAssets::create checks at startup, here without a Device.
+    TEST_CASE("each matches its surface shader's parameter block")
+    {
+        for (const auto* name : { "pbr", "unlit" })
+        {
+            CAPTURE(name);
+            auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / std::format("{}.template", name)));
+            REQUIRE(file.has_value());
+            CHECK(file->desc.surface == name);
+            auto block = parseSurfaceLayout(readFile(std::filesystem::path{ AEGIS_TEST_SHADER_DIR } / "surfaces" / std::format("{}.layout.json", name)));
+            REQUIRE(block.has_value());
+
+            auto materialTemplate = MaterialTemplate::create(file->desc, *block, textures());
+            CHECK_MESSAGE(materialTemplate.has_value(), (materialTemplate ? std::string{} : describe(materialTemplate.error())));
+        }
+    }
+
+#endif
+
+    TEST_CASE("the PBR template has the parameters the pbr names list")
+    {
+        auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / "pbr.template"));
+        REQUIRE(file.has_value());
+        const auto names = file->desc.parameters | std::views::transform(&TemplateParameter::name) | std::ranges::to<std::vector>();
+        CHECK(names == std::vector<std::string>{ std::from_range, pbr::parameterNames });
     }
 }

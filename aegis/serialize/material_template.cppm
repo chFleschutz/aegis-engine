@@ -1,6 +1,6 @@
 export module aegis.serialize:material_template;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import :error;
 
 // Material template files (docs/asset-system.md, "Native files"):

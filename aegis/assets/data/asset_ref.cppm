@@ -1,6 +1,7 @@
 export module aegis.assets.data:asset_ref;
 import std;
 import :asset_id;
+import :asset_types;
 import aegis.reflect;
 
 export namespace aegis::assets
@@ -93,12 +94,11 @@ struct aegis::reflect::AssetFieldTraits<aegis::assets::AssetRef<T>>
 {
     static auto id(const aegis::assets::AssetRef<T>& ref) -> std::uint64_t { return ref.id().value; }
     static auto make(std::uint64_t id) -> aegis::assets::AssetRef<T> { return aegis::assets::AssetRef<T>{ aegis::assets::AssetId{ id } }; }
-    /// @brief The asset type names itself: `static constexpr std::string_view assetType`
-    static auto assetType() -> std::string_view { return T::assetType; }
+    /// @brief The asset type's name (AssetTypeName), which T need not be complete for
+    static auto assetType() -> std::string_view { return aegis::assets::AssetTypeName<T>::value; }
 
     /// @brief The slot access (reflect::FieldInfo::assetSlot), through which the asset library loads a field of any
     ///        asset type: the slot is an AssetSlot<T>.
-    using Asset = T;
     static auto slot(const aegis::assets::AssetRef<T>& ref) -> std::shared_ptr<void> { return ref.slot(); }
     static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> aegis::assets::AssetRef<T>
     {

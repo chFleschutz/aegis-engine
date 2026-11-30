@@ -16,6 +16,8 @@ struct BufferSource
 };
 }
 
+extern "C++" // StaticMesh is attached to the global module (aegis.assets.data, :asset_types)
+{
 auto StaticMesh::create(rhi::Device& device, const MeshData& data, std::string_view name)
     -> std::expected<std::shared_ptr<StaticMesh>, Error>
 {
@@ -110,5 +112,6 @@ StaticMesh::~StaticMesh()
 auto StaticMesh::meshDataAddress() const -> rhi::DeviceAddress
 {
     return m_device.get(m_buffers[MeshDataBlock]).deviceAddress();
+}
 }
 }

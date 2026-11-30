@@ -1,7 +1,7 @@
 export module aegis.world:types;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
 import :registry;
 import :render_components;

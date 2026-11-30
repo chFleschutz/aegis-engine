@@ -13,6 +13,7 @@ TabWidth: 4
 UseTab: Never
 LineEnding: LF
 NamespaceIndentation: None
+IndentExternBlock: NoIndent
 BreakBeforeBraces: Custom
 BraceWrapping:
   AfterCaseLabel: true
