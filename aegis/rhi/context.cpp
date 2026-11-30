@@ -17,6 +17,29 @@ namespace aegis::rhi
 namespace
 {
 std::atomic<std::uint32_t> g_validationErrors{ 0 };
+
+// The vulkan module is built with VULKAN_HPP_NO_TO_STRING, so the message type bits are named here.
+auto messageTypeName(vk::DebugUtilsMessageTypeFlagsEXT type) -> std::string
+{
+    using Bit = vk::DebugUtilsMessageTypeFlagBitsEXT;
+    constexpr std::array names{
+        std::pair{ Bit::eGeneral, std::string_view{ "General" } },
+        std::pair{ Bit::eValidation, std::string_view{ "Validation" } },
+        std::pair{ Bit::ePerformance, std::string_view{ "Performance" } },
+        std::pair{ Bit::eDeviceAddressBinding, std::string_view{ "DeviceAddressBinding" } },
+    };
+
+    std::string name;
+    for (const auto& [bit, label] : names)
+    {
+        if (!(type & bit))
+            continue;
+        if (!name.empty())
+            name += " | ";
+        name += label;
+    }
+    return name;
+}
 }
 
 VKAPI_ATTR auto VKAPI_CALL debugCallback(
@@ -30,22 +53,16 @@ VKAPI_ATTR auto VKAPI_CALL debugCallback(
         severity != vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning)
         return vk::False;
 
-    auto typeStr = vk::to_string(type);
-    std::string_view trimmedType = typeStr;
-    if (trimmedType.size() >= 4)
-    {
-        trimmedType.remove_prefix(2);
-        trimmedType.remove_suffix(2);
-    }
+    const std::string typeName = messageTypeName(type);
 
     const bool isError = severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError;
     if (isError)
         ++g_validationErrors;
 
     if (isError)
-        log::error("Vulkan {}: {}", trimmedType, pCallbackData->pMessage);
+        log::error("Vulkan {}: {}", typeName, pCallbackData->pMessage);
     else
-        log::warn("Vulkan {}: {}", trimmedType, pCallbackData->pMessage);
+        log::warn("Vulkan {}: {}", typeName, pCallbackData->pMessage);
     return vk::False;
 }
 
