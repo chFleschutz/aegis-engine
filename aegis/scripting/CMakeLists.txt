@@ -5,7 +5,7 @@ add_library(aegis-scripting STATIC)
 
 target_link_libraries(
     aegis-scripting
-    PUBLIC aegis-assets aegis-math aegis-platform aegis-reflect aegis-world
+    PUBLIC aegis-assets-data aegis-math aegis-platform aegis-reflect aegis-world
     PRIVATE aegis-core
 )
 

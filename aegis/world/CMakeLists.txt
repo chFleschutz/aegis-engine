@@ -26,9 +26,10 @@ target_sources(
         systems/transform_system.cpp
 )
 
-# PUBLIC: the module interfaces import aegis.math, :render_components imports aegis.assets,
+# PUBLIC: the module interfaces import aegis.math, :render_components imports aegis.assets.data (not aegis.assets: the
+# world links no GPU library),
 # :types imports aegis.reflect, the primary interface imports aegis.core (its clock), and they export EnTT's names.
 target_link_libraries(
     aegis-world
-    PUBLIC aegis-assets aegis-core aegis-math aegis-reflect EnTT::EnTT
+    PUBLIC aegis-assets-data aegis-core aegis-math aegis-reflect EnTT::EnTT
 )

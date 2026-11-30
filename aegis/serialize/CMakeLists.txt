@@ -5,7 +5,7 @@ add_library(aegis-serialize STATIC)
 # aegis.reflect. PRIVATE: glaze and xxHash stay in .cpp files, and only the implementation attaches scripts and logs.
 target_link_libraries(
     aegis-serialize
-    PUBLIC aegis-assets aegis-reflect aegis-rhi aegis-world
+    PUBLIC aegis-assets-data aegis-reflect aegis-rhi-types aegis-world
     PRIVATE aegis-core aegis-scripting glaze::glaze xxhash
 )
 

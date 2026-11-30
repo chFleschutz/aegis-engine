@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.editor.core;
 import aegis.math;
 import aegis.reflect;

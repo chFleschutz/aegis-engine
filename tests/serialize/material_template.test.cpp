@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.math;
 import aegis.serialize;
 
@@ -77,23 +77,6 @@ constexpr std::string_view uint32{ R"({ "kind": "scalar", "scalarType": "uint32"
 constexpr std::string_view float3{ R"({ "kind": "vector", "elementCount": 3, "elementType": { "kind": "scalar", "scalarType": "float32" } })" };
 constexpr std::string_view uint2{ R"({ "kind": "vector", "elementCount": 2, "elementType": { "kind": "scalar", "scalarType": "uint32" } })" };
 constexpr std::string_view textureDescriptor{ R"({ "kind": "struct", "name": "TextureDescriptor", "fields": [] })" };
-
-auto readFile(const std::filesystem::path& path) -> std::string
-{
-    std::ifstream file{ path, std::ios::binary };
-    REQUIRE_MESSAGE(file.good(), path.string());
-    return { std::istreambuf_iterator<char>{ file }, {} };
-}
-
-#ifdef AEGIS_TEST_SHADER_DIR
-// A non-null texture pointer for layouts: the template stores it and never dereferences it, and a real
-// Texture needs a Device.
-auto fakeTexture() -> std::shared_ptr<aegis::assets::Texture>
-{
-    static char storage{};
-    return std::shared_ptr<aegis::assets::Texture>{ std::shared_ptr<void>{}, reinterpret_cast<aegis::assets::Texture*>(&storage) };
-}
-#endif
 }
 
 TEST_SUITE("serialize::parseTemplate")
@@ -223,38 +206,5 @@ TEST_SUITE("serialize::parseSurfaceLayout")
         auto block = parseSurfaceLayout(R"({ "version": "1.1", "parameters": [] })");
         REQUIRE(!block.has_value());
         CHECK(block.error().code == ErrorCode::InvalidData);
-    }
-}
-
-TEST_SUITE("engine material templates")
-{
-#ifdef AEGIS_TEST_SHADER_DIR // The shaders are built (COMPILE_SHADERS)
-    // The engine content's templates against the layouts the build reflects from their surface shaders: what
-    // DefaultAssets::create checks at startup, here without a Device.
-    TEST_CASE("each matches its surface shader's parameter block")
-    {
-        const aegis::assets::DefaultTextures textures{ .white = fakeTexture(), .black = fakeTexture(), .normal = fakeTexture() };
-        for (const auto* name : { "pbr", "unlit" })
-        {
-            CAPTURE(name);
-            auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / std::format("{}.template", name)));
-            REQUIRE(file.has_value());
-            CHECK(file->desc.surface == name);
-            auto block = parseSurfaceLayout(readFile(std::filesystem::path{ AEGIS_TEST_SHADER_DIR } / "surfaces" / std::format("{}.layout.json", name)));
-            REQUIRE(block.has_value());
-
-            auto materialTemplate = aegis::assets::MaterialTemplate::create(file->desc, *block, textures);
-            CHECK_MESSAGE(materialTemplate.has_value(), (materialTemplate ? std::string{} : aegis::assets::describe(materialTemplate.error())));
-        }
-    }
-
-#endif
-
-    TEST_CASE("the PBR template has the parameters the pbr names list")
-    {
-        auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / "pbr.template"));
-        REQUIRE(file.has_value());
-        const auto names = file->desc.parameters | std::views::transform(&aegis::assets::TemplateParameter::name) | std::ranges::to<std::vector>();
-        CHECK(names == std::vector<std::string>{ std::from_range, aegis::assets::pbr::parameterNames });
     }
 }

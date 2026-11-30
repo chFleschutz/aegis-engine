@@ -1,3 +1,7 @@
+module;
+// aegis.world exports EnTT, which hides these from its importers with Clang (AGENTS.md, "import std")
+#include <string_view>
+
 module aegis.editor.core;
 import std;
 import aegis.reflect;

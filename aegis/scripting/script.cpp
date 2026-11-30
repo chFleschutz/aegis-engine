@@ -5,7 +5,7 @@ module;
 module aegis.scripting;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.core;
 import aegis.reflect;
 import aegis.world;

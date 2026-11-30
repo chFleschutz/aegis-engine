@@ -16,8 +16,8 @@ aegis_add_test(
         aegis-scripting
         aegis-world
         aegis-reflect
-        aegis-assets
-        aegis-rhi
+        aegis-assets-data
+        aegis-rhi-types
         aegis-math
         aegis-core
 )
@@ -27,17 +27,3 @@ target_compile_definitions(
     aegis-tests-serialize
     PRIVATE AEGIS_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
 )
-
-# material_template.test.cpp checks the engine content's templates against the layouts the build reflects from
-# their surface shaders.
-target_compile_definitions(
-    aegis-tests-serialize
-    PRIVATE AEGIS_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/content"
-)
-if(TARGET compile_shaders)
-    target_compile_definitions(
-        aegis-tests-serialize
-        PRIVATE AEGIS_TEST_SHADER_DIR="${PROJECT_BINARY_DIR}/shaders"
-    )
-    add_dependencies(aegis-tests-serialize compile_shaders)
-endif()

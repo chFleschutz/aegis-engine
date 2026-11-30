@@ -1,4 +1,6 @@
 #include <doctest/doctest.h>
+// aegis.world exports EnTT, which hides these from its importers with Clang (AGENTS.md, "import std")
+#include <string_view>
 
 import std;
 import aegis.editor.core;

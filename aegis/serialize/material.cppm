@@ -1,8 +1,8 @@
 export module aegis.serialize:material;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
-import aegis.rhi;
+import aegis.rhi.types;
 import :error;
 import :migration;
 

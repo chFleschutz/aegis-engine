@@ -1,6 +1,6 @@
 export module aegis.serialize:model;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
 import :error;
 import :scene;

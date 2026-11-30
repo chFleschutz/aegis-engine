@@ -1,8 +1,8 @@
 export module aegis.editor.core:commands;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
-import aegis.rhi;
+import aegis.rhi.types;
 import aegis.world;
 import :edits;
 import :error;

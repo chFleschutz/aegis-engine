@@ -1,6 +1,6 @@
 module aegis.serialize;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
 import aegis.world;
 

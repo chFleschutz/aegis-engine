@@ -1,7 +1,7 @@
 export module aegis.scripting:script;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.platform;
 import aegis.reflect;
 import aegis.world;

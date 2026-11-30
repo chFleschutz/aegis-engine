@@ -1,8 +1,8 @@
 module aegis.editor.core;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
-import aegis.rhi;
+import aegis.rhi.types;
 import aegis.scripting;
 import aegis.serialize;
 import aegis.world;

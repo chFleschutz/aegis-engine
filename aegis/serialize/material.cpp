@@ -1,8 +1,8 @@
 module aegis.serialize;
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
-import aegis.rhi;
+import aegis.rhi.types;
 
 namespace aegis::serialize
 {
