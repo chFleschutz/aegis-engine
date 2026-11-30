@@ -267,6 +267,47 @@ TEST_SUITE("scripting::ScriptSystem")
         CHECK(g_log == std::vector<std::string>{ "step.update" });
     }
 
+    TEST_CASE("runs onCreate, then the frame's fixed steps, then onUpdate, for any number of fixed steps")
+    {
+        Fixture f;
+        f.scene.fixedStep().setStep(0.25f);
+        f.spawn("Stepper");
+
+        float delta = 0.0f;
+        std::vector<std::string> expected{ "step.create" };
+        SUBCASE("no fixed step")
+        {
+            delta = 0.125f;
+        }
+        SUBCASE("one fixed step")
+        {
+            delta = 0.25f;
+            expected.push_back("step.fixed");
+        }
+        SUBCASE("three fixed steps")
+        {
+            delta = 0.75f;
+            expected.insert(expected.end(), 3, "step.fixed");
+        }
+        expected.push_back("step.update");
+
+        f.scene.update(delta);
+        CHECK(g_log == expected);
+    }
+
+    TEST_CASE("creates a script added mid-play once, before its first fixed step")
+    {
+        Fixture f;
+        f.scene.fixedStep().setStep(0.25f);
+        f.scene.begin();
+        f.scene.update(0.25f);
+
+        f.spawn("Stepper");
+        f.scene.update(0.5f);
+        f.scene.update(0.25f);
+        CHECK(g_log == std::vector<std::string>{ "step.create", "step.fixed", "step.fixed", "step.update", "step.fixed", "step.update" });
+    }
+
     TEST_CASE("runs the scripts of an entity in attach order")
     {
         Fixture f;
@@ -302,6 +343,16 @@ TEST_SUITE("scripting::ScriptSystem")
         const auto entity = f.spawnRecorder("a");
         f.scene.registry().destroy(entity);
         CHECK(g_log.empty());
+    }
+
+    TEST_CASE("does not call onDestroy on reset for a script that was never created")
+    {
+        Fixture f;
+        f.scene.begin();
+        f.spawnRecorder("late"); // Attached after begin, never updated
+        f.scene.reset();
+        CHECK(g_log.empty());
+        CHECK(f.scene.registry().entityCount() == 0);
     }
 
     TEST_CASE("calls onDestroy for every script on reset, then removes the entities")
