@@ -42,6 +42,7 @@ target_sources(
                 data/mesh_blob.cppm
                 data/mesh_data.cppm
                 data/mesh_preprocessor.cppm
+                data/model.cppm
                 data/model_data.cppm
                 data/sidecar.cppm
                 data/sub_asset_key.cppm

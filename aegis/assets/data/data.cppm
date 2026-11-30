@@ -19,6 +19,7 @@ export import :material_desc;
 export import :mesh_blob;
 export import :mesh_data;
 export import :mesh_preprocessor;
+export import :model;
 export import :model_data;
 export import :sidecar;
 export import :sub_asset_key;

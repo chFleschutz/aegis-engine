@@ -9,51 +9,6 @@ import aegis.rhi;
 
 export namespace aegis::assets
 {
-/// @brief One primitive of a loaded model: a mesh and the material it is drawn with.
-struct ModelGpuPrimitive
-{
-    AssetRef<StaticMesh> mesh;
-    AssetRef<Material> material; // The library gives both their IDs; the loader leaves them null
-};
-
-struct ModelGpuMesh
-{
-    std::string name;
-    std::vector<ModelGpuPrimitive> primitives; // At least one
-};
-
-/// @brief An embedded texture of a loaded model, with the name its sub-asset key is made from.
-struct ModelGpuTexture
-{
-    std::string name;
-    std::shared_ptr<Texture> texture;
-};
-
-struct ModelGpuMaterial
-{
-    std::string name;
-    std::shared_ptr<Material> material;
-};
-
-/// @brief The GPU objects of one ModelData (what Loader::load builds): meshes with their materials, indexed like
-///        ModelData::meshes, and the node hierarchy. Plain shared data: instantiating a Model N times shares
-///        its meshes and materials.
-struct Model
-{
-    /// @brief The asset type's name (an asset library's AssetLoader is registered under it)
-    static constexpr std::string_view assetType{ "Model" };
-
-    std::string name;
-    math::Quat rootRotation = math::Quat::identity(); // See ModelData::rootRotation
-    std::optional<std::uint32_t> rootMesh;            // Index into meshes; belongs to the root itself
-    std::vector<ModelGpuMesh> meshes;
-    /// @brief The parts the asset library gives IDs: the file's embedded textures, in ModelData::images order (external
-    ///        images are assets of their own), and its materials, indexed like ModelData::materials.
-    std::vector<ModelGpuTexture> textures;
-    std::vector<ModelGpuMaterial> materials;
-    std::vector<ModelNode> nodes; // Depth-first preorder; node.mesh indexes meshes
-};
-
 /// @brief The alpha mode and cull mode a model material draws with, its variant besides the template.
 struct ModelMaterialModes
 {
