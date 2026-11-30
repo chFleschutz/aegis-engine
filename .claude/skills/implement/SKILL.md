@@ -24,8 +24,10 @@ somewhere), stop and ask the user.
 **When you stop without a PR** (any "stop" below), after claiming: unassign
 (`gh issue edit <n> --remove-assignee @me`) and comment why on the issue (`gh issue comment <n>`).
 When you must ask and no one answers (an unattended run, or no reply), post the question as the
-comment, with the options and your recommendation, and stop: the owner answers it in the issue's
-**Decisions** (or with `/grill <n>`), and the next run picks it up.
+comment, with the options and your recommendation, and stop. A question only the owner can answer
+(a design decision, the scope, an API break, a split) also gets the label
+(`gh issue edit <n> --add-label needs-design`), so later runs skip the issue until the owner answers
+in its **Decisions** and removes the label (`/grill <n>` does both).
 
 ## 1. Go or no-go, then claim
 - Read the issue as JSON: `gh issue view <n> --json title,state,assignees,labels,milestone,body,comments`
