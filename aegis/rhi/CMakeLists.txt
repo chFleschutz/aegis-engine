@@ -45,9 +45,13 @@ target_compile_definitions(
         VULKAN_HPP_NO_SMART_HANDLE
         VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
         VULKAN_HPP_USE_STD_EXPECTED
+        VULKAN_HPP_NO_TO_STRING # Shorter module compile; rhi names the debug message type itself
     PRIVATE
         VULKAN_HPP_CXX_MODULE_EXPERIMENTAL_WARNING # The module warns that it is experimental otherwise
 )
+
+# The module keeps its debug info: Clang emits the vk:: types' debug info only in the module's own
+# object, so -g0 here (about 2 s off its compile) leaves every vk:: struct opaque in the debugger.
 
 #############
 # RHI library

@@ -218,8 +218,10 @@ auto Harness::verifyValidationLog() -> std::expected<void, std::string>
         return std::unexpected{ std::format("A validation message reached a log sink {} times, not once", received.size()) };
     if (received[0].first != log::Level::Warn)
         return std::unexpected{ std::format("A validation warning reached a log sink as {}", log::levelName(received[0].first)) };
+    if (!received[0].second.starts_with("Vulkan Validation: "))
+        return std::unexpected{ std::format("A validation message doesn't name its message type: '{}'", received[0].second) };
 
-    std::println("Validation log verified: a validation warning reached a log sink next to stderr");
+    std::println("Validation log verified: a validation warning reached a log sink next to stderr, with its message type");
     return {};
 }
 }
