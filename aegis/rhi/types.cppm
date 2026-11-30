@@ -1,11 +1,11 @@
 export module aegis.rhi.types;
 import std;
 
-// The rhi value types that code without a GPU names: the error, a buffer's address and the descriptors a shader
-// reads. A module of its own, without vulkan, so that such code (aegis.assets.data) imports it instead of
-// aegis.rhi and is not rebuilt when an rhi interface changes. aegis.rhi re-exports it. Keep it small and
-// stable: everything that imports it rebuilds when it changes. Formats, usage flags and extents stay in
-// aegis.rhi:common.
+// The rhi value types that code without a GPU names: the error, a buffer's address, the descriptors a shader
+// reads and a material's cull mode. A module and a target (aegis-rhi-types) of its own, without vulkan, so that
+// such code (aegis.assets.data) imports it instead of aegis.rhi, is not rebuilt when an rhi interface changes and
+// links no GPU library. aegis.rhi re-exports it. Keep it small and stable: everything that imports it rebuilds
+// when it changes. Formats, usage flags and extents stay in aegis.rhi:common.
 
 export namespace aegis::rhi
 {
@@ -86,6 +86,16 @@ struct Error
     return std::string{ errorCodeName(error.code) };
 #endif
 }
+
+/// @brief Which faces a pipeline culls. Here rather than in :common because material files name it
+///        (assets::MaterialVariant, serialize::MaterialFile).
+enum class CullMode
+{
+    None,
+    Front,
+    Back,
+    FrontAndBack,
+};
 
 /// @brief Describes all descriptor types.
 /// @note Buffers are not accessed via descriptors and use buffer device address instead.

@@ -125,14 +125,6 @@ enum class CompareOp
     Always,
 };
 
-enum class CullMode
-{
-    None,
-    Front,
-    Back,
-    FrontAndBack,
-};
-
 enum class FrontFace
 {
     CounterClockwise,
