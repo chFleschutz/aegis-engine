@@ -6,7 +6,7 @@ import std;
 import aegis.assets;
 import aegis.rhi;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 PipelineLibrary::PipelineLibrary() = default;
 PipelineLibrary::~PipelineLibrary() = default;
@@ -18,7 +18,7 @@ auto PipelineLibrary::bind(rhi::Device& device) -> void
 }
 
 auto PipelineLibrary::compute(rhi::Device& device, std::string_view name, std::string_view shaderPath,
-    std::string_view entryPoint) -> std::expected<const rhi::Pipeline*, Error>
+    std::string_view entryPoint) -> std::expected<const rhi::Pipeline*, render_graph::Error>
 {
     bind(device);
     auto key = detail::computePipelineKey(shaderPath, entryPoint);
@@ -32,7 +32,7 @@ auto PipelineLibrary::compute(rhi::Device& device, std::string_view name, std::s
 }
 
 auto PipelineLibrary::graphics(rhi::Device& device, const rhi::Pipeline::GraphicsDesc& desc,
-    std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, Error>
+    std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, render_graph::Error>
 {
     bind(device);
     auto key = detail::graphicsPipelineKey(desc, stages);
@@ -46,7 +46,7 @@ auto PipelineLibrary::graphics(rhi::Device& device, const rhi::Pipeline::Graphic
 }
 
 auto PipelineLibrary::graphics(rhi::Device& device, std::string_view shaderPath, const rhi::Pipeline::GraphicsDesc& desc)
-    -> std::expected<const rhi::Pipeline*, Error>
+    -> std::expected<const rhi::Pipeline*, render_graph::Error>
 {
     const std::array stages{
         ShaderEntry{ rhi::ShaderStage::Vertex, shaderPath, "vertexMain" },
@@ -55,7 +55,7 @@ auto PipelineLibrary::graphics(rhi::Device& device, std::string_view shaderPath,
     return graphics(device, desc, stages);
 }
 
-auto PipelineLibrary::brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, Error>
+auto PipelineLibrary::brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
 {
     bind(device);
     if (m_brdfLut)
@@ -76,7 +76,7 @@ auto PipelineLibrary::brdfLut(rhi::Device& device) -> std::expected<std::shared_
 }
 }
 
-namespace aegis::render_graph::detail
+namespace aegis::render_passes::detail
 {
 auto computePipelineKey(std::string_view shaderPath, std::string_view entryPoint) -> std::string
 {

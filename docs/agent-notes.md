@@ -82,7 +82,7 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   follows declaration in the global module". Keep free functions outside the block: those are
   attached to `aegis.assets`.
 - **The facade's "log, assert, return `T{}`" helper needs a default-constructible `T`.**
-  `render_graph::Ibl` isn't one, so it is created explicitly.
+  `render_passes::Ibl` isn't one, so it is created explicitly.
 
 ## Vulkan, ImGui and shaders
 

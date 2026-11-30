@@ -2,7 +2,7 @@ module aegis.render_passes;
 import std;
 import aegis.math;
 
-namespace aegis::render_graph::detail
+namespace aegis::render_passes::detail
 {
 auto viewDepth(const math::Float4x4& view, const math::Float3& point) -> float
 {

@@ -13,10 +13,10 @@ namespace
 {
 using aegis::assets::MaterialTemplate;
 using aegis::assets::MaterialVariant;
-using aegis::render_graph::DirtyRange;
-using aegis::render_graph::Instance;
-using aegis::render_graph::InstanceId;
-using aegis::render_graph::InstanceStore;
+using aegis::render_passes::DirtyRange;
+using aegis::render_passes::Instance;
+using aegis::render_passes::InstanceId;
+using aegis::render_passes::InstanceStore;
 
 auto makeVariant() -> MaterialVariant
 {
@@ -57,7 +57,7 @@ auto checkSlotsDense(const InstanceStore& store) -> void
 }
 }
 
-TEST_SUITE("render_graph::DirtyRange")
+TEST_SUITE("render_passes::DirtyRange")
 {
     TEST_CASE("merging covers both ranges and ignores an empty one")
     {
@@ -74,7 +74,7 @@ TEST_SUITE("render_graph::DirtyRange")
     }
 }
 
-TEST_SUITE("render_graph::InstanceStore")
+TEST_SUITE("render_passes::InstanceStore")
 {
     TEST_CASE("each material template gets its own batch, numbered in order of first use")
     {

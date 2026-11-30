@@ -1,14 +1,18 @@
 ---
 name: implement
 description: Fetch a GitHub issue, implement it, verify, commit, push and open a PR that closes it. Use with an issue number to take a planned work item from issue to PR.
-argument-hint: [issue-number]
+argument-hint: [issue-number] [auto]
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *), Bash(gh issue edit *), Bash(gh issue create *), Bash(gh issue comment *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr create *), Bash(gh pr checks *), Bash(gh pr update-branch *), Bash(gh api repos/*/issues/*/dependencies/*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git fetch*), Bash(git add *), Bash(git commit *), Bash(git push -u origin *), Bash(git push), Bash(git branch -m *), Bash(git mv *), Bash(git rm *), Bash(git rebase --exec *), Bash(git merge origin/main*), Bash(git submodule status*), Bash(cmake --preset *), Bash(cmake --build *), Bash(ctest *), Bash(tools/*), Read, Edit, Write, Grep, Glob, Agent, Skill
 ---
 
-Take GitHub issue `$ARGUMENTS` (a number or URL) from issue to open PR. This file is the sequence;
+Take the GitHub issue that `$ARGUMENTS` names first (a number or URL) from issue to open PR. This file is the sequence;
 the rules it follows (code style, commits, formatting, testing, PR and merge policy) are in
 AGENTS.md and are not repeated here. If no argument is given, ask which issue.
+
+**Unattended run:** `auto` after the issue means no one answers questions. The issue's body
+(its **Decisions**, **Hazards** and **Out of scope**) is then the owner's only voice, and every
+"ask" below becomes a stop with the question as the comment.
 
 `<preset>` below is `windows-clang-debug` on Windows and `linux-clang-debug` on Linux. Run the
 `tools/*.sh` scripts with the Bash tool (Git Bash on Windows), not PowerShell.
@@ -19,8 +23,9 @@ somewhere), stop and ask the user.
 
 **When you stop without a PR** (any "stop" below), after claiming: unassign
 (`gh issue edit <n> --remove-assignee @me`) and comment why on the issue (`gh issue comment <n>`).
-If you must ask the user and no one answers (an unattended run), don't guess: post the question as
-the comment and stop.
+When you must ask and no one answers (an unattended run, or no reply), post the question as the
+comment, with the options and your recommendation, and stop: the owner answers it in the issue's
+**Decisions** (or with `/grill <n>`), and the next run picks it up.
 
 ## 1. Go or no-go, then claim
 - Read the issue as JSON: `gh issue view <n> --json title,state,assignees,labels,milestone,body,comments`
@@ -43,18 +48,22 @@ the comment and stop.
   tree: `git show 144e655c:docs/audit/findings-<group>.md`, corrected by `verify-<group>.md`), then
   re-check them against the current code. If the issue is wrong or already done, stop and say so.
 - Stop and ask when the scope is ambiguous, the change would cross the issue's **Out of scope**,
-  or it would break a public API.
+  or it would break a public API that the issue's **Hazards** doesn't name (naming it approves it).
 - **The issue's scope wins over the plan doc it cites.** When a doc's step (`docs/editor.md`'s E1,
   say) lists more than the issue, do the issue's list, name the rest in the PR body's **Notes**, and
   change the doc's step to link the issue instead of repeating its list. When the work clearly
-  exceeds the issue's size label, say so at the design checkpoint and propose a split.
+  exceeds the issue's size label, say so at the design checkpoint and propose a split (unattended:
+  stop with the split as the comment).
 - **Design checkpoint** (size M and larger, or any issue that leaves a "how" open): list the
-  decisions the issue doesn't make, such as file layout, where data comes from, new defines or
-  options, precedence rules, and anything copied or generated at build time. State the cheap,
-  implied ones in one line and go on; ask about the rest, with your recommendation. With the owner
-  present, ask in grilling rounds: call the Skill tool for "grilling", and for "domain-modeling" too
-  when the issue brings a concept `GLOSSARY.md` lacks (`/grill` runs both; a skill can't call `/grill`
-  itself). All of them go in the PR body's **Notes**.
+  decisions the work needs, by the kinds the issue's **Decisions** covers
+  ([`ISSUE-FORMAT.md`](../plan-milestone/ISSUE-FORMAT.md#full-body)). The ones **Decisions**
+  settles are given; one the code contradicts is a stop. Of the rest, state the **cheap** ones in one
+  line and go on: cheap means the code already shows the answer (a pattern to follow) or review can
+  change it in one place (a local name, where a private helper sits). Each other one is the owner's:
+  with the owner present, ask in grilling rounds with your recommendation (call the Skill tool for
+  "grilling", and for "domain-modeling" too when the issue brings a concept `GLOSSARY.md` lacks;
+  `/grill` runs both, and a skill can't call `/grill` itself); unattended, stop. All of them go in the
+  PR body's **Notes**.
 - Follow the issue's **Hazards**. `needs-gpu` means a local run on a real GPU is part of the
   verification (reference images, a windowed run, Windows input: what CI's lavapipe job doesn't
   cover, AGENTS.md "What CI covers"); without a GPU, the PR body says it was not run.
@@ -75,7 +84,8 @@ the comment and stop.
 - **A `fix/` issue starts from a failing test:** write the doctest case or device check and watch it
   fail before the fix, then commit the two together so every commit stays green. If no test can
   reach the bug, the PR body says why. When the cause isn't known, or the test could hang the GPU,
-  call the Skill tool with "diagnose" first.
+  call the Skill tool with "diagnose" first; an "OK to run" in the issue's **Hazards** is the owner's
+  OK for its hazardous run.
 - **A check you add goes red once:** plant the bug it guards (or break its input) and watch it fail
   before you trust it green. A check that compares NaNs, or reads a target nothing drew, passes on
   anything. Build and run in one `cmake --build ... && ctest ...`: a plant that fails to compile

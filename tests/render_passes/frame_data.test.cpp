@@ -9,9 +9,9 @@ namespace math = aegis::math;
 
 namespace
 {
-using aegis::render_graph::FrameScene;
-using aegis::render_graph::InstanceStore;
-using aegis::render_graph::ViewPlan;
+using aegis::render_passes::FrameScene;
+using aegis::render_passes::InstanceStore;
+using aegis::render_passes::ViewPlan;
 
 auto equal(const math::Float3& a, const math::Float3& b) -> bool
 {
@@ -37,9 +37,9 @@ auto equal(const math::Float4x4& a, const math::Float4x4& b) -> bool
 }
 }
 
-TEST_SUITE("render_graph::detail::makeCameraData")
+TEST_SUITE("render_passes::detail::makeCameraData")
 {
-    using aegis::render_graph::detail::makeCameraData;
+    using aegis::render_passes::detail::makeCameraData;
 
     TEST_CASE("packs the matrices row-major and takes the camera position")
     {
@@ -96,10 +96,10 @@ TEST_SUITE("render_graph::detail::makeCameraData")
     }
 }
 
-TEST_SUITE("render_graph::detail::haltonJitter")
+TEST_SUITE("render_passes::detail::haltonJitter")
 {
-    using aegis::render_graph::jitterSequenceLength;
-    using aegis::render_graph::detail::haltonJitter;
+    using aegis::render_passes::jitterSequenceLength;
+    using aegis::render_passes::detail::haltonJitter;
 
     TEST_CASE("starts at the Halton points of bases 2 and 3 after the first, centered on the pixel")
     {
@@ -131,10 +131,10 @@ TEST_SUITE("render_graph::detail::haltonJitter")
     }
 }
 
-TEST_SUITE("render_graph::detail::jitterProjection")
+TEST_SUITE("render_passes::detail::jitterProjection")
 {
-    using aegis::render_graph::detail::jitterOffset;
-    using aegis::render_graph::detail::jitterProjection;
+    using aegis::render_passes::detail::jitterOffset;
+    using aegis::render_passes::detail::jitterProjection;
 
     TEST_CASE("a pixel offset is two over the extent in normalized device coordinates")
     {
@@ -166,10 +166,10 @@ TEST_SUITE("render_graph::detail::jitterProjection")
     }
 }
 
-TEST_SUITE("render_graph::detail::packLighting")
+TEST_SUITE("render_passes::detail::packLighting")
 {
-    using aegis::render_graph::LightingViewMode;
-    using aegis::render_graph::detail::packLighting;
+    using aegis::render_passes::LightingViewMode;
+    using aegis::render_passes::detail::packLighting;
 
     TEST_CASE("an empty scene keeps the defaults and the given settings")
     {
@@ -233,18 +233,18 @@ TEST_SUITE("render_graph::detail::packLighting")
             .directionalLight = FrameScene::DirectionalLight{ .direction = { 0.0f, 0.0f, 1.0f }, .shadowBias = 1.5f, .shadowCascades = 3 },
         };
         scene.views[0].camera = camera;
-        aegis::render_graph::fitShadowViews(scene);
-        aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
-        for (std::uint32_t cascade = 0; cascade < aegis::render_graph::maxShadowCascades; ++cascade)
+        aegis::render_passes::fitShadowViews(scene);
+        aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1 };
+        for (std::uint32_t cascade = 0; cascade < aegis::render_passes::maxShadowCascades; ++cascade)
             shadow.maps[cascade] = { { 7 + cascade }, { 3 } };
 
         const auto uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow);
         REQUIRE(uniforms.shadowCascadeCount == 3);
         CHECK(uniforms.shadowBias == 1.5f);
-        CHECK(uniforms.shadowCascadeBlend == aegis::render_graph::shadowCascadeBlend);
+        CHECK(uniforms.shadowCascadeBlend == aegis::render_passes::shadowCascadeBlend);
         // The axis the cascades split: the camera's forward.
         CHECK(equal(uniforms.cameraForward, math::Float4{ 0.0f, 1.0f, 0.0f, 0.0f }));
-        const auto splits = aegis::render_graph::shadowCascadeSplits(*scene.directionalLight, camera.projection);
+        const auto splits = aegis::render_passes::shadowCascadeSplits(*scene.directionalLight, camera.projection);
         for (std::uint32_t cascade = 0; cascade < 3; ++cascade)
         {
             CAPTURE(cascade);
@@ -271,8 +271,8 @@ TEST_SUITE("render_graph::detail::packLighting")
             .directionalLight = FrameScene::DirectionalLight{},
         };
         scene.views[0].camera = FrameScene::Camera{};
-        aegis::render_graph::fitShadowViews(scene);
-        const aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
+        aegis::render_passes::fitShadowViews(scene);
+        const aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1 };
         CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor).shadowCascadeCount == 0);
 
         auto unlit = scene;
@@ -294,8 +294,8 @@ TEST_SUITE("render_graph::detail::packLighting")
         const InstanceStore instances;
         FrameScene scene{ .instances = instances, .views = ViewPlan::create({ .shadows = true }).sceneViews() };
         scene.views[0].camera = FrameScene::Camera{};
-        aegis::render_graph::fitShadowViews(scene);
-        aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
+        aegis::render_passes::fitShadowViews(scene);
+        aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1 };
         CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow).spotShadows == 0);
 
         shadow.spotAtlas = aegis::rhi::TextureDescriptor{ { 11 }, { 3 } };
@@ -342,11 +342,11 @@ TEST_SUITE("render_graph::detail::packLighting")
     }
 }
 
-TEST_SUITE("render_graph::detail::packLights")
+TEST_SUITE("render_passes::detail::packLights")
 {
-    using aegis::render_graph::detail::coneAttenuation;
-    using aegis::render_graph::detail::packLight;
-    using aegis::render_graph::detail::packLights;
+    using aegis::render_passes::detail::coneAttenuation;
+    using aegis::render_passes::detail::packLight;
+    using aegis::render_passes::detail::packLights;
 
     TEST_CASE("packs the point lights, then the spot lights, each in the scene's order")
     {
@@ -404,7 +404,7 @@ TEST_SUITE("render_graph::detail::packLights")
             { .position = { 0.0f, 0.0f, 2.0f }, .castsShadows = false },
         };
         scene.pointLights.resize(1);
-        aegis::render_graph::fitShadowViews(scene);
+        aegis::render_passes::fitShadowViews(scene);
         REQUIRE(scene.spotLights[0].shadowView.has_value());
         const auto lights = packLights(scene);
         REQUIRE(lights.size() == 4);
@@ -472,9 +472,9 @@ TEST_SUITE("render_graph::detail::packLights")
     }
 }
 
-TEST_SUITE("render_graph::detail::distanceAttenuation")
+TEST_SUITE("render_passes::detail::distanceAttenuation")
 {
-    using aegis::render_graph::detail::distanceAttenuation;
+    using aegis::render_passes::detail::distanceAttenuation;
 
     TEST_CASE("falls off with the inverse square close to the light")
     {
@@ -514,9 +514,9 @@ TEST_SUITE("render_graph::detail::distanceAttenuation")
     }
 }
 
-TEST_SUITE("render_graph::detail::makeSkyBoxViewProjection")
+TEST_SUITE("render_passes::detail::makeSkyBoxViewProjection")
 {
-    using aegis::render_graph::detail::makeSkyBoxViewProjection;
+    using aegis::render_passes::detail::makeSkyBoxViewProjection;
 
     TEST_CASE("drops the view's translation and keeps its rotation")
     {
@@ -533,9 +533,9 @@ TEST_SUITE("render_graph::detail::makeSkyBoxViewProjection")
     }
 }
 
-TEST_SUITE("render_graph::detail::makePointLightConstants")
+TEST_SUITE("render_passes::detail::makePointLightConstants")
 {
-    using aegis::render_graph::detail::makePointLightConstants;
+    using aegis::render_passes::detail::makePointLightConstants;
 
     TEST_CASE("places the billboard at the light and sizes it by intensity and scale")
     {
@@ -551,10 +551,10 @@ TEST_SUITE("render_graph::detail::makePointLightConstants")
     }
 }
 
-TEST_SUITE("render_graph::detail::historyWeight")
+TEST_SUITE("render_passes::detail::historyWeight")
 {
-    using aegis::render_graph::TemporalAaPass;
-    using aegis::render_graph::detail::historyWeight;
+    using aegis::render_passes::TemporalAaPass;
+    using aegis::render_passes::detail::historyWeight;
 
     TEST_CASE("an enabled pass keeps what the current frame's weight leaves to the history")
     {

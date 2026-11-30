@@ -6,9 +6,9 @@ import aegis.rhi;
 
 namespace
 {
-using aegis::render_graph::ShaderEntry;
-using aegis::render_graph::detail::computePipelineKey;
-using aegis::render_graph::detail::graphicsPipelineKey;
+using aegis::render_passes::ShaderEntry;
+using aegis::render_passes::detail::computePipelineKey;
+using aegis::render_passes::detail::graphicsPipelineKey;
 using aegis::rhi::BlendMode;
 using aegis::rhi::CullMode;
 using aegis::rhi::Format;
@@ -82,7 +82,7 @@ TEST_SUITE("render_passes::PipelineLibrary")
 
     TEST_CASE("starts empty without a device")
     {
-        const aegis::render_graph::PipelineLibrary library;
+        const aegis::render_passes::PipelineLibrary library;
         CHECK(library.size() == 0);
         CHECK(library.computedBrdfLut() == nullptr);
     }

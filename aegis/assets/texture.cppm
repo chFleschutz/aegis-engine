@@ -70,12 +70,12 @@ public:
     /// @brief Decodes a PNG/JPEG/... file (the format is detected from its contents) into an RGBA8 texture
     ///        with a full mip chain.
     /// @param format RGBA8_UNORM or RGBA8_SRGB (color data such as albedo is sRGB).
-    /// @note For .hdr environment maps use loadEquirectangular (and render_graph::Ibl).
+    /// @note For .hdr environment maps use loadEquirectangular (and render_passes::Ibl).
     [[nodiscard]] static auto loadFromFile(rhi::Device& device, const std::filesystem::path& path,
         rhi::Format format = rhi::Format::RGBA8_UNORM) -> std::expected<std::shared_ptr<Texture>, Error>;
 
     /// @brief Decodes a Radiance .hdr (equirectangular environment) into an RGBA32_SFLOAT texture,
-    ///        one mip, clamped. render_graph::Ibl turns it into a cube map.
+    ///        one mip, clamped. render_passes::Ibl turns it into a cube map.
     [[nodiscard]] static auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& path)
         -> std::expected<std::shared_ptr<Texture>, Error>;
 

@@ -12,6 +12,7 @@ import aegis.rhi;
 namespace
 {
 using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 
 const FrameSceneSource scene; // Never bound: the graphs are only planned
 PipelineLibrary pipelines;    // Never asked for a pipeline: no pass creates its resources
@@ -100,7 +101,7 @@ TEST_SUITE("engine::buildFrameGraph")
                 const auto defaultPlan = defaults.plan();
                 REQUIRE(enginePlan.has_value());
                 REQUIRE(defaultPlan.has_value());
-                CHECK(detail::describePlan(engine.declarations(), *enginePlan) == detail::describePlan(defaults.declarations(), *defaultPlan));
+                CHECK(aegis::render_graph::detail::describePlan(engine.declarations(), *enginePlan) == aegis::render_graph::detail::describePlan(defaults.declarations(), *defaultPlan));
             }
         }
     }

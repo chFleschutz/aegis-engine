@@ -6,23 +6,23 @@ import std;
 import aegis.rhi;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 // Temporal anti-aliasing -----------------------------------------------------------------------------
 
-TemporalAaPass::TemporalAaPass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, Settings& settings, std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, Usage::StorageRead) },
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::StorageRead) },
     // Depth and motion are fetched texel by texel (Texture2D::Load): a depth format has no storage view.
-    m_depth{ declarations.addReference(names::depth, Usage::SampledCompute) },
-    m_motion{ declarations.addReference(names::motionVectors, Usage::SampledCompute) },
-    m_temporalColor{ declarations.addTexture(names::temporalColor, Usage::StorageWrite,
-        { .format = rhi::Format::RGBA16_SFLOAT, .lifetime = Lifetime::History }) },
-    m_history{ declarations.addHistoryReference(names::temporalColor, Usage::SampledCompute) }
+    m_depth{ declarations.addReference(names::depth, render_graph::Usage::SampledCompute) },
+    m_motion{ declarations.addReference(names::motionVectors, render_graph::Usage::SampledCompute) },
+    m_temporalColor{ declarations.addTexture(names::temporalColor, render_graph::Usage::StorageWrite,
+        { .format = rhi::Format::RGBA16_SFLOAT, .lifetime = render_graph::Lifetime::History }) },
+    m_history{ declarations.addHistoryReference(names::temporalColor, render_graph::Usage::SampledCompute) }
 {
 }
 
@@ -37,7 +37,7 @@ auto TemporalAaPass::name() const -> std::string_view
     return "Temporal AA";
 }
 
-auto TemporalAaPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto TemporalAaPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto& device = pool.device();
     auto pipeline = m_pipelines.compute(device, "TemporalAa", "temporal_aa.slang.spv");
@@ -52,16 +52,16 @@ auto TemporalAaPass::createResources(ResourcePool& pool) -> std::expected<void, 
         .maxAnisotropy = 1.0f,
     });
     if (!sampler)
-        return makeError(ErrorCode::ResourceCreationFailed, "Failed to create the temporal AA sampler", sampler.error());
+        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the temporal AA sampler", sampler.error());
     m_sampler = *sampler;
     m_samplerDevice = &device;
     return {};
 }
 
-auto TemporalAaPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& device = pool.device();
-    const auto sampled = [&](ResourceId id) { return *device.get(pool.texture(id).view).sampledDescriptor(); };
+    const auto sampled = [&](render_graph::ResourceId id) { return *device.get(pool.texture(id).view).sampledDescriptor(); };
     const auto camera = m_scene.current().camera(m_view);
     // Without a camera the view draws nothing worth keeping: start over once it has one.
     const bool cut = !camera || camera->cut;
@@ -80,25 +80,25 @@ auto TemporalAaPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> 
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));
 }
 
-auto TemporalAaPass::settings() -> std::optional<PassSettings>
+auto TemporalAaPass::settings() -> std::optional<render_graph::PassSettings>
 {
     const auto* type = passSettingsTypes().find<Settings>();
     assert(type && "TemporalAaPass::Settings is registered in passSettingsTypes");
-    return PassSettings{ .type = *type, .object = &m_settings };
+    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
 }
 
 // Auto exposure --------------------------------------------------------------------------------------
 
-AutoExposurePass::AutoExposurePass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+AutoExposurePass::AutoExposurePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_temporalColor{ declarations.addReference(names::temporalColor, Usage::StorageRead) },
-    m_histogram{ declarations.addBuffer(names::exposureHistogram, Usage::StorageWrite,
+    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
+    m_histogram{ declarations.addBuffer(names::exposureHistogram, render_graph::Usage::StorageWrite,
         { .size = sizeof(std::uint32_t) * exposureHistogramBins }) },
-    m_exposure{ declarations.addTexture(names::exposure, Usage::StorageWrite,
-        { .format = rhi::Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = Lifetime::Persistent }) }
+    m_exposure{ declarations.addTexture(names::exposure, render_graph::Usage::StorageWrite,
+        { .format = rhi::Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = render_graph::Lifetime::Persistent }) }
 {
 }
 
@@ -107,7 +107,7 @@ auto AutoExposurePass::name() const -> std::string_view
     return "Auto Exposure";
 }
 
-auto AutoExposurePass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto AutoExposurePass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     for (auto [pipeline, name, path] : {
              std::tuple{ &m_clear, "ExposureClear", "auto_exposure/clear.slang.spv" },
@@ -123,7 +123,7 @@ auto AutoExposurePass::createResources(ResourcePool& pool) -> std::expected<void
     return {};
 }
 
-auto AutoExposurePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto AutoExposurePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& scene = m_scene.current();
     const auto& settings = scene.postProcess;
@@ -171,13 +171,13 @@ auto AutoExposurePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -
 
 // Bloom ----------------------------------------------------------------------------------------------
 
-BloomPass::BloomPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+BloomPass::BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     Settings& settings) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
-    m_temporalColor{ declarations.addReference(names::temporalColor, Usage::StorageRead) },
-    m_bloom{ declarations.addTexture(names::bloom, Usage::StorageWrite,
+    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
+    m_bloom{ declarations.addTexture(names::bloom, render_graph::Usage::StorageWrite,
         { .format = rhi::Format::RGBA16_SFLOAT, .mipLevels = mipLevels, .usage = rhi::ImageUsage::Sampled }) }
 {
 }
@@ -193,7 +193,7 @@ auto BloomPass::name() const -> std::string_view
     return "Bloom";
 }
 
-auto BloomPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto BloomPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto& device = pool.device();
     for (auto [pipeline, name, path] : {
@@ -214,13 +214,13 @@ auto BloomPass::createResources(ResourcePool& pool) -> std::expected<void, Error
         .maxAnisotropy = 1.0f,
     });
     if (!sampler)
-        return makeError(ErrorCode::ResourceCreationFailed, "Failed to create the bloom sampler", sampler.error());
+        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the bloom sampler", sampler.error());
     m_sampler = *sampler;
     m_samplerDevice = &device;
     return {};
 }
 
-auto BloomPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& device = pool.device();
     const auto view = [&](std::uint32_t mip) { return pool.mipView(m_bloom, mip); };
@@ -282,23 +282,23 @@ auto BloomPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
         rhi::ResourceState::ComputeStorage);
 }
 
-auto BloomPass::settings() -> std::optional<PassSettings>
+auto BloomPass::settings() -> std::optional<render_graph::PassSettings>
 {
     const auto* type = passSettingsTypes().find<Settings>();
     assert(type && "BloomPass::Settings is registered in passSettingsTypes");
-    return PassSettings{ .type = *type, .object = &m_settings };
+    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
 }
 
 // Transparent ----------------------------------------------------------------------------------------
 
-TransparentPass::TransparentPass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+TransparentPass::TransparentPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, Usage::DepthRead) },
-    m_cameraData{ declarations.addReference(names::cameraData, Usage::ShaderRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) }
 {
 }
 
@@ -307,7 +307,7 @@ auto TransparentPass::name() const -> std::string_view
     return "Transparent";
 }
 
-auto TransparentPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto TransparentPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const std::array colorAttachments{ rhi::Pipeline::ColorAttachment{ .format = pool.format(m_sceneColor) } };
     for (const auto& system : m_renderSystems)
@@ -318,7 +318,7 @@ auto TransparentPass::createResources(ResourcePool& pool) -> std::expected<void,
     return {};
 }
 
-auto TransparentPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
+auto TransparentPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
 {
     for (const auto& system : m_renderSystems)
     {
@@ -328,7 +328,7 @@ auto TransparentPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Err
     return {};
 }
 
-auto TransparentPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto TransparentPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& cmd = frameInfo.cmd;
     std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
@@ -357,7 +357,7 @@ auto TransparentPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) ->
 // Point lights ---------------------------------------------------------------------------------------
 
 auto PointLightRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-    -> std::expected<void, Error>
+    -> std::expected<void, render_graph::Error>
 {
     std::vector<rhi::Pipeline::ColorAttachment> blended(targets.colorAttachments.begin(), targets.colorAttachments.end());
     for (auto& attachment : blended)
@@ -395,7 +395,7 @@ auto PointLightRenderSystem::render(const RenderContext& context) -> void
 }
 }
 
-namespace aegis::render_graph::detail
+namespace aegis::render_passes::detail
 {
 auto historyWeight(bool fresh, bool cut, const TemporalAaPass::Settings& settings) -> float
 {

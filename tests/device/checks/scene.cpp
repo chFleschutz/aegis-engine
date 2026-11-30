@@ -51,7 +51,7 @@ auto writtenStatic(const render_graph::FrameGraph& frameGraph) -> std::optional<
 {
     for (const auto* pass : frameGraph.passes())
     {
-        if (const auto* instances = dynamic_cast<const render_graph::InstanceUpdatePass*>(pass))
+        if (const auto* instances = dynamic_cast<const render_passes::InstanceUpdatePass*>(pass))
             return instances->staticCount();
     }
     return std::nullopt;
@@ -61,20 +61,20 @@ auto writtenStatic(const render_graph::FrameGraph& frameGraph) -> std::optional<
 // GPU-driven path, GeometryPass's StaticMeshRenderSystem (counter-clockwise front faces) on the CPU-driven one.
 auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
 {
-    using render_graph::GeometryPath;
-    using render_graph::Technique;
+    using render_passes::GeometryPath;
+    using render_passes::Technique;
     for (const auto* pass : frameGraph.passes())
     {
         // A shadow view's geometry pass draws depth only.
-        const auto* gpuDriven = dynamic_cast<const render_graph::GpuDrivenGeometryPass*>(pass);
+        const auto* gpuDriven = dynamic_cast<const render_passes::GpuDrivenGeometryPass*>(pass);
         if (gpuDriven && gpuDriven->technique() == Technique::GBuffer)
             return gpuDriven->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::GpuDriven });
-        const auto* geometry = dynamic_cast<const render_graph::GeometryPass*>(pass);
+        const auto* geometry = dynamic_cast<const render_passes::GeometryPass*>(pass);
         if (geometry && geometry->technique() == Technique::GBuffer)
         {
             for (const auto& system : geometry->renderSystems())
             {
-                if (const auto* meshes = dynamic_cast<const render_graph::StaticMeshRenderSystem*>(system.get()))
+                if (const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get()))
                     return meshes->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::CpuDriven });
             }
         }
@@ -86,16 +86,16 @@ auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const asset
 // instances draw with the clockwise one): ForwardPass's StaticMeshRenderSystem, on both geometry paths.
 auto hasForwardPipeline(const render_graph::FrameGraph& frameGraph, const assets::MaterialVariant& variant) -> bool
 {
-    using render_graph::GeometryPath;
-    using render_graph::Technique;
+    using render_passes::GeometryPath;
+    using render_passes::Technique;
     for (const auto* pass : frameGraph.passes())
     {
-        const auto* forward = dynamic_cast<const render_graph::ForwardPass*>(pass);
+        const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
         if (!forward)
             continue;
         for (const auto& system : forward->renderSystems())
         {
-            const auto* meshes = dynamic_cast<const render_graph::StaticMeshRenderSystem*>(system.get());
+            const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get());
             if (!meshes || meshes->technique() != Technique::Forward)
                 continue;
             return std::ranges::all_of(std::array{ rhi::FrontFace::CounterClockwise, rhi::FrontFace::Clockwise }, [&](rhi::FrontFace frontFace) {
@@ -172,7 +172,7 @@ constexpr float autoExposureSunIntensity{ 16.0f };
 
 // --auto-exposure: the EV (log2) of the luminance the frame 'pixels' (RGBA8, gamma encoded with 'gamma', Reinhard tone
 // mapped) had after exposure, averaged in log2 like the meter, leaving out the darkest and the brightest
-// render_graph::exposureHistogramTrim of the pixels. Converged auto exposure puts it at middle grey.
+// render_passes::exposureHistogramTrim of the pixels. Converged auto exposure puts it at middle grey.
 auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
 {
     std::vector<float> evs;
@@ -191,7 +191,7 @@ auto exposedLuminance(std::span<const std::byte> pixels, float gamma) -> float
         evs.push_back(std::log2(std::max(luminance, 1e-6f)));
     }
     std::ranges::sort(evs);
-    const auto trimmed = static_cast<std::ptrdiff_t>(static_cast<float>(evs.size()) * render_graph::exposureHistogramTrim);
+    const auto trimmed = static_cast<std::ptrdiff_t>(static_cast<float>(evs.size()) * render_passes::exposureHistogramTrim);
     const std::span kept{ evs.begin() + trimmed, evs.end() - trimmed };
     return std::accumulate(kept.begin(), kept.end(), 0.0f) / static_cast<float>(kept.size());
 }
@@ -577,7 +577,7 @@ private:
         if (!pixels)
             return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
         const auto* where = arcadeHeld ? "arcade" : "courtyard";
-        const float grey = std::log2(render_graph::middleGrey);
+        const float grey = std::log2(render_passes::middleGrey);
         const float ev = exposedLuminance(*pixels, autoExposureSettings.gamma);
         if (std::abs(ev - grey) > tolerance)
             return std::unexpected{ std::format("the {} averages {:.2f} EV, {:+.2f} EV from middle grey ({:.2f} EV), more than {} EV off", where, ev, ev - grey, grey, tolerance) };
@@ -1111,8 +1111,8 @@ private:
             return std::unexpected{ std::format("the copy made {} is not drawn", name) };
         if (instances.isDynamic(*id) != dynamic)
             return std::unexpected{ std::format("the copy made {} is drawn as {}", name, instances.isDynamic(*id) ? "dynamic" : "static") };
-        const auto expected = render_graph::detail::toModelRows(registry.get<Transform>(m_copy).matrix());
-        if (!render_graph::detail::sameModel(instances.get(*id).model, expected))
+        const auto expected = render_passes::detail::toModelRows(registry.get<Transform>(m_copy).matrix());
+        if (!render_passes::detail::sameModel(instances.get(*id).model, expected))
         {
             const auto& model = instances.get(*id).model;
             return std::unexpected{ std::format("the copy made {} is drawn at ({}, {}, {}), its Transform puts it at ({}, {}, {})", name,

@@ -8,13 +8,13 @@ import aegis.core;
 import aegis.rhi;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 // Light update ---------------------------------------------------------------------------------------
 
-LightUpdatePass::LightUpdatePass(ResourceDeclarations& declarations, const FrameSceneSource& scene) :
+LightUpdatePass::LightUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
     m_scene{ scene },
-    m_lights{ declarations.addBuffer(names::lights, Usage::HostWrite, { .size = sizeof(LightData) * initialCapacity, .perFrame = true }) }
+    m_lights{ declarations.addBuffer(names::lights, render_graph::Usage::HostWrite, { .size = sizeof(LightData) * initialCapacity, .perFrame = true }) }
 {
 }
 
@@ -23,7 +23,7 @@ auto LightUpdatePass::name() const -> std::string_view
     return "Light Update";
 }
 
-auto LightUpdatePass::prepare(ResourcePool& pool) -> std::expected<void, Error>
+auto LightUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const auto& scene = m_scene.current();
     const auto count = static_cast<std::uint32_t>(scene.pointLights.size() + scene.spotLights.size());
@@ -32,7 +32,7 @@ auto LightUpdatePass::prepare(ResourcePool& pool) -> std::expected<void, Error>
     return {};
 }
 
-auto LightUpdatePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto LightUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto lights = detail::packLights(m_scene.current());
     assert(lights.size() <= m_capacity && "The light buffer was not grown in prepare");
@@ -42,30 +42,30 @@ auto LightUpdatePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) ->
 
 // Lighting -------------------------------------------------------------------------------------------
 
-LightingPass::LightingPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     Settings& settings, std::uint32_t view, std::optional<ShadowMaps> shadow) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
     m_gBuffer{
-        declarations.addReference(names::position, Usage::StorageRead),
-        declarations.addReference(names::normal, Usage::StorageRead),
-        declarations.addReference(names::albedo, Usage::StorageRead),
-        declarations.addReference(names::arm, Usage::StorageRead),
-        declarations.addReference(names::emissive, Usage::StorageRead),
+        declarations.addReference(names::position, render_graph::Usage::StorageRead),
+        declarations.addReference(names::normal, render_graph::Usage::StorageRead),
+        declarations.addReference(names::albedo, render_graph::Usage::StorageRead),
+        declarations.addReference(names::arm, render_graph::Usage::StorageRead),
+        declarations.addReference(names::emissive, render_graph::Usage::StorageRead),
     },
-    m_sceneColor{ declarations.addTexture(names::sceneColor, Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT }) },
-    m_uniforms{ declarations.addBuffer(names::lightingUniforms, Usage::HostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
-    m_lights{ declarations.addReference(names::lights, Usage::ShaderRead) }
+    m_sceneColor{ declarations.addTexture(names::sceneColor, render_graph::Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT }) },
+    m_uniforms{ declarations.addBuffer(names::lightingUniforms, render_graph::Usage::HostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
+    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) }
 {
     if (shadow)
     {
         m_shadowView = shadow->view;
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], Usage::SampledCompute);
+            m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], render_graph::Usage::SampledCompute);
         if (!shadow->spotAtlas.empty())
-            m_spotShadowAtlas = declarations.addReference(shadow->spotAtlas, Usage::SampledCompute);
+            m_spotShadowAtlas = declarations.addReference(shadow->spotAtlas, render_graph::Usage::SampledCompute);
     }
 }
 
@@ -80,7 +80,7 @@ auto LightingPass::name() const -> std::string_view
     return "Lighting";
 }
 
-auto LightingPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto LightingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto pipeline = m_pipelines.compute(pool.device(), "Lighting", "lighting.slang.spv");
     if (!pipeline)
@@ -105,13 +105,13 @@ auto LightingPass::createResources(ResourcePool& pool) -> std::expected<void, Er
             .compare = rhi::CompareOp::LessOrEqual,
         });
         if (!sampler)
-            return makeError(ErrorCode::ResourceCreationFailed, "Failed to create the shadow map sampler", sampler.error());
+            return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the shadow map sampler", sampler.error());
         m_shadowSampler = *sampler;
     }
     return {};
 }
 
-auto LightingPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
+auto LightingPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
 {
     const auto& environment = m_scene.current().environment;
     if (!environment.irradiance || !environment.prefiltered)
@@ -123,7 +123,7 @@ auto LightingPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
     return {};
 }
 
-auto LightingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& scene = m_scene.current();
     const auto& environment = scene.environment;
@@ -169,11 +169,11 @@ auto LightingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> vo
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));
 }
 
-auto LightingPass::settings() -> std::optional<PassSettings>
+auto LightingPass::settings() -> std::optional<render_graph::PassSettings>
 {
     const auto* type = passSettingsTypes().find<Settings>();
     assert(type && "LightingPass::Settings is registered in passSettingsTypes");
-    return PassSettings{ .type = *type, .object = &m_settings };
+    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
 }
 
 namespace detail

@@ -6,7 +6,7 @@ namespace PBR
 {
     public static const float F_DIELECTRIC = 0.04;
 
-    // The C++ twins are render_graph::detail::distanceAttenuation and coneAttenuation (gpu_types.cppm): change
+    // The C++ twins are render_passes::detail::distanceAttenuation and coneAttenuation (gpu_types.cppm): change
     // them together.
 
     // Inverse-square falloff windowed to reach zero at 'range' (glTF's KHR_lights_punctual).

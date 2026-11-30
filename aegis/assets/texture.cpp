@@ -169,7 +169,7 @@ auto Texture::loadFromFile(rhi::Device& device, const std::filesystem::path& pat
     if (image->format != PixelFormat::RGBA8)
     {
         return makeError(ErrorCode::UnsupportedFormat,
-            std::format("Load HDR environment maps with loadEquirectangular / render_graph::Ibl: '{}'", path.string()));
+            std::format("Load HDR environment maps with loadEquirectangular / render_passes::Ibl: '{}'", path.string()));
     }
 
     // The mips the import cache's textures have.

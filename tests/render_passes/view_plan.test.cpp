@@ -6,7 +6,7 @@ import aegis.rhi;
 
 namespace
 {
-using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 }
 
 TEST_SUITE("render_passes::ViewPlan")

@@ -65,7 +65,7 @@ public:
     };
 
     /// @brief Makes an environment from its equirectangular texture: the cube and its lighting maps, baked on the
-    ///        GPU (render_graph::Ibl, in the render passes the library doesn't link). The message says why it failed.
+    ///        GPU (render_passes::Ibl, in the render passes the library doesn't link). The message says why it failed.
     using EnvironmentBaker = std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>(const assets::Texture& equirect)>;
 
     /// @brief What a library with a device is created from.

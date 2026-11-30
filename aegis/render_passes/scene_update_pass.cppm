@@ -7,7 +7,7 @@ import :gpu_types;
 import :post_effects;
 import aegis.render_graph;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The frames the projection jitter takes to repeat (detail::haltonJitter).
 inline constexpr std::uint32_t jitterSequenceLength = 8;
@@ -17,24 +17,24 @@ inline constexpr std::uint32_t jitterSequenceLength = 8;
 ///        for the next frame (CameraData::previousViewProjection) and, while temporal anti-aliasing is enabled
 ///        (TemporalAaPass::Settings::enabled), moves the view's rasterization by a sub-pixel offset each frame
 ///        (CameraData::jitteredViewProjection).
-class SceneUpdatePass : public RenderPass
+class SceneUpdatePass : public render_graph::RenderPass
 {
 public:
     /// @param view The index of the view in FrameScene::views whose camera it writes.
     /// @param temporalAa The view's temporal anti-aliasing settings (RenderSettings::temporalAa): it jitters while
     ///        they are enabled, so the TemporalAaPass shows them, not this pass. Read while recording, never copied; it
     ///        must outlive the pass. None: the view never jitters (a shadow view).
-    SceneUpdatePass(ResourceDeclarations& declarations, const FrameSceneSource& scene, std::uint32_t view = 0,
+    SceneUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, std::uint32_t view = 0,
         const TemporalAaPass::Settings* temporalAa = nullptr);
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     const FrameSceneSource& m_scene;
     std::uint32_t m_view;
     const TemporalAaPass::Settings* m_temporalAa;
-    ResourceId m_cameraData;
+    render_graph::ResourceId m_cameraData;
     /// @brief The unjittered view-projection the view was rendered with last frame; none before its first frame and
     ///        after a frame without a camera.
     std::optional<math::Float4x4> m_previousViewProjection;
@@ -42,7 +42,7 @@ private:
 };
 }
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief The sub-pixel offset of frame 'frame' of the jitter sequence, in pixels within [-0.5, 0.5]: the Halton
 ///        sequence of bases 2 (x) and 3 (y), from its second point on (the first is 0), repeating every

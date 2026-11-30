@@ -380,15 +380,15 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
 auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::string>
 {
     // The graphs never record a frame, so nothing is ever bound to it.
-    const render_graph::FrameSceneSource scene;
+    const render_passes::FrameSceneSource scene;
     // Outlives the graphs, as the engine's does. Its BRDF LUT is computed before counting: it stays after the graphs.
-    render_graph::PipelineLibrary pipelines;
-    render_graph::RenderSettings settings;
+    render_passes::PipelineLibrary pipelines;
+    render_passes::RenderSettings settings;
     if (auto lut = pipelines.brdfLut(*m_device); !lut)
         return std::unexpected{ std::format("Computing the BRDF LUT: {}", describe(lut.error())) };
     const auto build = [&](std::unique_ptr<render_graph::FrameGraph>& graph) -> std::expected<void, std::string> {
         render_graph::GraphBuilder builder;
-        render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat() });
+        render_passes::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat() });
         auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the default graph: {}", describe(created.error())) };
@@ -440,12 +440,12 @@ namespace aegis::test
 // --views scene run.
 auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::string>
 {
-    const render_graph::FrameSceneSource scene; // Never bound: no frame is recorded
-    render_graph::PipelineLibrary pipelines;
-    render_graph::RenderSettings settings;
-    const auto compile = [&](std::vector<render_graph::ViewPlan::MainView> views) -> std::expected<void, std::string> {
+    const render_passes::FrameSceneSource scene; // Never bound: no frame is recorded
+    render_passes::PipelineLibrary pipelines;
+    render_passes::RenderSettings settings;
+    const auto compile = [&](std::vector<render_passes::ViewPlan::MainView> views) -> std::expected<void, std::string> {
         render_graph::GraphBuilder builder;
-        render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat(), .views = render_graph::ViewPlan::create({ .views = std::move(views), .shadows = true }) });
+        render_passes::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat(), .views = render_passes::ViewPlan::create({ .views = std::move(views), .shadows = true }) });
         auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the default graph: {}", describe(created.error())) };

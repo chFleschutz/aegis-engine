@@ -93,7 +93,7 @@ private:
 };
 
 /// @brief What decides how a material draws: its template, alpha mode and cull mode. Materials with the same variant
-///        draw in one draw batch (render_graph::InstanceStore) with the same pipelines. The template's
+///        draw in one draw batch (render_passes::InstanceStore) with the same pipelines. The template's
 ///        default is opaque and back-face culled.
 struct MaterialVariant
 {
@@ -148,7 +148,7 @@ public:
     [[nodiscard]] auto alphaMode() const noexcept -> AlphaMode { return m_alphaMode; }
     [[nodiscard]] auto cullMode() const noexcept -> rhi::CullMode { return m_cullMode; }
     /// @brief Changes the variant. The material's instances move to the new variant's draw batch at the next
-    ///        sync (render_graph::InstanceStore::syncVariants).
+    ///        sync (render_passes::InstanceStore::syncVariants).
     auto setAlphaMode(AlphaMode mode) noexcept -> void { m_alphaMode = mode; }
     auto setCullMode(rhi::CullMode mode) noexcept -> void { m_cullMode = mode; }
 

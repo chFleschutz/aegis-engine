@@ -9,7 +9,7 @@ import aegis.renderer;
 import aegis.rhi;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {
@@ -43,8 +43,8 @@ auto makeInstance(const Instance& instance, std::uint32_t frameIndex) -> Instanc
 
 namespace detail
 {
-auto growBuffer(ResourcePool& pool, ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
-    std::size_t entrySize) -> std::expected<bool, Error>
+auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
+    std::size_t entrySize) -> std::expected<bool, render_graph::Error>
 {
     const auto grown = grownCapacity(capacity, required);
     if (grown == capacity)
@@ -63,19 +63,19 @@ auto growBuffer(ResourcePool& pool, ResourceId buffer, std::uint32_t& capacity, 
 
 // Instance update ------------------------------------------------------------------------------------
 
-InstanceUpdatePass::InstanceUpdatePass(ResourceDeclarations& declarations, const FrameSceneSource& scene) :
+InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
     m_scene{ scene },
     m_static{
-        .buffer = declarations.addBuffer(names::staticInstances, Usage::HostWrite,
+        .buffer = declarations.addBuffer(names::staticInstances, render_graph::Usage::HostWrite,
             { .size = sizeof(InstanceData) * initialStaticCapacity, .perFrame = true }),
         .capacity = initialStaticCapacity,
     },
     m_dynamic{
-        .buffer = declarations.addBuffer(names::dynamicInstances, Usage::HostWrite,
+        .buffer = declarations.addBuffer(names::dynamicInstances, render_graph::Usage::HostWrite,
             { .size = sizeof(InstanceData) * initialDynamicCapacity, .perFrame = true }),
         .capacity = initialDynamicCapacity,
     },
-    m_drawBatchData{ declarations.addBuffer(names::drawBatches, Usage::HostWrite,
+    m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::Usage::HostWrite,
         { .size = sizeof(DrawBatchData) * InstanceStore::maxDrawBatches, .perFrame = true }) }
 {
     m_static.pending.fill(DirtyRange::all());
@@ -87,7 +87,7 @@ auto InstanceUpdatePass::name() const -> std::string_view
     return "Instance Update";
 }
 
-auto InstanceUpdatePass::prepare(ResourcePool& pool) -> std::expected<void, Error>
+auto InstanceUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const auto& store = m_scene.current().instances;
     if (auto grown = grow(pool, m_static, static_cast<std::uint32_t>(store.staticInstances().size())); !grown)
@@ -95,8 +95,8 @@ auto InstanceUpdatePass::prepare(ResourcePool& pool) -> std::expected<void, Erro
     return grow(pool, m_dynamic, static_cast<std::uint32_t>(store.dynamicInstances().size()));
 }
 
-auto InstanceUpdatePass::grow(ResourcePool& pool, InstanceBuffer& buffer, std::uint32_t count)
-    -> std::expected<void, Error>
+auto InstanceUpdatePass::grow(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::uint32_t count)
+    -> std::expected<void, render_graph::Error>
 {
     auto grown = detail::growBuffer(pool, buffer.buffer, buffer.capacity, count, sizeof(InstanceData));
     if (!grown)
@@ -109,7 +109,7 @@ auto InstanceUpdatePass::grow(ResourcePool& pool, InstanceBuffer& buffer, std::u
 
 // Writes the positions of frame 'frameIndex's copy that changed since it was last written. prepare grew the
 // buffer to hold every instance.
-auto InstanceUpdatePass::write(ResourcePool& pool, InstanceBuffer& buffer, std::span<const Instance> instances,
+auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::span<const Instance> instances,
     DirtyRange dirty, std::uint32_t frameIndex) -> void
 {
     for (auto& pending : buffer.pending)
@@ -129,7 +129,7 @@ auto InstanceUpdatePass::write(ResourcePool& pool, InstanceBuffer& buffer, std::
     pool.write(buffer.buffer, std::as_bytes(std::span{ data }), sizeof(InstanceData) * range.begin);
 }
 
-auto InstanceUpdatePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& store = m_scene.current().instances;
     // Edits to a material reach the GPU through its block for this frame, which no frame in flight reads
@@ -149,17 +149,17 @@ auto InstanceUpdatePass::execute(ResourcePool& pool, const FrameInfo& frameInfo)
 
 // Culling --------------------------------------------------------------------------------------------
 
-CullingPass::CullingPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+CullingPass::CullingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_cameraData{ declarations.addReference(names::cameraData, Usage::ShaderRead) },
-    m_staticInstances{ declarations.addReference(names::staticInstances, Usage::ShaderRead) },
-    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, Usage::ShaderRead) },
-    m_drawBatchData{ declarations.addReference(names::drawBatches, Usage::ShaderRead) },
-    m_visibility{ declarations.addBuffer(names::visibleInstances, Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
-    m_commands{ declarations.addBuffer(names::indirectDrawCommands, Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
+    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
+    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
+    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
+    m_visibility{ declarations.addBuffer(names::visibleInstances, render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
+    m_commands{ declarations.addBuffer(names::indirectDrawCommands, render_graph::Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
     m_visibilityCapacity{ initialCapacity },
     m_commandCapacity{ initialCapacity }
 {
@@ -170,7 +170,7 @@ auto CullingPass::name() const -> std::string_view
     return "Culling";
 }
 
-auto CullingPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto CullingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto pipeline = m_pipelines.compute(pool.device(), "Culling", "gpu_driven/culling.slang.spv");
     if (!pipeline)
@@ -179,7 +179,7 @@ auto CullingPass::createResources(ResourcePool& pool) -> std::expected<void, Err
     return {};
 }
 
-auto CullingPass::prepare(ResourcePool& pool) -> std::expected<void, Error>
+auto CullingPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     // Culling writes each instance at its batch's offset plus its slot, so both buffers need an entry per instance in
     // the store.
@@ -191,7 +191,7 @@ auto CullingPass::prepare(ResourcePool& pool) -> std::expected<void, Error>
     return {};
 }
 
-auto CullingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     // The InstanceUpdatePass's prepare grew the instance buffers to the store, so they hold all its instances.
     const auto& store = m_scene.current().instances;
@@ -216,15 +216,15 @@ auto CullingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> voi
 
 // Draw compaction ------------------------------------------------------------------------------------
 
-DrawCompactionPass::DrawCompactionPass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+DrawCompactionPass::DrawCompactionPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_drawBatchData{ declarations.addReference(names::drawBatches, Usage::ShaderRead) },
-    m_visibility{ declarations.addReference(names::visibleInstances, Usage::StorageWrite) },
-    m_commands{ declarations.addReference(names::indirectDrawCommands, Usage::StorageWrite) },
-    m_counts{ declarations.addBuffer(names::indirectDrawCounts, Usage::StorageWrite,
+    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
+    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::StorageWrite) },
+    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::StorageWrite) },
+    m_counts{ declarations.addBuffer(names::indirectDrawCounts, render_graph::Usage::StorageWrite,
         { .size = sizeof(std::uint32_t) * InstanceStore::maxDrawBatches }) }
 {
 }
@@ -234,7 +234,7 @@ auto DrawCompactionPass::name() const -> std::string_view
     return "Draw Compaction";
 }
 
-auto DrawCompactionPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto DrawCompactionPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto pipeline = m_pipelines.compute(pool.device(), "DrawCompaction", "gpu_driven/compaction.slang.spv");
     if (!pipeline)
@@ -243,7 +243,7 @@ auto DrawCompactionPass::createResources(ResourcePool& pool) -> std::expected<vo
     return {};
 }
 
-auto DrawCompactionPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto DrawCompactionPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     // The geometry pass draws nothing in the cases culling skips, so their counts need no writing.
     const auto& store = m_scene.current().instances;
@@ -264,21 +264,21 @@ auto DrawCompactionPass::execute(ResourcePool& pool, const FrameInfo& frameInfo)
 
 // GPU-driven geometry --------------------------------------------------------------------------------
 
-GpuDrivenGeometryPass::GpuDrivenGeometryPass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+GpuDrivenGeometryPass::GpuDrivenGeometryPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, Technique technique, std::uint32_t view, std::optional<DepthTile> tile) :
     m_scene{ scene },
     m_pipelineLibrary{ pipelines },
     m_technique{ technique },
     m_view{ view },
-    m_gBuffer{ technique == Technique::GBuffer ? std::ranges::to<std::vector>(GeometryPass::declareGBuffer(declarations)) : std::vector<ResourceId>{} },
+    m_gBuffer{ technique == Technique::GBuffer ? std::ranges::to<std::vector>(GeometryPass::declareGBuffer(declarations)) : std::vector<render_graph::ResourceId>{} },
     m_tile{ std::move(tile) },
     m_depth{ GeometryPass::declareDepth(declarations, m_tile) },
-    m_cameraData{ declarations.addReference(names::cameraData, Usage::ShaderRead) },
-    m_staticInstances{ declarations.addReference(names::staticInstances, Usage::ShaderRead) },
-    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, Usage::ShaderRead) },
-    m_visibility{ declarations.addReference(names::visibleInstances, Usage::ShaderRead) },
-    m_commands{ declarations.addReference(names::indirectDrawCommands, Usage::IndirectRead) },
-    m_counts{ declarations.addReference(names::indirectDrawCounts, Usage::IndirectRead) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
+    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
+    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
+    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::ShaderRead) },
+    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::IndirectRead) },
+    m_counts{ declarations.addReference(names::indirectDrawCounts, render_graph::Usage::IndirectRead) },
     m_pipelines{ [this](const PipelineKey& key) { return findPipeline(key); } }
 {
 }
@@ -288,10 +288,10 @@ auto GpuDrivenGeometryPass::name() const -> std::string_view
     return m_technique == Technique::Depth ? "GPU Driven Depth" : "GPU Driven Geometry";
 }
 
-auto GpuDrivenGeometryPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto GpuDrivenGeometryPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     if (!pool.device().capabilities().meshShaders)
-        return makeError(ErrorCode::Unsupported, "The GPU-driven path needs mesh shaders, which this device lacks");
+        return render_graph::makeError(render_graph::ErrorCode::Unsupported, "The GPU-driven path needs mesh shaders, which this device lacks");
 
     m_device = &pool.device();
     m_colorAttachments.clear();
@@ -301,7 +301,7 @@ auto GpuDrivenGeometryPass::createResources(ResourcePool& pool) -> std::expected
     return {};
 }
 
-auto GpuDrivenGeometryPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
+auto GpuDrivenGeometryPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
 {
     for (const auto& batch : m_scene.current().instances.batches())
     {
@@ -313,7 +313,7 @@ auto GpuDrivenGeometryPass::prepare(ResourcePool& /*pool*/) -> std::expected<voi
     return {};
 }
 
-auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, Error>
+auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>
 {
     const auto state = pipelineState(key);
     auto attachments = m_colorAttachments;
@@ -340,7 +340,7 @@ auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::e
         stages);
 }
 
-auto GpuDrivenGeometryPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     std::vector<rhi::Attachment> colorAttachments;
     for (const auto texture : m_gBuffer)

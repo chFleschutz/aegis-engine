@@ -4,7 +4,7 @@ import aegis.assets;
 import aegis.math;
 import aegis.render_graph;
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief The top three rows of 'model', each with its translation in .w: how shaders, and InstanceStore,
 ///        hold a model matrix.
@@ -20,7 +20,7 @@ export namespace aegis::render_graph::detail
 }
 }
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The instances drawn with one material variant. Each instance has a slot in its batch (Instance::batchSlot),
 ///        and culling writes it at firstInstance plus its slot, so the batches tile [0, instance count) in id order.
@@ -114,7 +114,7 @@ public:
     ///        with a template), which is created on first use.
     /// @return An error if a new variant would exceed maxDrawBatches; nothing is added then.
     [[nodiscard]] auto add(Instance instance, const assets::MaterialVariant& variant, bool dynamic)
-        -> std::expected<InstanceId, Error>;
+        -> std::expected<InstanceId, render_graph::Error>;
     /// @brief Removes the instance. 'id' must name one.
     auto remove(InstanceId id) -> void;
     /// @brief Replaces what the instance draws, moving it to the batch of 'variant' if that is another one.
@@ -122,13 +122,13 @@ public:
     /// @return An error if a new variant would exceed maxDrawBatches; the instance is unchanged then, except that it
     ///         may have another slot in its batch.
     [[nodiscard]] auto update(InstanceId id, Instance instance, const assets::MaterialVariant& variant)
-        -> std::expected<void, Error>;
+        -> std::expected<void, render_graph::Error>;
     /// @brief Moves every instance of each material whose variant changed since the store first held it or last
     ///        synced it (Material::setCullMode, say) to the new variant's batch, marking them dirty. Instances added or
     ///        updated with the new variant meanwhile are there already; the others follow.
     /// @return An error if a new variant would exceed maxDrawBatches; that material's instances stay where they
     ///         are and the others still move.
-    [[nodiscard]] auto syncVariants() -> std::expected<void, Error>;
+    [[nodiscard]] auto syncVariants() -> std::expected<void, render_graph::Error>;
     /// @brief Moves the instance between the static and dynamic sets. Does nothing if it is in 'dynamic' already.
     auto setDynamic(InstanceId id, bool dynamic) -> void;
     /// @brief Removes every instance and batch.
@@ -194,7 +194,7 @@ private:
     [[nodiscard]] auto set(bool dynamic) noexcept -> Set& { return dynamic ? m_dynamic : m_static; }
     [[nodiscard]] auto location(InstanceId id) const -> const Location&;
     /// @brief The id of the batch of 'variant', created if it is new, on a freed id if there is one.
-    [[nodiscard]] auto acquireBatch(const assets::MaterialVariant& variant) -> std::expected<std::uint32_t, Error>;
+    [[nodiscard]] auto acquireBatch(const assets::MaterialVariant& variant) -> std::expected<std::uint32_t, render_graph::Error>;
     /// @brief Puts the instance named 'id' into the batch's last slot.
     auto joinBatch(InstanceId id, Instance& instance, std::uint32_t batch) -> void;
     /// @brief Takes the instance out of its batch, moving the batch's last one into its slot, and frees the batch's id

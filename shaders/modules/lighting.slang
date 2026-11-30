@@ -24,7 +24,7 @@ namespace lighting
         public float4 color; // rgb, intensity
     }
 
-    /// render_graph::LightData: a point or spot light; a point light's cone lets everything through. A shadowed spot
+    /// render_passes::LightData: a point or spot light; a point light's cone lets everything through. A shadowed spot
     /// light carries its shadow view's matrix and its tile of the spot shadow atlas.
     public struct Light
     {
@@ -41,8 +41,8 @@ namespace lighting
         public float4x4 shadowViewProjection;
     }
 
-    /// render_graph::ShadowCascadeData: one cascade of the directional light's shadow, the depth of one of its shadow
-    /// views (render_graph::fitDirectionalShadow).
+    /// render_passes::ShadowCascadeData: one cascade of the directional light's shadow, the depth of one of its shadow
+    /// views (render_passes::fitDirectionalShadow).
     public struct ShadowCascade
     {
         public float4x4 viewProjection;
@@ -51,7 +51,7 @@ namespace lighting
         public float splitFar;                  // Meters along the camera's axis where the cascade ends
     }
 
-    /// render_graph::maxShadowCascades
+    /// render_passes::maxShadowCascades
     public static const uint MAX_SHADOW_CASCADES = 4;
 
     /// The directional light's shadow: its cascades, each covering the camera's axis up to its splitFar.
@@ -72,7 +72,7 @@ namespace lighting
         public float blend;
     }
 
-    /// The maps render_graph::Ibl bakes from the sky, which the ambient light reflects.
+    /// The maps render_passes::Ibl bakes from the sky, which the ambient light reflects.
     public struct Environment
     {
         public bindless::TextureDescriptor irradiance;  // Cube
@@ -80,7 +80,7 @@ namespace lighting
         public bindless::TextureDescriptor brdfLut;
     }
 
-    /// render_graph::LightingUniforms: a view's lights, one block per view and frame in flight.
+    /// render_passes::LightingUniforms: a view's lights, one block per view and frame in flight.
     public struct Lighting
     {
         public float4 cameraPosition;
@@ -90,7 +90,7 @@ namespace lighting
         public uint pointLightCount;
         public uint spotLightCount;
         public float ambientOcclusionFactor;
-        public int viewMode; // The lighting pass's debug view (render_graph::LightingViewMode)
+        public int viewMode; // The lighting pass's debug view (render_passes::LightingViewMode)
         public DirectionalShadow shadow;
         public bindless::TextureDescriptor spotShadowAtlas; // With a comparison sampler
         public uint spotShadows;                            // 0: the spot lights are unshadowed
@@ -116,7 +116,7 @@ namespace lighting
     }
 
     static const float EMISSIVE_INTENSITY = 2.0;
-    /// The last mip of the prefiltered map, the roughest reflection (render_graph::maxReflectionLod).
+    /// The last mip of the prefiltered map, the roughest reflection (render_passes::maxReflectionLod).
     static const float MAX_REFLECTION_LOD = 4.0;
 
     /// The material's ambient occlusion faded by the view's AO factor: 0 turns it off, 1 (default) applies it fully.

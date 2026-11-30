@@ -4,17 +4,17 @@ import aegis.assets;
 import aegis.rhi;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 // Sky box -------------------------------------------------------------------------------------------
 
-SkyBoxPass::SkyBoxPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+SkyBoxPass::SkyBoxPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, Usage::DepthRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) }
 {
 }
 
@@ -23,7 +23,7 @@ auto SkyBoxPass::name() const -> std::string_view
     return "Sky Box";
 }
 
-auto SkyBoxPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto SkyBoxPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const std::array colorAttachments{ rhi::Pipeline::ColorAttachment{ .format = pool.format(m_sceneColor) } };
     auto pipeline = m_pipelines.graphics(pool.device(), "sky_box.slang.spv",
@@ -40,7 +40,7 @@ auto SkyBoxPass::createResources(ResourcePool& pool) -> std::expected<void, Erro
     return {};
 }
 
-auto SkyBoxPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto SkyBoxPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& scene = m_scene.current();
     const auto camera = scene.camera(m_view);
@@ -66,16 +66,16 @@ auto SkyBoxPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
 
 // Post-processing -----------------------------------------------------------------------------------
 
-PostProcessingPass::PostProcessingPass(ResourceDeclarations& declarations, const FrameSceneSource& scene,
+PostProcessingPass::PostProcessingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, Desc desc) :
     m_scene{ scene },
     m_pipelines{ pipelines },
-    m_color{ declarations.addReference(names::temporalColor, Usage::StorageRead) },
-    m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, Usage::StorageRead) } : std::nullopt },
-    m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, Usage::StorageRead) } : std::nullopt },
+    m_color{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
+    m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, render_graph::Usage::StorageRead) } : std::nullopt },
+    m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, render_graph::Usage::StorageRead) } : std::nullopt },
     // 16-bit: the image may stay linear until the blit onto an sRGB target encodes it (see execute). As a
     // view's target it is also copied out, for a screenshot.
-    m_final{ declarations.addTexture(names::finalImage, Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
+    m_final{ declarations.addTexture(names::finalImage, render_graph::Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
     m_targetEncodes{ desc.targetEncodes }
 {
 }
@@ -85,7 +85,7 @@ auto PostProcessingPass::name() const -> std::string_view
     return "Post Processing";
 }
 
-auto PostProcessingPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto PostProcessingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     auto pipeline = m_pipelines.compute(pool.device(), "PostProcessing", "post_process.slang.spv");
     if (!pipeline)
@@ -94,7 +94,7 @@ auto PostProcessingPass::createResources(ResourcePool& pool) -> std::expected<vo
     return {};
 }
 
-auto PostProcessingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& settings = m_scene.current().postProcess;
     const auto color = pool.storageDescriptor(m_color);
@@ -120,9 +120,9 @@ auto PostProcessingPass::execute(ResourcePool& pool, const FrameInfo& frameInfo)
 
 // Present -------------------------------------------------------------------------------------------
 
-PresentPass::PresentPass(ResourceDeclarations& declarations, rhi::Format targetFormat, std::string_view source) :
-    m_source{ declarations.addReference(source, Usage::TransferSrc) },
-    m_target{ declareFrameTarget(declarations, Usage::TransferDst, targetFormat) }
+PresentPass::PresentPass(render_graph::ResourceDeclarations& declarations, rhi::Format targetFormat, std::string_view source) :
+    m_source{ declarations.addReference(source, render_graph::Usage::TransferSrc) },
+    m_target{ render_graph::declareFrameTarget(declarations, render_graph::Usage::TransferDst, targetFormat) }
 {
 }
 
@@ -131,13 +131,13 @@ auto PresentPass::name() const -> std::string_view
     return "Present";
 }
 
-auto PresentPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto PresentPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     frameInfo.cmd.blit(pool.texture(m_source).view, pool.texture(m_target).view);
 }
 }
 
-namespace aegis::render_graph::detail
+namespace aegis::render_passes::detail
 {
 auto makeSkyBoxViewProjection(const FrameScene::Camera& camera) -> math::Float4x4
 {

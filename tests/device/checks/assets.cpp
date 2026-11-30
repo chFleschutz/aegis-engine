@@ -29,10 +29,10 @@ struct TextureUser : scripting::Script
 // An asset library on 'device' that bakes environments with Ibl, as the engine's does
 auto createLibrary(rhi::Device& device) -> std::expected<AssetLibrary, std::string>
 {
-    auto created = render_graph::Ibl::create(device);
+    auto created = render_passes::Ibl::create(device);
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
-    auto ibl = std::make_shared<render_graph::Ibl>(std::move(*created));
+    auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
     auto library = AssetLibrary::create({
         .device = device,
         .framesInFlight = renderer::Renderer::maxFramesInFlight,

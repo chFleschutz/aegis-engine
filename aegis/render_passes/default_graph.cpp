@@ -1,12 +1,12 @@
 module aegis.render_passes;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {
 // A view's GPU-driven passes: an instance update of its own unless addSharedPasses added the one all views share
 // (which creates the unscoped "StaticInstances"), then culling, draw compaction and geometry.
-auto addGpuDrivenPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, std::uint32_t view, Technique technique, std::optional<DepthTile> tile) -> void
+auto addGpuDrivenPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, std::uint32_t view, Technique technique, std::optional<DepthTile> tile) -> void
 {
     if (!graph.declarations().find(names::staticInstances))
         graph.add<InstanceUpdatePass>(desc.scene);
@@ -16,7 +16,7 @@ auto addGpuDrivenPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, std:
 }
 }
 
-auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses
+auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses
 {
     SharedPasses shared{ .lights = &graph.add<LightUpdatePass>(desc.scene) };
     if (desc.views.drawsSpotShadows())
@@ -26,7 +26,7 @@ auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> Shar
     return shared;
 }
 
-auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void
+auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void
 {
     const auto& described = desc.views.view(view.index);
     if (described.kind == ViewKind::Shadow)
@@ -51,7 +51,7 @@ auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const Vi
     {
         shadow = LightingPass::ShadowMaps{ .view = *described.shadow };
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            shadow->maps[cascade] = scopedName(desc.views.view(*described.shadow + cascade).name, names::depth);
+            shadow->maps[cascade] = render_graph::scopedName(desc.views.view(*described.shadow + cascade).name, names::depth);
         if (desc.views.drawsSpotShadows())
             shadow->spotAtlas = std::string{ names::spotShadowAtlas };
     }
@@ -66,7 +66,7 @@ auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const Vi
     graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .targetEncodes = desc.targetEncodes() });
 }
 
-auto addShadowPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void
+auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void
 {
     const auto& scene = desc.scene;
     std::optional<DepthTile> tile;
@@ -81,13 +81,13 @@ auto addShadowPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const V
     }
 }
 
-auto addOutputPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
+auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
 {
     std::vector<std::string> finals;
     for (const auto& view : desc.views.views())
     {
         if (view.kind == ViewKind::Main)
-            finals.push_back(scopedName(view.name, names::finalImage));
+            finals.push_back(render_graph::scopedName(view.name, names::finalImage));
     }
 
     if (desc.shownViews)
@@ -101,7 +101,7 @@ auto addOutputPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
     graph.add<PresentPass>(desc.targetFormat, finals.front());
 }
 
-auto addDefaultPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
+auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
 {
     auto viewDesc = desc;
     viewDesc.lights = addSharedPasses(graph, desc).lights;

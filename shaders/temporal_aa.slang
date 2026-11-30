@@ -2,7 +2,7 @@ import modules.bindless;
 
 // Temporal anti-aliasing: blends this frame's jittered "SceneColor" with the previous frame's "TemporalColor",
 // reprojected by the motion of the closest surface around the pixel and clipped to the current neighbourhood, into
-// this frame's "TemporalColor" (render_graph::TemporalAaPass).
+// this frame's "TemporalColor" (render_passes::TemporalAaPass).
 
 struct PushConstants
 {

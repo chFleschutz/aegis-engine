@@ -2,10 +2,10 @@ import modules.bindless;
 
 // Auto exposure, step 2: counts the pixels of "TemporalColor" into the bins of "ExposureHistogram" by their log2
 // luminance, first in workgroup-shared memory, then with one atomic per bin into the buffer
-// (render_graph::AutoExposurePass; render_graph::detail::exposureHistogramBin is the C++ twin of 'bin').
+// (render_passes::AutoExposurePass; render_passes::detail::exposureHistogramBin is the C++ twin of 'bin').
 
-static const uint BIN_COUNT = 256;             // render_graph::exposureHistogramBins, one per thread of a workgroup
-static const float MIN_EXPOSURE_RANGE = 0.001; // render_graph::detail::minExposureRange
+static const uint BIN_COUNT = 256;             // render_passes::exposureHistogramBins, one per thread of a workgroup
+static const float MIN_EXPOSURE_RANGE = 0.001; // render_passes::detail::minExposureRange
 
 struct PushConstants
 {

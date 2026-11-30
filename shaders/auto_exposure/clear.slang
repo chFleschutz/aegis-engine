@@ -1,7 +1,7 @@
 // Auto exposure, step 1: zeroes "ExposureHistogram" before histogram.slang counts this frame's pixels into it
-// (render_graph::AutoExposurePass).
+// (render_passes::AutoExposurePass).
 
-static const uint BIN_COUNT = 256; // render_graph::exposureHistogramBins
+static const uint BIN_COUNT = 256; // render_passes::exposureHistogramBins
 
 struct PushConstants
 {

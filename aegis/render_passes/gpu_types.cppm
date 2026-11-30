@@ -19,7 +19,7 @@ import aegis.math;
 //
 // Mirrors of the asset types (assets::Vertex, assets::Meshlet, ...) live in aegis.assets:gpu_types.
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Threads per workgroup side of the 2D compute passes: [numthreads(16, 16, 1)] in lighting.slang,
 ///        post_process.slang, bloom/*.slang and ibl/*.slang.
@@ -91,7 +91,7 @@ struct CameraData
     math::Float4x4 jitteredViewProjection = math::Float4x4::zero(); // 'viewProjection' moved by 'jitter'
     /// @brief Last frame's unjittered view-projection; this frame's on a view's first frame and after a camera cut.
     math::Float4x4 previousViewProjection = math::Float4x4::zero();
-    Frustum frustum; // Of the unjittered view-projection
+    render_graph::Frustum frustum; // Of the unjittered view-projection
     math::Float3 position;
     math::Float2 jitter; // This frame's sub-pixel offset in normalized device coordinates; zero when not jittering
 };
@@ -371,7 +371,7 @@ struct BrdfLutConstants
 };
 }
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief A model matrix as shaders read it: its top three rows, the rows of its normal matrix, and
 ///        whether it mirrors. Copy the members into InstanceData or StaticMeshConstants; the CPU-driven

@@ -22,12 +22,12 @@ constexpr float FALLBACK_DELTA_SEC{ 1.0f / 60.0f }; // ImGui needs time to pass 
 
 // The views of the frame graph rendering 'targets', each with its shadow views; without targets the main camera renders
 // onto the renderer's target, following it.
-auto planViews(std::span<const ViewTarget> targets) -> render_graph::ViewPlan
+auto planViews(std::span<const ViewTarget> targets) -> render_passes::ViewPlan
 {
-    std::vector<render_graph::ViewPlan::MainView> mainViews;
+    std::vector<render_passes::ViewPlan::MainView> mainViews;
     for (const auto& target : targets)
         mainViews.push_back({ .name = target.name, .extent = target.extent });
-    return render_graph::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
+    return render_passes::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
 }
 }
 
@@ -196,7 +196,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
     m_views = std::move(views);
     m_viewPlan = planViews(m_views);
     m_frameGraph.reset(); // Frees the old graph's resources before the new one creates its own
-    render_graph::DefaultPassesDesc desc{
+    render_passes::DefaultPassesDesc desc{
         .scene = m_frameScene,
         .pipelines = *m_pipelines,
         .settings = m_renderSettings,
@@ -215,7 +215,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
     m_frameGraph = std::move(*created);
     for (auto& view : m_views)
     {
-        const auto final = m_frameGraph->declarations().find(render_graph::scopedName(view.name, render_graph::names::finalImage));
+        const auto final = m_frameGraph->declarations().find(render_graph::scopedName(view.name, render_passes::names::finalImage));
         if (!final)
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("The frame graph's view '{}' has no \"Final\"", view.name)) };
         view.final = *final;
@@ -228,7 +228,7 @@ auto Presentation::followViews(const std::vector<RenderView>& views) -> std::exp
     std::vector<ViewTarget> wanted;
     for (const auto& view : views)
     {
-        auto name = view.name.empty() ? std::string{ render_graph::names::mainView } : view.name;
+        auto name = view.name.empty() ? std::string{ render_passes::names::mainView } : view.name;
         if (name.contains('/') || std::ranges::contains(wanted, name, &ViewTarget::name))
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("The shell's view name '{}' is used twice or has a '/'", name)) };
         wanted.push_back({ .name = std::move(name), .extent = { std::max(view.extent.x, 1u), std::max(view.extent.y, 1u) } });

@@ -12,7 +12,7 @@ namespace aegis::test
 // BRDF LUT at NdotV ~ 1, roughness 0 is (~1, ~0); a lit sky's irradiance is positive.
 auto Harness::verifyIbl() -> std::expected<void, std::string>
 {
-    auto ibl = render_graph::Ibl::create(*m_device);
+    auto ibl = render_passes::Ibl::create(*m_device);
     if (!ibl)
         return std::unexpected{ std::format("IBL pipelines: {}", describe(ibl.error())) };
     auto environment = ibl->loadEnvironment(paths::projectContent(paths::project()) / "environments/KloppenheimSky.hdr");
@@ -32,7 +32,7 @@ auto Harness::verifyIbl() -> std::expected<void, std::string>
         }
         return {};
     };
-    using render_graph::Ibl;
+    using render_passes::Ibl;
     for (auto result : {
              check((*environment)->skybox, 512, 10, 6, "Environment cube"),
              check((*environment)->irradiance, Ibl::irradianceSize, 1, 6, "Irradiance map"),
