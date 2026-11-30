@@ -13,8 +13,6 @@ target_link_libraries(
         aegis-audio
         aegis-core
         aegis-paths
-        # Bakes environments with Ibl
-        aegis-render-passes
 )
 target_sources(
     aegis-asset-library

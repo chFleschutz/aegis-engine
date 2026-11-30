@@ -5,6 +5,7 @@ import aegis.asset_library;
 import aegis.assets;
 import aegis.paths;
 import aegis.reflect;
+import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
 import aegis.math;
@@ -24,6 +25,31 @@ struct TextureUser : scripting::Script
 
     void onCreate(scripting::ScriptContext&) override { loadedAtCreate = texture.state() == assets::AssetState::Ready; }
 };
+
+// An asset library on 'device' that bakes environments with Ibl, as the engine's does
+auto createLibrary(rhi::Device& device) -> std::expected<AssetLibrary, std::string>
+{
+    auto created = render_graph::Ibl::create(device);
+    if (!created)
+        return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
+    auto ibl = std::make_shared<render_graph::Ibl>(std::move(*created));
+    auto library = AssetLibrary::create({
+        .device = device,
+        .framesInFlight = renderer::Renderer::maxFramesInFlight,
+        .bakeEnvironment = [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
+            auto cube = ibl->cubeFromEquirectangular(equirect);
+            if (!cube)
+                return std::unexpected{ render_graph::describe(cube.error()) };
+            auto environment = ibl->environmentFrom(std::move(*cube));
+            if (!environment)
+                return std::unexpected{ render_graph::describe(environment.error()) };
+            return std::move(*environment);
+        },
+    });
+    if (!library)
+        return std::unexpected{ describe(library.error()) };
+    return std::move(*library);
+}
 }
 
 // Renderer textures must reach shaders through bindless, cover all their mips, and keep their
@@ -88,9 +114,9 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         return std::unexpected{ "Texture::create accepted 16 bytes as mip 0 of a 2x2 RGBA32_SFLOAT texture" };
 
     // The models as scene instances, loaded by an asset library (with its own default assets).
-    auto library = AssetLibrary::create(*m_device, framesInFlight);
+    auto library = createLibrary(*m_device);
     if (!library)
-        return std::unexpected{ std::format("Asset library: {}", describe(library.error())) };
+        return std::unexpected{ std::format("Asset library: {}", library.error()) };
     reflect::TypeRegistry types;
     if (auto registered = world::registerComponents(types); !registered)
         return std::unexpected{ std::format("Component types: {}", reflect::describe(registered.error())) };
@@ -167,10 +193,9 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
 // load, and a missing ID fails loudly into engine content instead of leaving a hole.
 auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
 {
-    constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
-    auto library = AssetLibrary::create(*m_device, framesInFlight);
+    auto library = createLibrary(*m_device);
     if (!library)
-        return std::unexpected{ std::format("Asset library: {}", describe(library.error())) };
+        return std::unexpected{ std::format("Asset library: {}", library.error()) };
     const auto fail = [](std::string message) -> std::expected<void, std::string> { return std::unexpected{ std::move(message) }; };
 
     const auto helmetFile = library->find("models/damaged_helmet/DamagedHelmet.gltf");

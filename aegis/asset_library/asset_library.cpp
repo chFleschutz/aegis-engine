@@ -5,7 +5,6 @@ import aegis.audio;
 import aegis.core;
 import aegis.paths;
 import aegis.reflect;
-import aegis.render_passes;
 import aegis.serialize;
 import aegis.world;
 
@@ -35,13 +34,13 @@ public:
     template<class T>
     using Loaded = std::expected<std::shared_ptr<T>, std::string>;
 
-    // 'device' and 'ibl' are null and empty for a library without a device
-    Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, std::optional<render_graph::Ibl> ibl,
+    // 'device' and 'bakeEnvironment' are null and empty for a library without a device
+    Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
         assets::AssetDatabase database, assets::ImportCache importCache) :
         m_device{ device },
         m_framesInFlight{ framesInFlight },
         m_defaults{ std::move(defaults) },
-        m_ibl{ std::move(ibl) },
+        m_bakeEnvironment{ std::move(bakeEnvironment) },
         m_database{ std::move(database) },
         m_importCache{ std::move(importCache) }
     {
@@ -499,21 +498,17 @@ private:
             return std::unexpected{ "no asset has this ID" };
         if (!entry->key.empty() || assets::importerFor(entry->path) != "environment")
             return std::unexpected{ std::format("'{}' is not an environment file", entry->path) };
+        if (!m_bakeEnvironment)
+            return std::unexpected{ "the asset library has no environment baker" };
 
-        // The equirectangular map comes from the import cache; the cube and its maps are made on the GPU each load.
+        // The equirectangular map comes from the import cache; the cube and its maps are baked on the GPU each load.
         auto equirect = m_importCache.loadTextureFile(m_database.absolutePath(*entry), { .name = entry->path, .environment = true });
         if (!equirect)
             return std::unexpected{ assets::describe(equirect.error()) };
         auto texture = assets::Texture::create(*m_device, equirect->texture, entry->path, { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
         if (!texture)
             return std::unexpected{ assets::describe(texture.error()) };
-        auto cube = m_ibl->cubeFromEquirectangular(**texture);
-        if (!cube)
-            return std::unexpected{ render_graph::describe(cube.error()) };
-        auto environment = m_ibl->environmentFrom(std::move(*cube));
-        if (!environment)
-            return std::unexpected{ render_graph::describe(environment.error()) };
-        return std::move(*environment);
+        return m_bakeEnvironment(**texture);
     }
 
     auto loadModel(AssetId id) -> Loaded<assets::Model>
@@ -838,7 +833,7 @@ private:
     rhi::Device* m_device; // Null for a library without a device
     std::uint32_t m_framesInFlight;
     assets::DefaultAssets m_defaults;
-    std::optional<render_graph::Ibl> m_ibl;
+    EnvironmentBaker m_bakeEnvironment; // Empty for a library without a device, or without a baker
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
     AssetId m_defaultEnvironment;
@@ -937,27 +932,24 @@ auto openImportCache(const AssetLibrary::Sources& sources) -> assets::ImportCach
 }
 }
 
-auto AssetLibrary::create(rhi::Device& device, std::uint32_t framesInFlight, const Sources& sources)
-    -> std::expected<AssetLibrary, AssetLibraryError>
+auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    auto database = scanSources(sources);
+    auto database = scanSources(desc.sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
 
-    auto templates = loadEngineTemplates(sources.engineContent, paths::shaders());
+    auto templates = loadEngineTemplates(desc.sources.engineContent, paths::shaders());
     if (!templates)
     {
         templates.error().message = std::format("failed to load the material templates: {}", templates.error().message);
         return std::unexpected{ std::move(templates.error()) };
     }
-    auto defaults = assets::DefaultAssets::create(device, framesInFlight, *templates);
+    auto defaults = assets::DefaultAssets::create(desc.device, desc.framesInFlight, *templates);
     if (!defaults)
         return makeError(AssetLibraryErrorCode::CreateFailed, defaults.error(), "failed to create the default assets");
-    auto ibl = render_graph::Ibl::create(device);
-    if (!ibl)
-        return makeError(AssetLibraryErrorCode::CreateFailed, std::format("failed to create the IBL pipelines: {}", render_graph::describe(ibl.error())));
 
-    auto impl = std::make_unique<Impl>(&device, framesInFlight, std::move(*defaults), std::move(*ibl), std::move(*database), openImportCache(sources));
+    auto impl = std::make_unique<Impl>(&desc.device, desc.framesInFlight, std::move(*defaults), desc.bakeEnvironment, std::move(*database),
+        openImportCache(desc.sources));
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     return AssetLibrary{ std::move(impl) };
@@ -968,7 +960,7 @@ auto AssetLibrary::create(const Sources& sources) -> std::expected<AssetLibrary,
     auto database = scanSources(sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, std::nullopt, std::move(*database), openImportCache(sources));
+    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources));
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     return AssetLibrary{ std::move(impl) };

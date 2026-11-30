@@ -82,6 +82,24 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
     }
     return sources;
 }
+
+// The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
+auto environmentBaker(rhi::Device& device) -> std::expected<AssetLibrary::EnvironmentBaker, std::string>
+{
+    auto created = render_graph::Ibl::create(device);
+    if (!created)
+        return std::unexpected{ std::format("failed to create the IBL pipelines: {}", render_graph::describe(created.error())) };
+    auto ibl = std::make_shared<render_graph::Ibl>(std::move(*created));
+    return [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
+        auto cube = ibl->cubeFromEquirectangular(equirect);
+        if (!cube)
+            return std::unexpected{ render_graph::describe(cube.error()) };
+        auto environment = ibl->environmentFrom(std::move(*cube));
+        if (!environment)
+            return std::unexpected{ render_graph::describe(environment.error()) };
+        return std::move(*environment);
+    };
+}
 }
 
 auto makeError(EngineErrorCode code, std::string message) -> EngineError
@@ -712,7 +730,15 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
 
 auto Engine::createAssets() -> std::expected<void, EngineError>
 {
-    auto assets = AssetLibrary::create(*m_gpu->device, FRAMES_IN_FLIGHT, assetSources(m_desc));
+    auto bakeEnvironment = environmentBaker(*m_gpu->device);
+    if (!bakeEnvironment)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(bakeEnvironment.error())) };
+    auto assets = AssetLibrary::create({
+        .device = *m_gpu->device,
+        .framesInFlight = FRAMES_IN_FLIGHT,
+        .bakeEnvironment = std::move(*bakeEnvironment),
+        .sources = assetSources(m_desc),
+    });
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));
