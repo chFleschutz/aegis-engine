@@ -64,11 +64,25 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
-    /// @brief Scans 'sources' and creates the default assets and the IBL pipelines.
+    /// @brief Makes an environment from its equirectangular texture: the cube and its lighting maps, baked on the
+    ///        GPU (render_graph::Ibl, in the render passes the library doesn't link). The message says why it failed.
+    using EnvironmentBaker = std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>(const assets::Texture& equirect)>;
+
+    /// @brief What a library with a device is created from.
+    struct Desc
+    {
+        rhi::Device& device;
+        std::uint32_t framesInFlight;
+        /// @brief Bakes the environments it loads (the engine creates it); empty: environment files fail to load and
+        ///        get the black environment.
+        EnvironmentBaker bakeEnvironment;
+        Sources sources{ Sources::standard() };
+    };
+
+    /// @brief Scans the sources and creates the default assets.
     /// @return ReadFailed if the sources cannot be scanned or the engine templates read, CreateFailed if the default
-    ///         assets or the IBL pipelines cannot be created.
-    [[nodiscard]] static auto create(rhi::Device& device, std::uint32_t framesInFlight, const Sources& sources = Sources::standard())
-        -> std::expected<AssetLibrary, AssetLibraryError>;
+    ///         assets cannot be created.
+    [[nodiscard]] static auto create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief A library without a device, for code that needs no GPU asset (the unit tests): it scans 'sources' and
     ///        loads scene files, audio clips and the types registered with registerLoader as one with a device does.

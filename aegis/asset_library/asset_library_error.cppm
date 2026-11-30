@@ -11,7 +11,7 @@ enum class AssetLibraryErrorCode
     NotFound,          // No asset has this path or ID
     WrongType,         // The asset is not of the kind asked for (a texture where a scene file is needed)
     ReadFailed,        // A file or the asset database could not be read, parsed, scanned or updated
-    CreateFailed,      // A device resource could not be created: the default assets, the IBL pipelines, a material
+    CreateFailed,      // A device resource could not be created: the default assets, a material
     InstantiateFailed, // A scene could not be loaded or its entities could not be created
     InvalidValue,      // A value an asset cannot take: a material parameter the template lacks or of another kind
     AlreadyRegistered, // An asset type already has an asset loader, or its name belongs to another C++ type
