@@ -49,7 +49,7 @@ On the C++ side, mirror the struct with `rhi::DeviceAddress` for pointers and th
 `rhi::*Descriptor` structs for descriptor indices, and record it with `cmd.pushConstants(value)`. The
 struct must fit in 128 bytes, which the typed `pushConstants` checks at compile time. The render graph's
 mirrors live in `aegis/render_passes/gpu_types.cppm`, named after their Slang twins, with their
-`sizeof`/`offsetof` pinned in `tests/render_graph/gpu_types.test.cpp`; asset mirrors (`Vertex`,
+`sizeof`/`offsetof` pinned in `tests/render_passes/gpu_types.test.cpp`; asset mirrors (`Vertex`,
 `Meshlet`) are in `aegis/assets/data/gpu_types.cppm`. A material's parameter block has no C++ mirror: its
 material template lists the parameters, and the template loader checks them against the surface shader's
 reflected block (see `modules/surface.slang`).
@@ -71,13 +71,13 @@ and material parameter blocks rely on it. Matrices are row-major (`-matrix-layou
 `aegis.math`'s, so they upload as they are.
 
 Working examples: `computeMain` in `tests/device/shader.slang`, and `shaders/ibl/*.slang`
-(driven by `render_graph::Ibl`).
+(driven by `render_passes::Ibl`).
 
 ## Lighting
 
 `modules/lighting.slang` holds the shading by a view's lights: `lighting::shade` lights a `SurfacePoint` with the
 ambient light (the sky's `Environment` maps), the directional light and the point and spot lights of a
-`lighting::Lighting` block, which holds all of them (`render_graph::LightingUniforms`). The lighting pass (`lighting.slang`) shades G-buffer
+`lighting::Lighting` block, which holds all of them (`render_passes::LightingUniforms`). The lighting pass (`lighting.slang`) shades G-buffer
 pixels with it; any other pass that lights surfaces calls it too rather than copying it, so all passes shade alike.
 
 ## Techniques and surface shaders
@@ -94,7 +94,7 @@ SURFACE_MODULE;` and names only `Surface`. It gets a material as a `MaterialAddr
 builds each one once per surface shader, with `-DSURFACE_MODULE=surfaces.<name>`, into
 `<technique>.<name>.spv`, and again with `-DALPHA_MASK` into `<technique>.<name>.masked.spv`, and reflects each surface
 shader's block into `surfaces/<name>.layout.json`. A render pass picks the file for a batch's material variant with
-`render_graph::techniqueShader`.
+`render_passes::techniqueShader`.
 
 **Masked and double-sided materials.** A technique's masked build calls `alphaTest`, which discards a fragment whose
 `SurfaceOutput.alpha` is below its `alphaCutoff` (the PBR surface: the albedo map's alpha times the `alpha`
