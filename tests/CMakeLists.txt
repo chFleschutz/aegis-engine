@@ -40,6 +40,7 @@ add_subdirectory(render_graph)
 add_subdirectory(render_passes)
 add_subdirectory(renderer)
 add_subdirectory(rhi)
+add_subdirectory(scripting)
 add_subdirectory(serialize)
 add_subdirectory(world)
 
