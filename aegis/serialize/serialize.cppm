@@ -12,7 +12,7 @@
 //   :scene     Scene files: read and check them, write them, save a world, instantiate a scene into a world.
 //   :material  Material files: a template's ID and parameter values, read and written as data.
 //   :material_template  Material template files (surface shader, typed parameters) and a surface shader's
-//              reflected parameter block, read into aegis.assets' MaterialTemplateDesc and SurfaceBlock.
+//              reflected parameter block, read into aegis.assets.data's MaterialTemplateDesc and SurfaceBlock.
 //   :model     An imported model as a scene asset (its node hierarchy).
 export module aegis.serialize;
 

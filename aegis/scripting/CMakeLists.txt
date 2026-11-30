@@ -1,6 +1,6 @@
 add_library(aegis-scripting STATIC)
 
-# PUBLIC: the module interfaces import aegis.world, aegis.assets, aegis.math, aegis.platform and aegis.reflect.
+# PUBLIC: the module interfaces import aegis.world, aegis.assets.data, aegis.math, aegis.platform and aegis.reflect.
 # PRIVATE: the implementation imports aegis.core.
 
 target_link_libraries(

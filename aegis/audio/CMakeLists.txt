@@ -15,10 +15,10 @@ target_sources(
     PRIVATE audio_engine.cpp audio_source.cpp audio_system.cpp decoder.cpp
 )
 
-# PUBLIC: the module interfaces import aegis.assets (AudioClip), aegis.math, aegis.reflect and aegis.world.
+# PUBLIC: the module interfaces import aegis.assets.data (AudioClip), aegis.math, aegis.reflect and aegis.world.
 # PRIVATE: miniaudio's header is included only in the .cpp files.
 target_link_libraries(
     aegis-audio
-    PUBLIC aegis-assets aegis-math aegis-reflect aegis-world
+    PUBLIC aegis-assets-data aegis-math aegis-reflect aegis-world
     PRIVATE aegis-core miniaudio
 )
