@@ -111,7 +111,7 @@ public:
     }
 
     /// @brief Registers how assets of the type T load (load<T>): a game's own asset type, registered once (in its
-    ///        onStartup, say). Components' references of it are not resolved yet (resolve, #514).
+    ///        onStartup, say), before a scene whose components reference it is instantiated (resolve).
     /// @return AlreadyRegistered if T has a loader (the engine's types have) or another C++ type has its asset type name.
     template<Asset T>
     [[nodiscard]] auto registerLoader(AssetLoader<T> loader) -> std::expected<void, AssetLibraryError>
@@ -160,9 +160,10 @@ public:
         std::uint64_t holderId = 0) -> std::expected<world::Entity, AssetLibraryError>;
 
     /// @brief Loads the asset references of 'component', an instance of 'type', that are IDs without a slot: what
-    ///        instantiateScene does to each component and script it reads (a MeshRenderer's mesh and material, a Sky's
-    ///        environment, a SceneInstance's scene; of any other type, such as a script, the AssetRef fields that a
-    ///        member holds, of the engine's asset types). The editor calls it after assigning an asset by ID.
+    ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
+    ///        or a property's, loads through the asset loader of its asset type (a SceneInstance's scene file is read
+    ///        against 'types'); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
+    ///        without an environment gets defaultEnvironment(). The editor calls it after assigning an asset by ID.
     void resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.

@@ -45,12 +45,26 @@ struct FieldConversion;
 //         static auto id(const AssetRef<T>& ref) -> std::uint64_t;   // 0 for none
 //         static auto make(std::uint64_t id) -> AssetRef<T>;         // an unresolved reference
 //         static auto assetType() -> std::string_view;              // what it accepts ("StaticMesh")
+//
+//         // Optional, for a reference that shares a slot the asset library loads (FieldInfo::assetSlot):
+//         using Asset = T;                                                        // the C++ asset type
+//         static auto slot(const AssetRef<T>& ref) -> std::shared_ptr<void>;      // its slot, type-erased; null for none
+//         static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> AssetRef<T>; // a reference to a slot of T
 //     };
 //
 // The serializer writes the ID, and the cook step finds a file's dependencies through these fields. The asset
 // type is editor metadata (FieldInfo::assetType): an asset picker offers only assets of that type.
 template<class T>
 struct AssetFieldTraits;
+
+// Whether the reference type T shares a slot: its AssetFieldTraits give the optional slot access.
+template<class T>
+concept SlotAssetRef = requires(const T& ref, std::uint64_t id, std::shared_ptr<void> slot) {
+    typename AssetFieldTraits<T>::Asset;
+    { AssetFieldTraits<T>::id(ref) } -> std::convertible_to<std::uint64_t>;
+    { AssetFieldTraits<T>::slot(ref) } -> std::convertible_to<std::shared_ptr<void>>;
+    { AssetFieldTraits<T>::make(id, std::move(slot)) } -> std::convertible_to<T>;
+};
 
 namespace detail
 {

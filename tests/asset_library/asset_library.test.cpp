@@ -43,6 +43,28 @@ struct Dialogue
     std::string text;
 };
 
+constexpr AssetId helloId{ 0x1111 };
+constexpr AssetId byeId{ 0x1112 };
+
+// A component of a game with references of its own asset type, of a member and of a property.
+struct DialogueHolder
+{
+    AssetRef<Dialogue> line;
+    AssetRef<Dialogue> reply; // Reached through a property
+};
+
+// The loader of the game's dialogue lines: "Hello" and "Bye" by their IDs.
+auto dialogueLoader() -> AssetLoader<Dialogue>
+{
+    return { .load = [](AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+        if (id == helloId)
+            return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
+        if (id == byeId)
+            return std::make_shared<Dialogue>(Dialogue{ .text = "Bye" });
+        return std::unexpected{ "no such line" };
+    } };
+}
+
 // The component types the test scenes use: the engine's, the audio source and ClipHolder.
 auto componentTypes() -> const reflect::TypeRegistry&
 {
@@ -55,6 +77,10 @@ auto componentTypes() -> const reflect::TypeRegistry&
         REQUIRE(holder);
         holder->field("clip", &ClipHolder::clip).field("texture", &ClipHolder::texture);
         REQUIRE(holder->status());
+        auto dialogue = world::registerComponent<DialogueHolder>(registry, "DialogueHolder");
+        REQUIRE(dialogue);
+        dialogue->field("line", &DialogueHolder::line).property("reply", [](const DialogueHolder& object) { return object.reply; }, [](DialogueHolder& object, AssetRef<Dialogue> value) { object.reply = std::move(value); });
+        REQUIRE(dialogue->status());
         return registry;
     }();
     return types;
@@ -70,7 +96,7 @@ auto sceneText(AssetId id, std::initializer_list<std::string> entities) -> std::
   "type": "Scene",
   "id": "{:016x}",
   "version": 1,
-  "types": {{ "AudioSource": 1, "ClipHolder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Sky": 1, "Transform": 1 }},
+  "types": {{ "AudioSource": 1, "ClipHolder": 1, "DialogueHolder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Sky": 1, "Transform": 1 }},
   "entities": [
 {}  ]
 }}
@@ -504,6 +530,27 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         CHECK_FALSE(renderer.material.id().valid());
     }
 
+    TEST_CASE("a component's references of a game's asset type load through its loader as they join their entity")
+    {
+        TempProject project;
+        constexpr AssetId sceneId{ 0x00000000000000c2 };
+        project.write("scenes/dialogue.scene",
+            sceneText(sceneId, { entityText(1, "Talker",
+                                   componentsText(std::format(R"("DialogueHolder": {{ "line": "{:016x}", "reply": "{:016x}" }})", helloId.value, byeId.value))) }));
+        auto library = project.library();
+        REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+
+        auto& registry = world.registry();
+        const auto& holder = registry.get<DialogueHolder>(registry.find(StableId{ 1 }));
+        REQUIRE(holder.line.state() == AssetState::Ready);
+        REQUIRE(holder.reply.state() == AssetState::Ready);
+        CHECK(holder.line->text == "Hello");
+        CHECK(holder.reply->text == "Bye");
+        CHECK(holder.line.slot() == library.load<Dialogue>(helloId).slot());
+    }
+
     TEST_CASE("a root scene fails for an unknown ID, another type and a file that does not parse, leaving the world unchanged")
     {
         TempProject project;
@@ -629,6 +676,36 @@ TEST_SUITE("AssetLibrary::resolve")
         library.resolve(*types.find<ClipHolder>(), &holder, types);
         CHECK(holder.clip.get() == source.clip.get());
         CHECK(holder.texture.state() == AssetState::Failed); // No device
+    }
+
+    TEST_CASE("loads a game's asset type through its registered loader, of a member and a property")
+    {
+        TempProject project;
+        auto library = project.library();
+        REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
+        const auto& types = componentTypes();
+
+        DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = AssetRef<Dialogue>{ AssetId{ 0x9999 } } };
+        library.resolve(*types.find<DialogueHolder>(), &holder, types);
+        REQUIRE(holder.line.state() == AssetState::Ready);
+        CHECK(holder.line.id() == helloId);
+        CHECK(holder.line->text == "Hello");
+        CHECK(holder.reply.id() == AssetId{ 0x9999 });
+        CHECK(holder.reply.state() == AssetState::Failed);
+        CHECK(holder.reply.slot()->message == "no such line");
+    }
+
+    TEST_CASE("leaves a reference of an asset type without a loader without a slot, and logs it")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto& types = componentTypes();
+
+        DialogueHolder holder{ .line = AssetRef<Dialogue>{ helloId }, .reply = {} };
+        library.resolve(*types.find<DialogueHolder>(), &holder, types);
+        CHECK(holder.line.id() == helloId);
+        CHECK_FALSE(holder.line.slot());
+        CHECK(contains(project.messages(), "no asset loader for the asset type 'Dialogue'"));
     }
 
     TEST_CASE("leaves a reference with a slot and an empty one, and fails an unknown ID")
