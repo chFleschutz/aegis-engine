@@ -128,10 +128,11 @@ target beyond the render tests: what it lacks becomes issues here.
 run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-milestone/SKILL.md#milestone-rules)).
 - **Render areas** (`render_graph`, `render_passes`, `renderer`, `rhi`): [M22 Image quality](https://github.com/chFleschutz/aegis-engine/milestone/23)
   (anti-aliasing and auto exposure), then [M24 Render-graph boundaries](https://github.com/chFleschutz/aegis-engine/milestone/25)
-  (the graph off the renderer, one view plan, batched barriers, the `render_passes` namespace), then:
-  - **RHI hardening:** the rhi's known faults fixed and its contracts explicit before threads arrive: the
-    `ResourceState` split, the threading contract, the deletion queue's retire point, device selection, slot
-    reuse and narrower exports ([#386](https://github.com/chFleschutz/aegis-engine/issues/386), [#345](https://github.com/chFleschutz/aegis-engine/issues/345), [#387](https://github.com/chFleschutz/aegis-engine/issues/387), [#344](https://github.com/chFleschutz/aegis-engine/issues/344), [#353](https://github.com/chFleschutz/aegis-engine/issues/353), [#390](https://github.com/chFleschutz/aegis-engine/issues/390), [#389](https://github.com/chFleschutz/aegis-engine/issues/389), [#356](https://github.com/chFleschutz/aegis-engine/issues/356), [#220](https://github.com/chFleschutz/aegis-engine/issues/220)); [#345](https://github.com/chFleschutz/aegis-engine/issues/345) gates the job system.
+  (the graph off the renderer, one view plan, batched barriers, the `render_passes` namespace). Beside it, in
+  the free `rhi` area, [M26 RHI hardening](https://github.com/chFleschutz/aegis-engine/milestone/27)
+  (the rhi's known faults fixed and its contracts explicit before threads arrive); its `ResourceState` split
+  ([#386](https://github.com/chFleschutz/aegis-engine/issues/386)) waits for M24's `render_passes` work, and its threading contract
+  ([#345](https://github.com/chFleschutz/aegis-engine/issues/345)) gates the job system. Then:
   - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19)) and clustered light culling ([#22](https://github.com/chFleschutz/aegis-engine/issues/22)).
 - **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M23 Content authoring](https://github.com/chFleschutz/aegis-engine/milestone/24)
   (material files, prefab overrides, hot reload), then [M25 Content layers](https://github.com/chFleschutz/aegis-engine/milestone/26)
