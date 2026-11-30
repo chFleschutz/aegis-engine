@@ -372,7 +372,7 @@ private:
         if (m_frame != blueFrame && m_frame != removeFrame && m_frame != restoreFrame && m_frame != partRemoveFrame - 1 && m_frame != bufferFrame)
             return {};
 
-        auto pixels = m_engine->readView(render_graph::names::mainView);
+        auto pixels = m_engine->readView(render_passes::names::mainView);
         if (!pixels)
             return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
         const auto redPixels = colourPixels(*pixels, red);

@@ -391,7 +391,7 @@ they hold.
   sub-assets. `ModelData` exists only inside the importer.
 - The BRDF LUT doesn't depend on the environment: it is engine content (or renderer-owned), not part
   of `Environment`.
-- Environment baking needs the GPU (`render_graph::Ibl`). The engine hands it to the asset library as
+- Environment baking needs the GPU (`render_passes::Ibl`). The engine hands it to the asset library as
   `AssetLibrary::Desc::bakeEnvironment`, so loading assets doesn't link the render passes. It stays at
   load time for now and can move into the editor's import later; the type doesn't change.
 

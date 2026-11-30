@@ -6,7 +6,7 @@ import std;
 import aegis.assets;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {
@@ -17,7 +17,7 @@ auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 }
 
 auto InstanceStore::add(Instance instance, const assets::MaterialVariant& variant, bool dynamic)
-    -> std::expected<InstanceId, Error>
+    -> std::expected<InstanceId, render_graph::Error>
 {
     assert(variant.materialTemplate && "An instance needs a material template");
     auto batch = acquireBatch(variant);
@@ -54,7 +54,7 @@ auto InstanceStore::remove(InstanceId id) -> void
 }
 
 auto InstanceStore::update(InstanceId id, Instance instance, const assets::MaterialVariant& variant)
-    -> std::expected<void, Error>
+    -> std::expected<void, render_graph::Error>
 {
     assert(variant.materialTemplate && "An instance needs a material template");
     const auto [dynamic, position] = location(id);
@@ -96,9 +96,9 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
     return {};
 }
 
-auto InstanceStore::syncVariants() -> std::expected<void, Error>
+auto InstanceStore::syncVariants() -> std::expected<void, render_graph::Error>
 {
-    std::expected<void, Error> result;
+    std::expected<void, render_graph::Error> result;
     for (const auto& material : m_materials)
     {
         auto& use = m_materialUses.at(material.get());
@@ -201,7 +201,7 @@ auto InstanceStore::location(InstanceId id) const -> const Location&
     return *m_locations[id.index];
 }
 
-auto InstanceStore::acquireBatch(const assets::MaterialVariant& variant) -> std::expected<std::uint32_t, Error>
+auto InstanceStore::acquireBatch(const assets::MaterialVariant& variant) -> std::expected<std::uint32_t, render_graph::Error>
 {
     if (const auto found = batchId(variant))
         return *found;
@@ -220,7 +220,7 @@ auto InstanceStore::acquireBatch(const assets::MaterialVariant& variant) -> std:
     }
     else
     {
-        return makeError(ErrorCode::LimitExceeded, std::format("Too many material variants: at most {} draw batches", maxDrawBatches));
+        return render_graph::makeError(render_graph::ErrorCode::LimitExceeded, std::format("Too many material variants: at most {} draw batches", maxDrawBatches));
     }
     m_batchIds.emplace(variant, id);
     m_batches[id].variant = variant;

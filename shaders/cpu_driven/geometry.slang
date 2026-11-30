@@ -77,7 +77,7 @@ func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out common:
 }
 
 #if defined(ALPHA_MASK)
-// The depth technique's fragment stage (render_graph::Technique::Depth), as a shadow view draws: only the masked build
+// The depth technique's fragment stage (render_passes::Technique::Depth), as a shadow view draws: only the masked build
 // has one, which evaluates the surface for its alpha test. Unmasked depth pipelines have no fragment stage.
 [shader("fragment")]
 func depthFragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace)

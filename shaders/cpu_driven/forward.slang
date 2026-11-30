@@ -3,7 +3,7 @@ import modules.lighting;
 import modules.surface;
 import SURFACE_MODULE;
 
-// CPU-driven forward technique (render_graph::Technique::Forward): draws a blended material lit by the view's lights,
+// CPU-driven forward technique (render_passes::Technique::Forward): draws a blended material lit by the view's lights,
 // as the lighting pass lights the G-buffer (lighting::shade), over the scene color with its alpha. One draw per entity,
 // vertices pulled as in geometry.slang. Built once per surface shader, which SURFACE_MODULE names (see
 // modules/surface.slang); its masked build (ALPHA_MASK) is never drawn, since a blended material is not masked.

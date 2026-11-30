@@ -86,10 +86,10 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
 // The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
 auto environmentBaker(rhi::Device& device) -> std::expected<AssetLibrary::EnvironmentBaker, std::string>
 {
-    auto created = render_graph::Ibl::create(device);
+    auto created = render_passes::Ibl::create(device);
     if (!created)
         return std::unexpected{ std::format("failed to create the IBL pipelines: {}", render_graph::describe(created.error())) };
-    auto ibl = std::make_shared<render_graph::Ibl>(std::move(*created));
+    auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
     return [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
         auto cube = ibl->cubeFromEquirectangular(equirect);
         if (!cube)
@@ -317,7 +317,7 @@ void FrameContext::render(world::World& world)
     engine.m_renderRequest = &world;
 }
 
-auto FrameContext::instances(const world::World& world) const -> const render_graph::InstanceStore&
+auto FrameContext::instances(const world::World& world) const -> const render_passes::InstanceStore&
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::instances: not one of the engine's worlds");
     return engine.m_worlds.instances(world);
@@ -404,28 +404,28 @@ void Engine::resetWorld()
     m_worlds.reset(world());
 }
 
-auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const GraphBuild& game,
+auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell) -> void
 {
     auto viewDesc = desc;
-    viewDesc.lights = render_graph::addSharedPasses(graph, desc).lights;
+    viewDesc.lights = render_passes::addSharedPasses(graph, desc).lights;
     for (const auto index : desc.views.declarationOrder())
     {
-        const auto view = render_graph::ViewContext::of(desc.views, index);
+        const auto view = render_passes::ViewContext::of(desc.views, index);
         graph.beginScope(view.name, view.extent);
-        if (desc.views.view(index).kind == render_graph::ViewKind::Shadow)
-            render_graph::addShadowPasses(graph, viewDesc, view);
+        if (desc.views.view(index).kind == render_passes::ViewKind::Shadow)
+            render_passes::addShadowPasses(graph, viewDesc, view);
         else
         {
             if (game)
                 game(graph, viewDesc, view);
             else
-                render_graph::addScenePasses(graph, viewDesc, view);
+                render_passes::addScenePasses(graph, viewDesc, view);
             shell.buildGraph(graph, viewDesc, view);
         }
         graph.endScope();
     }
-    render_graph::addOutputPasses(graph, viewDesc);
+    render_passes::addOutputPasses(graph, viewDesc);
 }
 
 void Engine::setShell(std::unique_ptr<Shell> shell)
@@ -478,7 +478,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
         .framesInFlight = FRAMES_IN_FLIGHT,
         .gpuDriven = useGpuDrivenRendering(),
         // The game's passes and the shell as they are when the graph is built (setGraphBuild, setShell)
-        .declare = [this](render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc) { buildFrameGraph(graph, desc, m_graphBuild, *m_shell); },
+        .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) { buildFrameGraph(graph, desc, m_graphBuild, *m_shell); },
     });
     if (!presentation)
         return std::unexpected{ std::move(presentation.error()) };
@@ -802,7 +802,7 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
     {
         const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
             const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
-                return (each.name.empty() ? render_graph::names::mainView : std::string_view{ each.name }) == target.name;
+                return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
             });
             return view == views.end() || !view->camera;
         });
@@ -819,8 +819,8 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
     }
 }
 
-auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& instances, const std::vector<RenderView>& views)
-    -> render_graph::FrameScene
+auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
+    -> render_passes::FrameScene
 {
     auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta());
     // The views the graph renders, from the plan it was built with. A main view renders through the camera of the
@@ -833,7 +833,7 @@ auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& 
     std::unordered_map<std::string, CameraSource> sources;
     for (auto& target : scene.views)
     {
-        if (target.kind != render_graph::ViewKind::Main)
+        if (target.kind != render_passes::ViewKind::Main)
             continue;
         auto source = mainSource;
         if (targets.empty())
@@ -841,7 +841,7 @@ auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& 
         else
         {
             const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
-                return (each.name.empty() ? render_graph::names::mainView : std::string_view{ each.name }) == target.name;
+                return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
             });
             const bool throughShell = view != views.end() && view->camera;
             target.camera = throughShell ? view->camera : mainCamera;
@@ -856,7 +856,7 @@ auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& 
         sources.emplace(target.name, source);
     }
     m_cameraSources = std::move(sources);
-    render_graph::fitShadowViews(scene);
+    render_passes::fitShadowViews(scene);
     return scene;
 }
 

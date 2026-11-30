@@ -9,7 +9,7 @@ import aegis.math;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Where a depth-only geometry pass draws instead of a "Depth" of its own: a tile of a depth texture another pass
 ///        creates, such as a spot shadow view's tile of "SpotShadowAtlas". The pass clears and draws only the tile.
@@ -28,7 +28,7 @@ struct DepthTile
 ///        "PreviousModels", a per-frame buffer of math::Float3x4 holding the static instances, then the dynamic ones,
 ///        and passes its address on (RenderContext::previousModels): the push constants have no room for a second
 ///        model matrix.
-class GeometryPass : public RenderPass
+class GeometryPass : public render_graph::RenderPass
 {
 public:
     static constexpr std::array gBufferFormats{
@@ -46,14 +46,14 @@ public:
     /// @param view The index of the view in FrameScene::views it draws (whose "CameraData" it reads).
     /// @param tile Where a Technique::Depth pass draws instead of its own "Depth"; none: its own.
     /// @param pipelines Where its render systems take their pipelines from.
-    GeometryPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    GeometryPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Technique technique = Technique::GBuffer, std::uint32_t view = 0, std::optional<DepthTile> tile = std::nullopt);
 
     /// @brief Declares the G-buffer textures, in the order of gBufferFormats. The GPU-driven geometry pass fills the
     ///        same targets, so both declare them here.
-    static auto declareGBuffer(ResourceDeclarations& declarations) -> std::array<ResourceId, gBufferFormats.size()>;
+    static auto declareGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>;
     /// @brief Declares the depth texture, in depthFormat; with a tile, the access to the texture it is a tile of.
-    static auto declareDepth(ResourceDeclarations& declarations, const std::optional<DepthTile>& tile = std::nullopt) -> ResourceId;
+    static auto declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile = std::nullopt) -> render_graph::ResourceId;
     /// @brief The rendering area of a depth target: the tile, or all of 'extent'.
     [[nodiscard]] static auto depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D;
 
@@ -71,20 +71,20 @@ public:
     [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems; }
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    [[nodiscard]] auto prepare(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Technique m_technique;
     std::uint32_t m_view;
-    std::vector<ResourceId> m_gBuffer; // Empty with Technique::Depth
-    ResourceId m_depth;
+    std::vector<render_graph::ResourceId> m_gBuffer; // Empty with Technique::Depth
+    render_graph::ResourceId m_depth;
     std::optional<DepthTile> m_tile;
-    ResourceId m_cameraData;
-    std::optional<ResourceId> m_previousModels; // The G-buffer technique's
+    render_graph::ResourceId m_cameraData;
+    std::optional<render_graph::ResourceId> m_previousModels; // The G-buffer technique's
     std::uint32_t m_previousModelCapacity{ initialPreviousModelCapacity };
     std::vector<math::Float3x4> m_previousModelRows; // This frame's "PreviousModels", kept to reuse its memory
     std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
@@ -92,5 +92,5 @@ private:
 
 /// @brief Adds the callback pass "Spot Shadow Atlas", which creates "SpotShadowAtlas" (spotShadowAtlasExtent,
 ///        GeometryPass::depthFormat) and clears it, before the spot shadow views draw their tiles into it (DepthTile).
-auto addSpotShadowAtlasPass(GraphBuilder& graph) -> void;
+auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void;
 }

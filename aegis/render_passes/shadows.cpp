@@ -3,7 +3,7 @@ import std;
 import aegis.math;
 import aegis.rhi;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {

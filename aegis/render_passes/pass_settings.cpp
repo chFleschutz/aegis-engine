@@ -5,7 +5,7 @@ module aegis.render_passes;
 import std;
 import aegis.reflect;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {

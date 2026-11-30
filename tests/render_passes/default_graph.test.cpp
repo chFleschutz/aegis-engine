@@ -12,6 +12,7 @@ import aegis.rhi;
 namespace
 {
 using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 
 const FrameSceneSource scene; // Never bound: the graphs are only planned
 PipelineLibrary pipelines;    // Never asked for a pipeline: no pass creates its resources
@@ -69,7 +70,7 @@ void checkSnapshot(const std::string& name, const std::string& actual)
 }
 }
 
-TEST_SUITE("render_graph::addDefaultPasses")
+TEST_SUITE("render_passes::addDefaultPasses")
 {
     TEST_CASE("the CPU- and GPU-driven default graphs compile to a plan without a device")
     {

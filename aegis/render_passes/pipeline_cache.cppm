@@ -7,7 +7,7 @@ import aegis.assets;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief How a pass draws a material: into the G-buffer, its depth only (a shadow view), or lit and blended
 ///        into the scene color (the forward technique, which draws the blended materials the G-buffer can't hold).
@@ -145,7 +145,7 @@ template<typename T = const rhi::Pipeline*>
 class PipelineCache
 {
 public:
-    using Create = std::function<std::expected<T, Error>(const PipelineKey&)>;
+    using Create = std::function<std::expected<T, render_graph::Error>(const PipelineKey&)>;
 
     explicit PipelineCache(Create create) :
         m_create{ std::move(create) }
@@ -154,7 +154,7 @@ public:
 
     /// @brief Creates the pipeline of 'key' unless the cache holds it.
     /// @return The creation's error; the key stays missing then, and the next prepare tries again.
-    [[nodiscard]] auto prepare(const PipelineKey& key) -> std::expected<void, Error>
+    [[nodiscard]] auto prepare(const PipelineKey& key) -> std::expected<void, render_graph::Error>
     {
         if (m_pipelines.contains(key))
             return {};

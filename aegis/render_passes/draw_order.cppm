@@ -5,7 +5,7 @@ import aegis.math;
 // The order of blended draws: alpha blending composes correctly only when what is behind is drawn first, so a pass
 // that blends sorts its draws back to front by their depth in its view.
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief One draw to order: its depth in the view (viewDepth) and its index in the caller's list of draws.
 struct DepthSortedDraw

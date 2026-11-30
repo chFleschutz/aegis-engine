@@ -5,9 +5,9 @@ import aegis.render_passes;
 
 namespace
 {
-using aegis::render_graph::exposureHistogramBins;
-using aegis::render_graph::FrameScene;
-using aegis::render_graph::middleGrey;
+using aegis::render_passes::exposureHistogramBins;
+using aegis::render_passes::FrameScene;
+using aegis::render_passes::middleGrey;
 using Bins = std::array<std::uint32_t, exposureHistogramBins>;
 
 // The centre of 'bin' in EV over the range -8 to 8 (16 EV, 1/16 EV per bin).
@@ -17,9 +17,9 @@ auto centre(std::uint32_t bin) -> float
 }
 }
 
-TEST_SUITE("render_graph::detail::exposureHistogramBin")
+TEST_SUITE("render_passes::detail::exposureHistogramBin")
 {
-    using aegis::render_graph::detail::exposureHistogramBin;
+    using aegis::render_passes::detail::exposureHistogramBin;
 
     TEST_CASE("splits the range evenly by log2 luminance")
     {
@@ -47,9 +47,9 @@ TEST_SUITE("render_graph::detail::exposureHistogramBin")
     }
 }
 
-TEST_SUITE("render_graph::detail::meteredExposure")
+TEST_SUITE("render_passes::detail::meteredExposure")
 {
-    using aegis::render_graph::detail::meteredExposure;
+    using aegis::render_passes::detail::meteredExposure;
 
     TEST_CASE("pixels in one bin meter at its centre")
     {
@@ -93,9 +93,9 @@ TEST_SUITE("render_graph::detail::meteredExposure")
     }
 }
 
-TEST_SUITE("render_graph::detail::targetExposure")
+TEST_SUITE("render_passes::detail::targetExposure")
 {
-    using aegis::render_graph::detail::targetExposure;
+    using aegis::render_passes::detail::targetExposure;
 
     TEST_CASE("maps the metered luminance to middle grey")
     {
@@ -119,10 +119,10 @@ TEST_SUITE("render_graph::detail::targetExposure")
     }
 }
 
-TEST_SUITE("render_graph::detail::exposureAdaptation")
+TEST_SUITE("render_passes::detail::exposureAdaptation")
 {
-    using aegis::render_graph::detail::adaptExposure;
-    using aegis::render_graph::detail::exposureAdaptation;
+    using aegis::render_passes::detail::adaptExposure;
+    using aegis::render_passes::detail::exposureAdaptation;
 
     TEST_CASE("steps exponentially by the delta time at each direction's speed")
     {
@@ -152,7 +152,7 @@ TEST_SUITE("render_graph::detail::exposureAdaptation")
 
     TEST_CASE("moves in log2 space, at the brighter speed towards a lower exposure")
     {
-        const aegis::render_graph::detail::ExposureAdaptation step{ .brighter = 0.5f, .darker = 0.25f };
+        const aegis::render_passes::detail::ExposureAdaptation step{ .brighter = 0.5f, .darker = 0.25f };
         // From 4 down to 1 is two stops; half of it lands on 2.
         CHECK(adaptExposure(4.0f, 1.0f, step) == doctest::Approx(2.0f));
         // From 1 up to 16 is four stops; a quarter of it lands on 2.

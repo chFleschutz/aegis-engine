@@ -3,9 +3,9 @@
 import std;
 import aegis.render_passes;
 
-TEST_SUITE("render_graph::detail::grownCapacity")
+TEST_SUITE("render_passes::detail::grownCapacity")
 {
-    using aegis::render_graph::detail::grownCapacity;
+    using aegis::render_passes::detail::grownCapacity;
 
     TEST_CASE("keeps the capacity when the required count fits")
     {

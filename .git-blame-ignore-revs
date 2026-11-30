@@ -30,3 +30,5 @@ d61d5c23e8eed9ffb6be1bf61300c8124561c0fe
 cc65adafc891c62e3b3fb57991fb1616e1772be5
 # Remove the AGX_PROFILE macros and IsLoadable (PR #114)
 e588750ce05ee09a1d338d048dae61d6611e65c4
+# Move aegis.render_passes into aegis::render_passes (issue #523)
+b8d0028f7244655a4951aa30a39d8816eaa1cb81

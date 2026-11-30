@@ -7,7 +7,7 @@ import modules.indirect_draw;
 // Packing in place is safe: an entry moves only towards its batch's start, never past an entry the group has yet to
 // read, and the group reads a whole chunk before it writes any of it.
 
-static const uint GROUP_SIZE = 64; // render_graph::compactionGroupSize
+static const uint GROUP_SIZE = 64; // render_passes::compactionGroupSize
 static const uint MASK_WORDS = GROUP_SIZE / 32;
 
 struct PushConstants

@@ -6,7 +6,7 @@ import aegis.assets;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The passes' pipelines and the BRDF lookup table, shared by every pass instance of every frame graph: one
 ///        pipeline per key, created the first time a pass asks for it and kept until the library goes. The engine owns
@@ -30,20 +30,20 @@ public:
     /// @brief The compute pipeline of 'shaderPath' (see loadShader) and 'entryPoint', created as 'name' if missing.
     /// @return Valid while the library lives.
     [[nodiscard]] auto compute(rhi::Device& device, std::string_view name, std::string_view shaderPath,
-        std::string_view entryPoint = "main") -> std::expected<const rhi::Pipeline*, Error>;
+        std::string_view entryPoint = "main") -> std::expected<const rhi::Pipeline*, render_graph::Error>;
 
     /// @brief The graphics pipeline of 'stages' and 'desc' (whose shaders are filled in here), created if missing.
     /// @return Valid while the library lives.
     [[nodiscard]] auto graphics(rhi::Device& device, const rhi::Pipeline::GraphicsDesc& desc,
-        std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, Error>;
+        std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, render_graph::Error>;
 
     /// @brief The usual case: a vertex and a fragment stage of 'shaderPath', "vertexMain" and "fragmentMain".
     [[nodiscard]] auto graphics(rhi::Device& device, std::string_view shaderPath, const rhi::Pipeline::GraphicsDesc& desc)
-        -> std::expected<const rhi::Pipeline*, Error>;
+        -> std::expected<const rhi::Pipeline*, render_graph::Error>;
 
     /// @brief The BRDF lookup table (Ibl::brdfLut), computed on the first call, which also creates the Ibl that
     ///        computes it; later calls return the same texture and submit nothing.
-    [[nodiscard]] auto brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, Error>;
+    [[nodiscard]] auto brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>;
     /// @brief The BRDF lookup table if brdfLut computed it, else null. Computes nothing.
     [[nodiscard]] auto computedBrdfLut() const noexcept -> const std::shared_ptr<assets::Texture>& { return m_brdfLut; }
 
@@ -61,7 +61,7 @@ private:
 };
 }
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief The key of a compute pipeline in a PipelineLibrary: its shader path and entry point.
 [[nodiscard]] auto computePipelineKey(std::string_view shaderPath, std::string_view entryPoint) -> std::string;

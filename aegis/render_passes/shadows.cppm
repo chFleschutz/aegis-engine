@@ -8,7 +8,7 @@ import aegis.rhi;
 // The spot lights' shadows: the frame's closest shadow-casting spot lights each get a shadow view, shared by all main
 // views, drawn into a tile of one atlas texture ("SpotShadowAtlas").
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The extent of a shadow view, and so of its shadow map ("Depth").
 inline constexpr rhi::Extent2D shadowMapExtent{ 2048, 2048 };

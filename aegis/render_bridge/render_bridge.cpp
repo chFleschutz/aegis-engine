@@ -30,7 +30,7 @@ auto descriptorOf(const std::shared_ptr<assets::Texture>& texture) -> std::optio
 
 // Instance bridge ------------------------------------------------------------------------------------
 
-InstanceBridge::InstanceBridge(render_graph::InstanceStore& store) :
+InstanceBridge::InstanceBridge(render_passes::InstanceStore& store) :
     m_store{ store }
 {
 }
@@ -142,20 +142,20 @@ auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& rende
         return;
     }
 
-    const auto model = render_graph::detail::toModelRows(transform.matrix);
+    const auto model = render_passes::detail::toModelRows(transform.matrix);
     if (instance.id)
     {
         // Most instances are the same as at the last sync: compare before copying the shared pointers. A material
         // whose variant changed has had its instances moved already (InstanceStore::syncVariants).
         const auto& current = m_store.get(*instance.id);
         if (current.mesh.get() == renderer.mesh.get() && current.material.get() == renderer.material.get() &&
-            render_graph::detail::sameModel(current.model, model))
+            render_passes::detail::sameModel(current.model, model))
             return;
     }
 
     const auto variant = renderer.material->variant();
 
-    render_graph::Instance drawn{
+    render_passes::Instance drawn{
         .model = model,
         .mesh = renderer.mesh.shared(),
         .material = renderer.material.shared(),
@@ -233,14 +233,14 @@ auto InstanceBridge::onDynamicDestroy(entt::registry& registry, entt::entity ent
 
 // Frame scene ----------------------------------------------------------------------------------------
 
-auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances, float deltaSeconds)
-    -> render_graph::FrameScene
+auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances, float deltaSeconds)
+    -> render_passes::FrameScene
 {
-    using render_graph::FrameScene;
+    using render_passes::FrameScene;
     auto& registry = world.registry();
     FrameScene scene{ .instances = instances, .deltaSeconds = deltaSeconds };
 
-    auto& view = scene.views.emplace_back(FrameScene::View{ .name = std::string{ render_graph::names::mainView } });
+    auto& view = scene.views.emplace_back(FrameScene::View{ .name = std::string{ render_passes::names::mainView } });
     if (const auto camera = world.mainCamera(); camera && registry.has<CameraMatrices, GlobalTransform>(camera))
     {
         const auto& matrices = registry.get<CameraMatrices>(camera);
@@ -254,10 +254,10 @@ auto extractFrameScene(world::World& world, const render_graph::InstanceStore& i
     {
         const auto& settings = registry.get<PostProcess>(camera);
         scene.postProcess = FrameScene::PostProcess{
-            .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_graph::ToneMapping::Reinhard
-                                                                         : render_graph::ToneMapping::Aces,
-            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_graph::ExposureMode::Auto
-                                                                        : render_graph::ExposureMode::Manual,
+            .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
+                                                                         : render_passes::ToneMapping::Aces,
+            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_passes::ExposureMode::Auto
+                                                                        : render_passes::ExposureMode::Manual,
             .exposure = settings.exposure,
             .exposureCompensation = settings.exposureCompensation,
             .minExposure = settings.minExposure,
@@ -389,7 +389,7 @@ auto Worlds::all() -> std::vector<world::World*>
     return worlds;
 }
 
-auto Worlds::instances(const world::World& world) -> render_graph::InstanceStore&
+auto Worlds::instances(const world::World& world) -> render_passes::InstanceStore&
 {
     return entry(world).instances;
 }

@@ -2,26 +2,26 @@ module aegis.render_passes;
 import std;
 import aegis.rhi;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
-ForwardPass::ForwardPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     std::uint32_t view, const std::optional<LightingPass::ShadowMaps>& shadow) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, Usage::DepthRead) },
-    m_cameraData{ declarations.addReference(names::cameraData, Usage::ShaderRead) },
-    m_lighting{ declarations.addReference(names::lightingUniforms, Usage::ShaderRead) },
-    m_lights{ declarations.addReference(names::lights, Usage::ShaderRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
+    m_lighting{ declarations.addReference(names::lightingUniforms, render_graph::Usage::ShaderRead) },
+    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) }
 {
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
     if (shadow)
     {
         for (const auto& map : shadow->maps)
-            m_shadowMaps.push_back(declarations.addReference(map, Usage::SampledFragment));
+            m_shadowMaps.push_back(declarations.addReference(map, render_graph::Usage::SampledFragment));
         if (!shadow->spotAtlas.empty())
-            m_shadowMaps.push_back(declarations.addReference(shadow->spotAtlas, Usage::SampledFragment));
+            m_shadowMaps.push_back(declarations.addReference(shadow->spotAtlas, render_graph::Usage::SampledFragment));
     }
 }
 
@@ -30,7 +30,7 @@ auto ForwardPass::name() const -> std::string_view
     return "Forward";
 }
 
-auto ForwardPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto ForwardPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const std::array colorAttachments{ rhi::Pipeline::ColorAttachment{ .format = pool.format(m_sceneColor) } };
     for (const auto& system : m_renderSystems)
@@ -41,7 +41,7 @@ auto ForwardPass::createResources(ResourcePool& pool) -> std::expected<void, Err
     return {};
 }
 
-auto ForwardPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
+auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
 {
     for (const auto& system : m_renderSystems)
     {
@@ -51,7 +51,7 @@ auto ForwardPass::prepare(ResourcePool& /*pool*/) -> std::expected<void, Error>
     return {};
 }
 
-auto ForwardPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     // Without an environment the lighting pass wrote no lighting block to shade with (its prepare warned).
     const auto& scene = m_scene.current();

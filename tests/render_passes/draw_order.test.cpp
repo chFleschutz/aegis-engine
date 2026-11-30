@@ -8,7 +8,7 @@ namespace math = aegis::math;
 
 namespace
 {
-using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 
 auto indices(std::span<const detail::DepthSortedDraw> draws) -> std::vector<std::uint32_t>
 {
@@ -19,7 +19,7 @@ auto indices(std::span<const detail::DepthSortedDraw> draws) -> std::vector<std:
 }
 }
 
-TEST_SUITE("render_graph::draw_order")
+TEST_SUITE("render_passes::draw_order")
 {
     TEST_CASE("viewDepth measures along the camera's view direction")
     {

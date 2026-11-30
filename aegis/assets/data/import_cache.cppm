@@ -72,7 +72,7 @@ struct TextureImport
     std::string_view name; // Names the image in messages
     /// @brief LDR data is color data (sRGB) or linear (see textureSrgb); mips average it accordingly.
     bool srgb{ false };
-    /// @brief An environment map (`.hdr`): RGBA32F with mip 0 only, which render_graph::Ibl turns into a cube.
+    /// @brief An environment map (`.hdr`): RGBA32F with mip 0 only, which render_passes::Ibl turns into a cube.
     bool environment{ false };
 };
 

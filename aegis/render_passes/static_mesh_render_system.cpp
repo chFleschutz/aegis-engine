@@ -5,7 +5,7 @@ import aegis.assets;
 import aegis.rhi;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 namespace
 {
@@ -29,7 +29,7 @@ StaticMeshRenderSystem::StaticMeshRenderSystem(Technique technique, assets::Mate
 }
 
 auto StaticMeshRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-    -> std::expected<void, Error>
+    -> std::expected<void, render_graph::Error>
 {
     m_pipelineLibrary = &pipelines;
     m_device = &device;
@@ -38,7 +38,7 @@ auto StaticMeshRenderSystem::createResources(PipelineLibrary& pipelines, rhi::De
     return {};
 }
 
-auto StaticMeshRenderSystem::prepare(const FrameScene& frameScene) -> std::expected<void, Error>
+auto StaticMeshRenderSystem::prepare(const FrameScene& frameScene) -> std::expected<void, render_graph::Error>
 {
     for (const auto& batch : frameScene.instances.batches())
     {
@@ -150,7 +150,7 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
         draw(instanceAt(entry.index), entry.index);
 }
 
-auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, Error>
+auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>
 {
     const auto state = pipelineState(key);
     auto attachments = m_colorAttachments;

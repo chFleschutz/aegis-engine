@@ -11,7 +11,7 @@ namespace common
         public float4 planes[6]; // render_graph::Frustum
     }
 
-    /// render_graph::CameraData, written by the scene update pass once per frame. Rasterization uses the jittered
+    /// render_passes::CameraData, written by the scene update pass once per frame. Rasterization uses the jittered
     /// matrices; everything else (culling, reprojection, lighting) the unjittered ones.
     public struct Camera
     {
@@ -132,7 +132,7 @@ namespace common
     /// How far a point moved on screen since the last frame, in uv (0 to 1 across the view, y down), from its
     /// unjittered clip position this frame (Camera::viewProjection) and last frame (Camera::previousViewProjection,
     /// with the instance's previous model). Sampling last frame's image at uv - motion finds the point there.
-    /// render_graph::detail::motionVector is its C++ twin.
+    /// render_passes::detail::motionVector is its C++ twin.
     public func motionVector(float4 currentClip, float4 previousClip) -> float2
     {
         // Normalized device coordinates span 2 across the view, uv 1; both have y down (the projection flips it).

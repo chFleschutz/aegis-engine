@@ -8,7 +8,7 @@ import :render_system;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Temporal anti-aliasing: accumulates the view's jittered frames (SceneUpdatePass jitters while it is enabled)
 ///        into this frame's image of the history pair "TemporalColor" (RGBA16F, the view's extent), which bloom and
@@ -17,7 +17,7 @@ export namespace aegis::render_graph
 ///        clips it to the current frame's 3x3 neighbourhood (variance clipping in YCoCg) and blends it with the
 ///        current colour, weighted by luminance. History that reprojects off-screen is dropped, and the history weight
 ///        is zero (detail::historyWeight) while "TemporalColor" is fresh, on the view's camera cut and while disabled.
-class TemporalAaPass : public RenderPass
+class TemporalAaPass : public render_graph::RenderPass
 {
 public:
     /// @brief Tuning knobs of the resolve, not scene data: registered with aegis.reflect (passSettingsTypes), so the
@@ -34,25 +34,25 @@ public:
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
     /// @param view The index of the view in FrameScene::views whose camera cut resets its history.
-    TemporalAaPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings, std::uint32_t view = 0);
     ~TemporalAaPass() override;
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
-    [[nodiscard]] auto settings() -> std::optional<PassSettings> override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto settings() -> std::optional<render_graph::PassSettings> override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
     std::uint32_t m_view;
-    ResourceId m_sceneColor;
-    ResourceId m_depth;
-    ResourceId m_motion;
-    ResourceId m_temporalColor;
-    ResourceId m_history;                    // The previous frame's "TemporalColor"
+    render_graph::ResourceId m_sceneColor;
+    render_graph::ResourceId m_depth;
+    render_graph::ResourceId m_motion;
+    render_graph::ResourceId m_temporalColor;
+    render_graph::ResourceId m_history;      // The previous frame's "TemporalColor"
     rhi::Device* m_samplerDevice{ nullptr }; // Frees m_sampler
     std::optional<rhi::SamplerHandle> m_sampler;
     const rhi::Pipeline* m_pipeline{ nullptr };
@@ -67,24 +67,24 @@ private:
 ///        a target exposure (detail::targetExposure) and moves last frame's "Exposure" towards it by the frame's delta
 ///        time (detail::exposureAdaptation). It snaps to the target while "Exposure" is fresh, on the view's camera cut
 ///        and in the first frame in Auto; in ExposureMode::Manual it records nothing.
-class AutoExposurePass : public RenderPass
+class AutoExposurePass : public render_graph::RenderPass
 {
 public:
     /// @param view The index of the view in FrameScene::views whose camera cut snaps its exposure.
-    AutoExposurePass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    AutoExposurePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         std::uint32_t view = 0);
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     std::uint32_t m_view;
-    ResourceId m_temporalColor;
-    ResourceId m_histogram;
-    ResourceId m_exposure;
+    render_graph::ResourceId m_temporalColor;
+    render_graph::ResourceId m_histogram;
+    render_graph::ResourceId m_exposure;
     bool m_adapted{ false }; // The last frame wrote "Exposure" (it was in Auto)
     const rhi::Pipeline* m_clear{ nullptr };
     const rhi::Pipeline* m_count{ nullptr };
@@ -94,7 +94,7 @@ private:
 /// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into
 ///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the frame's
 ///        (FrameScene::PostProcess).
-class BloomPass : public RenderPass
+class BloomPass : public render_graph::RenderPass
 {
 public:
     static constexpr std::uint32_t mipLevels{ 6 };
@@ -108,21 +108,21 @@ public:
     };
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
-    BloomPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings);
     ~BloomPass() override;
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
-    [[nodiscard]] auto settings() -> std::optional<PassSettings> override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto settings() -> std::optional<render_graph::PassSettings> override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
-    ResourceId m_temporalColor;
-    ResourceId m_bloom;
+    render_graph::ResourceId m_temporalColor;
+    render_graph::ResourceId m_bloom;
     rhi::Device* m_samplerDevice{ nullptr }; // Frees m_sampler
     std::optional<rhi::SamplerHandle> m_sampler;
     const rhi::Pipeline* m_threshold{ nullptr };
@@ -132,13 +132,13 @@ private:
 
 /// @brief Renders into "SceneColor" after lighting, depth tested against "Depth" without writing it:
 ///        whatever its render systems draw (e.g. PointLightRenderSystem).
-class TransparentPass : public RenderPass
+class TransparentPass : public render_graph::RenderPass
 {
 public:
     /// @param pipelines Where its render systems take their pipelines from.
     /// @param view The index of the view in FrameScene::views it draws (its camera), whose view matrix its render
     ///        systems sort their blended draws by.
-    TransparentPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    TransparentPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         std::uint32_t view = 0);
 
     template<typename T, typename... Args>
@@ -152,17 +152,17 @@ public:
     }
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    [[nodiscard]] auto prepare(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     std::uint32_t m_view;
-    ResourceId m_sceneColor;
-    ResourceId m_depth;
-    ResourceId m_cameraData;
+    render_graph::ResourceId m_sceneColor;
+    render_graph::ResourceId m_depth;
+    render_graph::ResourceId m_cameraData;
     std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
 };
 
@@ -172,7 +172,7 @@ class PointLightRenderSystem : public RenderSystem
 {
 public:
     [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-        -> std::expected<void, Error> override;
+        -> std::expected<void, render_graph::Error> override;
     auto render(const RenderContext& context) -> void override;
 
 private:
@@ -181,7 +181,7 @@ private:
 };
 }
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief The weight of the reprojected history in TemporalAaPass's blend: none while the history is fresh
 ///        (ResourcePool::isFresh: the first frame, a resize, a graph rebuild), on the view's camera cut

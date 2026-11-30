@@ -76,7 +76,7 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   before the device. Construct `platform::Input` before `ImGui_ImplGlfw_InitForVulkan`, so that
   ImGui's GLFW callbacks forward to it.
 - **The facade's "log, assert, return `T{}`" helper needs a default-constructible `T`.**
-  `render_graph::Ibl` isn't one, so it is created explicitly.
+  `render_passes::Ibl` isn't one, so it is created explicitly.
 
 ## Vulkan, ImGui and shaders
 
