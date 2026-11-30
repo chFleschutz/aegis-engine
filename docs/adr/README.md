@@ -19,3 +19,5 @@ issues and commits still resolve through the last column.
 | [0011](0011-subproject-safe-paths.md) | Subproject use | Accepted | |
 | [0012](0012-views-as-scoped-subgraphs.md) | Views render as scoped subgraphs of one frame graph, culling per view | Accepted | |
 | [0013](0013-own-generic-row-major-math-library.md) | An own generic, row-major math library replaces glm | Accepted | |
+| [0014](0014-main-thread-owns-the-device.md) | Threads: the main thread owns the device, asset slots and profiler; workers produce CPU data | Accepted | |
+| [0015](0015-resource-state-is-access-and-stages.md) | A resource state is one access kind and a set of shader stages | Accepted | |

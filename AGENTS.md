@@ -161,6 +161,10 @@ profiler; any module may import it.
   enum, inside its namespace, so ADL finds the operators with no using-directive; an enum without
   it has no `|`. `core::hasFlag` tests bits.
 
+**Threads:** only the main thread calls `rhi::Device`, writes asset slots and records into the
+profiler. Worker threads produce CPU data, which the main thread uploads and publishes at the safe point
+([`docs/adr/0014-main-thread-owns-the-device.md`](docs/adr/0014-main-thread-owns-the-device.md)).
+
 **Target style (decided, not yet the current state):**
 - *Errors:* one shape per module, `{ErrorCode code; std::string message; std::optional<rhi::Error>
   rhi}` (rhi keeps `{code, debug location}`), built with `makeError(code, msg)` /

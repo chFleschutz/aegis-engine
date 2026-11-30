@@ -14,6 +14,10 @@ _Avoid_: modern code, new code
 The older conventions, from before that rewrite, kept by the code it hasn't reached yet.
 _Avoid_: old style, old code
 
+**Main thread**:
+The thread that creates the `Device` and runs the frame loop; the only thread that touches the device, asset slots and the profiler. Worker threads produce CPU data only.
+_Avoid_: render thread, owner thread
+
 ### GPU resources
 
 **Handle**:
@@ -27,6 +31,10 @@ _Avoid_: descriptor handle, bindless handle, slot handle
 **Id**:
 A plain value that identifies something with no pool behind it: a vector index (`render_graph::ResourceId`) or a stable identity (`AssetId`).
 _Avoid_: handle
+
+**Resource state**:
+How a pass uses a GPU resource: one access kind (color attachment, depth read, shader read, storage write, copy source...) and, for shader and storage access, the shader stages that use it.
+_Avoid_: layout, usage
 
 ### Frame graph
 
