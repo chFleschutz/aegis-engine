@@ -137,7 +137,10 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
 - **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M23 Content authoring](https://github.com/chFleschutz/aegis-engine/milestone/24)
   (material files, prefab overrides, hot reload), then [M25 Content layers](https://github.com/chFleschutz/aegis-engine/milestone/26)
   (asset library and scripting tests, the world off the GPU stack, generic asset resolving, `Engine`'s
-  service structs). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
+  service structs). Beside them, in the free `physics` area, [M27 Physics gameplay](https://github.com/chFleschutz/aegis-engine/milestone/28)
+  (forces and impulses, sensors, collision layers, mesh and convex colliders, checked by `aegis-test --gameplay`); its
+  collision-mesh asset ([#568](https://github.com/chFleschutz/aegis-engine/issues/568)) is `area/assets` and waits for M25's
+  [#347](https://github.com/chFleschutz/aegis-engine/issues/347). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
 - The vertical slice needs the targets of both; plan it once they are done.
 
 **[M8. Verification tiers](https://github.com/chFleschutz/aegis-engine/milestone/8?closed=1)** (P9, done) added local reference-image comparison and the CI
