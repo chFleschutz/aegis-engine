@@ -248,8 +248,8 @@ public:
     [[nodiscard]] auto frameGraph() -> render_graph::FrameGraph& { return *m_frameGraph; }
     /// @brief The views the frame graph renders into targets of their own; none: onto the renderer's target.
     [[nodiscard]] auto views() const -> const std::vector<ViewTarget>& { return m_views; }
-    /// @brief The frame graph's views, built with it from views(): the frame scene takes its views from it too
-    ///        (render_graph::ViewPlan::sceneViews).
+    /// @brief The views the frame graph renders: views() at their current extents, with their shadow views. The frame
+    ///        scene takes its views from it too (render_graph::ViewPlan::sceneViews).
     [[nodiscard]] auto viewPlan() const -> const render_graph::ViewPlan& { return m_viewPlan; }
     /// @brief Where the passes read the frame scene: bind each frame's before the graph records it.
     [[nodiscard]] auto frameScene() -> render_graph::FrameSceneSource& { return m_frameScene; }
