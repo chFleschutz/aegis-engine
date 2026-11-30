@@ -185,7 +185,7 @@ public:
             if (auto slot = m_cache.loadSlot(field.assetSlot->asset, AssetId{ id }))
                 field.assetSlot->setSlot(component, std::move(slot));
             else
-                log::warn("Cannot load {} {} of field '{}' of '{}': no asset loader for the asset type '{}'", field.assetType, AssetId{ id }, field.name, type.name, field.assetType);
+                log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
         }
         m_types = outer;
     }
