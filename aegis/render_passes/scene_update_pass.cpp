@@ -2,14 +2,14 @@ module aegis.render_passes;
 import std;
 import aegis.math;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
-SceneUpdatePass::SceneUpdatePass(ResourceDeclarations& declarations, const FrameSceneSource& scene, std::uint32_t view,
+SceneUpdatePass::SceneUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, std::uint32_t view,
     const TemporalAaPass::Settings* temporalAa) :
     m_scene{ scene },
     m_view{ view },
     m_temporalAa{ temporalAa },
-    m_cameraData{ declarations.addBuffer(names::cameraData, Usage::HostWrite, { .size = sizeof(CameraData), .perFrame = true }) }
+    m_cameraData{ declarations.addBuffer(names::cameraData, render_graph::Usage::HostWrite, { .size = sizeof(CameraData), .perFrame = true }) }
 {
 }
 
@@ -18,7 +18,7 @@ auto SceneUpdatePass::name() const -> std::string_view
     return "Scene Update";
 }
 
-auto SceneUpdatePass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto SceneUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto camera = m_scene.current().camera(m_view);
     if (!camera)
@@ -85,7 +85,7 @@ auto makeCameraData(const FrameScene::Camera& camera, math::Float2 jitter, const
         .jitteredProjection = jitteredProjection,
         .jitteredViewProjection = jitteredProjection * camera.view,
         .previousViewProjection = previousViewProjection.value_or(viewProjection),
-        .frustum = Frustum::extractFrom(viewProjection),
+        .frustum = render_graph::Frustum::extractFrom(viewProjection),
         .position = camera.position,
         .jitter = jitter,
     };

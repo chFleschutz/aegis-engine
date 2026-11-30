@@ -10,7 +10,7 @@ namespace math = aegis::math;
 
 namespace
 {
-using aegis::render_graph::InstanceStore;
+using aegis::render_passes::InstanceStore;
 
 auto equal(const math::Float3& a, const math::Float3& b) -> bool
 {
@@ -37,7 +37,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
         REQUIRE(scene.views.size() == 1);
         CHECK(scene.views[0].name == "Main");
-        CHECK(scene.views[0].kind == aegis::render_graph::ViewKind::Main);
+        CHECK(scene.views[0].kind == aegis::render_passes::ViewKind::Main);
         CHECK_FALSE(scene.views[0].extent.has_value());
         CHECK_FALSE(scene.views[0].camera.has_value());
         CHECK_FALSE(scene.ambientLight.has_value());
@@ -88,9 +88,9 @@ TEST_SUITE("render_bridge::extractFrameScene")
         const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
         // The component's defaults are the frame's
         const aegis::PostProcess component;
-        CHECK(settings.toneMapping == aegis::render_graph::ToneMapping::Aces);
+        CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Aces);
         CHECK(component.toneMapping == aegis::ToneMapping::Aces);
-        CHECK(settings.exposureMode == aegis::render_graph::ExposureMode::Manual);
+        CHECK(settings.exposureMode == aegis::render_passes::ExposureMode::Manual);
         CHECK(component.exposureMode == aegis::ExposureMode::Manual);
         CHECK(settings.exposure == component.exposure);
         CHECK(settings.exposureCompensation == component.exposureCompensation);
@@ -128,8 +128,8 @@ TEST_SUITE("render_bridge::extractFrameScene")
         world.setMainCamera(camera);
 
         const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
-        CHECK(settings.toneMapping == aegis::render_graph::ToneMapping::Reinhard);
-        CHECK(settings.exposureMode == aegis::render_graph::ExposureMode::Auto);
+        CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Reinhard);
+        CHECK(settings.exposureMode == aegis::render_passes::ExposureMode::Auto);
         CHECK(settings.exposure == 2.0f);
         CHECK(settings.exposureCompensation == 1.5f);
         CHECK(settings.minExposure == -3.0f);

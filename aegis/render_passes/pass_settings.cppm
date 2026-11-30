@@ -7,9 +7,9 @@ import :post_effects;
 
 // The save-file names of the lighting pass's view modes
 export template<>
-struct aegis::reflect::EnumNames<aegis::render_graph::LightingViewMode>
+struct aegis::reflect::EnumNames<aegis::render_passes::LightingViewMode>
 {
-    using Mode = aegis::render_graph::LightingViewMode;
+    using Mode = aegis::render_passes::LightingViewMode;
     static constexpr auto values = std::to_array<std::pair<std::string_view, Mode>>({
         { "SceneColor", Mode::SceneColor },
         { "Albedo", Mode::Albedo },
@@ -21,7 +21,7 @@ struct aegis::reflect::EnumNames<aegis::render_graph::LightingViewMode>
     });
 };
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The pass settings of the engine's passes, grouped: one object that outlives the frame graphs
 ///        (DefaultPassesDesc::settings), so a rebuilt graph keeps what was set and every view's passes read the same.

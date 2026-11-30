@@ -3,7 +3,7 @@ import std;
 import :frame_scene;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief The frame's views, built each time the frame graph is built from the shell's views and the light budgets:
 ///        each view's name, kind, extent, shadow views and tile, and the order their scene passes are declared in. A

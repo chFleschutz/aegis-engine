@@ -7,7 +7,7 @@ import aegis.math;
 import aegis.rhi;
 import :instance_store;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief post_process.slang's tone mapping modes (the 'toneMappingMode' switch).
 enum class ToneMapping : std::int32_t

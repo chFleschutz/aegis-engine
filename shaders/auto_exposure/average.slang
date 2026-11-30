@@ -2,13 +2,13 @@ import modules.bindless;
 
 // Auto exposure, step 3: one workgroup averages the bins of "ExposureHistogram", leaving out the darkest and the
 // brightest TRIM of the pixels, turns the average into the exposure that maps it to middle grey and moves last
-// frame's "Exposure" towards that by this frame's step (render_graph::AutoExposurePass). The C++ twins are
-// render_graph::detail::meteredExposure, targetExposure and adaptExposure.
+// frame's "Exposure" towards that by this frame's step (render_passes::AutoExposurePass). The C++ twins are
+// render_passes::detail::meteredExposure, targetExposure and adaptExposure.
 
-static const uint BIN_COUNT = 256;             // render_graph::exposureHistogramBins, one per thread
-static const float TRIM = 0.05;                // render_graph::exposureHistogramTrim
-static const float MIDDLE_GREY = 0.18;         // render_graph::middleGrey
-static const float MIN_EXPOSURE_RANGE = 0.001; // render_graph::detail::minExposureRange
+static const uint BIN_COUNT = 256;             // render_passes::exposureHistogramBins, one per thread
+static const float TRIM = 0.05;                // render_passes::exposureHistogramTrim
+static const float MIDDLE_GREY = 0.18;         // render_passes::middleGrey
+static const float MIN_EXPOSURE_RANGE = 0.001; // render_passes::detail::minExposureRange
 
 struct PushConstants
 {

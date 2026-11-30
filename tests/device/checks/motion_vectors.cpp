@@ -19,7 +19,7 @@ class MotionReadbackPass : public render_graph::RenderPass
 {
 public:
     MotionReadbackPass(render_graph::ResourceDeclarations& declarations, rhi::BufferHandle readback) :
-        m_motion{ declarations.addReference(render_graph::names::motionVectors, render_graph::Usage::TransferSrc) },
+        m_motion{ declarations.addReference(render_passes::names::motionVectors, render_graph::Usage::TransferSrc) },
         m_readback{ readback }
     {
     }
@@ -39,7 +39,7 @@ private:
 };
 }
 
-// The G-buffer's motion vectors against their C++ twin (render_graph::detail::motionVector), on one path: the engine
+// The G-buffer's motion vectors against their C++ twin (render_passes::detail::motionVector), on one path: the engine
 // cube faces a jittering camera, moves sideways for a frame, then stays while the camera moves up, then the camera
 // cuts. Every point of the cube's front face moves alike, so its texel at the view's centre stands for all of them;
 // the sky around it keeps the clear value. The frame after the cube's move shows its GPU copy caught up
@@ -66,11 +66,11 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
 
     const auto& primitive = cube->meshes.at(0).primitives.at(0);
     const auto material = primitive.material.shared();
-    render_graph::InstanceStore store;
+    render_passes::InstanceStore store;
     const auto modelAt = [](float x) {
         auto model = math::Float4x4::identity();
         model[0, 3] = x;
-        return render_graph::detail::toModelRows(model);
+        return render_passes::detail::toModelRows(model);
     };
     const auto id = store.add({ .model = modelAt(0.0f), .mesh = primitive.mesh.shared(), .material = material },
         material->variant(), true);
@@ -88,21 +88,21 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
 
     std::expected<void, std::string> result;
     {
-        render_graph::FrameSceneSource source;
-        render_graph::PipelineLibrary pipelines;
-        const render_graph::TemporalAaPass::Settings temporalAa; // Enabled: the camera jitters
+        render_passes::FrameSceneSource source;
+        render_passes::PipelineLibrary pipelines;
+        const render_passes::TemporalAaPass::Settings temporalAa; // Enabled: the camera jitters
         render_graph::GraphBuilder builder;
-        builder.add<render_graph::SceneUpdatePass>(source, 0u, &temporalAa);
+        builder.add<render_passes::SceneUpdatePass>(source, 0u, &temporalAa);
         if (gpuDriven)
         {
-            builder.add<render_graph::InstanceUpdatePass>(source);
-            builder.add<render_graph::CullingPass>(source, pipelines);
-            builder.add<render_graph::DrawCompactionPass>(source, pipelines);
-            builder.add<render_graph::GpuDrivenGeometryPass>(source, pipelines);
+            builder.add<render_passes::InstanceUpdatePass>(source);
+            builder.add<render_passes::CullingPass>(source, pipelines);
+            builder.add<render_passes::DrawCompactionPass>(source, pipelines);
+            builder.add<render_passes::GpuDrivenGeometryPass>(source, pipelines);
         }
         else
         {
-            builder.add<render_graph::GeometryPass>(source, pipelines).addRenderSystem<render_graph::StaticMeshRenderSystem>();
+            builder.add<render_passes::GeometryPass>(source, pipelines).addRenderSystem<render_passes::StaticMeshRenderSystem>();
         }
         builder.add<MotionReadbackPass>(*readback);
         auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), extent, renderer::Renderer::maxFramesInFlight);
@@ -116,7 +116,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
         // The camera looks along the world's forward axis (+y; z is up) at the cube's front face, y = -0.5.
         const auto projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f);
         const auto cameraAt = [&](math::Float3 position, bool cut) {
-            return render_graph::FrameScene::Camera{
+            return render_passes::FrameScene::Camera{
                 .view = math::viewMatrix(position, math::world::forward<float>),
                 .projection = projection,
                 .position = position,
@@ -124,7 +124,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             };
         };
         // The clip position of world point 'point' through 'camera', unjittered.
-        const auto clip = [](const render_graph::FrameScene::Camera& camera, math::Float3 point) {
+        const auto clip = [](const render_passes::FrameScene::Camera& camera, math::Float3 point) {
             return camera.projection * camera.view * math::Float4{ point.x, point.y, point.z, 1.0f };
         };
         // Within the tolerance; never for a NaN, which compares false either way.
@@ -135,9 +135,9 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
 
         std::uint32_t frame{ 0 };
         // Renders a frame through 'camera' and returns its motion vector at texel (x, y).
-        const auto render = [&](const render_graph::FrameScene::Camera& camera, std::uint32_t x,
+        const auto render = [&](const render_passes::FrameScene::Camera& camera, std::uint32_t x,
                                 std::uint32_t y) -> std::expected<math::Float2, std::string> {
-            const render_graph::FrameScene scene{ .instances = store, .views = { { .name = "Main", .camera = camera } } };
+            const render_passes::FrameScene scene{ .instances = store, .views = { { .name = "Main", .camera = camera } } };
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing frame {}: {}", frame, describe(prepared.error())) };
@@ -156,7 +156,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             return math::Float2{ halfToFloat(halves[texel]), halfToFloat(halves[texel + 1]) };
         };
         // One frame through 'camera': the cube's motion vector at the view's centre is 'expected'.
-        const auto expectCentre = [&](std::string_view when, const render_graph::FrameScene::Camera& camera,
+        const auto expectCentre = [&](std::string_view when, const render_passes::FrameScene::Camera& camera,
                                       math::Float2 expected) -> std::expected<void, std::string> {
             const auto centre = render(camera, extent.x / 2, extent.y / 2);
             if (!centre)
@@ -169,7 +169,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             return {};
         };
         // Two frames through 'camera', which see no motion: the cube at the centre, then the sky in the corner.
-        const auto expectStill = [&](std::string_view when, const render_graph::FrameScene::Camera& camera)
+        const auto expectStill = [&](std::string_view when, const render_passes::FrameScene::Camera& camera)
             -> std::expected<void, std::string> {
             if (auto centre = expectCentre(when, camera, {}); !centre)
                 return centre;
@@ -192,7 +192,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
                 !updated)
                 return std::unexpected{ std::format("Moving the cube: {}", render_graph::describe(updated.error())) };
             const math::Float3 face{ 0.0f, -0.5f, 0.0f };
-            const auto cubeExpected = render_graph::detail::motionVector(clip(still, face), clip(still, face - math::Float3{ 0.1f, 0.0f, 0.0f }));
+            const auto cubeExpected = render_passes::detail::motionVector(clip(still, face), clip(still, face - math::Float3{ 0.1f, 0.0f, 0.0f }));
             if (!(std::abs(cubeExpected.x) > 10.0f * tolerance))
                 return std::unexpected{ std::format("The cube's expected motion ({}, {}) is too small to check", cubeExpected.x, cubeExpected.y) };
             if (auto moved = expectCentre("The cube moving", still, cubeExpected); !moved)
@@ -202,7 +202,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             // (each frame in flight's, over the next frames).
             const auto raised = cameraAt({ 0.0f, -3.0f, 0.2f }, false);
             const math::Float3 raisedFace{ 0.0f, -0.5f, 0.2f };
-            const auto cameraExpected = render_graph::detail::motionVector(clip(raised, raisedFace), clip(still, raisedFace));
+            const auto cameraExpected = render_passes::detail::motionVector(clip(raised, raisedFace), clip(still, raisedFace));
             if (!(std::abs(cameraExpected.y) > 10.0f * tolerance))
                 return std::unexpected{ std::format("The camera's expected motion ({}, {}) is too small to check", cameraExpected.x, cameraExpected.y) };
             if (auto moved = expectCentre("The camera moving", raised, cameraExpected); !moved)

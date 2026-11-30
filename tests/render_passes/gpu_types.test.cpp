@@ -17,7 +17,7 @@ namespace math = aegis::math;
 
 namespace
 {
-using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 
 auto equal(const math::Float3& v, float x, float y, float z) -> bool
 {
@@ -30,7 +30,7 @@ auto equal(const math::Float4& v, float x, float y, float z, float w) -> bool
 }
 }
 
-TEST_SUITE("render_graph::gpu_types")
+TEST_SUITE("render_passes::gpu_types")
 {
     TEST_CASE("CameraData matches common::Camera")
     {
@@ -45,7 +45,7 @@ TEST_SUITE("render_graph::gpu_types")
         CHECK(offsetof(CameraData, position) == 480);
         CHECK(offsetof(CameraData, jitter) == 492);
         CHECK(sizeof(CameraData) == 500);
-        CHECK(sizeof(Frustum) == 96);
+        CHECK(sizeof(aegis::render_graph::Frustum) == 96);
     }
 
     TEST_CASE("InstanceData matches indirectDraw::Instance with a 160 byte stride")
@@ -350,9 +350,9 @@ TEST_SUITE("render_graph::gpu_types")
     }
 }
 
-TEST_SUITE("render_graph::detail::motionVector")
+TEST_SUITE("render_passes::detail::motionVector")
 {
-    using aegis::render_graph::detail::motionVector;
+    using aegis::render_passes::detail::motionVector;
 
     TEST_CASE("a point that stays put has no motion")
     {
@@ -369,9 +369,9 @@ TEST_SUITE("render_graph::detail::motionVector")
     }
 }
 
-TEST_SUITE("render_graph::detail::toGpuTransform")
+TEST_SUITE("render_passes::detail::toGpuTransform")
 {
-    using aegis::render_graph::detail::toGpuTransform;
+    using aegis::render_passes::detail::toGpuTransform;
 
     TEST_CASE("an identity matrix gives identity rows")
     {

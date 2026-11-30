@@ -10,7 +10,7 @@ import aegis.assets;
 import aegis.rhi;
 import aegis.math;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Draws every instance of the frame's InstanceStore whose draw batch its technique draws (drawsBatch: for the
 ///        G-buffer and depth, the unblended batches of one MaterialType; forward, the blended ones), one indexed draw
@@ -31,17 +31,17 @@ public:
         assets::MaterialType type = assets::MaterialType::Opaque);
 
     [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-        -> std::expected<void, Error> override;
+        -> std::expected<void, render_graph::Error> override;
     /// @brief Takes the pipelines of the frame's draw batches it draws, both front faces of each, from the
     ///        PipelineLibrary of createResources.
-    [[nodiscard]] auto prepare(const FrameScene& frameScene) -> std::expected<void, Error> override;
+    [[nodiscard]] auto prepare(const FrameScene& frameScene) -> std::expected<void, render_graph::Error> override;
     auto render(const RenderContext& context) -> void override;
 
     [[nodiscard]] auto technique() const noexcept -> Technique { return m_technique; }
     [[nodiscard]] auto pipelines() const noexcept -> const PipelineCache<>& { return m_pipelines; }
 
 private:
-    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, Error>;
+    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>;
 
     Technique m_technique;
     assets::MaterialType m_type;

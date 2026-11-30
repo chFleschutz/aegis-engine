@@ -3,17 +3,17 @@ module indirect_draw;
 import modules.common;
 import modules.surface;
 
-// The GPU-driven path's instance data (render_graph::InstanceData) and the push constants its
-// geometry stages share (render_graph::GpuDrivenGeometryConstants). This module declares no push
+// The GPU-driven path's instance data (render_passes::InstanceData) and the push constants its
+// geometry stages share (render_passes::GpuDrivenGeometryConstants). This module declares no push
 // constant variable: each entry-point file declares its own, and a module's variable would make every
 // importer's entry point use two (see shaders/modules/README.md).
 
 namespace indirectDraw
 {
-    /// Instance::flags bits (render_graph::InstanceFlags).
+    /// Instance::flags bits (render_passes::InstanceFlags).
     public static const uint INSTANCE_MIRRORED = 1 << 0; // Negative determinant: triangles wind the other way
 
-    /// GeometryConstants::flags bits (render_graph::GeometryFlags).
+    /// GeometryConstants::flags bits (render_passes::GeometryFlags).
     public static const uint GEOMETRY_CULL_BACK_FACING = 1 << 0; // The batch culls back faces, so its meshlets facing away go too
 
     public struct Instance
@@ -22,12 +22,12 @@ namespace indirectDraw
         public float3 normalRow0;
         public float3 normalRow1;
         public float3 normalRow2;
-        public uint batchSlot; // Its slot in its draw batch (render_graph::Instance::batchSlot)
+        public uint batchSlot; // Its slot in its draw batch (render_passes::Instance::batchSlot)
         public common::Mesh* mesh;
         public MaterialAddress material;
         public uint drawBatch;
         public uint flags; // INSTANCE_* bits
-        public float3x4 previousModel; // Top three rows of last frame's model matrix (render_graph::Instance::previousModel)
+        public float3x4 previousModel; // Top three rows of last frame's model matrix (render_passes::Instance::previousModel)
 
         public property bool mirrored
         {
@@ -51,7 +51,7 @@ namespace indirectDraw
     }
 
     /// Where a draw batch's instances live in the visibility and indirect command buffers
-    /// (render_graph::DrawBatchData): from 'offset' on, one entry per instance of the batch.
+    /// (render_passes::DrawBatchData): from 'offset' on, one entry per instance of the batch.
     public struct DrawBatch
     {
         public uint offset;

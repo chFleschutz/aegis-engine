@@ -11,7 +11,7 @@ import :view_plan;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 struct DefaultPassesDesc
 {
@@ -81,7 +81,7 @@ struct SharedPasses
 ///        "Spot Shadow Atlas" pass creating "SpotShadowAtlas" when a view draws into it (ViewPlan::View::tile) and, with gpuDriven,
 ///        the InstanceUpdatePass writing its instances and draw batches, which the views' GPU-driven passes share
 ///        instead of adding one of their own.
-auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
+auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
 
 /// @brief Adds the passes that render 'view': for a main view, into "Final": scene update, light update
 ///        (without desc.lights), CPU- or GPU-driven geometry, lighting (sampling its shadow views' "Depth"), sky box,
@@ -90,19 +90,19 @@ auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> Shar
 ///        "SpotShadowAtlas" when its view has shadow views and a view draws into the atlas. Call it inside the
 ///        view's scope (GraphBuilder::beginScope). Passes added after a main view's and before addOutputPasses draw
 ///        onto "Final" before the frame shows it (a game's or the editor's overlays).
-auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
+auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that render the shadow view 'view''s "Depth" (its shadow map), or its tile of
 ///        "SpotShadowAtlas" (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
 ///        geometry pass, with Technique::Depth. Call it inside the view's scope.
-auto addShadowPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
+auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that show the main views' "Final", outside any scope: UI (if requested) and present (not with
 ///        shownViews).
-auto addOutputPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
+auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 
 /// @brief Adds the engine's standard passes: addSharedPasses, then addScenePasses in each view's scope (in
 ///        ViewPlan::declarationOrder: the spot shadow views first), then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
 ///        without a device).
-auto addDefaultPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
+auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 }

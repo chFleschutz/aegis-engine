@@ -8,6 +8,7 @@ import aegis.rhi;
 namespace
 {
 using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 namespace reflect = aegis::reflect;
 
 const FrameSceneSource scene; // Never bound: the passes are only constructed
@@ -26,7 +27,7 @@ auto settingsObjects(const GraphBuilder& builder) -> std::vector<void*>
 }
 }
 
-TEST_SUITE("render_graph::passSettingsTypes")
+TEST_SUITE("render_passes::passSettingsTypes")
 {
     TEST_CASE("registers each pass's settings in the Settings category")
     {

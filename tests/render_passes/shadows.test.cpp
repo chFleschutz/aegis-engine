@@ -9,7 +9,7 @@ namespace math = aegis::math;
 
 namespace
 {
-using namespace aegis::render_graph;
+using namespace aegis::render_passes;
 
 auto camera(const math::Float3& position, const math::Float3& forward) -> FrameScene::Camera
 {

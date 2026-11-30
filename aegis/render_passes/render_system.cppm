@@ -6,7 +6,7 @@ import aegis.render_graph;
 import aegis.rhi;
 import aegis.math;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief What a render system records with, inside its pass's rendering.
 struct RenderContext
@@ -46,10 +46,10 @@ public:
     /// @brief Takes the system's pipelines for its pass's attachments from 'pipelines' (or remembers where to take
     ///        them from in prepare).
     [[nodiscard]] virtual auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
-        -> std::expected<void, Error> = 0;
+        -> std::expected<void, render_graph::Error> = 0;
 
     /// @brief Creates what drawing 'frameScene' needs and the system lacks (RenderPass::prepare).
-    [[nodiscard]] virtual auto prepare(const FrameScene& /*frameScene*/) -> std::expected<void, Error> { return {}; }
+    [[nodiscard]] virtual auto prepare(const FrameScene& /*frameScene*/) -> std::expected<void, render_graph::Error> { return {}; }
 
     virtual auto render(const RenderContext& context) -> void = 0;
 };

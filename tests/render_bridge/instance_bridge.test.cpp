@@ -12,7 +12,7 @@ import aegis.world;
 TEST_SUITE("render_bridge::InstanceBridge")
 {
     using aegis::InstanceBridge;
-    using aegis::render_graph::InstanceStore;
+    using aegis::render_passes::InstanceStore;
 
     TEST_CASE("a mesh renderer without a mesh or material adds no instance")
     {

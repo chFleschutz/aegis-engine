@@ -9,34 +9,34 @@ import aegis.assets;
 import aegis.rhi;
 import aegis.math;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Writes the frame's point and spot lights into "Lights" (a per-frame buffer of LightData, point lights
 ///        first), which the lighting passes of all views read. The buffer grows with the light count in prepare
 ///        (detail::growBuffer).
-class LightUpdatePass : public RenderPass
+class LightUpdatePass : public render_graph::RenderPass
 {
 public:
     /// @brief Lights the buffer holds before it first grows.
     static constexpr std::uint32_t initialCapacity{ 256 };
 
-    LightUpdatePass(ResourceDeclarations& declarations, const FrameSceneSource& scene);
+    LightUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene);
 
     [[nodiscard]] auto name() const -> std::string_view override;
     /// @brief Grows the light buffer to the frame's lights.
-    [[nodiscard]] auto prepare(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     const FrameSceneSource& m_scene;
-    ResourceId m_lights;
+    render_graph::ResourceId m_lights;
     std::uint32_t m_capacity{ initialCapacity };
 };
 
 /// @brief Deferred PBR lighting: G-buffer + the frame's lights ("Lights", LightUpdatePass) and environment, the
 ///        directional light's shadow maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its
 ///        PipelineLibrary's) -> "SceneColor" (RGBA16F).
-class LightingPass : public RenderPass
+class LightingPass : public render_graph::RenderPass
 {
 public:
     /// @brief Tuning knobs and debug views, not scene data: registered with aegis.reflect (passSettingsTypes), so the
@@ -61,7 +61,7 @@ public:
     /// @param settings Read while recording, never copied; it must outlive the pass.
     /// @param view The index of the view in FrameScene::views it lights (its camera position).
     /// @param shadow None: the directional light is unshadowed.
-    LightingPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+    LightingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings, std::uint32_t view = 0, std::optional<ShadowMaps> shadow = std::nullopt);
     LightingPass(const LightingPass&) = delete;
     LightingPass(LightingPass&&) = delete;
@@ -71,24 +71,24 @@ public:
     auto operator=(LightingPass&&) -> LightingPass& = delete;
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     /// @brief Warns once when the frame's scene has no environment to light with: execute then records nothing.
-    [[nodiscard]] auto prepare(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
-    [[nodiscard]] auto settings() -> std::optional<PassSettings> override;
+    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto settings() -> std::optional<render_graph::PassSettings> override;
 
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
     std::uint32_t m_view;
-    std::array<ResourceId, 5> m_gBuffer; // Position, Normal, Albedo, ARM, Emissive
-    ResourceId m_sceneColor;
-    ResourceId m_uniforms;
-    ResourceId m_lights;
+    std::array<render_graph::ResourceId, 5> m_gBuffer; // Position, Normal, Albedo, ARM, Emissive
+    render_graph::ResourceId m_sceneColor;
+    render_graph::ResourceId m_uniforms;
+    render_graph::ResourceId m_lights;
     std::optional<std::uint32_t> m_shadowView;
-    std::array<ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
-    ResourceId m_spotShadowAtlas;                             // Invalid without spot shadow views
+    std::array<render_graph::ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
+    render_graph::ResourceId m_spotShadowAtlas;                             // Invalid without spot shadow views
     rhi::Device* m_device{ nullptr };
     std::optional<rhi::SamplerHandle> m_shadowSampler;
     const rhi::Pipeline* m_pipeline{ nullptr };
@@ -96,7 +96,7 @@ private:
 };
 }
 
-export namespace aegis::render_graph::detail
+export namespace aegis::render_passes::detail
 {
 /// @brief The light records of the scene's point and spot lights, in the order the light buffer holds them: the point
 ///        lights, then the spot lights, each in the scene's order. A spot light with a spot shadow view that has a

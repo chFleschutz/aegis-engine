@@ -5,12 +5,12 @@ import aegis.render_passes;
 
 namespace
 {
-using aegis::render_graph::FrameScene;
-using aegis::render_graph::FrameSceneSource;
-using aegis::render_graph::InstanceStore;
+using aegis::render_passes::FrameScene;
+using aegis::render_passes::FrameSceneSource;
+using aegis::render_passes::InstanceStore;
 }
 
-TEST_SUITE("render_graph::FrameSceneSource")
+TEST_SUITE("render_passes::FrameSceneSource")
 {
     TEST_CASE("a source starts with no scene bound")
     {

@@ -13,10 +13,10 @@ export namespace aegis
 ///        on every entity of a connected world. Runtime only: scene files do not hold it.
 struct RenderInstance
 {
-    std::optional<render_graph::InstanceId> id; // None while the renderer cannot be drawn
+    std::optional<render_passes::InstanceId> id; // None while the renderer cannot be drawn
 };
 
-/// @brief Keeps a render_graph::InstanceStore in step with the aegis::MeshRenderer components of a world.
+/// @brief Keeps a render_passes::InstanceStore in step with the aegis::MeshRenderer components of a world.
 ///        Renderers that come and go, and entities that move between the static and dynamic sets (DynamicTag),
 ///        are followed through the registry's signals; what an instance draws is read by sync(). Each renderer's
 ///        entity holds the id of its instance in a RenderInstance.
@@ -29,7 +29,7 @@ struct RenderInstance
 class InstanceBridge
 {
 public:
-    explicit InstanceBridge(render_graph::InstanceStore& store);
+    explicit InstanceBridge(render_passes::InstanceStore& store);
     InstanceBridge(const InstanceBridge&) = delete;
     InstanceBridge(InstanceBridge&&) = delete;
     ~InstanceBridge();
@@ -66,7 +66,7 @@ private:
     /// @brief Logs the first renderer the store could not hold as it is (the draw batch limit); later ones are silent.
     auto warnOnce(const render_graph::Error& error) -> void;
 
-    render_graph::InstanceStore& m_store;
+    render_passes::InstanceStore& m_store;
     world::Registry* m_registry{ nullptr };
     std::optional<std::uint64_t> m_syncedVersion; // The static version sync() last read the static entities at
     std::vector<entt::entity> m_dirty;            // New static renderers and entities that became static, since the last sync
@@ -79,8 +79,8 @@ private:
 ///        without one), the ambient and directional light, every point light, the environment of the first
 ///        aegis::Sky, 'instances' (kept by an InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time).
 ///        Reads the world, never writes it.
-[[nodiscard]] auto extractFrameScene(world::World& world, const render_graph::InstanceStore& instances,
-    float deltaSeconds) -> render_graph::FrameScene;
+[[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
+    float deltaSeconds) -> render_passes::FrameScene;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an
 ///        InstanceBridge keeps in step with the world. A world is set up (its systems added) when it is created and
@@ -118,13 +118,13 @@ public:
     /// @brief The worlds, in the order they were created.
     [[nodiscard]] auto all() -> std::vector<world::World*>;
     /// @brief The instances of 'world', one of these, as its last sync() left them.
-    [[nodiscard]] auto instances(const world::World& world) -> render_graph::InstanceStore&;
+    [[nodiscard]] auto instances(const world::World& world) -> render_passes::InstanceStore&;
 
 private:
     struct Entry
     {
         world::World world;
-        render_graph::InstanceStore instances;
+        render_passes::InstanceStore instances;
         InstanceBridge bridge{ instances }; // Goes first, disconnecting from the world while it exists
         bool begun{ false };                // Since the world was created or last reset
     };

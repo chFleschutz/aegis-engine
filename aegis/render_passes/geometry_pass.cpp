@@ -3,16 +3,16 @@ import std;
 import aegis.math;
 import aegis.rhi;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 // Spot shadow atlas ----------------------------------------------------------------------------------
 
-auto addSpotShadowAtlasPass(GraphBuilder& graph) -> void
+auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
 {
-    graph.addPass("Spot Shadow Atlas", [](ResourceDeclarations& declarations) {
-        const auto atlas = declarations.addTexture(names::spotShadowAtlas, Usage::DepthAttachment,
+    graph.addPass("Spot Shadow Atlas", [](render_graph::ResourceDeclarations& declarations) {
+        const auto atlas = declarations.addTexture(names::spotShadowAtlas, render_graph::Usage::DepthAttachment,
             { .format = GeometryPass::depthFormat, .extent = spotShadowAtlasExtent });
-        return [atlas](ResourcePool& pool, const FrameInfo& frameInfo) {
+        return [atlas](render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) {
             // Each spot shadow view clears its own tile too; this clears the tiles no view draws, and gives the atlas
             // its first layout.
             frameInfo.cmd.beginRendering({
@@ -25,7 +25,7 @@ auto addSpotShadowAtlasPass(GraphBuilder& graph) -> void
 
 // Geometry -------------------------------------------------------------------------------------------
 
-GeometryPass::GeometryPass(ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+GeometryPass::GeometryPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
     Technique technique, std::uint32_t view, std::optional<DepthTile> tile) :
     m_scene{ scene },
     m_pipelines{ pipelines },
@@ -36,30 +36,30 @@ GeometryPass::GeometryPass(ResourceDeclarations& declarations, const FrameSceneS
     if (technique == Technique::GBuffer)
     {
         m_gBuffer = std::ranges::to<std::vector>(declareGBuffer(declarations));
-        m_previousModels = declarations.addBuffer(names::previousModels, Usage::HostWrite,
+        m_previousModels = declarations.addBuffer(names::previousModels, render_graph::Usage::HostWrite,
             { .size = sizeof(math::Float3x4) * initialPreviousModelCapacity, .perFrame = true });
     }
     m_depth = declareDepth(declarations, m_tile);
-    m_cameraData = declarations.addReference(names::cameraData, Usage::ShaderRead);
+    m_cameraData = declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead);
 }
 
-auto GeometryPass::declareGBuffer(ResourceDeclarations& declarations) -> std::array<ResourceId, gBufferFormats.size()>
+auto GeometryPass::declareGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>
 {
     return {
-        declarations.addTexture(names::position, Usage::ColorAttachment, { .format = gBufferFormats[0] }),
-        declarations.addTexture(names::normal, Usage::ColorAttachment, { .format = gBufferFormats[1] }),
-        declarations.addTexture(names::albedo, Usage::ColorAttachment, { .format = gBufferFormats[2] }),
-        declarations.addTexture(names::arm, Usage::ColorAttachment, { .format = gBufferFormats[3] }),
-        declarations.addTexture(names::emissive, Usage::ColorAttachment, { .format = gBufferFormats[4] }),
-        declarations.addTexture(names::motionVectors, Usage::ColorAttachment, { .format = gBufferFormats[5] }),
+        declarations.addTexture(names::position, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[0] }),
+        declarations.addTexture(names::normal, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[1] }),
+        declarations.addTexture(names::albedo, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[2] }),
+        declarations.addTexture(names::arm, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[3] }),
+        declarations.addTexture(names::emissive, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[4] }),
+        declarations.addTexture(names::motionVectors, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[5] }),
     };
 }
 
-auto GeometryPass::declareDepth(ResourceDeclarations& declarations, const std::optional<DepthTile>& tile) -> ResourceId
+auto GeometryPass::declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile) -> render_graph::ResourceId
 {
     if (tile)
-        return declarations.addReference(tile->texture, Usage::DepthAttachment);
-    return declarations.addTexture(names::depth, Usage::DepthAttachment, { .format = depthFormat });
+        return declarations.addReference(tile->texture, render_graph::Usage::DepthAttachment);
+    return declarations.addTexture(names::depth, render_graph::Usage::DepthAttachment, { .format = depthFormat });
 }
 
 auto GeometryPass::depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D
@@ -72,7 +72,7 @@ auto GeometryPass::name() const -> std::string_view
     return m_technique == Technique::Depth ? "Depth" : "Geometry";
 }
 
-auto GeometryPass::createResources(ResourcePool& pool) -> std::expected<void, Error>
+auto GeometryPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     std::vector<rhi::Pipeline::ColorAttachment> attachments;
     for (const auto texture : m_gBuffer)
@@ -86,7 +86,7 @@ auto GeometryPass::createResources(ResourcePool& pool) -> std::expected<void, Er
     return {};
 }
 
-auto GeometryPass::prepare(ResourcePool& pool) -> std::expected<void, Error>
+auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     if (m_previousModels)
     {
@@ -102,7 +102,7 @@ auto GeometryPass::prepare(ResourcePool& pool) -> std::expected<void, Error>
     return {};
 }
 
-auto GeometryPass::execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void
+auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     std::vector<rhi::Attachment> colorAttachments;
     for (const auto texture : m_gBuffer)

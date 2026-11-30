@@ -1,7 +1,7 @@
 module aegis.render_passes;
 import std;
 
-namespace aegis::render_graph
+namespace aegis::render_passes
 {
 ViewPlan::ViewPlan() :
     ViewPlan{ create({}) }

@@ -4,7 +4,7 @@ import :names;
 import aegis.render_graph;
 import aegis.rhi;
 
-export namespace aegis::render_graph
+export namespace aegis::render_passes
 {
 /// @brief Draws ImGui over a "Final" before it is presented, or, rendering the views into targets of their own
 ///        (Desc::targetFormat), onto the frame's target while reading each view's "Final", so the scene passes come
@@ -12,7 +12,7 @@ export namespace aegis::render_graph
 /// @note The ImGui context, its backends (platform and Vulkan: rhi::ImGuiBackend) and the frame's UI belong to the
 ///       caller: it builds the UI and calls ImGui::Render before the graph executes, so the pass only records the
 ///       draw data, and a rebuilt graph starts no backend. The backend must outlive the pass.
-class UiPass : public RenderPass
+class UiPass : public render_graph::RenderPass
 {
 public:
     struct Desc
@@ -27,16 +27,16 @@ public:
         std::vector<std::string> finals{ std::string{ names::finalImage } };
     };
 
-    UiPass(ResourceDeclarations& declarations, Desc desc);
+    UiPass(render_graph::ResourceDeclarations& declarations, Desc desc);
 
     [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(ResourcePool& pool) -> std::expected<void, Error> override;
-    auto execute(ResourcePool& pool, const FrameInfo& frameInfo) -> void override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
     rhi::ImGuiBackend* m_backend;
-    std::optional<rhi::Format> m_targetFormat; // Drawing onto the frame's target
-    std::optional<ResourceId> m_target;        // names::target, when drawing onto it
-    std::vector<ResourceId> m_finals;
+    std::optional<rhi::Format> m_targetFormat;        // Drawing onto the frame's target
+    std::optional<render_graph::ResourceId> m_target; // names::target, when drawing onto it
+    std::vector<render_graph::ResourceId> m_finals;
 };
 }

@@ -149,11 +149,11 @@ struct GameModule
     ///        null for none.
     auto (*onStartup)(Engine& engine) -> std::expected<void, EngineError>{ nullptr };
     /// @brief Declares the passes that render a main view's scene into "Final"; null for the engine's
-    ///        (render_graph::addScenePasses). Shadow views always get the engine's (render_graph::addShadowPasses). A game adds its passes around those (calling addScenePasses itself) or
+    ///        (render_passes::addScenePasses). Shadow views always get the engine's (render_passes::addShadowPasses). A game adds its passes around those (calling addScenePasses itself) or
     ///        replaces them; the shell's passes and the output passes (UI, present) follow (buildFrameGraph). Runs on
     ///        every rebuild of the frame graph, once per main view in its scope ('view'): it only declares passes and keeps
     ///        no state.
-    auto (*buildGraph)(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const render_graph::ViewContext& view) -> void{ nullptr };
+    auto (*buildGraph)(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) -> void{ nullptr };
 };
 
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
@@ -166,10 +166,10 @@ struct InputCapture
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
 {
-    using Camera = render_graph::FrameScene::Camera;
+    using Camera = render_passes::FrameScene::Camera;
 
     /// @brief Names the view's resources in the frame graph (its scope, render_graph::scopedName): its image is
-    ///        "<name>/Final". Unique among the shell's views, without a '/'; empty is render_graph::names::mainView.
+    ///        "<name>/Final". Unique among the shell's views, without a '/'; empty is render_passes::names::mainView.
     std::string name;
     /// @brief Replaces the world's main camera this frame; none renders through the main camera.
     std::optional<Camera> camera;
@@ -198,7 +198,7 @@ class Presentation
 {
 public:
     /// @brief Declares the frame graph's passes for 'desc' (buildFrameGraph, with the game's passes and the shell's).
-    using GraphDeclaration = std::function<void(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc)>;
+    using GraphDeclaration = std::function<void(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc)>;
 
     struct Desc
     {
@@ -249,12 +249,12 @@ public:
     /// @brief The views the frame graph renders into targets of their own; none: onto the renderer's target.
     [[nodiscard]] auto views() const -> const std::vector<ViewTarget>& { return m_views; }
     /// @brief The views the frame graph renders: views() at their current extents, with their shadow views. The frame
-    ///        scene takes its views from it too (render_graph::ViewPlan::sceneViews).
-    [[nodiscard]] auto viewPlan() const -> const render_graph::ViewPlan& { return m_viewPlan; }
+    ///        scene takes its views from it too (render_passes::ViewPlan::sceneViews).
+    [[nodiscard]] auto viewPlan() const -> const render_passes::ViewPlan& { return m_viewPlan; }
     /// @brief Where the passes read the frame scene: bind each frame's before the graph records it.
-    [[nodiscard]] auto frameScene() -> render_graph::FrameSceneSource& { return m_frameScene; }
+    [[nodiscard]] auto frameScene() -> render_passes::FrameSceneSource& { return m_frameScene; }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
-    [[nodiscard]] auto pipelines() const -> const render_graph::PipelineLibrary& { return *m_pipelines; }
+    [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return *m_pipelines; }
 
 private:
     struct Textures; // The registrations, kept out of this interface
@@ -275,12 +275,12 @@ private:
     std::unique_ptr<Textures> m_textures;
     // What the frame graph reads, which outlives every graph: a rebuild creates no pipelines and keeps the settings
     // the renderer panel edits.
-    render_graph::FrameSceneSource m_frameScene;
-    std::unique_ptr<render_graph::PipelineLibrary> m_pipelines{ std::make_unique<render_graph::PipelineLibrary>() };
-    render_graph::RenderSettings m_renderSettings;
+    render_passes::FrameSceneSource m_frameScene;
+    std::unique_ptr<render_passes::PipelineLibrary> m_pipelines{ std::make_unique<render_passes::PipelineLibrary>() };
+    render_passes::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
-    render_graph::ViewPlan m_viewPlan;
+    render_passes::ViewPlan m_viewPlan;
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
@@ -315,7 +315,7 @@ struct FrameContext
     void render(world::World& world);
     /// @brief The instances of 'world', one of the engine's, as they were last rendered: a world that hasn't rendered
     ///        since it changed shows its earlier instances.
-    [[nodiscard]] auto instances(const world::World& world) const -> const render_graph::InstanceStore&;
+    [[nodiscard]] auto instances(const world::World& world) const -> const render_passes::InstanceStore&;
 };
 
 /// @brief Decides, each frame, what the app shows around the game: its UI, which worlds update and render and
@@ -356,7 +356,7 @@ public:
     ///        before the output passes (UI, present), so they can draw onto the view's "Final", such as the editor's
     ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
     ///        changing): it only declares passes and keeps no state.
-    virtual void buildGraph(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const render_graph::ViewContext& view) {}
+    virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) {}
     /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist.
     virtual void onShutdown() {}
 };
@@ -371,14 +371,14 @@ public:
 };
 
 /// @brief Declares the passes that render the scene, in place of the engine's (GameModule::buildGraph).
-using GraphBuild = std::function<void(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const render_graph::ViewContext& view)>;
+using GraphBuild = std::function<void(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)>;
 
 /// @brief Declares the frame graph's passes in the engine's order: the passes the views share
-///        (render_graph::addSharedPasses); for each view of desc.views in its declaration order (the spot shadow views
-///        first), in its scope, for a main view the game's ('game', or render_graph::addScenePasses if it
+///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the spot shadow views
+///        first), in its scope, for a main view the game's ('game', or render_passes::addScenePasses if it
 ///        is empty) and the shell's (Shell::buildGraph), and for a shadow view the engine's
-///        (render_graph::addShadowPasses); then the output passes (render_graph::addOutputPasses).
-auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const GraphBuild& game,
+///        (render_passes::addShadowPasses); then the output passes (render_passes::addOutputPasses).
+auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell) -> void;
 
 /// @brief parseArgs plus Engine::create for a 'main': a failure is logged and comes back as the exit code
@@ -422,7 +422,7 @@ public:
     [[nodiscard]] auto assets() -> AssetLibrary& { return *m_assets; }
 
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph the engine builds shares.
-    [[nodiscard]] auto pipelines() const -> const render_graph::PipelineLibrary& { return m_presentation->pipelines(); }
+    [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return m_presentation->pipelines(); }
 
     /// @brief The main world: scenes load into it (loadScene), and it renders unless the shell renders another
     ///        (FrameContext::render). It exists from create() on and is never destroyed.
@@ -550,8 +550,8 @@ private:
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
     ///        through 'views' camera of the same name if it has one. A main view whose camera comes from elsewhere
     ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
-    auto frameScene(world::World& shown, const render_graph::InstanceStore& instances, const std::vector<RenderView>& views)
-        -> render_graph::FrameScene;
+    auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
+        -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
     ///        render, and ends the frame.
     void runShell(float deltaSeconds);
