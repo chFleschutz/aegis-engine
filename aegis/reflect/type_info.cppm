@@ -39,6 +39,18 @@ struct TypeMeta
     bool required{ false };  // Every entity has one, and it cannot be removed (Transform)
 };
 
+// The type-erased access to the slot of an AssetRef field's reference, which the getter and setter leave out (they
+// carry its ID): the asset library checks whether the reference has a slot and gives it the slot it loaded.
+struct AssetSlotAccess
+{
+    std::type_index asset; // The C++ asset type of the slot (AssetFieldTraits::Asset)
+    // Whether the reference in `object` has a slot
+    std::function<bool(const void* object)> hasSlot;
+    // Gives the reference in `object` the slot `slot`, keeping its ID. `slot` holds an asset of the type `asset`
+    // (an assets::AssetSlot of it); another is the caller's bug.
+    std::function<void(void* object, std::shared_ptr<void> slot)> setSlot;
+};
+
 // One registered member: its name, kind, and type-erased accessors. The accessors take the address of
 // an instance of the owning type; passing an instance of another type is the caller's bug (look the
 // TypeInfo up with the same type or name you are holding the object for).
@@ -52,10 +64,9 @@ struct FieldInfo
 
     std::function<Value(const void* object)> getter;
     std::function<std::expected<void, Error>(void* object, const Value& value)> setter;
-    // The address of the member that holds the field in `object` when the member's C++ type is `type`, else null:
-    // a layer that knows the type changes the member in place where the setter cannot (the asset library loads an
-    // AssetRef field, which the setter only gives an ID). Empty for a property, which no member holds.
-    std::function<void*(void* object, std::type_index type)> member;
+    // Only for an AssetRef field whose reference shares a slot (SlotAssetRef), of a member or a property alike: what
+    // the setter cannot give it (the asset library loads the field's asset into it).
+    std::optional<AssetSlotAccess> assetSlot;
 };
 
 enum class TypeCategory

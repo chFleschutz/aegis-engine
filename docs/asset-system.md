@@ -433,8 +433,10 @@ implemented synchronously first; the slot lets hot reload swap contents.
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
   holds. The library registers the engine's types; a new type is one `AssetLibrary::registerLoader<T>` call
-  (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` still knows each component's references by
-  hand, so a component field of a new type does not load from a scene file yet (#514).
+  (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` loads every `AssetRef` field of a component
+  or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::loadSlot`), so a field
+  of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
+  default one.
 - **Hot reload (#143):** the editor polls `AssetLibrary::rescan` about twice a second at the frame's safe point and
   gives the changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
   their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A

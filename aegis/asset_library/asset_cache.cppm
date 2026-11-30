@@ -124,6 +124,17 @@ public:
         return fail<T>(id, std::move(loaded.error()), std::move(fallback), loader->logFailures);
     }
 
+    /// @brief load for the asset type whose C++ type is 'type', known only at run time (a reflected AssetRef field's,
+    ///        reflect::AssetSlotAccess::asset): the slot of the reference load<T> returns, type-erased (an AssetSlot<T>).
+    /// @return Null for a type the cache never saw (no loader, load or fill of it), for which it can make no AssetSlot<T>.
+    auto loadSlot(std::type_index type, assets::AssetId id) -> std::shared_ptr<void>
+    {
+        const auto entry = m_types.find(type);
+        if (entry == m_types.end() || !entry->second.load)
+            return nullptr;
+        return entry->second.load(*this, id);
+    }
+
     /// @brief The slot of 'id' as a T, if it was loaded, failed or filled.
     template<Asset T>
     [[nodiscard]] auto find(assets::AssetId id) const -> std::optional<assets::AssetRef<T>>
@@ -152,11 +163,12 @@ public:
 private:
     struct TypeEntry
     {
-        std::shared_ptr<const void> loader;                               // An AssetLoader<T>, or null
-        std::unordered_map<assets::AssetId, std::shared_ptr<void>> slots; // AssetSlot<T>s
-        std::string_view name;                                            // T::assetType
-        std::function<bool(AssetCache&, assets::AssetId, bool)> reload;   // reloadAs<T>, once T has a loader
-        bool (*pending)(const void* slot){ nullptr };                     // Whether an AssetSlot<T> is pending
+        std::shared_ptr<const void> loader;                                     // An AssetLoader<T>, or null
+        std::unordered_map<assets::AssetId, std::shared_ptr<void>> slots;       // AssetSlot<T>s
+        std::string_view name;                                                  // T::assetType
+        std::function<bool(AssetCache&, assets::AssetId, bool)> reload;         // reloadAs<T>, once T has a loader
+        bool (*pending)(const void* slot){ nullptr };                           // Whether an AssetSlot<T> is pending
+        std::shared_ptr<void> (*load)(AssetCache&, assets::AssetId){ nullptr }; // load<T>, giving its slot
     };
 
     template<Asset T>
@@ -165,6 +177,7 @@ private:
         auto& entry = m_types[typeid(T)];
         entry.name = T::assetType;
         entry.pending = [](const void* slot) { return static_cast<const assets::AssetSlot<T>*>(slot)->state == assets::AssetState::Pending; };
+        entry.load = [](AssetCache& cache, assets::AssetId id) -> std::shared_ptr<void> { return cache.load<T>(id).slot(); };
         return entry;
     }
 

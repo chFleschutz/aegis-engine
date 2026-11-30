@@ -241,24 +241,6 @@ TEST_SUITE("reflect::TypeRegistry")
         REQUIRE(info->set(&object, "doubled", 10.0f).has_value());
         CHECK(object.own == 5.0f);
         CHECK(info->set(&object, "doubled", std::string{ "text" }).error().code == ErrorCode::TypeMismatch);
-        CHECK_FALSE(info->fields[0].member);
-    }
-
-    TEST_CASE("gives the address of a field's member only for its own type")
-    {
-        TypeRegistry types;
-        auto builder = types.component<Derived>("Derived");
-        REQUIRE(builder.has_value());
-        builder->field("baseValue", &Base::baseValue).field("own", &Derived::own);
-        REQUIRE(builder->status().has_value());
-
-        Derived object;
-        const TypeInfo* info = types.find<Derived>();
-        const FieldInfo* own = info->findField("own");
-        REQUIRE(own->member);
-        CHECK(own->member(&object, typeid(float)) == &object.own);
-        CHECK(own->member(&object, typeid(int)) == nullptr);
-        CHECK(info->findField("baseValue")->member(&object, typeid(int)) == &object.baseValue);
     }
 
     TEST_CASE("rejects an accessor field under a name already taken")
@@ -625,7 +607,36 @@ struct Holder
 {
     FakeRef mesh;
 };
+
+// Stands in for an assets::AssetRef<T> that shares a slot: its traits give the slot access too.
+struct FakeMesh
+{
+};
+
+struct FakeSlotRef
+{
+    std::uint64_t id{ 0 };
+    std::shared_ptr<void> slot;
+};
+
+struct SlotHolder
+{
+    FakeSlotRef mesh;
+    FakeSlotRef hidden; // Reached through a property
+    float scale{ 1.0f };
+};
 }
+
+template<>
+struct aegis::reflect::AssetFieldTraits<FakeSlotRef>
+{
+    using Asset = FakeMesh;
+    static auto id(const FakeSlotRef& ref) -> std::uint64_t { return ref.id; }
+    static auto make(std::uint64_t id) -> FakeSlotRef { return FakeSlotRef{ id, nullptr }; }
+    static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> FakeSlotRef { return FakeSlotRef{ id, std::move(slot) }; }
+    static auto slot(const FakeSlotRef& ref) -> std::shared_ptr<void> { return ref.slot; }
+    static auto assetType() -> std::string_view { return "StaticMesh"; }
+};
 
 template<>
 struct aegis::reflect::AssetFieldTraits<FakeRef>
@@ -684,6 +695,44 @@ TEST_SUITE("reflect::AssetRef")
         CHECK_FALSE(info->setText(&holder, "mesh", "abc").has_value());
         CHECK_FALSE(info->setText(&holder, "mesh", "A3F09C2E4B1D7788").has_value());
         CHECK_FALSE(info->setText(&holder, "mesh", "a3f09c2e4b1d778g").has_value());
+    }
+
+    TEST_CASE("a reference that shares a slot gives its slot access for a field and a property, keeping its ID")
+    {
+        TypeRegistry types;
+        auto builder = types.component<SlotHolder>("SlotHolder");
+        REQUIRE(builder.has_value());
+        builder->field("mesh", &SlotHolder::mesh)
+            .property("hidden", [](const SlotHolder& object) { return object.hidden; }, [](SlotHolder& object, FakeSlotRef ref) { object.hidden = std::move(ref); })
+            .field("scale", &SlotHolder::scale);
+        REQUIRE(builder->status().has_value());
+        const TypeInfo* info = types.find<SlotHolder>();
+        CHECK_FALSE(info->findField("scale")->assetSlot);
+
+        for (const auto* name : { "mesh", "hidden" })
+        {
+            CAPTURE(name);
+            const FieldInfo* field = info->findField(name);
+            REQUIRE(field->assetSlot);
+            CHECK(field->assetSlot->asset == std::type_index{ typeid(FakeMesh) });
+
+            SlotHolder holder{ .mesh = FakeSlotRef{ 0x12, nullptr }, .hidden = FakeSlotRef{ 0x12, nullptr } };
+            CHECK_FALSE(field->assetSlot->hasSlot(&holder));
+            const auto slot = std::make_shared<int>(7);
+            field->assetSlot->setSlot(&holder, slot);
+            CHECK(field->assetSlot->hasSlot(&holder));
+            const FakeSlotRef& ref = std::string_view{ name } == "mesh" ? holder.mesh : holder.hidden;
+            CHECK(ref.id == 0x12);
+            CHECK(ref.slot == slot);
+        }
+    }
+
+    TEST_CASE("a reference without a slot has no slot access")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Holder>("Holder");
+        builder->field("mesh", &Holder::mesh);
+        CHECK_FALSE(types.find<Holder>()->findField("mesh")->assetSlot);
     }
 
     TEST_CASE("an integer value is not an asset reference")

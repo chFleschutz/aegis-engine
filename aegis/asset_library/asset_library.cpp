@@ -162,70 +162,32 @@ public:
         return scene;
     }
 
-    // Loads the assets a component read from a scene file names by ID only (a reference without a slot).
+    // Loads the assets a component read from a scene file names by ID only (a reference without a slot): every
+    // AssetRef field of its type, through the asset loader of the field's asset type.
     auto resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types) -> void
     {
-        if (type.type == typeid(serialize::SceneInstance))
-        {
-            auto& instance = *static_cast<serialize::SceneInstance*>(component);
-            if (!instance.scene.slot())
-                instance.scene = loadScene(instance.scene.id(), types);
-            return;
-        }
-        if (type.type == typeid(MeshRenderer))
-        {
-            auto& renderer = *static_cast<MeshRenderer*>(component);
-            if (renderer.mesh.id().valid() && !renderer.mesh.slot())
-                renderer.mesh = m_cache.load<assets::StaticMesh>(renderer.mesh.id());
-            if (renderer.material.id().valid() && !renderer.material.slot())
-                renderer.material = m_cache.load<assets::Material>(renderer.material.id());
-        }
-        else if (type.type == typeid(Sky))
+        // A sky without an environment shows the default one
+        if (type.type == typeid(Sky))
         {
             auto& sky = *static_cast<Sky*>(component);
             if (!sky.environment.id().valid())
                 sky.environment = defaultEnvironment();
-            else if (!sky.environment.slot())
-                sky.environment = m_cache.load<assets::Environment>(sky.environment.id());
         }
-        else if (type.type == typeid(audio::AudioSource))
-        {
-            auto& source = *static_cast<audio::AudioSource*>(component);
-            if (source.clip.id().valid() && !source.clip.slot())
-                source.clip = m_cache.load<assets::AudioClip>(source.clip.id());
-        }
-        else
-        {
-            resolveFields(type, component, types);
-        }
-    }
-
-    // Loads the AssetRef fields of any other type (a script's) that a member holds; a property's are left as they are.
-    auto resolveFields(const reflect::TypeInfo& type, void* object, const reflect::TypeRegistry& types) -> void
-    {
+        // The scene loader reads a scene file against the types (a SceneInstance's scene, a script's spawned scene)
+        const auto* outer = std::exchange(m_types, &types);
         for (const reflect::FieldInfo& field : type.fields)
         {
-            if (field.kind != reflect::FieldKind::AssetRef || !field.member)
+            if (field.kind != reflect::FieldKind::AssetRef || !field.assetSlot || field.assetSlot->hasSlot(component))
                 continue;
-            resolveField<assets::Texture>(field, object);
-            resolveField<assets::StaticMesh>(field, object);
-            resolveField<assets::Material>(field, object);
-            resolveField<assets::Environment>(field, object);
-            resolveField<assets::Model>(field, object);
-            resolveField<assets::AudioClip>(field, object);
-            if (auto* scene = static_cast<AssetRef<serialize::Scene>*>(field.member(object, typeid(AssetRef<serialize::Scene>)));
-                scene && scene->id().valid() && !scene->slot())
-                *scene = loadScene(scene->id(), types);
+            const auto id = std::get<std::uint64_t>(field.getter(component));
+            if (id == 0)
+                continue;
+            if (auto slot = m_cache.loadSlot(field.assetSlot->asset, AssetId{ id }))
+                field.assetSlot->setSlot(component, std::move(slot));
+            else
+                log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
         }
-    }
-
-    // Loads `field` of `object` if its member is an unresolved AssetRef<T>.
-    template<class T>
-    auto resolveField(const reflect::FieldInfo& field, void* object) -> void
-    {
-        auto* ref = static_cast<AssetRef<T>*>(field.member(object, typeid(AssetRef<T>)));
-        if (ref && ref->id().valid() && !ref->slot())
-            *ref = m_cache.load<T>(ref->id());
+        m_types = outer;
     }
 
     auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>

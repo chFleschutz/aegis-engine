@@ -43,9 +43,17 @@ public:
             static_cast<T*>(object)->*member = std::move(*converted);
             return {};
         };
-        info.member = [member](void* object, std::type_index type) -> void* {
-            return type == std::type_index{ typeid(Member) } ? static_cast<void*>(&(static_cast<T*>(object)->*member)) : nullptr;
-        };
+        if constexpr (SlotAssetRef<Member>)
+        {
+            using Traits = AssetFieldTraits<Member>;
+            info.assetSlot = AssetSlotAccess{
+                .asset = typeid(typename Traits::Asset),
+                .hasSlot = [member](const void* object) { return Traits::slot(static_cast<const T*>(object)->*member) != nullptr; },
+                .setSlot = [member](void* object, std::shared_ptr<void> slot) {
+                    auto& ref = static_cast<T*>(object)->*member;
+                    ref = Traits::make(Traits::id(ref), std::move(slot)); },
+            };
+        }
         m_info->fields.push_back(std::move(info));
         return *this;
     }
@@ -72,6 +80,18 @@ public:
             info.enumEntries = Conversion::enumEntries();
         if constexpr (requires { Conversion::assetType(); })
             info.assetType = std::string{ Conversion::assetType() };
+        if constexpr (SlotAssetRef<Member>)
+        {
+            using Traits = AssetFieldTraits<Member>;
+            info.assetSlot = AssetSlotAccess{
+                .asset = typeid(typename Traits::Asset),
+                .hasSlot = [get](const void* object) { return Traits::slot(get(*static_cast<const T*>(object))) != nullptr; },
+                .setSlot = [get, set](void* object, std::shared_ptr<void> slot) {
+                    auto& owner = *static_cast<T*>(object);
+                    const Member ref = get(std::as_const(owner));
+                    set(owner, Traits::make(Traits::id(ref), std::move(slot))); },
+            };
+        }
         info.getter = [get = std::move(get)](const void* object) -> Value { return Conversion::toValue(get(*static_cast<const T*>(object))); };
         info.setter = [set = std::move(set)](void* object, const Value& value) -> std::expected<void, Error> {
             auto converted = Conversion::fromValue(value);
