@@ -17,6 +17,9 @@ Branch `<kind>/<slug>` · size <S|M|L>
 **Content:**
 - <what to build, far enough that no "how" is left open>
 
+**Decisions:**
+- <each "how" settled, with what was picked; drop the section if Content leaves none>
+
 **Out of scope:** <the neighbouring work this leaves out>
 
 **Hazards:** <what the implementer must know before starting; drop the line if there are none>
@@ -30,8 +33,14 @@ Branch `<kind>/<slug>` · size <S|M|L>
   `aegis-test` flag, an `Examples` scene, a test). For a feature: the gap it fills, as a fact about
   today's code. A claim about missing tests is checked against the tests that import the module
   (`git grep -l "import aegis.<module>;" tests/`): they may sit under another module's folder.
+- **Decisions** answer upfront what `/implement`'s design checkpoint would otherwise ask, so an
+  unattended run can take the issue: the file layout, where data comes from, new defines or options,
+  precedence rules, anything copied or generated at build time, and any other "how" that shapes a
+  public API, a file format or a doc. One the owner hasn't made stays open: name it here as open and
+  label the issue `needs-design`.
 - **Hazards** for a repro or test that can hang the GPU (it freezes the machine, so it runs only with the
-  owner's OK, as in [`diagnose`](../diagnose/SKILL.md)), a public API it breaks.
+  owner's OK, as in [`diagnose`](../diagnose/SKILL.md); write "OK to run" when the owner gave it), a
+  public API it breaks (naming it here approves the break).
 - **Verification** names only what AGENTS.md's "Verify each commit" doesn't already require of every
   PR (building clean, `ctest -LE device`, the full `ctest`): a `--screenshot` to look at, a windowed
   run, a resize, a timing before and after, a forced failure. With nothing beyond those, write
