@@ -13,10 +13,10 @@ import aegis.world;
 // gameplay scene's scripts are the game's. It is defined outside any module, so it is declared there too.
 extern "C++"
 {
-    namespace aegis::launch
-    {
-    auto gameModule() -> ::aegis::GameModule;
-    }
+namespace aegis::launch
+{
+auto gameModule() -> ::aegis::GameModule;
+}
 }
 #endif
 
