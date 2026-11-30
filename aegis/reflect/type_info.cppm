@@ -40,13 +40,14 @@ struct TypeMeta
 };
 
 // The type-erased access to the slot of an AssetRef field's reference, which the getter and setter leave out (they
-// carry its ID): the asset library checks whether the reference has a slot and gives it the slot it loaded.
+// carry its ID): the asset library checks whether the reference has a slot and gives it the slot it loaded for the
+// field's asset type (FieldInfo::assetType, a name: the asset type need not be complete where the field is
+// registered, so it has no typeid).
 struct AssetSlotAccess
 {
-    std::type_index asset; // The C++ asset type of the slot (AssetFieldTraits::Asset)
     // Whether the reference in `object` has a slot
     std::function<bool(const void* object)> hasSlot;
-    // Gives the reference in `object` the slot `slot`, keeping its ID. `slot` holds an asset of the type `asset`
+    // Gives the reference in `object` the slot `slot`, keeping its ID. `slot` holds an asset of the field's asset type
     // (an assets::AssetSlot of it); another is the caller's bug.
     std::function<void(void* object, std::shared_ptr<void> slot)> setSlot;
 };

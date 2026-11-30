@@ -99,7 +99,6 @@ struct aegis::reflect::AssetFieldTraits<aegis::assets::AssetRef<T>>
 
     /// @brief The slot access (reflect::FieldInfo::assetSlot), through which the asset library loads a field of any
     ///        asset type: the slot is an AssetSlot<T>.
-    using Asset = T;
     static auto slot(const aegis::assets::AssetRef<T>& ref) -> std::shared_ptr<void> { return ref.slot(); }
     static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> aegis::assets::AssetRef<T>
     {
