@@ -248,6 +248,9 @@ public:
     [[nodiscard]] auto frameGraph() -> render_graph::FrameGraph& { return *m_frameGraph; }
     /// @brief The views the frame graph renders into targets of their own; none: onto the renderer's target.
     [[nodiscard]] auto views() const -> const std::vector<ViewTarget>& { return m_views; }
+    /// @brief The views the frame graph renders: views() at their current extents, with their shadow views. The frame
+    ///        scene takes its views from it too (render_graph::ViewPlan::sceneViews).
+    [[nodiscard]] auto viewPlan() const -> const render_graph::ViewPlan& { return m_viewPlan; }
     /// @brief Where the passes read the frame scene: bind each frame's before the graph records it.
     [[nodiscard]] auto frameScene() -> render_graph::FrameSceneSource& { return m_frameScene; }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
@@ -277,6 +280,7 @@ private:
     render_graph::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
+    render_graph::ViewPlan m_viewPlan;
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
@@ -366,18 +370,12 @@ public:
     void onFrame(FrameContext& frame) override { frame.update(frame.world, world::UpdateMode::Play); }
 };
 
-/// @brief The views the frame graph renders (render_graph::DefaultPassesDesc::views), and so the frame scene's
-///        (render_graph::frameSceneViews), in that order: a main view for each of 'targets' with its name and extent,
-///        or, without targets, render_graph::names::mainView following the output; then their shadow views
-///        (render_graph::addShadowViews).
-[[nodiscard]] auto graphViews(std::span<const ViewTarget> targets) -> std::vector<render_graph::DefaultPassesDesc::View>;
-
 /// @brief Declares the passes that render the scene, in place of the engine's (GameModule::buildGraph).
 using GraphBuild = std::function<void(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const render_graph::ViewContext& view)>;
 
 /// @brief Declares the frame graph's passes in the engine's order: the passes the views share
-///        (render_graph::addSharedPasses); for each view of desc.views in render_graph::viewDeclarationOrder (the spot
-///        shadow views first), in its scope, for a main view the game's ('game', or render_graph::addScenePasses if it
+///        (render_graph::addSharedPasses); for each view of desc.views in its declaration order (the spot shadow views
+///        first), in its scope, for a main view the game's ('game', or render_graph::addScenePasses if it
 ///        is empty) and the shell's (Shell::buildGraph), and for a shadow view the engine's
 ///        (render_graph::addShadowPasses); then the output passes (render_graph::addOutputPasses).
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const GraphBuild& game,

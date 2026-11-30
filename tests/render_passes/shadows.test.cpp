@@ -95,6 +95,26 @@ auto sliceCorners(const FrameScene::Camera& camera, float near, float far) -> st
         corners[i] = nearCorners[i + 4];
     return corners;
 }
+
+// A main view of shadowedViews: its name and its camera this frame.
+struct MainView
+{
+    std::string name;
+    std::optional<FrameScene::Camera> camera;
+};
+
+// The frame scene's views of a shadowed view plan of 'mainViews', the main views with their cameras: give the shadow
+// views theirs with fitShadowViews.
+auto shadowedViews(const std::vector<MainView>& mainViews) -> std::vector<FrameScene::View>
+{
+    std::vector<ViewPlan::MainView> planned;
+    for (const auto& view : mainViews)
+        planned.push_back({ .name = view.name });
+    auto views = ViewPlan::create({ .views = std::move(planned), .shadows = true }).sceneViews();
+    for (std::size_t i = 0; i < mainViews.size(); ++i)
+        views[i].camera = mainViews[i].camera;
+    return views;
+}
 }
 
 TEST_SUITE("render_passes::fitDirectionalShadow")
@@ -308,20 +328,20 @@ TEST_SUITE("render_passes::shadowCascadeSplits")
     }
 }
 
-TEST_SUITE("render_passes::addShadowViews")
+TEST_SUITE("render_passes::fitShadowViews")
 {
     TEST_CASE("each main view gets a shadow view per cascade of the directional light, fitted to its slice")
     {
         const InstanceStore instances;
         FrameScene scene{
             .instances = instances,
-            .views = {
+            .views = shadowedViews({
                 { .name = "Edit", .camera = camera({ 0.0f, 0.0f, 1.5f }, { 0.0f, 1.0f, 0.0f }) },
                 { .name = "Play", .camera = camera({ 5.0f, 0.0f, 1.5f }, { 1.0f, 0.0f, 0.0f }) },
-            },
+            }),
             .directionalLight = sun,
         };
-        addShadowViews(scene);
+        fitShadowViews(scene);
 
         REQUIRE(scene.views.size() == 2 + 2 * maxShadowCascades + maxShadowedSpotLights);
         CHECK(scene.views[0].shadow == 2u);
@@ -356,8 +376,8 @@ TEST_SUITE("render_passes::addShadowViews")
         // must reach back over that band: a point there outside it would read as lit.
         const InstanceStore instances;
         const auto view = camera({ 3.0f, -2.0f, 1.5f }, { 0.3f, 1.0f, -0.2f });
-        FrameScene scene{ .instances = instances, .views = { { .name = "Main", .camera = view } }, .directionalLight = sun };
-        addShadowViews(scene);
+        FrameScene scene{ .instances = instances, .views = shadowedViews({ { .name = "Main", .camera = view } }), .directionalLight = sun };
+        fitShadowViews(scene);
         const auto splits = shadowCascadeSplits(sun, view.projection);
         REQUIRE(splits.size() == maxShadowCascades);
         for (std::uint32_t cascade = 1; cascade < maxShadowCascades; ++cascade)
@@ -385,8 +405,8 @@ TEST_SUITE("render_passes::addShadowViews")
         const InstanceStore instances;
         auto light = sun;
         light.shadowCascades = 2;
-        FrameScene scene{ .instances = instances, .views = { { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }, .directionalLight = light };
-        addShadowViews(scene);
+        FrameScene scene{ .instances = instances, .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }), .directionalLight = light };
+        fitShadowViews(scene);
         REQUIRE(scene.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
         CHECK(scene.views[1].camera.has_value());
         CHECK(scene.views[2].camera.has_value());
@@ -397,91 +417,17 @@ TEST_SUITE("render_passes::addShadowViews")
     TEST_CASE("without a directional light or a camera the shadow views have no camera")
     {
         const InstanceStore instances;
-        FrameScene unlit{ .instances = instances, .views = { { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } } };
-        addShadowViews(unlit);
+        FrameScene unlit{ .instances = instances, .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }) };
+        fitShadowViews(unlit);
         REQUIRE(unlit.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
         for (const auto& view : std::span{ unlit.views }.subspan(1))
             CHECK_FALSE(view.camera.has_value());
 
-        FrameScene noCamera{ .instances = instances, .views = { { .name = "Main" } }, .directionalLight = sun };
-        addShadowViews(noCamera);
+        FrameScene noCamera{ .instances = instances, .views = shadowedViews({ { .name = "Main" } }), .directionalLight = sun };
+        fitShadowViews(noCamera);
         REQUIRE(noCamera.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
         for (const auto& view : std::span{ noCamera.views }.subspan(1))
             CHECK_FALSE(view.camera.has_value());
-    }
-
-    TEST_CASE("a main view that has shadow views gets no second set")
-    {
-        const InstanceStore instances;
-        FrameScene scene{ .instances = instances, .views = { { .name = "Main" } } };
-        addShadowViews(scene);
-        addShadowViews(scene);
-        CHECK(scene.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
-
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Main" } };
-        addShadowViews(views);
-        addShadowViews(views);
-        CHECK(views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
-    }
-
-    TEST_CASE("the graph's views and the frame scene's come in the same order")
-    {
-        const InstanceStore instances;
-        FrameScene scene{ .instances = instances, .views = { { .name = "Edit" }, { .name = "Play" } } };
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Edit" }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } };
-        addShadowViews(scene);
-        addShadowViews(views);
-
-        REQUIRE(views.size() == scene.views.size());
-        for (std::size_t i = 0; i < views.size(); ++i)
-        {
-            CAPTURE(i);
-            CHECK(views[i].name == scene.views[i].name);
-            CHECK(views[i].kind == scene.views[i].kind);
-            CHECK(views[i].shadow == scene.views[i].shadow);
-            CHECK(views[i].tile == scene.views[i].tile);
-        }
-        CHECK(views[2 + 2 * maxShadowCascades - 1].extent == shadowMapExtent);
-        CHECK(views.back().extent == spotShadowTileExtent);
-    }
-
-    TEST_CASE("the graph's views copied into a frame scene get the cameras addShadowViews gives")
-    {
-        const InstanceStore instances;
-        const auto edit = camera({ 0.0f, 0.0f, 1.5f }, { 0.0f, 1.0f, 0.0f });
-        const auto play = camera({ 5.0f, 0.0f, 1.5f }, { 1.0f, 0.0f, 0.0f });
-        const std::vector<FrameScene::SpotLight> spotLights{
-            { .position = { 3.0f, 0.0f, 0.0f }, .direction = { 0.0f, 0.0f, -1.0f }, .castsShadows = true },
-            { .position = { 1.0f, 0.0f, 0.0f }, .direction = { 0.0f, 0.0f, -1.0f }, .castsShadows = true },
-        };
-        FrameScene added{ .instances = instances, .views = { { .name = "Edit", .camera = edit }, { .name = "Play", .camera = play } }, .directionalLight = sun, .spotLights = spotLights };
-        addShadowViews(added);
-
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Edit" }, { .name = "Play" } };
-        addShadowViews(views);
-        FrameScene copied{ .instances = instances, .views = frameSceneViews(views), .directionalLight = sun, .spotLights = spotLights };
-        copied.views[0].camera = edit;
-        copied.views[1].camera = play;
-        fitShadowViews(copied);
-
-        REQUIRE(copied.views.size() == added.views.size());
-        for (std::size_t i = 0; i < copied.views.size(); ++i)
-        {
-            CAPTURE(i);
-            CHECK(copied.views[i].name == added.views[i].name);
-            REQUIRE(copied.views[i].camera.has_value() == added.views[i].camera.has_value());
-            if (copied.views[i].camera)
-            {
-                CHECK(equal(copied.views[i].camera->view, added.views[i].camera->view));
-                CHECK(equal(copied.views[i].camera->projection, added.views[i].camera->projection));
-            }
-        }
-        for (std::size_t light = 0; light < spotLights.size(); ++light)
-        {
-            CAPTURE(light);
-            CHECK(copied.spotLights[light].shadowView.has_value());
-            CHECK(copied.spotLights[light].shadowView == added.spotLights[light].shadowView);
-        }
     }
 
     TEST_CASE("the closest shadow-casting spot lights get the spot shadow views, which all main views share")
@@ -489,17 +435,17 @@ TEST_SUITE("render_passes::addShadowViews")
         const InstanceStore instances;
         FrameScene scene{
             .instances = instances,
-            .views = {
+            .views = shadowedViews({
                 { .name = "Edit", .camera = camera({ 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }) },
                 { .name = "Play", .camera = camera({ 100.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }) },
-            },
+            }),
         };
         // Six casting lights 1 to 6 meters from the first main view's camera, out of order, and a closer one that doesn't
         // cast.
         for (const float distance : { 5.0f, 1.0f, 6.0f, 3.0f, 2.0f, 4.0f })
             scene.spotLights.push_back({ .position = { distance, 0.0f, 0.0f }, .direction = { 0.0f, 0.0f, -1.0f }, .castsShadows = true });
         scene.spotLights.push_back({ .position = { 0.5f, 0.0f, 0.0f }, .castsShadows = false });
-        addShadowViews(scene);
+        fitShadowViews(scene);
 
         const auto first = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades);
         REQUIRE(scene.views.size() == first + maxShadowedSpotLights);
@@ -531,19 +477,19 @@ TEST_SUITE("render_passes::addShadowViews")
         const InstanceStore instances;
         FrameScene scene{
             .instances = instances,
-            .views = { { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } },
+            .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }),
             .spotLights = { { .position = { 1.0f, 0.0f, 0.0f }, .castsShadows = true } },
         };
-        addShadowViews(scene);
+        fitShadowViews(scene);
         const auto first = 1 + maxShadowCascades;
         CHECK(scene.views[first].camera.has_value());
         for (std::uint32_t index = 1; index < maxShadowedSpotLights; ++index)
             CHECK_FALSE(scene.views[first + index].camera.has_value());
 
         // Without a camera to measure from, no light casts.
-        FrameScene noCamera{ .instances = instances, .views = { { .name = "Main" } }, .spotLights = scene.spotLights };
+        FrameScene noCamera{ .instances = instances, .views = shadowedViews({ { .name = "Main" } }), .spotLights = scene.spotLights };
         noCamera.spotLights[0].shadowView.reset();
-        addShadowViews(noCamera);
+        fitShadowViews(noCamera);
         CHECK_FALSE(noCamera.spotLights[0].shadowView.has_value());
         for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
             CHECK_FALSE(noCamera.views[first + index].camera.has_value());

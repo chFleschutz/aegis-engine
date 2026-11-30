@@ -215,25 +215,4 @@ auto fitShadowViews(FrameScene& scene) -> void
         }
     }
 }
-
-auto addShadowViews(FrameScene& scene) -> void
-{
-    const auto mainViews = static_cast<std::uint32_t>(scene.views.size());
-    for (std::uint32_t i = 0; i < mainViews; ++i)
-    {
-        if (scene.views[i].kind != ViewKind::Main || scene.views[i].shadow)
-            continue;
-        scene.views[i].shadow = static_cast<std::uint32_t>(scene.views.size());
-        for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            scene.views.push_back({ .name = shadowViewName(scene.views[i].name, cascade), .extent = shadowMapExtent, .kind = ViewKind::Shadow });
-    }
-
-    // The spot shadow views, once.
-    if (std::ranges::none_of(scene.views, [](const FrameScene::View& view) { return view.tile.has_value(); }))
-    {
-        for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
-            scene.views.push_back({ .name = spotShadowViewName(index), .extent = spotShadowTileExtent, .kind = ViewKind::Shadow, .tile = spotShadowTile(index) });
-    }
-    fitShadowViews(scene);
-}
 }

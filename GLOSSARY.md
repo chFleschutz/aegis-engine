@@ -71,6 +71,10 @@ What the passes draw of one world in one frame: its instances, its views, the li
 One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
 _Avoid_: render view (the shell's request for one, `RenderView`), viewport (the editor's panel), camera
 
+**View plan**:
+The frame's views as one value (`ViewPlan`), built each time the frame graph is built from the shell's views and the light budgets: each view's name, kind, extent, shadow views and tile, in the order the frame scene lists them, and the order their scene passes are declared in. The frame graph's view scopes and the frame scene's views both come from it; the cameras don't, they change every frame.
+_Avoid_: view list, view layout; the graph's plan (`GraphBuilder::plan`) is the compiled pass order
+
 **Jitter**:
 A main view's sub-pixel offset of where the world lands on its pixels, different each frame in a short repeating sequence, so that frames accumulated over time sample the whole pixel. Only rasterization is jittered; culling and reprojection use the unjittered camera.
 _Avoid_: subpixel offset, camera shake

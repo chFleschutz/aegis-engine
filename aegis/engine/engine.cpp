@@ -404,28 +404,16 @@ void Engine::resetWorld()
     m_worlds.reset(world());
 }
 
-auto graphViews(std::span<const ViewTarget> targets) -> std::vector<render_graph::DefaultPassesDesc::View>
-{
-    std::vector<render_graph::DefaultPassesDesc::View> views;
-    for (const auto& target : targets)
-        views.push_back({ .name = target.name, .extent = target.extent });
-    if (views.empty())
-        views.push_back({ .name = std::string{ render_graph::names::mainView } });
-    // Each main view samples a shadow view of the directional light.
-    render_graph::addShadowViews(views);
-    return views;
-}
-
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_graph::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell) -> void
 {
     auto viewDesc = desc;
     viewDesc.lights = render_graph::addSharedPasses(graph, desc).lights;
-    for (const auto index : render_graph::viewDeclarationOrder(desc.views))
+    for (const auto index : desc.views.declarationOrder())
     {
         const auto view = render_graph::ViewContext::of(desc.views, index);
         graph.beginScope(view.name, view.extent);
-        if (desc.views[index].kind == render_graph::ViewKind::Shadow)
+        if (desc.views.view(index).kind == render_graph::ViewKind::Shadow)
             render_graph::addShadowPasses(graph, viewDesc, view);
         else
         {
@@ -835,12 +823,12 @@ auto Engine::frameScene(world::World& shown, const render_graph::InstanceStore& 
     -> render_graph::FrameScene
 {
     auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta());
-    // The views the graph renders, from the list it was built from (graphViews), in its order. A main view renders
-    // through the camera of the shell's view of its name asked for this frame, else the world's main camera; without
-    // views of its own (the graph follows the shell's from the next frame) always the main camera, onto the target.
+    // The views the graph renders, from the plan it was built with. A main view renders through the camera of the
+    // shell's view of its name asked for this frame, else the world's main camera; without views of its own (the graph
+    // follows the shell's from the next frame) always the main camera, onto the target.
     const auto mainCamera = scene.camera(0);
     const auto& targets = m_presentation->views();
-    scene.views = render_graph::frameSceneViews(graphViews(targets));
+    scene.views = m_presentation->viewPlan().sceneViews();
     const CameraSource mainSource{ .world = &shown, .mainCamera = shown.mainCamera() };
     std::unordered_map<std::string, CameraSource> sources;
     for (auto& target : scene.views)

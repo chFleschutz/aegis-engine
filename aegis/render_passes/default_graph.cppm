@@ -7,6 +7,7 @@ import :names;
 import :pass_settings;
 import :pipeline_library;
 import :shadows;
+import :view_plan;
 import aegis.render_graph;
 import aegis.rhi;
 
@@ -14,23 +15,6 @@ export namespace aegis::render_graph
 {
 struct DefaultPassesDesc
 {
-    /// @brief A view the graph renders (FrameScene::View): its scene passes are declared in a frame graph scope of
-    ///        its name, so its resources are "<name>/Depth" and so on (scopedName).
-    struct View
-    {
-        std::string name;
-        /// @brief The extent its textures follow (the scope's); none: the output's.
-        std::optional<rhi::Extent2D> extent;
-        /// @brief Which passes render it (addScenePasses): the lit scene, or a light's depth.
-        ViewKind kind{ ViewKind::Main };
-        /// @brief A main view's: the index in 'views' of the first of its maxShadowCascades shadow views, which follow
-        ///        one another and its lighting samples (addShadowViews).
-        std::optional<std::uint32_t> shadow;
-        /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile); none: it draws
-        ///        into its own "Depth".
-        std::optional<rhi::Rect2D> tile;
-    };
-
     /// @brief Where the scene passes read the frame scene; it must outlive the graph. The engine's is bound to
     ///        each frame's scene; a game's passes that read the scene take it from here too.
     const FrameSceneSource& scene;
@@ -50,9 +34,9 @@ struct DefaultPassesDesc
     /// @brief Needed with ui to compile the graph: the UI pass records through it. It belongs to the caller and outlives
     ///        the graph; declaring the graph needs none.
     rhi::ImGuiBackend* uiBackend{ nullptr };
-    /// @brief The views, in the order of FrameScene::views (frameSceneViews); at least one main view. Without shadow
-    ///        views (see addShadowViews) the main views are lit unshadowed.
-    std::vector<View> views{ View{ .name = std::string{ names::mainView } } };
+    /// @brief The views and the order their passes are declared in; the frame scene's views come from the same plan
+    ///        (ViewPlan::sceneViews).
+    ViewPlan views;
     /// @brief The pass writing the lights all views share (addSharedPasses), which the lighting passes read; none:
     ///        addScenePasses adds one of its own to the view.
     const LightUpdatePass* lights{ nullptr };
@@ -72,7 +56,7 @@ struct DefaultPassesDesc
 ///        addScenePasses, a game's graph hook and the shell's get for each view of DefaultPassesDesc::views.
 struct ViewContext
 {
-    /// @brief Its index in DefaultPassesDesc::views and FrameScene::views, which the passes read its camera by.
+    /// @brief Its index in the view plan (ViewPlan::views) and so in FrameScene::views, which the passes read its camera by.
     std::uint32_t index{ 0 };
     /// @brief Its name, which is its scope's: its resources are "<name>/Depth" and so on (scopedName).
     std::string_view name;
@@ -80,9 +64,10 @@ struct ViewContext
     std::optional<rhi::Extent2D> extent;
 
     /// @brief The view at 'index' of 'views'; it refers to the view's name, so it lives no longer than 'views'.
-    [[nodiscard]] static auto of(std::span<const DefaultPassesDesc::View> views, std::uint32_t index) -> ViewContext
+    [[nodiscard]] static auto of(const ViewPlan& views, std::uint32_t index) -> ViewContext
     {
-        return { .index = index, .name = views[index].name, .extent = views[index].extent };
+        const auto& view = views.view(index);
+        return { .index = index, .name = view.name, .extent = view.extent };
     }
 };
 
@@ -92,24 +77,8 @@ struct SharedPasses
     const LightUpdatePass* lights{ nullptr }; // For DefaultPassesDesc::lights
 };
 
-/// @brief Appends maxShadowCascades shadow views (ViewKind::Shadow, shadowViewName, shadowMapExtent) for each main view
-///        of 'views' that has none, and points the main view at the first; then, once, the maxShadowedSpotLights spot
-///        shadow views (spotShadowViewName, spotShadowTileExtent, spotShadowTile), as addShadowViews(FrameScene&) does
-///        for the frame scene's views.
-auto addShadowViews(std::vector<DefaultPassesDesc::View>& views) -> void;
-
-/// @brief The frame scene's views (FrameScene::views) for a graph declared with 'views': one for each, in the same
-///        order, with its name, extent, kind, shadow views and tile, and no camera. Give the main views their cameras,
-///        then the shadow views theirs (fitShadowViews).
-[[nodiscard]] auto frameSceneViews(std::span<const DefaultPassesDesc::View> views) -> std::vector<FrameScene::View>;
-
-/// @brief The order to declare the views' passes in: the indices of 'views', the spot shadow views (View::tile) first,
-///        then the others in their order. A reference is ordered after the writes declared before it, so the spot
-///        shadow views must draw their tiles of the shared "SpotShadowAtlas" before the main views' lighting reads it.
-[[nodiscard]] auto viewDeclarationOrder(std::span<const DefaultPassesDesc::View> views) -> std::vector<std::uint32_t>;
-
 /// @brief Adds the passes all views share, outside any scope: the LightUpdatePass writing the frame's lights, the
-///        "Spot Shadow Atlas" pass creating "SpotShadowAtlas" when a view draws into it (View::tile) and, with gpuDriven,
+///        "Spot Shadow Atlas" pass creating "SpotShadowAtlas" when a view draws into it (ViewPlan::View::tile) and, with gpuDriven,
 ///        the InstanceUpdatePass writing its instances and draw batches, which the views' GPU-driven passes share
 ///        instead of adding one of their own.
 auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
@@ -124,7 +93,7 @@ auto addSharedPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> Shar
 auto addScenePasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that render the shadow view 'view''s "Depth" (its shadow map), or its tile of
-///        "SpotShadowAtlas" (View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
+///        "SpotShadowAtlas" (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
 ///        geometry pass, with Technique::Depth. Call it inside the view's scope.
 auto addShadowPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
@@ -133,7 +102,7 @@ auto addShadowPasses(GraphBuilder& graph, const DefaultPassesDesc& desc, const V
 auto addOutputPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 
 /// @brief Adds the engine's standard passes: addSharedPasses, then addScenePasses in each view's scope (in
-///        viewDeclarationOrder: the spot shadow views first), then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
+///        ViewPlan::declarationOrder: the spot shadow views first), then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
 ///        without a device).
 auto addDefaultPasses(GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 }

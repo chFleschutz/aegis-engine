@@ -43,7 +43,7 @@ auto updateRequested() -> bool
 }
 
 auto planOfDefaultGraph(bool gpuDriven, bool shown = false,
-    std::vector<DefaultPassesDesc::View> views = { { .name = "Main" } }) -> std::string
+    ViewPlan views = {}) -> std::string
 {
     GraphBuilder builder;
     addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true, .views = std::move(views), .shownViews = shown });
@@ -107,37 +107,20 @@ TEST_SUITE("render_graph::addDefaultPasses")
         // barriers between them; the UI pass samples both views' "Final".
         checkSnapshot("default_graph_two_views.txt",
             planOfDefaultGraph(true, true,
-                { { .name = "Edit" }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } }));
+                ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } } })));
     }
 
     TEST_CASE("the CPU-driven default graph with shadow views matches its plan snapshot")
     {
         // Each cascade's shadow view draws "MainShadow<cascade>/Depth" with the depth technique, which the main view's
         // lighting samples.
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Main" } };
-        addShadowViews(views);
-        checkSnapshot("default_graph_shadow_cpu.txt", planOfDefaultGraph(false, false, std::move(views)));
+        checkSnapshot("default_graph_shadow_cpu.txt", planOfDefaultGraph(false, false, ViewPlan::create({ .shadows = true })));
     }
 
     TEST_CASE("the GPU-driven default graph with shadow views matches its plan snapshot")
     {
         // Each shadow view culls with its own camera into buffers of its own.
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Main" } };
-        addShadowViews(views);
-        checkSnapshot("default_graph_shadow_gpu_driven.txt", planOfDefaultGraph(true, false, std::move(views)));
-    }
-
-    TEST_CASE("the spot shadow views are declared first, then the other views in their order")
-    {
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Edit" }, { .name = "Play" } };
-        addShadowViews(views);
-        const auto order = viewDeclarationOrder(views);
-        REQUIRE(order.size() == views.size());
-        const auto others = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades);
-        for (std::uint32_t i = 0; i < maxShadowedSpotLights; ++i)
-            CHECK(order[i] == others + i);
-        for (std::uint32_t i = 0; i < others; ++i)
-            CHECK(order[maxShadowedSpotLights + i] == i);
+        checkSnapshot("default_graph_shadow_gpu_driven.txt", planOfDefaultGraph(true, false, ViewPlan::create({ .shadows = true })));
     }
 
     TEST_CASE("the spot shadow views draw their tiles of the atlas before the main view's lighting reads it")
@@ -145,10 +128,8 @@ TEST_SUITE("render_graph::addDefaultPasses")
         for (const bool gpuDriven : { false, true })
         {
             CAPTURE(gpuDriven);
-            std::vector<DefaultPassesDesc::View> views{ { .name = "Main" } };
-            addShadowViews(views);
             GraphBuilder builder;
-            addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true, .views = std::move(views) });
+            addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true, .views = ViewPlan::create({ .shadows = true }) });
             const auto plan = builder.plan();
             REQUIRE(plan.has_value());
             CHECK(builder.declarations().find("SpotShadowAtlas").has_value());
@@ -178,10 +159,8 @@ TEST_SUITE("render_graph::addDefaultPasses")
 
     TEST_CASE("only the main views reach the output passes")
     {
-        std::vector<DefaultPassesDesc::View> views{ { .name = "Main" } };
-        addShadowViews(views);
         GraphBuilder builder;
-        addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true, .views = std::move(views) });
+        addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true, .views = ViewPlan::create({ .shadows = true }) });
         CHECK(builder.declarations().find("MainShadow0/Final") == std::nullopt);
         CHECK(builder.declarations().find("MainShadow0/Depth").has_value());
         CHECK(builder.declarations().find("MainShadow3/Depth").has_value());

@@ -1,0 +1,104 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.render_passes;
+import aegis.rhi;
+
+namespace
+{
+using namespace aegis::render_graph;
+}
+
+TEST_SUITE("render_passes::ViewPlan")
+{
+    TEST_CASE("without main views one main view follows the output, unshadowed")
+    {
+        for (const auto& plan : { ViewPlan{}, ViewPlan::create({}) })
+        {
+            REQUIRE(plan.views().size() == 1);
+            CHECK(plan.view(0).name == names::mainView);
+            CHECK_FALSE(plan.view(0).extent.has_value());
+            CHECK(plan.view(0).kind == ViewKind::Main);
+            CHECK_FALSE(plan.view(0).shadow.has_value());
+            CHECK_FALSE(plan.drawsSpotShadows());
+            CHECK(std::ranges::equal(plan.declarationOrder(), std::vector<std::uint32_t>{ 0 }));
+        }
+    }
+
+    TEST_CASE("one shadowed main view is followed by its cascades, then the spot shadow views")
+    {
+        const auto plan = ViewPlan::create({ .shadows = true });
+        REQUIRE(plan.views().size() == 1 + maxShadowCascades + maxShadowedSpotLights);
+        CHECK(plan.view(0).name == names::mainView);
+        CHECK(plan.view(0).shadow == 1u);
+        for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
+        {
+            CAPTURE(cascade);
+            const auto& view = plan.view(1 + cascade);
+            CHECK(view.name == shadowViewName(names::mainView, cascade));
+            CHECK(view.kind == ViewKind::Shadow);
+            CHECK(view.extent == shadowMapExtent);
+            CHECK_FALSE(view.shadow.has_value());
+            CHECK_FALSE(view.tile.has_value());
+        }
+        for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
+        {
+            CAPTURE(index);
+            const auto& view = plan.view(1 + maxShadowCascades + index);
+            CHECK(view.name == spotShadowViewName(index));
+            CHECK(view.kind == ViewKind::Shadow);
+            CHECK(view.extent == spotShadowTileExtent);
+            CHECK(view.tile == spotShadowTile(index));
+        }
+        CHECK(plan.drawsSpotShadows());
+    }
+
+    TEST_CASE("two editor views each get their cascades and share the spot shadow views")
+    {
+        const auto plan = ViewPlan::create({
+            .views = { { .name = "Edit", .extent = aegis::rhi::Extent2D{ 640, 480 } }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } },
+            .shadows = true,
+        });
+        REQUIRE(plan.views().size() == 2 + 2 * maxShadowCascades + maxShadowedSpotLights);
+        CHECK(plan.view(0).name == "Edit");
+        CHECK(plan.view(0).extent == aegis::rhi::Extent2D{ 640, 480 });
+        CHECK(plan.view(0).shadow == 2u);
+        CHECK(plan.view(1).name == "Play");
+        CHECK(plan.view(1).extent == aegis::rhi::Extent2D{ 320, 240 });
+        CHECK(plan.view(1).shadow == 2u + maxShadowCascades);
+        CHECK(plan.view(2).name == "EditShadow0");
+        CHECK(plan.view(2 + maxShadowCascades - 1).name == "EditShadow3");
+        CHECK(plan.view(2 + maxShadowCascades).name == "PlayShadow0");
+        const auto tiles = std::ranges::count_if(plan.views(), [](const ViewPlan::View& view) { return view.tile.has_value(); });
+        CHECK(tiles == maxShadowedSpotLights);
+    }
+
+    TEST_CASE("the spot shadow views are declared first, then the other views in their order")
+    {
+        const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } }, .shadows = true });
+        const auto order = plan.declarationOrder();
+        REQUIRE(order.size() == plan.views().size());
+        const auto others = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades);
+        for (std::uint32_t i = 0; i < maxShadowedSpotLights; ++i)
+            CHECK(order[i] == others + i);
+        for (std::uint32_t i = 0; i < others; ++i)
+            CHECK(order[maxShadowedSpotLights + i] == i);
+    }
+
+    TEST_CASE("the frame scene's views are the plan's, in its order, without cameras")
+    {
+        const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } }, .shadows = true });
+        const auto sceneViews = plan.sceneViews();
+        REQUIRE(sceneViews.size() == plan.views().size());
+        for (std::uint32_t i = 0; i < sceneViews.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(sceneViews[i].name == plan.view(i).name);
+            CHECK(sceneViews[i].extent == plan.view(i).extent);
+            CHECK(sceneViews[i].kind == plan.view(i).kind);
+            CHECK(sceneViews[i].shadow == plan.view(i).shadow);
+            CHECK(sceneViews[i].tile == plan.view(i).tile);
+            CHECK_FALSE(sceneViews[i].camera.has_value());
+        }
+    }
+}

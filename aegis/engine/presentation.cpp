@@ -19,6 +19,16 @@ namespace aegis
 namespace
 {
 constexpr float FALLBACK_DELTA_SEC{ 1.0f / 60.0f }; // ImGui needs time to pass in every frame
+
+// The views of the frame graph rendering 'targets', each with its shadow views; without targets the main camera renders
+// onto the renderer's target, following it.
+auto planViews(std::span<const ViewTarget> targets) -> render_graph::ViewPlan
+{
+    std::vector<render_graph::ViewPlan::MainView> mainViews;
+    for (const auto& target : targets)
+        mainViews.push_back({ .name = target.name, .extent = target.extent });
+    return render_graph::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
+}
 }
 
 // Image views the UI shows, registered with the backend. A registration no frame asked for during the frames in flight
@@ -184,6 +194,7 @@ void Presentation::releaseTextures()
 auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
 {
     m_views = std::move(views);
+    m_viewPlan = planViews(m_views);
     m_frameGraph.reset(); // Frees the old graph's resources before the new one creates its own
     render_graph::DefaultPassesDesc desc{
         .scene = m_frameScene,
@@ -193,8 +204,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
         .targetFormat = m_renderer->targetFormat(),
         .ui = true, // The shell's UI, empty for a game; headless too, for screenshots of it
         .uiBackend = m_backend.get(),
-        .views = graphViews(m_views), // Engine::frameScene gives the scene the same views
-        // Without views of its own the main camera renders onto the target, following it.
+        .views = m_viewPlan, // Engine::frameScene gives the scene its views too
         .shownViews = !m_views.empty(),
     };
     render_graph::GraphBuilder builder;
@@ -241,6 +251,7 @@ auto Presentation::followViews(const std::vector<RenderView>& views) -> std::exp
         if (auto resized = m_frameGraph->resized(m_views[i].name, m_views[i].extent); !resized)
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to resize the view '{}': {}", m_views[i].name, describe(resized.error()))) };
     }
+    m_viewPlan = planViews(m_views); // The frame scene's views take the new extents too
     return {};
 }
 

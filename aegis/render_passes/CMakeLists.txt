@@ -43,6 +43,7 @@ target_sources(
                 shadows.cppm
                 static_mesh_render_system.cppm
                 ui_pass.cppm
+                view_plan.cppm
     PRIVATE
         default_graph.cpp
         draw_order.cpp
@@ -61,4 +62,5 @@ target_sources(
         shadows.cpp
         static_mesh_render_system.cpp
         ui_pass.cpp
+        view_plan.cpp
 )

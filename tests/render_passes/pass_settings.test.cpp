@@ -103,11 +103,11 @@ TEST_SUITE("render_graph::passSettingsTypes")
     TEST_CASE("a rebuilt default graph's passes read the same settings, in every view")
     {
         RenderSettings settings;
-        const DefaultPassesDesc::View edit{ .name = "Edit" };
-        const DefaultPassesDesc::View play{ .name = "Play" };
+        const ViewPlan::MainView edit{ .name = "Edit" };
+        const ViewPlan::MainView play{ .name = "Play" };
         {
             GraphBuilder builder;
-            addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .views = { edit } });
+            addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .views = ViewPlan::create({ .views = { edit } }) });
             // As the renderer panel does: through the pass.
             for (const auto& pass : builder.addedPasses())
                 if (const auto passSettings = pass->settings(); passSettings && passSettings->type.name == "LightingSettings")
@@ -121,7 +121,7 @@ TEST_SUITE("render_graph::passSettingsTypes")
 
         // The rebuilt graph, with a second view, starts from what was set: both views' passes read the one object.
         GraphBuilder rebuilt;
-        addDefaultPasses(rebuilt, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .views = { edit, play } });
+        addDefaultPasses(rebuilt, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .views = ViewPlan::create({ .views = { edit, play } }) });
         CHECK(settingsObjects(rebuilt) == std::vector<void*>{ &settings.lighting, &settings.temporalAa, &settings.bloom, &settings.lighting, &settings.temporalAa, &settings.bloom });
         CHECK(settings.lighting.viewMode == LightingViewMode::Albedo);
         CHECK(settings.bloom.downsampleScale == doctest::Approx(0.5f));

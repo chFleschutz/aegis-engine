@@ -100,7 +100,7 @@ export namespace aegis::render_graph::detail
 {
 /// @brief The light records of the scene's point and spot lights, in the order the light buffer holds them: the point
 ///        lights, then the spot lights, each in the scene's order. A spot light with a spot shadow view that has a
-///        camera and a tile (FrameScene::SpotLight::shadowView, addShadowViews) carries its shadow (packSpotShadow).
+///        camera and a tile (FrameScene::SpotLight::shadowView, fitShadowViews) carries its shadow (packSpotShadow).
 [[nodiscard]] auto packLights(const FrameScene& scene) -> std::vector<LightData>;
 
 /// @brief Fills the shadow of a spot light's record: the view-projection of 'camera' (a spot shadow view's, fitSpotShadow),
