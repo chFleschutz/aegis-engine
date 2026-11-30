@@ -41,6 +41,7 @@ find_program(
 )
 include(cmake/AegisShaders.cmake)
 include(cmake/AegisGame.cmake)
+include(cmake/AegisLinkCheck.cmake)
 
 add_subdirectory(external SYSTEM)
 add_subdirectory(aegis)

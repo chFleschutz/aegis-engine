@@ -22,6 +22,9 @@ aegis_add_test(
         aegis-core
 )
 
+# Scene and material files and their tests build without the GPU stack (#347): the configure fails if this links it again.
+aegis_forbid_links(aegis-tests-serialize FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
+
 # scene.test.cpp and material.test.cpp read the golden files.
 target_compile_definitions(
     aegis-tests-serialize

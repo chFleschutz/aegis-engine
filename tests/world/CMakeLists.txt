@@ -11,3 +11,6 @@ aegis_add_test(
         types.test.cpp
     LIBS aegis-world aegis-reflect
 )
+
+# The world and its tests build without the GPU stack (#347): the configure fails if this links it again.
+aegis_forbid_links(aegis-tests-world FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
