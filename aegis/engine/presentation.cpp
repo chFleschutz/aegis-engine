@@ -184,6 +184,11 @@ void Presentation::releaseTextures()
 auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
 {
     m_views = std::move(views);
+    // Without views of its own the main camera renders onto the target, following it.
+    std::vector<render_graph::ViewPlan::MainView> mainViews;
+    for (const auto& view : m_views)
+        mainViews.push_back({ .name = view.name, .extent = view.extent });
+    m_viewPlan = render_graph::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
     m_frameGraph.reset(); // Frees the old graph's resources before the new one creates its own
     render_graph::DefaultPassesDesc desc{
         .scene = m_frameScene,
@@ -193,8 +198,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
         .targetFormat = m_renderer->targetFormat(),
         .ui = true, // The shell's UI, empty for a game; headless too, for screenshots of it
         .uiBackend = m_backend.get(),
-        .views = graphViews(m_views), // Engine::frameScene gives the scene the same views
-        // Without views of its own the main camera renders onto the target, following it.
+        .views = m_viewPlan, // Engine::frameScene gives the scene its views too
         .shownViews = !m_views.empty(),
     };
     render_graph::GraphBuilder builder;

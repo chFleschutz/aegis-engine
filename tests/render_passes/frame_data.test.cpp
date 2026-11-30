@@ -11,6 +11,7 @@ namespace
 {
 using aegis::render_graph::FrameScene;
 using aegis::render_graph::InstanceStore;
+using aegis::render_graph::ViewPlan;
 
 auto equal(const math::Float3& a, const math::Float3& b) -> bool
 {
@@ -228,10 +229,11 @@ TEST_SUITE("render_graph::detail::packLighting")
         };
         FrameScene scene{
             .instances = instances,
-            .views = { { .name = "Main", .camera = camera } },
+            .views = ViewPlan::create({ .shadows = true }).sceneViews(),
             .directionalLight = FrameScene::DirectionalLight{ .direction = { 0.0f, 0.0f, 1.0f }, .shadowBias = 1.5f, .shadowCascades = 3 },
         };
-        aegis::render_graph::addShadowViews(scene);
+        scene.views[0].camera = camera;
+        aegis::render_graph::fitShadowViews(scene);
         aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
         for (std::uint32_t cascade = 0; cascade < aegis::render_graph::maxShadowCascades; ++cascade)
             shadow.maps[cascade] = { { 7 + cascade }, { 3 } };
@@ -265,10 +267,11 @@ TEST_SUITE("render_graph::detail::packLighting")
         const InstanceStore instances;
         FrameScene scene{
             .instances = instances,
-            .views = { { .name = "Main", .camera = FrameScene::Camera{} } },
+            .views = ViewPlan::create({ .shadows = true }).sceneViews(),
             .directionalLight = FrameScene::DirectionalLight{},
         };
-        aegis::render_graph::addShadowViews(scene);
+        scene.views[0].camera = FrameScene::Camera{};
+        aegis::render_graph::fitShadowViews(scene);
         const aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
         CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor).shadowCascadeCount == 0);
 
@@ -289,8 +292,9 @@ TEST_SUITE("render_graph::detail::packLighting")
     TEST_CASE("shadows the spot lights through the atlas only when it is given")
     {
         const InstanceStore instances;
-        FrameScene scene{ .instances = instances, .views = { { .name = "Main", .camera = FrameScene::Camera{} } } };
-        aegis::render_graph::addShadowViews(scene);
+        FrameScene scene{ .instances = instances, .views = ViewPlan::create({ .shadows = true }).sceneViews() };
+        scene.views[0].camera = FrameScene::Camera{};
+        aegis::render_graph::fitShadowViews(scene);
         aegis::render_graph::detail::ShadowMapInput shadow{ .view = 1 };
         CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow).spotShadows == 0);
 
@@ -391,15 +395,16 @@ TEST_SUITE("render_graph::detail::packLights")
         const InstanceStore instances;
         FrameScene scene{
             .instances = instances,
-            .views = { { .name = "Main", .camera = FrameScene::Camera{} } },
+            .views = ViewPlan::create({ .shadows = true }).sceneViews(),
         };
+        scene.views[0].camera = FrameScene::Camera{};
         scene.spotLights = {
             { .position = { 0.0f, 0.0f, 3.0f }, .direction = { 0.0f, 0.0f, -1.0f }, .outerConeAngle = math::radians(45.0f), .castsShadows = true, .shadowBias = 2.0f },
             { .position = { 0.0f, 0.0f, 1.0f }, .direction = { 0.0f, 0.0f, -1.0f }, .castsShadows = true },
             { .position = { 0.0f, 0.0f, 2.0f }, .castsShadows = false },
         };
         scene.pointLights.resize(1);
-        aegis::render_graph::addShadowViews(scene);
+        aegis::render_graph::fitShadowViews(scene);
         REQUIRE(scene.spotLights[0].shadowView.has_value());
         const auto lights = packLights(scene);
         REQUIRE(lights.size() == 4);

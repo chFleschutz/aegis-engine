@@ -443,10 +443,9 @@ auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::
     const render_graph::FrameSceneSource scene; // Never bound: no frame is recorded
     render_graph::PipelineLibrary pipelines;
     render_graph::RenderSettings settings;
-    const auto compile = [&](std::vector<render_graph::DefaultPassesDesc::View> views) -> std::expected<void, std::string> {
-        render_graph::addShadowViews(views);
+    const auto compile = [&](std::vector<render_graph::ViewPlan::MainView> views) -> std::expected<void, std::string> {
         render_graph::GraphBuilder builder;
-        render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat(), .views = std::move(views) });
+        render_graph::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat(), .views = render_graph::ViewPlan::create({ .views = std::move(views), .shadows = true }) });
         auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), renderer::Renderer::maxFramesInFlight);
         if (!created)
             return std::unexpected{ std::format("Compiling the default graph: {}", describe(created.error())) };

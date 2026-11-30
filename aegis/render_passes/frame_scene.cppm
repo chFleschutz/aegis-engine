@@ -59,7 +59,7 @@ struct FrameScene
         std::optional<rhi::Extent2D> extent;
         ViewKind kind{ ViewKind::Main };
         /// @brief A main view's: the index in 'views' of the first of the directional light's shadow views (its
-        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (addShadowViews);
+        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
         ///        none: it is lit unshadowed.
         std::optional<std::uint32_t> shadow;
         /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile), in texels; none:
@@ -104,7 +104,7 @@ struct FrameScene
         float outerConeAngle{ math::radians(45.0f) }; // Radians from the axis where it reaches zero
         bool castsShadows{ false };                   // Whether it competes for a spot shadow view (selectShadowedSpotLights)
         float shadowBias{ 1.0f };                     // Shadow-map texels a shaded point moves along its normal
-        /// @brief The index in 'views' of the spot shadow view it casts its shadow through (addShadowViews); none: it
+        /// @brief The index in 'views' of the spot shadow view it casts its shadow through (fitShadowViews); none: it
         ///        is unshadowed this frame.
         std::optional<std::uint32_t> shadowView;
     };
@@ -137,7 +137,7 @@ struct FrameScene
     };
 
     const InstanceStore& instances;
-    /// @brief In the order of the frame graph's view scopes (DefaultPassesDesc::views).
+    /// @brief The view plan's (ViewPlan::sceneViews), so a view's index is its index in the plan.
     std::vector<View> views;
     std::optional<AmbientLight> ambientLight;
     std::optional<DirectionalLight> directionalLight;

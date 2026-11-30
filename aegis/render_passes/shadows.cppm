@@ -77,11 +77,4 @@ inline constexpr float maxSpotShadowFov{ 160.0f * std::numbers::pi_v<float> / 18
 ///        spot lights selectShadowedSpotLights picks by distance to the first main view's camera, with fitSpotShadow's
 ///        camera, and each picked light points at its view (FrameScene::SpotLight::shadowView); the others get none.
 auto fitShadowViews(FrameScene& scene) -> void;
-
-/// @brief Appends maxShadowCascades shadow views (ViewKind::Shadow, shadowViewName, shadowMapExtent) for each main view
-///        of 'scene' that has none, and points the main view at the first (FrameScene::View::shadow); then, once,
-///        maxShadowedSpotLights spot shadow views (ViewKind::Shadow, spotShadowViewName, spotShadowTileExtent,
-///        spotShadowTile); then fitShadowViews. For a scene built by hand: the engine copies the graph's views instead
-///        (frameSceneViews), whose order addShadowViews of the graph's views gives as this one does.
-auto addShadowViews(FrameScene& scene) -> void;
 }
