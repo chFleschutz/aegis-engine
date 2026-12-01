@@ -5,6 +5,20 @@ import aegis.assets;
 
 namespace aegis::detail
 {
+auto modelShape(const assets::ModelData& model) -> ModelShape
+{
+    ModelShape shape;
+    for (const auto& material : model.materials)
+        shape.materials.push_back(material.name);
+    for (const auto& mesh : model.meshes)
+    {
+        auto& meshShape = shape.meshes.emplace_back(ModelShape::Mesh{ .name = mesh.name, .fileMaterial = {} });
+        for (const auto& primitive : mesh.primitives)
+            meshShape.fileMaterial.push_back(primitive.material.has_value());
+    }
+    return shape;
+}
+
 auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& shape, assets::SubAssetKeys& keys)
     -> std::expected<ModelPartKeys, assets::Error>
 {

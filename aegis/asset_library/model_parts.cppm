@@ -19,6 +19,11 @@ struct ModelShape
     std::vector<Mesh> meshes;
 };
 
+/// @brief The shape of an imported model: its materials' names, and per primitive whether it names one of them. A
+///        loaded Model is indexed like its ModelData and gives a primitive without one the load's default material,
+///        so this is the shape of the model it loads as, and its parts get the same keys.
+[[nodiscard]] auto modelShape(const assets::ModelData& model) -> ModelShape;
+
 /// @brief The sub-asset keys of a model's parts (see modelPartKeys).
 struct ModelPartKeys
 {

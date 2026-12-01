@@ -5,6 +5,7 @@ import aegis.asset_library;
 import aegis.assets;
 import aegis.audio;
 import aegis.core;
+import aegis.math;
 import aegis.paths;
 import aegis.reflect;
 import aegis.serialize;
@@ -27,6 +28,9 @@ constexpr AssetId materialId{ 0x00000000000000a4 };
 constexpr AssetId boxId{ 0x00000000000000b0 };
 constexpr AssetId boxMeshId{ 0x00000000000000b1 };
 constexpr AssetId boxMaterialId{ 0x00000000000000b2 };
+constexpr AssetId cubeId{ 0x00000000000000c0 };
+constexpr AssetId cubeMeshId{ 0x00000000000000c1 };
+constexpr AssetId cubeMaterialId{ 0x00000000000000c2 };
 
 // A component of a game whose asset references are no engine component's.
 struct ClipHolder
@@ -182,6 +186,19 @@ public:
         write(relative + ".meta", assets::writeSidecar(sidecar));
     }
 
+    // models/cube.obj, the engine content's unit cube (12 triangles), whose sidecar records the IDs of its mesh and of
+    // its default material.
+    void writeCube() const
+    {
+        write("models/cube.obj", readBytes(paths::content() / "cube.obj"));
+        assets::Sidecar sidecar;
+        sidecar.id = cubeId;
+        sidecar.importer = "model";
+        sidecar.subAssets.emplace("StaticMesh/cube/0", cubeMeshId);
+        sidecar.subAssets.emplace(std::string{ assets::SubAssetKeys::defaultMaterial }, cubeMaterialId);
+        write("models/cube.obj.meta", assets::writeSidecar(sidecar));
+    }
+
     [[nodiscard]] auto sources() const -> AssetLibrary::Sources
     {
         return { .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = {} };
@@ -224,6 +241,18 @@ auto contains(const std::vector<std::string>& messages, std::string_view part) -
 {
     return std::ranges::any_of(messages, [part](const std::string& message) { return message.contains(part); });
 }
+
+// Whether 'mesh' has whole triangles whose indices are all below its positions' count.
+auto validTriangles(const assets::CollisionMesh& mesh) -> bool
+{
+    return mesh.indices.size() % 3 == 0 && std::ranges::all_of(mesh.indices, [&mesh](std::uint32_t index) { return index < mesh.positions.size(); });
+}
+
+// A component of a game with a collision mesh.
+struct MeshCollider
+{
+    AssetRef<assets::CollisionMesh> mesh;
+};
 }
 
 TEST_SUITE("AssetLibrary::create")
@@ -377,6 +406,91 @@ TEST_SUITE("AssetLibrary::load")
         CHECK_FALSE(environment);
         CHECK_FALSE(model);
         CHECK(texture.slot()->message.contains("no device"));
+    }
+}
+
+TEST_SUITE("AssetLibrary::load")
+{
+    TEST_CASE("a mesh part's collision mesh loads by the part's ID without a device")
+    {
+        TempProject project;
+        project.writeCube();
+        auto library = project.library();
+
+        const auto mesh = library.load<assets::CollisionMesh>(cubeMeshId);
+        REQUIRE_MESSAGE(mesh.state() == AssetState::Ready, mesh.slot()->message);
+        CHECK(mesh->indices.size() == 36);
+        CHECK_FALSE(mesh->positions.empty());
+        CHECK(validTriangles(*mesh));
+        CHECK(std::ranges::all_of(mesh->positions, [](const math::Float3& position) {
+            return std::abs(position.x) == 0.5f && std::abs(position.y) == 0.5f && std::abs(position.z) == 0.5f;
+        }));
+        // The part's GPU mesh still needs a device
+        CHECK(library.loadMesh(cubeMeshId).state() == AssetState::Failed);
+    }
+
+    TEST_CASE("a collision mesh is read from the import cache's entry")
+    {
+        TempProject project;
+        project.writeCube();
+        auto sources = project.sources();
+        sources.importCache = project.root() / "imported";
+        {
+            auto first = AssetLibrary::create(sources);
+            REQUIRE(first);
+            REQUIRE(first->load<assets::CollisionMesh>(cubeMeshId).state() == AssetState::Ready);
+        }
+        auto library = AssetLibrary::create(sources);
+        REQUIRE(library);
+        const auto cached = library->importCache().loadModel(project.content() / "models/cube.obj", library->database().find(cubeId)->settings);
+        REQUIRE(cached);
+        CHECK(cached->cached);
+        const auto mesh = library->load<assets::CollisionMesh>(cubeMeshId);
+        REQUIRE(mesh.state() == AssetState::Ready);
+        CHECK(mesh->indices.size() == 36);
+        CHECK(validTriangles(*mesh));
+    }
+
+    TEST_CASE("a collision mesh fails for a material part, a file and an unknown ID, naming what the ID is")
+    {
+        TempProject project;
+        project.writeCube();
+        auto library = project.library();
+
+        const auto material = library.load<assets::CollisionMesh>(cubeMaterialId);
+        CHECK(material.state() == AssetState::Failed);
+        CHECK_FALSE(material);
+        CHECK(material.slot()->message.contains("'models/cube.obj' / Material/#default is a Material part, not a mesh part"));
+
+        const auto file = library.load<assets::CollisionMesh>(cubeId);
+        CHECK(file.state() == AssetState::Failed);
+        CHECK(file.slot()->message.contains("'models/cube.obj' is a file, not a mesh part"));
+
+        const auto unknown = library.load<assets::CollisionMesh>(AssetId{ 0x0123456789abcdefULL });
+        CHECK(unknown.state() == AssetState::Failed);
+        CHECK(unknown.slot()->message == "no asset has this ID");
+    }
+
+    TEST_CASE("a collision mesh field picks from the mesh parts and loads as a component joins its entity")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(world::registerComponents(types));
+        auto collider = world::registerComponent<MeshCollider>(types, "MeshCollider");
+        REQUIRE(collider);
+        collider->field("mesh", &MeshCollider::mesh);
+        REQUIRE(collider->status());
+        const auto* type = types.find<MeshCollider>();
+        const auto* field = type->findField("mesh");
+        CHECK(field->assetType == "CollisionMesh");
+        CHECK(field->sourceType == "StaticMesh");
+
+        TempProject project;
+        project.writeCube();
+        auto library = project.library();
+        MeshCollider component{ .mesh = AssetRef<assets::CollisionMesh>{ cubeMeshId } };
+        library.resolve(*type, &component, types);
+        REQUIRE(component.mesh.state() == AssetState::Ready);
+        CHECK(component.mesh->indices.size() == 36);
     }
 }
 
@@ -890,6 +1004,31 @@ TEST_SUITE("AssetLibrary::reload")
         const auto reloaded = library.reload(*changes);
         CHECK(std::ranges::contains(reloaded.reloaded, *second));
         CHECK(clip.state() == AssetState::Failed);
+    }
+}
+
+TEST_SUITE("AssetLibrary::reload")
+{
+    TEST_CASE("a loaded collision mesh gets the new triangles of its model file, with no resync")
+    {
+        TempProject project;
+        project.writeCube();
+        auto library = project.library();
+        const auto mesh = library.load<assets::CollisionMesh>(cubeMeshId);
+        REQUIRE(mesh.state() == AssetState::Ready);
+        REQUIRE(mesh->indices.size() == 36);
+
+        project.write("models/cube.obj", "o cube\nv 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, cubeMeshId));
+        CHECK_FALSE(reloaded.resync);
+        REQUIRE(mesh.state() == AssetState::Ready);
+        CHECK(mesh->indices.size() == 3);
+        CHECK(mesh->positions.size() == 3);
+        CHECK(validTriangles(*mesh));
+        CHECK(std::ranges::contains(mesh->positions, math::Float3{ 2.0f, 0.0f, 0.0f }));
     }
 }
 

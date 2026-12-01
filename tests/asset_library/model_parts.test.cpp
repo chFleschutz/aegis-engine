@@ -8,6 +8,7 @@ namespace
 {
 using aegis::assets::SubAssetKeys;
 using aegis::detail::modelPartKeys;
+using aegis::detail::modelShape;
 using aegis::detail::ModelShape;
 using Strings = std::vector<std::string>;
 
@@ -15,6 +16,28 @@ auto mesh(std::string name, std::vector<bool> fileMaterial) -> ModelShape::Mesh
 {
     return { .name = std::move(name), .fileMaterial = std::move(fileMaterial) };
 }
+}
+
+TEST_SUITE("detail::modelShape")
+{
+    TEST_CASE("names the materials and marks each primitive that names one of them")
+    {
+        aegis::assets::ModelData model;
+        model.materials.push_back({ .name = "Body" });
+        model.materials.push_back({ .name = "Glass" });
+        auto& helmet = model.meshes.emplace_back(aegis::assets::ModelMesh{ .name = "Helmet", .primitives = {} });
+        helmet.primitives.push_back({ .mesh = {}, .material = 1u });
+        helmet.primitives.push_back({ .mesh = {}, .material = std::nullopt });
+        model.meshes.push_back({ .name = "Visor", .primitives = { { .mesh = {}, .material = 0u } } });
+
+        const auto shape = modelShape(model);
+        CHECK(shape.materials == Strings{ "Body", "Glass" });
+        REQUIRE(shape.meshes.size() == 2);
+        CHECK(shape.meshes[0].name == "Helmet");
+        CHECK(shape.meshes[0].fileMaterial == std::vector<bool>{ true, false });
+        CHECK(shape.meshes[1].name == "Visor");
+        CHECK(shape.meshes[1].fileMaterial == std::vector<bool>{ true });
+    }
 }
 
 TEST_SUITE("detail::modelPartKeys")

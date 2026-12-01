@@ -126,6 +126,7 @@ public:
                 .load = [this](AssetId id) { return loadAudioClip(id); },
                 .fallback = {}, // A missing clip is silent
             }),
+            m_cache.registerLoader<assets::CollisionMesh>({ .load = [this](AssetId id) { return loadCollisionMesh(id); } }),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
             // file's scene was logged by its model.
             m_cache.registerLoader<serialize::Scene>({
@@ -287,6 +288,7 @@ private:
             m_cache.registerLoader<assets::Environment>(noDeviceLoader<assets::Environment>()),
             m_cache.registerLoader<assets::Model>(noDeviceLoader<assets::Model>()),
             m_cache.registerLoader<assets::AudioClip>({ .load = [this](AssetId id) { return loadAudioClip(id); } }),
+            m_cache.registerLoader<assets::CollisionMesh>({ .load = [this](AssetId id) { return loadCollisionMesh(id); } }),
             m_cache.registerLoader<serialize::Scene>({
                 .load = [this](AssetId id) { return loadSceneAsset(id); },
                 .fallback = [this](AssetId id) { return sceneFallback(id); },
@@ -361,6 +363,8 @@ private:
         {
             if (filled.contains(part))
             {
+                // The model's load filled its GPU types; a mesh's collision mesh reads the file again
+                m_cache.reload<assets::CollisionMesh>(part);
                 result.reloaded.push_back(part);
                 result.resync = true;
             }
@@ -453,6 +457,50 @@ private:
         return std::make_shared<assets::AudioClip>(std::move(*clip));
     }
 
+    // A mesh part's triangles, read from its model's import (the import cache's entry if there is one) and found by
+    // the key its StaticMesh has: no device, and none of the model's GPU parts are made.
+    auto loadCollisionMesh(AssetId id) -> Loaded<assets::CollisionMesh>
+    {
+        const auto* found = m_database.find(id);
+        if (!found)
+            return std::unexpected{ "no asset has this ID" };
+        const auto& part = *found;
+        if (part.key.empty())
+            return std::unexpected{ std::format("'{}' is a file, not a mesh part", part.path) };
+        if (part.type != assets::StaticMesh::assetType)
+            return std::unexpected{ std::format("'{}' / {} is a {} part, not a mesh part", part.path, part.key, part.type) };
+        const auto ownerId = m_database.find(part.root, part.path);
+        const auto* owner = ownerId ? m_database.find(*ownerId) : nullptr;
+        if (!owner || !isModelFile(*owner))
+            return std::unexpected{ std::format("'{}' is not a model file", part.path) };
+
+        auto imported = m_importCache.loadModel(m_database.absolutePath(*owner), owner->settings);
+        if (!imported)
+            return std::unexpected{ assets::describe(imported.error()) };
+        // The keys loadModel gives the parts
+        assets::SubAssetKeys keys{ owner->settings.strictNames };
+        auto imageKeys = assets::embeddedImageKeys(imported->model, keys);
+        if (!imageKeys)
+            return std::unexpected{ assets::describe(imageKeys.error()) };
+        auto partKeys = detail::modelPartKeys(*imageKeys, detail::modelShape(imported->model), keys);
+        if (!partKeys)
+            return std::unexpected{ assets::describe(partKeys.error()) };
+        for (std::size_t i = 0; i < partKeys->meshes.size(); ++i)
+        {
+            const auto primitive = std::ranges::find(partKeys->meshes[i], part.key);
+            if (primitive == partKeys->meshes[i].end())
+                continue;
+            const auto& mesh = imported->model.meshes[i].primitives[static_cast<std::size_t>(primitive - partKeys->meshes[i].begin())].mesh;
+            auto collision = std::make_shared<assets::CollisionMesh>();
+            collision->positions.reserve(mesh.vertices.size());
+            for (const auto& vertex : mesh.vertices)
+                collision->positions.push_back(vertex.position);
+            collision->indices = mesh.indices;
+            return collision;
+        }
+        return std::unexpected{ std::format("'{}' has no mesh '{}'", part.path, part.key) };
+    }
+
     auto loadEnvironment(AssetId id) -> Loaded<assets::Environment>
     {
         const auto* entry = m_database.find(id);
@@ -494,6 +542,7 @@ private:
         if (!imageKeys)
             return std::unexpected{ assets::describe(imageKeys.error()) };
         assets::applyEmbeddedImageSettings(sidecar.sidecar, *imageKeys, imported->model);
+        const auto shape = detail::modelShape(imported->model);
         const auto externalTexture = [this](const assets::ModelImage& image) {
             return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
         };
@@ -504,7 +553,7 @@ private:
             return std::unexpected{ assets::describe(model.error()) };
 
         auto shared = std::make_shared<assets::Model>(std::move(*model));
-        if (auto registered = registerParts(entry, std::move(sidecar), keys, *imageKeys, *shared); !registered)
+        if (auto registered = registerParts(entry, std::move(sidecar), keys, *imageKeys, shape, *shared); !registered)
             return std::unexpected{ assets::describe(registered.error()) };
         return shared;
     }
@@ -714,27 +763,17 @@ private:
 
     // Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
     // recorded in it), fills their slots, and points the model's primitives at those slots. 'keys' already has
-    // the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys).
+    // the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys); 'shape' is the import's
+    // (detail::modelShape), which the parts' keys depend on.
     auto registerParts(const assets::AssetEntry& entry, ModelSidecar modelSidecar, assets::SubAssetKeys& keys,
-        std::span<const std::string> imageKeys, assets::Model& model) -> std::expected<void, assets::Error>
+        std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>
     {
         auto& [sidecar, keepReason] = modelSidecar;
         const auto known = sidecar.subAssets.size();
 
-        // The parts' keys depend on the names and on which primitives have a material of the file
         std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
-        detail::ModelShape shape;
         for (const auto& material : model.materials)
-        {
-            shape.materials.push_back(material.name);
             materialRefs.emplace(material.material.get(), AssetRef<assets::Material>{});
-        }
-        for (const auto& mesh : model.meshes)
-        {
-            auto& meshShape = shape.meshes.emplace_back(detail::ModelShape::Mesh{ .name = mesh.name, .fileMaterial = {} });
-            for (const auto& primitive : mesh.primitives)
-                meshShape.fileMaterial.push_back(materialRefs.contains(primitive.material.get()));
-        }
         auto partKeys = detail::modelPartKeys(imageKeys, shape, keys);
         if (!partKeys)
             return std::unexpected{ std::move(partKeys.error()) };

@@ -95,6 +95,14 @@ public:
         return reloaded;
     }
 
+    /// @brief reload of 'id' as the type T only.
+    /// @return Whether it reloaded it: false if T has no slot of 'id', or a pending one, or its loader is not ready.
+    template<Asset T>
+    auto reload(assets::AssetId id, bool logFailures = true) -> bool
+    {
+        return reloadAs<T>(id, logFailures);
+    }
+
     /// @brief Whether the type T has a loader.
     template<Asset T>
     [[nodiscard]] auto hasLoader() const -> bool

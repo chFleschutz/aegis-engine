@@ -19,6 +19,7 @@ target_sources(
             FILES
                 asset_database.cppm
                 audio_clip.cppm
+                collision_mesh.cppm
                 asset_id.cppm
                 asset_key.cppm
                 asset_ref.cppm
