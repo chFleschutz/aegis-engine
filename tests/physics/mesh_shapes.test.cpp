@@ -183,13 +183,18 @@ TEST_SUITE("physics::mesh shapes")
         const auto broken = fixture.add("Broken", {}, MeshShape{ .mesh = loaded(pastTheEnd) }, std::nullopt);
         const auto collinear = fixture.add("Collinear", {}, ConvexShape{ .mesh = loaded(line) }, RigidBody{});
         const auto noTriangles = fixture.add("NoTriangles", {}, MeshShape{ .mesh = loaded(cubeCorners()) }, std::nullopt);
+        // A failed slot may still hold a value (a fallback); the system builds no shape of it.
+        const auto failedSlot = std::make_shared<assets::AssetSlot<CollisionMesh>>(
+            assets::AssetSlot<CollisionMesh>{ assets::AssetState::Failed, std::make_shared<CollisionMesh>(floorMesh()), "missing file" });
+        const auto failed = fixture.add("Failed", {}, MeshShape{ .mesh = AssetRef<CollisionMesh>{ assets::AssetId::generate(), failedSlot } }, std::nullopt);
         WarningCapture capture;
         fixture.world.begin();
 
         CHECK(fixture.system().bodyCount() == 0);
-        for (const auto entity : { none, pending, broken, collinear, noTriangles })
+        for (const auto entity : { none, pending, broken, collinear, noTriangles, failed })
             CHECK_FALSE(fixture.system().hasBody(entity));
-        REQUIRE(capture.warnings.size() == 5);
+        REQUIRE(capture.warnings.size() == 6);
+        CHECK(capture.warnings.back().contains("missing file"));
         for (const auto& warning : capture.warnings)
             CHECK(warning.contains("has no body"));
     }
