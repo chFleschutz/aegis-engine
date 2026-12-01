@@ -389,7 +389,7 @@ void Engine::setUpWorld(world::World& world)
         world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
     else
         world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
-    world.addSystem<physics::PhysicsSystem>();                               // After the scripts, whose fixed steps move kinematic bodies
+    world.addSystem<physics::PhysicsSystem>(m_collisionLayers);              // After the scripts, whose fixed steps move kinematic bodies
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
     if (m_spawner)
@@ -688,6 +688,7 @@ auto Engine::loadProjectFile() -> std::expected<void, EngineError>
         m_platform->input->setMap(std::move(file->input));
     else
         m_platform->headlessInput.setMap(std::move(file->input));
+    m_collisionLayers = std::move(file->physics);
     return {};
 }
 

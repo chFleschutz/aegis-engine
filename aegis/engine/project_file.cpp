@@ -1,6 +1,7 @@
 module aegis.project_file;
 
 import std;
+import aegis.physics;
 import aegis.platform;
 import aegis.reflect;
 import aegis.serialize;
@@ -140,6 +141,66 @@ auto readInput(const Node& input) -> Result<platform::InputMap>
     }
     return map;
 }
+
+auto readLayerName(const Node& node, std::string_view what) -> Result<std::string_view>
+{
+    if (auto kind = expectKind(node, Node::Kind::String, what); !kind)
+        return std::unexpected{ std::move(kind.error()) };
+    return std::string_view{ node.text };
+}
+
+auto readPhysics(const Node& physicsNode) -> Result<physics::CollisionLayers>
+{
+    if (auto kind = expectKind(physicsNode, Node::Kind::Object, "'physics'"); !kind)
+        return std::unexpected{ std::move(kind.error()) };
+    if (auto keys = checkKeys(physicsNode, "'physics'", { "layers", "ignore" }); !keys)
+        return std::unexpected{ std::move(keys.error()) };
+
+    physics::CollisionLayers layers;
+    if (const auto* names = physicsNode.find("layers"))
+    {
+        if (auto kind = expectKind(*names, Node::Kind::Array, "'layers'"); !kind)
+            return std::unexpected{ std::move(kind.error()) };
+        for (const auto& item : names->items)
+        {
+            auto name = readLayerName(item, "a layer");
+            if (!name)
+                return std::unexpected{ std::move(name.error()) };
+            if (name->empty())
+                return makeError(ErrorCode::InvalidData, "a layer needs a name", item.line);
+            if (layers.index(*name))
+                return makeError(ErrorCode::InvalidData, std::format("the layer '{}' is named twice", *name), item.line);
+            if (layers.count() == physics::CollisionLayers::MAX_LAYERS)
+                return makeError(ErrorCode::InvalidData, std::format("'layers': '{}' is one too many, {} layers at most with Default", *name, physics::CollisionLayers::MAX_LAYERS), item.line);
+            layers.add(*name);
+        }
+    }
+    if (const auto* ignore = physicsNode.find("ignore"))
+    {
+        if (auto kind = expectKind(*ignore, Node::Kind::Array, "'ignore'"); !kind)
+            return std::unexpected{ std::move(kind.error()) };
+        for (const auto& pair : ignore->items)
+        {
+            if (auto kind = expectKind(pair, Node::Kind::Array, "a pair in 'ignore'"); !kind)
+                return std::unexpected{ std::move(kind.error()) };
+            if (pair.items.size() != 2)
+                return makeError(ErrorCode::InvalidData, std::format("a pair in 'ignore' names two layers, not {}", pair.items.size()), pair.line);
+            std::array<std::string_view, 2> names;
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                const auto& item = pair.items[i];
+                auto name = readLayerName(item, "a layer in 'ignore'");
+                if (!name)
+                    return std::unexpected{ std::move(name.error()) };
+                if (name->empty() || !layers.index(*name))
+                    return makeError(ErrorCode::InvalidData, std::format("'ignore': unknown layer '{}'", *name), item.line);
+                names[i] = *name;
+            }
+            layers.ignore(names[0], names[1]);
+        }
+    }
+    return layers;
+}
 }
 
 auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>
@@ -149,7 +210,7 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         return std::unexpected{ std::move(root.error()) };
     if (auto kind = expectKind(*root, Node::Kind::Object, "the project file"); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(*root, "the project file", { "input" }); !keys)
+    if (auto keys = checkKeys(*root, "the project file", { "input", "physics" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
 
     ProjectFile file;
@@ -159,6 +220,13 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         if (!map)
             return std::unexpected{ std::move(map.error()) };
         file.input = std::move(*map);
+    }
+    if (const auto* physicsNode = root->find("physics"))
+    {
+        auto layers = readPhysics(*physicsNode);
+        if (!layers)
+            return std::unexpected{ std::move(layers.error()) };
+        file.physics = std::move(*layers);
     }
     return file;
 }
