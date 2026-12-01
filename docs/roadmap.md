@@ -126,19 +126,17 @@ target beyond the render tests: what it lacks becomes issues here.
 
 **Open milestones and next targets,** in working order by area; milestones whose areas don't overlap
 run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-milestone/SKILL.md#milestone-rules)).
-- **Render areas** (`render_graph`, `render_passes`, `renderer`, `rhi`): [M24 Render-graph boundaries](https://github.com/chFleschutz/aegis-engine/milestone/25)
-  (the graph off the renderer, one view plan, batched barriers, the `render_passes` namespace). Beside it, in
-  the free `rhi` area, [M26 RHI hardening](https://github.com/chFleschutz/aegis-engine/milestone/27)
+- **Render areas** (`render_graph`, `render_passes`, `renderer`, `rhi`): [M26 RHI hardening](https://github.com/chFleschutz/aegis-engine/milestone/27)
   (the rhi's known faults fixed and its contracts explicit before threads arrive); its `ResourceState` split
-  ([#386](https://github.com/chFleschutz/aegis-engine/issues/386)) waits for M24's `render_passes` work, and its threading contract
+  ([#386](https://github.com/chFleschutz/aegis-engine/issues/386)) also holds `render_graph` and `render_passes`, and its threading contract
   ([#345](https://github.com/chFleschutz/aegis-engine/issues/345)) gates the job system. Then:
   - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19)) and clustered light culling ([#22](https://github.com/chFleschutz/aegis-engine/issues/22)).
-- **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M25 Content layers](https://github.com/chFleschutz/aegis-engine/milestone/26)
-  (asset library and scripting tests, the world off the GPU stack, generic asset resolving, `Engine`'s
-  service structs). Beside it, in the free `physics` area, [M27 Physics gameplay](https://github.com/chFleschutz/aegis-engine/milestone/28)
-  (forces and impulses, sensors, collision layers, mesh and convex colliders, checked by `aegis-test --gameplay`); its
-  collision-mesh asset ([#568](https://github.com/chFleschutz/aegis-engine/issues/568)) is `area/assets` and waits for M25's
-  [#347](https://github.com/chFleschutz/aegis-engine/issues/347). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
+- **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M27 Physics gameplay](https://github.com/chFleschutz/aegis-engine/milestone/28)
+  (forces and impulses, sensors, collision layers, mesh and convex colliders, checked by `aegis-test --gameplay`), in
+  `physics`, with its collision-mesh asset ([#568](https://github.com/chFleschutz/aegis-engine/issues/568)) in `assets`. Beside it, in
+  the free `editor` area, [M28 Editor workflow](https://github.com/chFleschutz/aegis-engine/milestone/29) (a command palette,
+  context menus, log lines linked to their subject, multi-edit, copy and paste of entities, and the picking and
+  play-order bugs). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
 - The vertical slice needs the targets of both; plan it once they are done.
 
 **[M8. Verification tiers](https://github.com/chFleschutz/aegis-engine/milestone/8?closed=1)** (P9, done) added local reference-image comparison and the CI

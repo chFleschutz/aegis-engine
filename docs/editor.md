@@ -1,6 +1,6 @@
 # Editor: architecture, features and implementation plan
 
-Status: **in progress.** E1 ([#83]) is merged; the [M10 milestone][m10] tracks the rest. It plans the
+Status: **M10 is done**: every E- and R-item has merged, and [M28][m28] works on the editor workflow. It plans the
 editor that M9 ([`0007-engine-hosts-the-game.md`](adr/0007-engine-hosts-the-game.md)) splits off and M10 builds.
 It builds on the launcher, the type registry and play-in-editor of that ADR, and on
 [`asset-system.md`](asset-system.md) ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md): asset IDs, scene files, `World` vs `Scene`). It fixes how the editor is
@@ -24,9 +24,9 @@ the issues cite and links them, and doesn't repeat their content lists.
 
 The code is the reference for the current state; this section only says which plan items are done.
 
-- **Done:** E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8, [#204]), E2 ([#200]), E3 ([#133]), the field half of E4 ([#165]: `undo_stack`, Ctrl+Z / Ctrl+Y, the Edit menu), E6 ([#202]: the Assets panel, now Content; opening a scene doesn't ask about unsaved changes until [#166]), R1 and R2 ([#191]), R10 ([#196]), R12 ([#198]), R13 ([#199]), R14 ([#132]).
-- **Open:** every other R- and E-item, each in its issue (see "Runtime prerequisites" and
-  "Implementation plan").
+- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]) and asset hot reload ([#143]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]).
+- **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]), context menus (UX-7, [#313]), log lines linked to their subject (UX-9, [#315]), multi-edit (UX-12, [#582]) and copy and paste of entities ([#583]).
+- **Not planned yet:** the rest of the nice-to-have list below and of the UX review (UX-11, UX-13 to UX-17); each gets an issue once it is planned.
 
 The editor started from about 900 lines of legacy code attached as a `core::Layer`, with its UI built
 inside the render graph, selection by `world::Entity` and hand-written type lists. E1 replaced the
@@ -633,14 +633,14 @@ scope, "done when" and verification; this table only orders them and names the R
 | Step | Issue | Needs | What it gives |
 |---|---|---|---|
 | E1 | [#83] (merged) | R3, R4, R8 | The shell, the editor as two libraries, today's panels; the actions, theme, fonts and Reset Layout came with E8 |
-| E2 | [#200] | R5, R6 | Viewport, editor camera, gizmo in the viewport, picking |
-| E3 | [#133] | R1, R2 | Inspector and Add menus generated from the type registry |
-| E4 | [#165] (fields), [#201] (structure) | R9, R11 | Undo and redo of every edit |
-| E5 | [#166] | R7, R10, R12 | Scene files, play-in-editor |
-| E6 | [#202] | R10 | Asset browser |
-| E7 | [#203] | R13 | Console, status bar, preferences |
-| E8 | [#204] | R12 | The UI design: theme, fonts, layout, actions, tuned on real scenes. **Required, not optional** |
-| E9 | [#205] | | The headless editor smoke test, extended by each step |
+| E2 | [#200] (merged) | R5, R6 | Viewport, editor camera, gizmo in the viewport, picking |
+| E3 | [#133] (merged) | R1, R2 | Inspector and Add menus generated from the type registry |
+| E4 | [#165] (fields), [#201] (structure), both merged | R9, R11 | Undo and redo of every edit |
+| E5 | [#166] (merged) | R7, R10, R12 | Scene files, play-in-editor |
+| E6 | [#202] (merged) | R10 | Asset browser |
+| E7 | [#203] (merged) | R13 | Console, status bar, preferences |
+| E8 | [#204] (merged) | R12 | The UI design: theme, fonts, layout, actions, tuned on real scenes. **Required, not optional** |
+| E9 | [#205] (merged) | | The headless editor smoke test, extended by each step |
 
 **Then:** [#172] (the legacy core goes) and [#85] (`aegis.base` becomes `aegis.core`), as planned in M9.
 After M10: the nice-to-have list, starting with [#141], [#142] and [#143], which build on E3–E6.
@@ -698,12 +698,18 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#203]: https://github.com/chFleschutz/aegis-engine/issues/203
 [#204]: https://github.com/chFleschutz/aegis-engine/issues/204
 [#205]: https://github.com/chFleschutz/aegis-engine/issues/205
+[#307]: https://github.com/chFleschutz/aegis-engine/issues/307
+[#312]: https://github.com/chFleschutz/aegis-engine/issues/312
+[#313]: https://github.com/chFleschutz/aegis-engine/issues/313
+[#314]: https://github.com/chFleschutz/aegis-engine/issues/314
+[#315]: https://github.com/chFleschutz/aegis-engine/issues/315
+[#582]: https://github.com/chFleschutz/aegis-engine/issues/582
+[#583]: https://github.com/chFleschutz/aegis-engine/issues/583
 [#225]: https://github.com/chFleschutz/aegis-engine/issues/225
 [#245]: https://github.com/chFleschutz/aegis-engine/issues/245
 [#275]: https://github.com/chFleschutz/aegis-engine/issues/275
 [#279]: https://github.com/chFleschutz/aegis-engine/issues/279
 [#281]: https://github.com/chFleschutz/aegis-engine/issues/281
-[#307]: https://github.com/chFleschutz/aegis-engine/issues/307
 [#321]: https://github.com/chFleschutz/aegis-engine/issues/321
 [#322]: https://github.com/chFleschutz/aegis-engine/issues/322
 [#323]: https://github.com/chFleschutz/aegis-engine/issues/323
@@ -712,3 +718,4 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
+[m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
