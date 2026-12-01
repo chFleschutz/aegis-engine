@@ -32,6 +32,10 @@ export namespace aegis::physics
 /// - An entity's pose (at begin, for a kinematic body, and its parent's for the write) is composed from the Transforms
 ///   of it and its ancestors, as the TransformSystem computes its GlobalTransform: the GlobalTransforms themselves are
 ///   not computed yet at begin and lag a frame behind a script that moved them.
+/// - A MeshShape or ConvexShape is built once per collision mesh (its asset's slot) while the world plays and serves
+///   every entity and scale that names it; a mesh reloaded meanwhile changes the bodies at the next begin. A MeshShape
+///   on a dynamic or kinematic body, or a mesh that isn't loaded or makes no shape, leaves its entity without a body
+///   (with a warning).
 /// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
 ///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note It makes itself the registry's context (world::Registry::setContext), where the engine's other code finds it.

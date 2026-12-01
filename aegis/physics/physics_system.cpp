@@ -23,6 +23,8 @@ module;
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -36,6 +38,7 @@ module;
 module aegis.physics;
 
 import std;
+import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 import aegis.world;
@@ -358,55 +361,133 @@ auto toJolt(MotionType type) -> JPH::EMotionType
     return JPH::EMotionType::Static;
 }
 
+// The shape Jolt made, or its error.
+auto created(const JPH::ShapeSettings::ShapeResult& result) -> std::expected<JPH::ShapeRefC, std::string>
+{
+    if (result.HasError())
+        return std::unexpected{ std::string{ result.GetError().c_str() } };
+    return result.Get();
+}
+
+// A collision mesh as a Jolt shape in the mesh's own space: its triangles (a MeshShape) or the convex hull of its
+// positions (a ConvexShape), or why it can't be made.
+auto buildMeshShape(const assets::CollisionMesh& mesh, bool convex) -> std::expected<JPH::ShapeRefC, std::string>
+{
+    if (convex)
+    {
+        JPH::Array<JPH::Vec3> points;
+        points.reserve(mesh.positions.size());
+        for (const auto& position : mesh.positions)
+            points.push_back(toJolt(position));
+        const JPH::Ref<JPH::ConvexHullShapeSettings> settings = new JPH::ConvexHullShapeSettings{ points };
+        return created(settings->Create());
+    }
+
+    if (mesh.indices.empty() || mesh.indices.size() % 3 != 0)
+        return std::unexpected{ std::format("a triangle mesh needs three indices per triangle, not {} indices", mesh.indices.size()) };
+    // Jolt reads the vertices of each triangle before it checks the indices (MeshShapeSettings::Sanitize).
+    const auto past = std::ranges::find_if(mesh.indices, [&mesh](std::uint32_t index) { return index >= mesh.positions.size(); });
+    if (past != mesh.indices.end())
+        return std::unexpected{ std::format("the mesh's index {} is past its {} positions", *past, mesh.positions.size()) };
+    JPH::VertexList vertices;
+    vertices.reserve(mesh.positions.size());
+    for (const auto& position : mesh.positions)
+        vertices.push_back(JPH::Float3{ position.x, position.y, position.z });
+    JPH::IndexedTriangleList triangles;
+    triangles.reserve(mesh.indices.size() / 3);
+    for (std::size_t first = 0; first < mesh.indices.size(); first += 3)
+        triangles.push_back(JPH::IndexedTriangle{ mesh.indices[first], mesh.indices[first + 1], mesh.indices[first + 2], 0 });
+    const JPH::Ref<JPH::MeshShapeSettings> settings = new JPH::MeshShapeSettings{ std::move(vertices), std::move(triangles) };
+    return created(settings->Create());
+}
+
+// The shapes of the collision meshes the colliders name, each built once per mesh (its asset's slot) and kind. A shape
+// is built from what the slot holds when first asked for, so a reloaded mesh changes it only after clear().
+class MeshShapes
+{
+public:
+    auto get(const assets::AssetRef<assets::CollisionMesh>& mesh, bool convex) -> std::expected<JPH::ShapeRefC, std::string>
+    {
+        if (mesh.state() == assets::AssetState::Failed)
+            return std::unexpected{ std::format("its collision mesh {} failed to load: {}", mesh.id(), mesh.slot()->message) };
+        if (!mesh)
+        {
+            if (!mesh.id().valid() && !mesh.slot())
+                return std::unexpected{ std::string{ "it names no collision mesh" } };
+            return std::unexpected{ std::format("its collision mesh {} is not loaded", mesh.id()) };
+        }
+
+        const Key key{ mesh.slot().get(), convex };
+        if (const auto found = m_shapes.find(key); found != m_shapes.end())
+            return found->second.shape;
+        auto shape = buildMeshShape(*mesh, convex);
+        if (!shape)
+            return shape;
+        // The entry keeps the slot, so no other slot takes its address while the shape is cached.
+        m_shapes.emplace(key, Entry{ .slot = mesh.slot(), .shape = *shape });
+        return shape;
+    }
+
+    void clear() { m_shapes.clear(); }
+
+private:
+    using Key = std::pair<const assets::AssetSlot<assets::CollisionMesh>*, bool>;
+
+    struct Entry
+    {
+        std::shared_ptr<const assets::AssetSlot<assets::CollisionMesh>> slot;
+        JPH::ShapeRefC shape;
+    };
+
+    std::map<Key, Entry> m_shapes;
+};
+
 // The shape before the entity's scale, centered on the collider's offset, or why it can't be made.
-auto unscaledShape(const Collider& collider) -> std::expected<JPH::ShapeRefC, std::string>
+auto unscaledShape(const Collider& collider, MeshShapes& meshShapes) -> std::expected<JPH::ShapeRefC, std::string>
 {
     // The cylinder of Jolt's capsule runs along its Y axis; ours stands along math::world::up (Z).
     auto rotation = JPH::Quat::sIdentity();
     const auto made = core::match(
         collider.shape,
-        [](const BoxShape& box) -> std::expected<JPH::ShapeSettings::ShapeResult, std::string> {
+        [](const BoxShape& box) -> std::expected<JPH::ShapeRefC, std::string> {
             const auto& h = box.halfExtents;
             if (!(h.x > 0.0f && h.y > 0.0f && h.z > 0.0f))
                 return std::unexpected{ std::format("a box needs half extents above zero, not ({}, {}, {})", h.x, h.y, h.z) };
             const float convexRadius = std::min({ JPH::cDefaultConvexRadius, h.x, h.y, h.z });
             const JPH::Ref<JPH::BoxShapeSettings> settings = new JPH::BoxShapeSettings{ toJolt(h), convexRadius };
-            return settings->Create();
+            return created(settings->Create());
         },
-        [](const SphereShape& sphere) -> std::expected<JPH::ShapeSettings::ShapeResult, std::string> {
+        [](const SphereShape& sphere) -> std::expected<JPH::ShapeRefC, std::string> {
             if (!(sphere.radius > 0.0f))
                 return std::unexpected{ std::format("a sphere needs a radius above zero, not {}", sphere.radius) };
             const JPH::Ref<JPH::SphereShapeSettings> settings = new JPH::SphereShapeSettings{ sphere.radius };
-            return settings->Create();
+            return created(settings->Create());
         },
-        [&rotation](const CapsuleShape& capsule) -> std::expected<JPH::ShapeSettings::ShapeResult, std::string> {
+        [&rotation](const CapsuleShape& capsule) -> std::expected<JPH::ShapeRefC, std::string> {
             if (!(capsule.radius > 0.0f && capsule.halfHeight > 0.0f))
                 return std::unexpected{
                     std::format("a capsule needs a radius and half height above zero, not {} and {}", capsule.radius, capsule.halfHeight)
                 };
             rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI);
             const JPH::Ref<JPH::CapsuleShapeSettings> settings = new JPH::CapsuleShapeSettings{ capsule.halfHeight, capsule.radius };
-            return settings->Create();
-        });
+            return created(settings->Create());
+        },
+        [&meshShapes](const MeshShape& triangles) { return meshShapes.get(triangles.mesh, false); },
+        [&meshShapes](const ConvexShape& hull) { return meshShapes.get(hull.mesh, true); });
     if (!made)
-        return std::unexpected{ made.error() };
-    if (made->HasError())
-        return std::unexpected{ std::string{ made->GetError().c_str() } };
+        return made;
 
     const auto offset = toJolt(collider.offset);
     if (offset.IsNearZero() && rotation.IsClose(JPH::Quat::sIdentity()))
-        return made->Get();
-    const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{ offset, rotation, made->Get() };
-    const auto result = placed->Create();
-    if (result.HasError())
-        return std::unexpected{ std::string{ result.GetError().c_str() } };
-    return result.Get();
+        return made;
+    const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{ offset, rotation, *made };
+    return created(placed->Create());
 }
 
 // The collider's shape scaled by the entity's global scale (made valid for the shape: a sphere scales uniformly).
-auto makeShape(const Collider& collider, const math::Float3& scale) -> std::expected<JPH::ShapeRefC, std::string>
+auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& meshShapes) -> std::expected<JPH::ShapeRefC, std::string>
 {
-    auto shape = unscaledShape(collider);
+    auto shape = unscaledShape(collider, meshShapes);
     if (!shape)
         return shape;
     const auto joltScale = toJolt(scale);
@@ -537,6 +618,7 @@ struct PhysicsSystem::Impl
     std::unordered_map<entt::entity, Character> characters;
     std::vector<entt::entity> pending;    // Entities whose Collider or RigidBody came or went since the last step
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
+    MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
     bool running{ false };                // Between onBegin and onReset: bodies exist and follow the signals
 
@@ -660,6 +742,7 @@ struct PhysicsSystem::Impl
         pending.clear();
         touching.clear();
         contacts.take();
+        meshShapes.clear();
     }
 
     // Gives the entity a character for its CharacterController, or else a body for its Collider, replacing the one it
@@ -688,11 +771,15 @@ struct PhysicsSystem::Impl
         const auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
 
         const auto& collider = registry.get<Collider>(entity);
-        auto shape = makeShape(collider, pose.scale);
+        if (motionType != MotionType::Static && std::holds_alternative<MeshShape>(collider.shape))
+        {
+            log::warn("The entity '{}' has no body: a triangle mesh can only be static (give a moving body a convex hull)", nameOf(registry, entity));
+            return;
+        }
+        auto shape = makeShape(collider, pose.scale, meshShapes);
         if (!shape)
         {
-            const auto* name = registry.has<Name>(entity) ? &registry.get<Name>(entity).name : nullptr;
-            log::warn("The entity '{}' has no body: {}", name ? *name : std::string{}, shape.error());
+            log::warn("The entity '{}' has no body: {}", nameOf(registry, entity), shape.error());
             return;
         }
 

@@ -258,7 +258,7 @@ An entity's presence in its world's physics, made by the `PhysicsSystem` for eac
 _Avoid_: physics object, actor
 
 **Collider**:
-The component that gives an entity's body its shape (box, sphere or capsule) at an offset, scaled by the entity's global scale. A `Collider` alone makes a static body.
+The component that gives an entity's body its shape (box, sphere, capsule, the triangles of a mesh part, which only a static body may use, or their convex hull) at an offset, scaled by the entity's global scale. A `Collider` alone makes a static body.
 _Avoid_: collision shape, hitbox
 
 **RigidBody**:

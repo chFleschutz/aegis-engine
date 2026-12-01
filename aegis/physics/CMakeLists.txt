@@ -19,11 +19,11 @@ target_sources(
     PRIVATE ${PHYSICS_SOURCES}
 )
 
-# PUBLIC: the module interfaces import aegis.math, aegis.reflect and aegis.world.
+# PUBLIC: the module interfaces import aegis.assets.data, aegis.math, aegis.reflect and aegis.world.
 # PRIVATE: Jolt's headers are included only in the .cpp files; its public defines reach them through this link.
 target_link_libraries(
     aegis-physics
-    PUBLIC aegis-math aegis-reflect aegis-world
+    PUBLIC aegis-assets-data aegis-math aegis-reflect aegis-world
     PRIVATE aegis-core Jolt
 )
 

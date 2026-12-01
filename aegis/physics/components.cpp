@@ -1,6 +1,7 @@
 module aegis.physics;
 
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import aegis.world;
@@ -23,6 +24,8 @@ void setShapeType(Collider& collider, ShapeType type)
     case ShapeType::Box: collider.shape = BoxShape{}; break;
     case ShapeType::Sphere: collider.shape = SphereShape{}; break;
     case ShapeType::Capsule: collider.shape = CapsuleShape{}; break;
+    case ShapeType::Mesh: collider.shape = MeshShape{}; break;
+    case ShapeType::Convex: collider.shape = ConvexShape{}; break;
     }
 }
 
@@ -67,7 +70,24 @@ void setHalfHeight(Collider& collider, float value)
         capsule->halfHeight = value;
 }
 
-static_assert(std::variant_size_v<ColliderShape> == 3, "name the new shape in ShapeType, setShapeType and the fields");
+auto mesh(const Collider& collider) -> assets::AssetRef<assets::CollisionMesh>
+{
+    if (const auto* triangles = std::get_if<MeshShape>(&collider.shape))
+        return triangles->mesh;
+    if (const auto* hull = std::get_if<ConvexShape>(&collider.shape))
+        return hull->mesh;
+    return {};
+}
+
+void setMesh(Collider& collider, assets::AssetRef<assets::CollisionMesh> value)
+{
+    if (auto* triangles = std::get_if<MeshShape>(&collider.shape))
+        triangles->mesh = std::move(value);
+    else if (auto* hull = std::get_if<ConvexShape>(&collider.shape))
+        hull->mesh = std::move(value);
+}
+
+static_assert(std::variant_size_v<ColliderShape> == 5, "name the new shape in ShapeType, setShapeType and the fields");
 }
 
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -96,6 +116,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .property("halfExtents", halfExtents, setHalfExtents, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Box only: half the size along each axis" })
         .property("radius", radius, setRadius, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Sphere and capsule only" })
         .property("halfHeight", halfHeight, setHalfHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Capsule only: half the length between its caps" })
+        .property("mesh", mesh, setMesh, { .tooltip = "Mesh and convex only: the model's mesh part it collides as" })
         .field("offset", &Collider::offset, { .step = 0.05, .unit = "m", .tooltip = "The shape's center in the entity's space" })
         .field("sensor", &Collider::sensor, { .tooltip = "A trigger volume: reports what enters and leaves it, but nothing collides with it" })
         .field("layer", &Collider::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });

@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.physics;
 import aegis.reflect;
@@ -14,6 +15,8 @@ using physics::BoxShape;
 using physics::CapsuleShape;
 using physics::CharacterController;
 using physics::Collider;
+using physics::ConvexShape;
+using physics::MeshShape;
 using physics::MotionType;
 using physics::RigidBody;
 using physics::SphereShape;
@@ -138,6 +141,62 @@ TEST_SUITE("physics::components")
         REQUIRE(info->set(&collider, "radius", 9.0f).has_value());
         REQUIRE(std::holds_alternative<BoxShape>(collider.shape));
         CHECK(std::get<BoxShape>(collider.shape).halfExtents == math::Float3{ 2.0f });
+    }
+
+    TEST_CASE("loads a saved mesh or convex Collider back the same, naming its collision mesh")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        const assets::AssetId level{ 0x1a2b3c4d5e6f7081 };
+        const assets::AssetId rock{ 0x0f1e2d3c4b5a6978 };
+        world::Registry original;
+        original.add<Collider>(original.create("Level"), Collider{ .shape = MeshShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ level } } });
+        original.add<Collider>(original.create("Rock"), Collider{ .shape = ConvexShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ rock } } });
+        const std::string text = saveText(original, types);
+        CHECK(text.contains(level.toString()));
+        CHECK(text.contains(rock.toString()));
+
+        world::Registry loaded;
+        load(text, types, loaded);
+        CHECK(saveText(loaded, types) == text);
+        const auto& mesh = loaded.get<Collider>(named(loaded, "Level"));
+        REQUIRE(std::holds_alternative<MeshShape>(mesh.shape));
+        CHECK(std::get<MeshShape>(mesh.shape).mesh.id() == level);
+        const auto& hull = loaded.get<Collider>(named(loaded, "Rock"));
+        REQUIRE(std::holds_alternative<ConvexShape>(hull.shape));
+        CHECK(std::get<ConvexShape>(hull.shape).mesh.id() == rock);
+    }
+
+    TEST_CASE("gives the mesh field of a mesh or convex Collider the slot the asset library loads")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        const auto* field = types.find<Collider>()->findField("mesh");
+        REQUIRE(field != nullptr);
+        CHECK(field->kind == reflect::FieldKind::AssetRef);
+        CHECK(field->assetType == "CollisionMesh");
+        CHECK(field->sourceType == "StaticMesh");
+        REQUIRE(field->assetSlot.has_value());
+
+        // What AssetLibrary::resolve does with a reference read from a scene file
+        const assets::AssetId id{ 0x2233445566778899 };
+        Collider collider;
+        REQUIRE(types.find<Collider>()->setText(&collider, "shape", "Convex").has_value());
+        REQUIRE(field->setter(&collider, std::uint64_t{ id.value }).has_value());
+        CHECK_FALSE(field->assetSlot->hasSlot(&collider));
+        const auto loadedMesh = std::make_shared<assets::CollisionMesh>();
+        field->assetSlot->setSlot(&collider,
+            std::make_shared<assets::AssetSlot<assets::CollisionMesh>>(assets::AssetSlot<assets::CollisionMesh>{ assets::AssetState::Ready, loadedMesh, {} }));
+        const auto& mesh = std::get<ConvexShape>(collider.shape).mesh;
+        CHECK(mesh.id() == id);
+        CHECK(mesh.get() == loadedMesh.get());
+
+        // A shape without a mesh reads none and ignores writes.
+        Collider box;
+        CHECK(std::get<std::uint64_t>(field->getter(&box)) == 0);
+        REQUIRE(field->setter(&box, std::uint64_t{ id.value }).has_value());
+        CHECK(std::holds_alternative<BoxShape>(box.shape));
+        CHECK_FALSE(field->assetSlot->hasSlot(&box));
     }
 
     TEST_CASE("loads a saved CharacterController back the same, without its desired velocity and grounded flag")
