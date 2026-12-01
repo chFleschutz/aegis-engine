@@ -1,6 +1,7 @@
 export module aegis.physics:components;
 
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 
@@ -49,15 +50,30 @@ struct CapsuleShape
     float halfHeight{ 0.5f };
 };
 
+/// @brief A static triangle mesh: the triangles of a model's mesh part, as they are. Only a static body may use it (Jolt
+///        can't simulate a moving one); the PhysicsSystem gives a dynamic or kinematic one no body.
+struct MeshShape
+{
+    assets::AssetRef<assets::CollisionMesh> mesh;
+};
+
+/// @brief The convex hull of a model's mesh part: the smallest convex shape around its positions. Any body may use it.
+struct ConvexShape
+{
+    assets::AssetRef<assets::CollisionMesh> mesh;
+};
+
 /// @brief The shapes a Collider can have; a new shape is one more alternative (and its case in the PhysicsSystem)
-using ColliderShape = std::variant<BoxShape, SphereShape, CapsuleShape>;
+using ColliderShape = std::variant<BoxShape, SphereShape, CapsuleShape, MeshShape, ConvexShape>;
 
 /// @brief Names the alternatives of ColliderShape for the editor and the scene file (Collider's 'shape' field)
 enum class ShapeType : std::uint8_t
 {
     Box,
     Sphere,
-    Capsule
+    Capsule,
+    Mesh,
+    Convex
 };
 
 /// @brief The shape an entity collides with, at an offset from its location. The entity's global scale scales it.
@@ -112,8 +128,9 @@ struct CharacterController
 
 /// @brief Registers RigidBody, Collider and CharacterController (see world::registerComponent), so a scene file saves
 ///        them and the editor shows them; CharacterController's desiredVelocity and grounded are not saved.
-/// @note Collider's shape is saved as the fields 'shape' (its ShapeType), 'halfExtents', 'radius' and 'halfHeight'. Each
-///       reads and writes the active shape; one the shape lacks reads as that shape's default and ignores writes.
+/// @note Collider's shape is saved as the fields 'shape' (its ShapeType), 'halfExtents', 'radius', 'halfHeight' and
+///       'mesh'. Each reads and writes the active shape; one the shape lacks reads as that shape's default and ignores
+///       writes. 'mesh' is an asset reference the asset library resolves (reflect::FieldInfo::assetSlot).
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }
 
@@ -134,5 +151,7 @@ struct aegis::reflect::EnumNames<aegis::physics::ShapeType>
         { "Box", aegis::physics::ShapeType::Box },
         { "Sphere", aegis::physics::ShapeType::Sphere },
         { "Capsule", aegis::physics::ShapeType::Capsule },
+        { "Mesh", aegis::physics::ShapeType::Mesh },
+        { "Convex", aegis::physics::ShapeType::Convex },
     });
 };

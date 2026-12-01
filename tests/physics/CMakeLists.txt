@@ -6,9 +6,11 @@ aegis_add_test(
         contacts.test.cpp
         forces.test.cpp
         layers.test.cpp
+        mesh_shapes.test.cpp
         physics_system.test.cpp
         queries.test.cpp
     LIBS
+        aegis-assets-data
         aegis-core
         aegis-physics
         aegis-scripting
