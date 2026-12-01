@@ -19,7 +19,9 @@ Queue::Queue(vk::raii::Queue queue, Semaphore semaphore, std::uint32_t queueFami
 
 auto Queue::submit(const SubmitInfo& info) -> std::expected<TimelineValue, Error>
 {
-    m_currentValue += 1;
+    // Committed only once the submit succeeds: a failed submit signals nothing, so lastSubmitted()
+    // must not name its value (a wait on it would never return).
+    const TimelineValue signalValue = m_currentValue + 1;
 
     vk::SemaphoreSubmitInfo waitInfo{
         .semaphore = *info.waitSemaphore,
@@ -36,7 +38,7 @@ auto Queue::submit(const SubmitInfo& info) -> std::expected<TimelineValue, Error
         // resources, so copies and compute work must be complete when it is signalled.
         vk::SemaphoreSubmitInfo{
             .semaphore = *m_timeline,
-            .value = m_currentValue,
+            .value = signalValue,
             .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
         },
         vk::SemaphoreSubmitInfo{
@@ -58,12 +60,13 @@ auto Queue::submit(const SubmitInfo& info) -> std::expected<TimelineValue, Error
     if (auto result = m_queue.submit2(submitInfo); !result.has_value())
         return makeError(toRHI(result.error()));
 
-    return std::expected<std::uint64_t, Error>{ m_currentValue };
+    m_currentValue = signalValue;
+    return m_currentValue;
 }
 
 auto Queue::submit(const CommandBuffer& cmd) -> std::expected<TimelineValue, Error>
 {
-    m_currentValue += 1;
+    const TimelineValue signalValue = m_currentValue + 1;
 
     vk::CommandBufferSubmitInfo cmdInfo{
         .commandBuffer = *cmd,
@@ -71,7 +74,7 @@ auto Queue::submit(const CommandBuffer& cmd) -> std::expected<TimelineValue, Err
 
     vk::SemaphoreSubmitInfo signalInfo{
         .semaphore = *m_timeline,
-        .value = m_currentValue,
+        .value = signalValue,
         .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
     };
 
@@ -87,7 +90,8 @@ auto Queue::submit(const CommandBuffer& cmd) -> std::expected<TimelineValue, Err
     if (auto result = m_queue.submit2(submitInfo); !result.has_value())
         return makeError(toRHI(result.error()));
 
-    return std::expected<TimelineValue, Error>{ m_currentValue };
+    m_currentValue = signalValue;
+    return m_currentValue;
 }
 
 auto Queue::wait(TimelineValue timePoint) const -> bool
