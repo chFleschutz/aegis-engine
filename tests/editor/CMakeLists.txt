@@ -18,10 +18,12 @@ aegis_add_test(
         inspector.test.cpp
         material_document.test.cpp
         overrides.test.cpp
+        palette.test.cpp
         picking.test.cpp
         play.test.cpp
         preferences.test.cpp
         property_model.test.cpp
+        recent_picks.test.cpp
         recent_scenes.test.cpp
         scene_document.test.cpp
         scene_file.test.cpp

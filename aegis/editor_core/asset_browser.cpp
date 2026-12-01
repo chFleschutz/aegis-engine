@@ -116,6 +116,25 @@ auto AssetTree::findFolder(std::size_t root, std::string_view path) const -> std
     return found != m_folders.end() ? std::optional{ static_cast<std::size_t>(found - m_folders.begin()) } : std::nullopt;
 }
 
+auto AssetTree::locate(std::uint64_t id) const -> std::optional<AssetLocation>
+{
+    const auto item = std::ranges::find(m_items, id, &AssetItem::id);
+    if (item == m_items.end())
+        return std::nullopt;
+    const auto index = static_cast<std::size_t>(item - m_items.begin());
+    const auto file = std::ranges::find_if(m_files, [&item](const AssetFile& candidate) { return candidate.root == item->root && candidate.path == item->path; });
+    if (file == m_files.end())
+        return std::nullopt; // Its root is not one of the tree's
+    const auto folder = findFolder(file->root, parentPath(file->path));
+    if (!folder)
+        return std::nullopt;
+    return AssetLocation{
+        .folder = *folder,
+        .file = static_cast<std::size_t>(file - m_files.begin()),
+        .part = item->key.empty() ? std::nullopt : std::optional{ index },
+    };
+}
+
 auto AssetTree::types() const -> std::vector<std::string>
 {
     std::vector<std::string> types;

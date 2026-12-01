@@ -189,6 +189,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     {
         m_layoutFile = layoutFile(engine.project());
         m_recentFile = recentScenesPath(engine.project());
+        m_palette.setRecentFile(recentPicksPath(engine.project()));
         m_document.setAutosaveFolder(autosaveFolder(engine.project()));
         if (auto loaded = loadRecentScenes(m_recentFile))
             m_recent = std::move(*loaded);
@@ -305,6 +306,11 @@ void EditorShell::drawUi(FrameContext& frame)
         m_workspace.reveal(panels::material); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::material).c_str());
     }
+    if (m_context.revealRequested())
+    {
+        m_workspace.reveal(panels::content);     // Out of full viewport, which hides the drawer
+        m_workspace.showDrawer(panels::content); // It takes the request when it draws
+    }
     // In full viewport the menu bar, the status bar and the floating windows are not drawn
     const bool full = m_workspace.fullViewport();
     if (!full)
@@ -326,7 +332,7 @@ void EditorShell::drawUi(FrameContext& frame)
         drawStatusBar(frame);
         drawStyleEditor();
     }
-    drawOpenPopup(frame);
+    m_palette.draw(frame);
     drawSaveAsPopup(frame);
     drawUnsavedPrompt(frame);
     // Once the panels and the popups are drawn: these create, replace or destroy the world they show
@@ -608,89 +614,15 @@ void EditorShell::saveRecentScenes()
         log::warn("The recent scenes are not saved: {}", describe(saved.error()));
 }
 
-void EditorShell::drawOpenPopup(FrameContext& frame)
+void EditorShell::openPalette(FrameContext& frame, std::string_view query)
 {
-    if (std::exchange(m_openOpen, false))
+    // The palette's field needs the keyboard the game has
+    if (m_viewport.givesInputToGame())
     {
-        m_openSearch.clear();
-        m_openSelection = currentScene();
-        ImGui::OpenPopup("Open Scene");
+        m_viewport.releaseInput();
+        frame.engine.restoreCursor();
     }
-    ImGui::SetNextWindowSize(ImVec2{ 420.0f * theme::scale(), 360.0f * theme::scale() }, ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal("Open Scene"))
-        return;
-    // The arrow keys move the selection, not the keyboard focus: the popup owns them, so ImGui's keyboard navigation
-    // (which reads only keys nobody owns) leaves them alone from the next frame on
-    const ImGuiID arrowsOwner = ImGui::GetID("##arrows");
-    ImGui::SetKeyOwner(ImGuiKey_UpArrow, arrowsOwner);
-    ImGui::SetKeyOwner(ImGuiKey_DownArrow, arrowsOwner);
-    if (ImGui::IsWindowAppearing())
-        ImGui::SetKeyboardFocusHere();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    searchField("##search", "Search", m_openSearch);
-
-    const auto& database = frame.assets.database();
-    std::vector<const assets::AssetEntry*> scenes;
-    for (const auto& entry : database.entries())
-    {
-        if (entry.type == "Scene" && !database.roots()[entry.root].readOnly && core::containsIgnoringCase(entry.path, m_openSearch))
-            scenes.push_back(&entry);
-    }
-    std::ranges::sort(scenes, {}, &assets::AssetEntry::path);
-
-    // The selection is one of the listed scenes: a search selects the first match, the arrow keys move it
-    auto selected = std::ranges::find_if(scenes, [this](const assets::AssetEntry* entry) { return m_openSelection == entry->id; });
-    if (selected == scenes.end())
-        selected = scenes.begin();
-    const bool down = ImGui::IsKeyPressed(ImGuiKey_DownArrow, ImGuiInputFlags_Repeat, arrowsOwner) && selected != scenes.end() && std::next(selected) != scenes.end();
-    const bool up = ImGui::IsKeyPressed(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat, arrowsOwner) && selected != scenes.begin();
-    if (down)
-        ++selected;
-    else if (up)
-        --selected;
-    const bool moved = down || up;
-    m_openSelection = selected != scenes.end() ? std::optional{ (*selected)->id } : std::nullopt;
-
-    std::optional<assets::AssetId> chosen;
-    const float buttons = ImGui::GetFrameHeightWithSpacing();
-    if (ImGui::BeginChild("##scenes", ImVec2{ 0.0f, -buttons }, ImGuiChildFlags_Borders))
-    {
-        for (const auto* entry : scenes)
-        {
-            const bool current = m_openSelection == entry->id;
-            if (ImGui::Selectable(entry->path.c_str(), current, ImGuiSelectableFlags_AllowDoubleClick))
-            {
-                m_openSelection = entry->id;
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                    chosen = entry->id;
-            }
-            if (current && (moved || ImGui::IsWindowAppearing()))
-                ImGui::SetScrollHereY();
-        }
-        if (scenes.empty())
-            ImGui::TextDisabled("%s", m_openSearch.empty() ? "The project has no scene files" : "No scene matches the search");
-    }
-    ImGui::EndChild();
-
-    // Open is the default: Enter takes it, and it has the accent fill
-    ImGui::BeginDisabled(!m_openSelection);
-    bool open = false;
-    {
-        const theme::AccentFillScope fill;
-        open = ImGui::Button("Open") || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-    }
-    ImGui::EndDisabled();
-    if (open && m_openSelection)
-        chosen = m_openSelection;
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
-        ImGui::CloseCurrentPopup();
-    if (chosen)
-    {
-        ImGui::CloseCurrentPopup();
-        m_document.request({ .kind = SceneAction::Kind::Open, .scene = chosen->value });
-    }
-    ImGui::EndPopup();
+    m_palette.open(query);
 }
 
 void EditorShell::drawSaveAsPopup(FrameContext& frame)
@@ -1086,34 +1018,62 @@ void EditorShell::buildActions()
     const auto chord = [](Key key, bool ctrl = true, bool shift = false, bool alt = false) { return Chord{ .key = key, .ctrl = ctrl, .shift = shift, .alt = alt }; };
     const auto hasSelection = [this] { return static_cast<bool>(m_context.selectedEntity()); };
 
-    m_actions.add({ .id = "file.new", .label = "New", .chord = chord(Key::N), .deferred = true, .run = [this](FrameContext&) { m_document.request({ .kind = SceneAction::Kind::New }); } });
-    m_actions.add({ .id = "file.open", .label = "Open...", .chord = chord(Key::O), .deferred = true, .run = [this](FrameContext&) { m_openOpen = true; } });
-    m_actions.add({ .id = "file.save", .label = "Save", .chord = chord(Key::S), .run = [this](FrameContext& frame) { save(frame); } });
-    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .chord = chord(Key::S, true, true), .run = [this](FrameContext&) { m_document.requestSaveAs(); } });
+    m_actions.add({ .id = "file.new",
+        .label = "New",
+        .icon = theme::icons::newScene,
+        .chord = chord(Key::N),
+        .deferred = true,
+        .run = [this](FrameContext&) { m_document.request({ .kind = SceneAction::Kind::New }); } });
+    // The command palette's scenes
+    m_actions.add({ .id = "file.open", .label = "Open...", .icon = theme::icons::openScene, .chord = chord(Key::O), .run = [this](FrameContext& frame) { openPalette(frame, ":"); } });
+    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .run = [this](FrameContext& frame) { save(frame); } });
+    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .run = [this](FrameContext&) { m_document.requestSaveAs(); } });
 
     m_actions.add({ .id = "edit.undo",
         .label = "Undo",
+        .icon = theme::icons::undo,
         .chord = chord(Key::Z),
         .repeats = true,
         .enabled = [this] { return m_context.undoStack().canUndo(); },
         .run = [this](FrameContext& frame) { undoEdit(m_context, frame); } });
     m_actions.add({ .id = "edit.redo",
         .label = "Redo",
+        .icon = theme::icons::redo,
         .chord = chord(Key::Y),
         .alternate = chord(Key::Z, true, true),
         .repeats = true,
         .enabled = [this] { return m_context.undoStack().canRedo(); },
         .run = [this](FrameContext& frame) { redoEdit(m_context, frame); } });
-    m_actions.add({ .id = "edit.duplicate", .label = "Duplicate", .chord = chord(Key::D), .enabled = hasSelection, .run = [this](FrameContext& frame) { duplicateSelected(m_context, frame); } });
-    m_actions.add({ .id = "edit.delete", .label = "Delete", .chord = chord(Key::Delete, false), .enabled = hasSelection, .run = [this](FrameContext& frame) { destroySelected(m_context, frame); } });
-    m_actions.add({ .id = "edit.unpack", .label = "Unpack", .enabled = [this] { return canUnpackSelected(m_context); }, .run = [this](FrameContext& frame) { unpackSelected(m_context, frame); } });
-    m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
+    m_actions.add({ .id = "edit.duplicate",
+        .label = "Duplicate",
+        .icon = theme::icons::duplicate,
+        .chord = chord(Key::D),
+        .enabled = hasSelection,
+        .run = [this](FrameContext& frame) { duplicateSelected(m_context, frame); } });
+    m_actions.add({ .id = "edit.delete",
+        .label = "Delete",
+        .icon = theme::icons::destroy,
+        .chord = chord(Key::Delete, false),
+        .enabled = hasSelection,
+        .run = [this](FrameContext& frame) { destroySelected(m_context, frame); } });
+    m_actions.add({ .id = "edit.unpack",
+        .label = "Unpack",
+        .icon = theme::icons::unpack,
+        .enabled = [this] { return canUnpackSelected(m_context); },
+        .run = [this](FrameContext& frame) { unpackSelected(m_context, frame); } });
+    m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .icon = theme::icons::preferences, .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
     m_actions.add({ .id = "edit.rename",
         .label = "Rename",
+        .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
         .enabled = hasSelection,
         .run = [this](FrameContext&) { m_context.requestRename(); } });
-    m_actions.add({ .id = "edit.focus", .label = "Focus", .chord = chord(Key::F, false), .enabled = hasSelection, .run = [this](FrameContext&) { m_context.requestFocus(); } });
+    m_actions.add({ .id = "edit.focus",
+        .label = "Focus",
+        .icon = theme::icons::focus,
+        .chord = chord(Key::F, false),
+        .enabled = hasSelection,
+        .run = [this](FrameContext&) { m_context.requestFocus(); } });
 
     // The drawer panels' toggle actions, each named after its panel
     const std::array<std::pair<std::string_view, Chord>, 2> drawerChords{ { { "view.content", chord(Key::Space) }, { "view.console", chord(Key::Space, true, true) } } };
@@ -1125,28 +1085,38 @@ void EditorShell::buildActions()
         const auto bound = std::ranges::find(drawerChords, id, &std::pair<std::string_view, Chord>::first);
         m_actions.add({ .id = std::string{ id },
             .label = std::string{ panel->name() },
+            .icon = panel->icon(),
             .chord = bound != drawerChords.end() ? std::optional{ bound->second } : std::nullopt,
             .run = [this, name = std::string{ panel->name() }](FrameContext&) { m_workspace.toggleDrawer(name); } });
     }
-    m_actions.add({ .id = "view.foldColumn", .label = "Fold Side Column", .chord = chord(Key::B), .run = [this](FrameContext&) { m_workspace.toggleFold(); } });
-    m_actions.add({ .id = "view.fullViewport", .label = "Full Viewport", .chord = chord(Key::F11, false), .run = [this](FrameContext&) { m_workspace.toggleFullViewport(); } });
+    m_actions.add({ .id = "view.palette", .label = "Command Palette...", .icon = theme::icons::palette, .chord = chord(Key::K), .run = [this](FrameContext& frame) { openPalette(frame); } });
+    m_actions.add({ .id = "view.foldColumn", .label = "Fold Side Column", .icon = theme::icons::foldColumn, .chord = chord(Key::B), .run = [this](FrameContext&) { m_workspace.toggleFold(); } });
+    m_actions.add({ .id = "view.fullViewport", .label = "Full Viewport", .icon = theme::icons::fullViewport, .chord = chord(Key::F11, false), .run = [this](FrameContext&) { m_workspace.toggleFullViewport(); } });
 
-    m_actions.add({ .id = "help.shortcuts", .label = "Keyboard Shortcuts", .run = [this](FrameContext&) { m_workspace.open(panels::shortcuts); } });
-    m_actions.add({ .id = "help.about", .label = "About", .run = [this](FrameContext&) { m_workspace.open(panels::about); } });
+    m_actions.add({ .id = "help.shortcuts", .label = "Keyboard Shortcuts", .icon = theme::icons::shortcuts, .run = [this](FrameContext&) { m_workspace.open(panels::shortcuts); } });
+    m_actions.add({ .id = "help.about", .label = "About", .icon = theme::icons::about, .run = [this](FrameContext&) { m_workspace.open(panels::about); } });
 
-    m_actions.add({ .id = "play.toggle", .label = "Play", .chord = chord(Key::P), .deferred = true, .run = [this](FrameContext& frame) { m_play.active() ? stopPlay(frame) : startPlay(frame); } });
+    m_actions.add({ .id = "play.toggle",
+        .label = "Play",
+        .icon = theme::icons::play,
+        .chord = chord(Key::P),
+        .deferred = true,
+        .run = [this](FrameContext& frame) { m_play.active() ? stopPlay(frame) : startPlay(frame); } });
     m_actions.add({ .id = "play.pause",
         .label = "Pause",
+        .icon = theme::icons::pause,
         .chord = chord(Key::P, true, true),
         .enabled = [this] { return m_play.active(); },
         .run = [this](FrameContext&) { m_play.state() == PlaySession::State::Paused ? m_play.play() : m_play.pause(); } });
     m_actions.add({ .id = "play.step",
         .label = "Step",
+        .icon = theme::icons::step,
         .chord = chord(Key::P, true, false, true),
         .enabled = [this] { return m_play.state() == PlaySession::State::Paused; },
         .run = [this](FrameContext&) { m_play.step(); } });
     m_actions.add({ .id = "play.release",
         .label = "Release Input",
+        .icon = theme::icons::releaseInput,
         .chord = chord(Key::F1, false, true),
         .enabled = [this] { return m_play.active(); },
         .run = [this](FrameContext& frame) {
@@ -1255,6 +1225,7 @@ void EditorShell::drawMenuBar(FrameContext& frame)
                 panel->setOpen(!panel->isOpen());
         }
         ImGui::Separator();
+        m_actions.menuItem("view.palette", frame);
         m_actions.menuItem("view.foldColumn", frame, {}, m_workspace.folded());
         m_actions.menuItem("view.fullViewport", frame, {}, m_workspace.fullViewport());
         if (ImGui::MenuItem("Reset Layout"))

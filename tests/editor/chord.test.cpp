@@ -15,6 +15,7 @@ TEST_SUITE("editor::Chord")
     {
         CHECK(describe(Chord{ .key = Key::S, .ctrl = true }) == "Ctrl+S");
         CHECK(describe(Chord{ .key = Key::B, .ctrl = true }) == "Ctrl+B");
+        CHECK(describe(Chord{ .key = Key::K, .ctrl = true }) == "Ctrl+K");
         CHECK(describe(Chord{ .key = Key::S, .ctrl = true, .shift = true }) == "Ctrl+Shift+S");
         CHECK(describe(Chord{ .key = Key::P, .ctrl = true, .alt = true }) == "Ctrl+Alt+P");
     }

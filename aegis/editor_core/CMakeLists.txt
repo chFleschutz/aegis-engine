@@ -1,4 +1,4 @@
-# The editor's model: selection, the shared context, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, and the material files the Material panel edits. No ImGui, no GPU; tested by aegis-tests-editor.
+# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, and the material files the Material panel edits. No ImGui, no GPU; tested by aegis-tests-editor.
 add_library(aegis-editor-core STATIC)
 
 target_link_libraries(
@@ -38,10 +38,12 @@ target_sources(
                 hierarchy.cppm
                 inspector.cppm
                 material_document.cppm
+                palette.cppm
                 picking.cppm
                 play.cppm
                 preferences.cppm
                 property_model.cppm
+                recent_picks.cppm
                 recent_scenes.cppm
                 scene_document.cppm
                 scene_file.cppm
@@ -66,10 +68,12 @@ target_sources(
         hierarchy.cpp
         inspector.cpp
         material_document.cpp
+        palette.cpp
         picking.cpp
         play.cpp
         preferences.cpp
         property_model.cpp
+        recent_picks.cpp
         recent_scenes.cpp
         scene_document.cpp
         scene_file.cpp

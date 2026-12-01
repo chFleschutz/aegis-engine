@@ -10,8 +10,10 @@ struct Action
 {
     /// @brief Names it, like "file.save".
     std::string id;
-    /// @brief What menus and tooltips call it.
+    /// @brief What menus, tooltips and the command palette call it.
     std::string label;
+    /// @brief The icon its command palette row shows (one of theme::icons); none shows the generic command icon.
+    const char* icon{ nullptr };
     /// @brief The shortcut menus show; none for an action that has no key.
     std::optional<Chord> chord;
     /// @brief A second shortcut that menus don't show (Redo's Ctrl+Shift+Z).

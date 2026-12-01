@@ -239,7 +239,7 @@ enum class AssetView
 // The content browser over the asset files of the project and the engine content: a folder tree, and the open folder's
 // subfolders and files with their parts as a grid of tiles or a list, under a breadcrumb of the folder's path. A click
 // selects a line, a double click enters a folder, opens a scene file or shows a model's parts. Assets drag onto asset
-// slots, the hierarchy and the viewport.
+// slots, the hierarchy and the viewport. An asset revealed (EditorContext::requestReveal) is selected in its folder.
 class ContentPanel final : public Panel
 {
 public:
@@ -260,6 +260,8 @@ public:
             rebuild(database);
             m_builtVersion = editor.assetsVersion();
         }
+        if (const auto asset = editor.takeRevealRequest())
+            reveal(*asset);
 
         drawToolbar(editor, frame);
         if (ImGui::BeginTable("##browser", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
@@ -273,6 +275,7 @@ public:
                 const RowStyle rows;
                 for (std::size_t root = 0; root < m_tree.roots().size(); ++root)
                     drawFolder(m_tree.rootFolder(root));
+                m_revealFolder.reset();
             }
             ImGui::EndChild();
             ImGui::TableNextColumn();
@@ -335,6 +338,49 @@ private:
         m_folder = m_tree.folders()[index].path;
     }
 
+    // Opens the folder of the asset 'id', with its ancestors in the folder tree, selects its line (a part's line below its
+    // file, which lists its parts) and scrolls both to them. The filter goes: it could hide the line.
+    void reveal(std::uint64_t id)
+    {
+        const auto location = m_tree.locate(id);
+        if (!location)
+            return;
+        m_filter = {};
+        openFolder(location->folder);
+        const auto& file = m_tree.files()[location->file];
+        if (location->part)
+        {
+            setFileOpen(file, true);
+            m_selected = std::format("a{}", id);
+        }
+        else
+            m_selected = std::format("f{}/{}", file.root, file.path);
+        m_revealFolder = location->folder;
+        m_scrollToSelected = true;
+    }
+
+    // Whether 'folder' is 'descendant' or one of its ancestors.
+    [[nodiscard]] auto holds(std::size_t folder, std::size_t descendant) const -> bool
+    {
+        for (std::optional<std::size_t> at = descendant; at; at = m_tree.folders()[*at].parent)
+        {
+            if (*at == folder)
+                return true;
+        }
+        return false;
+    }
+
+    // The index of the selected line in 'lines', for the clipper to draw it while it scrolls to it.
+    [[nodiscard]] auto selectedLine(const std::vector<FileLine>& lines) const -> std::optional<std::size_t>
+    {
+        for (std::size_t index = 0; index < lines.size(); ++index)
+        {
+            if (lineView(lines[index]).key == m_selected)
+                return index;
+        }
+        return std::nullopt;
+    }
+
     // Rescan, New Material, the type filter, the view buttons and the search.
     void drawToolbar(EditorContext& editor, FrameContext& frame)
     {
@@ -391,6 +437,9 @@ private:
         if (!folder.parent)
             flags |= ImGuiTreeNodeFlags_DefaultOpen;
         const bool selected = folder.root == m_root && folder.path == m_folder;
+        const bool revealing = m_revealFolder && holds(index, *m_revealFolder);
+        if (revealing && index != *m_revealFolder)
+            ImGui::SetNextItemOpen(true);
 
         // A root by what it holds; a folder open while its subfolders show (a leaf is always open to ImGui)
         const char* icon = folder.parent ? theme::icons::folder : readOnly ? theme::icons::engineRoot
@@ -400,6 +449,8 @@ private:
         ImGui::PushID(static_cast<int>(folder.root));
         const bool open = assetRow(folder.path.c_str(), flags, selected, icon, openIcon, theme::packed(theme::folderIcon), folder.name, readOnly && !folder.parent);
         ImGui::PopID();
+        if (revealing && selected)
+            ImGui::SetScrollHereY();
         if (!folder.parent && readOnly)
             ImGui::SetItemTooltip("Engine content (read-only)");
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
@@ -628,11 +679,14 @@ private:
         const RowStyle rows;
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(lines.size()));
+        if (const auto line = m_scrollToSelected ? selectedLine(lines) : std::nullopt)
+            clipper.IncludeItemByIndex(static_cast<int>(*line));
         while (clipper.Step())
         {
             for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
                 drawListLine(editor, lines[static_cast<std::size_t>(index)], entered);
         }
+        m_scrollToSelected = false;
     }
 
     // A line of the list; a file's arrow lists its parts below it, indented.
@@ -650,6 +704,8 @@ private:
         if (view.hasParts)
             ImGui::SetNextItemOpen(wasOpen);
         const bool open = assetRow("##line", flags, m_selected == view.key, view.icon, nullptr, view.iconColor, view.name, view.readOnly);
+        if (m_scrollToSelected && m_selected == view.key)
+            ImGui::SetScrollHereY();
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             m_selected = view.key;
         if (view.item)
@@ -675,6 +731,8 @@ private:
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ tile.spacing, tile.spacing });
         ImGuiListClipper clipper;
         clipper.Begin((count + columns - 1) / columns, tile.height + tile.spacing);
+        if (const auto line = m_scrollToSelected ? selectedLine(lines) : std::nullopt)
+            clipper.IncludeItemByIndex(static_cast<int>(*line) / columns);
         while (clipper.Step())
         {
             for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
@@ -688,6 +746,7 @@ private:
             }
         }
         ImGui::PopStyleVar();
+        m_scrollToSelected = false;
     }
 
     // A tile: the icon large over the name on up to two lines, cut short to fit (the tooltip has it whole), the lock in the corner for engine
@@ -700,6 +759,8 @@ private:
         const ImVec2 max{ min.x + tile.width, min.y + tile.height };
         ImGui::SetNextItemAllowOverlap(); // The parts button goes over it
         ImGui::InvisibleButton("##tile", ImVec2{ tile.width, tile.height });
+        if (m_scrollToSelected && m_selected == view.key)
+            ImGui::SetScrollHereY();
         const bool hovered = ImGui::IsItemHovered();
         const bool active = ImGui::IsItemActive();
         if (ImGui::IsItemClicked())
@@ -764,7 +825,9 @@ private:
     std::uint64_t m_builtVersion{ 0 }; // EditorContext::assetsVersion as of the last rebuild
     AssetFilter m_filter;
     AssetView m_view{ AssetView::Grid };
-    std::string m_selected; // The selected line's LineView::key; empty for none
+    std::string m_selected;                    // The selected line's LineView::key; empty for none
+    bool m_scrollToSelected{ false };          // The file list scrolls to the selected line at its next draw (reveal)
+    std::optional<std::size_t> m_revealFolder; // The folder tree opens down to it and scrolls to it at its next draw
     // The file list, see cachedLines
     std::vector<AssetRow> m_rows;
     std::vector<FileLine> m_lines;

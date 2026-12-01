@@ -13,6 +13,8 @@
 //   :full_viewport  FullViewport: whether the viewport has the whole window, and whether Play entered it.
 //   :preferences    EditorPreferences: the user's settings, kept in the config folder.
 //   :recent_scenes  RecentScenes: the project's scenes opened or saved last, for File > Open Recent.
+//   :palette        The command palette's entries, its query's prefixes, and how it matches and ranks them.
+//   :recent_picks   RecentPicks: the project's last palette picks, which its empty query lists.
 //   :selection      The selected entities, by StableId.
 //   :side_rail      SideRail: whether the right column is folded into the rail, and which panel its flyout shows.
 //   :context        EditorContext: the edited world and the selection, shared by the panels.
@@ -53,10 +55,12 @@ export import :full_viewport;
 export import :hierarchy;
 export import :inspector;
 export import :material_document;
+export import :palette;
 export import :picking;
 export import :play;
 export import :preferences;
 export import :property_model;
+export import :recent_picks;
 export import :recent_scenes;
 export import :scene_document;
 export import :scene_file;
