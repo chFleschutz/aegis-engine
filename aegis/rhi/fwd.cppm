@@ -18,6 +18,5 @@ class QueryPool;
 class Queue;
 class Sampler;
 class Swapchain;
-class Fence;
 class Semaphore;
 }

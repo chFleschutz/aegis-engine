@@ -225,9 +225,6 @@ public:
     [[nodiscard]] auto createCommandPool(const CommandPool::Desc& desc) const
         -> std::expected<CommandPool, Error>;
 
-    [[nodiscard]] auto createFence(const Fence::Desc& desc) const
-        -> std::expected<Fence, Error>;
-
     [[nodiscard]] auto createPipeline(const Pipeline::GraphicsDesc& desc) const
         -> std::expected<Pipeline, Error>;
 

@@ -94,11 +94,6 @@ auto graphicsPipelineKey(const rhi::Pipeline::GraphicsDesc& desc, std::span<cons
     std::format_to(out, "|depth {}:{}|test {}:{}:{}|raster {}:{}", std::to_underlying(desc.depthAttachment),
         std::to_underlying(desc.stencilAttachment), desc.depth.test, desc.depth.write,
         std::to_underlying(desc.depth.compareOp), std::to_underlying(desc.cullMode), std::to_underlying(desc.frontFace));
-    for (const auto& binding : desc.vertexBindings)
-        std::format_to(out, "|binding {}:{}", binding.binding, binding.stride);
-    for (const auto& attribute : desc.vertexAttributes)
-        std::format_to(out, "|attribute {}:{}:{}:{}", attribute.binding, attribute.location,
-            std::to_underlying(attribute.format), attribute.offset);
     return key;
 }
 }

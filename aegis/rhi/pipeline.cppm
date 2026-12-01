@@ -16,22 +16,8 @@ public:
     {
         std::string_view name;
         ShaderStage stage;
-        std::span<std::uint32_t> code;
+        std::span<const std::uint32_t> code;
         std::string_view entryPoint{ "main" };
-    };
-
-    struct VertexAttribute
-    {
-        std::uint32_t binding;
-        std::uint32_t location;
-        Format format;
-        std::uint32_t offset;
-    };
-
-    struct VertexBinding
-    {
-        std::uint32_t binding;
-        std::uint32_t stride;
     };
 
     struct ColorAttachment
@@ -67,8 +53,6 @@ public:
         DepthState depth{};
         CullMode cullMode{ CullMode::Back };
         FrontFace frontFace{ FrontFace::CounterClockwise };
-        std::span<VertexBinding> vertexBindings;
-        std::span<VertexAttribute> vertexAttributes;
     };
 
     [[nodiscard]] auto operator*() const noexcept -> vk::Pipeline { return *m_pipeline; }
@@ -101,7 +85,7 @@ private:
     [[nodiscard]] static auto createShaderModule(
         const vk::raii::Device& device,
         std::string_view name,
-        std::span<std::uint32_t> code)
+        std::span<const std::uint32_t> code)
         -> std::expected<vk::raii::ShaderModule, Error>;
 
     Pipeline(vk::raii::Pipeline pipeline, vk::PipelineBindPoint bindPoint);

@@ -6,32 +6,6 @@ import aegis.rhi.types;
 
 export namespace aegis::rhi
 {
-class Fence
-{
-    friend class Device;
-
-public:
-    struct Desc
-    {
-        std::string_view name;
-        bool signaled{ true };
-    };
-
-    [[nodiscard]] auto operator*() const noexcept -> vk::Fence { return *m_fence; }
-    [[nodiscard]] auto handle() const noexcept -> vk::Fence { return *m_fence; }
-
-    [[nodiscard]] auto wait() const noexcept -> bool;
-    [[nodiscard]] auto reset() const noexcept -> bool;
-
-private:
-    [[nodiscard]] static auto create(const Device& device, const Desc& desc)
-        -> std::expected<Fence, Error>;
-
-    explicit Fence(vk::raii::Fence fence);
-
-    vk::raii::Fence m_fence;
-};
-
 class Semaphore
 {
     friend class Device;
