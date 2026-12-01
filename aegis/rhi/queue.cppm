@@ -30,6 +30,10 @@ public:
 
     auto wait(TimelineValue timePoint) const -> bool;
 
+    /// @brief The timeline value the GPU has reached on this queue, or nullopt if it can't be read
+    ///        (a lost device).
+    [[nodiscard]] auto completed() const -> std::optional<TimelineValue>;
+
 private:
     vk::raii::Queue m_queue;
     Semaphore m_timeline;

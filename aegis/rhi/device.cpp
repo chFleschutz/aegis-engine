@@ -1,3 +1,6 @@
+module;
+#include <cassert>
+
 module aegis.rhi;
 import std;
 import :device;
@@ -302,6 +305,11 @@ auto Device::retireValue() const noexcept -> TimelineValue
 
 auto Device::setFrameCompleted(TimelineValue frame) -> void
 {
+#ifndef NDEBUG
+    // Collecting past what the GPU reached destroys resources that in-flight work still reads.
+    const auto completed = m_graphicsQueue.completed();
+    assert((!completed || frame <= *completed) && "setFrameCompleted: the GPU has not reached this timeline value");
+#endif
     m_deletionQueue.collect(frame);
 }
 

@@ -108,4 +108,12 @@ auto Queue::wait(TimelineValue timePoint) const -> bool
         *m_timeline->getDispatcher());
     return result == vk::Result::eSuccess;
 }
+
+auto Queue::completed() const -> std::optional<TimelineValue>
+{
+    auto value = m_timeline->getCounterValue();
+    if (!value.has_value())
+        return std::nullopt;
+    return *value;
+}
 }

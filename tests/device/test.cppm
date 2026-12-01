@@ -192,7 +192,8 @@ private:
         auto timeline = m_device->graphicsQueue().submit(*cmd);
         if (!timeline)
             return std::unexpected{ std::format("{}: failed to submit", name) };
-        m_device->graphicsQueue().wait(*timeline);
+        if (!m_device->graphicsQueue().wait(*timeline))
+            return std::unexpected{ std::format("{}: failed to wait for the submit", name) };
         return {};
     }
 
