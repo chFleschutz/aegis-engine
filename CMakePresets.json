@@ -197,7 +197,8 @@
             "name": "base",
             "hidden": true,
             "output": {
-                "outputOnFailure": true
+                "outputOnFailure": true,
+                "labelSummary": false
             },
             "execution": {
                 "jobs": 8

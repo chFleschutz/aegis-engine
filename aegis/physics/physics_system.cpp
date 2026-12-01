@@ -1,6 +1,7 @@
 module;
 
-// Jolt.h comes first, as Jolt requires; its defines come from the Jolt target (external/CMakeLists.txt).
+// Jolt.h comes first, as Jolt requires; its defines come from the Jolt target (external/CMakeLists.txt). Its sources,
+// to check its behaviour for the pinned version: external/jolt/Jolt/.
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
