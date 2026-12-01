@@ -51,7 +51,7 @@ auto named(world::Registry& registry, std::string_view name) -> world::Entity
 
 TEST_SUITE("physics::components")
 {
-    TEST_CASE("loads a saved RigidBody and Collider back the same")
+    TEST_CASE("loads a saved RigidBody and Collider back the same, with its layer")
     {
         reflect::TypeRegistry types;
         registerTypes(types);
@@ -66,7 +66,7 @@ TEST_SUITE("physics::components")
                                            .angularDamping = 0.2f,
                                            .gravityFactor = 0.5f,
                                        });
-        original.add<Collider>(crate, Collider{ .shape = BoxShape{ .halfExtents = { 0.5f, 1.0f, 1.5f } }, .offset = { 0.0f, 0.0f, 0.25f } });
+        original.add<Collider>(crate, Collider{ .shape = BoxShape{ .halfExtents = { 0.5f, 1.0f, 1.5f } }, .offset = { 0.0f, 0.0f, 0.25f }, .layer = "Debris" });
         const auto pill = original.create("Pill");
         original.add<Collider>(pill, Collider{ .shape = CapsuleShape{ .radius = 0.3f, .halfHeight = 0.9f } });
         const auto ball = original.create("Ball");
@@ -90,6 +90,7 @@ TEST_SUITE("physics::components")
         REQUIRE(std::holds_alternative<BoxShape>(box.shape));
         CHECK(std::get<BoxShape>(box.shape).halfExtents == math::Float3{ 0.5f, 1.0f, 1.5f });
         CHECK(box.offset == math::Float3{ 0.0f, 0.0f, 0.25f });
+        CHECK(box.layer == "Debris");
 
         const auto& capsule = loaded.get<Collider>(named(loaded, "Pill"));
         REQUIRE(std::holds_alternative<CapsuleShape>(capsule.shape));
@@ -101,6 +102,7 @@ TEST_SUITE("physics::components")
         CHECK(std::get<SphereShape>(sphere.shape).radius == 2.0f);
         CHECK(sphere.sensor);
         CHECK(!box.sensor);
+        CHECK(sphere.layer.empty());
     }
 
     TEST_CASE("switches a Collider's shape through its shape field")
@@ -150,6 +152,7 @@ TEST_SUITE("physics::components")
                                                     .maxSlope = 35.0f,
                                                     .stepHeight = 0.25f,
                                                     .pushStrength = 250.0f,
+                                                    .layer = "Player",
                                                     .desiredVelocity = { 1.0f, 2.0f, 3.0f },
                                                     .grounded = true,
                                                 });
@@ -166,6 +169,7 @@ TEST_SUITE("physics::components")
         CHECK(controller.maxSlope == 35.0f);
         CHECK(controller.stepHeight == 0.25f);
         CHECK(controller.pushStrength == 250.0f);
+        CHECK(controller.layer == "Player");
         CHECK(controller.desiredVelocity == math::Float3{ 0.0f });
         CHECK_FALSE(controller.grounded);
     }

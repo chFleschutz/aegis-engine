@@ -71,6 +71,9 @@ struct Collider
     ///        enter and leave its shape, but nothing collides with it. Make it static (no RigidBody) or kinematic to
     ///        move it with its entity; a dynamic sensor falls through everything.
     bool sensor{ false };
+    /// @brief The name of the body's collision layer (CollisionLayers, from the project file); empty is Default. An
+    ///        unknown name warns at begin and puts the body on Default.
+    std::string layer;
 };
 
 /// @brief Walks its entity through a playing world as a character: an upright capsule that slides along walls, climbs
@@ -93,6 +96,9 @@ struct CharacterController
     float stepHeight{ 0.3f };
     /// @brief The most force it pushes a dynamic body with, in newtons
     float pushStrength{ 100.0f };
+    /// @brief The name of the character's collision layer (CollisionLayers, from the project file), which its inner
+    ///        body is on and its movement collides by; empty is Default. An unknown name warns at begin and uses Default.
+    std::string layer;
 
     /// @brief The velocity a script asks for in m/s, read each fixed step (not saved). The part across the up axis
     ///        walks. The part along it is a jump: the take-off speed while grounded, ignored in the air, where the

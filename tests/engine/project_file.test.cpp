@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.physics;
 import aegis.platform;
 import aegis.project_file;
 import aegis.serialize;
@@ -82,12 +83,13 @@ TEST_SUITE("engine::parseProjectFile")
 
     TEST_CASE("every key is optional")
     {
-        for (const auto text : { "{}", R"({ "input": {} })", R"({ "input": { "actions": {} } })" })
+        for (const auto text : { "{}", R"({ "input": {} })", R"({ "input": { "actions": {} } })", R"({ "physics": {} })", R"({ "physics": { "layers": [] } })" })
         {
             const auto file = parseProjectFile(text);
             REQUIRE(file.has_value());
             CHECK(file->input.empty());
             CHECK(file->input.deadZone() == platform::InputMap::DEFAULT_DEAD_ZONE);
+            CHECK(file->physics == physics::CollisionLayers{});
         }
     }
 
@@ -142,6 +144,82 @@ TEST_SUITE("engine::parseProjectFile")
         CHECK(parseError(R"({ "input": { "deadZone": -0.1 } })").message.contains("deadZone"));
         CHECK(parseError(R"({ "input": { "deadZone": "0.2" } })").message.contains("deadZone"));
     }
+
+    TEST_CASE("reads the collision layers after Default and the pairs they ignore")
+    {
+        const auto file = parseProjectFile(R"({ "physics": { "layers": ["Player", "Debris"], "ignore": [["Player", "Debris"], ["Default", "Default"]] } })");
+        REQUIRE(file.has_value());
+        const auto& layers = file->physics;
+        REQUIRE(layers.count() == 3);
+        CHECK(layers.names()[0] == std::string{ physics::CollisionLayers::DEFAULT_NAME });
+        CHECK(layers.index("Player") == 1u);
+        CHECK(layers.index("Debris") == 2u);
+        CHECK_FALSE(layers.collides(1, 2));
+        CHECK_FALSE(layers.collides(0, 0));
+        CHECK(layers.collides(1, 1));
+        CHECK(layers.collides(0, 2));
+    }
+
+    TEST_CASE("rejects an unknown layer name in a pair with its line")
+    {
+        const auto error = parseError("{ \"physics\": {\n  \"layers\": [\"Player\"],\n  \"ignore\": [\n    [\"Player\", \"Debirs\"] ] } }");
+        CHECK(error.code == serialize::ErrorCode::InvalidData);
+        CHECK(error.message.contains("'Debirs'"));
+        CHECK(error.line == 4);
+    }
+
+    TEST_CASE("rejects a layer named twice with its line, Default included")
+    {
+        const auto error = parseError("{ \"physics\": { \"layers\": [\n  \"Player\",\n  \"Player\"] } }");
+        CHECK(error.code == serialize::ErrorCode::InvalidData);
+        CHECK(error.message.contains("'Player'"));
+        CHECK(error.line == 3);
+        const auto listed = parseError("{ \"physics\": {\n  \"layers\": [\"Default\"] } }");
+        CHECK(listed.message.contains("'Default'"));
+        CHECK(listed.line == 2);
+    }
+
+    TEST_CASE("rejects more than 16 layers with the line of the first too many")
+    {
+        std::string text = "{ \"physics\": { \"layers\": [";
+        for (int i = 1; i <= 16; ++i)
+            text += std::format("{}\n  \"Layer{}\"", i == 1 ? "" : ",", i);
+        text += "] } }";
+        const auto error = parseError(text);
+        CHECK(error.code == serialize::ErrorCode::InvalidData);
+        CHECK(error.message.contains("'Layer16'"));
+        CHECK(error.line == 17);
+
+        text = "{ \"physics\": { \"layers\": [";
+        for (int i = 1; i <= 15; ++i)
+            text += std::format("{}\"Layer{}\"", i == 1 ? "" : ",", i);
+        text += "] } }";
+        const auto full = parseProjectFile(text);
+        REQUIRE(full.has_value());
+        CHECK(full->physics.count() == physics::CollisionLayers::MAX_LAYERS);
+    }
+
+    TEST_CASE("rejects a malformed physics section with its line")
+    {
+        // Each case's fault is on its second line.
+        const auto cases = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "{ \"physics\": {\n  \"layer\": [] } }", "'layer'" },
+            { "{ \"physics\": {\n  \"layers\": \"Player\" } }", "an array" },
+            { "{ \"physics\": { \"layers\": [\n  \"\"] } }", "needs a name" },
+            { "{ \"physics\": { \"layers\": [\n  3] } }", "a string" },
+            { "{ \"physics\": { \"layers\": [\"A\"], \"ignore\": [\n  [\"A\"]] } }", "two layers" },
+            { "{ \"physics\": { \"layers\": [\"A\"], \"ignore\": [\n  \"A\"] } }", "an array" },
+            { "{ \"physics\": { \"ignore\": [[\"Default\",\n  \"\"]] } }", "unknown layer" },
+        });
+        for (const auto& [text, message] : cases)
+        {
+            CAPTURE(text);
+            const auto error = parseError(text);
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(message));
+            CHECK(error.line == 2);
+        }
+    }
 }
 
 TEST_SUITE("engine::loadProjectFile")
@@ -152,6 +230,7 @@ TEST_SUITE("engine::loadProjectFile")
         const auto file = loadProjectFile(folder.path);
         REQUIRE(file.has_value());
         CHECK(file->input.empty());
+        CHECK(file->physics.count() == 1);
         CHECK(loadProjectFile({}).has_value());
     }
 

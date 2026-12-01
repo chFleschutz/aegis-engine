@@ -4,6 +4,7 @@
 //
 // Partitions:
 //   :components      RigidBody, Collider and its shapes, and registerComponents.
+//   :layers          CollisionLayers, the project's named layers and the pairs that don't collide, and LayerMask.
 //   :queries         Ray casts and overlap tests against a playing world's bodies.
 //   :forces          Velocities, forces and impulses that scripts give a playing world's dynamic bodies.
 //   :contacts        ContactBegin and ContactEnd, the events of bodies that touch.
@@ -11,6 +12,7 @@
 export module aegis.physics;
 
 export import :components;
+export import :layers;
 export import :queries;
 export import :forces;
 export import :contacts;

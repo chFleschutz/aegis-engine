@@ -5,6 +5,7 @@ import aegis.math;
 import aegis.world;
 import :components;
 import :forces;
+import :layers;
 import :queries;
 
 export namespace aegis::physics
@@ -31,6 +32,8 @@ export namespace aegis::physics
 /// - An entity's pose (at begin, for a kinematic body, and its parent's for the write) is composed from the Transforms
 ///   of it and its ancestors, as the TransformSystem computes its GlobalTransform: the GlobalTransforms themselves are
 ///   not computed yet at begin and lag a frame behind a script that moved them.
+/// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
+///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note It makes itself the registry's context (world::Registry::setContext), where the engine's other code finds it.
 class PhysicsSystem : public world::System
 {
@@ -38,7 +41,8 @@ public:
     /// @brief The engine's down axis times 9.81 m/s²
     static constexpr math::Float3 DEFAULT_GRAVITY{ math::world::up<float> * -9.81f };
 
-    PhysicsSystem();
+    /// @param layers The collision layers that Collider::layer and CharacterController::layer name (the project's)
+    explicit PhysicsSystem(CollisionLayers layers = {});
     PhysicsSystem(const PhysicsSystem&) = delete;
     PhysicsSystem(PhysicsSystem&&) = delete;
     ~PhysicsSystem() override;
@@ -67,14 +71,17 @@ public:
     [[nodiscard]] auto hasBody(world::Entity entity) const -> bool;
     /// @brief Whether the entity is a character (CharacterController)
     [[nodiscard]] auto hasCharacter(world::Entity entity) const -> bool;
+    /// @brief The collision layers it was made with
+    [[nodiscard]] auto collisionLayers() const -> const CollisionLayers&;
 
     /// @brief physics::raycast on this world's bodies
-    [[nodiscard]] auto raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore) const -> std::optional<RayHit>;
+    [[nodiscard]] auto raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers = LayerMask::all()) const
+        -> std::optional<RayHit>;
     /// @brief physics::overlapSphere on this world's bodies
-    [[nodiscard]] auto overlapSphere(const math::Float3& center, float radius, world::Entity ignore) const -> std::vector<world::Entity>;
+    [[nodiscard]] auto overlapSphere(const math::Float3& center, float radius, world::Entity ignore, LayerMask layers = LayerMask::all()) const -> std::vector<world::Entity>;
     /// @brief physics::overlapBox on this world's bodies
-    [[nodiscard]] auto overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore) const
-        -> std::vector<world::Entity>;
+    [[nodiscard]] auto overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
+        LayerMask layers = LayerMask::all()) const -> std::vector<world::Entity>;
 
     /// @brief physics::linearVelocity of this world's dynamic body
     [[nodiscard]] auto linearVelocity(world::Entity entity) const -> std::optional<math::Float3>;

@@ -1,7 +1,7 @@
 add_library(aegis-physics STATIC)
 
 # The implementation files: each compiles with Jolt's flags (below), so any of them may include Jolt.
-set(PHYSICS_SOURCES components.cpp physics_system.cpp)
+set(PHYSICS_SOURCES components.cpp layers.cpp physics_system.cpp)
 
 target_sources(
     aegis-physics
@@ -12,6 +12,7 @@ target_sources(
                 components.cppm
                 contacts.cppm
                 forces.cppm
+                layers.cppm
                 physics.cppm
                 physics_system.cppm
                 queries.cppm

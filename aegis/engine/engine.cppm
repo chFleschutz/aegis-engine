@@ -8,6 +8,7 @@ export import aegis.reflect;
 export import aegis.scene_description;
 export import aegis.world;
 import aegis.core;
+import aegis.physics;
 import aegis.serialize;
 import aegis.platform;
 import aegis.render_bridge;
@@ -582,6 +583,7 @@ private:
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
     reflect::TypeRegistry m_types;
+    physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
