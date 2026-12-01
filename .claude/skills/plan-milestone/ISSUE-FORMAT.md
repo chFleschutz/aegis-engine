@@ -22,7 +22,7 @@ Branch `<kind>/<slug>` · size <S|M|L>
 
 **Out of scope:** <the neighbouring work this leaves out>
 
-**Hazards:** <what the implementer must know before starting; drop the line if there are none>
+**Hazards:** <what the implementer must know before starting; drop the line if there are none. A claim about a third-party library's behaviour cites its vendored source under `external/`, checked there>
 
 **Done when:** <conditions someone can check>
 

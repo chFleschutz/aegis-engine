@@ -91,7 +91,8 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 - **A check you add goes red once:** plant the bug it guards (or break its input) and watch it fail
   before you trust it green. A check that compares NaNs, or reads a target nothing drew, passes on
   anything. Build and run in one `cmake --build ... && ctest ...`: a plant that fails to compile
-  leaves the old binary, and ctest reports its result as the plant's.
+  leaves the old binary, and ctest reports its result as the plant's. Commit the real change before
+  planting: `git checkout <file>` then undoes the plant and nothing of yours.
 - **Each commit on its own** builds clean (`cmake --build --preset <preset>`) and passes
   `ctest --preset <preset> -LE device`. To check several commits at once before the first push:
   `git fetch origin` then
