@@ -18,14 +18,14 @@ auto ImageView::storageDescriptor() const noexcept -> std::optional<StorageImage
 }
 
 auto ImageView::create(const Device& device, vk::Image imageSrc, std::optional<ImageHandle> image,
-    ImageType imageType, const Desc& desc) -> std::expected<ImageView, Error>
+    ImageType imageType, Extent3D extent, Format format, const Desc& desc) -> std::expected<ImageView, Error>
 {
     vk::ImageViewCreateInfo viewInfo{
         .image = imageSrc,
         .viewType = toVulkan(desc.type.value_or(detail::defaultViewType(imageType, desc.range.arrayLayerCount))),
-        .format = toVulkan(desc.format),
+        .format = toVulkan(format),
         .subresourceRange = vk::ImageSubresourceRange{
-            .aspectMask = deriveImageAspectFlags(desc.format),
+            .aspectMask = deriveImageAspectFlags(format),
             .baseMipLevel = desc.range.baseMipLevel,
             .levelCount = desc.range.mipLevelCount,
             .baseArrayLayer = desc.range.baseArrayLayer,
@@ -43,8 +43,8 @@ auto ImageView::create(const Device& device, vk::Image imageSrc, std::optional<I
         std::move(*view),
         imageSrc,
         image,
-        desc.extent,
-        desc.format,
+        extent,
+        format,
         desc.range
     };
 }

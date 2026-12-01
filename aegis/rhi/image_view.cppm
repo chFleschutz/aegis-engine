@@ -55,14 +55,13 @@ public:
     {
         std::string_view name;
         std::optional<ImageViewType> type; // Defaults to detail::defaultViewType
-        Extent3D extent;
-        Format format;
         Range range;
         ImageUsage usage;
     };
 
     [[nodiscard]] auto vk() const noexcept -> vk::ImageView { return *m_view; }
     [[nodiscard]] auto vkImage() const noexcept -> vk::Image { return m_imageSrc; }
+    /// @brief Extent of the view's base mip level.
     [[nodiscard]] auto extent() const noexcept -> Extent3D { return m_extent; }
     [[nodiscard]] auto format() const noexcept -> Format { return m_format; }
     [[nodiscard]] auto range() const noexcept -> Range { return m_range; }
@@ -74,9 +73,10 @@ public:
 
 private:
     /// @brief A view of 'imageSrc', which is 'image' when the rhi owns it; a swapchain image has no
-    ///        ImageHandle. 'imageType' picks the default view type.
+    ///        ImageHandle. 'imageType' picks the default view type; 'extent' is that of the view's
+    ///        base mip level, and 'format' the image's. Device takes both from the image when it has one.
     [[nodiscard]] static auto create(const Device& device, vk::Image imageSrc, std::optional<ImageHandle> image,
-        ImageType imageType, const Desc& desc) -> std::expected<ImageView, Error>;
+        ImageType imageType, Extent3D extent, Format format, const Desc& desc) -> std::expected<ImageView, Error>;
 
     ImageView(vk::raii::ImageView view, vk::Image imageSrc, std::optional<ImageHandle> imageHandle,
         Extent3D extent, Format format, Range range);

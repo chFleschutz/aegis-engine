@@ -34,8 +34,6 @@ auto Texture::create(rhi::Device& device, const Desc& desc) -> std::expected<std
     auto view = device.createImageView(*image,
         rhi::ImageView::Desc{
             .name = desc.name,
-            .extent = desc.extent,
-            .format = desc.format,
             .range = {
                 .mipLevelCount = device.get(*image).mipLevels(),
                 .arrayLayerCount = desc.arrayLayers,
@@ -262,8 +260,6 @@ auto Texture::adopt(Texture& source) -> std::expected<void, Error>
     const auto& image = m_device.get(source.m_image);
     auto view = m_device.replace(m_view, source.m_image,
         rhi::ImageView::Desc{
-            .extent = image.extent(),
-            .format = image.format(),
             .range = {
                 .mipLevelCount = image.mipLevels(),
                 .arrayLayerCount = image.arrayLayers(),

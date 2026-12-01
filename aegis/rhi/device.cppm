@@ -158,9 +158,12 @@ public:
 
     [[nodiscard]] auto createBuffer(const Buffer::Desc& desc) -> std::expected<BufferHandle, Error>;
     [[nodiscard]] auto createImage(const Image::Desc& desc) -> std::expected<ImageHandle, Error>;
+    /// @brief A view of 'image', with its format and the extent of the view's base mip level.
     [[nodiscard]] auto createImageView(ImageHandle image, const ImageView::Desc& desc)
         -> std::expected<ImageViewHandle, Error>;
-    [[nodiscard]] auto createImageView(vk::Image imageSrc, const ImageView::Desc& desc)
+    /// @brief A view of a native image the rhi doesn't own (a swapchain image), which has no
+    ///        ImageHandle to read 'extent' and 'format' from.
+    [[nodiscard]] auto createImageView(vk::Image imageSrc, Extent3D extent, Format format, const ImageView::Desc& desc)
         -> std::expected<ImageViewHandle, Error>;
     [[nodiscard]] auto createSampler(const Sampler::Desc& desc) -> std::expected<SamplerHandle, Error>;
 

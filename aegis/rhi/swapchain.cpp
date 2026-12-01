@@ -300,11 +300,9 @@ auto Swapchain::createImageViews(
 
     for (std::size_t i = 0; i < images.size(); ++i)
     {
-        auto imageView = device.createImageView(images[i],
+        auto imageView = device.createImageView(images[i], Extent3D{ extent }, format,
             ImageView::Desc{
                 .name = std::format("SwapchainImageView{}", i),
-                .extent = Extent3D{ extent },
-                .format = format,
                 .range = {},
             });
         if (!imageView)

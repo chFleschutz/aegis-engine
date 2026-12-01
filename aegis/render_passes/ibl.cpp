@@ -97,13 +97,10 @@ auto Ibl::environmentFrom(std::shared_ptr<assets::Texture> cube) -> std::expecte
 auto Ibl::storageView(const assets::Texture& texture, std::uint32_t mipLevel) -> std::expected<rhi::ImageViewHandle, render_graph::Error>
 {
     const auto& image = m_device->get(texture.image());
-    const auto extent = image.extent();
     auto view = m_device->createImageView(texture.image(),
         rhi::ImageView::Desc{
             .name = "IblStorageView",
             .type = image.arrayLayers() > 1 ? rhi::ImageViewType::Dim2DArray : rhi::ImageViewType::Dim2D,
-            .extent = { std::max(extent.x >> mipLevel, 1u), std::max(extent.y >> mipLevel, 1u), 1 },
-            .format = image.format(),
             .range = { .baseMipLevel = mipLevel, .mipLevelCount = 1, .arrayLayerCount = image.arrayLayers() },
             .usage = rhi::ImageUsage::Storage,
         });

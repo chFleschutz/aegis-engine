@@ -251,8 +251,6 @@ auto Harness::verifyTextureRoundTrip(std::string_view name, rhi::ImageType type,
 
     auto view = m_device->createImageView(*image, {
                                                       .name = name,
-                                                      .extent = extent,
-                                                      .format = format,
                                                       .range = { .mipLevelCount = mipLevels, .arrayLayerCount = arrayLayers },
                                                       .usage = rhi::ImageUsage::Sampled,
                                                   });

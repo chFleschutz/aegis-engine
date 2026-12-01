@@ -104,8 +104,6 @@ auto ResourcePool::updateMipViews(std::uint32_t entry) -> std::expected<void, Er
             const auto name = std::format("{}Mip{}", declared.name, mip);
             const rhi::ImageView::Desc desc{
                 .name = name,
-                .extent = { std::max(image.extent().x >> mip, 1u), std::max(image.extent().y >> mip, 1u), 1 },
-                .format = image.format(),
                 .range = { .baseMipLevel = mip, .mipLevelCount = 1 },
                 .usage = created.usage,
             };
