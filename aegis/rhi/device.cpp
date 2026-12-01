@@ -244,11 +244,6 @@ auto Device::createCommandPool(const CommandPool::Desc& desc) const -> std::expe
     return CommandPool::create(*this, desc);
 }
 
-auto Device::createFence(const Fence::Desc& desc) const -> std::expected<Fence, Error>
-{
-    return Fence::create(*this, desc);
-}
-
 auto Device::createPipeline(const Pipeline::GraphicsDesc& desc) const -> std::expected<Pipeline, Error>
 {
     return Pipeline::create(*this, desc);
