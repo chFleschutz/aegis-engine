@@ -6,12 +6,98 @@ import :debug;
 import :upload_manager;
 import :vulkan_conversions;
 import vulkan;
+import aegis.core;
 import aegis.rhi.types;
 
 namespace aegis::rhi
 {
 namespace
 {
+/// @brief A feature flag in one of the core feature structs.
+using FeatureFlag = std::variant<
+    vk::Bool32 vk::PhysicalDeviceFeatures::*,
+    vk::Bool32 vk::PhysicalDeviceVulkan11Features::*,
+    vk::Bool32 vk::PhysicalDeviceVulkan12Features::*,
+    vk::Bool32 vk::PhysicalDeviceVulkan13Features::*>;
+
+struct RequiredFeature
+{
+    std::string_view name; // As the Vulkan spec spells it, for the log
+    FeatureFlag flag;
+};
+
+/// @brief Every feature the engine needs. Device selection rejects a device that lacks one, and
+///        createFeatureChain enables exactly these (plus the optional mesh shaders).
+constexpr std::array requiredFeatures{
+    RequiredFeature{ "samplerAnisotropy", &vk::PhysicalDeviceFeatures::samplerAnisotropy },
+    // Storage images are read and written without a format: the bindless heap's storage binding
+    // holds images of any format.
+    RequiredFeature{ "shaderStorageImageReadWithoutFormat", &vk::PhysicalDeviceFeatures::shaderStorageImageReadWithoutFormat },
+    RequiredFeature{ "shaderStorageImageWriteWithoutFormat", &vk::PhysicalDeviceFeatures::shaderStorageImageWriteWithoutFormat },
+    // Shaders hold some device addresses as 64-bit integers (shaders/modules/common.slang's Mesh).
+    RequiredFeature{ "shaderInt64", &vk::PhysicalDeviceFeatures::shaderInt64 },
+
+    RequiredFeature{ "shaderDrawParameters", &vk::PhysicalDeviceVulkan11Features::shaderDrawParameters },
+
+    RequiredFeature{ "storageBuffer8BitAccess", &vk::PhysicalDeviceVulkan12Features::storageBuffer8BitAccess },
+    RequiredFeature{ "uniformAndStorageBuffer8BitAccess", &vk::PhysicalDeviceVulkan12Features::uniformAndStorageBuffer8BitAccess },
+    RequiredFeature{ "storagePushConstant8", &vk::PhysicalDeviceVulkan12Features::storagePushConstant8 },
+    RequiredFeature{ "shaderInt8", &vk::PhysicalDeviceVulkan12Features::shaderInt8 },
+    RequiredFeature{ "descriptorIndexing", &vk::PhysicalDeviceVulkan12Features::descriptorIndexing },
+    RequiredFeature{ "shaderUniformBufferArrayNonUniformIndexing", &vk::PhysicalDeviceVulkan12Features::shaderUniformBufferArrayNonUniformIndexing },
+    RequiredFeature{ "shaderSampledImageArrayNonUniformIndexing", &vk::PhysicalDeviceVulkan12Features::shaderSampledImageArrayNonUniformIndexing },
+    RequiredFeature{ "shaderStorageBufferArrayNonUniformIndexing", &vk::PhysicalDeviceVulkan12Features::shaderStorageBufferArrayNonUniformIndexing },
+    RequiredFeature{ "shaderStorageImageArrayNonUniformIndexing", &vk::PhysicalDeviceVulkan12Features::shaderStorageImageArrayNonUniformIndexing },
+    RequiredFeature{ "descriptorBindingUniformBufferUpdateAfterBind", &vk::PhysicalDeviceVulkan12Features::descriptorBindingUniformBufferUpdateAfterBind },
+    RequiredFeature{ "descriptorBindingSampledImageUpdateAfterBind", &vk::PhysicalDeviceVulkan12Features::descriptorBindingSampledImageUpdateAfterBind },
+    RequiredFeature{ "descriptorBindingStorageImageUpdateAfterBind", &vk::PhysicalDeviceVulkan12Features::descriptorBindingStorageImageUpdateAfterBind },
+    RequiredFeature{ "descriptorBindingStorageBufferUpdateAfterBind", &vk::PhysicalDeviceVulkan12Features::descriptorBindingStorageBufferUpdateAfterBind },
+    RequiredFeature{ "descriptorBindingUpdateUnusedWhilePending", &vk::PhysicalDeviceVulkan12Features::descriptorBindingUpdateUnusedWhilePending },
+    RequiredFeature{ "descriptorBindingPartiallyBound", &vk::PhysicalDeviceVulkan12Features::descriptorBindingPartiallyBound },
+    RequiredFeature{ "descriptorBindingVariableDescriptorCount", &vk::PhysicalDeviceVulkan12Features::descriptorBindingVariableDescriptorCount },
+    RequiredFeature{ "runtimeDescriptorArray", &vk::PhysicalDeviceVulkan12Features::runtimeDescriptorArray },
+    RequiredFeature{ "scalarBlockLayout", &vk::PhysicalDeviceVulkan12Features::scalarBlockLayout },
+    RequiredFeature{ "uniformBufferStandardLayout", &vk::PhysicalDeviceVulkan12Features::uniformBufferStandardLayout },
+    RequiredFeature{ "timelineSemaphore", &vk::PhysicalDeviceVulkan12Features::timelineSemaphore },
+    RequiredFeature{ "drawIndirectCount", &vk::PhysicalDeviceVulkan12Features::drawIndirectCount },
+    RequiredFeature{ "bufferDeviceAddress", &vk::PhysicalDeviceVulkan12Features::bufferDeviceAddress },
+
+    RequiredFeature{ "shaderDemoteToHelperInvocation", &vk::PhysicalDeviceVulkan13Features::shaderDemoteToHelperInvocation },
+    RequiredFeature{ "synchronization2", &vk::PhysicalDeviceVulkan13Features::synchronization2 },
+    RequiredFeature{ "dynamicRendering", &vk::PhysicalDeviceVulkan13Features::dynamicRendering },
+    RequiredFeature{ "maintenance4", &vk::PhysicalDeviceVulkan13Features::maintenance4 },
+};
+
+/// @brief The flag 'flag' names in a structure chain that holds the core feature structs.
+template<typename Chain>
+auto flagIn(Chain& chain, const FeatureFlag& flag) -> auto&
+{
+    return std::visit(
+        [&chain]<typename Struct>(vk::Bool32 Struct::* member) -> auto& {
+            if constexpr (std::same_as<Struct, vk::PhysicalDeviceFeatures>)
+                return chain.template get<vk::PhysicalDeviceFeatures2>().features.*member;
+            else
+                return chain.template get<Struct>().*member;
+        },
+        flag);
+}
+
+/// @brief The first required feature the device lacks, or none. Only valid on a Vulkan 1.3 device:
+///        the 1.3 feature struct can't be queried below that.
+auto findMissingFeature(const vk::raii::PhysicalDevice& physicalDevice) -> std::optional<std::string_view>
+{
+    const auto supported = physicalDevice.getFeatures2< //
+        vk::PhysicalDeviceFeatures2,
+        vk::PhysicalDeviceVulkan11Features,
+        vk::PhysicalDeviceVulkan12Features,
+        vk::PhysicalDeviceVulkan13Features>();
+    const auto missing = std::ranges::find_if(requiredFeatures,
+        [&supported](const RequiredFeature& feature) { return flagIn(supported, feature.flag) == vk::False; });
+    if (missing == requiredFeatures.end())
+        return std::nullopt;
+    return missing->name;
+}
+
 auto toDeviceKind(vk::PhysicalDeviceType type) -> detail::DeviceKind
 {
     switch (type)
@@ -300,7 +386,8 @@ auto QueueFamilySelection::isComplete(bool presentation) const -> bool
 
 auto rankPhysicalDevice(const DeviceCandidate& candidate) -> std::optional<std::uint64_t>
 {
-    if (!candidate.queuesComplete || !candidate.extensionsSupported || candidate.apiVersion < minApiVersion)
+    if (!candidate.queuesComplete || !candidate.extensionsSupported || candidate.missingFeature ||
+        candidate.apiVersion < minApiVersion)
         return std::nullopt;
 
     // Better kinds have lower enum values; invert so the kind outweighs any image limit.
@@ -451,7 +538,7 @@ auto Device::createPhysicalDevice(const vk::raii::Instance& instance, const vk::
     auto& physicalDevices = *enumerated;
 
     if (physicalDevices.empty())
-        return makeError(ErrorCode::Unknown);
+        return makeError(ErrorCode::NoSuitableDevice);
 
     const bool presentation = *surface != nullptr;
 
@@ -465,16 +552,23 @@ auto Device::createPhysicalDevice(const vk::raii::Instance& instance, const vk::
         if (!detail::matchesDeviceName(properties.deviceName.data(), deviceName))
             continue;
 
-        // TODO: handle missing capabilities
-        // auto capabilities = queryCapabilities(physicalDevice);
-
-        const auto score = detail::rankPhysicalDevice({
+        // A device below 1.3 is rejected anyway, and its features can't be queried against the table.
+        const bool apiSupported = properties.apiVersion >= detail::minApiVersion;
+        const detail::DeviceCandidate candidate{
             .kind = toDeviceKind(properties.deviceType),
             .apiVersion = properties.apiVersion,
             .maxImageDimension2D = properties.limits.maxImageDimension2D,
             .queuesComplete = queryQueueFamilies(physicalDevice, surface).isComplete(presentation),
             .extensionsSupported = supportsExtensions(physicalDevice, presentation),
-        });
+            .missingFeature = apiSupported ? findMissingFeature(physicalDevice) : std::nullopt,
+        };
+        if (candidate.missingFeature)
+        {
+            log::warn("Skipping GPU '{}': it lacks the required Vulkan feature {}",
+                properties.deviceName.data(), *candidate.missingFeature);
+        }
+
+        const auto score = detail::rankPhysicalDevice(candidate);
         if (score && (!best || *score > bestScore))
         {
             best = i;
@@ -483,7 +577,7 @@ auto Device::createPhysicalDevice(const vk::raii::Instance& instance, const vk::
     }
 
     if (!best)
-        return makeError(ErrorCode::Unknown);
+        return makeError(ErrorCode::NoSuitableDevice);
     return physicalDevices[*best];
 }
 
@@ -622,52 +716,10 @@ auto Device::supportsExtensions(const vk::raii::PhysicalDevice& pd, bool present
 
 auto Device::createFeatureChain(const Capabilities& capabilities) -> FeatureChain
 {
-    // TODO: Only enable supported features
-
+    // Selection already rejected a device that lacks one of these (findMissingFeature).
     FeatureChain featureChain;
-
-    // Storage images are read and written without a format: the bindless heap's storage binding
-    // holds images of any format. Shaders hold some device addresses as 64-bit integers
-    // (shaders/modules/common.slang's Mesh).
-    featureChain.get<vk::PhysicalDeviceFeatures2>()
-        .features.setSamplerAnisotropy(true)
-        .setShaderStorageImageReadWithoutFormat(true)
-        .setShaderStorageImageWriteWithoutFormat(true)
-        .setShaderInt64(true);
-
-    featureChain
-        .get<vk::PhysicalDeviceVulkan11Features>() //
-        .setShaderDrawParameters(true);
-
-    featureChain.get<vk::PhysicalDeviceVulkan12Features>()
-        .setStorageBuffer8BitAccess(true)
-        .setUniformAndStorageBuffer8BitAccess(true)
-        .setStoragePushConstant8(true)
-        .setShaderInt8(true)
-        .setDescriptorIndexing(true)
-        .setShaderUniformBufferArrayNonUniformIndexing(true)
-        .setShaderSampledImageArrayNonUniformIndexing(true)
-        .setShaderStorageBufferArrayNonUniformIndexing(true)
-        .setShaderStorageImageArrayNonUniformIndexing(true)
-        .setDescriptorBindingUniformBufferUpdateAfterBind(true)
-        .setDescriptorBindingSampledImageUpdateAfterBind(true)
-        .setDescriptorBindingStorageImageUpdateAfterBind(true)
-        .setDescriptorBindingStorageBufferUpdateAfterBind(true)
-        .setDescriptorBindingUpdateUnusedWhilePending(true)
-        .setDescriptorBindingPartiallyBound(true)
-        .setDescriptorBindingVariableDescriptorCount(true)
-        .setRuntimeDescriptorArray(true)
-        .setScalarBlockLayout(true)
-        .setUniformBufferStandardLayout(true)
-        .setTimelineSemaphore(true)
-        .setDrawIndirectCount(true)
-        .setBufferDeviceAddress(true);
-
-    featureChain.get<vk::PhysicalDeviceVulkan13Features>()
-        .setShaderDemoteToHelperInvocation(true)
-        .setSynchronization2(true)
-        .setDynamicRendering(true)
-        .setMaintenance4(true);
+    for (const auto& feature : requiredFeatures)
+        flagIn(featureChain, feature.flag) = vk::True;
 
     // Only chained (and its extension only enabled) where the device has mesh shaders.
     if (capabilities.meshShaders)

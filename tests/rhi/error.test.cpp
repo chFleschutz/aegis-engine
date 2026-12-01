@@ -10,12 +10,17 @@ TEST_SUITE("rhi::Error")
     TEST_CASE("every error code has a distinct, non-empty name")
     {
         std::set<std::string_view> names;
-        for (auto i = std::to_underlying(ErrorCode::Unknown); i <= std::to_underlying(ErrorCode::InvalidArgument); ++i)
+        for (auto i = std::to_underlying(ErrorCode::Unknown); i <= std::to_underlying(ErrorCode::NoSuitableDevice); ++i)
         {
             auto name = errorCodeName(static_cast<ErrorCode>(i));
             CHECK(!name.empty());
             CHECK(names.insert(name).second);
         }
+    }
+
+    TEST_CASE("NoSuitableDevice is named")
+    {
+        CHECK(errorCodeName(ErrorCode::NoSuitableDevice) == "NoSuitableDevice");
     }
 
     TEST_CASE("describe names the code")

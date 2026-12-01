@@ -24,6 +24,7 @@ enum class ErrorCode
     FormatNotSupported,
     OutOfDescriptors, // A bindless slot pool is exhausted; free views or samplers first, retrying alone cannot help
     InvalidArgument,  // A caller bug, e.g. upload data that does not match the image; retrying cannot help
+    NoSuitableDevice, // No GPU matches the name filter and has the required API, queues, extensions and features
 };
 
 struct Error
@@ -69,6 +70,7 @@ struct Error
     case ErrorCode::FormatNotSupported: return "FormatNotSupported";
     case ErrorCode::OutOfDescriptors: return "OutOfDescriptors";
     case ErrorCode::InvalidArgument: return "InvalidArgument";
+    case ErrorCode::NoSuitableDevice: return "NoSuitableDevice";
     }
     return "Unknown";
 }
