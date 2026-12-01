@@ -18,6 +18,10 @@ _Avoid_: old style, old code
 The thread that creates the `Device` and runs the frame loop; the only thread that touches the device, asset slots and the profiler. Worker threads produce CPU data only.
 _Avoid_: render thread, owner thread
 
+**Log subject**:
+The asset, entity or file a log message is about, which a console line links to.
+_Avoid_: log context, log source
+
 ### GPU resources
 
 **Handle**:
@@ -204,12 +208,24 @@ The editor flavor's shell: it keeps the world in edit mode, where no scripts run
 **Workspace**:
 The editor's panels and where each one sits: docked in the layout, in the right column or its side rail, in the drawer or pinned below the viewport, or floating.
 
+**Editor action**:
+A named command of the editor ("file.save") with its label and shortcut, which menus, shortcuts and the command palette all run.
+_Avoid_: command, key binding
+
+**Command palette**:
+The editor's search popup that finds and runs editor actions, opens panels and scenes, selects entities and reveals assets.
+_Avoid_: quick open, omnibox
+
+**Active entity**:
+The selected entity a multi-selection takes its reference from: the one the Inspector names, whose order and values a multi-edit starts from.
+_Avoid_: primary selection, lead entity
+
 **Safe point**:
 The moment in each frame when the shell runs: input has been read, and no world is being updated or rendered.
 
 **Input action**:
 A named button a game reads instead of a key ("Jump"): down while any of its inputs (keys, mouse buttons, gamepad buttons or axes) is.
-_Avoid_: action binding, key binding (`KeyBindings` are the editor's shortcut callbacks)
+_Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
 
 **Input axis**:
 A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis.
