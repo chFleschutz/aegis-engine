@@ -4,6 +4,7 @@ import std;
 import aegis.math;
 import aegis.world;
 import :components;
+import :forces;
 import :queries;
 
 export namespace aegis::physics
@@ -74,6 +75,23 @@ public:
     /// @brief physics::overlapBox on this world's bodies
     [[nodiscard]] auto overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore) const
         -> std::vector<world::Entity>;
+
+    /// @brief physics::linearVelocity of this world's dynamic body
+    [[nodiscard]] auto linearVelocity(world::Entity entity) const -> std::optional<math::Float3>;
+    /// @brief physics::angularVelocity of this world's dynamic body
+    [[nodiscard]] auto angularVelocity(world::Entity entity) const -> std::optional<math::Float3>;
+    /// @brief physics::setLinearVelocity on this world's dynamic body
+    auto setLinearVelocity(world::Entity entity, const math::Float3& velocity) -> bool;
+    /// @brief physics::setAngularVelocity on this world's dynamic body
+    auto setAngularVelocity(world::Entity entity, const math::Float3& velocity) -> bool;
+    /// @brief physics::addForce on this world's dynamic body
+    auto addForce(world::Entity entity, const math::Float3& force) -> bool;
+    /// @brief physics::addTorque on this world's dynamic body
+    auto addTorque(world::Entity entity, const math::Float3& torque) -> bool;
+    /// @brief physics::addImpulse on this world's dynamic body
+    auto addImpulse(world::Entity entity, const math::Float3& impulse) -> bool;
+    /// @brief physics::addImpulseAt on this world's dynamic body
+    auto addImpulseAt(world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
 
 private:
     struct Impl;

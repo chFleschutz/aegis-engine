@@ -5,11 +5,13 @@
 // Partitions:
 //   :components      RigidBody, Collider and its shapes, and registerComponents.
 //   :queries         Ray casts and overlap tests against a playing world's bodies.
+//   :forces          Velocities, forces and impulses that scripts give a playing world's dynamic bodies.
 //   :contacts        ContactBegin and ContactEnd, the events of bodies that touch.
 //   :physics_system  PhysicsSystem: the world's Jolt physics, its bodies and the poses written back.
 export module aegis.physics;
 
 export import :components;
 export import :queries;
+export import :forces;
 export import :contacts;
 export import :physics_system;
