@@ -270,8 +270,12 @@ _Avoid_: collision event, collision callback
 **Sensor**:
 A body whose `Collider` has `sensor` set: it sends contact events for the moving bodies and characters that enter and leave its shape, but nothing collides with it. Static or kinematic.
 
+**Collision layer**:
+One of up to 16 named groups of bodies, `Default` first, listed in the project file's `"physics"` section with the pairs that don't collide (`physics::CollisionLayers`). A `Collider` or `CharacterController` names its layer; a physics query takes a `LayerMask` of the layers it meets.
+_Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
+
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume.
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume. Each can be limited to some collision layers.
 _Avoid_: trace, physics test
 
 **Force** / **Impulse**:
@@ -285,7 +289,7 @@ A game's folder of data, found by the launcher. The sample project is the `games
 _Avoid_: game folder
 
 **Project file**:
-A project's settings, `<project>/project.aegis`, read when the engine starts. So far it holds only the input map.
+A project's settings, `<project>/project.aegis`, read when the engine starts. So far it holds the input map and the collision layers.
 _Avoid_: project settings, project manifest
 
 **Project content**:

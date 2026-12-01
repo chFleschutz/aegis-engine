@@ -97,7 +97,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .property("radius", radius, setRadius, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Sphere and capsule only" })
         .property("halfHeight", halfHeight, setHalfHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Capsule only: half the length between its caps" })
         .field("offset", &Collider::offset, { .step = 0.05, .unit = "m", .tooltip = "The shape's center in the entity's space" })
-        .field("sensor", &Collider::sensor, { .tooltip = "A trigger volume: reports what enters and leaves it, but nothing collides with it" });
+        .field("sensor", &Collider::sensor, { .tooltip = "A trigger volume: reports what enters and leaves it, but nothing collides with it" })
+        .field("layer", &Collider::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });
     if (auto status = collider->status(); !status)
         return status;
 
@@ -111,7 +112,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("height", &CharacterController::height, { .min = 0.03, .step = 0.05, .unit = "m", .tooltip = "Feet to top: more than twice the radius" })
         .field("maxSlope", &CharacterController::maxSlope, { .min = 0.0, .max = 90.0, .step = 1.0, .unit = "deg", .tooltip = "The steepest slope it walks up" })
         .field("stepHeight", &CharacterController::stepHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "The highest step it climbs" })
-        .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" });
+        .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" })
+        .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });
     return character->status();
 }
 }

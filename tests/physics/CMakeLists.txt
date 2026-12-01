@@ -5,7 +5,15 @@ aegis_add_test(
         components.test.cpp
         contacts.test.cpp
         forces.test.cpp
+        layers.test.cpp
         physics_system.test.cpp
         queries.test.cpp
-    LIBS aegis-physics aegis-scripting aegis-serialize aegis-world aegis-reflect aegis-math
+    LIBS
+        aegis-core
+        aegis-physics
+        aegis-scripting
+        aegis-serialize
+        aegis-world
+        aegis-reflect
+        aegis-math
 )

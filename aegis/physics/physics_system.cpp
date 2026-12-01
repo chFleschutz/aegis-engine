@@ -43,11 +43,21 @@ namespace aegis::physics
 {
 namespace
 {
-// Bodies that move collide with everything; the ones that don't only with those that move.
-namespace layers
+// A body's Jolt object layer: its collision layer's index above a low bit that is set when the body moves. Bodies that
+// move collide with every body their layers let them; the ones that don't only with those that move.
+auto objectLayer(std::uint32_t layer, bool moves) -> JPH::ObjectLayer
 {
-constexpr JPH::ObjectLayer NON_MOVING{ 0 };
-constexpr JPH::ObjectLayer MOVING{ 1 };
+    return static_cast<JPH::ObjectLayer>(layer << 1 | (moves ? 1u : 0u));
+}
+
+auto moves(JPH::ObjectLayer layer) -> bool
+{
+    return (layer & 1u) != 0;
+}
+
+auto collisionLayerOf(JPH::ObjectLayer layer) -> std::uint32_t
+{
+    return static_cast<std::uint32_t>(layer >> 1);
 }
 
 namespace broad_phase_layers
@@ -64,7 +74,7 @@ public:
 
     [[nodiscard]] auto GetBroadPhaseLayer(JPH::ObjectLayer layer) const -> JPH::BroadPhaseLayer override
     {
-        return layer == layers::MOVING ? broad_phase_layers::MOVING : broad_phase_layers::NON_MOVING;
+        return moves(layer) ? broad_phase_layers::MOVING : broad_phase_layers::NON_MOVING;
     }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -80,17 +90,40 @@ class ObjectVsBroadPhase final : public JPH::ObjectVsBroadPhaseLayerFilter
 public:
     [[nodiscard]] auto ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer broadPhase) const -> bool override
     {
-        return layer == layers::MOVING || broadPhase == broad_phase_layers::MOVING;
+        return moves(layer) || broadPhase == broad_phase_layers::MOVING;
     }
 };
 
 class ObjectPairs final : public JPH::ObjectLayerPairFilter
 {
 public:
+    explicit ObjectPairs(const CollisionLayers& layers) :
+        m_layers{ layers }
+    {
+    }
+
     [[nodiscard]] auto ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const -> bool override
     {
-        return a == layers::MOVING || b == layers::MOVING;
+        return (moves(a) || moves(b)) && m_layers.collides(collisionLayerOf(a), collisionLayerOf(b));
     }
+
+private:
+    const CollisionLayers& m_layers;
+};
+
+// Lets a query meet only the bodies on the mask's collision layers.
+class LayerMaskFilter final : public JPH::ObjectLayerFilter
+{
+public:
+    explicit LayerMaskFilter(LayerMask mask) :
+        m_mask{ mask }
+    {
+    }
+
+    [[nodiscard]] auto ShouldCollide(JPH::ObjectLayer layer) const -> bool override { return m_mask.contains(collisionLayerOf(layer)); }
+
+private:
+    LayerMask m_mask;
 };
 
 void traceJolt(const char* format, ...)
@@ -293,11 +326,13 @@ private:
 };
 
 // The entities of the bodies a shape overlaps, ordered by entity, each once.
-auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg transform, world::Entity ignore) -> std::vector<world::Entity>
+auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg transform, world::Entity ignore, LayerMask layers)
+    -> std::vector<world::Entity>
 {
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+    const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
-    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {}, {}, filter);
+    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
 
     std::vector<world::Entity> entities;
     entities.reserve(collector.mHits.size());
@@ -409,6 +444,15 @@ auto nameOf(world::Registry& registry, world::Entity entity) -> std::string
     return registry.has<Name>(entity) ? registry.get<Name>(entity).name : std::string{};
 }
 
+// The index of the collision layer an entity's component names; Default, with a warning, for an unknown name.
+auto layerIndex(const CollisionLayers& layers, world::Registry& registry, world::Entity entity, const std::string& name) -> std::uint32_t
+{
+    if (const auto index = layers.index(name))
+        return *index;
+    log::warn("The entity '{}' names the unknown collision layer '{}': it is on {}", nameOf(registry, entity), name, CollisionLayers::DEFAULT_NAME);
+    return 0;
+}
+
 auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
 {
     if (!registry.has<Parent>(entity))
@@ -466,6 +510,7 @@ struct PhysicsSystem::Impl
     struct Character
     {
         JPH::Ref<JPH::CharacterVirtual> character;
+        JPH::ObjectLayer layer; // Its inner body's, which its movement collides by
         // Its feet before and after the last step, for the frame's blend
         math::Float3 previousLocation;
         math::Float3 location;
@@ -478,9 +523,10 @@ struct PhysicsSystem::Impl
     static constexpr float PENETRATION_SLOP{ 0.002f };
 
     JoltUser jolt; // First, so Jolt's process-wide state outlives the rest
+    CollisionLayers collisionLayers;
     BroadPhaseLayers broadPhase;
     ObjectVsBroadPhase objectVsBroadPhase;
-    ObjectPairs objectPairs;
+    ObjectPairs objectPairs{ collisionLayers };
     JPH::TempAllocatorImpl temp{ TEMP_ALLOCATOR_BYTES };
     JPH::JobSystemSingleThreaded jobs{ JPH::cMaxPhysicsJobs };
     ContactCollector contacts; // Before the physics, which calls it
@@ -493,7 +539,8 @@ struct PhysicsSystem::Impl
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
     bool running{ false };                // Between onBegin and onReset: bodies exist and follow the signals
 
-    Impl()
+    explicit Impl(CollisionLayers layers) :
+        collisionLayers{ std::move(layers) }
     {
         physics.Init(MAX_BODIES, 0, MAX_BODY_PAIRS, MAX_CONTACT_CONSTRAINTS, broadPhase, objectVsBroadPhase, objectPairs);
         physics.SetGravity(toJolt(DEFAULT_GRAVITY));
@@ -648,10 +695,9 @@ struct PhysicsSystem::Impl
             return;
         }
 
-        const bool moves = motionType != MotionType::Static;
-        JPH::BodyCreationSettings settings{
-            *shape, toJoltPosition(pose.location), toJolt(pose.rotation), toJolt(motionType), moves ? layers::MOVING : layers::NON_MOVING
-        };
+        const bool moving = motionType != MotionType::Static;
+        const auto layer = objectLayer(layerIndex(collisionLayers, registry, entity, collider.layer), moving);
+        JPH::BodyCreationSettings settings{ *shape, toJoltPosition(pose.location), toJolt(pose.rotation), toJolt(motionType), layer };
         settings.mUserData = toUserData(entity.id());
         // Jolt pairs a sensor with every kinematic body (a character's inner body too), so a static sensor needs no
         // mCollideKinematicVsNonDynamic; a character's CharacterVirtual walks through it.
@@ -670,7 +716,7 @@ struct PhysicsSystem::Impl
             }
         }
 
-        const auto id = physics.GetBodyInterface().CreateAndAddBody(settings, moves ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        const auto id = physics.GetBodyInterface().CreateAndAddBody(settings, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
         if (id.IsInvalid())
         {
             log::warn("The physics world is full: an entity has no body ({} bodies)", MAX_BODIES);
@@ -684,7 +730,7 @@ struct PhysicsSystem::Impl
                                         .location = pose.location,
                                         .rotation = pose.rotation,
                                     });
-        if (moves && !registry.has<DynamicTag>(entity))
+        if (moving && !registry.has<DynamicTag>(entity))
             registry.add<DynamicTag>(entity);
     }
 
@@ -709,11 +755,12 @@ struct PhysicsSystem::Impl
         settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
         settings->mMaxStrength = controller.pushStrength;
         settings->mInnerBodyShape = *shape;
-        settings->mInnerBodyLayer = layers::MOVING;
+        settings->mInnerBodyLayer = objectLayer(layerIndex(collisionLayers, registry, entity, controller.layer), true);
 
         const auto feet = math::decomposeTRS(globalOf(registry, entity).matrix).location;
         Character character{
             .character = new JPH::CharacterVirtual{ settings, toJoltPosition(feet), JPH::Quat::sIdentity(), toUserData(entity.id()), &physics },
+            .layer = settings->mInnerBodyLayer,
             .previousLocation = feet,
             .location = feet,
         };
@@ -727,8 +774,6 @@ struct PhysicsSystem::Impl
     {
         const auto up = toJolt(math::world::up<float>);
         const auto gravity = physics.GetGravity();
-        const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, layers::MOVING };
-        const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, layers::MOVING };
         const JPH::BodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
         auto& bodyInterface = physics.GetBodyInterface();
@@ -737,6 +782,8 @@ struct PhysicsSystem::Impl
         {
             auto& controller = registry.get<CharacterController>(world::Entity{ entity });
             auto& virtualCharacter = *character.character;
+            const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+            const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
             virtualCharacter.SetMaxSlopeAngle(math::radians(controller.maxSlope));
             virtualCharacter.SetMaxStrength(controller.pushStrength);
 
@@ -793,8 +840,8 @@ struct PhysicsSystem::Impl
     }
 };
 
-PhysicsSystem::PhysicsSystem() :
-    m_impl{ std::make_unique<Impl>() }
+PhysicsSystem::PhysicsSystem(CollisionLayers layers) :
+    m_impl{ std::make_unique<Impl>(std::move(layers)) }
 {
 }
 
@@ -936,7 +983,13 @@ auto PhysicsSystem::hasCharacter(world::Entity entity) const -> bool
     return m_impl->characters.contains(entity.id());
 }
 
-auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore) const -> std::optional<RayHit>
+auto PhysicsSystem::collisionLayers() const -> const CollisionLayers&
+{
+    return m_impl->collisionLayers;
+}
+
+auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers) const
+    -> std::optional<RayHit>
 {
     const float directionLength = math::length(direction);
     if (!(directionLength > 0.0f) || !(maxDistance > 0.0f))
@@ -945,8 +998,9 @@ auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& dire
     const JPH::RRayCast ray{ toJoltPosition(origin), toJolt(unit * maxDistance) };
 
     JPH::RayCastResult result;
+    const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
-    if (!m_impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, filter))
+    if (!m_impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, filter))
         return std::nullopt;
 
     const JPH::BodyLockRead lock{ m_impl->physics.GetBodyLockInterface(), result.mBodyID };
@@ -962,24 +1016,24 @@ auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& dire
     };
 }
 
-auto PhysicsSystem::overlapSphere(const math::Float3& center, float radius, world::Entity ignore) const -> std::vector<world::Entity>
+auto PhysicsSystem::overlapSphere(const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) const -> std::vector<world::Entity>
 {
     if (!(radius > 0.0f))
         return {};
     JPH::SphereShape sphere{ radius };
     sphere.SetEmbedded(); // On the stack: no reference may delete it
-    return overlappingEntities(m_impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), ignore);
+    return overlappingEntities(m_impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), ignore, layers);
 }
 
-auto PhysicsSystem::overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore) const
-    -> std::vector<world::Entity>
+auto PhysicsSystem::overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
+    LayerMask layers) const -> std::vector<world::Entity>
 {
     if (!(halfExtents.x > 0.0f && halfExtents.y > 0.0f && halfExtents.z > 0.0f))
         return {};
     const float convexRadius = std::min({ JPH::cDefaultConvexRadius, halfExtents.x, halfExtents.y, halfExtents.z });
     JPH::BoxShape box{ toJolt(halfExtents), convexRadius };
     box.SetEmbedded();
-    return overlappingEntities(m_impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore);
+    return overlappingEntities(m_impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
 }
 
 auto PhysicsSystem::linearVelocity(world::Entity entity) const -> std::optional<math::Float3>
@@ -1046,24 +1100,24 @@ auto PhysicsSystem::addImpulseAt(world::Entity entity, const math::Float3& impul
     return id.has_value();
 }
 
-auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore)
+auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
     -> std::optional<RayHit>
 {
     const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->raycast(origin, direction, maxDistance, ignore) : std::nullopt;
+    return system ? system->raycast(origin, direction, maxDistance, ignore, layers) : std::nullopt;
 }
 
-auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore) -> std::vector<world::Entity>
+auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<world::Entity>
 {
     const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->overlapSphere(center, radius, ignore) : std::vector<world::Entity>{};
+    return system ? system->overlapSphere(center, radius, ignore, layers) : std::vector<world::Entity>{};
 }
 
-auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore)
-    -> std::vector<world::Entity>
+auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
+    LayerMask layers) -> std::vector<world::Entity>
 {
     const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->overlapBox(center, halfExtents, rotation, ignore) : std::vector<world::Entity>{};
+    return system ? system->overlapBox(center, halfExtents, rotation, ignore, layers) : std::vector<world::Entity>{};
 }
 
 auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
