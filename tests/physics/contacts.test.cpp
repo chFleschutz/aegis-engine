@@ -164,6 +164,56 @@ TEST_SUITE("physics::ContactBegin and physics::ContactEnd")
         CHECK(fixture.ends.empty());
     }
 
+    TEST_CASE("sends begin then end for a dynamic box that falls through a static sensor")
+    {
+        Fixture fixture;
+        const auto sensor = fixture.addBox({ 0.0f, 0.0f, 2.0f }, math::Float3{ 1.0f }, std::nullopt);
+        fixture.registry().get<Collider>(sensor).sensor = true;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 5.0f }, math::Float3{ 0.25f }, RigidBody{});
+        fixture.world.begin();
+
+        // It falls 1.75 m to the sensor's top (z = 3) in about 0.6 s, through it and on down.
+        fixture.run(30);
+        CHECK(fixture.begins.empty());
+        fixture.run(90);
+
+        REQUIRE(fixture.begins.size() == 1);
+        CHECK(fixture.begins.front().a == sensor);
+        CHECK(fixture.begins.front().b == box);
+        REQUIRE(fixture.ends.size() == 1);
+        CHECK(fixture.ends.front().a == sensor);
+        CHECK(fixture.ends.front().b == box);
+        CHECK(fixture.registry().get<Transform>(box).location.z < 0.0f); // Fell through it
+    }
+
+    TEST_CASE("reports a kinematic sensor moved over a resting box, which it leaves where it is")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        const auto sensor = fixture.addBox({ -3.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .motionType = MotionType::Kinematic });
+        fixture.registry().get<Collider>(sensor).sensor = true;
+        fixture.world.begin();
+        fixture.run(120); // The box settles on the floor
+        const auto rest = fixture.registry().get<Transform>(box).location;
+        fixture.begins.clear();
+        REQUIRE(fixture.ends.empty());
+
+        // The sensor sweeps 6 m along X at 2 m/s, through the box.
+        for (int frame = 1; frame <= 180; ++frame)
+        {
+            fixture.registry().get<Transform>(sensor).location.x = -3.0f + 2.0f * static_cast<float>(frame) / 60.0f;
+            fixture.update();
+        }
+        fixture.run(2);
+
+        REQUIRE(fixture.begins.size() == 1);
+        CHECK(fixture.begins.front().a == box);
+        CHECK(fixture.begins.front().b == sensor);
+        REQUIRE(fixture.ends.size() == 1);
+        CHECK(near(fixture.registry().get<Transform>(box).location, rest, 1.0e-3f));
+    }
+
     TEST_CASE("reaches a script in the update after the step where two bodies touch")
     {
         reflect::TypeRegistry types;
