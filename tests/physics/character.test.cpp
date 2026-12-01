@@ -187,6 +187,26 @@ TEST_SUITE("physics::CharacterController")
         }
     }
 
+    TEST_CASE("walks through a static sensor, which sends begin then end")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto sensor = fixture.addBox({ 0.0f, 0.0f, 1.0f }, math::Float3{ 0.5f, 2.0f, 1.0f });
+        fixture.registry().get<Collider>(sensor).sensor = true;
+        const auto character = fixture.addCharacter({ -3.0f, 0.0f, 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        REQUIRE(fixture.touches(character, sensor) == 0);
+
+        // 6 m along X at 2 m/s: into the sensor (x = -0.5) after about 1.1 s, out of it (x = 0.5) after about 1.9 s.
+        fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        fixture.run(180);
+
+        CHECK(fixture.touches(character, sensor) == 1);
+        CHECK(std::ranges::count_if(fixture.ends, [&](const ContactEnd& c) { return (c.a == character && c.b == sensor) || (c.a == sensor && c.b == character); }) == 1);
+        CHECK(fixture.location(character).x > 2.5f); // Not stopped at it
+    }
+
     TEST_CASE("is found by ray casts through its inner body and lands boxes on its head")
     {
         Fixture fixture;

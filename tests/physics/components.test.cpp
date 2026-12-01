@@ -70,7 +70,7 @@ TEST_SUITE("physics::components")
         const auto pill = original.create("Pill");
         original.add<Collider>(pill, Collider{ .shape = CapsuleShape{ .radius = 0.3f, .halfHeight = 0.9f } });
         const auto ball = original.create("Ball");
-        original.add<Collider>(ball, Collider{ .shape = SphereShape{ .radius = 2.0f } });
+        original.add<Collider>(ball, Collider{ .shape = SphereShape{ .radius = 2.0f }, .sensor = true });
         const std::string text = saveText(original, types);
 
         world::Registry loaded;
@@ -99,6 +99,8 @@ TEST_SUITE("physics::components")
         const auto& sphere = loaded.get<Collider>(named(loaded, "Ball"));
         REQUIRE(std::holds_alternative<SphereShape>(sphere.shape));
         CHECK(std::get<SphereShape>(sphere.shape).radius == 2.0f);
+        CHECK(sphere.sensor);
+        CHECK(!box.sensor);
     }
 
     TEST_CASE("switches a Collider's shape through its shape field")

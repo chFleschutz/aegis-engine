@@ -267,6 +267,9 @@ _Avoid_: player controller, character body
 `ContactBegin` or `ContactEnd`, the event the `PhysicsSystem` emits after a fixed step when two entities' bodies (a character's too) start or stop touching. A pair that stays in contact sends one begin, also while its bodies sleep.
 _Avoid_: collision event, collision callback
 
+**Sensor**:
+A body whose `Collider` has `sensor` set: it sends contact events for the moving bodies and characters that enter and leave its shape, but nothing collides with it. Static or kinematic.
+
 **Physics query**:
 A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume.
 _Avoid_: trace, physics test
