@@ -80,20 +80,69 @@ TEST_SUITE("rhi::ResourcePool")
         CHECK(pool.get(handle) == 42);
     }
 
-    TEST_CASE("generation wraps around its bit field")
+    TEST_CASE("freed slots are reused oldest first")
+    {
+        ResourcePool<int> pool;
+        auto a = pool.push(1);
+        auto b = pool.push(2);
+        auto c = pool.push(3);
+
+        pool.pop(b);
+        pool.pop(a);
+        pool.pop(c);
+
+        CHECK(pool.push(4).index() == b.index());
+        CHECK(pool.push(5).index() == a.index());
+        CHECK(pool.push(6).index() == c.index());
+        CHECK(pool.push(7).index() == 3); // no slot left to reuse
+    }
+
+    TEST_CASE("a slot's generation reaches the mask value before it wraps")
     {
         ResourcePool<int> pool;
         const std::uint32_t mask = ResourceHandle<int>::GenerationMask;
 
-        // Each push/pop on the same reused slot bumps the generation modulo GenerationMask.
-        std::uint32_t generation = 0;
-        for (std::uint32_t i = 0; i < mask + 1; ++i)
+        // One slot reused over and over takes every generation in turn, GenerationMask included.
+        for (std::uint32_t generation = 0; generation <= mask; ++generation)
         {
-            auto handle = pool.push(static_cast<int>(i));
-            CHECK(handle.index() == 0);
-            CHECK(handle.generation() == generation);
+            auto handle = pool.push(static_cast<int>(generation));
+            REQUIRE(handle.index() == 0);
+            REQUIRE(handle.generation() == generation);
             pool.pop(handle);
-            generation = (generation + 1) % mask;
         }
+
+        CHECK(pool.push(0).generation() == 0);
+    }
+
+    TEST_CASE("isAlive is true for a live handle and false for the invalid one")
+    {
+        ResourcePool<int> pool;
+        auto handle = pool.push(1);
+
+        CHECK(pool.isAlive(handle));
+        CHECK_FALSE(pool.isAlive(ResourceHandle<int>{}));
+        CHECK_FALSE(pool.isAlive(ResourceHandle<int>{ 5, 0 })); // past every slot
+    }
+
+    TEST_CASE("isAlive is false for a freed handle, also after its slot is reused")
+    {
+        ResourcePool<int> pool;
+        auto freed = pool.push(1);
+        pool.pop(freed);
+        CHECK_FALSE(pool.isAlive(freed));
+
+        auto reused = pool.push(2);
+        REQUIRE(reused.index() == freed.index());
+        CHECK(pool.isAlive(reused));
+        CHECK_FALSE(pool.isAlive(freed));
+    }
+
+    TEST_CASE("replace keeps the handle alive")
+    {
+        ResourcePool<int> pool;
+        auto handle = pool.push(1);
+        static_cast<void>(pool.replace(handle, 2));
+
+        CHECK(pool.isAlive(handle));
     }
 }

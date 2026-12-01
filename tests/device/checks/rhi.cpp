@@ -8,7 +8,8 @@ namespace aegis::test
 {
 // The Desc -> Vulkan mapping returns vk:: types, so no unit test can reach it; validation of these
 // create calls is its only coverage, hence every enum value appears once. The reuse checks pin
-// that a freed bindless slot stays reserved until the GPU retires it, then returns to the heap.
+// that a freed bindless slot stays reserved until the GPU retires it, then returns to the heap, and
+// that Device::isAlive reports the freed handle dead, also once its pool slot holds a new sampler.
 auto Harness::verifySamplers() -> std::expected<void, std::string>
 {
     auto linear = m_device->createSampler({ .name = "SamplerTestLinearRepeat" });
@@ -37,11 +38,30 @@ auto Harness::verifySamplers() -> std::expected<void, std::string>
         return std::unexpected{ "Two live samplers share a bindless slot" };
 
     m_device->free(*nearest);
+    if (m_device->isAlive(*nearest) || !m_device->isAlive(*linear))
+        return std::unexpected{ "isAlive does not tell a freed sampler from a live one" };
+
     auto early = m_device->createSampler({ .name = "SamplerTestBeforeRetire" });
     if (!early)
         return std::unexpected{ "Failed to create sampler after freeing one" };
     if (m_device->get(*early).descriptor().index == freedIndex)
         return std::unexpected{ "A freed sampler slot was reused before the GPU retired it" };
+    // Pool slots are reused oldest first, so slots freed before this check go first; create samplers
+    // until one holds the freed handle's slot.
+    auto occupant = *early;
+    std::vector<rhi::SamplerHandle> fillers;
+    while (occupant.index() != nearest->index() && fillers.size() < 64)
+    {
+        auto filler = m_device->createSampler({ .name = "SamplerTestFiller" });
+        if (!filler)
+            return std::unexpected{ "Failed to create a sampler to fill freed pool slots" };
+        fillers.push_back(*filler);
+        occupant = *filler;
+    }
+    if (occupant.index() != nearest->index())
+        return std::unexpected{ std::format("No new sampler took the freed pool slot {}", nearest->index()) };
+    if (m_device->isAlive(*nearest) || !m_device->isAlive(occupant))
+        return std::unexpected{ "isAlive reports a freed sampler alive once its pool slot is reused" };
 
     // Retire the free the way Renderer::beginFrame does: complete a submission and report it.
     if (auto result = submitAndWait("SamplerTestRetire", [](const auto&) {}); !result)
@@ -58,6 +78,8 @@ auto Harness::verifySamplers() -> std::expected<void, std::string>
     m_device->free(*border);
     m_device->free(*early);
     m_device->free(*reused);
+    for (const auto filler : fillers)
+        m_device->free(filler);
 
     if (reusedIndex != freedIndex)
         return std::unexpected{

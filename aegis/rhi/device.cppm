@@ -156,6 +156,13 @@ public:
 
     [[nodiscard]] auto get(SamplerHandle handle) const -> const Sampler& { return m_samplers.get(handle); }
 
+    /// @brief Whether the handle still names a live resource: false once it is freed, also after its slot
+    ///        holds a new resource. replace() keeps a handle alive.
+    [[nodiscard]] auto isAlive(BufferHandle handle) const noexcept -> bool { return m_buffers.isAlive(handle); }
+    [[nodiscard]] auto isAlive(ImageHandle handle) const noexcept -> bool { return m_images.isAlive(handle); }
+    [[nodiscard]] auto isAlive(ImageViewHandle handle) const noexcept -> bool { return m_imageViews.isAlive(handle); }
+    [[nodiscard]] auto isAlive(SamplerHandle handle) const noexcept -> bool { return m_samplers.isAlive(handle); }
+
     [[nodiscard]] auto createBuffer(const Buffer::Desc& desc) -> std::expected<BufferHandle, Error>;
     [[nodiscard]] auto createImage(const Image::Desc& desc) -> std::expected<ImageHandle, Error>;
     /// @brief A view of 'image', with its format and the extent of the view's base mip level.
