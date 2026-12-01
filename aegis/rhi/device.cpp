@@ -101,14 +101,15 @@ auto Device::createImageView(ImageHandle image, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
     const auto& source = get(image);
-    return ImageView::create(*this, source.vk(), image, source.type(), desc)
+    return ImageView::create(*this, source.vk(), image, source.type(),
+        detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
         .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
 
-auto Device::createImageView(vk::Image imageSrc, const ImageView::Desc& desc)
+auto Device::createImageView(vk::Image imageSrc, Extent3D extent, Format format, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
-    return ImageView::create(*this, imageSrc, std::nullopt, ImageType::Dim2D, desc)
+    return ImageView::create(*this, imageSrc, std::nullopt, ImageType::Dim2D, extent, format, desc)
         .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
 
@@ -156,7 +157,8 @@ auto Device::replace(ImageViewHandle view, ImageHandle image, const ImageView::D
     -> std::expected<ImageViewHandle, Error>
 {
     const auto& source = get(image);
-    return ImageView::create(*this, source.vk(), image, source.type(), desc)
+    return ImageView::create(*this, source.vk(), image, source.type(),
+        detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
         .and_then([&](auto&& imageView) -> std::expected<ImageViewHandle, Error> {
             auto& oldView = m_imageViews.get(view);
             if (auto written = m_bindlessHeap.writeImageView(*this, imageView, desc.usage, &oldView); !written)
