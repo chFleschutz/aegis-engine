@@ -46,11 +46,21 @@ auto Harness::verifySamplers() -> std::expected<void, std::string>
         return std::unexpected{ "Failed to create sampler after freeing one" };
     if (m_device->get(*early).descriptor().index == freedIndex)
         return std::unexpected{ "A freed sampler slot was reused before the GPU retired it" };
-    // Nothing frees a sampler before this check, so the freed handle's pool slot is the only one to reuse.
-    if (early->index() != nearest->index())
-        return std::unexpected{ std::format("The new sampler took pool slot {}, not the freed slot {}",
-            early->index(), nearest->index()) };
-    if (m_device->isAlive(*nearest) || !m_device->isAlive(*early))
+    // Pool slots are reused oldest first, so slots freed before this check go first; create samplers
+    // until one holds the freed handle's slot.
+    auto occupant = *early;
+    std::vector<rhi::SamplerHandle> fillers;
+    while (occupant.index() != nearest->index() && fillers.size() < 64)
+    {
+        auto filler = m_device->createSampler({ .name = "SamplerTestFiller" });
+        if (!filler)
+            return std::unexpected{ "Failed to create a sampler to fill freed pool slots" };
+        fillers.push_back(*filler);
+        occupant = *filler;
+    }
+    if (occupant.index() != nearest->index())
+        return std::unexpected{ std::format("No new sampler took the freed pool slot {}", nearest->index()) };
+    if (m_device->isAlive(*nearest) || !m_device->isAlive(occupant))
         return std::unexpected{ "isAlive reports a freed sampler alive once its pool slot is reused" };
 
     // Retire the free the way Renderer::beginFrame does: complete a submission and report it.
@@ -68,6 +78,8 @@ auto Harness::verifySamplers() -> std::expected<void, std::string>
     m_device->free(*border);
     m_device->free(*early);
     m_device->free(*reused);
+    for (const auto filler : fillers)
+        m_device->free(filler);
 
     if (reusedIndex != freedIndex)
         return std::unexpected{
