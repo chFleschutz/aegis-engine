@@ -174,10 +174,6 @@ constexpr auto toVulkan(ShaderStage stage) noexcept -> vk::ShaderStageFlagBits
     switch (stage)
     {
     case ShaderStage::Vertex: return vk::ShaderStageFlagBits::eVertex;
-    case ShaderStage::TessellationControl: return vk::ShaderStageFlagBits::eTessellationControl;
-    case ShaderStage::TessellationEvaluation:
-        return vk::ShaderStageFlagBits::eTessellationEvaluation;
-    case ShaderStage::Geometry: return vk::ShaderStageFlagBits::eGeometry;
     case ShaderStage::Fragment: return vk::ShaderStageFlagBits::eFragment;
     case ShaderStage::Compute: return vk::ShaderStageFlagBits::eCompute;
     case ShaderStage::Task: return vk::ShaderStageFlagBits::eTaskEXT;

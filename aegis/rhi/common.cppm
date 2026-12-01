@@ -71,9 +71,6 @@ enum class Format
 enum class ShaderStage
 {
     Vertex,
-    TessellationControl,
-    TessellationEvaluation,
-    Geometry,
     Fragment,
     Compute,
     Task,
