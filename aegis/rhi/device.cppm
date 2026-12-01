@@ -41,14 +41,16 @@ struct DeviceCandidate
     std::uint32_t maxImageDimension2D{ 0 };
     bool queuesComplete{ false };
     bool extensionsSupported{ false };
+    /// @brief The first required feature the device lacks (its Vulkan name), or none.
+    std::optional<std::string_view> missingFeature;
 };
 
 /// @brief The lowest Vulkan version the engine runs on (1.3.0, as vk::makeApiVersion(0, 1, 3, 0)).
 inline constexpr std::uint32_t minApiVersion{ (1u << 22) | (3u << 12) };
 
 /// @brief Scores a physical device; the highest score wins.
-/// @return std::nullopt if the device cannot run the engine (API below 1.3, missing extensions or
-///         queue families). The device kind dominates (discrete > integrated > virtual > CPU > other);
+/// @return std::nullopt if the device cannot run the engine (API below 1.3, missing extensions,
+///         queue families or required features). The device kind dominates (discrete > integrated > virtual > CPU > other);
 ///         maxImageDimension2D only breaks ties within a kind.
 [[nodiscard]] auto rankPhysicalDevice(const DeviceCandidate& candidate) -> std::optional<std::uint64_t>;
 

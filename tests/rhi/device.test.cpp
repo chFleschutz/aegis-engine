@@ -77,6 +77,22 @@ TEST_SUITE("rhi::rankPhysicalDevice")
         newer.apiVersion = (1u << 22) | (4u << 12) | 5u;
         CHECK(rankPhysicalDevice(newer).has_value());
     }
+
+    TEST_CASE("a device missing a required feature has no rank")
+    {
+        auto missingFeature = candidate(DeviceKind::Discrete);
+        missingFeature.missingFeature = "shaderInt64";
+        CHECK_FALSE(rankPhysicalDevice(missingFeature).has_value());
+    }
+
+    TEST_CASE("a device missing a required feature loses to a weaker one that has them all")
+    {
+        auto discrete = candidate(DeviceKind::Discrete, 32768);
+        discrete.missingFeature = "scalarBlockLayout";
+        const auto cpu = rankPhysicalDevice(candidate(DeviceKind::Cpu));
+        REQUIRE(cpu.has_value());
+        CHECK(rankPhysicalDevice(discrete).value_or(0) < *cpu);
+    }
 }
 
 TEST_SUITE("rhi::matchesDeviceName")
