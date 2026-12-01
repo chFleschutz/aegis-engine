@@ -32,7 +32,8 @@ Branch `<kind>/<slug>` · size <S|M|L>
 - **Problem** for a bug: what happens, what should happen instead, and the smallest reproduction (an
   `aegis-test` flag, an `Examples` scene, a test). For a feature: the gap it fills, as a fact about
   today's code. A claim about missing tests is checked against the tests that import the module
-  (`git grep -l "import aegis.<module>;" tests/`): they may sit under another module's folder.
+  (`git grep -l "import aegis.<module>;" tests/`): they may sit under another module's folder. A set
+  of call sites is named by the command that lists it, never by a count, which goes stale.
 - **Decisions** answer upfront what `/implement`'s design checkpoint would otherwise ask, so an
   unattended run can take the issue: the file layout, where data comes from, new defines or options,
   precedence rules, anything copied or generated at build time, and any other "how" that shapes a

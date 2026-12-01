@@ -122,3 +122,13 @@ in the scratchpad.
 - **A wide mechanical change** can't land green as one slice of the work, so sequence it: add the new
   form beside the old, migrate the callers in batches (per module or folder), each its own issue blocked
   by the add, then delete the old form in an issue blocked by every batch.
+
+Before showing the drafts, two passes over them:
+
+1. **Fact-check.** Dispatch a subagent with the drafts to mark every claim about the code (a name, a
+   field, a signature, "X exists", "nothing does Y") TRUE, FALSE or PARTLY, with `file:line`, and
+   correct the drafts by its report. Done when no FALSE or PARTLY claim is left.
+2. **Scenarios.** Run each **Content** bullet through the concrete cases it will meet: play mode, a
+   multi-selection, a different parent or world, an empty or huge input, a second instance. Each "how"
+   one raises goes into **Decisions** with a pick, or stays open under `needs-design`. Done when every
+   bullet has met its cases.
