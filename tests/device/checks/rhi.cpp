@@ -8,7 +8,8 @@ namespace aegis::test
 {
 // The Desc -> Vulkan mapping returns vk:: types, so no unit test can reach it; validation of these
 // create calls is its only coverage, hence every enum value appears once. The reuse checks pin
-// that a freed bindless slot stays reserved until the GPU retires it, then returns to the heap.
+// that a freed bindless slot stays reserved until the GPU retires it, then returns to the heap, and
+// that Device::isAlive reports the freed handle dead, also once its pool slot holds a new sampler.
 auto Harness::verifySamplers() -> std::expected<void, std::string>
 {
     auto linear = m_device->createSampler({ .name = "SamplerTestLinearRepeat" });
@@ -37,11 +38,20 @@ auto Harness::verifySamplers() -> std::expected<void, std::string>
         return std::unexpected{ "Two live samplers share a bindless slot" };
 
     m_device->free(*nearest);
+    if (m_device->isAlive(*nearest) || !m_device->isAlive(*linear))
+        return std::unexpected{ "isAlive does not tell a freed sampler from a live one" };
+
     auto early = m_device->createSampler({ .name = "SamplerTestBeforeRetire" });
     if (!early)
         return std::unexpected{ "Failed to create sampler after freeing one" };
     if (m_device->get(*early).descriptor().index == freedIndex)
         return std::unexpected{ "A freed sampler slot was reused before the GPU retired it" };
+    // Nothing frees a sampler before this check, so the freed handle's pool slot is the only one to reuse.
+    if (early->index() != nearest->index())
+        return std::unexpected{ std::format("The new sampler took pool slot {}, not the freed slot {}",
+            early->index(), nearest->index()) };
+    if (m_device->isAlive(*nearest) || !m_device->isAlive(*early))
+        return std::unexpected{ "isAlive reports a freed sampler alive once its pool slot is reused" };
 
     // Retire the free the way Renderer::beginFrame does: complete a submission and report it.
     if (auto result = submitAndWait("SamplerTestRetire", [](const auto&) {}); !result)
