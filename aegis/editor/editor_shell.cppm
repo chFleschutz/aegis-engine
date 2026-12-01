@@ -5,6 +5,7 @@ import aegis.editor.core;
 import aegis.engine;
 import aegis.world;
 import :actions;
+import :palette;
 import :panel;
 import :viewport;
 import :workspace;
@@ -18,8 +19,9 @@ export namespace aegis::editor
 {
 /// @brief The editor flavor's shell: the world stays in edit mode (no scripts run), and the editor's panels
 ///        read and edit it at the frame's safe point. Play runs a copy of it in a world of its own (the play world),
-///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The File menu
-///        creates, opens and saves scene files (Save also writes the material files edited in the Material panel), and reopens the project's recent ones (kept in
+///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
+///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
@@ -100,7 +102,8 @@ private:
     /// @brief Puts the open scene first in the recent scenes, if it is a file of the project.
     void rememberScene(const assets::AssetDatabase& database);
     void saveRecentScenes();
-    void drawOpenPopup(FrameContext& frame);
+    /// @brief Opens the command palette with 'query' typed; while the game has the input, it releases it first.
+    void openPalette(FrameContext& frame, std::string_view query = {});
     void drawSaveAsPopup(FrameContext& frame);
     void drawUnsavedPrompt(FrameContext& frame);
     /// @brief The open scene's file name ("Untitled" for a new scene).
@@ -185,13 +188,13 @@ private:
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };
-    std::optional<assets::AssetId> m_startupScene;  // setStartupScene's
-    bool m_openOpen{ false };                       // Open the Open popup in this frame
-    std::string m_openSearch;                       // What the Open popup lists
-    std::optional<assets::AssetId> m_openSelection; // Its selected scene
-    std::string m_saveAsPath;                       // What Save As shows
-    std::string m_fileError;                        // Why the last Save As failed, in its popup
-    std::string m_title;                            // The window's, as last set
+    std::optional<assets::AssetId> m_startupScene; // setStartupScene's
+    CommandPalette m_palette{ m_context, m_actions, m_workspace, [this](std::uint64_t scene) {
+                                 m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
+                             } };
+    std::string m_saveAsPath; // What Save As shows
+    std::string m_fileError;  // Why the last Save As failed, in its popup
+    std::string m_title;      // The window's, as last set
     PlaySession m_play;
     world::World* m_playWorld{ nullptr };                  // While a play session runs; the engine owns it
     bool m_playAfterFirstFrame{ false };                   // --editor-play

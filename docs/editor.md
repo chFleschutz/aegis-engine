@@ -100,7 +100,7 @@ its window, and `draw` draws only its contents. A drawer panel declares its togg
 (with the console's counts as `StatusBadge`s), so the shell names no panel. Panels never call each
 other: they share state only through `EditorContext` (selection, active world, play state) and act
 through commands and actions. Menus, toolbar buttons and keyboard shortcuts all trigger the same
-`Action`, so each behavior is written once (and a command palette can list the actions later).
+`Action`, so each behavior is written once, and the command palette lists them.
 
 ### The runtime-to-editor contract: `Shell`
 
@@ -405,7 +405,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - A separate Game panel next to the Scene viewport while playing (needs two views in one frame).
 - Project settings panel (startup scene, window defaults), recent projects, and a welcome screen when
   there is no `--project`.
-- Command palette (Ctrl+Shift+P) over the action registry; user-defined shortcuts.
+- User-defined shortcuts.
 - Camera bookmarks; the editor camera remembered per scene.
 - UI automation tests with Dear ImGui Test Engine (check its license first; it is not MIT).
 
@@ -528,8 +528,15 @@ tokens, not this structure.
   (`Placement::Dialog`). So are Help →
   Keyboard Shortcuts (the registry's chords and the viewport's controls) and Help → About (the version and the
   fonts' licenses).
-- **Open Scene** lists the project's scenes under a search field: a click selects, Enter or **Open** opens the
-  selection, a double click opens at once.
+- **The command palette** (Ctrl+K, View → Command Palette…; [#314]) is a popup at the top center of the window: a
+  search field over the actions and panels (`>`), the world's entities (`@`, the play world's while playing), the
+  assets (`#`) and the project's scene files (`:`); an unprefixed query searches them all. The arrow keys move, Enter or
+  a click picks: an action runs (a disabled one is dimmed), a panel opens and takes the focus, an entity is selected
+  and framed, an asset is selected in the Content panel's folder, a scene opens through the unsaved-changes prompt.
+  Matching (editor core's `:palette`) takes the query's characters in order, scores word starts and runs, and breaks
+  ties by recent use, then by the shorter name; the empty query lists the recent picks, kept per project in
+  `<project>/.aegis/editor/recent_picks.json`. Escape or a click outside closes it. File → Open… (Ctrl+O) opens it
+  with `:` typed: there is no Open Scene dialog.
 - **Empty states** say what to do: the inspector with nothing selected, a hierarchy with only a new scene's
   entities, and a folder with only folders (which then lists them, a double click opens one).
 - **The open scene's name** and its unsaved mark (`*`) are at the right of the menu bar, as in the window title.
@@ -568,12 +575,13 @@ tokens, not this structure.
   and component headers carry icons. Each entity kind (`entityKind`: camera, directional, point and ambient light,
   sky, mesh, scene instance, scripted, group, empty) has an icon and a color (`entityIcon`, `entityIconColor`),
   shown in its hierarchy row and the inspector's header. Bold non-default values are a follow-up.
-- **Shortcuts:** one action registry (`editor/actions.cppm`: id, label, chord, `enabled()`, `run()`) feeds the
-  menus, the tooltips and the shortcut handler, which skips a frame while a text box has the keyboard.
+- **Shortcuts:** one action registry (`editor/actions.cppm`: id, label, icon, chord, `enabled()`, `run()`) feeds the
+  menus, the tooltips, the command palette and the shortcut handler, which skips a frame while a text box has the keyboard.
 
   | Action | Shortcut |
   |---|---|
   | New, Open, Save, Save As | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+  | Command palette | Ctrl+K |
   | Undo, Redo | Ctrl+Z, Ctrl+Y (also Ctrl+Shift+Z) |
   | Duplicate, Delete, Rename (the inspector's name field) | Ctrl+D, Del, F2 |
   | Play/Stop, Pause/Resume, Step | Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P |

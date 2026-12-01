@@ -22,6 +22,8 @@ auto toImGui(Key key) -> ImGuiKey
         return ImGuiKey_D;
     case Key::F:
         return ImGuiKey_F;
+    case Key::K:
+        return ImGuiKey_K;
     case Key::N:
         return ImGuiKey_N;
     case Key::O:

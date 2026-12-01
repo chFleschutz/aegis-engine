@@ -9,6 +9,7 @@ enum class Key
     B,
     D,
     F,
+    K,
     N,
     O,
     P,

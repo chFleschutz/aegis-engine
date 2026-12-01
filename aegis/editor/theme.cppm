@@ -110,6 +110,27 @@ inline constexpr const char* locked = lucide::lock;
 
 // The recovery bar's mark: an autosave of unsaved changes.
 inline constexpr const char* recovery = lucide::history;
+
+// The command palette's rows: an action and a panel without an icon of their own, and the actions' icons (the play
+// controls, the drawers, full viewport and the fold take the icons above).
+inline constexpr const char* command = lucide::command;
+inline constexpr const char* panel = lucide::appWindow;
+inline constexpr const char* palette = lucide::search;
+inline constexpr const char* newScene = lucide::filePlus2;
+inline constexpr const char* openScene = lucide::folderOpen;
+inline constexpr const char* save = lucide::save;
+inline constexpr const char* saveAs = lucide::filePenLine;
+inline constexpr const char* undo = lucide::undo2;
+inline constexpr const char* redo = lucide::redo2;
+inline constexpr const char* duplicate = lucide::copyPlus;
+inline constexpr const char* destroy = lucide::trash2;
+inline constexpr const char* unpack = lucide::ungroup;
+inline constexpr const char* rename = lucide::pencil;
+inline constexpr const char* focus = lucide::focus;
+inline constexpr const char* preferences = lucide::settings;
+inline constexpr const char* shortcuts = lucide::keyboard;
+inline constexpr const char* about = lucide::info;
+inline constexpr const char* releaseInput = lucide::mouseOff;
 }
 
 /// @brief The UI font (Inter) with the Lucide icons merged into it, and the monospace font (JetBrains Mono), from

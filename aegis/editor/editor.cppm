@@ -8,6 +8,7 @@
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
 //   :editor_shell   EditorShell.
 //   :options        EditorOptions: the editor's command-line options (parseOptions).
+//   :palette        CommandPalette: the Ctrl+K search over the actions, panels, entities, assets and scenes.
 //   :viewport       Viewport: the scene view with the editor camera, the gizmo and picking; EditorShell owns it.
 //   :workspace      Workspace: the panels and where they sit (dock, column and side rail, drawer, full viewport).
 //   :panels         (internal) The built-in panels, created by name.

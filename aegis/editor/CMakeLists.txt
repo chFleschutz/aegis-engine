@@ -39,6 +39,7 @@ target_sources(
                 editor_shell.cppm
                 lucide.cppm
                 options.cppm
+                palette.cppm
                 panel.cppm
                 panels.cppm
                 statistics.cppm
@@ -53,6 +54,7 @@ target_sources(
         editor_shell.cpp
         hint.cpp
         options.cpp
+        palette.cpp
         panels/about_panel.cpp
         panels/all_entities_panel.cpp
         panels/content_panel.cpp
