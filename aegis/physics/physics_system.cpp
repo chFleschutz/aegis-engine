@@ -639,7 +639,8 @@ struct PhysicsSystem::Impl
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
         const auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
 
-        auto shape = makeShape(registry.get<Collider>(entity), pose.scale);
+        const auto& collider = registry.get<Collider>(entity);
+        auto shape = makeShape(collider, pose.scale);
         if (!shape)
         {
             const auto* name = registry.has<Name>(entity) ? &registry.get<Name>(entity).name : nullptr;
@@ -652,6 +653,9 @@ struct PhysicsSystem::Impl
             *shape, toJoltPosition(pose.location), toJolt(pose.rotation), toJolt(motionType), moves ? layers::MOVING : layers::NON_MOVING
         };
         settings.mUserData = toUserData(entity.id());
+        // Jolt pairs a sensor with every kinematic body (a character's inner body too), so a static sensor needs no
+        // mCollideKinematicVsNonDynamic; a character's CharacterVirtual walks through it.
+        settings.mIsSensor = collider.sensor;
         if (rigidBody)
         {
             settings.mFriction = rigidBody->friction;

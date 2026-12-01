@@ -67,6 +67,10 @@ struct Collider
     ColliderShape shape; // A BoxShape, the first alternative
     /// @brief The shape's center in the entity's space (scaled with it)
     math::Float3 offset{ 0.0f };
+    /// @brief A trigger volume: the body sends ContactBegin and ContactEnd for the moving bodies and characters that
+    ///        enter and leave its shape, but nothing collides with it. Make it static (no RigidBody) or kinematic to
+    ///        move it with its entity; a dynamic sensor falls through everything.
+    bool sensor{ false };
 };
 
 /// @brief Walks its entity through a playing world as a character: an upright capsule that slides along walls, climbs
