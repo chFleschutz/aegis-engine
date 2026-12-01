@@ -8,7 +8,13 @@ target_sources(
     PUBLIC
         FILE_SET CXX_MODULES
             BASE_DIRS "${AEGIS_MODULE_ROOT}"
-            FILES components.cppm contacts.cppm physics.cppm physics_system.cppm queries.cppm
+            FILES
+                components.cppm
+                contacts.cppm
+                forces.cppm
+                physics.cppm
+                physics_system.cppm
+                queries.cppm
     PRIVATE ${PHYSICS_SOURCES}
 )
 

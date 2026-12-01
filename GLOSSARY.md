@@ -271,6 +271,10 @@ _Avoid_: collision event, collision callback
 A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume.
 _Avoid_: trace, physics test
 
+**Force** / **Impulse**:
+How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
+_Avoid_: push, kick
+
 ### Projects and assets
 
 **Project**:

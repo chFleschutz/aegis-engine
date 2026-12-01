@@ -542,6 +542,17 @@ struct PhysicsSystem::Impl
         touching.erase(first, last);
     }
 
+    // The entity's body while the world plays, if it is dynamic: the only kind velocities, forces and impulses move.
+    [[nodiscard]] auto dynamicBody(world::Entity entity) const -> std::optional<JPH::BodyID>
+    {
+        if (!running)
+            return std::nullopt;
+        const auto found = bodies.find(entity.id());
+        if (found == bodies.end() || found->second.motionType != MotionType::Dynamic)
+            return std::nullopt;
+        return found->second.id;
+    }
+
     // Whether the entity's body is awake: an awake body reports its contacts every step, a sleeping one keeps them. A
     // character reports its contacts every step.
     [[nodiscard]] auto isActive(EntityKey entity) const -> bool
@@ -967,6 +978,70 @@ auto PhysicsSystem::overlapBox(const math::Float3& center, const math::Float3& h
     return overlappingEntities(m_impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore);
 }
 
+auto PhysicsSystem::linearVelocity(world::Entity entity) const -> std::optional<math::Float3>
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (!id)
+        return std::nullopt;
+    return fromJolt(JPH::RVec3{ m_impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
+}
+
+auto PhysicsSystem::angularVelocity(world::Entity entity) const -> std::optional<math::Float3>
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (!id)
+        return std::nullopt;
+    return fromJolt(JPH::RVec3{ m_impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
+}
+
+auto PhysicsSystem::setLinearVelocity(world::Entity entity, const math::Float3& velocity) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
+    return id.has_value();
+}
+
+auto PhysicsSystem::setAngularVelocity(world::Entity entity, const math::Float3& velocity) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().SetAngularVelocity(*id, toJolt(velocity)); // Wakes the body
+    return id.has_value();
+}
+
+auto PhysicsSystem::addForce(world::Entity entity, const math::Float3& force) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().AddForce(*id, toJolt(force), JPH::EActivation::Activate);
+    return id.has_value();
+}
+
+auto PhysicsSystem::addTorque(world::Entity entity, const math::Float3& torque) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().AddTorque(*id, toJolt(torque), JPH::EActivation::Activate);
+    return id.has_value();
+}
+
+auto PhysicsSystem::addImpulse(world::Entity entity, const math::Float3& impulse) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse)); // Wakes the body
+    return id.has_value();
+}
+
+auto PhysicsSystem::addImpulseAt(world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
+{
+    const auto id = m_impl->dynamicBody(entity);
+    if (id)
+        m_impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
+    return id.has_value();
+}
+
 auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore)
     -> std::optional<RayHit>
 {
@@ -985,6 +1060,54 @@ auto overlapBox(const world::Registry& registry, const math::Float3& center, con
 {
     const auto* system = registry.context<PhysicsSystem>();
     return system ? system->overlapBox(center, halfExtents, rotation, ignore) : std::vector<world::Entity>{};
+}
+
+auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+{
+    const auto* system = registry.context<PhysicsSystem>();
+    return system ? system->linearVelocity(entity) : std::nullopt;
+}
+
+auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
+{
+    const auto* system = registry.context<PhysicsSystem>();
+    return system ? system->angularVelocity(entity) : std::nullopt;
+}
+
+auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->setLinearVelocity(entity, velocity);
+}
+
+auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->setAngularVelocity(entity, velocity);
+}
+
+auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->addForce(entity, force);
+}
+
+auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->addTorque(entity, torque);
+}
+
+auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->addImpulse(entity, impulse);
+}
+
+auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
+{
+    auto* system = registry.context<PhysicsSystem>();
+    return system && system->addImpulseAt(entity, impulse, point);
 }
 
 void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
