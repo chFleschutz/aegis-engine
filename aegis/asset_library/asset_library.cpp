@@ -477,8 +477,8 @@ private:
         auto imported = m_importCache.loadModel(m_database.absolutePath(*owner), owner->settings);
         if (!imported)
             return std::unexpected{ assets::describe(imported.error()) };
-        // The keys loadModel gives the parts
-        assets::SubAssetKeys keys{ owner->settings.strictNames };
+        // The keys loadModel gives the parts, named by its sidecar's settings as it reads them
+        assets::SubAssetKeys keys{ readModelSidecar(*owner).sidecar.settings.strictNames };
         auto imageKeys = assets::embeddedImageKeys(imported->model, keys);
         if (!imageKeys)
             return std::unexpected{ assets::describe(imageKeys.error()) };
