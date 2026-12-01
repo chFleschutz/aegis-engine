@@ -96,6 +96,8 @@ struct aegis::reflect::AssetFieldTraits<aegis::assets::AssetRef<T>>
     static auto make(std::uint64_t id) -> aegis::assets::AssetRef<T> { return aegis::assets::AssetRef<T>{ aegis::assets::AssetId{ id } }; }
     /// @brief The asset type's name (AssetTypeName), which T need not be complete for
     static auto assetType() -> std::string_view { return aegis::assets::AssetTypeName<T>::value; }
+    /// @brief The asset type of the database entries it picks from (AssetSourceTypeName)
+    static auto sourceType() -> std::string_view { return aegis::assets::AssetSourceTypeName<T>::value; }
 
     /// @brief The slot access (reflect::FieldInfo::assetSlot), through which the asset library loads a field of any
     ///        asset type: the slot is an AssetSlot<T>.

@@ -641,6 +641,30 @@ struct aegis::reflect::AssetFieldTraits<FakeRef>
     static auto assetType() -> std::string_view { return "StaticMesh"; }
 };
 
+namespace
+{
+// Stands in for an assets::AssetRef<T> whose asset type loads from another type's database entries.
+struct FakeSourceRef
+{
+    std::uint64_t id{ 0 };
+};
+
+struct SourceHolder
+{
+    FakeSourceRef collision;
+    FakeSourceRef hidden; // Reached through a property
+};
+}
+
+template<>
+struct aegis::reflect::AssetFieldTraits<FakeSourceRef>
+{
+    static auto id(const FakeSourceRef& ref) -> std::uint64_t { return ref.id; }
+    static auto make(std::uint64_t id) -> FakeSourceRef { return FakeSourceRef{ id }; }
+    static auto assetType() -> std::string_view { return "CollisionMesh"; }
+    static auto sourceType() -> std::string_view { return "StaticMesh"; }
+};
+
 TEST_SUITE("reflect::AssetRef")
 {
     TEST_CASE("an asset reference field is written as its ID")
@@ -656,6 +680,7 @@ TEST_SUITE("reflect::AssetRef")
         REQUIRE(mesh != nullptr);
         CHECK(mesh->kind == FieldKind::AssetRef);
         CHECK(mesh->assetType == "StaticMesh");
+        CHECK(mesh->sourceType == "StaticMesh"); // Its traits name no source type: its own
 
         Holder holder{ FakeRef{ 0xa3f09c2e4b1d7788ULL } };
         CHECK(info->getText(&holder, "mesh").value() == "a3f09c2e4b1d7788");
@@ -719,6 +744,24 @@ TEST_SUITE("reflect::AssetRef")
             const FakeSlotRef& ref = std::string_view{ name } == "mesh" ? holder.mesh : holder.hidden;
             CHECK(ref.id == 0x12);
             CHECK(ref.slot == slot);
+        }
+    }
+
+    TEST_CASE("a reference whose traits name a source type records it for a field and a property")
+    {
+        TypeRegistry types;
+        auto builder = types.component<SourceHolder>("SourceHolder");
+        REQUIRE(builder.has_value());
+        builder->field("collision", &SourceHolder::collision)
+            .property("hidden", [](const SourceHolder& object) { return object.hidden; }, [](SourceHolder& object, FakeSourceRef ref) { object.hidden = ref; });
+        REQUIRE(builder->status().has_value());
+        for (const auto* name : { "collision", "hidden" })
+        {
+            CAPTURE(name);
+            const FieldInfo* field = types.find<SourceHolder>()->findField(name);
+            REQUIRE(field != nullptr);
+            CHECK(field->assetType == "CollisionMesh");
+            CHECK(field->sourceType == "StaticMesh");
         }
     }
 

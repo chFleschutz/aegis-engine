@@ -46,13 +46,18 @@ struct FieldConversion;
 //         static auto make(std::uint64_t id) -> AssetRef<T>;         // an unresolved reference
 //         static auto assetType() -> std::string_view;              // what it accepts ("StaticMesh")
 //
+//         // Optional: the asset type of the database entries it picks from, when it loads from another type's
+//         // entries (a "CollisionMesh" from a "StaticMesh" part); assetType() without it (FieldInfo::sourceType)
+//         static auto sourceType() -> std::string_view;
+//
 //         // Optional, for a reference that shares a slot the asset library loads (FieldInfo::assetSlot):
 //         static auto slot(const AssetRef<T>& ref) -> std::shared_ptr<void>;      // its slot, type-erased; null for none
 //         static auto make(std::uint64_t id, std::shared_ptr<void> slot) -> AssetRef<T>; // a reference to a slot of T
 //     };
 //
 // The serializer writes the ID, and the cook step finds a file's dependencies through these fields. The asset
-// type is editor metadata (FieldInfo::assetType): an asset picker offers only assets of that type.
+// type is editor metadata (FieldInfo::assetType): an asset picker offers only database entries of its source type
+// (FieldInfo::sourceType).
 template<class T>
 struct AssetFieldTraits;
 
@@ -216,5 +221,10 @@ struct FieldConversion<T>
         return AssetFieldTraits<T>::make(*id);
     }
     static auto assetType() -> std::string_view { return AssetFieldTraits<T>::assetType(); }
+    static auto sourceType() -> std::string_view
+        requires requires { AssetFieldTraits<T>::sourceType(); }
+    {
+        return AssetFieldTraits<T>::sourceType();
+    }
 };
 }

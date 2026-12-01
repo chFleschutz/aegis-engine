@@ -201,7 +201,10 @@ auto materialType(std::span<const MaterialParameterInfo> parameters) -> reflect:
     {
         reflect::FieldInfo field{ .name = parameter.name, .kind = parameter.kind };
         if (parameter.kind == reflect::FieldKind::AssetRef)
+        {
             field.assetType = "Texture";
+            field.sourceType = "Texture";
+        }
         else if (parameter.kind == reflect::FieldKind::Vec3)
             field.meta.widget = reflect::FieldWidget::Color;
         else

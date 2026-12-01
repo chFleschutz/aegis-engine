@@ -61,6 +61,7 @@ struct FieldInfo
     FieldKind kind;
     std::vector<EnumEntry> enumEntries; // Only for FieldKind::Enum
     std::string assetType;              // Only for FieldKind::AssetRef: the asset type it accepts ("StaticMesh")
+    std::string sourceType;             // Only for FieldKind::AssetRef: the type of the database entries it picks from (assetType unless it loads from another's)
     FieldMeta meta;
 
     std::function<Value(const void* object)> getter;

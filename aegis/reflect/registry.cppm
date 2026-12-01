@@ -35,6 +35,10 @@ public:
             info.enumEntries = Conversion::enumEntries();
         if constexpr (requires { Conversion::assetType(); })
             info.assetType = std::string{ Conversion::assetType() };
+        if constexpr (requires { Conversion::sourceType(); })
+            info.sourceType = std::string{ Conversion::sourceType() };
+        else
+            info.sourceType = info.assetType;
         info.getter = [member](const void* object) -> Value { return Conversion::toValue(static_cast<const T*>(object)->*member); };
         info.setter = [member](void* object, const Value& value) -> std::expected<void, Error> {
             auto converted = Conversion::fromValue(value);
@@ -79,6 +83,10 @@ public:
             info.enumEntries = Conversion::enumEntries();
         if constexpr (requires { Conversion::assetType(); })
             info.assetType = std::string{ Conversion::assetType() };
+        if constexpr (requires { Conversion::sourceType(); })
+            info.sourceType = std::string{ Conversion::sourceType() };
+        else
+            info.sourceType = info.assetType;
         if constexpr (SlotAssetRef<Member>)
         {
             using Traits = AssetFieldTraits<Member>;

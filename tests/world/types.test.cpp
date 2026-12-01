@@ -104,6 +104,7 @@ TEST_SUITE("world::registerComponents")
         const auto* renderer = types.find<aegis::MeshRenderer>();
         CHECK(renderer->findField("mesh")->assetType == "StaticMesh");
         CHECK(renderer->findField("material")->assetType == "Material");
+        CHECK(renderer->findField("mesh")->sourceType == "StaticMesh");
         CHECK(types.find<aegis::Sky>()->findField("environment")->assetType == "Environment");
     }
 
