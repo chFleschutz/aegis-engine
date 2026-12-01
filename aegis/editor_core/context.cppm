@@ -77,6 +77,15 @@ public:
     /// @brief The requested material, once; none if nothing was requested since.
     [[nodiscard]] auto takeMaterialRequest() -> std::optional<std::uint64_t> { return std::exchange(m_materialRequest, std::nullopt); }
 
+    /// @brief Asks the Content panel to show the asset 'asset' (an asset ID) at its next draw: the shell opens its drawer,
+    ///        and the panel goes to the asset's folder, selects its line and scrolls to it (the command palette's '#'). A
+    ///        later request this frame replaces it.
+    void requestReveal(std::uint64_t asset) { m_revealRequest = asset; }
+    /// @brief Whether a reveal was requested and not taken yet.
+    [[nodiscard]] auto revealRequested() const -> bool { return m_revealRequest.has_value(); }
+    /// @brief The asset to reveal, once; none if nothing was requested since.
+    [[nodiscard]] auto takeRevealRequest() -> std::optional<std::uint64_t> { return std::exchange(m_revealRequest, std::nullopt); }
+
     /// @brief Asks the shell to look for changed asset files now (the content browser's Rescan) instead of at its next
     ///        poll, and to reload what changed (hot reload).
     void requestRescan() { m_rescanRequest = true; }
@@ -121,6 +130,7 @@ private:
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
     std::optional<std::uint64_t> m_materialRequest;
+    std::optional<std::uint64_t> m_revealRequest;
     bool m_renameRequest{ false };
     bool m_focusRequest{ false };
     bool m_rescanRequest{ false };

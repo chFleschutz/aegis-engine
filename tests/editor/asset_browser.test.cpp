@@ -175,6 +175,31 @@ TEST_SUITE("editor::AssetTree")
         CHECK(sampleTree().types() == std::vector<std::string>{ "Material", "Scene", "StaticMesh", "Texture" });
     }
 
+    TEST_CASE("locates an asset by its folder, its file and the part it is")
+    {
+        const auto tree = sampleTree();
+        const auto texture = tree.locate(6);
+        REQUIRE(texture);
+        CHECK(tree.folders()[texture->folder].path == "models/textures");
+        CHECK(tree.files()[texture->file].path == "models/textures/Brick.png");
+        CHECK_FALSE(texture->part);
+
+        const auto part = tree.locate(3);
+        REQUIRE(part);
+        CHECK(tree.folders()[part->folder].path == "models");
+        CHECK(tree.files()[part->file].path == "models/helmet.gltf");
+        REQUIRE(part->part);
+        CHECK(tree.items()[*part->part].id == 3);
+
+        const auto engineTexture = tree.locate(7);
+        REQUIRE(engineTexture);
+        CHECK(tree.folders()[engineTexture->folder].root == engine);
+        const auto top = tree.locate(8);
+        REQUIRE(top);
+        CHECK(top->folder == tree.rootFolder(project)); // A file at the root is in the root folder
+        CHECK_FALSE(tree.locate(99));
+    }
+
     TEST_CASE("a file whose main asset is missing still lists its parts")
     {
         const auto tree = AssetTree::build({ AssetItem{ .id = 9, .path = "a.gltf", .key = "Texture/x", .type = "Texture" } }, { AssetRoot{ .name = "Project" } });

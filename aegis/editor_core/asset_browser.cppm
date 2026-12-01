@@ -88,6 +88,17 @@ struct AssetRow
     bool mainMatches{ false };      ///< Whether the file's main asset matches it
 };
 
+/// @brief Where an asset is listed in the browser: its file's folder, the file, and the part it is (if it is one), as
+///        indices into AssetTree::folders, files and items.
+struct AssetLocation
+{
+    std::size_t folder{ 0 };
+    std::size_t file{ 0 };
+    std::optional<std::size_t> part; ///< None for the file's main asset
+
+    friend auto operator==(const AssetLocation&, const AssetLocation&) -> bool = default;
+};
+
 /// @brief The folder tree over an asset database's entries: one root folder per database root, the folders of the
 ///        files' paths below it, and each file's main asset and parts. Rebuilt after a rescan.
 class AssetTree
@@ -105,6 +116,9 @@ public:
     [[nodiscard]] auto rootFolder(std::size_t root) const -> std::size_t { return root; }
     /// @brief The folder at 'path' of root 'root', or none: keeps the open folder across a rebuild.
     [[nodiscard]] auto findFolder(std::size_t root, std::string_view path) const -> std::optional<std::size_t>;
+
+    /// @brief Where the asset 'id' (AssetItem::id) is listed, or none if no item has it: what revealing it opens and selects.
+    [[nodiscard]] auto locate(std::uint64_t id) const -> std::optional<AssetLocation>;
 
     /// @brief Every asset type of the items, sorted: the type filter's choices.
     [[nodiscard]] auto types() const -> std::vector<std::string>;
