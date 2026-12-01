@@ -51,4 +51,38 @@ struct AssetTypeName<Environment>
 {
     static constexpr std::string_view value{ "Environment" };
 };
+
+/// @brief The asset type of the database entries an asset of T loads from (reflect::FieldInfo::sourceType, what the
+///        editor's asset picker offers): `T::sourceType` when T loads from another type's entries (a CollisionMesh
+///        from a StaticMesh part), else T's own name. The asset types declared above load from their own.
+template<class T>
+struct AssetSourceTypeName
+{
+    static constexpr std::string_view value = [] {
+        if constexpr (requires { T::sourceType; })
+            return std::string_view{ T::sourceType };
+        else
+            return AssetTypeName<T>::value;
+    }();
+};
+
+template<>
+struct AssetSourceTypeName<StaticMesh> : AssetTypeName<StaticMesh>
+{
+};
+
+template<>
+struct AssetSourceTypeName<Material> : AssetTypeName<Material>
+{
+};
+
+template<>
+struct AssetSourceTypeName<Texture> : AssetTypeName<Texture>
+{
+};
+
+template<>
+struct AssetSourceTypeName<Environment> : AssetTypeName<Environment>
+{
+};
 }

@@ -429,7 +429,7 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
     std::optional<reflect::Value> edited;
     if (!open && editable && ImGui::BeginDragDropTarget())
     {
-        const auto& slotType = row.field->assetType;
+        const auto& slotType = row.field->sourceType;
         if (const auto dropped = acceptAssetPayload([&slotType](const AssetPayload& payload) { return acceptsAsset(slotType, payload); }))
             edited = reflect::Value{ dropped->id };
         ImGui::EndDragDropTarget();
@@ -446,12 +446,12 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
         const bool entered = searchField("##filter", "Search", s_filter, ImGuiInputTextFlags_EnterReturnsTrue);
 
         // The matching assets, listed again when the picker opens or the search, the slot's type or the database changed
-        if (appearing || s_list.filter != s_filter || s_list.type != row.field->assetType || s_list.databaseSize != database.size())
+        if (appearing || s_list.filter != s_filter || s_list.type != row.field->sourceType || s_list.databaseSize != database.size())
         {
-            s_list = PickerList{ .type = row.field->assetType, .filter = s_filter, .databaseSize = database.size() };
+            s_list = PickerList{ .type = row.field->sourceType, .filter = s_filter, .databaseSize = database.size() };
             for (const auto& entry : database.entries())
             {
-                if (entry.type != row.field->assetType)
+                if (entry.type != row.field->sourceType)
                     continue;
                 auto asset = slotAsset(database, entry.id.value);
                 if (core::containsIgnoringCase(asset.name, s_filter) || core::containsIgnoringCase(asset.location, s_filter))

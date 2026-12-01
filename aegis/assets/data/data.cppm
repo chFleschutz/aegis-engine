@@ -4,6 +4,7 @@
 export module aegis.assets.data;
 export import :asset_database;
 export import :audio_clip;
+export import :collision_mesh;
 export import :asset_id;
 export import :asset_key;
 export import :asset_ref;

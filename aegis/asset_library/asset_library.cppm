@@ -37,8 +37,8 @@ struct ReloadResult
 /// Where an ID lives comes from the AssetDatabase (the project's assets and the engine content): foreign files
 /// load through their importers, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
 /// type loads through its asset loader in the library's AssetCache: the library registers the engine's types
-/// (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model, assets::AudioClip and
-/// serialize::Scene), a game registers its own (registerLoader). Loading is
+/// (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model, assets::AudioClip,
+/// assets::CollisionMesh and serialize::Scene), a game registers its own (registerLoader). Loading is
 /// async-shaped and synchronous for now: a returned AssetRef is ready or failed. A failed or missing asset
 /// is logged once and replaced by engine content (the checker texture, the default cube, a material with the
 /// checker), so a scene with a broken reference still draws.
@@ -102,7 +102,8 @@ public:
 
     /// @brief The asset 'id' names, loaded on first use by the asset loader of T: assets::Texture, assets::StaticMesh,
     ///        assets::Material (a part of a model file, or a material file), assets::Environment, assets::Model,
-    ///        assets::AudioClip, or a type registered with registerLoader. A serialize::Scene loads only through
+    ///        assets::AudioClip, assets::CollisionMesh (a mesh part's triangles on the CPU, by the part's ID, with or
+    ///        without a device), or a type registered with registerLoader. A serialize::Scene loads only through
     ///        instantiateScene and resolve, which name the types its components need. A T without a loader fails.
     template<Asset T>
     [[nodiscard]] auto load(assets::AssetId id) -> assets::AssetRef<T>

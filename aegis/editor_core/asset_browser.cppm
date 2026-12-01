@@ -138,7 +138,7 @@ struct AssetPayload
 
 [[nodiscard]] auto makeAssetPayload(std::uint64_t id, std::string_view type) -> AssetPayload;
 
-/// @brief Whether an asset slot of 'slotType' (reflect::FieldInfo::assetType) takes the dragged asset.
+/// @brief Whether an asset slot picking from 'slotType' (reflect::FieldInfo::sourceType) takes the dragged asset.
 [[nodiscard]] auto acceptsAsset(std::string_view slotType, const AssetPayload& payload) -> bool;
 
 /// @brief Whether the dragged asset can be instantiated into the world: a scene, or a model (whose main asset is the
