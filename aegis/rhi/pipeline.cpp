@@ -90,33 +90,8 @@ auto Pipeline::createGraphicsPipeline(
             });
     }
 
-    auto vertexBindings = desc.vertexBindings |
-                          std::views::transform([](const auto& b) {
-                              return vk::VertexInputBindingDescription{
-                                  .binding = b.binding,
-                                  .stride = b.stride,
-                                  .inputRate = vk::VertexInputRate::eVertex,
-                              };
-                          }) |
-                          std::ranges::to<std::vector>();
-
-    auto vertexAttributes = desc.vertexAttributes |
-                            std::views::transform([](const auto& a) {
-                                return vk::VertexInputAttributeDescription{
-                                    .location = a.location,
-                                    .binding = a.binding,
-                                    .format = toVulkan(a.format),
-                                    .offset = a.offset,
-                                };
-                            }) |
-                            std::ranges::to<std::vector>();
-
-    vk::PipelineVertexInputStateCreateInfo vertexInputState{
-        .vertexBindingDescriptionCount = static_cast<std::uint32_t>(vertexBindings.size()),
-        .pVertexBindingDescriptions = vertexBindings.data(),
-        .vertexAttributeDescriptionCount = static_cast<std::uint32_t>(vertexAttributes.size()),
-        .pVertexAttributeDescriptions = vertexAttributes.data(),
-    };
+    // No vertex input: shaders pull their geometry through buffer addresses.
+    vk::PipelineVertexInputStateCreateInfo vertexInputState{};
 
     vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState{
         .topology = vk::PrimitiveTopology::eTriangleList,
@@ -222,7 +197,7 @@ auto Pipeline::createGraphicsPipeline(
 auto Pipeline::createShaderModule(
     const vk::raii::Device& device,
     std::string_view name,
-    std::span<std::uint32_t> code)
+    std::span<const std::uint32_t> code)
     -> std::expected<vk::raii::ShaderModule, Error>
 {
     vk::ShaderModuleCreateInfo shaderModuleCreateInfo{
