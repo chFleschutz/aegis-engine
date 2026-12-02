@@ -2,6 +2,7 @@ export module aegis.asset_library:asset_cache;
 
 import std;
 import aegis.assets;
+import aegis.core;
 import :error;
 
 export namespace aegis
@@ -46,6 +47,9 @@ struct AssetLoader
 /// once; only a load that could not run (a type without a loader, a loader not ready) is not kept. Loading the same
 /// ID as two types (a model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots
 /// it has, so every reference sees the new contents (hot reload).
+///
+/// Only the thread that created the cache writes its slots (a load, fill or reload): the main thread, which publishes
+/// what workers made at the safe point. A debug build asserts it (docs/adr/0014-main-thread-owns-the-device.md).
 class AssetCache
 {
 public:
@@ -193,6 +197,7 @@ private:
     template<Asset T>
     auto reloadAs(assets::AssetId id, bool log) -> bool
     {
+        m_mainThread.assertSameThread();
         auto& type = typeEntry<T>();
         const auto found = type.slots.find(id);
         if (found == type.slots.end())
@@ -247,6 +252,7 @@ private:
     template<Asset T>
     auto slotOf(assets::AssetId id) -> std::shared_ptr<assets::AssetSlot<T>>
     {
+        m_mainThread.assertSameThread();
         auto& slot = typeEntry<T>().slots[id];
         if (!slot)
             slot = std::make_shared<assets::AssetSlot<T>>();
@@ -282,5 +288,6 @@ private:
 
     std::unordered_map<std::type_index, TypeEntry> m_types;
     std::map<std::string, std::type_index, std::less<>> m_names; // The asset type names that have a loader
+    core::ThreadCheck m_mainThread;                              // The thread that created the cache
 };
 }
