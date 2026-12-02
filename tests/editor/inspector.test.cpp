@@ -603,6 +603,25 @@ TEST_SUITE("editor::editField of several entities")
         CHECK_FALSE(history.canUndo());
     }
 
+    TEST_CASE("writes only the elements of a vector the edit changed")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        registry.add<aegis::PointLight>(a).color = { 1.0f, 0.2f, 1.0f };
+        const auto b = registry.create();
+        registry.add<aegis::PointLight>(b).color = { 1.0f, 0.4f, 0.0f };
+        UndoStack history;
+        const std::array entities{ a, b };
+
+        // x of the active entity's color changed: y and z are each entity's own
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }).has_value());
+        CHECK(registry.get<aegis::PointLight>(a).color == math::Float3{ 0.5f, 0.2f, 1.0f });
+        CHECK(registry.get<aegis::PointLight>(b).color == math::Float3{ 0.5f, 0.4f, 0.0f });
+    }
+
     TEST_CASE("reset, paste, add and remove on several entities are one undo entry each")
     {
         TypeRegistry types;

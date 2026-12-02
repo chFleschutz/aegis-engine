@@ -1,6 +1,8 @@
 module;
 // aegis.world exports EnTT, which hides these from its importers with Clang (AGENTS.md, "import std")
+#include <concepts>
 #include <string_view>
+#include <type_traits>
 
 module aegis.editor.core;
 import std;
@@ -39,12 +41,12 @@ auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std:
     return result;
 }
 
-// The elements of 'a' and 'b' that differ (see MixedElements).
+// The elements of the vectors 'a' and 'b' that differ (see MixedElements).
 template<class Vector>
-auto differingElements(const Vector& a, const Vector& b, int count) -> MixedElements
+auto differingVectorElements(const Vector& a, const Vector& b) -> MixedElements
 {
     MixedElements elements{ 0 };
-    for (int i = 0; i < count; ++i)
+    for (std::size_t i = 0; i < Vector::componentCount; ++i)
     {
         if (a[i] != b[i])
             elements = static_cast<MixedElements>(elements | (1u << i));
@@ -52,16 +54,52 @@ auto differingElements(const Vector& a, const Vector& b, int count) -> MixedElem
     return elements;
 }
 
+// 'base' with the 'elements' of 'source'.
+template<class Vector>
+auto replaceVectorElements(Vector base, const Vector& source, MixedElements elements) -> Vector
+{
+    for (std::size_t i = 0; i < Vector::componentCount; ++i)
+    {
+        if ((elements & (1u << i)) != 0)
+            base[i] = source[i];
+    }
+    return base;
+}
+}
+
 auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements
 {
-    if (const auto* a2 = std::get_if<math::Float2>(&a); a2 && std::holds_alternative<math::Float2>(b))
-        return differingElements(*a2, std::get<math::Float2>(b), 2);
-    if (const auto* a3 = std::get_if<math::Float3>(&a); a3 && std::holds_alternative<math::Float3>(b))
-        return differingElements(*a3, std::get<math::Float3>(b), 3);
-    if (const auto* a4 = std::get_if<math::Float4>(&a); a4 && std::holds_alternative<math::Float4>(b))
-        return differingElements(*a4, std::get<math::Float4>(b), 4);
-    return a == b ? MixedElements{ 0 } : MixedElements{ 1 };
+    return std::visit(
+        [&b](const auto& left) -> MixedElements {
+            using T = std::decay_t<decltype(left)>;
+            if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
+            {
+                if (const auto* right = std::get_if<T>(&b))
+                    return differingVectorElements(left, *right);
+            }
+            else
+            {
+                if (const auto* right = std::get_if<T>(&b); right && left == *right)
+                    return 0;
+            }
+            return 1;
+        },
+        a);
 }
+
+auto replaceElements(const reflect::Value& base, const reflect::Value& source, MixedElements elements) -> reflect::Value
+{
+    return std::visit(
+        [&source, elements](const auto& left) -> reflect::Value {
+            using T = std::decay_t<decltype(left)>;
+            if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
+            {
+                if (const auto* right = std::get_if<T>(&source))
+                    return reflect::Value{ replaceVectorElements(left, *right, elements) };
+            }
+            return source;
+        },
+        base);
 }
 
 auto sharedComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)

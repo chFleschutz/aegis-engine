@@ -33,6 +33,12 @@ struct MixedField
     MixedElements elements{ 0 };
 };
 
+/// @brief Which elements of 'a' and 'b' differ.
+[[nodiscard]] auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements;
+
+/// @brief 'base' with the 'elements' of 'source', a vector of the same kind; 'source' for a value of another kind.
+[[nodiscard]] auto replaceElements(const reflect::Value& base, const reflect::Value& source, MixedElements elements) -> reflect::Value;
+
 /// @brief The fields of 'type' whose values differ between 'objects' (instances of it), in registration order:
 ///        the inspector shows them as mixed. None for fewer than two objects.
 [[nodiscard]] auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<MixedField>;

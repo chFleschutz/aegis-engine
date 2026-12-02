@@ -117,9 +117,10 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
 // entities ("Edit Health.value on 3 entities"); for one entity it is that entity's edit. An entity the edit fails for
 // is skipped and the others are still edited; the first failure is returned.
 
-/// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField). With 'continuous' (the
-///        widget is still being dragged) the next edit of the same field on the same entities extends the entry, until
-///        UndoStack::seal.
+/// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField); of a vector only the
+///        elements in which 'value' differs from the first entity's (the active one's), each entity keeping its
+///        others. With 'continuous' (the widget is still being dragged) the next edit of the same field on the same
+///        entities extends the entry, until UndoStack::seal.
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
     std::string_view field, const reflect::Value& value, bool continuous = false) -> std::expected<void, Error>;
 

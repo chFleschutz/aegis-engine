@@ -488,8 +488,16 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
     std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
 {
+    // A vector's elements the edit leaves alone keep each entity's value: those the first entity's value differs in
+    const auto* info = type.findField(field);
+    const void* first = entities.empty() ? nullptr : findObject(world, entities.front(), type, std::nullopt);
+    const MixedElements changed = info && first ? differingElements(info->getter(first), value) : MixedElements{ 0xff };
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
-        [&](world::Entity entity) { return editField(world, history, entity, type, std::nullopt, field, value, continuous); });
+        [&](world::Entity entity) {
+            const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
+            const auto entityValue = object ? replaceElements(info->getter(object), value, changed) : value;
+            return editField(world, history, entity, type, std::nullopt, field, entityValue, continuous);
+        });
 }
 
 auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
