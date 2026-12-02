@@ -354,6 +354,65 @@ TEST_SUITE("editor::UndoGroup")
         CHECK(std::get<float>(field(stack.undo()).oldValue) == 1.0f);
     }
 
+    TEST_CASE("continuous groups of one title extend one entry until sealed")
+    {
+        UndoStack stack;
+        // Two frames of a drag of one field on two entities, then the release
+        for (const auto [from, to] : { std::pair{ 1.0f, 2.0f }, std::pair{ 2.0f, 3.0f } })
+        {
+            UndoGroup group{ stack, "Edit Health.value on 2 entities", true };
+            stack.record(edit(entityA, "value", from, to), true);
+            stack.record(edit(entityB, "value", from, to), true);
+        }
+        stack.seal();
+        {
+            UndoGroup group{ stack, "Edit Health.value on 2 entities", true };
+            stack.record(edit(entityA, "value", 3.0f, 4.0f), true);
+        }
+
+        CHECK(stack.undo().size() == 1); // The second drag
+        const auto entry = stack.undo();
+        REQUIRE(entry.size() == 2);
+        CHECK(std::get<float>(std::get<FieldEdit>(entry[0]).oldValue) == 1.0f);
+        CHECK(std::get<float>(std::get<FieldEdit>(entry[0]).newValue) == 3.0f);
+        CHECK(std::get<float>(std::get<FieldEdit>(entry[1]).oldValue) == 1.0f);
+        CHECK(std::get<float>(std::get<FieldEdit>(entry[1]).newValue) == 3.0f);
+        CHECK_FALSE(stack.canUndo());
+    }
+
+    TEST_CASE("a continuous group does not extend another title's entry, an edit outside it or a plain group")
+    {
+        UndoStack stack;
+        {
+            UndoGroup group{ stack, "Edit Health.value on 2 entities", true };
+            stack.record(edit(entityA, "value", 1.0f, 2.0f), true);
+        }
+        {
+            UndoGroup group{ stack, "Edit Health.armor on 2 entities", true };
+            stack.record(edit(entityA, "armor", 0.0f, 1.0f), true);
+        }
+        stack.record(edit(entityB, "value", 1.0f, 2.0f), true);
+        {
+            UndoGroup group{ stack, "Edit Health.armor on 2 entities", true };
+            stack.record(edit(entityA, "armor", 1.0f, 2.0f), true);
+        }
+        {
+            UndoGroup group{ stack, "Edit Health.armor on 2 entities" };
+            stack.record(edit(entityA, "armor", 2.0f, 3.0f));
+        }
+        {
+            UndoGroup group{ stack, "Edit Health.armor on 2 entities", true };
+            stack.record(edit(entityA, "armor", 3.0f, 4.0f), true);
+        }
+
+        for (const float from : { 3.0f, 2.0f, 1.0f })
+            CHECK(std::get<float>(field(stack.undo()).oldValue) == from);
+        CHECK(field(stack.undo()).entity == entityB);
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 0.0f);
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 1.0f);
+        CHECK_FALSE(stack.canUndo());
+    }
+
     TEST_CASE("the saved state counts a group as one step")
     {
         UndoStack stack;

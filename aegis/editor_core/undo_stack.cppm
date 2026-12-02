@@ -25,8 +25,12 @@ public:
     /// @brief Opens a group: what is recorded until the matching endGroup() is one entry, titled 'title' for the Edit
     ///        menu ("Delete 5 entities"). A group opened inside an open group joins it (its title is ignored). A group
     ///        that records nothing adds no entry. Prefer UndoGroup, which ends it.
-    void beginGroup(std::string title);
-    /// @brief Closes the group beginGroup() opened; the outermost one ends its entry, sealing its continuous edit.
+    ///        A 'continuous' group (one frame of a drag that edits several entities) extends the entry the previous
+    ///        continuous group of the same title recorded, if nothing was recorded or sealed since: the whole drag is
+    ///        one entry, until seal().
+    void beginGroup(std::string title, bool continuous = false);
+    /// @brief Closes the group beginGroup() opened; the outermost one ends its entry, sealing its continuous edit
+    ///        unless the group was continuous.
     void endGroup();
 
     [[nodiscard]] auto canUndo() const -> bool { return m_applied > 0; }
@@ -75,16 +79,19 @@ private:
     std::size_t m_groupDepth{ 0 };           ///< The groups open
     std::string m_groupTitle;                ///< The outermost open group's
     bool m_groupRecorded{ false };           ///< The open group has its entry, the last one
+    bool m_groupContinuous{ false };         ///< The open group is continuous
+    bool m_groupContinues{ false };          ///< The last entry is a continuous group's, which the next one of its title extends
 };
 
-/// @brief Keeps a group of the stack open for its lifetime (UndoStack::beginGroup): what it records is one entry.
+/// @brief Keeps a group of the stack open for its lifetime (UndoStack::beginGroup): what it records is one entry, or
+///        with 'continuous' extends the previous continuous group's.
 class UndoGroup
 {
 public:
-    UndoGroup(UndoStack& stack, std::string title) :
+    UndoGroup(UndoStack& stack, std::string title, bool continuous = false) :
         m_stack{ stack }
     {
-        m_stack.beginGroup(std::move(title));
+        m_stack.beginGroup(std::move(title), continuous);
     }
     ~UndoGroup() { m_stack.endGroup(); }
 
