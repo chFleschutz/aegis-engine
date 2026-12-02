@@ -11,6 +11,7 @@ aegis_add_game(
         action_spawner.cpp
         oscillator.cpp
         contact_sound.cpp
+        launcher.cpp
     PROJECT project
     SCENES scenes/smoke.scene
     EDITOR_SELECT "Pulsing Light" # A point light with a script: its Inspector shows both
