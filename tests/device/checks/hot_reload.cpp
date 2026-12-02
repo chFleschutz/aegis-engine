@@ -586,6 +586,7 @@ auto runHotReload(const Options& options) -> int
             .screenshot = options.screenshot,
             .screenshotView = true,
             .gpuDriven = options.gpuDriven,
+            .pipelineCache = false,
             .project = project.path,
         });
         if (!engine)
