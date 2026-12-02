@@ -18,6 +18,10 @@ _Avoid_: old style, old code
 The thread that creates the `Device` and runs the frame loop; the only thread that touches the device, asset slots and the profiler. Worker threads produce CPU data only.
 _Avoid_: render thread, owner thread
 
+**Job**:
+A piece of CPU work the engine's job system runs on a worker thread; it touches no device, asset slot or profiler.
+_Avoid_: task, work item
+
 **Log subject**:
 The asset, entity or file a log message is about, which a console line links to.
 _Avoid_: log context, log source
@@ -331,6 +335,14 @@ _Avoid_: asset kind, asset class
 **Asset loader**:
 What the library knows about one asset type: how to make an asset of it from its `AssetId`, and what a failed one holds instead.
 _Avoid_: importer (decodes a source file), asset factory
+
+**Request**:
+Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
+_Avoid_: async load, prefetch
+
+**Publish**:
+Giving a slot its loaded contents, which makes the asset ready or failed for every `AssetRef` that shares the slot. Only the main thread publishes: a load at once, a request at a later safe point.
+_Avoid_: commit, finalize
 
 **Hot reload**:
 Giving the loaded assets of a source file changed on disk their new contents while the engine runs, in the slots their `AssetRef`s share, so every user sees them without a restart.
