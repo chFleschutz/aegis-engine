@@ -12,6 +12,7 @@ aegis_add_test(
         image_view.test.cpp
         pipeline_cache.test.cpp
         resource_pool.test.cpp
+        resource_state.test.cpp
         ring_allocator.test.cpp
         sampler.test.cpp
         swapchain.test.cpp

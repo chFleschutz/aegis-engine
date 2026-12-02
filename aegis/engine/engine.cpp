@@ -933,7 +933,7 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
 auto Engine::readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
 {
     // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
-    const auto state = view ? rhi::ResourceState::ShaderReadFragment : rhi::ResourceState::ColorAttachment;
+    const auto state = view ? rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment) : rhi::ResourceState::colorAttachment;
     const std::size_t texelSize{ view ? 4 * sizeof(std::uint16_t) : 4 };
     const auto byteSize = std::size_t{ extent.x } * extent.y * texelSize;
 
@@ -956,9 +956,9 @@ auto Engine::readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view
     // The image goes back to the state it was in, so the next frame's barriers still hold.
     const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
     cmd->begin(true);
-    cmd->transitionImageLayout(image.view, state, rhi::ResourceState::CopySrc);
+    cmd->transitionImageLayout(image.view, state, rhi::ResourceState::copySrc);
     cmd->copyImageToBuffer(image.image, m_gpu->device->get(*readback), regions);
-    cmd->transitionImageLayout(image.view, rhi::ResourceState::CopySrc, state);
+    cmd->transitionImageLayout(image.view, rhi::ResourceState::copySrc, state);
     cmd->end();
     auto submitted = m_gpu->device->graphicsQueue().submit(*cmd);
     if (!submitted)

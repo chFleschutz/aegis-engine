@@ -69,7 +69,7 @@ auto Harness::verifyIbl() -> std::expected<void, std::string>
     return {};
 }
 
-// Reads mip 0 of an RGBA16_SFLOAT image in ResourceState::ShaderRead (all layers) as floats.
+// Reads mip 0 of an RGBA16_SFLOAT image in ResourceState::shaderRead(ShaderStage::All) (all layers) as floats.
 auto Harness::readRgba16f(rhi::ImageHandle image, std::uint32_t size, std::uint32_t layers)
     -> std::expected<std::vector<float>, std::string>
 {
@@ -84,9 +84,9 @@ auto Harness::readRgba16f(rhi::ImageHandle image, std::uint32_t size, std::uint3
         return std::unexpected{ "Failed to create IBL readback buffer" };
     const std::array regions{ rhi::BufferImageCopy{ .arrayLayerCount = layers, .extent = { size, size, 1 } } };
     auto copied = submitAndWait("IblReadback", [&](const auto& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::ShaderRead, rhi::ResourceState::CopySrc);
+        cmd.transitionImageLayout(image, rhi::ResourceState::shaderRead(rhi::ShaderStage::All), rhi::ResourceState::copySrc);
         cmd.copyImageToBuffer(image, m_device->get(*readback), regions);
-        cmd.transitionImageLayout(image, rhi::ResourceState::CopySrc, rhi::ResourceState::ShaderRead);
+        cmd.transitionImageLayout(image, rhi::ResourceState::copySrc, rhi::ResourceState::shaderRead(rhi::ShaderStage::All));
     });
     if (!copied)
         return std::unexpected{ copied.error() };

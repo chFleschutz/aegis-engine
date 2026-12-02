@@ -99,7 +99,7 @@ public:
     /// only and the rest are blitted on the GPU.
     ///
     /// @param finalState The state the batch leaves 'dst' in, typically its read state.
-    /// @note Without 'finalState', 'dst' is left in ResourceState::CopyDst -- or CopySrc when mips were
+    /// @note Without 'finalState', 'dst' is left in ResourceState::copyDst -- or copySrc when mips were
     ///       generated (generateMips with more than one mip), since generation ends by reading the
     ///       chain -- and the caller records the transition to its read state. That transition is
     ///       also what establishes the real execution dependency: generateMipmaps ends with

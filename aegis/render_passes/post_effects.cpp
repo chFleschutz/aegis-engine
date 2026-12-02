@@ -8,6 +8,13 @@ import aegis.math;
 
 namespace aegis::render_passes
 {
+namespace
+{
+// The states of the bloom chain's hand-written transitions between its compute dispatches.
+constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+}
+
 // Temporal anti-aliasing -----------------------------------------------------------------------------
 
 TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
@@ -142,7 +149,7 @@ auto AutoExposurePass::execute(render_graph::ResourcePool& pool, const render_gr
     cmd.bindPipeline(*m_clear);
     cmd.pushConstants(ExposureClearConstants{ .histogram = histogram });
     cmd.dispatch(1);
-    cmd.memoryBarrier(rhi::ResourceState::ComputeStorage, rhi::ResourceState::ComputeStorage);
+    cmd.memoryBarrier(computeStorage, computeStorage);
 
     cmd.bindPipeline(*m_count);
     cmd.pushConstants(ExposureHistogramConstants{
@@ -153,7 +160,7 @@ auto AutoExposurePass::execute(render_graph::ResourcePool& pool, const render_gr
     });
     const auto extent = pool.extent(m_temporalColor);
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));
-    cmd.memoryBarrier(rhi::ResourceState::ComputeStorage, rhi::ResourceState::ComputeStorage);
+    cmd.memoryBarrier(computeStorage, computeStorage);
 
     const auto adaptation = detail::exposureAdaptation(scene.deltaSeconds, settings, snap);
     cmd.bindPipeline(*m_average);
@@ -236,7 +243,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
     const auto& cmd = frameInfo.cmd;
     const auto& settings = m_scene.current().postProcess;
 
-    // Bright regions into mip 0. The graph left every mip in ComputeStorage.
+    // Bright regions into mip 0. The graph left every mip in computeStorage.
     cmd.bindPipeline(*m_threshold);
     cmd.pushConstants(BloomThresholdConstants{
         .input = pool.storageDescriptor(m_temporalColor),
@@ -252,7 +259,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
     const auto mipCount = device.get(pool.texture(m_bloom).image).mipLevels();
     for (std::uint32_t mip = 1; mip < mipCount; ++mip)
     {
-        cmd.transitionImageLayout(view(mip - 1), rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderReadCompute);
+        cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);
         cmd.pushConstants(BloomDownsampleConstants{
             .output = storage(mip),
             .input = sampled(mip - 1),
@@ -261,25 +268,24 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
         });
         dispatchMip(mip);
     }
-    cmd.transitionImageLayout(view(mipCount - 1), rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderReadCompute);
+    cmd.transitionImageLayout(view(mipCount - 1), computeStorage, computeRead);
 
     // Back up: each mip is rewritten from the one below.
     cmd.bindPipeline(*m_upsample);
     for (auto mip = mipCount - 1; mip > 0; --mip)
     {
-        cmd.transitionImageLayout(view(mip - 1), rhi::ResourceState::ShaderReadCompute, rhi::ResourceState::ComputeStorage);
+        cmd.transitionImageLayout(view(mip - 1), computeRead, computeStorage);
         cmd.pushConstants(BloomUpsampleConstants{
             .output = storage(mip - 1),
             .input = sampled(mip),
             .filterScale = m_settings.upsampleScale,
         });
         dispatchMip(mip - 1);
-        cmd.transitionImageLayout(view(mip - 1), rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderReadCompute);
+        cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);
     }
 
     // Leave the state the graph expects after a StorageWrite.
-    cmd.transitionImageLayout(pool.texture(m_bloom).image, rhi::ResourceState::ShaderReadCompute,
-        rhi::ResourceState::ComputeStorage);
+    cmd.transitionImageLayout(pool.texture(m_bloom).image, computeRead, computeStorage);
 }
 
 auto BloomPass::settings() -> std::optional<render_graph::PassSettings>

@@ -83,8 +83,8 @@ auto Harness::readTarget() -> std::expected<std::vector<std::byte>, std::string>
 
     const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
     auto copied = submitAndWait("OffscreenReadback", [&](const auto& cmd) {
-        cmd.transitionImageLayout(target.view, rhi::ResourceState::ColorAttachment,
-            rhi::ResourceState::CopySrc);
+        cmd.transitionImageLayout(target.view, rhi::ResourceState::colorAttachment,
+            rhi::ResourceState::copySrc);
         cmd.copyImageToBuffer(target.image, m_device->get(*readback), regions);
     });
     if (!copied)

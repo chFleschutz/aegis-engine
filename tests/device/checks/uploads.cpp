@@ -287,8 +287,8 @@ auto Harness::verifyTextureRoundTrip(std::string_view name, rhi::ImageType type,
 
     // upload() leaves the image in CopyDst by contract -- the read-state transition is ours.
     auto copied = submitAndWait(name, [&](const auto& cmd) {
-        cmd.transitionImageLayout(*image, rhi::ResourceState::CopyDst,
-            rhi::ResourceState::CopySrc);
+        cmd.transitionImageLayout(*image, rhi::ResourceState::copyDst,
+            rhi::ResourceState::copySrc);
         cmd.copyImageToBuffer(*image, m_device->get(*readback), regions);
     });
     if (!copied)

@@ -25,6 +25,7 @@ export import :ring_allocator;
 export import :sampler;
 export import :swapchain;
 export import :sync;
+export import :sync_state;
 export import :texture;
 export import :upload_manager;
 export import aegis.rhi.types;

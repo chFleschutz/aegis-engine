@@ -205,7 +205,7 @@ auto FrameGraph::recordTransitions(const rhi::CommandBuffer& cmd,
         }
         // A fresh image was never accessed in a previous frame: its contents are undefined.
         const bool undefined = !transition.from || (transition.crossFrame && m_pool.isFreshAt(transition.resource));
-        const auto fromState = undefined ? rhi::ResourceState::Unknown : detail::toResourceState(*transition.from);
+        const auto fromState = undefined ? rhi::ResourceState::unknown : detail::toResourceState(*transition.from);
         // An imported image bound by its view alone (a swapchain image) has no image handle.
         const auto& texture = m_pool.textureAt(transition.resource, transition.previous);
         auto& image = images.emplace_back(texture.view, fromState, toState);

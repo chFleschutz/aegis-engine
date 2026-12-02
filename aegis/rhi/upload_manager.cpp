@@ -196,14 +196,14 @@ auto UploadManager::upload(ImageHandle dst, std::span<const std::byte> data, boo
         region.bufferOffset += staging->offset;
 
     auto& cmd = openBatch();
-    cmd.transitionImageLayout(dst, ResourceState::Unknown, ResourceState::CopyDst);
+    cmd.transitionImageLayout(dst, ResourceState::unknown, ResourceState::copyDst);
     cmd.copyBufferToImage(staging->buffer, dst, plan->regions);
 
     if (plan->generateMips)
-        cmd.generateMipmaps(dst, ResourceState::CopyDst);
+        cmd.generateMipmaps(dst, ResourceState::copyDst);
 
     if (finalState)
-        cmd.transitionImageLayout(dst, plan->generateMips ? ResourceState::CopySrc : ResourceState::CopyDst, *finalState);
+        cmd.transitionImageLayout(dst, plan->generateMips ? ResourceState::copySrc : ResourceState::copyDst, *finalState);
 
     return {};
 }

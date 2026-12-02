@@ -270,9 +270,9 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
             return std::unexpected{ "Failed to create the history readback buffer" };
         const std::array regions{ rhi::BufferImageCopy{ .extent = { size, size, 1 } } };
         auto copied = submitAndWait("GraphHistoryReadback", [&](const auto& cmd) {
-            cmd.transitionImageLayout(image, state, rhi::ResourceState::CopySrc);
+            cmd.transitionImageLayout(image, state, rhi::ResourceState::copySrc);
             cmd.copyImageToBuffer(image, m_device->get(*readback), regions);
-            cmd.transitionImageLayout(image, rhi::ResourceState::CopySrc, state);
+            cmd.transitionImageLayout(image, rhi::ResourceState::copySrc, state);
         });
         std::vector<std::uint16_t> halves(texels * 4);
         if (copied)
@@ -320,8 +320,8 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
         // The pair through the imported texture, which the graph leaves ready to copy from; the persistent
         // texture where the pass left it.
         const auto expect = [&](std::string_view when, float history, float total) -> std::expected<void, std::string> {
-            const auto historyValue = valueOf(exported->image, rhi::ResourceState::CopySrc);
-            const auto totalValue = valueOf(graph.pool().texture(accumulate.total()).image, rhi::ResourceState::ComputeStorage);
+            const auto historyValue = valueOf(exported->image, rhi::ResourceState::copySrc);
+            const auto totalValue = valueOf(graph.pool().texture(accumulate.total()).image, rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute));
             if (!historyValue || !totalValue)
                 return std::unexpected{ std::format("{}: {}", when, !historyValue ? historyValue.error() : totalValue.error()) };
             if (*historyValue != history || *totalValue != total)
