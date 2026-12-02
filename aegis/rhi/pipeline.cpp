@@ -7,9 +7,10 @@ import vulkan;
 
 namespace aegis::rhi
 {
-auto Pipeline::create(const Device& device, const ComputeDesc& desc) -> std::expected<Pipeline, Error>
+auto Pipeline::create(const Device& device, const vk::raii::PipelineCache& cache, const ComputeDesc& desc)
+    -> std::expected<Pipeline, Error>
 {
-    auto pipeline = createComputePipeline(device.device(), device.pipelineLayout(), desc.shader);
+    auto pipeline = createComputePipeline(device.device(), cache, device.pipelineLayout(), desc.shader);
     if (!pipeline)
         return std::unexpected{ pipeline.error() };
 
@@ -18,9 +19,10 @@ auto Pipeline::create(const Device& device, const ComputeDesc& desc) -> std::exp
     return Pipeline{ std::move(*pipeline), vk::PipelineBindPoint::eCompute };
 }
 
-auto Pipeline::create(const Device& device, const GraphicsDesc& desc) -> std::expected<Pipeline, Error>
+auto Pipeline::create(const Device& device, const vk::raii::PipelineCache& cache, const GraphicsDesc& desc)
+    -> std::expected<Pipeline, Error>
 {
-    auto pipeline = createGraphicsPipeline(device.device(), device.pipelineLayout(), desc);
+    auto pipeline = createGraphicsPipeline(device.device(), cache, device.pipelineLayout(), desc);
     if (!pipeline)
         return std::unexpected{ pipeline.error() };
 
@@ -31,6 +33,7 @@ auto Pipeline::create(const Device& device, const GraphicsDesc& desc) -> std::ex
 
 auto Pipeline::createComputePipeline(
     const vk::raii::Device& device,
+    const vk::raii::PipelineCache& cache,
     vk::PipelineLayout layout,
     const Shader& shader)
     -> std::expected<vk::raii::Pipeline, Error>
@@ -51,7 +54,7 @@ auto Pipeline::createComputePipeline(
         .basePipelineIndex = -1,
     };
 
-    auto pipeline = device.createComputePipeline(nullptr, createInfo);
+    auto pipeline = device.createComputePipeline(cache, createInfo);
     if (!pipeline.has_value())
         return makeError(toRHI(pipeline.error()));
 
@@ -60,6 +63,7 @@ auto Pipeline::createComputePipeline(
 
 auto Pipeline::createGraphicsPipeline(
     const vk::raii::Device& device,
+    const vk::raii::PipelineCache& cache,
     vk::PipelineLayout pipelineLayout,
     const GraphicsDesc& desc)
     -> std::expected<vk::raii::Pipeline, Error>
@@ -187,7 +191,7 @@ auto Pipeline::createGraphicsPipeline(
         .basePipelineIndex = -1,
     };
 
-    auto pipeline = device.createGraphicsPipeline(nullptr, createInfo);
+    auto pipeline = device.createGraphicsPipeline(cache, createInfo);
     if (!pipeline.has_value())
         return makeError(toRHI(pipeline.error()));
 

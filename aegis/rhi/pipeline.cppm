@@ -62,22 +62,26 @@ public:
 private:
     [[nodiscard]] static auto create(
         const Device& device,
+        const vk::raii::PipelineCache& cache,
         const ComputeDesc& desc)
         -> std::expected<Pipeline, Error>;
 
     [[nodiscard]] static auto create(
         const Device& device,
+        const vk::raii::PipelineCache& cache,
         const GraphicsDesc& desc)
         -> std::expected<Pipeline, Error>;
 
     [[nodiscard]] static auto createComputePipeline(
         const vk::raii::Device& device,
+        const vk::raii::PipelineCache& cache,
         vk::PipelineLayout layout,
         const Shader& shader)
         -> std::expected<vk::raii::Pipeline, Error>;
 
     [[nodiscard]] static auto createGraphicsPipeline(
         const vk::raii::Device& device,
+        const vk::raii::PipelineCache& cache,
         vk::PipelineLayout pipelineLayout,
         const GraphicsDesc& desc)
         -> std::expected<vk::raii::Pipeline, Error>;

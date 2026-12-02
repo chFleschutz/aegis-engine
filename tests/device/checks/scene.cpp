@@ -1347,6 +1347,7 @@ auto runScene(const Options& options) -> int
         .screenshot = frameFile.string(),
         .screenshotView = true,
         .gpuDriven = options.gpuDriven,
+        .pipelineCache = false,
     });
     if (!engine)
     {

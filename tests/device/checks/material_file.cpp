@@ -169,6 +169,7 @@ auto render(const Options& options, const std::filesystem::path& project, const 
             .frames = options.frames,
             .screenshot = frameFile.string(),
             .gpuDriven = options.gpuDriven,
+            .pipelineCache = false,
             .project = project,
         });
         if (!engine)

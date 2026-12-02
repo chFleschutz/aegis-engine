@@ -108,6 +108,11 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   `v * M` doesn't exist. Column-major interop converts at the boundary: ImGuizmo gets
   `std::bit_cast<std::array<float, 16>>(math::transpose(m))` and the result comes back the same way
   (`aegis/editor/viewport.cpp`).
+- **A failed Vulkan-Hpp call asserts in a debug build; it doesn't return the error.** With
+  `VULKAN_HPP_NO_EXCEPTIONS`, `resultCheck` runs `VULKAN_HPP_ASSERT_ON_RESULT` (`assert`) before the
+  `std::expected` is built, so a `has_value()` fallback only runs in Release. A failure that is expected
+  goes through the dispatcher: `Device::createPipelineCache` (`aegis/rhi/device.cpp`) does, because
+  NVIDIA rejects corrupt cache data whose header matched.
 
 ## Verifying
 

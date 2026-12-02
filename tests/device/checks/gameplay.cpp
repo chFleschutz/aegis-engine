@@ -338,6 +338,7 @@ auto runOnce([[maybe_unused]] const Options& options, int rate, [[maybe_unused]]
         .headless = true,
         .frames = frames,
         .screenshot = last ? options.screenshot : std::string{},
+        .pipelineCache = false,
     });
     if (!engine)
     {

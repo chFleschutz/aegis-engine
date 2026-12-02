@@ -59,6 +59,10 @@ struct AppDesc
     bool screenshotView{ false };
     /// @brief GPU-driven rendering (mesh shaders) where the device supports it; false renders CPU-driven.
     bool gpuDriven{ true };
+    /// @brief Keep the Vulkan pipeline cache in `paths::cache()/pipelines` across runs: read after the device is
+    ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
+    ///        so device tests don't depend on what earlier runs compiled.
+    bool pipelineCache{ true };
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
     std::filesystem::path project;

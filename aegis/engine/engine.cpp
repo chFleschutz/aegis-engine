@@ -100,6 +100,69 @@ auto environmentBaker(rhi::Device& device) -> std::expected<AssetLibrary::Enviro
         return std::move(*environment);
     };
 }
+
+// Where the device's pipeline cache is kept across runs (AppDesc::pipelineCache)
+auto pipelineCachePath(const rhi::Device& device) -> std::filesystem::path
+{
+    return paths::cache() / "pipelines" / device.pipelineCacheName();
+}
+
+// Gives the device the pipeline cache an earlier run stored. A missing file is a first run; an unreadable one warns.
+// Either way the cache stays empty.
+auto loadPipelineCache(rhi::Device& device) -> void
+{
+    const auto path = pipelineCachePath(device);
+    std::error_code error;
+    if (!std::filesystem::exists(path, error) && !error)
+        return;
+
+    std::vector<std::byte> data;
+    std::ifstream file{ path, std::ios::binary };
+    if (!error)
+    {
+        const auto size = std::filesystem::file_size(path, error);
+        if (!error)
+            data.resize(size);
+    }
+    if (error || !file || !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
+    {
+        log::warn("Could not read the pipeline cache {}; pipelines compile without it", path.string());
+        return;
+    }
+    device.loadPipelineCache(data);
+}
+
+// Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
+// that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
+// leave a half or mixed file under the real name. A failure warns and carries on.
+auto savePipelineCache(const rhi::Device& device) -> void
+{
+    const auto data = device.pipelineCacheData();
+    if (!data)
+    {
+        log::warn("Could not read the pipeline cache from the device: {}", rhi::describe(data.error()));
+        return;
+    }
+
+    const auto path = pipelineCachePath(device);
+    auto temporary = path;
+    temporary += std::format(".{:08x}.tmp", std::random_device{}());
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    {
+        std::ofstream file{ temporary, std::ios::binary | std::ios::trunc };
+        file.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size()));
+        if (!file)
+            error = std::make_error_code(std::errc::io_error);
+    }
+    if (!error)
+        std::filesystem::rename(temporary, path, error);
+    if (error)
+    {
+        log::warn("Could not write the pipeline cache {}: {}", path.string(), error.message());
+        std::filesystem::remove(temporary, error);
+    }
+}
 }
 
 auto makeError(EngineErrorCode code, std::string message) -> EngineError
@@ -506,6 +569,9 @@ Engine::~Engine()
         m_gpu->device->waitIdle();
     m_shell->onShutdown();
     m_shell.reset();
+    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
+    if (m_gpu && m_desc.pipelineCache)
+        savePipelineCache(*m_gpu->device);
 }
 
 auto Engine::useGpuDrivenRendering() const -> bool
@@ -704,6 +770,9 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
     if (!device)
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to create the Vulkan device ({})", rhi::describe(device.error()))) };
     created->device = std::move(*device);
+    // Before the renderer, which creates the first pipelines. The file is named after the device that was picked.
+    if (desc.pipelineCache)
+        loadPipelineCache(*created->device);
 
     auto renderer = renderer::Renderer::create({
         .context = *created->context,
