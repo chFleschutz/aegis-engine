@@ -1,9 +1,10 @@
 module aegis.assets.data;
 import std;
+import aegis.core;
 
 namespace aegis::assets
 {
-auto importModel(const std::filesystem::path& path) -> std::expected<ModelData, Error>
+auto importModel(const std::filesystem::path& path, core::JobSystem* jobs) -> std::expected<ModelData, Error>
 {
     if (!std::filesystem::exists(path))
         return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", path.string()));
@@ -22,7 +23,7 @@ auto importModel(const std::filesystem::path& path) -> std::expected<ModelData, 
         std::vector<std::byte> bytes(std::filesystem::file_size(path));
         if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
             return makeError(ErrorCode::DecodeFailed, std::format("Failed to read glTF '{}'", path.string()));
-        auto model = importGltf(bytes, path.parent_path(), path.stem().string());
+        auto model = importGltf(bytes, path.parent_path(), path.stem().string(), jobs);
         if (!model)
             return addPath(model.error());
         return model;

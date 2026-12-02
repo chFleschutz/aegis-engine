@@ -5,6 +5,7 @@ import :image_data;
 import :model_data;
 import :sidecar;
 import :texture_data;
+import aegis.core;
 
 // The import cache (docs/asset-system.md, "Import cache and cooking"): what importing a source file produced, kept
 // in the project's `.aegis/cache/imported/` so a later load reads it instead of importing again. Never committed
@@ -93,9 +94,10 @@ public:
 
     /// @brief The model file 'source', imported with 'settings': read from the entry of its current key if there is
     ///        one, else imported (importModel) and written to that entry. An entry that cannot be read is imported
-    ///        again; one that cannot be written is logged and the import is returned.
+    ///        again; one that cannot be written is logged and the import is returned. An import runs its parts on
+    ///        'jobs' (see importGltf); the entry is written on the calling thread.
     /// @return The errors of importModel.
-    [[nodiscard]] auto loadModel(const std::filesystem::path& source, const ImportSettings& settings) const
+    [[nodiscard]] auto loadModel(const std::filesystem::path& source, const ImportSettings& settings, core::JobSystem* jobs = nullptr) const
         -> std::expected<ModelLoad, Error>;
 
     struct TextureLoad
