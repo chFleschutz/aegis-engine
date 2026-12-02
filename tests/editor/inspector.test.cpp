@@ -610,16 +610,34 @@ TEST_SUITE("editor::editField of several entities")
         World world;
         auto& registry = world.registry();
         const auto a = registry.create();
+        registry.get<aegis::Transform>(a).location = { 1.0f, 2.0f, 3.0f };
+        const auto b = registry.create();
+        registry.get<aegis::Transform>(b).location = { 1.0f, 4.0f, 0.0f };
+        UndoStack history;
+        const std::array entities{ a, b };
+
+        // x of the active entity's location changed: y and z are each entity's own
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 5.0f, 2.0f, 3.0f } }).has_value());
+        CHECK(registry.get<aegis::Transform>(a).location == math::Float3{ 5.0f, 2.0f, 3.0f });
+        CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 5.0f, 4.0f, 0.0f });
+    }
+
+    TEST_CASE("writes a color whole")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
         registry.add<aegis::PointLight>(a).color = { 1.0f, 0.2f, 1.0f };
         const auto b = registry.create();
         registry.add<aegis::PointLight>(b).color = { 1.0f, 0.4f, 0.0f };
         UndoStack history;
         const std::array entities{ a, b };
 
-        // x of the active entity's color changed: y and z are each entity's own
+        // A pick that keeps the active entity's y and z still gives every entity the picked color
         REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }).has_value());
-        CHECK(registry.get<aegis::PointLight>(a).color == math::Float3{ 0.5f, 0.2f, 1.0f });
-        CHECK(registry.get<aegis::PointLight>(b).color == math::Float3{ 0.5f, 0.4f, 0.0f });
+        CHECK(registry.get<aegis::PointLight>(b).color == math::Float3{ 0.5f, 0.2f, 1.0f });
     }
 
     TEST_CASE("reset, paste, add and remove on several entities are one undo entry each")

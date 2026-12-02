@@ -285,7 +285,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose
   values differ is mixed (`mixedFields`, per element for vectors): a dash in place of the number, an indeterminate
   checkbox, "Mixed" for enums, strings, asset slots and colors. An edit writes the same value to every entity as one
-  undo entry ("Edit PointLight.color on 3 entities", a continuous `UndoGroup` while dragging); of a vector only the
+  undo entry ("Edit PointLight.color on 3 entities", a continuous `UndoGroup` while dragging); of a vector other than a color only the
   elements it changed. Reset, Paste, Add and Remove apply to all of them; Copy copies the active entity's. Add and
   Remove need every entity to be plain, and a locked one makes the fields read-only.
 - **Custom drawers are the exception.** The generic drawer plus metadata covers every built-in type.

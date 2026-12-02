@@ -846,15 +846,6 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
     return action != SectionAction::Remove;
 }
 
-// The most restrictive access among 'entities': what the editor may do to all of them.
-auto commonAccess(world::Registry& registry, std::span<const world::Entity> entities) -> EntityAccess
-{
-    auto access = EntityAccess::Plain;
-    for (const auto entity : entities)
-        access = std::max(access, entityAccess(registry, entity));
-    return access;
-}
-
 // The selected entity: its name (the ID in a tooltip), its registered components and its scripts, each generated from
 // the type registry, and the Add menu. Of several selected entities, the components they share, with the fields whose
 // values differ shown as mixed, edited on all of them. Edits apply directly: the panel runs at the frame's safe point.

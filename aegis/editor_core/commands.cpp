@@ -488,10 +488,12 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
     std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
 {
-    // A vector's elements the edit leaves alone keep each entity's value: those the first entity's value differs in
+    // A vector's elements the edit leaves alone keep each entity's value: those the first entity's value differs in. A
+    // color is picked as a whole (its mixed state shows no channels), so it is written whole
     const auto* info = type.findField(field);
     const void* first = entities.empty() ? nullptr : findObject(world, entities.front(), type, std::nullopt);
-    const MixedElements changed = info && first ? differingElements(info->getter(first), value) : MixedElements{ 0xff };
+    const bool whole = !info || !first || info->meta.widget == reflect::FieldWidget::Color;
+    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(first), value);
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
             const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
@@ -545,6 +547,14 @@ auto entityAccess(world::Registry& registry, world::Entity entity) -> EntityAcce
     if (!target)
         return EntityAccess::Locked;
     return *target ? EntityAccess::Overridable : EntityAccess::Plain;
+}
+
+auto commonAccess(world::Registry& registry, std::span<const world::Entity> entities) -> EntityAccess
+{
+    auto access = EntityAccess::Plain;
+    for (const auto entity : entities)
+        access = std::max(access, entityAccess(registry, entity)); // Ordered from the most to the least the editor may do
+    return access;
 }
 
 auto overriddenFields(world::Registry& registry, world::Entity entity, std::string_view type) -> std::vector<std::string>
