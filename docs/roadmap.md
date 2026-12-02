@@ -137,7 +137,11 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
   the free `editor` area, [M28 Editor workflow](https://github.com/chFleschutz/aegis-engine/milestone/29) (a command palette,
   context menus, log lines linked to their subject, multi-edit, copy and paste of entities, and the picking and
   play-order bugs). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
-- The vertical slice needs the targets of both; plan it once they are done.
+  Then [M29 Background loading](https://github.com/chFleschutz/aegis-engine/milestone/30) (assets import on worker
+  threads and publish at the safe point, so opening a scene keeps the frame loop running), in `assets`, `app` and
+  `physics` once M27 frees it. Its job system waits for M26's threading contract (#345), and its device-lost fix
+  ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) for M26's `rhi` items.
+- The vertical slice needs the targets of both, and background loading; plan it once they are done.
 
 **[M8. Verification tiers](https://github.com/chFleschutz/aegis-engine/milestone/8?closed=1)** (P9, done) added local reference-image comparison and the CI
 format check. The missing-include scanner (8.2) was dropped: since PR #91, `import std` gives both
