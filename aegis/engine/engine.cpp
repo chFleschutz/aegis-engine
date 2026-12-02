@@ -796,6 +796,7 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
         .framesInFlight = FRAMES_IN_FLIGHT,
         .bakeEnvironment = std::move(*bakeEnvironment),
         .sources = assetSources(m_desc),
+        .jobs = &m_jobs,
     });
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };

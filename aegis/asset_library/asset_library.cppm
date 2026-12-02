@@ -2,6 +2,7 @@ export module aegis.asset_library;
 
 import std;
 import aegis.assets;
+import aegis.core;
 import aegis.reflect;
 import aegis.rhi;
 import aegis.serialize;
@@ -77,6 +78,9 @@ public:
         ///        get the black environment.
         EnvironmentBaker bakeEnvironment;
         Sources sources{ Sources::standard() };
+        /// @brief Runs the parts of a model's import in parallel (the engine's); null imports on the calling thread.
+        ///        It must outlive the loads, not the library.
+        core::JobSystem* jobs{ nullptr };
     };
 
     /// @brief Scans the sources and creates the default assets.

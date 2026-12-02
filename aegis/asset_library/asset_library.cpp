@@ -34,15 +34,16 @@ public:
     template<class T>
     using Loaded = std::expected<std::shared_ptr<T>, std::string>;
 
-    // 'device' and 'bakeEnvironment' are null and empty for a library without a device
+    // 'device', 'bakeEnvironment' and 'jobs' are null and empty for a library without a device
     Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
-        assets::AssetDatabase database, assets::ImportCache importCache) :
+        assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs) :
         m_device{ device },
         m_framesInFlight{ framesInFlight },
         m_defaults{ std::move(defaults) },
         m_bakeEnvironment{ std::move(bakeEnvironment) },
         m_database{ std::move(database) },
-        m_importCache{ std::move(importCache) }
+        m_importCache{ std::move(importCache) },
+        m_jobs{ jobs }
     {
     }
 
@@ -474,7 +475,7 @@ private:
         if (!owner || !isModelFile(*owner))
             return std::unexpected{ std::format("'{}' is not a model file", part.path) };
 
-        auto imported = m_importCache.loadModel(m_database.absolutePath(*owner), owner->settings);
+        auto imported = m_importCache.loadModel(m_database.absolutePath(*owner), owner->settings, m_jobs);
         if (!imported)
             return std::unexpected{ assets::describe(imported.error()) };
         // The keys loadModel gives the parts, named by its sidecar's settings as it reads them
@@ -530,7 +531,7 @@ private:
         if (!isModelFile(entry))
             return std::unexpected{ std::format("'{}' is not a model file", entry.path) };
 
-        auto imported = m_importCache.loadModel(m_database.absolutePath(entry), entry.settings);
+        auto imported = m_importCache.loadModel(m_database.absolutePath(entry), entry.settings, m_jobs);
         if (!imported)
             return std::unexpected{ assets::describe(imported.error()) };
         // External images are textures of their own, loaded and shared by their own IDs; embedded ones are parts,
@@ -837,6 +838,7 @@ private:
     EnvironmentBaker m_bakeEnvironment; // Empty for a library without a device, or without a baker
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
+    core::JobSystem* m_jobs; // Imports a model's parts in parallel; null on the calling thread
     AssetId m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
     const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
@@ -950,7 +952,7 @@ auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, Asset
         return makeError(AssetLibraryErrorCode::CreateFailed, defaults.error(), "failed to create the default assets");
 
     auto impl = std::make_unique<Impl>(&desc.device, desc.framesInFlight, std::move(*defaults), desc.bakeEnvironment, std::move(*database),
-        openImportCache(desc.sources));
+        openImportCache(desc.sources), desc.jobs);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     return AssetLibrary{ std::move(impl) };
@@ -961,7 +963,7 @@ auto AssetLibrary::create(const Sources& sources) -> std::expected<AssetLibrary,
     auto database = scanSources(sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources));
+    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), nullptr);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     return AssetLibrary{ std::move(impl) };

@@ -586,6 +586,9 @@ private:
     std::unique_ptr<Gpu> m_gpu;
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
+    // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
+    // assets' imports).
+    core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
     physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
