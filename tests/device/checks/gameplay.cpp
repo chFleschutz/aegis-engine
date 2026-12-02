@@ -33,6 +33,12 @@ constexpr std::array gameplayRates{ 30, 60, 144 };
 constexpr float restTolerance{ 0.01f };
 // How far each box must have moved from where it began: the character pushed it.
 constexpr float pushedDistance{ 0.25f };
+// How far the vase may move over the last settleFrames frames and still lie at rest, in meters
+constexpr float settleDistance{ 1e-3f };
+// The frames the vase is watched for at the end, as --physics watches its bodies
+constexpr std::uint32_t settleFrames{ 30 };
+// How far a body at rest may sink into what it lies on: Jolt lets contacts penetrate a little (its penetration slop)
+constexpr float restSlop{ 0.05f };
 // How far the marker's global matrix may differ from the platform's times its local one, per element.
 constexpr float matrixTolerance{ 1e-4f };
 
@@ -41,6 +47,11 @@ constexpr std::string_view platformName{ "Platform" };
 constexpr std::string_view markerName{ "Platform Marker" }; // The platform's child
 constexpr std::string_view crateName{ "Spawned Crate" };    // The entity of the prefab the Spawn action spawns
 constexpr std::string_view boxPrefix{ "Box " };
+constexpr std::string_view ballName{ "Ball" };            // A dynamic sphere on the layer Ball, which its Launcher script launches
+constexpr std::string_view goalName{ "Goal Zone" };       // A sensor on the ball's path
+constexpr std::string_view ghostName{ "Ghost" };          // A static box on the layer Ghost, on the ball's path: the layers ignore each other
+constexpr std::string_view meshFloorName{ "Mesh Floor" }; // A static triangle-mesh plane above the main floor
+constexpr std::string_view vaseName{ "Vase" };            // A dynamic convex hull dropped onto the mesh floor
 
 // An input event at a time of the simulation, in seconds.
 struct TimedInput
@@ -78,6 +89,14 @@ struct GameplayRun
     std::uint32_t crates{ 0 };                              // Entities named crateName after the last update
     std::uint32_t platformChecked{ 0 };                     // Frames in which the platform had moved and the marker was checked
     std::uint64_t soundsStarted{ 0 };
+    std::map<std::string, math::Float3, std::less<>> bodies; // The ball's and the vase's locations after the last update
+    math::Float3 ballStart;
+    float ghostFarSide{ 0.0f }; // How far the ball must travel to have passed the Ghost: its start to the Ghost's far side
+    bool goalReached{ false };  // The Goal Zone sent a ContactBegin with the ball
+    bool ghostTouched{ false }; // ... and the Ghost one (its layer ignores the ball's, so it must not)
+    float meshFloorTop{ 0.0f }; // The mesh floor's height (the plane is flat)
+    math::Float3 vaseStart;
+    std::optional<math::Float3> vaseSettling; // The vase's location settleFrames before the last update
     std::vector<std::string> errors;
 };
 
@@ -112,6 +131,32 @@ auto boxLocations(world::Registry& registry) -> std::map<std::string, math::Floa
             boxes.insert_or_assign(name.name, transform.location);
     }
     return boxes;
+}
+
+// The distance from 'from' to the far side of a box entity's Collider, along the line from 'from' to its center: what
+// a body moving along that line travels to have passed through it. The box's Transform has no rotation.
+auto farSide(world::Registry& registry, world::Entity box, const math::Float3& from) -> std::optional<float>
+{
+    if (!registry.has<physics::Collider>(box) || !registry.has<Transform>(box))
+        return std::nullopt;
+    const auto& collider = registry.get<physics::Collider>(box);
+    const auto* shape = std::get_if<physics::BoxShape>(&collider.shape);
+    if (!shape)
+        return std::nullopt;
+    const auto& transform = registry.get<Transform>(box);
+    const auto center = transform.location + collider.offset * transform.scale;
+    const auto distance = math::length(center - from);
+    if (distance == 0.0f)
+        return std::nullopt;
+    const auto direction = (center - from) / distance;
+    const auto half = shape->halfExtents * transform.scale;
+    return distance + std::abs(direction.x) * half.x + std::abs(direction.y) * half.y + std::abs(direction.z) * half.z;
+}
+
+// Whether a contact pairs the entities 'a' and 'b', in either order
+auto pairs(const physics::ContactBegin& contact, world::Entity a, world::Entity b) -> bool
+{
+    return (contact.a == a && contact.b == b) || (contact.a == b && contact.b == a);
 }
 
 auto maxDifference(const math::Float4x4& a, const math::Float4x4& b) -> float
@@ -156,7 +201,11 @@ public:
             m_marker = findByName(registry, markerName);
             if (!m_platform || !m_marker)
                 error(std::format("the scene has no '{}' or no '{}'", platformName, markerName));
+            findPhysics(registry);
         }
+        readContacts(registry);
+        if (m_vase && m_frame + settleFrames == m_frames)
+            m_run.vaseSettling = registry.get<Transform>(m_vase).location;
 
         m_input->beginFrame();
         for (; m_next < timeline.size() && timeline[m_next].seconds <= now + timelineEpsilon; ++m_next)
@@ -177,11 +226,62 @@ public:
         auto& registry = m_world->registry();
         m_run.rest = boxLocations(registry);
         m_run.crates = countByName(registry, crateName);
+        for (const auto entity : { m_ball, m_vase })
+        {
+            if (entity && registry.valid(entity))
+                m_run.bodies.insert_or_assign(registry.get<Name>(entity).name, registry.get<Transform>(entity).location);
+        }
     }
 
     void setWorld(world::World& world) { m_world = &world; }
 
 private:
+    // Before the first update: the entities of the physics checks, and where they begin
+    void findPhysics(world::Registry& registry)
+    {
+        m_ball = findByName(registry, ballName);
+        m_goal = findByName(registry, goalName);
+        m_ghost = findByName(registry, ghostName);
+        m_vase = findByName(registry, vaseName);
+        const auto meshFloor = findByName(registry, meshFloorName);
+        bool found{ true };
+        for (const auto& [entity, name] : { std::pair{ m_ball, ballName }, std::pair{ m_goal, goalName }, std::pair{ m_ghost, ghostName },
+                 std::pair{ meshFloor, meshFloorName }, std::pair{ m_vase, vaseName } })
+        {
+            if (!entity || !registry.has<Transform>(entity))
+            {
+                error(std::format("the scene has no '{}' with a Transform", name));
+                found = false;
+            }
+        }
+        if (!found)
+        {
+            m_ball = m_goal = m_ghost = m_vase = {};
+            return;
+        }
+        m_run.ballStart = registry.get<Transform>(m_ball).location;
+        m_run.meshFloorTop = registry.get<Transform>(meshFloor).location.z;
+        m_run.vaseStart = registry.get<Transform>(m_vase).location;
+        if (const auto distance = farSide(registry, m_ghost, m_run.ballStart))
+            m_run.ghostFarSide = *distance;
+        else
+            error(std::format("'{}' has no box Collider", ghostName));
+    }
+
+    // The contacts that the last update's fixed steps began
+    void readContacts(world::Registry& registry)
+    {
+        if (!m_ball)
+            return;
+        for (const auto& contact : registry.events().read<physics::ContactBegin>())
+        {
+            if (pairs(contact, m_ball, m_goal))
+                m_run.goalReached = true;
+            if (pairs(contact, m_ball, m_ghost))
+                m_run.ghostTouched = true;
+        }
+    }
+
     // As the last update left them: in a frame after the platform moved, its child's global matrix is the platform's
     // times the child's local one, so the child followed in the same update (#257).
     void checkPlatform(world::Registry& registry)
@@ -217,6 +317,10 @@ private:
     std::size_t m_next{ 0 }; // The first event of the timeline not applied yet
     world::Entity m_platform;
     world::Entity m_marker;
+    world::Entity m_ball;
+    world::Entity m_goal;
+    world::Entity m_ghost;
+    world::Entity m_vase;
     std::optional<math::Float4x4> m_lastPlatform;
 };
 
@@ -298,6 +402,37 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
         errors.push_back(std::format("{} sounds started, expected the one the character's first push plays", run.soundsStarted));
     if (run.platformChecked == 0)
         errors.push_back("the platform never moved, so its child was never checked");
+
+    // The ball, launched through the Ghost (whose layer ignores the ball's) and the Goal Zone (a sensor)
+    if (const auto ball = run.bodies.find(ballName); ball != run.bodies.end())
+    {
+        const auto travelled = math::length(ball->second - run.ballStart);
+        if (travelled < run.ghostFarSide)
+            errors.push_back(std::format("'{}' ended {:.3f} m from its start, short of the far side of '{}' {:.3f} m away: the launch "
+                                         "or the layers failed",
+                ballName, travelled, ghostName, run.ghostFarSide));
+    }
+    else
+        errors.push_back(std::format("no '{}' after the last update", ballName));
+    if (!run.goalReached)
+        errors.push_back(std::format("'{}' sent no ContactBegin with '{}'", goalName, ballName));
+    if (run.ghostTouched)
+        errors.push_back(std::format("'{}' and '{}' began a contact, though their layers ignore each other", ballName, ghostName));
+
+    // The vase, a convex hull dropped onto the triangle-mesh floor, lies on it at rest
+    if (const auto vase = run.bodies.find(vaseName); vase != run.bodies.end())
+    {
+        const auto height = vase->second.z;
+        if (height < run.meshFloorTop - restSlop || height >= run.vaseStart.z)
+            errors.push_back(std::format("'{}' ended at a height of {:.3f} m, not on '{}' ({:.3f} m) below its drop height ({:.3f} m)",
+                vaseName, height, meshFloorName, run.meshFloorTop, run.vaseStart.z));
+        if (!run.vaseSettling)
+            errors.push_back(std::format("'{}' was not watched over the last {} frames", vaseName, settleFrames));
+        else if (const auto moved = math::length(vase->second - *run.vaseSettling); moved >= settleDistance)
+            errors.push_back(std::format("'{}' still moves ({:.4f} m over the last {} frames)", vaseName, moved, settleFrames));
+    }
+    else
+        errors.push_back(std::format("no '{}' after the last update", vaseName));
     return errors;
 }
 }
@@ -316,30 +451,36 @@ auto runGameplay(const Options& options) -> int
         if (!errors.empty())
             exitCode = exitFailure;
         else
-            std::println("Gameplay at 1/{} s: the crate spawned, one sound started, the platform's child followed it in {} frames", rate, run.platformChecked);
+            std::println("Gameplay at 1/{} s: the crate spawned, one sound started, the platform's child followed it in {} frames, the "
+                         "ball passed the ghost into the goal zone, the vase lies on the mesh floor",
+                rate, run.platformChecked);
     }
 
-    // The same simulation at every frame time: each box comes to rest at the same place.
+    // The same simulation at every frame time: each box, the ball and the vase come to rest at the same place.
     float worst{ 0.0f };
-    for (const auto& [name, rest] : runs.front().rest)
-    {
-        for (const auto& other : runs | std::views::drop(1))
+    const auto compare = [&](const std::map<std::string, math::Float3, std::less<>> GameplayRun::* member) {
+        for (const auto& [name, rest] : runs.front().*member)
         {
-            const auto found = other.rest.find(name);
-            if (found == other.rest.end())
-                continue; // checkRun reported the missing box
-            const auto distance = math::length(found->second - rest);
-            worst = std::max(worst, distance);
-            if (distance > restTolerance)
+            for (const auto& other : runs | std::views::drop(1))
             {
-                std::println("Gameplay check failed: '{}' rests {:.4f} m apart at 1/{} s and 1/{} s, more than {} m", name, distance,
-                    runs.front().rate, other.rate, restTolerance);
-                exitCode = exitFailure;
+                const auto found = (other.*member).find(name);
+                if (found == (other.*member).end())
+                    continue; // checkRun reported the missing body
+                const auto distance = math::length(found->second - rest);
+                worst = std::max(worst, distance);
+                if (distance > restTolerance)
+                {
+                    std::println("Gameplay check failed: '{}' rests {:.4f} m apart at 1/{} s and 1/{} s, more than {} m", name, distance,
+                        runs.front().rate, other.rate, restTolerance);
+                    exitCode = exitFailure;
+                }
             }
         }
-    }
+    };
+    compare(&GameplayRun::rest);
+    compare(&GameplayRun::bodies);
     if (exitCode == exitSuccess)
-        std::println("Gameplay verified: the boxes rest at most {:.5f} m apart at 1/30, 1/60 and 1/144 s", worst);
+        std::println("Gameplay verified: the boxes, the ball and the vase rest at most {:.5f} m apart at 1/30, 1/60 and 1/144 s", worst);
     return exitCode;
 }
 }
