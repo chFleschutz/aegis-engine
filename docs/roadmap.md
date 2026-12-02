@@ -141,6 +141,9 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
   threads and publish at the safe point, so opening a scene keeps the frame loop running), in `assets`, `app` and
   `physics` once M27 frees it. Its job system waits for M26's threading contract (#345), and its device-lost fix
   ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) for M26's `rhi` items.
+- **No area** (tests, CI, build): [M30 CI speed and coverage](https://github.com/chFleschutz/aegis-engine/milestone/31)
+  (a PR's Build workflow under 12 minutes, the launcher's physics and audio checked, the link rule checked in the
+  `Format` job). It holds no `area/*` label, so it runs beside all of the above.
 - The vertical slice needs the targets of both, and background loading; plan it once they are done.
 
 **[M8. Verification tiers](https://github.com/chFleschutz/aegis-engine/milestone/8?closed=1)** (P9, done) added local reference-image comparison and the CI
