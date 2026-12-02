@@ -361,7 +361,8 @@ private:
     }
 
     /// @brief Preprocesses the meshes of the primitives importPrimitive read, in parallel, and gives each primitive its
-    ///        own. The first that fails, in import order, is the error.
+    ///        own. The first that fails, in import order, is the error; it runs after the walk, so an error the walk
+    ///        found (an accessor, a topology, a material) wins over it.
     auto processMeshes() -> std::expected<void, Error>
     {
         std::vector<std::optional<std::expected<MeshData, Error>>> processed(m_pendingMeshes.size());
