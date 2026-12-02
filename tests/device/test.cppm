@@ -89,9 +89,10 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 inline constexpr std::uint32_t cameraCutFrame{ 40 };
 inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
 // --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
-// headless). Two seconds leave e^-6 of a step at the default speed up (3 per second) and e^-2 at the speed down.
-inline constexpr std::uint32_t autoExposureHoldFrames{ 120 };
-inline constexpr std::uint32_t autoExposureMoveFrames{ 60 };
+// headless): a quarter second each, as Sponza costs 0.3-0.4 s a frame on lavapipe. autoExposureSettings adapts fast
+// enough to converge within a hold.
+inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
+inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --gameplay: the target's size, small since it renders about 1400 frames.
 inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
 

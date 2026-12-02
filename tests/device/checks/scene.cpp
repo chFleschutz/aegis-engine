@@ -160,10 +160,14 @@ constexpr PostProcess postProcessSettings{
 };
 
 // --auto-exposure: the main camera's settings. Reinhard, unlike ACES, inverts exactly (exposedLuminance), and without
-// bloom the frame holds only what the meter read.
+// bloom the frame holds only what the meter read. It adapts at 15 per second, not the defaults' 3 and 1, so a quarter
+// second's hold (autoExposureHoldFrames) leaves e^-3.75 of what the move left: the courtyard ends within 0.02 EV of
+// middle grey, where the default speed up leaves it about 0.9 EV off.
 constexpr PostProcess autoExposureSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposureMode = ExposureMode::Auto,
+    .adaptationSpeedUp = 15.0f,
+    .adaptationSpeedDown = 15.0f,
     .bloomIntensity = 0.0f,
 };
 
