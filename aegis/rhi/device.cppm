@@ -179,6 +179,10 @@ public:
     ///        hex, so another GPU or driver gets a file of its own. The rhi reads and writes no files; the caller does.
     [[nodiscard]] auto pipelineCacheName() const -> std::string;
 
+    /// @brief The pipeline cache createPipeline() uses, for pipelines created elsewhere (ImGui's, through
+    ///        ImGuiBackend). loadPipelineCache() replaces it.
+    [[nodiscard]] auto pipelineCache() const noexcept -> vk::PipelineCache { return *m_pipelineCache; }
+
     /// @brief Replaces the empty pipeline cache every pipeline is created with by one holding 'data', as
     ///        pipelineCacheData() returned it on an earlier run. Call it before the first pipeline is created
     ///        (asserted).

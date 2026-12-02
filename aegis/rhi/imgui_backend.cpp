@@ -43,6 +43,7 @@ auto ImGuiBackend::create(const Context& context, Device& device, const Desc& de
         .DescriptorPoolSize = desc.descriptorPoolSize,
         .MinImageCount = 2,
         .ImageCount = std::max(desc.framesInFlight, 2u),
+        .PipelineCache = static_cast<VkPipelineCache>(device.pipelineCache()),
         .UseDynamicRendering = true,
     };
     // ImGui keeps its own function pointers (IMGUI_IMPL_VULKAN_NO_PROTOTYPES); load them through the
