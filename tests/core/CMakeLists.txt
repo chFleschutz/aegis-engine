@@ -7,5 +7,6 @@ aegis_add_test(
         log.test.cpp
         profiler.test.cpp
         text.test.cpp
+        thread_check.test.cpp
     LIBS aegis-core
 )
