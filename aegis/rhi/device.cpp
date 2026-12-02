@@ -113,6 +113,29 @@ auto toDeviceKind(vk::PhysicalDeviceType type) -> detail::DeviceKind
     }
     return detail::DeviceKind::Other;
 }
+
+auto describePipelineCacheCheck(detail::PipelineCacheCheck check) -> std::string_view
+{
+    switch (check)
+    {
+    case detail::PipelineCacheCheck::Match: return "it matches the device";
+    case detail::PipelineCacheCheck::Truncated: return "it is shorter than its header";
+    case detail::PipelineCacheCheck::UnknownVersion: return "its header version is unknown";
+    case detail::PipelineCacheCheck::OtherVendor: return "it is from another GPU vendor";
+    case detail::PipelineCacheCheck::OtherDevice: return "it is from another GPU";
+    case detail::PipelineCacheCheck::OtherDriver: return "it is from another driver";
+    }
+    return "unknown";
+}
+
+/// @brief Reads a 32-bit value stored least significant byte first, whatever the host's byte order.
+auto readLittleEndian32(std::span<const std::byte, 4> bytes) -> std::uint32_t
+{
+    std::uint32_t value{ 0 };
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+        value |= std::to_integer<std::uint32_t>(bytes[i]) << (8 * i);
+    return value;
+}
 }
 
 Device::Device(
@@ -126,7 +149,8 @@ Device::Device(
     Capabilities capabilities,
     Properties properties,
     BindlessHeap bindlessHeap,
-    vk::raii::PipelineLayout pipelineLayout) :
+    vk::raii::PipelineLayout pipelineLayout,
+    vk::raii::PipelineCache pipelineCache) :
     m_physicalDevice{ std::move(pd) },
     m_device{ std::move(device) },
     m_allocator{ std::move(allocator) },
@@ -137,7 +161,8 @@ Device::Device(
     m_capabilities{ capabilities },
     m_properties{ properties },
     m_bindlessHeap{ std::move(bindlessHeap) },
-    m_pipelineLayout{ std::move(pipelineLayout) }
+    m_pipelineLayout{ std::move(pipelineLayout) },
+    m_pipelineCache{ std::move(pipelineCache) }
 {
 }
 
@@ -358,7 +383,8 @@ auto Device::createCommandPool(const CommandPool::Desc& desc) const -> std::expe
 
 auto Device::createPipeline(const Pipeline::GraphicsDesc& desc) const -> std::expected<Pipeline, Error>
 {
-    return Pipeline::create(*this, desc);
+    m_pipelineCreated = true;
+    return Pipeline::create(*this, m_pipelineCache, desc);
 }
 
 auto Device::createQueryPool(const QueryPool::Desc& desc) const -> std::expected<QueryPool, Error>
@@ -368,7 +394,48 @@ auto Device::createQueryPool(const QueryPool::Desc& desc) const -> std::expected
 
 auto Device::createPipeline(const Pipeline::ComputeDesc& desc) const -> std::expected<Pipeline, Error>
 {
-    return Pipeline::create(*this, desc);
+    m_pipelineCreated = true;
+    return Pipeline::create(*this, m_pipelineCache, desc);
+}
+
+auto Device::pipelineCacheName() const -> std::string
+{
+    const auto& properties = m_properties.core.properties;
+    return std::format("{:x}-{:x}-{:x}.bin", properties.vendorID, properties.deviceID, properties.driverVersion);
+}
+
+auto Device::loadPipelineCache(std::span<const std::byte> data) -> void
+{
+    m_mainThread.assertSameThread();
+    assert(!m_pipelineCreated && "loadPipelineCache: a pipeline was already created with the empty cache");
+
+    const auto& properties = m_properties.core.properties;
+    detail::PipelineCacheIdentity identity{ .vendorID = properties.vendorID, .deviceID = properties.deviceID };
+    std::ranges::copy(properties.pipelineCacheUUID, identity.uuid.begin());
+
+    if (const auto check = detail::checkPipelineCacheHeader(data, identity); check != detail::PipelineCacheCheck::Match)
+    {
+        log::warn("Ignoring the pipeline cache data: {}", describePipelineCacheCheck(check));
+        return;
+    }
+
+    auto cache = createPipelineCache(m_device, data);
+    if (!cache)
+    {
+        log::warn("Ignoring the pipeline cache data: the driver rejected it ({})", describe(cache.error()));
+        return;
+    }
+    m_pipelineCache = std::move(*cache);
+}
+
+auto Device::pipelineCacheData() const -> std::expected<std::vector<std::byte>, Error>
+{
+    auto data = m_pipelineCache.getData();
+    if (!data.has_value())
+        return makeError(toRHI(data.error()));
+
+    const auto bytes = std::as_bytes(std::span{ *data });
+    return std::vector<std::byte>{ bytes.begin(), bytes.end() };
 }
 
 auto Device::createSemaphore(const Semaphore::Desc& desc) const -> std::expected<Semaphore, Error>
@@ -462,6 +529,32 @@ auto pickQueueFamilies(std::span<const QueueFamilyInfo> families, bool presentat
     // No fallback for present, so the selection stays incomplete without a present-capable family.
     return selection;
 }
+
+auto checkPipelineCacheHeader(std::span<const std::byte> data, const PipelineCacheIdentity& identity)
+    -> PipelineCacheCheck
+{
+    // VkPipelineCacheHeaderVersionOne: headerSize, headerVersion, vendorID, deviceID, then pipelineCacheUUID.
+    constexpr std::size_t headerSize{ 4 * sizeof(std::uint32_t) + 16 };
+    constexpr std::uint32_t headerVersionOne{ 1 }; // VK_PIPELINE_CACHE_HEADER_VERSION_ONE
+    if (data.size() < headerSize)
+        return PipelineCacheCheck::Truncated;
+
+    const auto field = [&data](std::size_t index) { return readLittleEndian32(data.subspan(4 * index).first<4>()); };
+    // A later header version may be longer; data shorter than the size it states is cut off.
+    if (field(0) < headerSize || data.size() < field(0))
+        return PipelineCacheCheck::Truncated;
+    if (field(1) != headerVersionOne)
+        return PipelineCacheCheck::UnknownVersion;
+    if (field(2) != identity.vendorID)
+        return PipelineCacheCheck::OtherVendor;
+    if (field(3) != identity.deviceID)
+        return PipelineCacheCheck::OtherDevice;
+
+    const auto uuid = std::as_bytes(std::span{ identity.uuid });
+    if (!std::ranges::equal(data.subspan(16, uuid.size()), uuid))
+        return PipelineCacheCheck::OtherDriver;
+    return PipelineCacheCheck::Match;
+}
 }
 
 auto Device::create(const vk::raii::Instance& instance, const vk::raii::SurfaceKHR& surface, const Desc& desc)
@@ -530,6 +623,11 @@ auto Device::create(const vk::raii::Instance& instance, const vk::raii::SurfaceK
     if (!pipelineLayout)
         return std::unexpected{ pipelineLayout.error() };
 
+    // Empty: loadPipelineCache() fills it once the caller has read the data for this device (pipelineCacheName).
+    auto pipelineCache = createPipelineCache(*device, {});
+    if (!pipelineCache)
+        return std::unexpected{ pipelineCache.error() };
+
     auto result = std::unique_ptr<Device>{ new Device(
         std::move(*physicalDevice),
         std::move(*device),
@@ -541,7 +639,8 @@ auto Device::create(const vk::raii::Instance& instance, const vk::raii::SurfaceK
         capabilities,
         properties,
         std::move(*bindless),
-        std::move(*pipelineLayout)) };
+        std::move(*pipelineLayout),
+        std::move(*pipelineCache)) };
 
     // Created after the Device exists because UploadManager::create calls back into
     // device.createBuffer / createCommandPool. Flushes on the graphics queue for now.
@@ -786,6 +885,30 @@ auto Device::createPipelineLayout(const vk::raii::Device& device, const Bindless
 
     debug::setName(device, **layout, "SharedPipelineLayout");
     return std::move(*layout);
+}
+
+auto Device::createPipelineCache(const vk::raii::Device& device, std::span<const std::byte> data)
+    -> std::expected<vk::raii::PipelineCache, Error>
+{
+    const vk::PipelineCacheCreateInfo createInfo{
+        .initialDataSize = data.size(),
+        .pInitialData = data.data(),
+    };
+
+    // Not device.createPipelineCache: a debug build of Vulkan-Hpp asserts on any failure (VULKAN_HPP_ASSERT_ON_RESULT)
+    // instead of returning it, and a driver may reject data whose header matched (NVIDIA does, for a cut-off file).
+    vk::PipelineCache::NativeType handle{ nullptr };
+    const auto result = vk::Result{ device.getDispatcher()->vkCreatePipelineCache(
+        static_cast<vk::Device::NativeType>(*device),
+        reinterpret_cast<const vk::PipelineCacheCreateInfo::NativeType*>(&createInfo),
+        nullptr,
+        &handle) };
+    if (result != vk::Result::eSuccess)
+        return makeError(toRHI(result));
+
+    vk::raii::PipelineCache cache{ device, handle };
+    debug::setName(device, *cache, "PipelineCache");
+    return cache;
 }
 
 auto Device::queryProperties(const vk::raii::PhysicalDevice& pd) -> Properties

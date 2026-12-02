@@ -10,6 +10,7 @@ aegis_add_test(
         query.test.cpp
         image.test.cpp
         image_view.test.cpp
+        pipeline_cache.test.cpp
         resource_pool.test.cpp
         ring_allocator.test.cpp
         sampler.test.cpp

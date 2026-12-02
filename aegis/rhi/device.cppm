@@ -87,6 +87,31 @@ struct QueueFamilySelection
 /// @param presentation Whether a surface exists. Without one, 'present' stays noQueueFamily.
 [[nodiscard]] auto pickQueueFamilies(std::span<const QueueFamilyInfo> families, bool presentation)
     -> QueueFamilySelection;
+
+/// @brief The device and driver pipeline cache data must come from: the fields of its header
+///        (VkPipelineCacheHeaderVersionOne) that name them.
+struct PipelineCacheIdentity
+{
+    std::uint32_t vendorID{ 0 };
+    std::uint32_t deviceID{ 0 };
+    std::array<std::uint8_t, 16> uuid{}; // VkPhysicalDeviceProperties::pipelineCacheUUID
+};
+
+/// @brief Whether pipeline cache data fits a device, by its header, or why not.
+enum class PipelineCacheCheck : std::uint8_t
+{
+    Match,
+    Truncated,      // Shorter than the header, or than the header size it states
+    UnknownVersion, // Not VK_PIPELINE_CACHE_HEADER_VERSION_ONE
+    OtherVendor,
+    OtherDevice,
+    OtherDriver, // Another pipelineCacheUUID: another driver or driver version
+};
+
+/// @brief Reads the header of pipeline cache data (as vkGetPipelineCacheData writes it, least significant byte
+///        first) and compares it with 'identity'. Only the header: the driver checks the rest.
+[[nodiscard]] auto checkPipelineCacheHeader(std::span<const std::byte> data, const PipelineCacheIdentity& identity)
+    -> PipelineCacheCheck;
 }
 
 export namespace aegis::rhi
@@ -149,6 +174,21 @@ public:
     /// @brief The layout every pipeline uses: set 0 is the bindless heap, plus
     ///        CommandBuffer::maxPushConstantSize bytes of push constants visible to all stages.
     [[nodiscard]] auto pipelineLayout() const noexcept -> vk::PipelineLayout { return *m_pipelineLayout; }
+
+    /// @brief The file name for this device's pipeline cache data, `<vendorID>-<deviceID>-<driverVersion>.bin` in
+    ///        hex, so another GPU or driver gets a file of its own. The rhi reads and writes no files; the caller does.
+    [[nodiscard]] auto pipelineCacheName() const -> std::string;
+
+    /// @brief Replaces the empty pipeline cache every pipeline is created with by one holding 'data', as
+    ///        pipelineCacheData() returned it on an earlier run. Call it before the first pipeline is created
+    ///        (asserted).
+    /// @note Data from another device or driver, or data the driver rejects, is ignored with a warning: the cache
+    ///       stays empty and pipelines compile as they would without one.
+    auto loadPipelineCache(std::span<const std::byte> data) -> void;
+
+    /// @brief What the pipeline cache holds now, the loaded data and every pipeline created since, to store for
+    ///        the next run's loadPipelineCache().
+    [[nodiscard]] auto pipelineCacheData() const -> std::expected<std::vector<std::byte>, Error>;
 
     /// @note A returned reference stays valid until the resource is freed or replaced; creating other
     ///       resources never moves it.
@@ -289,7 +329,8 @@ private:
         Capabilities capabilities,
         Properties properties,
         BindlessHeap bindlessHeap,
-        vk::raii::PipelineLayout pipelineLayout);
+        vk::raii::PipelineLayout pipelineLayout,
+        vk::raii::PipelineCache pipelineCache);
 
     [[nodiscard]] static auto create(const vk::raii::Instance& instance, const vk::raii::SurfaceKHR& surface,
         const Desc& desc)
@@ -322,6 +363,9 @@ private:
     [[nodiscard]] static auto createPipelineLayout(const vk::raii::Device& device,
         const BindlessHeap& bindlessHeap)
         -> std::expected<vk::raii::PipelineLayout, Error>;
+    /// @param data Initial data whose header matched the device; empty for an empty cache.
+    [[nodiscard]] static auto createPipelineCache(const vk::raii::Device& device, std::span<const std::byte> data)
+        -> std::expected<vk::raii::PipelineCache, Error>;
 
     /// @brief The timeline value at which something freed now is safe to release. Already-submitted
     ///        work may reference it, and so may the work being recorded, whose submit is the next
@@ -363,6 +407,8 @@ private:
     DeletionQueue m_deletionQueue;
     BindlessHeap m_bindlessHeap;
     vk::raii::PipelineLayout m_pipelineLayout;
+    vk::raii::PipelineCache m_pipelineCache; // Every pipeline is created with it
+    mutable bool m_pipelineCreated{ false }; // For loadPipelineCache's assert; createPipeline() is const
     std::optional<UploadManager> m_uploadManager;
     core::ThreadCheck m_mainThread; // The thread that created the device
 };
