@@ -206,7 +206,12 @@ public:
         return { m_buffers.liveCount(), m_images.liveCount(), m_imageViews.liveCount(), m_samplers.liveCount() };
     }
 
-    /// @brief Reports that the graphics queue reached 'frame', releasing everything freed before it.
+    /// @brief Reports that the graphics queue reached 'frame', releasing everything retired at or
+    ///        below it (see retireValue()).
+    ///        Contract: 'frame' must be a value the GPU has reached on the graphics timeline, such
+    ///        as one graphicsQueue().wait() returned true for. Any submit's value works,
+    ///        not only a frame's: uploads, immediate commands and readbacks share the timeline.
+    ///        A debug build asserts this against the timeline semaphore's counter.
     auto setFrameCompleted(TimelineValue frame) -> void;
 
     /// @brief Whether mips of 'format' can be generated on the GPU, which uses linear blits: the
@@ -315,7 +320,12 @@ private:
         -> std::expected<vk::raii::PipelineLayout, Error>;
 
     /// @brief The timeline value at which something freed now is safe to release. Already-submitted
-    ///        work may reference it, and so may the frame being recorded, which is submitted next.
+    ///        work may reference it, and so may the work being recorded, whose submit is the next
+    ///        on the graphics timeline at the earliest.
+    ///        Contract: the next graphics submit signals this value, and the object is released once
+    ///        setFrameCompleted() reports a value at or above it, which the GPU must have reached.
+    ///        Values never decrease, since a failed submit leaves
+    ///        lastSubmitted() unchanged, so the deletion queue receives them in order.
     [[nodiscard]] auto retireValue() const noexcept -> TimelineValue;
 
     /// @brief Bindless slots that go back to the heap with a retired object.
