@@ -281,6 +281,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
   instance's entities plain entities of the scene. Instancing a scene that holds the scene being
   edited is refused.
+- **Multi-edit** ([#582]): with several entities selected, the inspector reads "N entities" and shows the components
+  all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose
+  values differ is mixed (`mixedFields`, per element for vectors): a dash in place of the number, an indeterminate
+  checkbox, "Mixed" for enums, strings, asset slots and colors. An edit writes the same value to every entity as one
+  undo entry ("Edit PointLight.color on 3 entities", a continuous `UndoGroup` while dragging); of a vector only the
+  elements it changed. Reset, Paste, Add and Remove apply to all of them; Copy copies the active entity's. Add and
+  Remove need every entity to be plain, and a locked one makes the fields read-only.
 - **Custom drawers are the exception.** The generic drawer plus metadata covers every built-in type.
   A drawer registry keyed by type name (editor-side) exists for the few that need more (a future
   `SkinnedMesh`, curves). A game registers drawers from its editor-only sources. Nothing in the
@@ -393,7 +400,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 
 ### Nice to have (after M10, mostly Backlog)
 
-- Multi-selection with multi-edit (fields that differ shown as mixed) and a shared pivot for gizmos.
+- A pivot choice for the gizmo of several entities (multi-selection and multi-edit are done).
 - Copy and paste of entities across scenes, with the clipboard holding a scene fragment as JSON.
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
 - Grid and debug drawing (light ranges, camera frusta, bounds). This needs a debug-line pass in the render graph.
