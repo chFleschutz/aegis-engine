@@ -465,6 +465,72 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
         continuous);
 }
 
+namespace
+{
+// Runs 'apply' on each of 'entities' as one undo entry titled 'title' (continuous for a drag); one entity records its
+// own entry. An entity it fails for is skipped; the first failure is returned.
+template<class Apply>
+auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, std::string title, bool continuous, Apply&& apply) -> Result
+{
+    if (entities.size() == 1)
+        return apply(entities.front());
+    const UndoGroup group{ history, std::move(title), continuous };
+    Result result;
+    for (const auto entity : entities)
+    {
+        if (auto done = apply(entity); !done && result)
+            result = std::move(done);
+    }
+    return result;
+}
+}
+
+auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+{
+    return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
+        [&](world::Entity entity) { return editField(world, history, entity, type, std::nullopt, field, value, continuous); });
+}
+
+auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
+    -> std::expected<void, Error>
+{
+    return applyToEach(history, entities, std::format("Reset {} on {} entities", type.name, entities.size()), false,
+        [&](world::Entity entity) { return resetFields(world, history, entity, type); });
+}
+
+auto pasteFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::string_view text) -> std::expected<void, Error>
+{
+    if (auto pasted = componentFromText(type, text); !pasted)
+        return std::unexpected{ pasted.error() };
+    return applyToEach(history, entities, std::format("Paste {} on {} entities", type.name, entities.size()), false,
+        [&](world::Entity entity) { return pasteFields(world, history, entity, type, std::nullopt, text); });
+}
+
+auto addComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
+    -> std::expected<void, Error>
+{
+    const auto* storage = type.attachment<world::ComponentStorage>();
+    if (type.category != reflect::TypeCategory::Component || !storage)
+        return makeError(ErrorCode::WrongCategory, std::format("'{}' is not a component with storage", type.name));
+    std::vector<world::Entity> lacking;
+    for (const auto entity : entities)
+    {
+        if (!world.registry.valid(entity) || !storage->find(world.registry, entity))
+            lacking.push_back(entity);
+    }
+    return applyToEach(history, lacking, std::format("Add {} to {} entities", type.name, lacking.size()), false,
+        [&](world::Entity entity) { return addComponent(world, history, entity, type); });
+}
+
+auto removeComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
+    -> std::expected<void, Error>
+{
+    return applyToEach(history, entities, std::format("Remove {} from {} entities", type.name, entities.size()), false,
+        [&](world::Entity entity) { return removeComponent(world, history, entity, type); });
+}
+
 auto entityAccess(world::Registry& registry, world::Entity entity) -> EntityAccess
 {
     const auto target = overrideTarget(registry, entity);

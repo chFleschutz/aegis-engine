@@ -5,6 +5,7 @@ module;
 module aegis.editor.core;
 import std;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
 import aegis.world;
 
@@ -18,8 +19,8 @@ auto byCategoryThenName(const reflect::TypeInfo* a, const reflect::TypeInfo* b) 
 }
 
 // The components a menu offers, sorted by category, then name: not the required ones, the types without a constructor,
-// the singletons another entity has, and (with 'entity') the ones it has.
-auto addable(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
+// the singletons another entity has, and (with 'entities') the ones all of them have and the singletons for several.
+auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
     -> std::vector<const reflect::TypeInfo*>
 {
     std::vector<const reflect::TypeInfo*> result;
@@ -28,15 +29,71 @@ auto addable(const reflect::TypeRegistry& types, world::Registry& registry, worl
         const auto* storage = type->attachment<world::ComponentStorage>();
         if (type->category != reflect::TypeCategory::Component || !storage || type->meta.required || !type->construct)
             continue;
-        if (entity && storage->find(registry, entity))
+        if (!entities.empty() && std::ranges::all_of(entities, [&](world::Entity entity) { return storage->find(registry, entity) != nullptr; }))
             continue;
-        if (storage->singleton && storage->first(registry))
+        if (storage->singleton && (entities.size() > 1 || storage->first(registry)))
             continue;
         result.push_back(type);
     }
     std::ranges::stable_sort(result, byCategoryThenName);
     return result;
 }
+
+// The elements of 'a' and 'b' that differ (see MixedElements).
+template<class Vector>
+auto differingElements(const Vector& a, const Vector& b, int count) -> MixedElements
+{
+    MixedElements elements{ 0 };
+    for (int i = 0; i < count; ++i)
+    {
+        if (a[i] != b[i])
+            elements = static_cast<MixedElements>(elements | (1u << i));
+    }
+    return elements;
+}
+
+auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements
+{
+    if (const auto* a2 = std::get_if<math::Float2>(&a); a2 && std::holds_alternative<math::Float2>(b))
+        return differingElements(*a2, std::get<math::Float2>(b), 2);
+    if (const auto* a3 = std::get_if<math::Float3>(&a); a3 && std::holds_alternative<math::Float3>(b))
+        return differingElements(*a3, std::get<math::Float3>(b), 3);
+    if (const auto* a4 = std::get_if<math::Float4>(&a); a4 && std::holds_alternative<math::Float4>(b))
+        return differingElements(*a4, std::get<math::Float4>(b), 4);
+    return a == b ? MixedElements{ 0 } : MixedElements{ 1 };
+}
+}
+
+auto sharedComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
+    -> std::vector<const reflect::TypeInfo*>
+{
+    std::vector<const reflect::TypeInfo*> shared;
+    if (entities.empty())
+        return shared;
+    for (const auto& section : componentSections(types, registry, entities.front()))
+    {
+        const auto* storage = section.type->attachment<world::ComponentStorage>();
+        if (std::ranges::all_of(entities.subspan(1), [&](world::Entity entity) { return storage->find(registry, entity) != nullptr; }))
+            shared.push_back(section.type);
+    }
+    return shared;
+}
+
+auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<MixedField>
+{
+    std::vector<MixedField> mixed;
+    if (objects.size() < 2)
+        return mixed;
+    for (const auto& field : type.fields)
+    {
+        const auto reference = field.getter(objects.front());
+        MixedElements elements{ 0 };
+        for (const void* object : objects.subspan(1))
+            elements = static_cast<MixedElements>(elements | differingElements(reference, field.getter(object)));
+        if (elements != 0)
+            mixed.push_back({ .field = field.name, .elements = elements });
+    }
+    return mixed;
 }
 
 auto componentSections(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
@@ -58,7 +115,13 @@ auto componentSections(const reflect::TypeRegistry& types, world::Registry& regi
 auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
     -> std::vector<const reflect::TypeInfo*>
 {
-    return addable(types, registry, entity);
+    return addable(types, registry, std::span{ &entity, 1 });
+}
+
+auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
+    -> std::vector<const reflect::TypeInfo*>
+{
+    return addable(types, registry, entities);
 }
 
 auto creatableComponents(const reflect::TypeRegistry& types, world::Registry& registry)

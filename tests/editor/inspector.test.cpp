@@ -14,12 +14,22 @@ namespace
 {
 using aegis::editor::addableComponents;
 using aegis::editor::addComponent;
+using aegis::editor::applyEdits;
 using aegis::editor::componentSections;
+using aegis::editor::componentToText;
 using aegis::editor::creatableComponents;
+using aegis::editor::editField;
+using aegis::editor::EditSide;
+using aegis::editor::EditWorld;
 using aegis::editor::filterTypes;
+using aegis::editor::mixedFields;
+using aegis::editor::pasteFields;
 using aegis::editor::removeComponent;
+using aegis::editor::resetFields;
 using aegis::editor::scriptTypes;
 using aegis::editor::setField;
+using aegis::editor::sharedComponents;
+using aegis::editor::UndoStack;
 using aegis::editor::writeComponent;
 using aegis::reflect::TypeInfo;
 using aegis::reflect::TypeRegistry;
@@ -467,5 +477,174 @@ TEST_SUITE("editor::writeComponent")
         REQUIRE_FALSE(written.has_value());
         CHECK(written.error().code == aegis::reflect::ErrorCode::UnknownField);
         CHECK_FALSE(registry.has<aegis::StaticDirtyTag>(entity));
+    }
+}
+
+TEST_SUITE("editor::sharedComponents")
+{
+    TEST_CASE("lists the components every entity has, in the first entity's order")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        registry.add<Health>(a);
+        registry.add<aegis::PointLight>(a);
+        registry.add<aegis::DynamicTag>(a);
+        const auto b = registry.create();
+        registry.add<aegis::PointLight>(b);
+        registry.add<Health>(b);
+        const auto c = registry.create();
+        registry.add<Health>(c);
+        registry.add<aegis::PointLight>(c);
+        registry.add<aegis::SpotLight>(c);
+
+        const std::array entities{ a, b, c };
+        CHECK(names(sharedComponents(types, registry, entities)) == std::vector<std::string>{ "Transform", "PointLight", "Health" });
+        CHECK(names(sharedComponents(types, registry, std::span{ &c, 1 })) == sectionNames(types, world, c));
+        CHECK(sharedComponents(types, registry, {}).empty());
+    }
+}
+
+TEST_SUITE("editor::mixedFields")
+{
+    TEST_CASE("marks the fields that differ, per element for a vector")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        const auto& type = *types.find<aegis::PointLight>();
+        aegis::PointLight a;
+        aegis::PointLight b;
+        aegis::PointLight c;
+        b.intensity = 50.0f;            // Differs
+        c.color = { 1.0f, 0.5f, 1.0f }; // Only its y differs
+        // range is equal on all
+
+        const std::array<const void*, 3> objects{ &a, &b, &c };
+        const auto mixed = mixedFields(type, objects);
+        REQUIRE(mixed.size() == 2);
+        CHECK(mixed[0].field == "color");
+        CHECK(mixed[0].elements == 0b010);
+        CHECK(mixed[1].field == "intensity");
+        CHECK(mixed[1].elements == 0b1);
+    }
+
+    TEST_CASE("none for equal values or a single object")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        const auto& type = *types.find<aegis::PointLight>();
+        aegis::PointLight a;
+        aegis::PointLight b;
+        b.intensity = 50.0f;
+
+        const std::array<const void*, 2> same{ &a, &a };
+        CHECK(mixedFields(type, same).empty());
+        const std::array<const void*, 1> single{ &b };
+        CHECK(mixedFields(type, single).empty());
+    }
+}
+
+TEST_SUITE("editor::addableComponents")
+{
+    TEST_CASE("offers for several entities what some of them lacks, and no singleton")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        registry.add<Health>(a);
+        const auto b = registry.create();
+        registry.add<Health>(b);
+        registry.add<aegis::PointLight>(b);
+
+        const std::array entities{ a, b };
+        const auto offered = names(addableComponents(types, registry, entities));
+        CHECK_FALSE(contains(offered, "Health")); // Both have it
+        CHECK(contains(offered, "PointLight"));   // a lacks it
+        CHECK_FALSE(contains(offered, "Sky"));    // A singleton cannot go on several
+        CHECK(contains(names(addableComponents(types, registry, std::span{ &a, 1 })), "Sky"));
+    }
+}
+
+TEST_SUITE("editor::editField of several entities")
+{
+    TEST_CASE("an edit on three entities is one undo entry that undoes all three")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        std::vector<aegis::world::Entity> entities;
+        for (const float intensity : { 10.0f, 20.0f, 30.0f })
+        {
+            const auto entity = registry.create();
+            registry.add<aegis::PointLight>(entity).intensity = intensity;
+            entities.push_back(entity);
+        }
+        const EditWorld edits{ types, registry };
+        UndoStack history;
+        const auto& type = *types.find<aegis::PointLight>();
+
+        // A drag over two frames, then the release
+        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 40.0f }, true).has_value());
+        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 50.0f }, true).has_value());
+        history.seal();
+        for (const auto entity : entities)
+            CHECK(registry.get<aegis::PointLight>(entity).intensity == 50.0f);
+        CHECK(history.nextUndoTitle() == "Edit PointLight.intensity on 3 entities");
+
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(registry.get<aegis::PointLight>(entities[0]).intensity == 10.0f);
+        CHECK(registry.get<aegis::PointLight>(entities[1]).intensity == 20.0f);
+        CHECK(registry.get<aegis::PointLight>(entities[2]).intensity == 30.0f);
+        CHECK_FALSE(history.canUndo());
+    }
+
+    TEST_CASE("reset, paste, add and remove on several entities are one undo entry each")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        registry.add<Health>(a).value = 5.0f;
+        const auto b = registry.create();
+        const auto c = registry.create();
+        registry.add<Health>(c).value = 7.0f;
+        const EditWorld edits{ types, registry };
+        UndoStack history;
+        const auto& health = *types.find<Health>();
+        const std::array all{ a, b, c };
+
+        REQUIRE(addComponent(edits, history, all, health).has_value());
+        CHECK(registry.has<Health>(b));
+        CHECK(registry.get<Health>(a).value == 5.0f); // Kept: it had one
+        CHECK(history.nextUndoTitle().empty());       // Only b lacked it: its own entry
+
+        REQUIRE(resetFields(edits, history, all, health).has_value());
+        CHECK(history.nextUndoTitle() == "Reset Health on 3 entities");
+        CHECK(registry.get<Health>(a).value == 100.0f);
+        CHECK(registry.get<Health>(c).value == 100.0f);
+
+        const Health copied{ .value = 3.0f };
+        const auto text = componentToText(health, &copied);
+        REQUIRE(text.has_value());
+        REQUIRE(pasteFields(edits, history, all, health, *text).has_value());
+        CHECK(history.nextUndoTitle() == "Paste Health on 3 entities");
+        CHECK(registry.get<Health>(b).value == 3.0f);
+
+        REQUIRE(removeComponent(edits, history, all, health).has_value());
+        CHECK(history.nextUndoTitle() == "Remove Health from 3 entities");
+        CHECK_FALSE(registry.has<Health>(a));
+
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(registry.get<Health>(c).value == 3.0f);
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(registry.get<Health>(a).value == 5.0f);
+        CHECK(registry.get<Health>(c).value == 7.0f);
     }
 }

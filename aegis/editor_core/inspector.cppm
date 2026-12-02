@@ -17,9 +17,34 @@ struct ComponentSection
 [[nodiscard]] auto componentSections(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
     -> std::vector<ComponentSection>;
 
+/// @brief The registered components every one of 'entities' has, in the order of the first one's componentSections
+///        (the active entity's): what the inspector shows for a selection. Empty for no entities.
+[[nodiscard]] auto sharedComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
+    -> std::vector<const reflect::TypeInfo*>;
+
+/// @brief Which elements of a field's value differ between objects: bit i for element i of a Vec2/3/4 (x is bit 0),
+///        bit 0 for a value of any other kind (a Quat as a whole); 0 when they are equal.
+using MixedElements = std::uint8_t;
+
+/// @brief A field whose value differs between objects, and where.
+struct MixedField
+{
+    std::string field;
+    MixedElements elements{ 0 };
+};
+
+/// @brief The fields of 'type' whose values differ between 'objects' (instances of it), in registration order:
+///        the inspector shows them as mixed. None for fewer than two objects.
+[[nodiscard]] auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<MixedField>;
+
 /// @brief The components the Add menu offers for 'entity': the registered ones it does not have that can be
 ///        created, except required ones and singletons another entity already has. Sorted by category, then name.
 [[nodiscard]] auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
+    -> std::vector<const reflect::TypeInfo*>;
+
+/// @brief The components the Add menu offers for several entities: those of addableComponents that some of
+///        'entities' lacks; a singleton only for a single entity.
+[[nodiscard]] auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
     -> std::vector<const reflect::TypeInfo*>;
 
 /// @brief The components the Create menu offers for a new entity: those of addableComponents, for an entity that has none.
