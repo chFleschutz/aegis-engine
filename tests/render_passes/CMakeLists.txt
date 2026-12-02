@@ -14,7 +14,7 @@ aegis_add_test(
         pipeline_library.test.cpp
         shadows.test.cpp
         view_plan.test.cpp
-    LIBS aegis-render-passes
+    LIBS aegis-render-passes aegis-assets aegis-math aegis-reflect aegis-rhi
 )
 
 # The checked-in plans of the default graphs (see default_graph.test.cpp).

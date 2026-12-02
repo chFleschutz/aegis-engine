@@ -9,7 +9,7 @@ aegis_add_test(
         stable_id.test.cpp
         transform_system.test.cpp
         types.test.cpp
-    LIBS aegis-world aegis-reflect
+    LIBS aegis-world aegis-reflect aegis-core aegis-math
 )
 
 # The world and its tests build without the GPU stack (#347): the configure fails if this links it again.

@@ -8,5 +8,5 @@ aegis_add_test(
         resource_usage.test.cpp
         schedule.test.cpp
         texture_extent.test.cpp
-    LIBS aegis-render-graph
+    LIBS aegis-render-graph aegis-core aegis-math aegis-rhi
 )
