@@ -31,6 +31,9 @@ add_subdirectory(imgui)
 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
 
 add_subdirectory(imguizmo)
+# Its CMakeLists.txt asks for C++20; CMake would then build a second std module just for it, with
+# -std=gnu++20. Building it as C++23, like everything else, shares the one std module.
+set_target_properties(imguizmo PROPERTIES CXX_STANDARD 23)
 
 # libktx's KTX2 reader and writer: the part of KTX-Software in ktx/ (tools/update-ktx.sh), built here
 # instead of through its CMakeLists.txt, which needs the whole repository. glue/ktx_stubs.c stands in for the zlib and

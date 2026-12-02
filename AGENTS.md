@@ -63,9 +63,10 @@ The engine uses `import std` instead of standard headers, on both standard libra
   "declaration here is not visible". Import a module instead (entt names come from
   `aegis.world`), move the code into a `.cpp`, or, as a last resort, `#include` the named
   header in the failing file's global module fragment.
-- A fresh build prints about 110 `-Winclude-angled-in-module-purview` warnings under "Diagnostics
-  while scanning dependencies" for `std.ixx` and `vulkan.cppm`. They come from the dependency scan
-  and don't fail the build; ignore them.
+- A fresh build prints about 60 `-Winclude-angled-in-module-purview` warnings under "Diagnostics
+  while scanning dependencies" for `std.ixx` and `vulkan.cppm`. They come from the dependency scan,
+  which ignores the flags that silence them, and don't fail the build; ignore them. Twice as many
+  mean a target has another C++ standard, so CMake builds a second std module for it.
 
 Vulkan-Hpp (no exceptions, `VULKAN_HPP_USE_STD_EXPECTED`) returns `std::expected` from calls with one
 success code: test `has_value()`, read `.error()` and `*result`. Calls with several success codes
