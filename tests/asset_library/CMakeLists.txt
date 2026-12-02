@@ -11,6 +11,11 @@ aegis_add_test(
         aegis-audio # AudioSource, whose clip a scene's components name
         aegis-core
         aegis-paths # The engine content and the compiled shaders' layouts
+        aegis-assets
+        aegis-math
+        aegis-reflect
+        aegis-serialize
+        aegis-world
 )
 
 # asset_library.test.cpp copies the mono tone of the audio tests into its projects.

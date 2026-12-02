@@ -22,6 +22,11 @@ aegis_add_test(
     LIBS
         aegis-assets
         aegis-serialize # The engine content's template files, read as aegis.assets loads them
+        aegis-assets-data
+        aegis-core
+        aegis-math
+        aegis-rhi
+        aegis-rhi-types
 )
 
 # gpu_types.test.cpp compares constants with the Slang sources they mirror.

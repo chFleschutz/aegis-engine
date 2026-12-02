@@ -31,11 +31,20 @@ aegis_add_test(
         side_rail.test.cpp
         settled_extent.test.cpp
         undo_stack.test.cpp
-    LIBS aegis-editor-core aegis-assets-data aegis-rhi-types aegis-scripting
+    LIBS
+        aegis-editor-core
+        aegis-assets-data
+        aegis-core
+        aegis-math
+        aegis-reflect
+        aegis-rhi-types
+        aegis-scripting
+        aegis-serialize
+        aegis-world
 )
 
 # The editor's documents (aegis.editor.core) and their tests build without the GPU stack (#347): the configure fails if this links it again.
 aegis_forbid_links(aegis-tests-editor FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
 
 # The editor's ImGui layer (aegis.editor): only its pure parts, no ImGui context or device.
-aegis_add_test(editor-ui SOURCES options.test.cpp LIBS aegis-editor)
+aegis_add_test(editor-ui SOURCES options.test.cpp LIBS aegis-editor aegis-engine)

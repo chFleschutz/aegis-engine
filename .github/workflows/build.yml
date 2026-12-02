@@ -55,6 +55,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: tools/check-test-names.sh
 
+      # AGENTS.md's link rule: a target links every engine module it imports, not only through a library that forwards
+      # it PUBLIC (Linux exposes a missing transitive link that Windows hides).
+      - name: Check that targets link what they import
+        if: ${{ !cancelled() }}
+        run: python3 tools/check-imports-linked.py
+
   linux:
     name: ${{ matrix.lavapipe && format('Linux device tests (lavapipe, {0})', matrix.shard) || format('Linux ({0})', matrix.config) }}
     # Ubuntu 26.04 ships Clang 22 and libstdc++ 15 with a working libstdc++.modules.json (earlier

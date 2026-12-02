@@ -1,7 +1,7 @@
 aegis_add_test(
     audio
     SOURCES audio_engine.test.cpp audio_system.test.cpp decoder.test.cpp
-    LIBS aegis-audio
+    LIBS aegis-audio aegis-assets-data aegis-world
 )
 
 # decoder.test.cpp decodes the tones in data/ (made for these tests: a 440 Hz sine, mono WAV and stereo Ogg Vorbis).
