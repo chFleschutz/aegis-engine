@@ -113,14 +113,17 @@ auto loadPipelineCache(rhi::Device& device) -> void
 {
     const auto path = pipelineCachePath(device);
     std::error_code error;
-    if (!std::filesystem::exists(path, error))
+    if (!std::filesystem::exists(path, error) && !error)
         return;
 
-    const auto size = std::filesystem::file_size(path, error);
     std::vector<std::byte> data;
     std::ifstream file{ path, std::ios::binary };
     if (!error)
-        data.resize(size);
+    {
+        const auto size = std::filesystem::file_size(path, error);
+        if (!error)
+            data.resize(size);
+    }
     if (error || !file || !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
     {
         log::warn("Could not read the pipeline cache {}; pipelines compile without it", path.string());
@@ -129,8 +132,9 @@ auto loadPipelineCache(rhi::Device& device) -> void
     device.loadPipelineCache(data);
 }
 
-// Stores the device's pipeline cache for the next run. Written to a temporary file first, so a run that reads it
-// meanwhile, or a write cut short, never leaves a half file under the real name. A failure warns and carries on.
+// Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
+// that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
+// leave a half or mixed file under the real name. A failure warns and carries on.
 auto savePipelineCache(const rhi::Device& device) -> void
 {
     const auto data = device.pipelineCacheData();
@@ -142,7 +146,7 @@ auto savePipelineCache(const rhi::Device& device) -> void
 
     const auto path = pipelineCachePath(device);
     auto temporary = path;
-    temporary += ".tmp";
+    temporary += std::format(".{:08x}.tmp", std::random_device{}());
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
     {
@@ -565,7 +569,7 @@ Engine::~Engine()
         m_gpu->device->waitIdle();
     m_shell->onShutdown();
     m_shell.reset();
-    // While the device exists; it holds every pipeline created this run, including the shell's.
+    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
     if (m_gpu && m_desc.pipelineCache)
         savePipelineCache(*m_gpu->device);
 }
