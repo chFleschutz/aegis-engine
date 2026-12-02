@@ -1,6 +1,16 @@
 set(ENTT_INCLUDE_HEADERS ON)
 add_subdirectory(entt)
 
+# enkiTS: the task scheduler behind core::JobSystem. Its scheduler only, built here instead of through its CMakeLists.txt,
+# which adds the C interface and the examples; include TaskScheduler.h only in aegis-core's .cpp files.
+add_library(enkits STATIC enkits/src/TaskScheduler.cpp)
+target_include_directories(enkits SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/enkits/src)
+find_package(Threads REQUIRED)
+target_link_libraries(enkits PUBLIC Threads::Threads)
+# Upstream code: no warnings of ours.
+set_target_properties(enkits PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+target_compile_options(enkits PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+
 set(FASTGLTF_COMPILE_AS_CPP20 ON)
 add_subdirectory(fastgltf)
 # Development (cmake/AegisBuildTypes.cmake) turns simdjson's development checks into `__assume`s with
@@ -109,7 +119,6 @@ target_compile_definitions(miniaudio PUBLIC MA_NO_MP3 MA_NO_FLAC)
 # Upstream code: no warnings of ours.
 set_target_properties(miniaudio PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
 target_compile_options(miniaudio PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
-find_package(Threads REQUIRED)
 # Linux: miniaudio loads its backends (ALSA, PulseAudio, JACK) with dlopen.
 target_link_libraries(miniaudio PRIVATE Threads::Threads ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Linux>:m>)
 

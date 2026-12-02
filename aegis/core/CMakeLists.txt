@@ -13,10 +13,14 @@ target_sources(
                 align.cppm
                 flags.cppm
                 frame_clock.cppm
+                job_system.cppm
                 log.cppm
                 match.cppm
                 profiler.cppm
                 text.cppm
                 thread_check.cppm
-    PRIVATE log.cpp
+    PRIVATE job_system.cpp log.cpp
 )
+
+# enkiTS stays in job_system.cpp: no module interface names it.
+target_link_libraries(aegis-core PRIVATE enkits)
