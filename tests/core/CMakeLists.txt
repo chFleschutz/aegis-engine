@@ -4,6 +4,7 @@ aegis_add_test(
         align.test.cpp
         flags.test.cpp
         frame_clock.test.cpp
+        job_system.test.cpp
         log.test.cpp
         profiler.test.cpp
         text.test.cpp

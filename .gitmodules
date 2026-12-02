@@ -50,3 +50,6 @@
 [submodule "external/jolt"]
 	path = external/jolt
 	url = https://github.com/jrouwe/JoltPhysics.git
+[submodule "external/enkits"]
+	path = external/enkits
+	url = https://github.com/dougbinks/enkiTS.git

@@ -731,11 +731,12 @@ auto ImportCache::dependencies(const std::filesystem::path& source, const Import
     return std::move(*dependencies);
 }
 
-auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSettings& settings) const -> std::expected<ModelLoad, Error>
+auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSettings& settings, core::JobSystem* jobs) const
+    -> std::expected<ModelLoad, Error>
 {
     if (m_directory.empty())
     {
-        auto model = importModel(source);
+        auto model = importModel(source, jobs);
         if (!model)
             return std::unexpected{ std::move(model.error()) };
         return ModelLoad{ .model = std::move(*model), .cached = false };
@@ -767,7 +768,7 @@ auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSet
             damaged = directory;
     }
 
-    auto model = importModel(source);
+    auto model = importModel(source, jobs);
     if (!model)
         return std::unexpected{ std::move(model.error()) };
 

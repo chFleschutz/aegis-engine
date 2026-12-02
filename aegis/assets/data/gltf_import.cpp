@@ -147,11 +147,21 @@ auto loadExternalBuffers(fastgltf::Asset& gltf, const std::filesystem::path& dir
 class GltfImport
 {
 public:
-    GltfImport(const fastgltf::Asset& gltf, std::string_view name, std::vector<std::string> externalBuffers) :
+    GltfImport(const fastgltf::Asset& gltf, std::string_view name, std::vector<std::string> externalBuffers, core::JobSystem* jobs) :
         m_gltf{ gltf },
-        m_name{ name }
+        m_name{ name },
+        m_jobs{ jobs }
     {
         m_model.dependencies = std::move(externalBuffers);
+    }
+
+    // The decode jobs write into this import: an import that failed early waits for the ones still running.
+    GltfImport(const GltfImport&) = delete;
+    auto operator=(const GltfImport&) -> GltfImport& = delete;
+    ~GltfImport()
+    {
+        for (const auto& job : m_decodeJobs)
+            core::wait(m_jobs, job);
     }
 
     auto run() -> std::expected<ModelData, Error>
@@ -178,6 +188,7 @@ public:
         m_imageAttempted.assign(m_gltf.images.size(), false);
         m_samplerConflictWarned.assign(m_gltf.images.size(), false);
         m_samplers.assign(m_gltf.samplers.size(), std::nullopt);
+        decodeImages(*walk);
 
         const auto& sceneName = m_gltf.scenes[sceneIndex].name;
         m_model.name = sceneName.empty() ? m_name : std::string{ sceneName };
@@ -207,10 +218,19 @@ public:
             }
             m_model.nodes.push_back(std::move(out));
         }
+        if (auto processed = processMeshes(); !processed)
+            return std::unexpected{ std::move(processed.error()) };
         return std::move(m_model);
     }
 
 private:
+    struct SceneNode
+    {
+        std::size_t node;   // Index into the glTF nodes
+        std::size_t parent; // Position of the parent in the walk, or noParent for a scene root
+    };
+    static constexpr auto noParent = std::numeric_limits<std::size_t>::max();
+
     /// @brief Appends every element of an accessor to 'out', converted by 'convert'. fastgltf asserts that
     ///        the accessor type matches T (and misreads in release), so a mismatch is checked here and
     ///        returned as InvalidData.
@@ -237,7 +257,9 @@ private:
         return {};
     }
 
-    auto importPrimitive(const fastgltf::Mesh& mesh, std::size_t primitiveIndex) -> std::expected<ModelPrimitive, Error>
+    /// @brief Primitive 'primitiveIndex' of 'mesh', which becomes ModelData::meshes['modelMesh']: its material now,
+    ///        its mesh data by processMeshes, from the vertex streams read here.
+    auto importPrimitive(const fastgltf::Mesh& mesh, std::size_t primitiveIndex, std::uint32_t modelMesh) -> std::expected<ModelPrimitive, Error>
     {
         const auto& primitive = mesh.primitives[primitiveIndex];
         const auto name = std::format("{}_{}", mesh.name, primitiveIndex);
@@ -293,15 +315,14 @@ private:
                 return std::unexpected{ read.error() };
         }
 
-        auto data = MeshPreprocessor::process(std::move(input));
-        if (!data)
-        {
-            auto error = data.error();
-            error.message = std::format("glTF primitive '{}': {}", name, error.message);
-            return std::unexpected{ std::move(error) };
-        }
+        m_pendingMeshes.push_back({
+            .mesh = modelMesh,
+            .primitive = static_cast<std::uint32_t>(primitiveIndex),
+            .name = name,
+            .input = std::move(input),
+        });
 
-        ModelPrimitive result{ .mesh = std::move(*data) };
+        ModelPrimitive result;
         if (primitive.materialIndex)
         {
             auto material = importMaterial(*primitive.materialIndex);
@@ -327,7 +348,7 @@ private:
         ModelMesh result{ .name = std::string{ mesh.name } };
         for (std::size_t i = 0; i < mesh.primitives.size(); ++i)
         {
-            auto primitive = importPrimitive(mesh, i);
+            auto primitive = importPrimitive(mesh, i, static_cast<std::uint32_t>(m_model.meshes.size()));
             if (!primitive)
                 return std::unexpected{ primitive.error() };
             result.primitives.push_back(std::move(*primitive));
@@ -337,6 +358,76 @@ private:
         m_model.meshes.push_back(std::move(result));
         m_meshIndices[meshIndex] = index;
         return index;
+    }
+
+    /// @brief Preprocesses the meshes of the primitives importPrimitive read, in parallel, and gives each primitive its
+    ///        own. The first that fails, in import order, is the error; it runs after the walk, so an error the walk
+    ///        found (an accessor, a topology, a material) wins over it.
+    auto processMeshes() -> std::expected<void, Error>
+    {
+        std::vector<std::optional<std::expected<MeshData, Error>>> processed(m_pendingMeshes.size());
+        core::parallelFor(m_jobs, static_cast<std::uint32_t>(m_pendingMeshes.size()), [&](std::uint32_t i) {
+            processed[i] = MeshPreprocessor::process(std::move(m_pendingMeshes[i].input));
+        });
+        for (std::size_t i = 0; i < processed.size(); ++i)
+        {
+            auto& data = *processed[i];
+            const auto& pending = m_pendingMeshes[i];
+            if (!data)
+            {
+                auto error = std::move(data.error());
+                error.message = std::format("glTF primitive '{}': {}", pending.name, error.message);
+                return std::unexpected{ std::move(error) };
+            }
+            m_model.meshes[pending.mesh].primitives[pending.primitive].mesh = std::move(*data);
+        }
+        return {};
+    }
+
+    /// @brief Starts decoding the embedded images that the materials of the walked nodes' primitives read, each in a
+    ///        job of its own; importImage waits for the one it imports. An image whose bytes cannot be found is left
+    ///        to importImage, which reports it.
+    auto decodeImages(const std::vector<SceneNode>& walk) -> void
+    {
+        std::vector<bool> used(m_gltf.images.size(), false);
+        const auto mark = [&](const auto& info) {
+            if (!info || info->textureIndex >= m_gltf.textures.size())
+                return;
+            if (const auto image = m_gltf.textures[info->textureIndex].imageIndex; image && *image < used.size())
+                used[*image] = true;
+        };
+        for (const auto& sceneNode : walk)
+        {
+            const auto& meshIndex = m_gltf.nodes[sceneNode.node].meshIndex;
+            if (!meshIndex || *meshIndex >= m_gltf.meshes.size())
+                continue;
+            for (const auto& primitive : m_gltf.meshes[*meshIndex].primitives)
+            {
+                if (!primitive.materialIndex || *primitive.materialIndex >= m_gltf.materials.size())
+                    continue;
+                const auto& material = m_gltf.materials[*primitive.materialIndex];
+                mark(material.pbrData.baseColorTexture);
+                mark(material.pbrData.metallicRoughnessTexture);
+                mark(material.normalTexture);
+                mark(material.occlusionTexture);
+                mark(material.emissiveTexture);
+            }
+        }
+
+        m_decoded.resize(m_gltf.images.size());
+        m_decodeJobs.resize(m_gltf.images.size());
+        for (std::size_t i = 0; i < used.size(); ++i)
+        {
+            const auto& image = m_gltf.images[i];
+            if (!used[i] || std::holds_alternative<fastgltf::sources::URI>(image.data))
+                continue;
+            const auto encoded = encodedImage(image);
+            if (!encoded)
+                continue;
+            m_decodeJobs[i] = core::submit(m_jobs, [this, i, encoded = *encoded] {
+                m_decoded[i] = decodeImage(encoded, m_gltf.images[i].name, PixelFormat::RGBA8);
+            });
+        }
     }
 
     /// @brief Which images the materials read as color (sRGB) and which as data (linear). An image used both
@@ -409,7 +500,8 @@ private:
         if (!encoded)
             return std::unexpected{ encoded.error() };
         result.encoded.assign(encoded->begin(), encoded->end());
-        auto decoded = decodeImage(*encoded, image.name, PixelFormat::RGBA8);
+        core::wait(m_jobs, m_decodeJobs[imageIndex]);
+        auto decoded = m_decoded[imageIndex] ? std::move(*m_decoded[imageIndex]) : decodeImage(*encoded, image.name, PixelFormat::RGBA8);
         if (!decoded)
             return std::unexpected{ decoded.error() };
         if (result.name.empty())
@@ -548,13 +640,6 @@ private:
         return index;
     }
 
-    struct SceneNode
-    {
-        std::size_t node;   // Index into the glTF nodes
-        std::size_t parent; // Position of the parent in the walk, or noParent for a scene root
-    };
-    static constexpr auto noParent = std::numeric_limits<std::size_t>::max();
-
     /// @brief The nodes of one glTF scene in depth-first preorder, so every parent precedes its children.
     ///        Nodes outside the scene are left out. glTF requires the nodes to form disjoint trees; a node
     ///        reached twice (a cycle or a shared child) is InvalidData.
@@ -589,20 +674,33 @@ private:
         return walk;
     }
 
+    // A primitive's vertex streams, read in import order and preprocessed by processMeshes.
+    struct PendingMesh
+    {
+        std::uint32_t mesh;      // Index into ModelData::meshes
+        std::uint32_t primitive; // Index into its primitives
+        std::string name;        // Names the primitive in messages
+        MeshPreprocessor::Input input;
+    };
+
     const fastgltf::Asset& m_gltf;
     std::string m_name;
+    core::JobSystem* m_jobs;
     ModelData m_model;
-    std::vector<bool> m_srgb;                                    // Per glTF image
-    std::vector<std::optional<std::uint32_t>> m_meshIndices;     // Per glTF mesh, once imported
-    std::vector<std::optional<std::uint32_t>> m_materialIndices; // Per glTF material, once imported
-    std::vector<std::optional<std::uint32_t>> m_imageIndices;    // Per glTF image, once decoded
-    std::vector<bool> m_imageAttempted;                          // Per glTF image
-    std::vector<bool> m_samplerConflictWarned;                   // Per glTF image
-    std::vector<std::optional<ModelSampler>> m_samplers;         // Per glTF sampler, once converted
+    std::vector<PendingMesh> m_pendingMeshes;
+    std::vector<core::JobHandle> m_decodeJobs;                             // Per glTF image, if decodeImages started it
+    std::vector<std::optional<std::expected<ImageData, Error>>> m_decoded; // Per glTF image, once its job ran
+    std::vector<bool> m_srgb;                                              // Per glTF image
+    std::vector<std::optional<std::uint32_t>> m_meshIndices;               // Per glTF mesh, once imported
+    std::vector<std::optional<std::uint32_t>> m_materialIndices;           // Per glTF material, once imported
+    std::vector<std::optional<std::uint32_t>> m_imageIndices;              // Per glTF image, once decoded
+    std::vector<bool> m_imageAttempted;                                    // Per glTF image
+    std::vector<bool> m_samplerConflictWarned;                             // Per glTF image
+    std::vector<std::optional<ModelSampler>> m_samplers;                   // Per glTF sampler, once converted
 };
 }
 
-auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory, std::string_view name)
+auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory, std::string_view name, core::JobSystem* jobs)
     -> std::expected<ModelData, Error>
 {
     if (bytes.empty())
@@ -629,6 +727,6 @@ auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& d
     auto externalBuffers = loadExternalBuffers(asset.get(), base, name);
     if (!externalBuffers)
         return std::unexpected{ std::move(externalBuffers.error()) };
-    return GltfImport{ asset.get(), name, std::move(*externalBuffers) }.run();
+    return GltfImport{ asset.get(), name, std::move(*externalBuffers), jobs }.run();
 }
 }

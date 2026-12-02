@@ -1,0 +1,195 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.core;
+
+using aegis::core::JobHandle;
+using aegis::core::JobSystem;
+
+TEST_SUITE("core::JobSystem")
+{
+    TEST_CASE("defaults to one worker fewer than the hardware threads, at least one")
+    {
+        const auto threads = aegis::core::defaultJobThreads();
+        CHECK(threads >= 1);
+        CHECK(threads == std::max(std::thread::hardware_concurrency(), 2u) - 1);
+        CHECK(JobSystem::Desc{}.threads == threads);
+    }
+
+    TEST_CASE("starts at least one worker")
+    {
+        const JobSystem jobs{ { .threads = 0 } };
+        CHECK(jobs.threads() == 1);
+    }
+
+    TEST_CASE("a submitted job runs on a worker and its handle reports done")
+    {
+        JobSystem jobs{ { .threads = 2 } };
+        std::atomic<bool> release{ false };
+        std::atomic<bool> ran{ false };
+        std::thread::id runner;
+        const auto handle = jobs.submit([&] {
+            while (!release.load())
+                std::this_thread::yield();
+            runner = std::this_thread::get_id();
+            ran = true;
+        });
+        // The job spins until released, so it cannot be done before
+        CHECK_FALSE(handle.done());
+        release = true;
+        jobs.wait(handle);
+        CHECK(handle.done());
+        CHECK(ran.load());
+        CHECK(runner != std::thread::id{});
+    }
+
+    TEST_CASE("done becomes true without a wait")
+    {
+        JobSystem jobs{ { .threads = 1 } };
+        std::atomic<int> value{ 0 };
+        const auto handle = jobs.submit([&] { value = 42; });
+        while (!handle.done())
+            std::this_thread::yield();
+        CHECK(value.load() == 42);
+    }
+
+    TEST_CASE("a default handle is done")
+    {
+        const JobHandle handle;
+        CHECK(handle.done());
+    }
+
+    TEST_CASE("wait runs jobs on the waiting thread")
+    {
+        // One worker, held by a job that waits for a job only the waiting thread can run
+        JobSystem jobs{ { .threads = 1 } };
+        std::atomic<bool> started{ false };
+        std::atomic<bool> release{ false };
+        const auto blocker = jobs.submit([&] {
+            started = true;
+            while (!release.load())
+                std::this_thread::yield();
+        });
+        while (!started.load())
+            std::this_thread::yield();
+
+        std::thread::id runner;
+        const auto handle = jobs.submit([&] {
+            runner = std::this_thread::get_id();
+            release = true;
+        });
+        jobs.wait(handle);
+        jobs.wait(blocker);
+        CHECK(handle.done());
+        CHECK(blocker.done());
+        CHECK(runner == std::this_thread::get_id());
+    }
+
+    TEST_CASE("a dropped handle's job still runs, and destroying the system waits for it")
+    {
+        std::atomic<int> ran{ 0 };
+        {
+            JobSystem jobs{ { .threads = 2 } };
+            for (int i = 0; i < 16; ++i)
+            {
+                (void)jobs.submit([&] {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                    ++ran;
+                });
+            }
+        }
+        CHECK(ran.load() == 16);
+    }
+
+    TEST_CASE("parallelFor runs every index exactly once")
+    {
+        JobSystem jobs{ { .threads = 3 } };
+        for (const std::uint32_t count : { 0u, 1u, 7u, 1000u })
+        {
+            CAPTURE(count);
+            std::vector<std::atomic<int>> calls(count);
+            jobs.parallelFor(count, [&](std::uint32_t i) { ++calls[i]; });
+            CHECK(std::ranges::all_of(calls, [](const auto& c) { return c.load() == 1; }));
+        }
+    }
+
+    TEST_CASE("parallelFor spreads the indices over several threads")
+    {
+        JobSystem jobs{ { .threads = 3 } };
+        std::mutex mutex;
+        std::set<std::thread::id> threads;
+        jobs.parallelFor(64, [&](std::uint32_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 2 });
+            const std::scoped_lock lock{ mutex };
+            threads.insert(std::this_thread::get_id());
+        });
+        CHECK(threads.size() > 1);
+    }
+
+    TEST_CASE("a job may submit and wait for jobs")
+    {
+        JobSystem jobs{ { .threads = 2 } };
+        std::atomic<int> inner{ 0 };
+        const auto outer = jobs.submit([&] {
+            const auto child = jobs.submit([&] { ++inner; });
+            jobs.parallelFor(10, [&](std::uint32_t) { ++inner; });
+            jobs.wait(child);
+        });
+        jobs.wait(outer);
+        CHECK(inner.load() == 11);
+    }
+
+    TEST_CASE("repeated submits, waits and parallelFors stay consistent")
+    {
+        JobSystem jobs{ { .threads = 4 } };
+        for (int round = 0; round < 200; ++round)
+        {
+            CAPTURE(round);
+            std::atomic<std::uint64_t> sum{ 0 };
+            std::vector<JobHandle> handles;
+            for (std::uint64_t i = 1; i <= 32; ++i)
+                handles.push_back(jobs.submit([&sum, i] { sum += i; }));
+            jobs.parallelFor(100, [&](std::uint32_t i) { sum += i; });
+            for (const auto& handle : handles)
+                jobs.wait(handle);
+            CHECK(std::ranges::all_of(handles, [](const JobHandle& handle) { return handle.done(); }));
+            CHECK(sum.load() == 32 * 33 / 2 + 99 * 100 / 2);
+        }
+    }
+}
+
+TEST_SUITE("core::JobSystem inline fallback")
+{
+    TEST_CASE("submit without a system runs the job at once and its handle is done")
+    {
+        const auto caller = std::this_thread::get_id();
+        std::thread::id runner;
+        const auto handle = aegis::core::submit(nullptr, [&] { runner = std::this_thread::get_id(); });
+        CHECK(handle.done());
+        CHECK(runner == caller);
+        aegis::core::wait(nullptr, handle);
+    }
+
+    TEST_CASE("parallelFor without a system runs every index in order on the calling thread")
+    {
+        const auto caller = std::this_thread::get_id();
+        std::vector<std::uint32_t> order;
+        bool sameThread{ true };
+        aegis::core::parallelFor(nullptr, 5, [&](std::uint32_t i) {
+            order.push_back(i);
+            sameThread = sameThread && std::this_thread::get_id() == caller;
+        });
+        CHECK(order == std::vector<std::uint32_t>{ 0, 1, 2, 3, 4 });
+        CHECK(sameThread);
+    }
+
+    TEST_CASE("the free functions forward to a system")
+    {
+        JobSystem jobs{ { .threads = 2 } };
+        std::atomic<int> count{ 0 };
+        const auto handle = aegis::core::submit(&jobs, [&] { ++count; });
+        aegis::core::wait(&jobs, handle);
+        aegis::core::parallelFor(&jobs, 20, [&](std::uint32_t) { ++count; });
+        CHECK(count.load() == 21);
+    }
+}

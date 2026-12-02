@@ -693,6 +693,146 @@ TEST_SUITE("assets::importGltf")
     }
 }
 
+TEST_SUITE("assets::importGltf on a job system")
+{
+    // Twelve primitives of three kinds (a list, a strip, a list without normals) over five materials: two read
+    // embedded images, one of them undecodable, one an image another material also reads, one none.
+    auto manyPrimitives() -> std::vector<std::byte>
+    {
+        std::string primitives;
+        for (int i = 0; i < 12; ++i)
+        {
+            constexpr std::array<std::string_view, 3> kinds{
+                R"json("attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 }, "indices": 4)json",
+                R"json("attributes": { "POSITION": 0, "NORMAL": 1 }, "indices": 5, "mode": 5)json",
+                R"json("attributes": { "POSITION": 0, "COLOR_0": 3 }, "indices": 4)json",
+            };
+            primitives += std::format(R"json({}{{ {}, "material": {} }})json", i == 0 ? "" : ",\n    ", kinds[i % 3], i % 5);
+        }
+        const std::array<std::uint8_t, 8> garbage{ 1, 2, 3, 4, 5, 6, 7, 8 };
+        return document(std::format(R"json("images": [ {{ "uri": "{}" }}, {{ "uri": "data:image/png;base64,{}" }}, {{ "uri": "{}" }} ],
+  "textures": [ {{ "source": 0 }}, {{ "source": 1 }}, {{ "source": 2 }} ],
+  "materials": [
+    {{ "name": "a", "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }} }} }},
+    {{ "name": "b", "normalTexture": {{ "index": 1 }} }},
+    {{ "name": "c" }},
+    {{ "name": "d", "emissiveTexture": {{ "index": 0 }}, "occlusionTexture": {{ "index": 2 }} }},
+    {{ "name": "e", "pbrMetallicRoughness": {{ "metallicRoughnessTexture": {{ "index": 2 }} }} }}
+  ],
+  "meshes": [ {{ "name": "many", "primitives": [
+    {}
+  ] }}, {{ "name": "one", "primitives": [ {{ {} }} ] }} ],
+  "nodes": [ {{ "mesh": 0, "children": [1] }}, {{ "mesh": 1 }} ],
+  "scenes": [ {{ "nodes": [0] }} ])json",
+            pngDataUri(), base64(garbage), pngDataUri(), primitives, listPrimitive));
+    }
+
+    auto sameMesh(const assets::MeshData& a, const assets::MeshData& b) -> bool
+    {
+        return a.vertices.size() == b.vertices.size() && std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(assets::Vertex)) == 0 && a.indices == b.indices && a.meshlets.size() == b.meshlets.size() && std::memcmp(a.meshlets.data(), b.meshlets.data(), a.meshlets.size() * sizeof(assets::Meshlet)) == 0 && a.meshletVertices == b.meshletVertices && a.meshletPrimitives == b.meshletPrimitives;
+    }
+
+    TEST_CASE("imports the model the calling thread imports, with the same warnings and decodes")
+    {
+        const auto bytes = manyPrimitives();
+        core::JobSystem jobs{ { .threads = 3 } };
+
+        std::optional<LogCapture> log;
+        log.emplace();
+        auto decodes = assets::detail::decodedImageCount();
+        const auto sequential = assets::importGltf(bytes, {}, "many");
+        const auto sequentialDecodes = assets::detail::decodedImageCount() - decodes;
+        const auto sequentialWarnings = log->warnings;
+        log.emplace();
+        decodes = assets::detail::decodedImageCount();
+        const auto parallel = assets::importGltf(bytes, {}, "many", &jobs);
+        const auto parallelDecodes = assets::detail::decodedImageCount() - decodes;
+        const auto parallelWarnings = log->warnings;
+        log.reset();
+
+        REQUIRE(sequential.has_value());
+        REQUIRE(parallel.has_value());
+        CHECK(parallelDecodes == sequentialDecodes);
+        CHECK(sequentialDecodes == 3);
+        CHECK(parallelWarnings == sequentialWarnings);
+        CHECK(std::ranges::any_of(parallelWarnings, [](const std::string& w) { return w.contains("normal"); }));
+
+        REQUIRE(parallel->meshes.size() == sequential->meshes.size());
+        REQUIRE(parallel->meshes.size() == 2);
+        for (std::size_t m = 0; m < parallel->meshes.size(); ++m)
+        {
+            const auto& a = sequential->meshes[m];
+            const auto& b = parallel->meshes[m];
+            CHECK(b.name == a.name);
+            REQUIRE(b.primitives.size() == a.primitives.size());
+            for (std::size_t p = 0; p < a.primitives.size(); ++p)
+            {
+                CAPTURE(m);
+                CAPTURE(p);
+                CHECK_FALSE(b.primitives[p].mesh.vertices.empty());
+                CHECK(sameMesh(b.primitives[p].mesh, a.primitives[p].mesh));
+                CHECK(b.primitives[p].material == a.primitives[p].material);
+            }
+        }
+        // Each primitive has its own data and material: the kinds tell the meshes apart (uvs, vertex colors, neither)
+        for (std::size_t p = 0; p < parallel->meshes[0].primitives.size(); ++p)
+        {
+            CAPTURE(p);
+            const auto& primitive = parallel->meshes[0].primitives[p];
+            const auto& vertices = primitive.mesh.vertices;
+            const bool hasUvs = std::ranges::any_of(vertices, [](const assets::Vertex& v) { return v.uv.x != 0.0f || v.uv.y != 0.0f; });
+            const bool hasColors = std::ranges::any_of(vertices, [](const assets::Vertex& v) { return v.color.x != 1.0f; });
+            CHECK(hasUvs == (p % 3 == 0));
+            CHECK(hasColors == (p % 3 == 2));
+            CHECK(primitive.material == p % 5);
+        }
+
+        REQUIRE(parallel->materials.size() == sequential->materials.size());
+        for (std::size_t i = 0; i < parallel->materials.size(); ++i)
+        {
+            const auto& a = sequential->materials[i];
+            const auto& b = parallel->materials[i];
+            CHECK(b.name == a.name);
+            CHECK(b.baseColorImage == a.baseColorImage);
+            CHECK(b.metalRoughnessImage == a.metalRoughnessImage);
+            CHECK(b.normalImage == a.normalImage);
+            CHECK(b.occlusionImage == a.occlusionImage);
+            CHECK(b.emissiveImage == a.emissiveImage);
+        }
+        REQUIRE(parallel->images.size() == sequential->images.size());
+        REQUIRE(parallel->images.size() == 2); // The undecodable one is left out
+        for (std::size_t i = 0; i < parallel->images.size(); ++i)
+        {
+            CHECK(parallel->images[i].name == sequential->images[i].name);
+            CHECK(parallel->images[i].srgb == sequential->images[i].srgb);
+            CHECK(parallel->images[i].encoded == sequential->images[i].encoded);
+            CHECK(parallel->images[i].data.pixels == sequential->images[i].data.pixels);
+            CHECK_FALSE(parallel->images[i].data.pixels.empty());
+        }
+    }
+
+    TEST_CASE("the first primitive that fails to process is the error, as on the calling thread")
+    {
+        // A list of the four strip indices is no whole number of triangles; primitives 1 and 3 fail
+        const auto bytes = document(R"json("meshes": [ { "name": "bad", "primitives": [
+    { "attributes": { "POSITION": 0 }, "indices": 4 },
+    { "attributes": { "POSITION": 0 }, "indices": 5 },
+    { "attributes": { "POSITION": 0 }, "indices": 4 },
+    { "attributes": { "POSITION": 0 }, "indices": 5 }
+  ] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "scenes": [ { "nodes": [0] } ])json");
+        core::JobSystem jobs{ { .threads = 3 } };
+        const auto sequential = assets::importGltf(bytes);
+        const auto parallel = assets::importGltf(bytes, {}, {}, &jobs);
+        REQUIRE_FALSE(sequential.has_value());
+        REQUIRE_FALSE(parallel.has_value());
+        CHECK(parallel.error().code == ErrorCode::InvalidData);
+        CHECK(parallel.error().message == sequential.error().message);
+        CHECK(parallel.error().message.contains("'bad_1'"));
+    }
+}
+
 TEST_SUITE("assets::importObj")
 {
     TEST_CASE("reads positions, normals and uvs into one mesh on the root")

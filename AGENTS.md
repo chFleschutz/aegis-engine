@@ -151,8 +151,8 @@ components, `Profiler` and `Engine` sit directly in `aegis`; `engine/` holds sev
 (`aegis.engine`, `aegis.game`, `aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of
 partitions, and some of its errors are still `std::string`; `Window::glfwWindow()` returns a raw `GLFWwindow*` for the ImGui backend.
 
-**Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match` and the
-profiler; any module may import it.
+**Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match`, the
+profiler and the job system; any module may import it.
 - *Logging:* `aegis::log::{info,warn,error,fatal}` take a `std::format_string` and work with no
   setup; `log::setSink` redirects them (tests capture output with it). Library code logs only
   degraded behaviour that carries on; errors are returned and only the top level logs them.
@@ -162,7 +162,8 @@ profiler; any module may import it.
   it has no `|`. `core::hasFlag` tests bits.
 
 **Threads:** only the main thread calls `rhi::Device`, writes asset slots and records into the
-profiler. Worker threads produce CPU data, which the main thread uploads and publishes at the safe point
+profiler. Worker threads (`core::JobSystem`'s jobs; the `Engine` owns one and passes it explicitly)
+produce CPU data, which the main thread uploads and publishes at the safe point
 ([`docs/adr/0014-main-thread-owns-the-device.md`](docs/adr/0014-main-thread-owns-the-device.md)).
 
 **Target style (decided, not yet the current state):**

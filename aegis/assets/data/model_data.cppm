@@ -5,6 +5,7 @@ import :error;
 import :image_data;
 import :mesh_data;
 import :sidecar;
+import aegis.core;
 import aegis.math;
 
 // CPU-side model import: file bytes in, plain data out. Nothing here touches the GPU (no aegis.rhi types) or
@@ -148,6 +149,8 @@ struct ModelData
 /// @param directory Where external buffers are looked up (the model file's directory). Data URIs and GLB chunks
 ///        need none. External images are recorded by URI and not read (see ModelImage).
 /// @param name Names the model in messages, and is used if the scene has no name.
+/// @param jobs Decodes the embedded images and preprocesses the primitives' meshes in parallel; null does it on the
+///        calling thread. Either way the result is the same.
 /// @note Only the default scene is imported (the first one if the file names none). Triangle lists, strips and
 ///       fans are imported (strips and fans converted to lists); other topologies are rejected. Missing
 ///       normals are generated. An undecodable embedded texture is logged with aegis::log::warn and left out of
@@ -159,7 +162,7 @@ struct ModelData
 ///         unsupported topology, ErrorCode::InvalidData for inconsistent data (no scenes, a missing node,
 ///         a node reached twice, an accessor of the wrong type, no POSITION).
 [[nodiscard]] auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory = {},
-    std::string_view name = {}) -> std::expected<ModelData, Error>;
+    std::string_view name = {}, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 
 /// @brief Imports a Wavefront OBJ from a stream. All shapes become one mesh on the root, with the default
 ///        material (.mtl files are ignored). The v texture coordinate is flipped to a top-left origin.
@@ -168,8 +171,9 @@ struct ModelData
 /// @return ErrorCode::DecodeFailed if the stream is not a valid OBJ, ErrorCode::InvalidData if it has no faces.
 [[nodiscard]] auto importObj(std::istream& stream, std::string_view name = {}) -> std::expected<ModelData, Error>;
 
-/// @brief Reads a .gltf / .glb / .obj file (by extension, case-insensitive) and imports it.
+/// @brief Reads a .gltf / .glb / .obj file (by extension, case-insensitive) and imports it, a glTF's parts in
+///        parallel on 'jobs' (see importGltf).
 /// @return ErrorCode::FileNotFound if 'path' does not exist, ErrorCode::UnsupportedFormat for another
 ///         extension, otherwise the errors of importGltf / importObj with the path added.
-[[nodiscard]] auto importModel(const std::filesystem::path& path) -> std::expected<ModelData, Error>;
+[[nodiscard]] auto importModel(const std::filesystem::path& path, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 }

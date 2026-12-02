@@ -5,11 +5,13 @@ add_library(aegis-assets-data STATIC)
 target_link_libraries(
     aegis-assets-data
     PUBLIC
+        # The importers take a core::JobSystem
+        aegis-core
         aegis-math
         # AssetRef is a reflected field kind
         aegis-reflect
         aegis-rhi-types
-    PRIVATE aegis-core fastgltf glaze::glaze ktx meshoptimizer stb tinyobjloader xxhash
+    PRIVATE fastgltf glaze::glaze ktx meshoptimizer stb tinyobjloader xxhash
 )
 
 target_sources(

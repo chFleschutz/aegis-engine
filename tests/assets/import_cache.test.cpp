@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.core;
 import aegis.math;
 
 namespace
@@ -336,6 +337,39 @@ TEST_SUITE("assets::ImportCache")
         std::filesystem::remove_all(fixture.cache.directory());
         CHECK_FALSE(fixture.load().cached);
         CHECK(fixture.entryFiles() == before);
+    }
+
+    TEST_CASE("an import on a job system writes the entry a sequential import writes")
+    {
+        // Eight primitives of tri.bin's triangle, with and without uvs, over the textured material and none
+        std::string primitives;
+        for (int i = 0; i < 8; ++i)
+        {
+            primitives += std::format(R"json({}{{ "attributes": {{ "POSITION": 0{} }}, "indices": 2{} }})json", i == 0 ? "" : ", ",
+                i % 2 == 0 ? R"json(, "TEXCOORD_0": 1)json" : "", i % 3 == 0 ? R"json(, "material": 0)json" : "");
+        }
+        auto gltf = triangleGltf();
+        const std::string_view onePrimitive{ R"json([ { "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "indices": 2, "material": 0 } ])json" };
+        const auto at = gltf.find(onePrimitive);
+        REQUIRE(at != std::string::npos);
+        gltf.replace(at, onePrimitive.size(), std::format("[ {} ]", primitives));
+
+        const Fixture sequential;
+        const Fixture parallel;
+        sequential.write("tri.gltf", gltf);
+        parallel.write("tri.gltf", gltf);
+        core::JobSystem jobs{ { .threads = 3 } };
+        const auto a = sequential.cache.loadModel(sequential.model, {});
+        const auto b = parallel.cache.loadModel(parallel.model, {}, &jobs);
+        REQUIRE(a);
+        REQUIRE(b);
+        CHECK_FALSE(b->cached);
+        REQUIRE(b->model.meshes.size() == 1);
+        CHECK(b->model.meshes[0].primitives.size() == 8);
+        CHECK(sequential.entryDirectory().filename() == parallel.entryDirectory().filename());
+        const auto files = parallel.entryFiles();
+        CHECK(files.contains("mesh-0-7.mesh"));
+        CHECK(files == sequential.entryFiles());
     }
 
     TEST_CASE("an unreadable entry is imported again")

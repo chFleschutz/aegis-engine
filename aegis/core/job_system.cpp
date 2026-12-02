@@ -1,0 +1,149 @@
+module;
+
+#include <cassert>
+
+#include <TaskScheduler.h>
+
+module aegis.core;
+
+import std;
+
+namespace aegis::core
+{
+struct JobHandle::Job final : enki::ITaskSet
+{
+    explicit Job(std::function<void()> function) :
+        m_function{ std::move(function) }
+    {
+    }
+
+    auto ExecuteRange(enki::TaskSetPartition /*range*/, std::uint32_t /*threadNum*/) -> void override { m_function(); }
+
+    std::function<void()> m_function;
+};
+
+namespace
+{
+// One task set of 'count' items, each a call of 'body'; enkiTS splits it into ranges over the threads.
+class ParallelFor final : public enki::ITaskSet
+{
+public:
+    ParallelFor(std::uint32_t count, const std::function<void(std::uint32_t)>& body) :
+        enki::ITaskSet{ count },
+        m_body{ body }
+    {
+    }
+
+    auto ExecuteRange(enki::TaskSetPartition range, std::uint32_t /*threadNum*/) -> void override
+    {
+        for (auto i = range.start; i < range.end; ++i)
+            m_body(i);
+    }
+
+private:
+    const std::function<void(std::uint32_t)>& m_body;
+};
+}
+
+struct JobSystem::Impl
+{
+    enki::TaskScheduler scheduler;
+    std::uint32_t threads{ 0 };
+    std::mutex mutex;
+    // The submitted jobs that may still run: kept here until they finished, so a dropped handle frees nothing early.
+    std::vector<std::shared_ptr<JobHandle::Job>> jobs;
+
+    // The calling thread may use the scheduler: the one that created it, or one of its workers.
+    auto assertMayUse() const -> void
+    {
+        assert(scheduler.GetThreadNum() != enki::NO_THREAD_NUM && "A JobSystem is used from a thread that is neither its creator nor a job");
+    }
+};
+
+auto defaultJobThreads() noexcept -> std::uint32_t
+{
+    return std::max(std::thread::hardware_concurrency(), 2u) - 1;
+}
+
+auto JobHandle::done() const -> bool
+{
+    return !m_job || m_job->GetIsComplete();
+}
+
+JobSystem::JobSystem(const Desc& desc) :
+    m_impl{ std::make_unique<Impl>() }
+{
+    m_impl->threads = std::max(desc.threads, 1u);
+    enki::TaskSchedulerConfig config;
+    config.numTaskThreadsToCreate = m_impl->threads;
+    m_impl->scheduler.Initialize(config);
+}
+
+JobSystem::~JobSystem()
+{
+    m_impl->assertMayUse();
+    m_impl->scheduler.WaitforAllAndShutdown();
+}
+
+auto JobSystem::submit(std::function<void()> job) -> JobHandle
+{
+    m_impl->assertMayUse();
+    auto submitted = std::make_shared<JobHandle::Job>(std::move(job));
+    {
+        const std::scoped_lock lock{ m_impl->mutex };
+        std::erase_if(m_impl->jobs, [](const auto& kept) { return kept->GetIsComplete(); });
+        m_impl->jobs.push_back(submitted);
+    }
+    m_impl->scheduler.AddTaskSetToPipe(submitted.get());
+    return JobHandle{ std::move(submitted) };
+}
+
+auto JobSystem::wait(const JobHandle& handle) -> void
+{
+    m_impl->assertMayUse();
+    if (handle.m_job)
+        m_impl->scheduler.WaitforTask(handle.m_job.get());
+}
+
+auto JobSystem::parallelFor(std::uint32_t count, const std::function<void(std::uint32_t)>& body) -> void
+{
+    m_impl->assertMayUse();
+    if (count == 0)
+        return;
+    ParallelFor task{ count, body };
+    m_impl->scheduler.AddTaskSetToPipe(&task);
+    m_impl->scheduler.WaitforTask(&task);
+}
+
+auto JobSystem::threads() const noexcept -> std::uint32_t
+{
+    return m_impl->threads;
+}
+
+auto submit(JobSystem* jobs, std::function<void()> job) -> JobHandle
+{
+    if (jobs)
+        return jobs->submit(std::move(job));
+    job();
+    return {};
+}
+
+auto wait(JobSystem* jobs, const JobHandle& handle) -> void
+{
+    if (jobs)
+        jobs->wait(handle);
+    else
+        assert(handle.done() && "A JobSystem's handle is waited for without it");
+}
+
+auto parallelFor(JobSystem* jobs, std::uint32_t count, const std::function<void(std::uint32_t)>& body) -> void
+{
+    if (jobs)
+    {
+        jobs->parallelFor(count, body);
+        return;
+    }
+    for (std::uint32_t i = 0; i < count; ++i)
+        body(i);
+}
+}
