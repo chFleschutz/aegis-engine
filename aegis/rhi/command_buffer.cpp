@@ -57,6 +57,7 @@ auto Attachment::color(ImageViewHandle view, ClearColor clear) -> Attachment
         .loadOp = AttachmentLoadOp::Clear,
         .storeOp = AttachmentStoreOp::Store,
         .clearValue = clear,
+        .state = ResourceState::colorAttachment,
     };
 }
 
@@ -66,6 +67,7 @@ auto Attachment::colorLoad(ImageViewHandle view) -> Attachment
         .imageView = view,
         .loadOp = AttachmentLoadOp::Load,
         .storeOp = AttachmentStoreOp::Store,
+        .state = ResourceState::colorAttachment,
     };
 }
 
@@ -76,15 +78,17 @@ auto Attachment::depth(ImageViewHandle view, ClearDepthStencil clear) -> Attachm
         .loadOp = AttachmentLoadOp::Clear,
         .storeOp = AttachmentStoreOp::Store,
         .clearValue = clear,
+        .state = ResourceState::depthWrite,
     };
 }
 
-auto Attachment::depthReadOnly(ImageViewHandle view) -> Attachment
+auto Attachment::depthReadOnly(ImageViewHandle view, ShaderStage sampledBy) -> Attachment
 {
     return Attachment{
         .imageView = view,
         .loadOp = AttachmentLoadOp::Load,
         .storeOp = AttachmentStoreOp::None,
+        .state = ResourceState::depthRead(sampledBy),
     };
 }
 
@@ -111,11 +115,14 @@ auto CommandBuffer::beginRendering(const RenderingCmd& desc) const -> void
 {
     assert(desc.colorAttachments.size() <= maxColorAttachments);
 
-    auto transformAttachment = [&](const auto& attachment) -> vk::RenderingAttachmentInfo {
+    auto transformAttachment = [&](const Attachment& attachment) -> vk::RenderingAttachmentInfo {
+        assert((attachment.state.access == Access::ColorAttachment || attachment.state.access == Access::DepthWrite ||
+                   attachment.state.access == Access::DepthRead) &&
+               "An attachment is rendered in an attachment state");
         const auto& view = m_device.get(attachment.imageView);
         return vk::RenderingAttachmentInfo{
             .imageView = view.vk(),
-            .imageLayout = deriveAttachmentImageLayout(attachment.storeOp),
+            .imageLayout = toVulkan(attachment.state).layout,
             .loadOp = toVulkan(attachment.loadOp),
             .storeOp = toVulkan(attachment.storeOp),
             .clearValue = (attachment.loadOp == AttachmentLoadOp::Clear && attachment.clearValue)
@@ -402,15 +409,15 @@ auto CommandBuffer::memoryBarrier(ResourceState before, ResourceState after) con
 auto CommandBuffer::generateMipmaps(ImageHandle imageHandle, ResourceState currentState) const
     -> void
 {
-    if (currentState != ResourceState::CopyDst)
-        transitionImageLayout(imageHandle, currentState, ResourceState::CopyDst);
+    if (currentState != ResourceState::copyDst)
+        transitionImageLayout(imageHandle, currentState, ResourceState::copyDst);
 
     auto& image = m_device.get(imageHandle);
     assert(m_device.supportsMipGeneration(image.format()) && "Format cannot be mip-mapped by linear blits");
     auto aspectMask = deriveImageAspectFlags(image.format());
     auto mipToTransferSrcBarrier = imageBarrier(image.vk(),
-        subresourceRange(image.format(), 0, 1, 0, image.arrayLayers()), ResourceState::CopyDst,
-        ResourceState::CopySrc);
+        subresourceRange(image.format(), 0, 1, 0, image.arrayLayers()), ResourceState::copyDst,
+        ResourceState::copySrc);
 
     vk::ImageBlit2 blit{
         .srcSubresource = vk::ImageSubresourceLayers{

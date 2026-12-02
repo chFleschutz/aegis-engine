@@ -7,6 +7,10 @@ namespace aegis::render_passes
 {
 namespace
 {
+// The maps are written by compute dispatches, then sampled by whatever shader reads them.
+constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+constexpr auto sampled = rhi::ResourceState::shaderRead(rhi::ShaderStage::All);
+
 // An assets failure keeps its rhi cause.
 auto fromAssets(const assets::Error& error, std::string_view context) -> std::unexpected<render_graph::Error>
 {
@@ -124,12 +128,12 @@ auto Ibl::cubeFromEquirectangular(const assets::Texture& equirect) -> std::expec
 
     const auto image = (*cube)->image();
     auto submitted = render_graph::submitImmediate(*m_device, "EquirectangularToCube", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::Unknown, rhi::ResourceState::ComputeStorage);
+        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
         cmd.bindPipeline(m_equirectToCube);
         cmd.pushConstants(constants);
         cmd.dispatch(groups(size), groups(size), 6);
-        cmd.generateMipmaps(image, rhi::ResourceState::ComputeStorage);
-        cmd.transitionImageLayout(image, rhi::ResourceState::CopySrc, rhi::ResourceState::ShaderRead);
+        cmd.generateMipmaps(image, computeStorage);
+        cmd.transitionImageLayout(image, rhi::ResourceState::copySrc, sampled);
     });
     m_device->free(*target);
     if (!submitted)
@@ -150,11 +154,11 @@ auto Ibl::irradiance(const assets::Texture& cube) -> std::expected<std::shared_p
 
     const auto image = (*map)->image();
     auto submitted = render_graph::submitImmediate(*m_device, "IrradianceConvolution", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::Unknown, rhi::ResourceState::ComputeStorage);
+        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
         cmd.bindPipeline(m_irradiance);
         cmd.pushConstants(constants);
         cmd.dispatch(groups(irradianceSize), groups(irradianceSize), 6);
-        cmd.transitionImageLayout(image, rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderRead);
+        cmd.transitionImageLayout(image, computeStorage, sampled);
     });
     m_device->free(*target);
     if (!submitted)
@@ -188,7 +192,7 @@ auto Ibl::prefiltered(const assets::Texture& cube) -> std::expected<std::shared_
 
     const auto image = (*map)->image();
     auto submitted = render_graph::submitImmediate(*m_device, "PrefilterEnvironment", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::Unknown, rhi::ResourceState::ComputeStorage);
+        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
         cmd.bindPipeline(m_prefilter);
         for (std::uint32_t mip = 0; mip < prefilteredMipLevels; ++mip)
         {
@@ -201,7 +205,7 @@ auto Ibl::prefiltered(const assets::Texture& cube) -> std::expected<std::shared_
             const auto size = std::max(prefilteredSize >> mip, 1u);
             cmd.dispatch(groups(size), groups(size), 6);
         }
-        cmd.transitionImageLayout(image, rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderRead);
+        cmd.transitionImageLayout(image, computeStorage, sampled);
     });
     freeTargets();
     if (!submitted)
@@ -229,11 +233,11 @@ auto Ibl::brdfLut() -> std::expected<std::shared_ptr<assets::Texture>, render_gr
     const BrdfLutConstants constants{ *m_device->get(*target).storageDescriptor() };
     const auto image = (*lut)->image();
     auto submitted = render_graph::submitImmediate(*m_device, "BrdfLut", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::Unknown, rhi::ResourceState::ComputeStorage);
+        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
         cmd.bindPipeline(m_brdfLut);
         cmd.pushConstants(constants);
         cmd.dispatch(groups(brdfLutSize), groups(brdfLutSize), 1);
-        cmd.transitionImageLayout(image, rhi::ResourceState::ComputeStorage, rhi::ResourceState::ShaderRead);
+        cmd.transitionImageLayout(image, computeStorage, sampled);
     });
     m_device->free(*target);
     if (!submitted)

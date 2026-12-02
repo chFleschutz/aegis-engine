@@ -9,8 +9,8 @@ export namespace aegis::assets
 extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
 {
 /// @brief A sampled image plus the sampler to read it with, both in the bindless heap. Shaders get
-///        sampledDescriptor() and samplerDescriptor(); the image is in ResourceState::ShaderRead
-///        once its upload completes (with the next Device::flushUploads).
+///        sampledDescriptor() and samplerDescriptor(); the image is read by any shader stage
+///        (ResourceState::shaderRead(ShaderStage::All)) once its upload completes (with the next Device::flushUploads).
 /// @note Holds the Device and frees its resources on destruction (deferred until the GPU is done).
 class Texture
 {
@@ -38,8 +38,8 @@ public:
     [[nodiscard]] static auto create(rhi::Device& device, const Desc& desc, std::span<const std::byte> mip0)
         -> std::expected<std::shared_ptr<Texture>, Error>;
 
-    /// @brief A texture without contents, in ResourceState::Unknown, for the GPU to fill (e.g. IBL
-    ///        maps a compute shader writes). The creator transitions it to ShaderRead once filled.
+    /// @brief A texture without contents, in ResourceState::unknown, for the GPU to fill (e.g. IBL
+    ///        maps a compute shader writes). The creator transitions it to a shader read once filled.
     [[nodiscard]] static auto create(rhi::Device& device, const Desc& desc)
         -> std::expected<std::shared_ptr<Texture>, Error>;
 

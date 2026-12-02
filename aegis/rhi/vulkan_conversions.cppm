@@ -7,6 +7,7 @@ export module aegis.rhi:vulkan_conversions;
 import std;
 import :common;
 import :commands;
+import :sync_state;
 import aegis.rhi.types;
 import aegis.core;
 import vulkan;
@@ -26,6 +27,9 @@ constexpr auto toVulkan(Extent2D extent) noexcept -> vk::Extent2D;
 constexpr auto toVulkan(Extent3D extent) noexcept -> vk::Extent3D;
 constexpr auto toVulkan(Format format) noexcept -> vk::Format;
 constexpr auto toVulkan(ShaderStage stage) noexcept -> vk::ShaderStageFlagBits;
+constexpr auto toVulkan(detail::ImageLayout layout) noexcept -> vk::ImageLayout;
+constexpr auto toVulkan(detail::PipelineStage stages) noexcept -> vk::PipelineStageFlags2;
+constexpr auto toVulkan(detail::MemoryAccess access) noexcept -> vk::AccessFlags2;
 constexpr auto toVulkan(ResourceState state) noexcept -> VulkanState;
 auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue; // Not constexpr: MSVC rejects building the union in one
 constexpr auto toVulkan(AttachmentLoadOp op) noexcept -> vk::AttachmentLoadOp;
@@ -43,7 +47,6 @@ constexpr auto toVulkan(FrontFace face) noexcept -> vk::FrontFace;
 constexpr auto toVulkan(BlendMode mode) noexcept -> vk::PipelineColorBlendAttachmentState;
 
 constexpr auto deriveImageAspectFlags(Format format) noexcept -> vk::ImageAspectFlags;
-constexpr auto deriveAttachmentImageLayout(AttachmentStoreOp op) noexcept -> vk::ImageLayout;
 constexpr auto toVulkan(ImageType type) noexcept -> vk::ImageType;
 constexpr auto toVulkan(ImageViewType type) noexcept -> vk::ImageViewType;
 constexpr auto deriveImageCreateFlags(ImageType type) noexcept -> vk::ImageCreateFlags;
@@ -171,6 +174,7 @@ constexpr auto toVulkan(BlendMode mode) noexcept -> vk::PipelineColorBlendAttach
 
 constexpr auto toVulkan(ShaderStage stage) noexcept -> vk::ShaderStageFlagBits
 {
+    assert(std::has_single_bit(std::to_underlying(stage)) && "A pipeline's shader names exactly one stage");
     switch (stage)
     {
     case ShaderStage::Vertex: return vk::ShaderStageFlagBits::eVertex;
@@ -178,103 +182,87 @@ constexpr auto toVulkan(ShaderStage stage) noexcept -> vk::ShaderStageFlagBits
     case ShaderStage::Compute: return vk::ShaderStageFlagBits::eCompute;
     case ShaderStage::Task: return vk::ShaderStageFlagBits::eTaskEXT;
     case ShaderStage::Mesh: return vk::ShaderStageFlagBits::eMeshEXT;
+    case ShaderStage::None:
+    case ShaderStage::All: break;
     }
     std::unreachable();
 }
 
-constexpr auto toVulkan(ResourceState state) noexcept -> VulkanState
+constexpr auto toVulkan(detail::ImageLayout layout) noexcept -> vk::ImageLayout
 {
-    switch (state)
+    switch (layout)
     {
-    case ResourceState::Unknown:
-        // All stages rather than none: the transition must wait for whatever used the resource
-        // before, e.g. a swapchain image's acquire semaphore or the previous frame's depth writes.
-        return VulkanState{
-            .layout = vk::ImageLayout::eUndefined,
-            .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .accessMask = vk::AccessFlagBits2::eNone,
-        };
-    case ResourceState::ColorAttachment:
-        return VulkanState{
-            .layout = vk::ImageLayout::eAttachmentOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            .accessMask = vk::AccessFlagBits2::eColorAttachmentWrite |
-                          vk::AccessFlagBits2::eColorAttachmentRead,
-        };
-    case ResourceState::DepthWrite:
-        return VulkanState{
-            .layout = vk::ImageLayout::eAttachmentOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
-                         vk::PipelineStageFlagBits2::eLateFragmentTests,
-            .accessMask = vk::AccessFlagBits2::eDepthStencilAttachmentWrite |
-                          vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-        };
-    case ResourceState::DepthRead:
-        return VulkanState{
-            .layout = vk::ImageLayout::eReadOnlyOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
-                         vk::PipelineStageFlagBits2::eLateFragmentTests,
-            .accessMask = vk::AccessFlagBits2::eDepthStencilAttachmentRead,
-        };
-    case ResourceState::ShaderReadVertex:
-        return VulkanState{
-            .layout = vk::ImageLayout::eReadOnlyOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eVertexShader,
-            .accessMask = vk::AccessFlagBits2::eShaderRead,
-        };
-    case ResourceState::ShaderReadFragment:
-        return VulkanState{
-            .layout = vk::ImageLayout::eReadOnlyOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eFragmentShader,
-            .accessMask = vk::AccessFlagBits2::eShaderRead,
-        };
-    case ResourceState::ShaderReadCompute:
-        return VulkanState{
-            .layout = vk::ImageLayout::eReadOnlyOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eComputeShader,
-            .accessMask = vk::AccessFlagBits2::eShaderRead,
-        };
-    case ResourceState::ShaderRead:
-        return VulkanState{
-            .layout = vk::ImageLayout::eReadOnlyOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .accessMask = vk::AccessFlagBits2::eShaderRead,
-        };
-    case ResourceState::IndirectRead:
-        return VulkanState{
-            .layout = vk::ImageLayout::eUndefined, // Never an image state
-            .stageMask = vk::PipelineStageFlagBits2::eDrawIndirect,
-            .accessMask = vk::AccessFlagBits2::eIndirectCommandRead,
-        };
-    case ResourceState::ComputeStorage:
-        return VulkanState{
-            .layout = vk::ImageLayout::eGeneral,
-            .stageMask = vk::PipelineStageFlagBits2::eComputeShader,
-            .accessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
-        };
-    case ResourceState::CopySrc:
-        return VulkanState{
-            .layout = vk::ImageLayout::eTransferSrcOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eCopy | vk::PipelineStageFlagBits2::eBlit,
-            .accessMask = vk::AccessFlagBits2::eTransferRead
-        };
-    case ResourceState::CopyDst:
-        // All transfer stages: fills and clears write from the clear stage, not copy or blit.
-        return VulkanState{
-            .layout = vk::ImageLayout::eTransferDstOptimal,
-            .stageMask = vk::PipelineStageFlagBits2::eAllTransfer,
-            .accessMask = vk::AccessFlagBits2::eTransferWrite
-        };
-    case ResourceState::Present:
-        // All stages rather than none: the render-finished semaphore signal must cover the
-        // transition, and it only covers work in its stage mask.
-        return VulkanState{
-            .layout = vk::ImageLayout::ePresentSrcKHR,
-            .stageMask = vk::PipelineStageFlagBits2::eAllCommands,
-            .accessMask = vk::AccessFlagBits2::eNone
-        };
+    case detail::ImageLayout::Undefined: return vk::ImageLayout::eUndefined;
+    case detail::ImageLayout::Attachment: return vk::ImageLayout::eAttachmentOptimal;
+    case detail::ImageLayout::ReadOnly: return vk::ImageLayout::eReadOnlyOptimal;
+    case detail::ImageLayout::General: return vk::ImageLayout::eGeneral;
+    case detail::ImageLayout::TransferSrc: return vk::ImageLayout::eTransferSrcOptimal;
+    case detail::ImageLayout::TransferDst: return vk::ImageLayout::eTransferDstOptimal;
+    case detail::ImageLayout::Present: return vk::ImageLayout::ePresentSrcKHR;
     }
     std::unreachable();
+}
+
+constexpr auto toVulkan(detail::PipelineStage stages) noexcept -> vk::PipelineStageFlags2
+{
+    using enum detail::PipelineStage;
+    using Bit = vk::PipelineStageFlagBits2;
+    constexpr std::array table{
+        std::pair{ AllCommands, Bit::eAllCommands },
+        std::pair{ ColorAttachmentOutput, Bit::eColorAttachmentOutput },
+        std::pair{ EarlyFragmentTests, Bit::eEarlyFragmentTests },
+        std::pair{ LateFragmentTests, Bit::eLateFragmentTests },
+        std::pair{ VertexShader, Bit::eVertexShader },
+        std::pair{ FragmentShader, Bit::eFragmentShader },
+        std::pair{ ComputeShader, Bit::eComputeShader },
+        std::pair{ TaskShader, Bit::eTaskShaderEXT },
+        std::pair{ MeshShader, Bit::eMeshShaderEXT },
+        std::pair{ DrawIndirect, Bit::eDrawIndirect },
+        std::pair{ Copy, Bit::eCopy },
+        std::pair{ Blit, Bit::eBlit },
+        std::pair{ AllTransfer, Bit::eAllTransfer },
+    };
+    vk::PipelineStageFlags2 result;
+    for (const auto& [stage, bit] : table)
+    {
+        if (core::hasFlag(stages, stage))
+            result |= bit;
+    }
+    return result;
+}
+
+constexpr auto toVulkan(detail::MemoryAccess access) noexcept -> vk::AccessFlags2
+{
+    using enum detail::MemoryAccess;
+    using Bit = vk::AccessFlagBits2;
+    constexpr std::array table{
+        std::pair{ ColorAttachmentRead, Bit::eColorAttachmentRead },
+        std::pair{ ColorAttachmentWrite, Bit::eColorAttachmentWrite },
+        std::pair{ DepthStencilAttachmentRead, Bit::eDepthStencilAttachmentRead },
+        std::pair{ DepthStencilAttachmentWrite, Bit::eDepthStencilAttachmentWrite },
+        std::pair{ ShaderRead, Bit::eShaderRead },
+        std::pair{ ShaderWrite, Bit::eShaderWrite },
+        std::pair{ IndirectCommandRead, Bit::eIndirectCommandRead },
+        std::pair{ TransferRead, Bit::eTransferRead },
+        std::pair{ TransferWrite, Bit::eTransferWrite },
+    };
+    vk::AccessFlags2 result;
+    for (const auto& [kind, bit] : table)
+    {
+        if (core::hasFlag(access, kind))
+            result |= bit;
+    }
+    return result;
+}
+
+constexpr auto toVulkan(ResourceState state) noexcept -> VulkanState
+{
+    const auto sync = detail::syncState(state);
+    return VulkanState{
+        .layout = toVulkan(sync.layout),
+        .stageMask = toVulkan(sync.stages),
+        .accessMask = toVulkan(sync.access),
+    };
 }
 
 inline auto toVulkan(ClearValue clearValue) noexcept -> vk::ClearValue
@@ -454,13 +442,6 @@ constexpr auto deriveImageAspectFlags(Format format) noexcept -> vk::ImageAspect
         return vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
     }
     std::unreachable();
-}
-
-constexpr auto deriveAttachmentImageLayout(AttachmentStoreOp op) noexcept -> vk::ImageLayout
-{
-    if (op == AttachmentStoreOp::None)
-        return vk::ImageLayout::eReadOnlyOptimal;
-    return vk::ImageLayout::eAttachmentOptimal;
 }
 
 constexpr auto toVulkan(ImageType type) noexcept -> vk::ImageType

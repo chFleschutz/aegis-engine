@@ -191,7 +191,7 @@ auto Harness::verifyComputeRoundTrip() -> std::expected<void, std::string>
         cmd.bindPipeline(*pipeline);
         cmd.pushConstants(constants);
         cmd.dispatch((count + groupSize - 1) / groupSize);
-        cmd.memoryBarrier(rhi::ResourceState::ComputeStorage, rhi::ResourceState::CopySrc);
+        cmd.memoryBarrier(rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute), rhi::ResourceState::copySrc);
         cmd.copyBuffer(m_device->get(*dst), m_device->get(*readback), byteSize);
     });
     if (!ran)

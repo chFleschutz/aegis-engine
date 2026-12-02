@@ -263,8 +263,8 @@ auto Harness::drawFrame(const renderer::Renderer::FrameInfo& frameInfo) -> void
     cmd.resetQueries(timer.pool, 0, 2);
     cmd.transitionImageLayout(
         m_depthTexture.view,
-        rhi::ResourceState::Unknown,
-        rhi::ResourceState::DepthWrite);
+        rhi::ResourceState::unknown,
+        rhi::ResourceState::depthWrite);
 
     cmd.beginLabel("Rendering");
     cmd.writeTimestamp(timer.pool, 0, rhi::TimestampStage::TopOfPipe);

@@ -174,20 +174,20 @@ enum class LayoutClass
 {
     switch (usage)
     {
-    case Usage::ColorAttachment: return rhi::ResourceState::ColorAttachment;
-    case Usage::DepthAttachment: return rhi::ResourceState::DepthWrite;
-    case Usage::DepthRead: return rhi::ResourceState::DepthRead;
-    case Usage::SampledFragment: return rhi::ResourceState::ShaderReadFragment;
-    case Usage::SampledCompute: return rhi::ResourceState::ShaderReadCompute;
-    case Usage::StorageRead:
-    case Usage::StorageWrite: return rhi::ResourceState::ComputeStorage;
-    case Usage::ShaderRead: return rhi::ResourceState::ShaderRead;
-    case Usage::IndirectRead: return rhi::ResourceState::IndirectRead;
-    case Usage::TransferSrc: return rhi::ResourceState::CopySrc;
-    case Usage::TransferDst: return rhi::ResourceState::CopyDst;
-    case Usage::HostWrite: return rhi::ResourceState::Unknown; // Never part of a barrier
+    case Usage::ColorAttachment: return rhi::ResourceState::colorAttachment;
+    case Usage::DepthAttachment: return rhi::ResourceState::depthWrite;
+    case Usage::DepthRead: return rhi::ResourceState::depthRead();
+    case Usage::SampledFragment: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
+    case Usage::SampledCompute: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+    case Usage::StorageRead: return rhi::ResourceState::storageRead(rhi::ShaderStage::Compute);
+    case Usage::StorageWrite: return rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+    case Usage::ShaderRead: return rhi::ResourceState::shaderRead(rhi::ShaderStage::All);
+    case Usage::IndirectRead: return rhi::ResourceState::indirectRead;
+    case Usage::TransferSrc: return rhi::ResourceState::copySrc;
+    case Usage::TransferDst: return rhi::ResourceState::copyDst;
+    case Usage::HostWrite: return rhi::ResourceState::unknown; // Never part of a barrier
     }
-    return rhi::ResourceState::Unknown;
+    return rhi::ResourceState::unknown;
 }
 
 [[nodiscard]] constexpr auto toImageUsage(Usage usage) noexcept -> rhi::ImageUsage

@@ -36,7 +36,7 @@ public:
     };
 
     /// @brief What a frame callback records into. 'cmd' is already begun and 'target' is in
-    ///        ResourceState::ColorAttachment; the callback must leave it there. The renderer records
+    ///        ResourceState::colorAttachment; the callback must leave it there. The renderer records
     ///        the transitions around the callback and ends the command buffer.
     struct FrameInfo
     {

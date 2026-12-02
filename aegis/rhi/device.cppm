@@ -273,8 +273,8 @@ public:
         std::size_t alignment = 4, std::size_t dstOffset = 0) -> std::expected<void, Error>;
 
     /// @brief Stages 'data' and records a copy into every mip of the image 'dst'. Never blocks.
-    /// @note With 'finalState' the batch leaves 'dst' in it; without, in ResourceState::CopyDst
-    ///       (CopySrc when mips were generated) for the caller to transition. See
+    /// @note With 'finalState' the batch leaves 'dst' in it; without, in ResourceState::copyDst
+    ///       (copySrc when mips were generated) for the caller to transition. See
     ///       UploadManager::upload for the data layout the caller must match.
     [[nodiscard]] auto upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips = false,
         std::optional<ResourceState> finalState = std::nullopt) -> std::expected<void, Error>;

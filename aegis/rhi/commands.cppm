@@ -27,11 +27,15 @@ struct Attachment
     AttachmentLoadOp loadOp;
     AttachmentStoreOp storeOp;
     std::optional<ClearValue> clearValue;
+    /// @brief The state the image is in while rendering, which gives its layout: ColorAttachment, DepthWrite
+    ///        or DepthRead.
+    ResourceState state;
 
     static auto color(ImageViewHandle view, ClearColor clear) -> Attachment;
     static auto colorLoad(ImageViewHandle view) -> Attachment;
     static auto depth(ImageViewHandle view, ClearDepthStencil clear) -> Attachment;
-    static auto depthReadOnly(ImageViewHandle view) -> Attachment;
+    /// @brief A depth attachment that is tested but not written, also sampled by 'sampledBy' if it names any stages.
+    static auto depthReadOnly(ImageViewHandle view, ShaderStage sampledBy = ShaderStage::None) -> Attachment;
 };
 
 /// @brief One buffer <-> image copy region: a whole mip level, across 'arrayLayerCount' layers.

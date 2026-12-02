@@ -141,8 +141,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
     cmd.beginLabel("Frame");
     // Every frame redraws the whole target, so its previous contents are discarded.
     cmd.transitionImageLayout(frameInfo->target,
-        rhi::ResourceState::Unknown,
-        rhi::ResourceState::ColorAttachment);
+        rhi::ResourceState::unknown,
+        rhi::ResourceState::colorAttachment);
 
     drawFunc(*frameInfo);
 
@@ -151,8 +151,8 @@ auto Renderer::renderFrame(const std::function<void(const FrameInfo&)>& drawFunc
     if (m_swapchain)
     {
         cmd.transitionImageLayout(frameInfo->target,
-            rhi::ResourceState::ColorAttachment,
-            rhi::ResourceState::Present);
+            rhi::ResourceState::colorAttachment,
+            rhi::ResourceState::present);
     }
     cmd.endLabel();
     cmd.end();

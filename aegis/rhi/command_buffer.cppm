@@ -89,23 +89,23 @@ public:
     auto writeTimestamp(const QueryPool& pool, std::uint32_t query, TimestampStage stage) const -> void;
 
     /// @brief Scales the first mip and layers of view 'src' onto those of view 'dst', converting formats.
-    /// @note 'src' must be in ResourceState::CopySrc and 'dst' in ResourceState::CopyDst.
+    /// @note 'src' must be in ResourceState::copySrc and 'dst' in ResourceState::copyDst.
     auto blit(ImageViewHandle src, ImageViewHandle dst, Filter filter = Filter::Linear) const -> void;
 
     /// @brief Fills 'size' bytes of 'buffer' at 'offset' (both multiples of 4) with the 32-bit 'value'.
-    ///        Needs BufferUsage::TransferDst; counts as a transfer write (ResourceState::CopyDst).
+    ///        Needs BufferUsage::TransferDst; counts as a transfer write (ResourceState::copyDst).
     auto fillBuffer(const Buffer& buffer, std::uint32_t value, std::size_t offset, std::size_t size) const -> void;
 
     auto copyBuffer(const Buffer& src, const Buffer& dst, std::size_t size, std::size_t srcOffset = 0,
         std::size_t dstOffset = 0) const -> void;
 
     /// @brief Copies bytes from buffer 'src' into image 'dst'.
-    /// @note Image 'dst' must already be in ResourceState::CopyDst.
+    /// @note Image 'dst' must already be in ResourceState::copyDst.
     auto copyBufferToImage(const Buffer& src, ImageHandle dst,
         std::span<const BufferImageCopy> regions) const -> void;
 
     /// @brief Copies bytes from image 'src' into buffer 'dst'.
-    /// @note Image 'src' must already be in ResourceState::CopySrc.
+    /// @note Image 'src' must already be in ResourceState::copySrc.
     auto copyImageToBuffer(ImageHandle src, const Buffer& dst,
         std::span<const BufferImageCopy> regions) const -> void;
 

@@ -68,33 +68,90 @@ enum class Format
     return "Unknown";
 }
 
-enum class ShaderStage
+// clang-format off
+/// @brief Shader stages as a flag set. A pipeline's shader names exactly one; a ResourceState may name several.
+enum class ShaderStage : std::uint32_t
 {
-    Vertex,
-    Fragment,
-    Compute,
-    Task,
-    Mesh,
+    None     = 0,
+    Vertex   = 1 << 0,
+    Fragment = 1 << 1,
+    Compute  = 1 << 2,
+    Task     = 1 << 3,
+    Mesh     = 1 << 4,
+    /// @brief Every stage, for readers not known in advance (an uploaded texture). Synchronizes with all
+    ///        commands, so a barrier never names a stage the device has not enabled (task, mesh).
+    All      = Vertex | Fragment | Compute | Task | Mesh,
 };
+// clang-format on
 
-/// @brief The ways a resource is used, each mapping to a layout plus the stages and accesses that
-///        synchronize it. Barriers are formed from a pair: the resource's previous and next state.
-enum class ResourceState
+AEGIS_FLAGS(ShaderStage)
+
+/// @brief The kind of access in a ResourceState. One kind per state, so each maps to one image layout.
+enum class Access
 {
     Unknown, // Contents are discarded; waits for all prior work, so a reused resource is safe
     ColorAttachment,
-    DepthWrite,
-    DepthRead,
-    ShaderReadVertex,
-    ShaderReadFragment,
-    ShaderReadCompute,
-    ShaderRead,   // Any shader stage, e.g. a texture whose readers are not known when it is uploaded
+    DepthWrite,   // Depth tested and written
+    DepthRead,    // Depth tested only (read-only attachment); with stages, also sampled by those stages
+    ShaderRead,   // Sampled, or read through a buffer device address
+    StorageRead,  // Read as a storage image or buffer
+    StorageWrite, // Written as a storage image or buffer; includes reads, so a read-modify-write is one state
     IndirectRead, // Buffers only: indirect draw / dispatch arguments
-    ComputeStorage,
     CopySrc,
     CopyDst,
     Present,
 };
+
+/// @brief How a resource is used: an access kind and the shader stages that use it. Only ShaderRead,
+///        StorageRead and StorageWrite (which need at least one stage) and DepthRead (whose stages, if any,
+///        also sample it) take stages. Each state maps to a layout plus the stages and accesses that
+///        synchronize it; barriers are formed from a pair, the resource's previous and next state.
+/// @note Name states with the constants and factories below, e.g. ResourceState::copySrc or
+///       ResourceState::shaderRead(ShaderStage::Fragment | ShaderStage::Compute).
+struct ResourceState
+{
+    Access access{ Access::Unknown };
+    ShaderStage stages{ ShaderStage::None };
+
+    static const ResourceState unknown;
+    static const ResourceState colorAttachment;
+    static const ResourceState depthWrite;
+    static const ResourceState indirectRead;
+    static const ResourceState copySrc;
+    static const ResourceState copyDst;
+    static const ResourceState present;
+
+    /// @brief A read-only depth attachment, also sampled by 'sampledBy' when it names any stages.
+    [[nodiscard]] static constexpr auto depthRead(ShaderStage sampledBy = ShaderStage::None) noexcept -> ResourceState
+    {
+        return ResourceState{ .access = Access::DepthRead, .stages = sampledBy };
+    }
+
+    [[nodiscard]] static constexpr auto shaderRead(ShaderStage stages) noexcept -> ResourceState
+    {
+        return ResourceState{ .access = Access::ShaderRead, .stages = stages };
+    }
+
+    [[nodiscard]] static constexpr auto storageRead(ShaderStage stages) noexcept -> ResourceState
+    {
+        return ResourceState{ .access = Access::StorageRead, .stages = stages };
+    }
+
+    [[nodiscard]] static constexpr auto storageWrite(ShaderStage stages) noexcept -> ResourceState
+    {
+        return ResourceState{ .access = Access::StorageWrite, .stages = stages };
+    }
+
+    auto operator==(const ResourceState&) const -> bool = default;
+};
+
+inline constexpr ResourceState ResourceState::unknown{ .access = Access::Unknown };
+inline constexpr ResourceState ResourceState::colorAttachment{ .access = Access::ColorAttachment };
+inline constexpr ResourceState ResourceState::depthWrite{ .access = Access::DepthWrite };
+inline constexpr ResourceState ResourceState::indirectRead{ .access = Access::IndirectRead };
+inline constexpr ResourceState ResourceState::copySrc{ .access = Access::CopySrc };
+inline constexpr ResourceState ResourceState::copyDst{ .access = Access::CopyDst };
+inline constexpr ResourceState ResourceState::present{ .access = Access::Present };
 
 enum class AttachmentLoadOp
 {

@@ -41,15 +41,16 @@ TEST_SUITE("render_graph::Usage")
             if (usage == Usage::HostWrite)
             {
                 CHECK(isWrite(usage));
-                CHECK(toResourceState(usage) == aegis::rhi::ResourceState::Unknown);
+                CHECK(toResourceState(usage) == aegis::rhi::ResourceState::unknown);
                 continue;
             }
 
-            CHECK(toResourceState(usage) != aegis::rhi::ResourceState::Unknown);
+            CHECK(toResourceState(usage) != aegis::rhi::ResourceState::unknown);
 
             // Only writes may leave a read-only state: a read usage never maps to a writing state.
-            const auto state = toResourceState(usage);
-            const bool writingState = state == aegis::rhi::ResourceState::ColorAttachment || state == aegis::rhi::ResourceState::DepthWrite || state == aegis::rhi::ResourceState::CopyDst || (state == aegis::rhi::ResourceState::ComputeStorage && usage == Usage::StorageWrite);
+            using aegis::rhi::Access;
+            const auto access = toResourceState(usage).access;
+            const bool writingState = access == Access::ColorAttachment || access == Access::DepthWrite || access == Access::CopyDst || access == Access::StorageWrite;
             CHECK(isWrite(usage) == writingState);
 
             // An image usage has a layout class and image usage flags; a buffer-only usage has neither.

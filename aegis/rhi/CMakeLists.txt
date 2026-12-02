@@ -106,6 +106,7 @@ target_sources(
                 pipeline.cppm
                 swapchain.cppm
                 sync.cppm
+                sync_state.cppm
                 texture.cppm
                 upload_manager.cppm
                 vulkan_conversions.cppm

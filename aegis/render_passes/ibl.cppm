@@ -9,7 +9,7 @@ export namespace aegis::render_passes
 /// @brief Image-based lighting precomputation on the GPU: environment cube maps from HDR images,
 ///        their diffuse irradiance and specular prefiltered maps, and the BRDF lookup table (which
 ///        does not depend on an environment).
-///        Each call records, submits and waits; the results are in ResourceState::ShaderRead.
+///        Each call records, submits and waits; the results are in ResourceState::shaderRead(ShaderStage::All).
 class Ibl
 {
 public:

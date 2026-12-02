@@ -88,7 +88,7 @@ auto Texture::create(rhi::Device& device, const Desc& desc, std::span<const std:
         return texture;
 
     auto uploaded = detail::uploadBlocking(device, (*texture)->image(), mip0, generateMips,
-        std::optional{ rhi::ResourceState::ShaderRead });
+        std::optional{ rhi::ResourceState::shaderRead(rhi::ShaderStage::All) });
     if (!uploaded)
         return makeError(uploaded.error(), std::format("Failed to upload texture '{}'", desc.name));
 
@@ -147,7 +147,7 @@ auto Texture::create(rhi::Device& device, const TextureData& texture, std::strin
     if (!created)
         return created;
     auto uploaded = detail::uploadBlocking(device, (*created)->image(), std::span<const std::byte>{ texture.pixels }, false,
-        std::optional{ rhi::ResourceState::ShaderRead });
+        std::optional{ rhi::ResourceState::shaderRead(rhi::ShaderStage::All) });
     if (!uploaded)
         return makeError(uploaded.error(), std::format("Failed to upload texture '{}'", name));
     return created;

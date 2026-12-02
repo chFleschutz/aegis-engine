@@ -79,11 +79,11 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         return std::unexpected{ "Failed to create asset readback buffer" };
     const std::array regions{ rhi::BufferImageCopy{ .extent = { 1, 1, 1 } } };
     auto copied = submitAndWait("AssetTestReadback", [&](const auto& cmd) {
-        cmd.transitionImageLayout(defaults->white->image(), rhi::ResourceState::ShaderRead,
-            rhi::ResourceState::CopySrc);
+        cmd.transitionImageLayout(defaults->white->image(), rhi::ResourceState::shaderRead(rhi::ShaderStage::All),
+            rhi::ResourceState::copySrc);
         cmd.copyImageToBuffer(defaults->white->image(), m_device->get(*readback), regions);
-        cmd.transitionImageLayout(defaults->white->image(), rhi::ResourceState::CopySrc,
-            rhi::ResourceState::ShaderRead);
+        cmd.transitionImageLayout(defaults->white->image(), rhi::ResourceState::copySrc,
+            rhi::ResourceState::shaderRead(rhi::ShaderStage::All));
     });
     if (!copied)
         return copied;
