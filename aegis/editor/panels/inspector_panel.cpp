@@ -3,6 +3,7 @@ module;
 #include <cfloat>
 
 #include <imgui.h>
+#include <imgui_internal.h> // ImGuiItemFlags_MixedValue, GetActiveID
 #include <imgui_stdlib.h>
 
 #include "aegis/editor/theme.h"
@@ -72,19 +73,32 @@ auto valueFormat(std::string_view unit, int decimals) -> std::string
         return std::format("{}{}", std::signed_integral<T> ? "%lld" : "%llu", suffix);
 }
 
-// Drags 'count' values of T, or slides them for a Slider row, within the row's limits; a floating-point value shows
-// 'decimals' digits after the point (and a drag rounds it to them).
+// What a mixed number shows in place of its value (MixedElements).
+constexpr const char* mixedNumber{ "\xe2\x80\x94" }; // An em dash
+// What a mixed checkbox-less widget (an enum, an asset slot, a string, a color) shows.
+constexpr const char* mixedText{ "Mixed" };
+
+// Whether element 'i' of a field is mixed.
+auto isMixed(MixedElements mixed, int i) -> bool
+{
+    return (mixed & (1u << static_cast<unsigned>(i))) != 0;
+}
+
+// Drags a value of T, or slides it for a Slider row, within the row's limits; a floating-point value shows 'decimals'
+// digits after the point (and a drag rounds it to them). A 'mixed' value shows a dash until it is grabbed (then the
+// value it starts from, also to type over).
 template<class T>
-auto dragValues(const PropertyRow& row, T* values, int count, int decimals = 3) -> bool
+auto dragValue(const PropertyRow& row, T& value, int decimals = 3, bool mixed = false) -> bool
 {
     const std::optional<T> min = row.min ? std::optional<T>{ static_cast<T>(*row.min) } : std::nullopt;
     const std::optional<T> max = row.max ? std::optional<T>{ static_cast<T>(*row.max) } : std::nullopt;
     const T* minPtr = min ? &*min : nullptr;
     const T* maxPtr = max ? &*max : nullptr;
-    const std::string format = valueFormat<T>(row.unit, decimals);
+    const bool dash = mixed && ImGui::GetActiveID() != ImGui::GetID("##value");
+    const std::string format = dash ? std::string{ mixedNumber } : valueFormat<T>(row.unit, decimals);
     if (row.widget == PropertyWidget::Slider && min && max)
-        return ImGui::SliderScalarN("##value", dataType<T>(), values, count, minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
-    return ImGui::DragScalarN("##value", dataType<T>(), values, count, static_cast<float>(row.step), minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
+        return ImGui::SliderScalar("##value", dataType<T>(), &value, minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
+    return ImGui::DragScalar("##value", dataType<T>(), &value, static_cast<float>(row.step), minPtr, maxPtr, format.empty() ? nullptr : format.c_str(), ImGuiSliderFlags_AlwaysClamp);
 }
 
 // The axis strip's width at 100% scale, and the decimals a vector's components show (one-value fields show three:
@@ -116,9 +130,9 @@ auto axisColor(int component) -> ImVec4
 // Drags the 'count' components of a vector, sharing the width equally, each field marked by a thin strip in its axis
 // color along its left edge. A click on the strip resets that component to its value in 'defaults', which is called
 // only while a strip is hovered or clicked. The components form one group, so the caller sees the whole vector as one
-// item: a drag stays one undo entry.
+// item: a drag stays one undo entry. The 'mixed' components show a dash.
 template<class Defaults>
-auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defaults) -> bool
+auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defaults, MixedElements mixed = 0) -> bool
 {
     const ImGuiStyle& style = ImGui::GetStyle();
     const float spacing = style.ItemSpacing.x;
@@ -151,7 +165,7 @@ auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defau
 
         ImGui::SetCursorScreenPos(start);
         ImGui::SetNextItemWidth(componentWidth);
-        changed |= dragValues(row, &values[i], 1, axisDecimals);
+        changed |= dragValue(row, values[i], axisDecimals, isMixed(mixed, i));
 
         // Over the field's left edge, its corners rounded as the field's are
         const ImVec4 color = axisColor(i);
@@ -181,62 +195,71 @@ auto fieldDefaults(const reflect::TypeInfo& type, const PropertyRow& row) -> mat
 }
 
 template<class T>
-auto dragValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+auto dragField(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, MixedElements mixed) -> std::optional<reflect::Value>
 {
     T edited = as<T>(value);
     if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
     {
-        if (dragAxes(row, &edited.x, row.components, [&] { return fieldDefaults(type, row); }))
+        if (dragAxes(row, &edited.x, row.components, [&] { return fieldDefaults(type, row); }, mixed))
             return reflect::Value{ edited };
     }
-    else if (dragValues(row, &edited, 1))
+    else if (dragValue(row, edited, 3, mixed != 0))
     {
         return reflect::Value{ edited };
     }
     return std::nullopt;
 }
 
-auto drawNumber(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+auto drawNumber(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, MixedElements mixed) -> std::optional<reflect::Value>
 {
     switch (row.field->kind)
     {
-    case reflect::FieldKind::Int: return dragValue<std::int64_t>(type, row, value);
-    case reflect::FieldKind::UInt: return dragValue<std::uint64_t>(type, row, value);
-    case reflect::FieldKind::Float: return dragValue<float>(type, row, value);
-    case reflect::FieldKind::Double: return dragValue<double>(type, row, value);
-    case reflect::FieldKind::Vec2: return dragValue<math::Float2>(type, row, value);
-    case reflect::FieldKind::Vec3: return dragValue<math::Float3>(type, row, value);
-    case reflect::FieldKind::Vec4: return dragValue<math::Float4>(type, row, value);
+    case reflect::FieldKind::Int: return dragField<std::int64_t>(type, row, value, mixed);
+    case reflect::FieldKind::UInt: return dragField<std::uint64_t>(type, row, value, mixed);
+    case reflect::FieldKind::Float: return dragField<float>(type, row, value, mixed);
+    case reflect::FieldKind::Double: return dragField<double>(type, row, value, mixed);
+    case reflect::FieldKind::Vec2: return dragField<math::Float2>(type, row, value, mixed);
+    case reflect::FieldKind::Vec3: return dragField<math::Float3>(type, row, value, mixed);
+    case reflect::FieldKind::Vec4: return dragField<math::Float4>(type, row, value, mixed);
     default: return std::nullopt;
     }
 }
 
 // Radians in the field, degrees in the widget (the row's limits are in degrees already).
-auto drawAngle(const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+auto drawAngle(const PropertyRow& row, const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
     const bool isDouble = row.field->kind == reflect::FieldKind::Double;
     const double radians = isDouble ? as<double>(value) : static_cast<double>(as<float>(value));
     float degrees = static_cast<float>(math::degrees(radians));
-    if (!dragValues(row, &degrees, 1))
+    if (!dragValue(row, degrees, 3, mixed))
         return std::nullopt;
     const double edited = math::radians(static_cast<double>(degrees));
     return isDouble ? reflect::Value{ edited } : reflect::Value{ static_cast<float>(edited) };
 }
 
 // A linear color, shown and picked in sRGB: the swatch and hex, with floats in the picker, converted back on an edit.
-// A channel the pick leaves alone keeps its stored value, so an unchanged pick writes nothing.
-auto drawColor(const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+// A channel the pick leaves alone keeps its stored value, so an unchanged pick writes nothing. A 'mixed' color shows
+// only its swatch, then "Mixed" (the hex or channels cannot show a dash).
+auto drawColor(const PropertyRow& row, const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
     const bool isVec4 = row.field->kind == reflect::FieldKind::Vec4;
     const math::Float4 stored = isVec4 ? as<math::Float4>(value) : math::Float4{ as<math::Float3>(value), 1.0f };
     // A color above 1, or a field allowed above 1, is HDR: no clamping, and shown as floats since hex cannot
     const bool hdr = (row.max && *row.max > 1.0) || std::max({ stored.x, stored.y, stored.z }) > 1.0f;
-    const ImGuiColorEditFlags flags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoTooltip | (hdr ? ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_DisplayRGB : ImGuiColorEditFlags_DisplayHex);
+    const ImGuiColorEditFlags flags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoTooltip | (hdr ? ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_DisplayRGB : ImGuiColorEditFlags_DisplayHex) | (mixed ? ImGuiColorEditFlags_NoInputs : ImGuiColorEditFlags_None);
 
     const math::Float3 shown = linearToSrgb(math::Float3{ stored });
     math::Float4 edited{ shown, stored.w };
+    ImGui::BeginGroup(); // The swatch and its label are one item for the caller, active while the swatch is
     const bool changed = isVec4 ? ImGui::ColorEdit4("##value", &edited.x, flags) : ImGui::ColorEdit3("##value", &edited.x, flags);
-    ImGui::SetItemTooltip("Stored linear");
+    if (mixed)
+    {
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", mixedText);
+    }
+    ImGui::EndGroup();
+    ImGui::SetItemTooltip(mixed ? "Mixed values, stored linear" : "Stored linear");
     if (!changed)
         return std::nullopt;
 
@@ -244,7 +267,8 @@ auto drawColor(const PropertyRow& row, const reflect::Value& value) -> std::opti
     return isVec4 ? reflect::Value{ math::Float4{ linear, edited.w } } : reflect::Value{ linear };
 }
 
-auto drawRotation(const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+// A 'mixed' rotation shows a dash in each angle: the quaternions differ as a whole.
+auto drawRotation(const PropertyRow& row, const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
     static RotationDrag s_drag;
     const ImGuiID id = ImGui::GetID("##value");
@@ -252,7 +276,7 @@ auto drawRotation(const PropertyRow& row, const reflect::Value& value) -> std::o
     // The conversion leaves noise around zero, which would show as -0.00: a zero is a zero
     for (int i = 0; i < 3; ++i)
         euler[i] = std::abs(euler[i]) < rotationNoise ? 0.0f : euler[i];
-    const bool changed = dragAxes(row, &euler.x, 3, [] { return math::Float4{ 0.0f }; });
+    const bool changed = dragAxes(row, &euler.x, 3, [] { return math::Float4{ 0.0f }; }, mixed ? MixedElements{ 0b111 } : MixedElements{ 0 });
     if (ImGui::IsItemActive())
         s_drag = { .id = id, .euler = euler };
     else if (s_drag.id == id)
@@ -260,13 +284,14 @@ auto drawRotation(const PropertyRow& row, const reflect::Value& value) -> std::o
     return changed ? std::optional{ reflect::Value{ math::Quat::fromEuler(math::radians(euler)) } } : std::nullopt;
 }
 
-auto drawCombo(const PropertyRow& row, const reflect::Value& value) -> std::optional<reflect::Value>
+auto drawCombo(const PropertyRow& row, const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
     const auto current = as<std::int64_t>(value);
     const auto& entries = row.field->enumEntries;
     const auto selected = std::ranges::find(entries, current, &reflect::EnumEntry::value);
     std::optional<reflect::Value> edited;
-    const std::string shown = selected != entries.end() ? fieldLabel(selected->name) : "?";
+    const std::string shown = mixed ? mixedText : selected != entries.end() ? fieldLabel(selected->name)
+                                                                            : "?";
     if (ImGui::BeginCombo("##value", shown.c_str()))
     {
         for (const auto& entry : entries)
@@ -279,10 +304,11 @@ auto drawCombo(const PropertyRow& row, const reflect::Value& value) -> std::opti
     return edited;
 }
 
-auto drawText(const reflect::Value& value) -> std::optional<reflect::Value>
+// A 'mixed' text is empty, with "Mixed" as its hint, until typed in.
+auto drawText(const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
-    auto text = as<std::string>(value);
-    return ImGui::InputText("##value", &text) ? std::optional{ reflect::Value{ std::move(text) } } : std::nullopt;
+    auto text = mixed ? std::string{} : as<std::string>(value);
+    return ImGui::InputTextWithHint("##value", mixed ? mixedText : "", &text) ? std::optional{ reflect::Value{ std::move(text) } } : std::nullopt;
 }
 
 // An asset as an asset slot and its picker show it.
@@ -405,13 +431,14 @@ auto pickerRow(const SlotAsset& asset, bool selected, float height) -> bool
 
 // The asset in the slot by its icon and short name, and a picker of the assets of the field's type (and None): a search
 // that takes the keyboard and stays in place above the list, Enter picking the first match, and the list by name, opened
-// at the asset in the slot. An 'editable' slot takes an asset of its type dragged from the content browser.
-auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable) -> std::optional<reflect::Value>
+// at the asset in the slot. An 'editable' slot takes an asset of its type dragged from the content browser. A 'mixed'
+// slot shows "Mixed" (its picker opens at the reference's asset).
+auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable, bool mixed) -> std::optional<reflect::Value>
 {
     static std::string s_filter;
     static PickerList s_list;
     const auto current = as<std::uint64_t>(value);
-    const SlotAsset shown = slotAsset(database, current);
+    const SlotAsset shown = mixed ? SlotAsset{ .name = mixedText } : slotAsset(database, current);
     const ImGuiStyle& style = ImGui::GetStyle();
     const float fontSize = ImGui::GetFontSize();
 
@@ -504,31 +531,38 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
         ImGui::EndChild();
         ImGui::EndCombo();
     }
-    if (shown.location.empty())
+    if (mixed)
+        ImGui::SetItemTooltip("Different %s assets", row.field->assetType.c_str());
+    else if (shown.location.empty())
         ImGui::SetItemTooltip("No %s", row.field->assetType.c_str());
     else
         ImGui::SetItemTooltip("%s\n%s", shown.location.c_str(), shown.missing ? row.field->assetType.c_str() : shown.type.c_str());
     return edited;
 }
 
-// The row's widget for 'value'; the new value when it was edited this frame.
-auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable) -> std::optional<reflect::Value>
+// The row's widget for 'value', showing the 'mixed' elements as mixed; the new value when it was edited this frame.
+auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable,
+    MixedElements mixed = 0) -> std::optional<reflect::Value>
 {
     switch (row.widget)
     {
     case PropertyWidget::Checkbox:
     {
-        bool checked = as<bool>(value);
-        return ImGui::Checkbox("##value", &checked) ? std::optional{ reflect::Value{ checked } } : std::nullopt;
+        // A click on a mixed checkbox checks it
+        bool checked = mixed == 0 && as<bool>(value);
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed != 0);
+        const bool clicked = ImGui::Checkbox("##value", &checked);
+        ImGui::PopItemFlag();
+        return clicked ? std::optional{ reflect::Value{ checked } } : std::nullopt;
     }
     case PropertyWidget::Drag:
-    case PropertyWidget::Slider: return drawNumber(type, row, value);
-    case PropertyWidget::Angle: return drawAngle(row, value);
-    case PropertyWidget::Color: return drawColor(row, value);
-    case PropertyWidget::Rotation: return drawRotation(row, value);
-    case PropertyWidget::Combo: return drawCombo(row, value);
-    case PropertyWidget::Text: return drawText(value);
-    case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable);
+    case PropertyWidget::Slider: return drawNumber(type, row, value, mixed);
+    case PropertyWidget::Angle: return drawAngle(row, value, mixed != 0);
+    case PropertyWidget::Color: return drawColor(row, value, mixed != 0);
+    case PropertyWidget::Rotation: return drawRotation(row, value, mixed != 0);
+    case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
+    case PropertyWidget::Text: return drawText(value, mixed != 0);
+    case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0);
     }
     return std::nullopt;
 }
@@ -537,20 +571,35 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
 constexpr float labelMinShare{ 0.3f };
 constexpr float labelMaxShare{ 0.4f };
 
-// The registered fields of 'object' (the entity's component or script of 'type') as a two-column property grid, the
-// 'overridden' ones marked. Each edit is recorded in the undo stack; a widget still being dragged or typed in extends one entry.
-void drawFields(const reflect::TypeInfo& type, void* object, world::Entity entity, std::optional<std::size_t> scriptIndex, bool readOnly,
-    std::span<const std::string> overridden, EditorContext& editor, FrameContext& frame)
+// The entities a section edits: the active one first (the reference for the values shown, the order and Copy), the
+// script of a single entity, and the most restrictive access among them.
+struct SectionTarget
+{
+    std::span<const world::Entity> entities;
+    std::optional<std::size_t> scriptIndex;
+    EntityAccess access{ EntityAccess::Plain };
+
+    [[nodiscard]] auto entity() const -> world::Entity { return entities.front(); }
+    [[nodiscard]] auto several() const -> bool { return entities.size() > 1; }
+};
+
+// The registered fields of 'object' (the active entity's component or script of 'type') as a two-column property grid,
+// the 'overridden' ones marked and the 'mixed' ones shown as mixed. Each edit is recorded in the undo stack, on every
+// entity of 'target' as one entry; a widget still being dragged or typed in extends one entry.
+void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget& target, bool readOnly,
+    std::span<const std::string> overridden, std::span<const MixedField> mixed, EditorContext& editor, FrameContext& frame)
 {
     const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool active) {
         // Only an asset slot loads what it names
         auto edits = editWorld(editor, frame);
         if (row.widget != PropertyWidget::AssetSlot)
             edits.prepare = {};
-        if (auto written = editField(edits, editor.undoStack(), entity, type, scriptIndex, row.field->name, value, active); !written)
+        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, row.field->name, value, active)
+                                        : editField(edits, editor.undoStack(), target.entity(), type, target.scriptIndex, row.field->name, value, active);
+        if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
     };
-    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden);
+    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed);
 }
 }
 
@@ -562,7 +611,7 @@ auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, co
 
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
-    const std::function<void()>& released, std::span<const std::string> overridden)
+    const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed)
 {
     const auto rows = propertyRows(type);
     // The values take most of the width (three axes share a row): the labels get what their widest needs, at least
@@ -602,7 +651,8 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::BeginDisabled(readOnly || row.readOnly);
         const auto current = row.field->getter(object);
-        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly);
+        const auto mix = std::ranges::find(mixed, row.field->name, &MixedField::field);
+        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 });
         const bool active = ImGui::IsItemActive();
         const bool deactivated = ImGui::IsItemDeactivated();
         ImGui::EndDisabled();
@@ -670,20 +720,26 @@ auto fieldsReadOnly(EntityAccess access, std::optional<std::size_t> scriptIndex)
     return access == EntityAccess::Locked || (access == EntityAccess::Overridable && scriptIndex);
 }
 
-// The menu of a section: Reset, Copy, Paste, Revert Overrides (for a scene instance's entity) and Remove (Detach for a
-// script), applied to the entity's component or script 'type' at 'object'. Reset, Paste and Revert are one undo entry each.
-auto drawSectionMenu(const reflect::TypeInfo& type, void* object, world::Entity entity, std::optional<std::size_t> scriptIndex, EntityAccess access,
-    std::span<const std::string> overridden, EditorContext& editor, FrameContext& frame) -> SectionAction
+// The menu of a section: Reset, Copy, Paste, Revert Overrides (for a single scene instance's entity) and Remove (Detach
+// for a script), applied to the component or script 'type' of the target's entities; Copy copies the active one's at
+// 'object'. Reset, Paste and Revert are one undo entry each.
+auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionTarget& target, std::span<const std::string> overridden,
+    EditorContext& editor, FrameContext& frame) -> SectionAction
 {
     auto action = SectionAction::None;
     if (!ImGui::BeginPopup("##section"))
         return action;
 
+    const auto entity = target.entity();
+    const auto scriptIndex = target.scriptIndex;
+    const auto access = target.access;
     const bool readOnly = fieldsReadOnly(access, scriptIndex);
     const bool hasFields = !type.fields.empty();
     if (ImGui::MenuItem("Reset", nullptr, false, !readOnly && hasFields))
     {
-        if (auto reset = resetFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex); !reset)
+        auto reset = target.several() ? resetFields(editWorld(editor, frame), editor.undoStack(), target.entities, type)
+                                      : resetFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex);
+        if (!reset)
             log::warn("Cannot reset {}: {}", type.name, describe(reset.error()));
     }
     if (ImGui::MenuItem("Copy", nullptr, false, hasFields))
@@ -697,10 +753,12 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, world::Entity 
     const bool pastable = !readOnly && hasFields && clipboard && componentFromText(type, clipboard).has_value();
     if (ImGui::MenuItem("Paste", nullptr, false, pastable))
     {
-        if (auto pasted = pasteFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex, clipboard); !pasted)
+        auto pasted = target.several() ? pasteFields(editWorld(editor, frame), editor.undoStack(), target.entities, type, clipboard)
+                                       : pasteFields(editWorld(editor, frame), editor.undoStack(), entity, type, scriptIndex, clipboard);
+        if (!pasted)
             log::warn("Cannot paste {}: {}", type.name, describe(pasted.error()));
     }
-    if (access == EntityAccess::Overridable && !scriptIndex && ImGui::MenuItem("Revert Overrides", nullptr, false, !overridden.empty()))
+    if (access == EntityAccess::Overridable && !scriptIndex && !target.several() && ImGui::MenuItem("Revert Overrides", nullptr, false, !overridden.empty()))
     {
         if (auto reverted = revertOverrides(editWorld(editor, frame), editor.undoStack(), entity, type); !reverted)
             log::warn("Cannot revert {}: {}", type.name, describe(reverted.error()));
@@ -717,8 +775,10 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, world::Entity 
 // The width of the open chevron's ink, as a share of the font size (Lucide's chevron-down spans 0.58 of its em).
 constexpr float chevronShare{ 0.6f };
 
-// A header per type: open with its fields, a leaf for a tag (no fields), a right click opening its menu. Returns false when the menu asked to remove the component or detach the script.
-auto drawSection(const reflect::TypeInfo& type, void* object, world::Entity entity, std::optional<std::size_t> scriptIndex, EntityAccess access, EditorContext& editor, FrameContext& frame) -> bool
+// A header per type: open with its fields, a leaf for a tag (no fields), a right click opening its menu. 'object' is the
+// active entity's component or script; the target's other entities have the component too. Returns false when the menu
+// asked to remove the component or detach the script.
+auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarget& target, EditorContext& editor, FrameContext& frame) -> bool
 {
     // ImGui's header in the controls' grey, its own label and triangle invisible: the chevron, the icon and the name
     // are drawn over it. Identified by the name (the ID stack holds the type), so its open state stays.
@@ -755,17 +815,40 @@ auto drawSection(const reflect::TypeInfo& type, void* object, world::Entity enti
 
     if (menuRequested)
         ImGui::OpenPopup("##section");
-    const auto overridden = scriptIndex ? std::vector<std::string>{} : overriddenFields(editor.world()->registry(), entity, type.name);
-    const auto action = drawSectionMenu(type, object, entity, scriptIndex, access, overridden, editor, frame);
+    // The fields any of the entities' holders override, and those whose values differ between the entities
+    auto& registry = editor.world()->registry();
+    std::vector<std::string> overridden;
+    std::vector<MixedField> mixed;
+    if (!target.scriptIndex)
+    {
+        for (const auto entity : target.entities)
+        {
+            for (auto& field : overriddenFields(registry, entity, type.name))
+            {
+                if (!std::ranges::contains(overridden, field))
+                    overridden.push_back(std::move(field));
+            }
+        }
+    }
+    if (target.several())
+    {
+        const auto* storage = type.attachment<world::ComponentStorage>();
+        std::vector<const void*> objects;
+        for (const auto entity : target.entities)
+            objects.push_back(storage->find(registry, entity));
+        mixed = mixedFields(type, objects);
+    }
+    const auto action = drawSectionMenu(type, object, target, overridden, editor, frame);
 
     if (open)
-        drawFields(type, object, entity, scriptIndex, fieldsReadOnly(access, scriptIndex), overridden, editor, frame);
+        drawFields(type, object, target, fieldsReadOnly(target.access, target.scriptIndex), overridden, mixed, editor, frame);
     ImGui::Spacing();
     return action != SectionAction::Remove;
 }
 
-// The active selected entity, with the size of a larger selection: its name (the ID in a tooltip), its registered components and its scripts, each generated from the type
-// registry, and the Add menu. Edits apply directly: the panel runs at the frame's safe point.
+// The selected entity: its name (the ID in a tooltip), its registered components and its scripts, each generated from
+// the type registry, and the Add menu. Of several selected entities, the components they share, with the fields whose
+// values differ shown as mixed, edited on all of them. Edits apply directly: the panel runs at the frame's safe point.
 class InspectorPanel final : public Panel
 {
 public:
@@ -785,22 +868,52 @@ public:
         }
 
         auto& registry = editor.world()->registry();
+        // The selected entities that exist, the active one first: the reference for the values shown, the order and Copy
+        std::vector<world::Entity> entities{ entity };
+        for (const auto id : editor.selection().ids())
+        {
+            if (const auto selected = registry.find(id); selected && selected != entity)
+                entities.push_back(selected);
+        }
+
         ImGui::PushID(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(registry.get<StableId>(entity).value)));
         // A scene instance's entities are not saved (the holder's SceneInstance recreates them): only their component
         // fields can be edited, as overrides the holder keeps, and not even those inside a nested instance
-        const auto access = entityAccess(registry, entity);
-        drawHeader(registry, entity, access, editor, frame);
-        // It shows the active entity of a larger selection
-        if (const auto count = editor.selection().ids().size(); count > 1)
-            ImGui::TextDisabled("%zu selected", count);
-        drawComponents(registry, entity, access, editor, frame);
-        drawScripts(registry, entity, access, editor, frame);
-        if (access == EntityAccess::Plain)
-            drawAddMenu(registry, entity, editor, frame);
+        const SectionTarget target{ .entities = entities, .access = commonAccess(registry, entities) };
+        if (target.several())
+            drawSeveralHeader(target, editor);
+        else
+            drawHeader(registry, entity, target.access, editor, frame);
+        drawComponents(registry, target, editor, frame);
+        if (!target.several()) // Scripts belong to one entity
+            drawScripts(registry, entity, target.access, editor, frame);
+        if (target.several() || target.access == EntityAccess::Plain)
+            drawAddMenu(registry, target, editor, frame);
         ImGui::PopID();
     }
 
 private:
+    // "N entities" in the read-only name field, and what the scene instances among them allow.
+    static void drawSeveralHeader(const SectionTarget& target, EditorContext& editor)
+    {
+        (void)editor.takeRenameRequest(); // F2 has no one name to edit
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::packed(theme::textMuted));
+        ImGui::TextUnformatted(theme::icons::group);
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::BeginDisabled();
+        std::string count = std::format("{} entities", target.entities.size());
+        ImGui::InputText("##name", &count, ImGuiInputTextFlags_ReadOnly);
+        ImGui::EndDisabled();
+        if (target.access == EntityAccess::Overridable)
+            ImGui::TextWrapped("Some are part of a scene instance: field edits are saved as its overrides, and components cannot be added or removed.");
+        else if (target.access == EntityAccess::Locked)
+            ImGui::TextWrapped("Some are inside an instance in another instance: their fields are read-only.");
+        ImGui::Separator();
+    }
+
     static void drawHeader(world::Registry& registry, world::Entity entity, EntityAccess access, EditorContext& editor, FrameContext& frame)
     {
         const bool readOnly = access != EntityAccess::Plain; // The name is the scene's
@@ -870,19 +983,22 @@ private:
         ImGui::Separator();
     }
 
-    static void drawComponents(world::Registry& registry, world::Entity entity, EntityAccess access, EditorContext& editor, FrameContext& frame)
+    // The components the target's entities share, in the active entity's order.
+    static void drawComponents(world::Registry& registry, const SectionTarget& target, EditorContext& editor, FrameContext& frame)
     {
         const reflect::TypeInfo* removed = nullptr;
-        for (const auto& section : componentSections(frame.types, registry, entity))
+        for (const auto* type : sharedComponents(frame.types, registry, target.entities))
         {
-            ImGui::PushID(section.type->name.c_str());
-            if (!drawSection(*section.type, section.object, entity, std::nullopt, access, editor, frame))
-                removed = section.type;
+            ImGui::PushID(type->name.c_str());
+            if (!drawSection(*type, type->attachment<world::ComponentStorage>()->find(registry, target.entity()), target, editor, frame))
+                removed = type;
             ImGui::PopID();
         }
         if (removed)
         {
-            if (auto done = removeComponent(editWorld(editor, frame), editor.undoStack(), entity, *removed); !done)
+            auto done = target.several() ? removeComponent(editWorld(editor, frame), editor.undoStack(), target.entities, *removed)
+                                         : removeComponent(editWorld(editor, frame), editor.undoStack(), target.entity(), *removed);
+            if (!done)
                 log::warn("Cannot remove {}: {}", removed->name, describe(done.error()));
         }
     }
@@ -899,7 +1015,7 @@ private:
             if (!type || !entries[i].object)
                 continue;
             ImGui::PushID(static_cast<int>(i));
-            if (!drawSection(*type, entries[i].object, entity, i, access, editor, frame))
+            if (!drawSection(*type, entries[i].object, SectionTarget{ .entities = std::span{ &entity, 1 }, .scriptIndex = i, .access = access }, editor, frame))
                 detached = i;
             ImGui::PopID();
         }
@@ -910,14 +1026,18 @@ private:
         }
     }
 
-    // One full-width button opening a popup with a search field and every component and script the entity can get.
-    static void drawAddMenu(world::Registry& registry, world::Entity entity, EditorContext& editor, FrameContext& frame)
+    // One full-width button opening a popup with a search field and every component and script the entity can get; of
+    // several entities, the components some of them lacks, added to those, and only while all of them are plain.
+    static void drawAddMenu(world::Registry& registry, const SectionTarget& target, EditorContext& editor, FrameContext& frame)
     {
         static std::string s_filter;
+        const auto entity = target.entity();
 
         ImGui::Spacing();
+        ImGui::BeginDisabled(target.access != EntityAccess::Plain);
         if (ImGui::Button(std::format("{} Add...", theme::icons::create).c_str(), ImVec2{ -FLT_MIN, 0.0f }))
             ImGui::OpenPopup("##add");
+        ImGui::EndDisabled();
 
         ImGui::SetNextWindowSizeConstraints(ImVec2{ ImGui::GetItemRectSize().x, 0.0f }, ImVec2{ FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 20.0f });
         ImGui::SetNextWindowPos(ImVec2{ ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y }, ImGuiCond_Appearing); // Under the button, as wide as it
@@ -932,8 +1052,8 @@ private:
         ImGui::SetNextItemWidth(-FLT_MIN);
         const bool confirmed = searchField("##filter", "Search", s_filter, ImGuiInputTextFlags_EnterReturnsTrue);
 
-        const auto components = filterTypes(addableComponents(frame.types, registry, entity), s_filter);
-        const auto scripts = filterTypes(scriptTypes(frame.types), s_filter);
+        const auto components = filterTypes(addableComponents(frame.types, registry, target.entities), s_filter);
+        const auto scripts = target.several() ? std::vector<const reflect::TypeInfo*>{} : filterTypes(scriptTypes(frame.types), s_filter);
         if (components.empty() && scripts.empty())
             ImGui::TextDisabled(s_filter.empty() ? "Nothing to add" : "No match");
 
@@ -953,7 +1073,7 @@ private:
         if (picked)
         {
             const bool script = picked->category == reflect::TypeCategory::Script;
-            auto added = script ? attachScript(editWorld(editor, frame), editor.undoStack(), entity, *picked) : addComponent(editWorld(editor, frame), editor.undoStack(), entity, *picked);
+            auto added = script ? attachScript(editWorld(editor, frame), editor.undoStack(), entity, *picked) : addComponent(editWorld(editor, frame), editor.undoStack(), target.entities, *picked);
             if (!added)
                 log::warn("Cannot {} {}: {}", script ? "attach" : "add", picked->name, describe(added.error()));
             ImGui::CloseCurrentPopup();

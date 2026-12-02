@@ -96,6 +96,9 @@ auto changesNothing(const Edit& edit) -> bool
 void UndoStack::record(Edit edit, bool continuous)
 {
     setOpen(edit, continuous);
+    // An edit outside a group ends a continuous group's entry: it neither extends it nor is extended by the next group
+    if (m_groupDepth == 0 && m_groupContinues)
+        seal();
     // The entry this edit may extend: the open group's once it has one, or the last one outside a group
     const bool grouped = m_groupDepth > 0;
     if ((!grouped || m_groupRecorded) && m_applied > 0 && m_applied == m_entries.size())
@@ -142,28 +145,37 @@ void UndoStack::push(Entry entry)
 
 void UndoStack::seal()
 {
+    m_groupContinues = false;
     if (m_entries.empty())
         return;
     for (auto& edit : m_entries.back().edits)
         setOpen(edit, false);
 }
 
-void UndoStack::beginGroup(std::string title)
+void UndoStack::beginGroup(std::string title, bool continuous)
 {
     if (m_groupDepth++ > 0)
         return; // Joins the open group
-    seal();     // Nothing before the group extends into it
+    // The drag goes on: the group records into the previous one's entry
+    const bool extends = continuous && m_groupContinues && m_applied > 0 && m_applied == m_entries.size() && m_entries.back().title == title;
+    if (!extends)
+        seal(); // Nothing before the group extends into it
     m_groupTitle = std::move(title);
-    m_groupRecorded = false;
+    m_groupRecorded = extends;
+    m_groupContinuous = continuous;
 }
 
 void UndoStack::endGroup()
 {
     if (m_groupDepth == 0 || --m_groupDepth > 0)
         return;
-    seal(); // Nothing after the group extends into it
+    const bool continues = m_groupContinuous && m_groupRecorded;
+    if (!continues)
+        seal(); // Nothing after the group extends into it
+    m_groupContinues = continues;
     m_groupTitle.clear();
     m_groupRecorded = false;
+    m_groupContinuous = false;
 }
 
 auto UndoStack::undo() -> std::span<const Edit>
@@ -180,6 +192,7 @@ auto UndoStack::redo() -> std::span<const Edit>
     if (!canRedo())
         return {};
     m_groupRecorded = false;
+    m_groupContinues = false;
     return m_entries[m_applied++].edits;
 }
 
@@ -201,5 +214,6 @@ void UndoStack::clear()
     m_applied = 0;
     m_saved = 0;
     m_groupRecorded = false;
+    m_groupContinues = false;
 }
 }

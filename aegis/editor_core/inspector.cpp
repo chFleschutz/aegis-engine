@@ -1,10 +1,13 @@
 module;
 // aegis.world exports EnTT, which hides these from its importers with Clang (AGENTS.md, "import std")
+#include <concepts>
 #include <string_view>
+#include <type_traits>
 
 module aegis.editor.core;
 import std;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
 import aegis.world;
 
@@ -18,8 +21,8 @@ auto byCategoryThenName(const reflect::TypeInfo* a, const reflect::TypeInfo* b) 
 }
 
 // The components a menu offers, sorted by category, then name: not the required ones, the types without a constructor,
-// the singletons another entity has, and (with 'entity') the ones it has.
-auto addable(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
+// the singletons another entity has, and (with 'entities') the ones all of them have and the singletons for several.
+auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
     -> std::vector<const reflect::TypeInfo*>
 {
     std::vector<const reflect::TypeInfo*> result;
@@ -28,15 +31,107 @@ auto addable(const reflect::TypeRegistry& types, world::Registry& registry, worl
         const auto* storage = type->attachment<world::ComponentStorage>();
         if (type->category != reflect::TypeCategory::Component || !storage || type->meta.required || !type->construct)
             continue;
-        if (entity && storage->find(registry, entity))
+        if (!entities.empty() && std::ranges::all_of(entities, [&](world::Entity entity) { return storage->find(registry, entity) != nullptr; }))
             continue;
-        if (storage->singleton && storage->first(registry))
+        if (storage->singleton && (entities.size() > 1 || storage->first(registry)))
             continue;
         result.push_back(type);
     }
     std::ranges::stable_sort(result, byCategoryThenName);
     return result;
 }
+
+// The elements of the vectors 'a' and 'b' that differ (see MixedElements).
+template<class Vector>
+auto differingVectorElements(const Vector& a, const Vector& b) -> MixedElements
+{
+    MixedElements elements{ 0 };
+    for (std::size_t i = 0; i < Vector::componentCount; ++i)
+    {
+        if (a[i] != b[i])
+            elements = static_cast<MixedElements>(elements | (1u << i));
+    }
+    return elements;
+}
+
+// 'base' with the 'elements' of 'source'.
+template<class Vector>
+auto replaceVectorElements(Vector base, const Vector& source, MixedElements elements) -> Vector
+{
+    for (std::size_t i = 0; i < Vector::componentCount; ++i)
+    {
+        if ((elements & (1u << i)) != 0)
+            base[i] = source[i];
+    }
+    return base;
+}
+}
+
+auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements
+{
+    return std::visit(
+        [&b](const auto& left) -> MixedElements {
+            using T = std::decay_t<decltype(left)>;
+            if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
+            {
+                if (const auto* right = std::get_if<T>(&b))
+                    return differingVectorElements(left, *right);
+            }
+            else
+            {
+                if (const auto* right = std::get_if<T>(&b); right && left == *right)
+                    return 0;
+            }
+            return 1;
+        },
+        a);
+}
+
+auto replaceElements(const reflect::Value& base, const reflect::Value& source, MixedElements elements) -> reflect::Value
+{
+    return std::visit(
+        [&source, elements](const auto& left) -> reflect::Value {
+            using T = std::decay_t<decltype(left)>;
+            if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
+            {
+                if (const auto* right = std::get_if<T>(&source))
+                    return reflect::Value{ replaceVectorElements(left, *right, elements) };
+            }
+            return source;
+        },
+        base);
+}
+
+auto sharedComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
+    -> std::vector<const reflect::TypeInfo*>
+{
+    std::vector<const reflect::TypeInfo*> shared;
+    if (entities.empty())
+        return shared;
+    for (const auto& section : componentSections(types, registry, entities.front()))
+    {
+        const auto* storage = section.type->attachment<world::ComponentStorage>();
+        if (std::ranges::all_of(entities.subspan(1), [&](world::Entity entity) { return storage->find(registry, entity) != nullptr; }))
+            shared.push_back(section.type);
+    }
+    return shared;
+}
+
+auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<MixedField>
+{
+    std::vector<MixedField> mixed;
+    if (objects.size() < 2)
+        return mixed;
+    for (const auto& field : type.fields)
+    {
+        const auto reference = field.getter(objects.front());
+        MixedElements elements{ 0 };
+        for (const void* object : objects.subspan(1))
+            elements = static_cast<MixedElements>(elements | differingElements(reference, field.getter(object)));
+        if (elements != 0)
+            mixed.push_back({ .field = field.name, .elements = elements });
+    }
+    return mixed;
 }
 
 auto componentSections(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
@@ -58,7 +153,13 @@ auto componentSections(const reflect::TypeRegistry& types, world::Registry& regi
 auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
     -> std::vector<const reflect::TypeInfo*>
 {
-    return addable(types, registry, entity);
+    return addable(types, registry, std::span{ &entity, 1 });
+}
+
+auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
+    -> std::vector<const reflect::TypeInfo*>
+{
+    return addable(types, registry, entities);
 }
 
 auto creatableComponents(const reflect::TypeRegistry& types, world::Registry& registry)

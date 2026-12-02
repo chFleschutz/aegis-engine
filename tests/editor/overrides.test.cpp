@@ -169,6 +169,15 @@ TEST_SUITE("editor::entityAccess")
         CHECK(aegis::editor::entityAccess(registry, f.member(nestedLocalId)) == EntityAccess::Overridable);
         CHECK(aegis::editor::entityAccess(registry, f.nestedMember()) == EntityAccess::Locked);
 
+        // Of several, the most restrictive
+        const std::array plain{ f.holder() };
+        const std::array overridable{ f.holder(), f.member(1) };
+        const std::array locked{ f.nestedMember(), f.member(1), f.holder() };
+        CHECK(aegis::editor::commonAccess(registry, plain) == EntityAccess::Plain);
+        CHECK(aegis::editor::commonAccess(registry, overridable) == EntityAccess::Overridable);
+        CHECK(aegis::editor::commonAccess(registry, locked) == EntityAccess::Locked);
+        CHECK(aegis::editor::commonAccess(registry, {}) == EntityAccess::Plain);
+
         CHECK(aegis::editor::overriddenFields(registry, f.member(2), "PointLight") == std::vector<std::string>{ "intensity" });
         CHECK(aegis::editor::overriddenFields(registry, f.member(1), "PointLight").empty());
         CHECK(aegis::editor::canUnpack(registry, f.holder()));

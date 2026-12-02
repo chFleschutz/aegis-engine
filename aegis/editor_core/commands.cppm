@@ -14,7 +14,7 @@ import :undo_stack;
 // component fields of an entity of a scene instance as overrides of its holder instead (EntityAccess::Overridable).
 export namespace aegis::editor
 {
-/// @brief How the editor may change an entity.
+/// @brief How the editor may change an entity, from the most to the least.
 enum class EntityAccess
 {
     Plain,       ///< An entity of the world's own scene: anything
@@ -24,6 +24,9 @@ enum class EntityAccess
 
 /// @brief How the editor may change 'entity' (valid).
 [[nodiscard]] auto entityAccess(world::Registry& registry, world::Entity entity) -> EntityAccess;
+
+/// @brief The most restrictive access among 'entities' (valid): what the editor may do to all of them; Plain for none.
+[[nodiscard]] auto commonAccess(world::Registry& registry, std::span<const world::Entity> entities) -> EntityAccess;
 
 /// @brief The fields of the component 'type' of 'entity' that its holder overrides; none unless it is Overridable.
 [[nodiscard]] auto overriddenFields(world::Registry& registry, world::Entity entity, std::string_view type) -> std::vector<std::string>;
@@ -111,6 +114,35 @@ auto pasteFields(const EditWorld& world, UndoStack& history, world::Entity entit
 /// @return An error (nothing changed) for a missing component, an unknown field or a value the setter rejects
 auto editField(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type,
     std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, bool continuous = false)
+    -> std::expected<void, Error>;
+
+// The edits of several selected entities (the inspector's multi-edit): each is one undo entry titled for the number of
+// entities ("Edit Health.value on 3 entities"); for one entity it is that entity's edit. An entity the edit fails for
+// is skipped and the others are still edited; the first failure is returned.
+
+/// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField); of a vector other than a
+///        color only the elements in which 'value' differs from the first entity's (the active one's), each entity
+///        keeping its others. With 'continuous' (the widget is still being dragged) the next edit of the same field on the same
+///        entities extends the entry, until UndoStack::seal.
+auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::string_view field, const reflect::Value& value, bool continuous = false) -> std::expected<void, Error>;
+
+/// @brief Sets every field of the component 'type' of each of 'entities' to its default (resetFields).
+auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
+    -> std::expected<void, Error>;
+
+/// @brief Writes the fields 'text' holds to the component 'type' of each of 'entities' (pasteFields).
+/// @return Why 'text' does not apply; nothing is changed then
+auto pasteFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
+    std::string_view text) -> std::expected<void, Error>;
+
+/// @brief Gives a default instance of the component 'type' to those of 'entities' that lack it (addComponent);
+///        titled for their number ("Add Health to 2 entities"). Nothing to do when all have it.
+auto addComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
+    -> std::expected<void, Error>;
+
+/// @brief Removes the component 'type' from each of 'entities' (removeComponent): "Remove Health from 3 entities".
+auto removeComponent(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)
     -> std::expected<void, Error>;
 
 /// @brief A drag of several entities' local Transforms (the gizmo moving the selected roots), recorded as one undo
