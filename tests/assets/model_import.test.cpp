@@ -774,8 +774,18 @@ TEST_SUITE("assets::importGltf on a job system")
                 CHECK(b.primitives[p].material == a.primitives[p].material);
             }
         }
-        // The three kinds give three meshes, so a primitive given another's data would differ
-        CHECK_FALSE(sameMesh(parallel->meshes[0].primitives[0].mesh, parallel->meshes[0].primitives[1].mesh));
+        // Each primitive has its own data and material: the kinds tell the meshes apart (uvs, vertex colors, neither)
+        for (std::size_t p = 0; p < parallel->meshes[0].primitives.size(); ++p)
+        {
+            CAPTURE(p);
+            const auto& primitive = parallel->meshes[0].primitives[p];
+            const auto& vertices = primitive.mesh.vertices;
+            const bool hasUvs = std::ranges::any_of(vertices, [](const assets::Vertex& v) { return v.uv.x != 0.0f || v.uv.y != 0.0f; });
+            const bool hasColors = std::ranges::any_of(vertices, [](const assets::Vertex& v) { return v.color.x != 1.0f; });
+            CHECK(hasUvs == (p % 3 == 0));
+            CHECK(hasColors == (p % 3 == 2));
+            CHECK(primitive.material == p % 5);
+        }
 
         REQUIRE(parallel->materials.size() == sequential->materials.size());
         for (std::size_t i = 0; i < parallel->materials.size(); ++i)
