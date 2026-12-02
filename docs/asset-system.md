@@ -511,6 +511,11 @@ implemented synchronously first; the slot lets hot reload swap contents.
   a small manifest listing those files; their contents then give the entry's key. Both are checked
   on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
   with the same relative buffer paths share the manifest.
+- **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
+  (`AssetLibrary::Desc::jobs`): its embedded images decode in jobs and its primitives' meshes are
+  preprocessed with `parallelFor`. The results are put together in import order and the entry is
+  written on the calling thread, byte for byte what a sequential import writes; without a job system
+  the import runs on the calling thread.
 - **Publishing:** an entry is written to a staging folder and renamed into place; if a folder with
   that key exists, it is complete and the copy is discarded (unless this load found it damaged: then
   it is replaced). Entries never change once written, so a second process never reads half an entry.
