@@ -16,6 +16,7 @@ using aegis::StableId;
 using aegis::Transform;
 using aegis::editor::copyWorld;
 using aegis::editor::PlaySession;
+using aegis::editor::rootsOf;
 using aegis::editor::sceneText;
 using aegis::reflect::TypeRegistry;
 using aegis::world::World;
@@ -75,6 +76,27 @@ TEST_SUITE("editor::copyWorld")
         World play;
         REQUIRE(copyWorld(f.edit.registry(), play.registry(), f.types).has_value());
         CHECK(f.text(play) == f.text(f.edit));
+    }
+
+    TEST_CASE("keeps the edit world's root order when it differs from the IDs' order")
+    {
+        Fixture f;
+        auto& edit = f.edit.registry();
+        for (const std::uint64_t id : { 0x30u, 0x10u, 0x20u })
+            REQUIRE(static_cast<bool>(edit.createWithId(id, std::format("Root {}", id))));
+
+        const auto ids = [](aegis::world::Registry& registry) {
+            std::vector<std::uint64_t> result;
+            for (const auto root : rootsOf(registry))
+                result.push_back(registry.get<StableId>(root).value);
+            return result;
+        };
+        const auto order = ids(edit);
+        REQUIRE_FALSE(std::ranges::is_sorted(order));
+
+        World play;
+        REQUIRE(copyWorld(edit, play.registry(), f.types).has_value());
+        CHECK(ids(play.registry()) == order);
     }
 
     TEST_CASE("a play session leaves the edit world byte-identical")

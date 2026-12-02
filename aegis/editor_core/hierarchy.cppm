@@ -36,6 +36,10 @@ enum class EntityKind
 ///        else Empty.
 [[nodiscard]] auto entityKind(world::Registry& registry, world::Entity entity) -> EntityKind;
 
+/// @brief The root entities in the order they were created: the order the hierarchy lists them in (roots have no
+///        stored order).
+[[nodiscard]] auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>;
+
 /// @brief Whether the hierarchy node of an entity is open, asked once per node that has children.
 using NodeOpen = std::function<bool(StableId)>;
 

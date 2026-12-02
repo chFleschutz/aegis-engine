@@ -16,20 +16,6 @@ struct Pending
     std::uint32_t depth;
 };
 
-// The roots in the order they were created: the registry's view runs from the newest entity to the oldest.
-auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>
-{
-    std::vector<world::Entity> roots;
-    for (const auto handle : registry.view<StableId>())
-    {
-        const world::Entity entity{ handle };
-        if (!registry.has<Parent>(entity) || !registry.get<Parent>(entity).entity)
-            roots.push_back(entity);
-    }
-    std::ranges::reverse(roots);
-    return roots;
-}
-
 // The entities whose name holds 'filter' and their ancestors: what a filtered hierarchy lists.
 auto matchesAndAncestors(world::Registry& registry, std::string_view filter) -> std::unordered_set<std::uint64_t>
 {
@@ -46,6 +32,19 @@ auto matchesAndAncestors(world::Registry& registry, std::string_view filter) -> 
     }
     return kept;
 }
+}
+
+auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>
+{
+    std::vector<world::Entity> roots;
+    for (const auto handle : registry.view<StableId>()) // From the newest entity to the oldest
+    {
+        const world::Entity entity{ handle };
+        if (!registry.has<Parent>(entity) || !registry.get<Parent>(entity).entity)
+            roots.push_back(entity);
+    }
+    std::ranges::reverse(roots);
+    return roots;
 }
 
 auto entityKind(world::Registry& registry, world::Entity entity) -> EntityKind
