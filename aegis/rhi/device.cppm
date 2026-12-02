@@ -17,6 +17,7 @@ import :resource_pool;
 import :sampler;
 import :swapchain;
 import :upload_manager;
+import aegis.core;
 import aegis.platform;
 import aegis.rhi.types;
 import vulkan;
@@ -90,6 +91,9 @@ struct QueueFamilySelection
 
 export namespace aegis::rhi
 {
+/// @brief The logical device: creates, replaces and frees resources, and uploads to them.
+/// @note Only the main thread, the one that creates the device, may call its mutating functions; a debug build
+///       asserts it (docs/adr/0014-main-thread-owns-the-device.md).
 class Device
 {
     friend class Context;
@@ -360,5 +364,6 @@ private:
     BindlessHeap m_bindlessHeap;
     vk::raii::PipelineLayout m_pipelineLayout;
     std::optional<UploadManager> m_uploadManager;
+    core::ThreadCheck m_mainThread; // The thread that created the device
 };
 }

@@ -17,5 +17,6 @@ target_sources(
                 match.cppm
                 profiler.cppm
                 text.cppm
+                thread_check.cppm
     PRIVATE log.cpp
 )

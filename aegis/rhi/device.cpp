@@ -172,6 +172,7 @@ auto Device::physicalDevice() const noexcept -> const vk::raii::PhysicalDevice&
 
 auto Device::createBuffer(const Buffer::Desc& desc) -> std::expected<BufferHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return Buffer::create(*this, desc)
         .transform([&](auto&& buffer) -> BufferHandle {
             return m_buffers.push(std::move(buffer));
@@ -180,6 +181,7 @@ auto Device::createBuffer(const Buffer::Desc& desc) -> std::expected<BufferHandl
 
 auto Device::createImage(const Image::Desc& desc) -> std::expected<ImageHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return Image::create(*this, desc)
         .transform([&](auto&& image) -> ImageHandle {
             return m_images.push(std::move(image));
@@ -189,6 +191,7 @@ auto Device::createImage(const Image::Desc& desc) -> std::expected<ImageHandle, 
 auto Device::createImageView(ImageHandle image, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
+    m_mainThread.assertSameThread();
     const auto& source = get(image);
     return ImageView::create(*this, source.vk(), image, source.type(),
         detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
@@ -198,6 +201,7 @@ auto Device::createImageView(ImageHandle image, const ImageView::Desc& desc)
 auto Device::createImageView(vk::Image imageSrc, Extent3D extent, Format format, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return ImageView::create(*this, imageSrc, std::nullopt, ImageType::Dim2D, extent, format, desc)
         .and_then([&](ImageView&& view) { return addImageView(std::move(view), desc.usage); });
 }
@@ -211,6 +215,7 @@ auto Device::addImageView(ImageView&& view, ImageUsage usage) -> std::expected<I
 
 auto Device::createSampler(const Sampler::Desc& desc) -> std::expected<SamplerHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return Sampler::create(*this, desc)
         .and_then([&](auto&& sampler) -> std::expected<SamplerHandle, Error> {
             auto descriptor = m_bindlessHeap.writeSampler(*this, sampler.vk());
@@ -225,6 +230,7 @@ auto Device::createSampler(const Sampler::Desc& desc) -> std::expected<SamplerHa
 auto Device::replace(BufferHandle handle, const Buffer::Desc& desc)
     -> std::expected<BufferHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return Buffer::create(*this, desc)
         .transform([&](auto&& buffer) {
             retire(m_buffers.replace(handle, std::move(buffer)));
@@ -235,6 +241,7 @@ auto Device::replace(BufferHandle handle, const Buffer::Desc& desc)
 auto Device::replace(ImageHandle handle, const Image::Desc& desc)
     -> std::expected<ImageHandle, Error>
 {
+    m_mainThread.assertSameThread();
     return Image::create(*this, desc)
         .transform([&](auto&& image) {
             retire(m_images.replace(handle, std::move(image)));
@@ -245,6 +252,7 @@ auto Device::replace(ImageHandle handle, const Image::Desc& desc)
 auto Device::replace(ImageViewHandle view, ImageHandle image, const ImageView::Desc& desc)
     -> std::expected<ImageViewHandle, Error>
 {
+    m_mainThread.assertSameThread();
     const auto& source = get(image);
     return ImageView::create(*this, source.vk(), image, source.type(),
         detail::mipExtent(source.extent(), desc.range.baseMipLevel), source.format(), desc)
@@ -265,16 +273,19 @@ auto Device::replace(ImageViewHandle view, ImageHandle image, const ImageView::D
 
 auto Device::free(BufferHandle handle) -> void
 {
+    m_mainThread.assertSameThread();
     retire(m_buffers.pop(handle));
 }
 
 auto Device::free(ImageHandle handle) -> void
 {
+    m_mainThread.assertSameThread();
     retire(m_images.pop(handle));
 }
 
 auto Device::free(ImageViewHandle handle) -> void
 {
+    m_mainThread.assertSameThread();
     const auto& view = m_imageViews.get(handle);
     const RetiredSlots slots{ .sampled = view.sampledDescriptor(), .storage = view.storageDescriptor() };
     retire(m_imageViews.pop(handle), slots);
@@ -282,6 +293,7 @@ auto Device::free(ImageViewHandle handle) -> void
 
 auto Device::free(SamplerHandle handle) -> void
 {
+    m_mainThread.assertSameThread();
     const RetiredSlots slots{ .sampler = m_samplers.get(handle).descriptor() };
     retire(m_samplers.pop(handle), slots);
 }
@@ -305,6 +317,7 @@ auto Device::retireValue() const noexcept -> TimelineValue
 
 auto Device::setFrameCompleted(TimelineValue frame) -> void
 {
+    m_mainThread.assertSameThread();
 #ifndef NDEBUG
     // Collecting past what the GPU reached destroys resources that in-flight work still reads.
     const auto completed = m_graphicsQueue.completed();
@@ -316,17 +329,20 @@ auto Device::setFrameCompleted(TimelineValue frame) -> void
 auto Device::upload(BufferHandle dst, std::span<const std::byte> data, std::size_t alignment,
     std::size_t dstOffset) -> std::expected<void, Error>
 {
+    m_mainThread.assertSameThread();
     return m_uploadManager->upload(get(dst), data, alignment, dstOffset);
 }
 
 auto Device::upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips,
     std::optional<ResourceState> finalState) -> std::expected<void, Error>
 {
+    m_mainThread.assertSameThread();
     return m_uploadManager->upload(dst, data, generateMips, finalState);
 }
 
 auto Device::flushUploads() -> std::expected<std::optional<TimelineValue>, Error>
 {
+    m_mainThread.assertSameThread();
     return m_uploadManager->flushPending(m_graphicsQueue);
 }
 
@@ -362,11 +378,13 @@ auto Device::createSemaphore(const Semaphore::Desc& desc) const -> std::expected
 
 auto Device::createSwapchain(const Swapchain::Desc& desc) -> std::expected<Swapchain, Error>
 {
+    m_mainThread.assertSameThread();
     return Swapchain::create(*this, desc);
 }
 
 auto Device::createSwapchain(const Swapchain::RecreateDesc& desc) -> std::expected<Swapchain, Error>
 {
+    m_mainThread.assertSameThread();
     // Create first: if it fails, the old swapchain stays whole and its views are not freed (twice, on a retry).
     auto swapchain = Swapchain::create(*this, desc);
     if (!swapchain)

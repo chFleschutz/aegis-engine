@@ -4,6 +4,7 @@ target_link_libraries(
     aegis-asset-library
     PUBLIC
         aegis-assets
+        aegis-core # AssetCache checks its thread with core::ThreadCheck
         aegis-reflect
         aegis-rhi
         aegis-serialize # AssetLibraryError carries serialize::Error
@@ -11,7 +12,6 @@ target_link_libraries(
     PRIVATE
         # Decodes audio clips and resolves AudioSource's clip
         aegis-audio
-        aegis-core
         aegis-paths
 )
 target_sources(

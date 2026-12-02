@@ -1,6 +1,7 @@
 export module aegis.core:profiler;
 
 import std;
+import :thread_check;
 
 // Stays in namespace aegis (not aegis::core): the engine and the scene use these names unqualified.
 export namespace aegis
@@ -85,6 +86,8 @@ private:
 /// @brief Utility class for profiling code execution
 /// @note Uses a rolling average over 'AVERAGE_FRAME_COUNT' frames. The engine records into the
 ///       one default instance, instance(); tests and tools can create their own.
+///       Only the thread that created a profiler records into it: the main thread for instance(); a debug build
+///       asserts it (docs/adr/0014-main-thread-owns-the-device.md).
 class Profiler
 {
 public:
@@ -124,11 +127,13 @@ public:
 
     void addTime(const std::string& name, double time)
     {
+        m_mainThread.assertSameThread();
         m_times[name].add(time);
     }
 
 private:
     TimeMap m_times;
+    core::ThreadCheck m_mainThread; // The thread that created the profiler
 };
 
 /// @brief Times the current scope and adds the time (in ms) to a profiler
