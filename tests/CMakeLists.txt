@@ -423,14 +423,16 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
     # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
-    # there; the end of each hold averages within half a stop of middle grey, on both paths.
+    # there; the end of each hold averages within half a stop of middle grey, on both paths. The holds and the move are
+    # 15 frames each (tests/device/test.cppm): 47 frames, one more than the least --auto-exposure accepts, so the
+    # courtyard's checked frame (the last but one) ends a full hold. Sponza costs 0.3-0.4 s a frame on lavapipe (#602).
     aegis_add_device_test(
         aegis-test-scene-auto-exposure
-        ARGS --headless --auto-exposure --no-overlay --frames 320
+        ARGS --headless --auto-exposure --no-overlay --frames 47
     )
     aegis_add_device_test(
         aegis-test-scene-gpu-driven-auto-exposure
-        ARGS --headless --gpu-driven --auto-exposure --no-overlay --frames 320
+        ARGS --headless --gpu-driven --auto-exposure --no-overlay --frames 47
         LABELS mesh-shaders
     )
     # Sponza's masked, double-sided materials (foliage, #135): cut out by their alpha, both sides drawn.
