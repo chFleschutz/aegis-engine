@@ -41,11 +41,11 @@ TEST_SUITE("editor::intersect")
         CHECK_FALSE(intersect(alongY, Sphere{ .center = { 0.0f, -5.0f, 0.0f }, .radius = 1.0f }));
     }
 
-    TEST_CASE("returns 0 from inside the sphere")
+    TEST_CASE("returns where the ray leaves a sphere it starts inside")
     {
         const auto distance = intersect(alongY, Sphere{ .center = { 0.0f, 0.5f, 0.0f }, .radius = 1.0f });
         REQUIRE(distance);
-        CHECK(*distance == doctest::Approx(0.0f));
+        CHECK(*distance == doctest::Approx(1.5f));
     }
 
     TEST_CASE("hits a sphere the ray only grazes")
@@ -72,6 +72,32 @@ TEST_SUITE("editor::pickNearest")
             PickTarget{ .id = b, .bounds = { .center = { 0.0f, 8.0f, 0.0f }, .radius = 4.0f } },
         };
         CHECK(pickNearest(alongY, targets) == b);
+    }
+
+    TEST_CASE("picks a small sphere in front of the camera inside a large one")
+    {
+        const std::array targets{
+            PickTarget{ .id = a, .bounds = { .center = { 0.0f, 0.0f, 0.0f }, .radius = 20.0f } },
+            PickTarget{ .id = b, .bounds = { .center = { 0.0f, 5.0f, 0.0f }, .radius = 1.0f } },
+        };
+        CHECK(pickNearest(alongY, targets) == b);
+    }
+
+    TEST_CASE("picks the smaller sphere at an equal distance")
+    {
+        // Both near sides at 4
+        const PickTarget large{ .id = a, .bounds = { .center = { 0.0f, 6.0f, 0.0f }, .radius = 2.0f } };
+        const PickTarget small{ .id = b, .bounds = { .center = { 0.0f, 5.0f, 0.0f }, .radius = 1.0f } };
+        CHECK(pickNearest(alongY, std::array{ large, small }) == b);
+        CHECK(pickNearest(alongY, std::array{ small, large }) == b);
+    }
+
+    TEST_CASE("picks a single sphere the ray starts inside")
+    {
+        const std::array targets{
+            PickTarget{ .id = a, .bounds = { .center = { 0.0f, 0.5f, 0.0f }, .radius = 1.0f } },
+        };
+        CHECK(pickNearest(alongY, targets) == a);
     }
 
     TEST_CASE("picks nothing when the ray misses every sphere")
