@@ -3,6 +3,7 @@ import std;
 import aegis.assets.data;
 import aegis.reflect;
 import aegis.rhi.types;
+import aegis.serialize;
 import aegis.world;
 import :edits;
 import :error;
@@ -60,6 +61,23 @@ auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity ent
 /// @return The copy
 [[nodiscard]] auto duplicateEntity(const EditWorld& world, UndoStack& history, world::Entity entity)
     -> std::expected<world::Entity, Error>;
+
+/// @brief Captures 'roots' (no one a descendant of another, as selectedRoots gives them) with their descendants, for
+///        the clipboard (serialize::writeSubtrees): each a subtree scene with the ID 0 whose root's Transform is the
+///        root's world transform (decomposed, dropping any shear), so a paste keeps it where it was in the world; the
+///        descendants keep their local Transforms.
+/// @return The subtrees in the order of 'roots', or an error for an entity of a scene instance (copy its holder)
+[[nodiscard]] auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots)
+    -> std::expected<std::vector<serialize::Scene>, Error>;
+
+/// @brief Creates copies of 'subtrees' (from copySubtrees, read back from the clipboard) with new StableIds, as children
+///        of 'parent' from 'index' on, in order (root entities for a null 'parent'), as one undo entry ("Paste 3
+///        entities"). Each copy's root gets the local Transform that puts it at the world transform its subtree holds,
+///        below 'parent'.
+/// @return The copies' roots, or an error (and nothing changed) for a parent of a scene instance or a subtree that
+///         cannot be created
+[[nodiscard]] auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity parent, std::size_t index,
+    std::span<const serialize::Scene> subtrees) -> std::expected<std::vector<world::Entity>, Error>;
 
 /// @brief Gives the parameter 'parameter' of the material file 'material' (open in EditWorld::materials) the file value
 ///        'value', or removes it from the file for none, and shows it in the loaded material (EditWorld::applyMaterial).
