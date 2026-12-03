@@ -475,3 +475,80 @@ TEST_SUITE("AssetCache")
         CHECK(cache.slotCount() == 0);
     }
 }
+
+TEST_SUITE("AssetCache::reserve")
+{
+    TEST_CASE("A reserved slot is pending, found and loaded as it is, and a fill readies every reference to it")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+
+        const auto reserved = cache.reserve<Dialogue>(hello);
+        CHECK(reserved.state() == assets::AssetState::Pending);
+        CHECK_FALSE(reserved);
+        CHECK(cache.reserve<Dialogue>(hello).slot() == reserved.slot());
+        CHECK(cache.load<Dialogue>(hello).slot() == reserved.slot());
+        CHECK(loads == 0);
+        CHECK_FALSE(cache.loaded(hello));
+        CHECK(cache.takeReadied().empty());
+
+        (void)cache.fill(hello, std::make_shared<Dialogue>(Dialogue{ .text = "Later" }));
+        CHECK(reserved.state() == assets::AssetState::Ready);
+        CHECK(reserved->text == "Later");
+        const auto readied = cache.takeReadied();
+        REQUIRE(readied.size() == 1);
+        CHECK(readied[0].id == hello);
+        CHECK(readied[0].assetType == Dialogue::assetType);
+        CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("A fill of a slot that was not pending, or that the fill creates, is not readied")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+
+        (void)cache.fill(missing, std::make_shared<Dialogue>());
+        (void)cache.load<Dialogue>(hello);
+        (void)cache.fill(hello, std::make_shared<Dialogue>(Dialogue{ .text = "Again" }));
+        CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("A failed load of a reserved slot is readied, and each type of an ID is readied apart")
+    {
+        AssetCache cache;
+        constexpr assets::AssetId part{ 0x3333 };
+        // Fails its own ID after giving the reserved slot of a part its clip, as a model's load fills its meshes
+        AssetLoader<Dialogue> loader;
+        loader.load = [&cache, part](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+            (void)cache.fill(part, std::make_shared<assets::AudioClip>());
+            return std::unexpected{ "no such line" };
+        };
+        REQUIRE(cache.registerLoader(std::move(loader)));
+        (void)cache.reserve<assets::AudioClip>(part);
+        (void)cache.reserve<Dialogue>(part);
+        const LogCapture log;
+
+        CHECK(cache.load<Dialogue>(hello).state() == assets::AssetState::Failed);
+        const auto readied = cache.takeReadied();
+        REQUIRE(readied.size() == 1);
+        CHECK(readied[0].id == part);
+        CHECK(readied[0].assetType == assets::AudioClip::assetType);
+        CHECK(cache.find<Dialogue>(part)->state() == assets::AssetState::Pending);
+    }
+
+    TEST_CASE("A slot that a load reserves and fills for its own ID is not readied")
+    {
+        AssetCache cache;
+        AssetLoader<Dialogue> loader;
+        loader.load = [&cache](assets::AssetId id) -> std::expected<std::shared_ptr<Dialogue>, std::string> {
+            (void)cache.reserve<Dialogue>(id);
+            return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" });
+        };
+        REQUIRE(cache.registerLoader(std::move(loader)));
+
+        CHECK(cache.load<Dialogue>(hello)->text == "Hello");
+        CHECK(cache.takeReadied().empty());
+    }
+}

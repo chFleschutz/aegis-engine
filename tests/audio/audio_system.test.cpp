@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.asset_library;
 import aegis.assets.data;
 import aegis.audio;
 import aegis.world;
@@ -183,5 +184,42 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(audio::play(world.registry(), entity).error().code == audio::ErrorCode::NoAudio);
         audio::stop(world.registry(), entity); // Nothing to stop
         CHECK(audio::playOneShot(world.registry(), makeClip(0.1f), {}).error().code == audio::ErrorCode::NoAudio);
+    }
+
+    TEST_CASE("a source whose clip is pending starts on the update after the clip fills")
+    {
+        Fixture fixture;
+        AssetCache cache;
+        constexpr assets::AssetId clipId{ 0x434c };
+        const auto entity = fixture.addSource({ .clip = cache.reserve<assets::AudioClip>(clipId) });
+        fixture.world.begin(); // Plays on begin: it waits, and logs nothing
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().started == 0);
+        CHECK_FALSE(fixture.world.registry().context<audio::AudioSystem>()->isPlaying(entity));
+
+        (void)cache.fill(clipId, makeClip(0.5f).shared());
+        fixture.run(1.0f / 60.0f);
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(fixture.world.registry().context<audio::AudioSystem>()->isPlaying(entity));
+    }
+
+    TEST_CASE("a source waiting for its clip never starts once its entity is destroyed, its source removed or it is stopped")
+    {
+        Fixture fixture;
+        AssetCache cache;
+        constexpr assets::AssetId clipId{ 0x434c };
+        const auto destroyed = fixture.addSource({ .clip = cache.reserve<assets::AudioClip>(clipId) });
+        const auto removed = fixture.addSource({ .clip = cache.reserve<assets::AudioClip>(clipId) });
+        const auto stopped = fixture.addSource({ .clip = cache.reserve<assets::AudioClip>(clipId) });
+        fixture.world.begin();
+        fixture.run(0.1f);
+
+        fixture.registry().destroy(destroyed);
+        fixture.registry().remove<AudioSource>(removed);
+        fixture.registry().add<AudioSource>(removed, AudioSource{ .clip = cache.reserve<assets::AudioClip>(clipId), .playOnBegin = false });
+        audio::stop(fixture.registry(), stopped);
+        (void)cache.fill(clipId, makeClip(0.5f).shared());
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().started == 0);
     }
 }

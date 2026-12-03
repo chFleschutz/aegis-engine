@@ -233,8 +233,8 @@ auto InstanceBridge::onDynamicDestroy(entt::registry& registry, entt::entity ent
 
 // Frame scene ----------------------------------------------------------------------------------------
 
-auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances, float deltaSeconds)
-    -> render_passes::FrameScene
+auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances, float deltaSeconds,
+    const assets::Environment* pendingSky) -> render_passes::FrameScene
 {
     using render_passes::FrameScene;
     auto& registry = world.registry();
@@ -315,7 +315,10 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
     }
     if (const auto sky = registry.first<Sky>())
     {
-        if (const auto& environment = registry.get<Sky>(sky).environment)
+        // A pending slot (a load that finishes later), not a reference without one, which no load fills
+        const auto& ref = registry.get<Sky>(sky).environment;
+        const bool pending = ref.slot() && ref.state() == assets::AssetState::Pending;
+        if (const auto* environment = pending && pendingSky ? pendingSky : ref.get())
         {
             scene.environment = {
                 .irradiance = descriptorOf(environment->irradiance),

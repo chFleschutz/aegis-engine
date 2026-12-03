@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.asset_library;
 import aegis.assets.data;
 import aegis.core;
 import aegis.math;
@@ -208,5 +209,23 @@ TEST_SUITE("physics::mesh shapes")
         fixture.world.begin();
         fixture.run(240);
         CHECK(std::abs(fixture.location(ball).z - 1.5f) < 0.005f);
+    }
+
+    TEST_CASE("gives a static collider its body on the step after its pending collision mesh fills")
+    {
+        Fixture fixture;
+        AssetCache cache;
+        constexpr assets::AssetId meshId{ 0x4d48 };
+        const auto floor = fixture.add("Floor", {}, MeshShape{ .mesh = cache.reserve<CollisionMesh>(meshId) }, std::nullopt);
+        WarningCapture capture;
+        fixture.world.begin();
+        fixture.run(3);
+        CHECK_FALSE(fixture.system().hasBody(floor));
+        CHECK(capture.warnings.empty()); // It waits, it is not given up on
+
+        (void)cache.fill(meshId, std::make_shared<CollisionMesh>(floorMesh()));
+        fixture.run(1);
+        CHECK(fixture.system().hasBody(floor));
+        CHECK(capture.warnings.empty());
     }
 }

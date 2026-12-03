@@ -297,6 +297,11 @@ public:
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
             frame.update(frame.world, world::UpdateMode::Play);
+        if (m_options.lateReady)
+        {
+            if (auto checked = checkLateReady(frame); !checked)
+                m_result.errors.push_back(std::format("Late-ready check failed: {}", checked.error()));
+        }
         if (m_options.spawn)
         {
             if (auto checked = checkSpawn(frame); !checked)
@@ -924,6 +929,45 @@ private:
         return {};
     }
 
+    // --late-ready, before the update: frame 1 adds a static entity whose MeshRenderer names a reserved mesh slot, still
+    // pending, and a scene mesh's material. Frame lateFillFrame checks that it was skipped meanwhile and fills the slot
+    // with a scene mesh, as a load that finishes later would; the engine resyncs the static set before this frame's
+    // update (AssetLibrary::takeReadied), so the next frame finds it in the instance store.
+    auto checkLateReady(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t addFrame{ 1 };
+        constexpr std::uint32_t lateFillFrame{ 5 };
+        constexpr assets::AssetId lateMesh{ 0x4c41544552454459 };
+        auto& registry = frame.world.registry();
+        const auto staticCount = frame.instances(frame.world).staticInstanceCount();
+        if (m_frame == addFrame)
+        {
+            for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
+            {
+                if (renderer.mesh && renderer.material)
+                    m_lateSource = renderer;
+            }
+            if (!m_lateSource.mesh)
+                return std::unexpected{ "the scene has no drawn mesh renderer" };
+            m_lateBaseline = staticCount;
+            const auto entity = registry.create("Late Mesh", math::Float3{ 0.0f, 0.0f, -50.0f });
+            registry.add<MeshRenderer>(entity, MeshRenderer{ .mesh = frame.assets.reserve<assets::StaticMesh>(lateMesh), .material = m_lateSource.material });
+        }
+        else if (m_frame == lateFillFrame)
+        {
+            if (staticCount != m_lateBaseline)
+                return std::unexpected{ std::format("{} static instances with the mesh pending, {} before", staticCount, m_lateBaseline) };
+            (void)frame.assets.fill<assets::StaticMesh>(lateMesh, m_lateSource.mesh.shared());
+        }
+        else if (m_frame == lateFillFrame + 1)
+        {
+            if (staticCount != m_lateBaseline + 1)
+                return std::unexpected{ std::format("{} static instances the frame after the mesh filled, expected {}", staticCount, m_lateBaseline + 1) };
+            std::println("Late-ready verified: a pending static mesh is drawn the frame its slot fills, {} -> {} static instances", m_lateBaseline, staticCount);
+        }
+        return {};
+    }
+
     [[nodiscard]] auto cubeSpawner(world::Registry& registry) const -> CubeSpawner&
     {
         return *dynamic_cast<CubeSpawner*>(registry.get<scripting::Scripts>(m_spawner).entries[0].script.get());
@@ -1206,6 +1250,8 @@ private:
     std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera, --auto-exposure: this frame's camera
     std::vector<std::byte> m_afterCut;                                     // --moving-camera: the view's image of the cut's frame
     std::uint32_t m_staticDrawn{ 0 };                                      // --mutate-scene: drawable static entities before the last change
+    MeshRenderer m_lateSource;                                             // --late-ready: a drawn renderer of the scene
+    std::size_t m_lateBaseline{ 0 };                                       // --late-ready: the static instances before
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
     std::uint32_t m_spawnBaseline{ 0 };                                    // --spawn: drawable static entities before the spawn
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing

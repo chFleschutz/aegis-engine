@@ -484,6 +484,20 @@ auto unscaledShape(const Collider& collider, MeshShapes& meshShapes) -> std::exp
     return created(placed->Create());
 }
 
+// Whether the collider names a collision mesh whose slot is still pending: one that a load fills later, not a reference
+// without a slot, which nothing fills.
+auto waitsForMesh(const Collider& collider) -> bool
+{
+    const auto pending = [](const assets::AssetRef<assets::CollisionMesh>& mesh) {
+        return mesh.slot() && mesh.state() == assets::AssetState::Pending;
+    };
+    if (const auto* triangles = std::get_if<MeshShape>(&collider.shape))
+        return pending(triangles->mesh);
+    if (const auto* hull = std::get_if<ConvexShape>(&collider.shape))
+        return pending(hull->mesh);
+    return false;
+}
+
 // The collider's shape scaled by the entity's global scale (made valid for the shape: a sphere scales uniformly).
 auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& meshShapes) -> std::expected<JPH::ShapeRefC, std::string>
 {
@@ -617,6 +631,7 @@ struct PhysicsSystem::Impl
     std::unordered_map<entt::entity, Body> bodies;
     std::unordered_map<entt::entity, Character> characters;
     std::vector<entt::entity> pending;    // Entities whose Collider or RigidBody came or went since the last step
+    std::vector<entt::entity> waiting;    // Entities whose collider's collision mesh is pending: each step tries again
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
     MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
@@ -740,6 +755,7 @@ struct PhysicsSystem::Impl
         bodies.clear();
         characters.clear();
         pending.clear();
+        waiting.clear();
         touching.clear();
         contacts.take();
         meshShapes.clear();
@@ -771,6 +787,11 @@ struct PhysicsSystem::Impl
         const auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
 
         const auto& collider = registry.get<Collider>(entity);
+        if (waitsForMesh(collider))
+        {
+            waiting.push_back(entity.id());
+            return;
+        }
         if (motionType != MotionType::Static && std::holds_alternative<MeshShape>(collider.shape))
         {
             log::warn("The entity '{}' has no body: a triangle mesh can only be static (give a moving body a convex hull)", nameOf(registry, entity));
@@ -911,10 +932,13 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Creates the bodies of the entities whose Collider or RigidBody changed and of those waiting for a collision mesh
+    // (which wait again while it is pending), and removes the bodies of destroyed entities.
     void applyPending(world::Registry& registry)
     {
         auto entities = std::move(pending);
         pending.clear();
+        entities.append_range(std::exchange(waiting, {}));
         std::ranges::sort(entities);
         const auto [first, last] = std::ranges::unique(entities);
         entities.erase(first, last);
@@ -1265,6 +1289,7 @@ void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 {
     m_impl->removeBody(entity);
+    std::erase(m_impl->waiting, entity);
 }
 
 void PhysicsSystem::onCharacterDestroyed(entt::registry&, entt::entity entity)
