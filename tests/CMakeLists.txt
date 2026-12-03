@@ -417,20 +417,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
             0
         LABELS golden mesh-shaders
     )
-    # The same scene without a reference, so CI's lavapipe job builds the masked pipelines under validation.
-    aegis_add_device_test(
-        aegis-test-scene-sponza
-        ARGS --headless --scene-file scenes/sponza.scene --frames 10 --no-overlay
-    )
-    aegis_add_device_test(
-        aegis-test-scene-sponza-gpu-driven
-        ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 10 --no-overlay
-        LABELS mesh-shaders
-    )
     # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
     # there; the end of each hold averages within half a stop of middle grey, on both paths. The holds and the move are
     # 15 frames each (tests/device/test.cppm): 47 frames, one more than the least --auto-exposure accepts, so the
     # courtyard's checked frame (the last but one) ends a full hold. Sponza costs 0.3-0.4 s a frame on lavapipe (#602).
+    # Without a golden label, these are also Sponza's runs in CI's lavapipe job, which build its masked pipelines under
+    # validation on both paths (game-examples-smoke renders it on the GPU-driven path too).
     aegis_add_device_test(
         aegis-test-scene-auto-exposure
         ARGS --headless --auto-exposure --no-overlay --frames 47
