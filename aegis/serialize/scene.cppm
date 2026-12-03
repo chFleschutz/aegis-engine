@@ -154,6 +154,21 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
 // The scene file of `scene`: the same input gives the same bytes.
 [[nodiscard]] auto writeScene(const Scene& scene) -> std::string;
 
+// The version of the subtrees document's layout.
+inline constexpr std::uint32_t subtreesVersion = 1;
+
+// Subtrees as text: what the editor puts on the clipboard to copy entities, to any scene.
+//
+//     { "type": "Subtrees", "version": 1, "subtrees": [<scene>, ...] }
+//
+// Each element is a scene with one root (saveScene of an entity) as writeScene writes it; its ID may be zero, since a
+// subtree names no asset.
+[[nodiscard]] auto writeSubtrees(std::span<const Scene> subtrees) -> std::string;
+
+// Reads a subtrees document: each element as parseScene reads a scene file, with one root. Fails on anything else (a
+// scene file is WrongType, text that is not JSON a Syntax error), so a caller never reads the JSON itself.
+[[nodiscard]] auto parseSubtrees(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<std::vector<Scene>, Error>;
+
 // Captures every entity of `registry` with its name, children, registered components (those registered with
 // world::registerComponent) and scripts, as the scene `id`. The entities of scene instances are left out: the
 // holder's SceneInstance recreates them.

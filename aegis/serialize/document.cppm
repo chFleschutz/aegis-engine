@@ -20,17 +20,17 @@ struct Header
 // `migrations` (upgradeFile), then checks that it has only the keys `keys`, those of the current version. The
 // header holds the version the file was saved at.
 // Fails with WrongType for another type and UnsupportedVersion for a version above `current` or one no chain of
-// `migrations` upgrades.
+// `migrations` upgrades. With `zeroId` the ID may be zero (a subtree's, which names no asset).
 [[nodiscard]] auto readHeader(reflect::Node& root, std::string_view type, std::uint32_t current, std::span<const std::string_view> keys,
-    const FileMigrations& migrations = {}) -> std::expected<Header, Error>;
+    const FileMigrations& migrations = {}, bool zeroId = false) -> std::expected<Header, Error>;
 
 // A new object node with the header members.
 [[nodiscard]] auto writeHeader(std::string_view type, std::uint64_t id, std::uint32_t version) -> reflect::Node;
 
 [[nodiscard]] auto formatId(std::uint64_t id) -> std::string;
 
-// An ID as files write it: exactly 16 lowercase hex digits, and not zero.
-[[nodiscard]] auto parseId(const reflect::Node& node, std::string_view what) -> std::expected<std::uint64_t, Error>;
+// An ID as files write it: exactly 16 lowercase hex digits, and not zero (unless `zero`).
+[[nodiscard]] auto parseId(const reflect::Node& node, std::string_view what, bool zero = false) -> std::expected<std::uint64_t, Error>;
 
 // A whole number of at least 1.
 [[nodiscard]] auto parseVersion(const reflect::Node& node, std::string_view what) -> std::expected<std::uint32_t, Error>;

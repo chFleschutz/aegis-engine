@@ -9,7 +9,8 @@
 //   :json      reflect::Node <-> JSON text: JSONC on read, one fixed layout on write.
 //   :migration A native file type's migration chain: one upgrade per version, run on load (upgradeFile).
 //   :document  (module-internal) The `{type, id, version}` header and checks every native file shares.
-//   :scene     Scene files: read and check them, write them, save a world, instantiate a scene into a world.
+//   :scene     Scene files: read and check them, write them, save a world, instantiate a scene into a world; subtrees
+//              documents (copied entities).
 //   :material  Material files: a template's ID and parameter values, read and written as data.
 //   :material_template  Material template files (surface shader, typed parameters) and a surface shader's
 //              reflected parameter block, read into aegis.assets.data's MaterialTemplateDesc and SurfaceBlock.

@@ -292,6 +292,68 @@ TEST_SUITE("serialize::scene subtrees")
         CHECK(ids(registry) == std::set<std::uint64_t>{ rootId, floorId, lampId, bulbId });
     }
 
+    TEST_CASE("round-trips two subtrees through a subtrees document")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        buildWorld(registry, types);
+        // As the editor copies them: the ID of a subtree is zero
+        auto lamp = aegis::serialize::saveScene(registry, types, entity(registry, lampId), 0);
+        auto floor = aegis::serialize::saveScene(registry, types, entity(registry, floorId), 0);
+        REQUIRE(lamp.has_value());
+        REQUIRE(floor.has_value());
+        const std::vector<Scene> copied{ std::move(*lamp), std::move(*floor) };
+        const std::string text = aegis::serialize::writeSubtrees(copied);
+
+        auto parsed = aegis::serialize::parseSubtrees(text, types);
+        REQUIRE(parsed.has_value());
+        REQUIRE(parsed->size() == 2);
+        CHECK((*parsed)[0].id == 0);
+        CHECK((*parsed)[0].entities.size() == 3);
+        CHECK((*parsed)[1].entities.size() == 1);
+        CHECK(aegis::serialize::writeSubtrees(*parsed) == text);
+
+        // A pasted copy is the original's
+        auto copy = aegis::serialize::instantiate(registry, types, (*parsed)[0], Entity{}, 0, EntityIds::New);
+        REQUIRE(copy.has_value());
+        CHECK(registry.get<aegis::PointLight>(*copy).intensity == 200.0f);
+        CHECK(children(registry, *copy).size() == 2);
+    }
+
+    TEST_CASE("rejects a scene file and text that is not JSON as subtrees")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        buildWorld(registry, types);
+        auto world = aegis::serialize::saveScene(registry, types, snapshotId);
+        REQUIRE(world.has_value());
+
+        auto scene = aegis::serialize::parseSubtrees(aegis::serialize::writeScene(*world), types);
+        REQUIRE_FALSE(scene.has_value());
+        CHECK(scene.error().code == ErrorCode::WrongType);
+
+        auto text = aegis::serialize::parseSubtrees("Lamp", types);
+        REQUIRE_FALSE(text.has_value());
+        CHECK(text.error().code == ErrorCode::Syntax);
+    }
+
+    TEST_CASE("rejects subtrees with more than one root")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        buildWorld(registry, types);
+        auto world = aegis::serialize::saveScene(registry, types, snapshotId);
+        REQUIRE(world.has_value());
+        std::erase_if(world->entities, [](const auto& saved) { return saved.id == rootId; });
+
+        auto parsed = aegis::serialize::parseSubtrees(aegis::serialize::writeSubtrees(std::span{ &*world, 1 }), types);
+        REQUIRE_FALSE(parsed.has_value());
+        CHECK(parsed.error().code == ErrorCode::InvalidData);
+    }
+
     TEST_CASE("rejects a scene with more than one root")
     {
         TypeRegistry types;
