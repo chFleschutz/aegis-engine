@@ -23,12 +23,8 @@ export namespace aegis::test
 inline constexpr std::string_view testSceneFile{ "scenes/tests/aegis_test.scene" };
 // The atrium, its arcades and its courtyard under the sun, in the sample project: what --auto-exposure loads.
 inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
-// A looping, spatial AudioSource that plays on begin, in the sample project: what --audio loads.
-inline constexpr std::string_view audioSceneFile{ "scenes/audio.scene" };
-// Dynamic boxes dropped onto a static floor, in the sample project: what --physics loads.
-inline constexpr std::string_view physicsSceneFile{ "scenes/physics.scene" };
-// A character walking into five boxes, a spawner, a moving platform and a contact sound, in the sample project, played
-// by the Examples game's scripts: what --gameplay runs.
+// A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
+// sample project, played by the Examples game's scripts: what --gameplay runs.
 inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
 
 struct Options
@@ -67,9 +63,6 @@ struct Options
                                 // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
                                 // each hold (see SceneShell::checkAutoExposure)
     bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
-    bool audio{ false };        // Run the audio scene (audioSceneFile) and check that its one sound started and still plays
-    bool physics{ false };      // Run the physics scene (physicsSceneFile) and check that its dynamic bodies fell, stayed above the
-                                // floor and came to rest (see SceneShell::watchPhysics)
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
     bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
                                 // assets, and load the scene again at two thirds (see SceneShell::checkUnload)

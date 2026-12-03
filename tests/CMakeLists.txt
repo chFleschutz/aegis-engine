@@ -240,17 +240,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
-    # The audio scene (#465): its looping AudioSource starts once on begin and still plays after the last frame. Headless
-    # runs mix without an audio device, so this runs the same on every machine.
-    aegis_add_device_test(aegis-test-audio ARGS --headless --audio --frames 120)
-
-    # The physics scene (#463): its dynamic boxes fall onto the static floor and come to rest above it within 300 frames
-    # (5 s of simulation at the headless frame rate).
-    aegis_add_device_test(aegis-test-physics ARGS --headless --physics --frames 300)
-
     # The gameplay scene (#466) with scripted input, for 6 s of simulation at frame times of 1/30, 1/60 and 1/144 s: the
-    # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, the first push plays one
-    # sound, and the moving platform's child follows it in the same frame.
+    # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, which falls onto the floor
+    # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
+    # sound, and the moving platform's child follows it in the same frame. Headless runs mix without an audio device, so
+    # this runs the same on every machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay)
 
     # The scene's reference images (see above).
