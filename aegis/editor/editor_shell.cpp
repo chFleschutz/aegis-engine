@@ -1301,12 +1301,14 @@ void EditorShell::drawMenuBar(FrameContext& frame)
 auto EditorShell::clipboardHoldsSubtrees() -> bool
 {
     // Read again only when the clipboard changed: the menus ask every frame they are open
+    if (!m_engine)
+        return false;
     const char* text = ImGui::GetClipboardText();
     const std::string_view current = text ? text : "";
     if (current != m_clipboardText)
     {
         m_clipboardText = current;
-        m_clipboardSubtrees = m_engine && holdsSubtrees(m_engine->types(), current);
+        m_clipboardSubtrees = holdsSubtrees(m_engine->types(), current);
     }
     return m_clipboardSubtrees;
 }

@@ -360,8 +360,8 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
         }
         edits.push_back(SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(copies[i]), .parent = idOf(registry, parent), .index = index + i });
     }
-    const std::string title = copies.size() == 1 && registry.has<Name>(copies.front()) ? std::format("Paste '{}'", registry.get<Name>(copies.front()).name)
-                                                                                       : std::format("Paste {} entities", copies.size());
+    const auto nameOf = [&registry](world::Entity entity) { return registry.has<Name>(entity) ? registry.get<Name>(entity).name : std::string{ "Entity" }; };
+    const std::string title = copies.size() == 1 ? std::format("Paste '{}'", nameOf(copies.front())) : std::format("Paste {} entities", copies.size());
     const UndoGroup group{ history, title };
     for (auto& edit : edits)
         history.record(std::move(edit));
