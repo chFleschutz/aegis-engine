@@ -76,7 +76,9 @@ struct Transition
 ///   frame's image synchronizes with the last access of the current one, and the first access of the current
 ///   image with the last access of the previous frame's (from undefined when no pass reads that).
 /// - An imported resource's first access follows its 'before' access.
-/// - Later accesses get a barrier when either side writes, or (images) when the layout changes.
+/// - Later accesses get a barrier when either side writes or the state changes: another layout, or a read by
+///   another stage or of another kind, since a barrier makes earlier writes visible to the access it names alone.
+///   A pass accesses each image (or buffer) once: its barriers are all recorded together, before it runs.
 /// - HostWrite is no GPU access: the queue submission makes host writes visible.
 [[nodiscard]] auto planTransitions(std::span<const std::vector<Access>> passes,
     std::span<const PlannedResource> resources) -> std::vector<std::vector<Transition>>;

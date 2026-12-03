@@ -111,6 +111,11 @@
     use    MainShadow3/Depth SampledFragment
     use    SpotShadowAtlas SampledFragment
     use    Main/SceneColor ColorAttachment
+    barrier MainShadow0/Depth: SampledCompute -> SampledFragment
+    barrier MainShadow1/Depth: SampledCompute -> SampledFragment
+    barrier MainShadow2/Depth: SampledCompute -> SampledFragment
+    barrier MainShadow3/Depth: SampledCompute -> SampledFragment
+    barrier SpotShadowAtlas: SampledCompute -> SampledFragment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
 24. Main/Transparent
     use    Main/Depth DepthRead
@@ -124,6 +129,7 @@
     use    Main/TemporalColor SampledCompute (previous frame)
     create Main/TemporalColor StorageWrite
     barrier Main/SceneColor: ColorAttachment -> StorageRead
+    barrier Main/Depth: DepthRead -> SampledCompute
     barrier Main/MotionVectors: ColorAttachment -> SampledCompute
     barrier Main/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Main/TemporalColor: last frame's SampledCompute -> StorageWrite

@@ -125,9 +125,11 @@ auto lastAccesses(std::span<const std::vector<Access>> passes, std::size_t resou
     return last;
 }
 
-auto needsBarrier(bool isImage, Usage from, Usage to) -> bool
+// Only two reads in the same state share a barrier. A barrier makes earlier writes visible to the access it names
+// alone, so a read by another stage or of another kind (which may also need another layout) gets one of its own.
+auto needsBarrier(Usage from, Usage to) -> bool
 {
-    return (isImage && layoutClass(from) != layoutClass(to)) || isWrite(from) || isWrite(to);
+    return isWrite(from) || isWrite(to) || toResourceState(from) != toResourceState(to);
 }
 }
 
@@ -144,14 +146,14 @@ auto planTransitions(std::span<const std::vector<Access>> passes, std::span<cons
         const bool isImage = info.kind == ResourceKind::Image;
         if (info.imported)
         {
-            if (info.before ? !needsBarrier(isImage, *info.before, usage) : !isImage)
+            if (info.before ? !needsBarrier(*info.before, usage) : !isImage)
                 return std::nullopt;
             return Transition{ .resource = resource, .from = info.before, .to = usage };
         }
         if (!isImage)
         {
             const auto last = *lastInFrame[slot(resource, false)];
-            if (!isWrite(last) && !isWrite(usage))
+            if (!needsBarrier(last, usage))
                 return std::nullopt;
             return Transition{ .resource = resource, .from = last, .to = usage, .crossFrame = true };
         }
@@ -185,7 +187,7 @@ auto planTransitions(std::span<const std::vector<Access>> passes, std::span<cons
                 if (const auto transition = first(access))
                     transitions[p].push_back(*transition);
             }
-            else if (needsBarrier(resources[access.resource].kind == ResourceKind::Image, *from, access.usage))
+            else if (needsBarrier(*from, access.usage))
             {
                 transitions[p].push_back({ .resource = access.resource, .from = from, .to = access.usage, .previous = access.previous });
             }
@@ -207,7 +209,7 @@ auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const
         const auto last = lastInFrame[slot(resource, false)];
         if (!info.imported || !info.after || !last)
             continue;
-        if (needsBarrier(info.kind == ResourceKind::Image, *last, *info.after))
+        if (needsBarrier(*last, *info.after))
             transitions.push_back({ .resource = resource, .from = last, .to = *info.after });
     }
     return transitions;
