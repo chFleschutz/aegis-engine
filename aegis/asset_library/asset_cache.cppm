@@ -121,8 +121,8 @@ struct ReadiedAsset
 class AssetCache
 {
 public:
-    /// @brief A cache whose requests load in the background on 'jobs'; null: a request is a load. 'jobs' must outlive
-    ///        the cache, whose destructor waits for the jobs still running.
+    /// @brief A cache whose requests load in the background on 'jobs'; null: a request is a load. The destructor waits
+    ///        for the jobs still running, so 'jobs' must outlive the cache, or go first (which finishes every job).
     explicit AssetCache(core::JobSystem* jobs = nullptr) :
         m_jobs{ jobs }
     {

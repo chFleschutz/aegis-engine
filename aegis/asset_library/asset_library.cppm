@@ -83,8 +83,9 @@ public:
         EnvironmentBaker bakeEnvironment;
         Sources sources{ Sources::standard() };
         /// @brief Loads requested assets in the background and runs the parts of a model's import in parallel (the
-        ///        engine's); null: a request loads at once and imports on the calling thread. It must outlive the
-        ///        library, which waits for its jobs when it goes.
+        ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its
+        ///        jobs still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as
+        ///        the engine's does).
         core::JobSystem* jobs{ nullptr };
     };
 

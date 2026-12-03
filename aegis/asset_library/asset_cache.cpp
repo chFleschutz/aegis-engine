@@ -18,7 +18,8 @@ auto AssetCache::claimName(std::string_view name, std::type_index type, bool has
 
 AssetCache::~AssetCache()
 {
-    // A job's closures read the loaders' owner (the library's import cache)
+    // A job's closures read the loaders' owner (the library's import cache). A job system that went first finished
+    // every job.
     for (const auto& entry : m_inFlight)
     {
         if (!entry->job.done())
