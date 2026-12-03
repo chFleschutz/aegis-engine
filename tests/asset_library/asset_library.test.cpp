@@ -1165,3 +1165,31 @@ TEST_SUITE("loadEngineTemplates")
         CHECK(noLayouts.error().message.contains("pbr.layout.json"));
     }
 }
+
+TEST_SUITE("AssetLibrary::takeReadied")
+{
+    TEST_CASE("reports a reserved slot filled later, with resync for a mesh and not for an audio clip")
+    {
+        TempProject project;
+        auto library = project.library();
+        constexpr AssetId meshId{ 0x5151 };
+        constexpr AssetId clipId{ 0x5252 };
+        const auto mesh = library.reserve<assets::StaticMesh>(meshId);
+        const auto clip = library.reserve<assets::AudioClip>(clipId);
+        CHECK(mesh.state() == AssetState::Pending);
+        CHECK(library.takeReadied().reloaded.empty());
+
+        // A mesh needs a device: an empty one stands in, as only its type matters here
+        (void)library.fill<assets::AudioClip>(clipId, std::make_shared<assets::AudioClip>());
+        auto readied = library.takeReadied();
+        CHECK(readied.reloaded == std::vector<AssetId>{ clipId });
+        CHECK_FALSE(readied.resync);
+
+        (void)library.fill<assets::StaticMesh>(meshId, nullptr);
+        readied = library.takeReadied();
+        CHECK(readied.reloaded == std::vector<AssetId>{ meshId });
+        CHECK(readied.resync);
+        CHECK(mesh.state() == AssetState::Ready);
+        CHECK(library.takeReadied().reloaded.empty());
+    }
+}

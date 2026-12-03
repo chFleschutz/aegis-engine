@@ -22,10 +22,10 @@ export namespace aegis
 [[nodiscard]] auto loadEngineTemplates(const std::filesystem::path& engineContent, const std::filesystem::path& shaders)
     -> std::expected<assets::EngineTemplates, AssetLibraryError>;
 
-/// @brief What AssetLibrary::reload changed.
+/// @brief What AssetLibrary::reload changed, or what AssetLibrary::takeReadied found ready.
 struct ReloadResult
 {
-    std::vector<assets::AssetId> reloaded; // The loaded assets and parts that got new contents or fell back
+    std::vector<assets::AssetId> reloaded; // The loaded assets and parts that got new contents or fell back (or left Pending)
     /// @brief A mesh or a material got a new object: the worlds' static sets must be read again
     ///        (world::Registry::invalidateStatic), or their static instances keep drawing the old one.
     bool resync{ false };
@@ -117,6 +117,28 @@ public:
     {
         return m_cache->load<T>(id);
     }
+
+    /// @brief The slot of 'id' as a T, created Pending if it has none (AssetCache::reserve): what a load that finishes
+    ///        later hands out first. Its users skip it until a fill (or a failed load) gives it the asset; takeReadied
+    ///        then reports it.
+    template<Asset T>
+    [[nodiscard]] auto reserve(assets::AssetId id) -> assets::AssetRef<T>
+    {
+        return m_cache->reserve<T>(id);
+    }
+
+    /// @brief Puts 'value' in the slot of 'id' as a T, ready (AssetCache::fill): a reserved slot's asset, once it exists.
+    template<Asset T>
+    auto fill(assets::AssetId id, std::shared_ptr<T> value) -> assets::AssetRef<T>
+    {
+        return m_cache->fill<T>(id, std::move(value));
+    }
+
+    /// @brief The assets that left Pending since the last call (AssetCache::takeReadied), each ID once: the users that
+    ///        skipped them meanwhile look again. 'resync' is set when a mesh or material is among them, whose static
+    ///        instances the worlds' static sets only read again after world::Registry::invalidateStatic (the engine
+    ///        calls it at the safe point, before the worlds update).
+    [[nodiscard]] auto takeReadied() -> ReloadResult;
 
     /// @brief Registers how assets of the type T load (load<T>): a game's own asset type, registered once (in its
     ///        onStartup, say), before a scene whose components reference it is instantiated (resolve).

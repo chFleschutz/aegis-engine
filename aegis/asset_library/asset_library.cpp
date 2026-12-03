@@ -1097,6 +1097,18 @@ auto AssetLibrary::reload(const assets::SourceChanges& changes) -> ReloadResult
     return m_impl->reload(changes);
 }
 
+auto AssetLibrary::takeReadied() -> ReloadResult
+{
+    ReloadResult result;
+    for (const auto& readied : m_cache->takeReadied())
+    {
+        if (!std::ranges::contains(result.reloaded, readied.id))
+            result.reloaded.push_back(readied.id);
+        result.resync = result.resync || readied.assetType == assets::StaticMesh::assetType || readied.assetType == assets::Material::assetType;
+    }
+    return result;
+}
+
 auto AssetLibrary::find(std::string_view path, std::string_view key) const -> std::optional<AssetId>
 {
     return m_database->find(0, path, key);

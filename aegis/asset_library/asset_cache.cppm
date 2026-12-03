@@ -39,6 +39,13 @@ struct AssetLoader
     std::function<std::expected<void, std::string>(T& loaded, std::shared_ptr<T> fresh)> update;
 };
 
+/// @brief A slot that left Pending after its users got it (AssetCache::takeReadied).
+struct ReadiedAsset
+{
+    assets::AssetId id;
+    std::string_view assetType; // T::assetType of the slot's type
+};
+
 /// @brief The loaded assets of every asset type, one slot per type and ID, and the asset loader of each type, by
 ///        the asset type's name. Needs no device: AssetLibrary registers its loaders for the engine's types, a game
 ///        registers its own.
@@ -47,6 +54,10 @@ struct AssetLoader
 /// once; only a load that could not run (a type without a loader, a loader not ready) is not kept. Loading the same
 /// ID as two types (a model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots
 /// it has, so every reference sees the new contents (hot reload).
+///
+/// A slot can also be reserved before its asset exists (reserve): it stays Pending until a fill (or a failure) outside
+/// a load of its own ID gives it the asset, and the cache records that it left Pending for takeReadied, so the users
+/// that skipped it meanwhile look again.
 ///
 /// Slots are strong: a loaded asset stays until collect() erases the slots nothing outside the cache holds (a scene
 /// switch calls it), and loading a collected ID again loads it anew under the same ID.
@@ -134,11 +145,34 @@ public:
         if (loader->ready && !loader->ready())
             return notLoaded<T>(id, std::format("the asset loader of the asset type '{}' cannot load now", T::assetType), loader->logFailures);
 
+        // A slot of 'id' that the loader reserves and this load then fills was never handed out pending
+        m_loading.emplace_back(typeid(T), id);
         auto loaded = loader->load(id);
-        if (loaded)
-            return fill<T>(id, std::move(*loaded));
-        auto fallback = loader->fallback ? loader->fallback(id) : nullptr;
-        return fail<T>(id, std::move(loaded.error()), std::move(fallback), loader->logFailures);
+        auto ref = [&] {
+            if (loaded)
+                return fill<T>(id, std::move(*loaded));
+            auto fallback = loader->fallback ? loader->fallback(id) : nullptr;
+            return fail<T>(id, std::move(loaded.error()), std::move(fallback), loader->logFailures);
+        }();
+        m_loading.pop_back();
+        return ref;
+    }
+
+    /// @brief The slot of 'id' as a T, whatever its state; one it doesn't have yet is created Pending, for an asset that
+    ///        becomes ready later (a fill, or a load that finishes later). A load of 'id' then returns this slot as it is.
+    template<Asset T>
+    auto reserve(assets::AssetId id) -> assets::AssetRef<T>
+    {
+        return assets::AssetRef<T>{ id, slotOf<T>(id) };
+    }
+
+    /// @brief The slots that left Pending through a fill or a failure outside a load of their own ID since the last
+    ///        call, in that order: the assets whose users skipped them while they were pending. An ID that left Pending
+    ///        as two types is listed for each.
+    auto takeReadied() -> std::vector<ReadiedAsset>
+    {
+        m_mainThread.assertSameThread();
+        return std::exchange(m_readied, {});
     }
 
     /// @brief load for the asset type named 'assetType', known only at run time (a reflected AssetRef field's,
@@ -152,7 +186,7 @@ public:
         return entry->second.load(*this, id);
     }
 
-    /// @brief The slot of 'id' as a T, if it was loaded, failed or filled.
+    /// @brief The slot of 'id' as a T, if it was loaded, failed, filled or reserved.
     template<Asset T>
     [[nodiscard]] auto find(assets::AssetId id) const -> std::optional<assets::AssetRef<T>>
     {
@@ -166,10 +200,12 @@ public:
     }
 
     /// @brief Puts 'value' in the slot of 'id' as a T, ready: an asset made at run time, or a part a loader made
-    ///        (a model's meshes). A slot that exists keeps its references and gets the new value.
+    ///        (a model's meshes), or one that became ready later. A slot that exists keeps its references and gets the new
+    ///        value. A pending (reserved) slot filled outside a load of 'id' is recorded for takeReadied.
     template<Asset T>
     auto fill(assets::AssetId id, std::shared_ptr<T> value) -> assets::AssetRef<T>
     {
+        recordReadied<T>(id);
         const auto slot = slotOf<T>(id);
         slot->state = assets::AssetState::Ready;
         slot->value = std::move(value);
@@ -294,6 +330,22 @@ private:
         return true;
     }
 
+    // Records that the slot of 'id' as a T leaves Pending, if it has one that is pending (reserved) and the load running
+    // is not of 'id' as a T. Called before the slot changes: a slot that fill or fail creates was never handed out.
+    template<Asset T>
+    void recordReadied(assets::AssetId id)
+    {
+        const auto type = m_types.find(typeid(T));
+        if (type == m_types.end())
+            return;
+        const auto slot = type->second.slots.find(id);
+        if (slot == type->second.slots.end() || !type->second.pending(slot->second.get()))
+            return;
+        if (std::ranges::contains(m_loading, std::pair<std::type_index, assets::AssetId>{ typeid(T), id }))
+            return;
+        m_readied.push_back({ id, T::assetType });
+    }
+
     template<Asset T>
     auto slotOf(assets::AssetId id) -> std::shared_ptr<assets::AssetSlot<T>>
     {
@@ -309,6 +361,7 @@ private:
     {
         if (log)
             logFailure(T::assetType, id, message, fallback != nullptr);
+        recordReadied<T>(id);
         const auto slot = slotOf<T>(id);
         slot->state = assets::AssetState::Failed;
         slot->value = std::move(fallback);
@@ -332,7 +385,9 @@ private:
     static void logReloadFailure(std::string_view assetType, assets::AssetId id, const std::string& message);
 
     std::unordered_map<std::type_index, TypeEntry> m_types;
-    std::map<std::string, std::type_index, std::less<>> m_names; // The asset type names that have a loader
-    core::ThreadCheck m_mainThread;                              // The thread that created the cache
+    std::map<std::string, std::type_index, std::less<>> m_names;        // The asset type names that have a loader
+    std::vector<std::pair<std::type_index, assets::AssetId>> m_loading; // The loads running, of each type and ID
+    std::vector<ReadiedAsset> m_readied;                                // Since the last takeReadied
+    core::ThreadCheck m_mainThread;                                     // The thread that created the cache
 };
 }
