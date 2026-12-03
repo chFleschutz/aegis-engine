@@ -436,7 +436,11 @@ implemented synchronously first; the slot lets hot reload swap contents.
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` loads every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::loadSlot`), so a field
   of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
-  default one.
+  default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`,
+  `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the import cache, decoding) on copies of the
+  entry, its path and a model's sidecar, and never calls the device, fills a slot or writes the database or a
+  sidecar; the upload creates the GPU objects and registers a model's parts. Both still run on the calling thread
+  until #260 moves the prepare to a worker.
 - **Hot reload (#143):** the editor polls `AssetLibrary::rescan` about twice a second at the frame's safe point and
   gives the changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
   their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A
