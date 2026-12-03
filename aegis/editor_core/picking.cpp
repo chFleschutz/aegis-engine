@@ -31,7 +31,7 @@ auto intersect(const Ray& ray, const Sphere& sphere) -> std::optional<float>
     const float b = math::dot(offset, ray.direction);
     const float c = math::dot(offset, offset) - sphere.radius * sphere.radius;
     if (c <= 0.0f)
-        return 0.0f; // Inside
+        return -b + std::sqrt(b * b - c); // Inside: where the ray leaves, so what is in front of the camera ranks nearer
     if (b > 0.0f)
         return std::nullopt; // Outside and pointing away
     const float discriminant = b * b - c;
@@ -44,12 +44,16 @@ auto pickNearest(const Ray& ray, std::span<const PickTarget> targets) -> std::op
 {
     std::optional<StableId> nearest;
     float nearestDistance = std::numeric_limits<float>::max();
+    float nearestRadius = std::numeric_limits<float>::max();
     for (const auto& target : targets)
     {
         const auto distance = intersect(ray, target.bounds);
-        if (distance && *distance < nearestDistance)
+        if (!distance)
+            continue;
+        if (*distance < nearestDistance || (*distance == nearestDistance && target.bounds.radius < nearestRadius))
         {
             nearestDistance = *distance;
+            nearestRadius = target.bounds.radius;
             nearest = target.id;
         }
     }

@@ -41,10 +41,12 @@ struct PickIcon
 /// @brief The smallest sphere that holds both 'a' and 'b'.
 [[nodiscard]] auto enclose(const Sphere& a, const Sphere& b) -> Sphere;
 
-/// @brief The distance along 'ray' at which it enters 'sphere'; 0 if it starts inside, none if it misses.
+/// @brief The distance along 'ray' at which it enters 'sphere'; where it leaves if it starts inside, none if it misses.
 [[nodiscard]] auto intersect(const Ray& ray, const Sphere& sphere) -> std::optional<float>;
 
-/// @brief The target whose sphere 'ray' enters first, or none.
+/// @brief The target whose sphere 'ray' enters first, or none. A sphere the ray starts inside counts from where the ray
+///        leaves it, so a mesh in front of the camera beats a large one around it; at an equal distance the smaller
+///        sphere wins.
 [[nodiscard]] auto pickNearest(const Ray& ray, std::span<const PickTarget> targets) -> std::optional<StableId>;
 
 /// @brief The icon closest to 'cursor' among those it is within the radius of, or none.
