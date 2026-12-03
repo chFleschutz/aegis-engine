@@ -48,6 +48,9 @@ struct AssetLoader
 /// ID as two types (a model file as a Model and as a Scene) gives two slots. A reload loads an ID again into the slots
 /// it has, so every reference sees the new contents (hot reload).
 ///
+/// Slots are strong: a loaded asset stays until collect() erases the slots nothing outside the cache holds (a scene
+/// switch calls it), and loading a collected ID again loads it anew under the same ID.
+///
 /// Only the thread that created the cache writes its slots (a load, fill or reload): the main thread, which publishes
 /// what workers made at the safe point. A debug build asserts it (docs/adr/0014-main-thread-owns-the-device.md).
 class AssetCache
@@ -172,6 +175,40 @@ public:
         return assets::AssetRef<T>{ id, slot };
     }
 
+    /// @brief Erases the slots, of every asset type, that nothing outside the cache holds, and repeats until none is
+    ///        left: the assets they hold are freed once their last user lets go, and the slots they held (a model's
+    ///        meshes) may go in the next round. A slot is kept while a reference holds it, and a ready one also while
+    ///        anything else holds its asset (a texture that a kept material holds), so a later load of its ID does
+    ///        not make a second copy and a reload still reaches it. A failed slot's asset is its loader's shared
+    ///        fallback, which keeps it no longer than its references do.
+    /// @return How many slots it erased.
+    auto collect() -> std::size_t
+    {
+        m_mainThread.assertSameThread();
+        std::size_t erased = 0;
+        for (std::size_t round = 1; round != 0;)
+        {
+            round = 0;
+            for (auto& [index, type] : m_types)
+            {
+                round += std::erase_if(type.slots, [&type](const auto& slot) {
+                    return slot.second.use_count() == 1 && !type.valueHeld(slot.second.get());
+                });
+            }
+            erased += round;
+        }
+        return erased;
+    }
+
+    /// @brief How many slots the cache holds, of every asset type: what collect() erases from.
+    [[nodiscard]] auto slotCount() const -> std::size_t
+    {
+        std::size_t count = 0;
+        for (const auto& [index, type] : m_types)
+            count += type.slots.size();
+        return count;
+    }
+
 private:
     struct TypeEntry
     {
@@ -180,6 +217,7 @@ private:
         std::string_view name;                                                  // T::assetType
         std::function<bool(AssetCache&, assets::AssetId, bool)> reload;         // reloadAs<T>, once T has a loader
         bool (*pending)(const void* slot){ nullptr };                           // Whether an AssetSlot<T> is pending
+        bool (*valueHeld)(const void* slot){ nullptr };                         // Whether a ready AssetSlot<T>'s asset has other owners
         std::shared_ptr<void> (*load)(AssetCache&, assets::AssetId){ nullptr }; // load<T>, giving its slot
     };
 
@@ -189,6 +227,10 @@ private:
         auto& entry = m_types[typeid(T)];
         entry.name = T::assetType;
         entry.pending = [](const void* slot) { return static_cast<const assets::AssetSlot<T>*>(slot)->state == assets::AssetState::Pending; };
+        entry.valueHeld = [](const void* slot) {
+            const auto* typed = static_cast<const assets::AssetSlot<T>*>(slot);
+            return typed->state == assets::AssetState::Ready && typed->value.use_count() > 1;
+        };
         entry.load = [](AssetCache& cache, assets::AssetId id) -> std::shared_ptr<void> { return cache.load<T>(id).slot(); };
         return entry;
     }

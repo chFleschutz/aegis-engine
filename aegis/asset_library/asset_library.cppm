@@ -48,6 +48,9 @@ struct ReloadResult
 /// scene of this library. To change one object only, give it its own asset first (copyMaterial,
 /// createMaterial).
 ///
+/// A loaded or added asset stays until collect() finds nothing holding it (the engine collects on a scene switch);
+/// loading its ID again then loads it anew.
+///
 /// Failures of setup are returned; failures of loading are not (see AssetRef::state).
 class AssetLibrary
 {
@@ -218,11 +221,22 @@ public:
     ///        new instances of it keep the old tree, and placed scenes are not updated entity by entity.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
 
+    /// @brief Releases the assets that only the library still holds (AssetCache::collect): their slots go, and their
+    ///        GPU objects are freed once their last user lets go (deferred), so call it once what referenced them is gone
+    ///        (Engine::newScene, after the old world is reset). The library's own references go first when nothing
+    ///        else uses them (the fallback material); defaultEnvironment() and the default assets (defaults()) stay.
+    ///        A collected ID loads again on its next load, under the same ID.
+    /// @return How many slots it erased.
+    auto collect() -> std::size_t;
+
+    /// @brief How many asset slots the library holds, of every asset type (AssetCache::slotCount).
+    [[nodiscard]] auto slotCount() const -> std::size_t { return m_cache->slotCount(); }
+
     [[nodiscard]] auto defaults() const -> const assets::DefaultAssets& { return *m_defaults; }
     [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return *m_database; }
     [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return *m_importCache; }
 
-    /// @brief A black sky; scenes replace it with an environment loaded by ID.
+    /// @brief A black sky; scenes replace it with an environment loaded by ID. Its slot is never collected.
     [[nodiscard]] auto defaultEnvironment() -> assets::AssetRef<assets::Environment>;
 
     AssetLibrary(AssetLibrary&&) noexcept;
