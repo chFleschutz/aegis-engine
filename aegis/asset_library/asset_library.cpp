@@ -225,10 +225,15 @@ public:
 
     auto collect() -> std::size_t
     {
-        // The fallback material holds the checker texture; the next failed material makes it again
+        // The fallback material holds the checker texture; the next failed material makes it again. The failed
+        // material slots that hold it go in the first collect, then the checker in a second one.
+        auto erased = m_cache.collect();
         if (m_fallbackMaterial.use_count() == 1)
+        {
             m_fallbackMaterial.reset();
-        return m_cache.collect();
+            erased += m_cache.collect();
+        }
+        return erased;
     }
 
     auto applyMaterialFile(AssetId id, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>

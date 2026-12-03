@@ -31,6 +31,9 @@ struct SceneResult
     std::size_t slotsBefore{ 0 };     // --unload: the asset library's slots before the scene loaded
 };
 
+// --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
+constexpr assets::AssetId missingMaterial{ 0x7e5a1c3b9d2f4068 };
+
 // --views: the views, by name; the main one renders through the main camera.
 constexpr std::string_view mainView{ "Main" };
 constexpr std::string_view sideView{ "Side" };
@@ -1167,14 +1170,19 @@ private:
 
     // --unload: a third of the way in, the main world switches to an empty scene (Engine::newScene), which must release
     // what the scene loaded: the asset library holds as many slots as before the scene loaded. At two thirds the scene
-    // loads again under the same IDs, into as many slots as the first time, and renders to the last frame (which
-    // --compare checks against the plain scene's reference). The frames between render the empty world. Called once per
+    // loads again under the same IDs, into as many slots as the first time, and renders to the last frame, which the
+    // offscreen frame check reads back (and --compare, if given). The frames between render the empty world. Called once per
     // frame at the safe point, before the world's update; without a frame count (a windowed run until closed) nothing
     // switches.
     auto checkUnload() -> std::expected<void, std::string>
     {
         if (m_frame == 0)
+        {
             m_loadedSlots = m_engine->assets().slotCount();
+            // A material that fails to load: its fallback material and the checker texture it holds must go too
+            if (m_engine->assets().loadMaterial(missingMaterial).state() != assets::AssetState::Failed)
+                return std::unexpected{ std::format("material {} loaded, expected it to fail", missingMaterial) };
+        }
         if (m_options.frames == 0)
             return {};
         if (m_frame == m_options.frames / 3)
