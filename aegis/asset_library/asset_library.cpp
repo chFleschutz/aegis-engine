@@ -30,14 +30,12 @@ auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
 class AssetLibrary::Impl
 {
 public:
-    // What a loader returns: the asset, or why it failed.
-    template<class T>
-    using Loaded = std::expected<std::shared_ptr<T>, std::string>;
     // What a loader's prepare step returns: the CPU data its upload step takes, or why it failed.
     template<class T>
     using Prepared = std::expected<T, std::string>;
 
-    // 'device', 'bakeEnvironment' and 'jobs' are null and empty for a library without a device
+    // 'device' and 'bakeEnvironment' are null and empty for a library without a device; with 'jobs', requests load in
+    // the background
     Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
         assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs) :
         m_device{ device },
@@ -46,7 +44,8 @@ public:
         m_bakeEnvironment{ std::move(bakeEnvironment) },
         m_database{ std::move(database) },
         m_importCache{ std::move(importCache) },
-        m_jobs{ jobs }
+        m_jobs{ jobs },
+        m_cache{ jobs }
     {
     }
 
@@ -107,30 +106,32 @@ public:
             // A reloaded texture keeps its object and descriptors, which materials hold
             m_cache.registerLoader<assets::Texture>({
                 .load = [this](AssetId id) { return loadTexture(id); },
+                .prepare = [this](AssetId id) { return requestTexture(id); },
                 .fallback = [this](AssetId id) { return id != assets::engine::checker ? m_cache.load<assets::Texture>(assets::engine::checker).shared() : nullptr; },
                 .update = [this](assets::Texture& loaded, std::shared_ptr<assets::Texture> fresh) { return updateTexture(loaded, std::move(fresh)); },
             }),
             m_cache.registerLoader<assets::StaticMesh>({
                 .load = [this](AssetId id) { return loadPart<assets::StaticMesh>(id, "mesh"); },
+                .prepare = [this](AssetId id) { return requestPart<assets::StaticMesh>(id); },
                 .fallback = [this](AssetId) { return cubeMesh(); },
             }),
             m_cache.registerLoader<assets::Material>({
                 .load = [this](AssetId id) { return loadMaterial(id); },
+                .prepare = [this](AssetId id) { return requestPart<assets::Material>(id); }, // A material file loads at once (#601)
                 .fallback = [this](AssetId) { return fallbackMaterial(); },
             }),
             m_cache.registerLoader<assets::Environment>({
                 .load = [this](AssetId id) { return loadEnvironment(id); },
+                .prepare = [this](AssetId id) { return requestEnvironment(id); },
                 .fallback = [this](AssetId) { return blackEnvironment(); },
             }),
             m_cache.registerLoader<assets::Model>({
                 .load = [this](AssetId id) { return loadModel(id); },
+                .prepare = [this](AssetId id) { return requestModel(id); },
                 .fallback = [this](AssetId id) { return id != assets::engine::cube ? m_cache.load<assets::Model>(assets::engine::cube).shared() : nullptr; },
             }),
-            m_cache.registerLoader<assets::AudioClip>({
-                .load = [this](AssetId id) { return loadAudioClip(id); },
-                .fallback = {}, // A missing clip is silent
-            }),
-            m_cache.registerLoader<assets::CollisionMesh>({ .load = [this](AssetId id) { return loadCollisionMesh(id); } }),
+            m_cache.registerLoader<assets::AudioClip>(audioClipLoader()), // A missing clip is silent
+            m_cache.registerLoader<assets::CollisionMesh>(collisionMeshLoader()),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
             // file's scene was logged by its model.
             m_cache.registerLoader<serialize::Scene>({
@@ -167,7 +168,7 @@ public:
         return scene;
     }
 
-    // Loads the assets a component read from a scene file names by ID only (a reference without a slot): every
+    // Requests the assets a component read from a scene file names by ID only (a reference without a slot): every
     // AssetRef field of its type, through the asset loader of the field's asset type.
     auto resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types) -> void
     {
@@ -187,7 +188,7 @@ public:
             const auto id = std::get<std::uint64_t>(field.getter(component));
             if (id == 0)
                 continue;
-            if (auto slot = m_cache.loadSlot(field.assetType, AssetId{ id }))
+            if (auto slot = m_cache.requestSlot(field.assetType, AssetId{ id }))
                 field.assetSlot->setSlot(component, std::move(slot));
             else
                 log::warn("Cannot load asset {} of field '{}' of '{}': no asset loader for the asset type '{}'", AssetId{ id }, field.name, type.name, field.assetType);
@@ -287,6 +288,16 @@ private:
         return {};
     }
 
+    // The loaders of the types without GPU objects, which load with or without a device.
+    auto audioClipLoader() -> AssetLoader<assets::AudioClip>
+    {
+        return { .load = [this](AssetId id) { return loadAudioClip(id); }, .prepare = [this](AssetId id) { return requestAudioClip(id); } };
+    }
+    auto collisionMeshLoader() -> AssetLoader<assets::CollisionMesh>
+    {
+        return { .load = [this](AssetId id) { return loadCollisionMesh(id); }, .prepare = [this](AssetId id) { return requestCollisionMesh(id); } };
+    }
+
     // A GPU type's loader in a library without a device: every load fails, with no fallback.
     template<class T>
     static auto noDeviceLoader() -> AssetLoader<T>
@@ -303,8 +314,8 @@ private:
             m_cache.registerLoader<assets::Material>(noDeviceLoader<assets::Material>()),
             m_cache.registerLoader<assets::Environment>(noDeviceLoader<assets::Environment>()),
             m_cache.registerLoader<assets::Model>(noDeviceLoader<assets::Model>()),
-            m_cache.registerLoader<assets::AudioClip>({ .load = [this](AssetId id) { return loadAudioClip(id); } }),
-            m_cache.registerLoader<assets::CollisionMesh>({ .load = [this](AssetId id) { return loadCollisionMesh(id); } }),
+            m_cache.registerLoader<assets::AudioClip>(audioClipLoader()),
+            m_cache.registerLoader<assets::CollisionMesh>(collisionMeshLoader()),
             m_cache.registerLoader<serialize::Scene>({
                 .load = [this](AssetId id) { return loadSceneAsset(id); },
                 .fallback = [this](AssetId id) { return sceneFallback(id); },
@@ -414,9 +425,206 @@ private:
     // A file's loader looks up its entry, then runs a prepare step and an upload step. The prepare (prepareTexture,
     // prepareModel, ...) does the CPU work: it reads the import cache, writing its entries, and decodes. It calls no
     // device, fills no slot and writes neither the database nor a sidecar, and it takes copies of what it reads from
-    // the database (the entry, its absolute path, a model's sidecar), so it can run on a worker (#260). The upload
+    // the database (the entry, its absolute path, a model's sidecar), so it can run on a worker. The upload
     // (uploadTexture, uploadModel, ...) creates the GPU objects and does the bookkeeping that belongs on the calling
     // thread; for a type without GPU objects it passes the prepared asset through.
+    //
+    // A load (loadTexture, ...) runs the three on the calling thread. A request's prepare step (requestTexture, ...,
+    // AssetLoader::prepare) looks up the entry on the main thread and gives the cache a job that runs the prepare on a
+    // worker; the upload it hands back runs at the safe point, finding the entry again by ID (uploadEntry), since the
+    // database may change meanwhile (addFile, a rescan).
+
+    // The entry of 'id' for an upload step, which finds it again: it fails if the entry left the database since the
+    // request.
+    auto uploadEntry(AssetId id) const -> std::expected<assets::AssetEntry, std::string>
+    {
+        const auto* found = m_database.find(id);
+        if (!found)
+            return std::unexpected{ "it left the asset database while it loaded" };
+        return *found;
+    }
+
+    // The main entry of the file 'id' if 'importer' imports it, or why it is none ('what' names the kind of file).
+    auto fileEntry(AssetId id, std::string_view importer, std::string_view what) const -> std::expected<assets::AssetEntry, std::string>
+    {
+        const auto* found = m_database.find(id);
+        if (!found)
+            return std::unexpected{ "no asset has this ID" };
+        if (!found->key.empty() || assets::importerFor(found->path) != importer)
+            return std::unexpected{ std::format("'{}' is not {}", found->path, what) };
+        return *found;
+    }
+
+    // A request of a part of a model file (a mesh, a material or an embedded texture) requests its model, whose request
+    // reserves its parts' slots and whose upload fills them: the cache then returns the part's slot. Anything else (a
+    // material file, an unknown ID, a part the model's sidecar does not list) loads at once.
+    template<class T>
+    auto requestPart(AssetId id) -> std::expected<AssetJob<T>, std::string>
+    {
+        const auto* entry = m_database.find(id);
+        if (!entry || entry->key.empty())
+            return AssetJob<T>{};
+        if (const auto owner = m_database.find(entry->root, entry->path))
+            (void)m_cache.request<assets::Model>(*owner);
+        return AssetJob<T>{};
+    }
+
+    auto requestTexture(AssetId id) -> std::expected<AssetJob<assets::Texture>, std::string>
+    {
+        if (const auto* found = m_database.find(id); found && !found->key.empty())
+            return requestPart<assets::Texture>(id);
+        auto entry = fileEntry(id, "texture", "a texture file");
+        if (!entry)
+            return std::unexpected{ std::move(entry.error()) };
+        return AssetJob<assets::Texture>{
+            .run = [this, id, entry = *entry, path = m_database.absolutePath(*entry)]() -> std::expected<AssetUpload<assets::Texture>, std::string> {
+                auto data = prepareTexture(entry, path);
+                if (!data)
+                    return std::unexpected{ std::move(data.error()) };
+                return AssetUpload<assets::Texture>{
+                    .upload = [this, id, data = std::make_shared<assets::TextureData>(std::move(*data))]() -> Loaded<assets::Texture> {
+                        const auto found = uploadEntry(id);
+                        if (!found)
+                            return std::unexpected{ found.error() };
+                        return uploadTexture(*found, *data);
+                    },
+                };
+            },
+        };
+    }
+
+    auto requestAudioClip(AssetId id) -> std::expected<AssetJob<assets::AudioClip>, std::string>
+    {
+        auto entry = fileEntry(id, "audio", "an audio file");
+        if (!entry)
+            return std::unexpected{ std::move(entry.error()) };
+        return AssetJob<assets::AudioClip>{
+            .run = [this, id, entry = *entry, path = m_database.absolutePath(*entry)]() -> std::expected<AssetUpload<assets::AudioClip>, std::string> {
+                auto clip = prepareAudioClip(entry, path);
+                if (!clip)
+                    return std::unexpected{ std::move(clip.error()) };
+                return AssetUpload<assets::AudioClip>{
+                    .upload = [this, id, clip = std::move(*clip)]() -> Loaded<assets::AudioClip> {
+                        if (const auto found = uploadEntry(id); !found)
+                            return std::unexpected{ found.error() };
+                        return uploadAudioClip(clip);
+                    },
+                };
+            },
+        };
+    }
+
+    auto requestEnvironment(AssetId id) -> std::expected<AssetJob<assets::Environment>, std::string>
+    {
+        auto entry = fileEntry(id, "environment", "an environment file");
+        if (!entry)
+            return std::unexpected{ std::move(entry.error()) };
+        if (!m_bakeEnvironment)
+            return std::unexpected{ "the asset library has no environment baker" };
+        return AssetJob<assets::Environment>{
+            .run = [this, id, entry = *entry, path = m_database.absolutePath(*entry)]() -> std::expected<AssetUpload<assets::Environment>, std::string> {
+                auto equirect = prepareEnvironment(entry, path);
+                if (!equirect)
+                    return std::unexpected{ std::move(equirect.error()) };
+                return AssetUpload<assets::Environment>{
+                    .upload = [this, id, equirect = std::make_shared<assets::TextureData>(std::move(*equirect))]() -> Loaded<assets::Environment> {
+                        const auto found = uploadEntry(id);
+                        if (!found)
+                            return std::unexpected{ found.error() };
+                        return uploadEnvironment(*found, *equirect);
+                    },
+                };
+            },
+        };
+    }
+
+    auto requestCollisionMesh(AssetId id) -> std::expected<AssetJob<assets::CollisionMesh>, std::string>
+    {
+        auto source = collisionSource(id);
+        if (!source)
+            return std::unexpected{ std::move(source.error()) };
+        return AssetJob<assets::CollisionMesh>{
+            .run = [this, id, source = std::make_shared<CollisionSource>(std::move(*source))]() -> std::expected<AssetUpload<assets::CollisionMesh>, std::string> {
+                auto collision = prepareCollisionMesh(source->part, source->owner, source->ownerPath, source->sidecar);
+                if (!collision)
+                    return std::unexpected{ std::move(collision.error()) };
+                return AssetUpload<assets::CollisionMesh>{
+                    .upload = [this, id, collision = std::move(*collision)]() -> Loaded<assets::CollisionMesh> {
+                        if (const auto found = uploadEntry(id); !found)
+                            return std::unexpected{ found.error() };
+                        return uploadCollisionMesh(collision);
+                    },
+                };
+            },
+        };
+    }
+
+    // A model's request reserves the slots of the parts its sidecar names (the database's entries of its file), which
+    // its upload fills; its external textures are requested once its import is done, and its upload waits for them.
+    auto requestModel(AssetId id) -> std::expected<AssetJob<assets::Model>, std::string>
+    {
+        const auto* found = m_database.find(id);
+        if (!found)
+            return std::unexpected{ "no asset has this ID" };
+        const auto entry = *found;
+        if (!isModelFile(entry))
+            return std::unexpected{ std::format("'{}' is not a model file", entry.path) };
+
+        auto sidecar = std::make_shared<ModelSidecar>(readModelSidecar(entry));
+        std::vector<TypedAssetId> parts;
+        const auto reserve = [&]<class T>(AssetId part) {
+            (void)m_cache.reserve<T>(part);
+            parts.push_back(TypedAssetId::of<T>(part));
+        };
+        for (const auto& part : m_database.entries())
+        {
+            if (part.root != entry.root || part.path != entry.path || part.key.empty())
+                continue;
+            if (part.type == assets::Texture::assetType)
+                reserve.template operator()<assets::Texture>(part.id);
+            else if (part.type == assets::Material::assetType)
+                reserve.template operator()<assets::Material>(part.id);
+            else if (part.type == assets::StaticMesh::assetType)
+                reserve.template operator()<assets::StaticMesh>(part.id);
+        }
+        return AssetJob<assets::Model>{
+            .run = [this, id, entry, path = m_database.absolutePath(entry), sidecar]() -> std::expected<AssetUpload<assets::Model>, std::string> {
+                auto prepared = prepareModel(entry, path, sidecar->sidecar);
+                if (!prepared)
+                    return std::unexpected{ std::move(prepared.error()) };
+                auto model = std::make_shared<PreparedModelFile>(std::move(*prepared));
+                return AssetUpload<assets::Model>{
+                    .request = [this, id, model] { return requestExternalImages(id, model->model.model); },
+                    .upload = [this, id, model, sidecar]() -> Loaded<assets::Model> {
+                        const auto found = uploadEntry(id);
+                        if (!found)
+                            return std::unexpected{ found.error() };
+                        return uploadModel(*found, std::move(*model), std::move(*sidecar));
+                    },
+                };
+            },
+            .fills = std::move(parts),
+        };
+    }
+
+    // Resolves the external images of the model 'id' to their textures' IDs and requests them: what its upload waits for.
+    auto requestExternalImages(AssetId id, assets::ModelData& model) -> std::vector<TypedAssetId>
+    {
+        const auto* found = m_database.find(id);
+        if (!found)
+            return {};             // Its upload fails
+        const auto entry = *found; // A copy: a request may load a model, which moves the database's entries
+        assets::resolveExternalImages(m_database, entry, model);
+        std::vector<TypedAssetId> textures;
+        for (const auto& image : model.images)
+        {
+            if (!image.texture.valid())
+                continue;
+            (void)m_cache.request<assets::Texture>(image.texture);
+            textures.push_back(TypedAssetId::of<assets::Texture>(image.texture));
+        }
+        return textures;
+    }
 
     auto loadTexture(AssetId id) -> Loaded<assets::Texture>
     {
@@ -480,14 +688,11 @@ private:
     // The file's bytes come from the import cache unchanged and are decoded into memory on every load.
     auto loadAudioClip(AssetId id) -> Loaded<assets::AudioClip>
     {
-        const auto* found = m_database.find(id);
-        if (!found)
-            return std::unexpected{ "no asset has this ID" };
-        const auto entry = *found;
-        if (!entry.key.empty() || assets::importerFor(entry.path) != "audio")
-            return std::unexpected{ std::format("'{}' is not an audio file", entry.path) };
+        const auto entry = fileEntry(id, "audio", "an audio file");
+        if (!entry)
+            return std::unexpected{ entry.error() };
 
-        auto clip = prepareAudioClip(entry, m_database.absolutePath(entry));
+        auto clip = prepareAudioClip(*entry, m_database.absolutePath(*entry));
         if (!clip)
             return std::unexpected{ std::move(clip.error()) };
         return uploadAudioClip(std::move(*clip));
@@ -515,10 +720,30 @@ private:
     // the key its StaticMesh has: no device, and none of the model's GPU parts are made.
     auto loadCollisionMesh(AssetId id) -> Loaded<assets::CollisionMesh>
     {
+        const auto source = collisionSource(id);
+        if (!source)
+            return std::unexpected{ source.error() };
+        auto collision = prepareCollisionMesh(source->part, source->owner, source->ownerPath, source->sidecar);
+        if (!collision)
+            return std::unexpected{ std::move(collision.error()) };
+        return uploadCollisionMesh(std::move(*collision));
+    }
+
+    // What prepareCollisionMesh reads: copies of the mesh part's entry, its model file's and its sidecar.
+    struct CollisionSource
+    {
+        assets::AssetEntry part;
+        assets::AssetEntry owner;
+        std::filesystem::path ownerPath;
+        assets::Sidecar sidecar;
+    };
+
+    auto collisionSource(AssetId id) const -> std::expected<CollisionSource, std::string>
+    {
         const auto* found = m_database.find(id);
         if (!found)
             return std::unexpected{ "no asset has this ID" };
-        const auto part = *found;
+        const auto& part = *found;
         if (part.key.empty())
             return std::unexpected{ std::format("'{}' is a file, not a mesh part", part.path) };
         if (part.type != assets::StaticMesh::assetType)
@@ -527,11 +752,7 @@ private:
         const auto* owner = ownerId ? m_database.find(*ownerId) : nullptr;
         if (!owner || !isModelFile(*owner))
             return std::unexpected{ std::format("'{}' is not a model file", part.path) };
-
-        auto collision = prepareCollisionMesh(part, *owner, m_database.absolutePath(*owner), readModelSidecar(*owner).sidecar);
-        if (!collision)
-            return std::unexpected{ std::move(collision.error()) };
-        return uploadCollisionMesh(std::move(*collision));
+        return CollisionSource{ .part = part, .owner = *owner, .ownerPath = m_database.absolutePath(*owner), .sidecar = readModelSidecar(*owner).sidecar };
     }
 
     // The whole load of the mesh part 'part' of the model file 'owner' at 'ownerPath', whose sidecar is 'sidecar': a
@@ -574,19 +795,16 @@ private:
 
     auto loadEnvironment(AssetId id) -> Loaded<assets::Environment>
     {
-        const auto* found = m_database.find(id);
-        if (!found)
-            return std::unexpected{ "no asset has this ID" };
-        const auto entry = *found;
-        if (!entry.key.empty() || assets::importerFor(entry.path) != "environment")
-            return std::unexpected{ std::format("'{}' is not an environment file", entry.path) };
+        const auto entry = fileEntry(id, "environment", "an environment file");
+        if (!entry)
+            return std::unexpected{ entry.error() };
         if (!m_bakeEnvironment)
             return std::unexpected{ "the asset library has no environment baker" };
 
-        auto equirect = prepareEnvironment(entry, m_database.absolutePath(entry));
+        auto equirect = prepareEnvironment(*entry, m_database.absolutePath(*entry));
         if (!equirect)
             return std::unexpected{ std::move(equirect.error()) };
-        return uploadEnvironment(entry, *equirect);
+        return uploadEnvironment(*entry, *equirect);
     }
 
     // The equirectangular map of the environment file 'entry' at 'path', from the import cache.
@@ -637,6 +855,8 @@ private:
         auto prepared = prepareModel(entry, m_database.absolutePath(entry), sidecar.sidecar);
         if (!prepared)
             return std::unexpected{ std::move(prepared.error()) };
+        // External images are textures of their own, loaded and shared by their own IDs
+        assets::resolveExternalImages(m_database, entry, prepared->model.model);
         return uploadModel(entry, std::move(*prepared), std::move(sidecar));
     }
 
@@ -660,11 +880,10 @@ private:
         return PreparedModelFile{ .model = std::move(*model), .keys = std::move(keys), .imageKeys = std::move(*imageKeys), .shape = std::move(shape) };
     }
 
-    // Uploads a prepared model file, whose sidecar is 'sidecar', and registers its parts.
+    // Uploads a prepared model file, whose sidecar is 'sidecar' and whose external images are resolved
+    // (assets::resolveExternalImages), and registers its parts. A request published its external textures already.
     auto uploadModel(const assets::AssetEntry& entry, PreparedModelFile prepared, ModelSidecar sidecar) -> Loaded<assets::Model>
     {
-        // External images are textures of their own, loaded and shared by their own IDs
-        assets::resolveExternalImages(m_database, entry, prepared.model.model);
         const auto externalTexture = [this](const assets::ModelImage& image) {
             return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
         };
@@ -951,12 +1170,12 @@ private:
     EnvironmentBaker m_bakeEnvironment; // Empty for a library without a device, or without a baker
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
-    core::JobSystem* m_jobs; // Imports a model's parts in parallel; null on the calling thread
+    core::JobSystem* m_jobs; // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
     const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
     std::unordered_set<AssetId>* m_filledParts{ nullptr }; // While reload reloads a model file: the parts its load filled
-    AssetCache m_cache;
+    AssetCache m_cache;                                    // Last, so it goes first: it waits for its jobs, which read the import cache
 };
 
 auto describe(const AssetLibraryError& error) -> std::string
@@ -1072,12 +1291,12 @@ auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, Asset
     return AssetLibrary{ std::move(impl) };
 }
 
-auto AssetLibrary::create(const Sources& sources) -> std::expected<AssetLibrary, AssetLibraryError>
+auto AssetLibrary::create(const Sources& sources, core::JobSystem* jobs) -> std::expected<AssetLibrary, AssetLibraryError>
 {
     auto database = scanSources(sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), nullptr);
+    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), jobs);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
