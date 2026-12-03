@@ -184,4 +184,31 @@ auto pickNavigationAxis(std::span<const NavigationAxis> axes, const math::Float2
     }
     return std::nullopt;
 }
+
+auto hasFlyInput(const CameraInput& input) -> bool
+{
+    return input.move != math::Float3{ 0.0f } || input.wheel != 0.0f;
+}
+
+void FlyClick::press(const math::Float2& cursor)
+{
+    m_pressedAt = cursor;
+    m_travel = 0.0f;
+    m_flew = false;
+}
+
+void FlyClick::hold(const math::Float2& cursor, const CameraInput& input)
+{
+    if (!m_pressedAt)
+        return;
+    m_travel = std::max(m_travel, math::length(cursor - *m_pressedAt));
+    m_flew = m_flew || hasFlyInput(input);
+}
+
+auto FlyClick::release(float threshold) -> bool
+{
+    const bool click = m_pressedAt && m_travel < threshold && !m_flew;
+    m_pressedAt.reset();
+    return click;
+}
 }
