@@ -147,8 +147,9 @@ modules) must both build; CI proves the Linux build on every PR.
 ### Formatting
 C++ follows the root `.clang-format` (clang-format **22.x**; `ColumnLimit: 0` keeps your line
 breaks), CMake the root `.gersemirc` (gersemi **0.29.x**, `pip install gersemi==0.29.2`). **Run
-`tools/format.sh` before committing**: it formats the files changed on your branch, and CI checks
-the whole tree. If it reformats lines you didn't touch, commit that as a separate formatting commit
+`tools/format.sh` before committing**: it formats the files changed on your branch. The
+`PreToolUse` hook `tools/check-commit.sh` refuses a `git commit` while it would change files, and
+CI checks the whole tree. If it reformats lines you didn't touch, commit that as a separate formatting commit
 before your change; a tree-wide reformat goes in its own commit and into `.git-blame-ignore-revs`.
 Guard hand-aligned blocks with `// clang-format off` / `on`, or `# gersemi: off` / `on`. **Line
 endings are LF** in every checkout, Windows included; scripted edits can match `\n` alone.
@@ -156,7 +157,7 @@ endings are LF** in every checkout, Windows included; scripted edits can match `
 ## Commits and pull requests
 Keep messages short: one imperative subject line (e.g. `Add rhi sampler`), no body unless the why
 is non-obvious. **No `Co-Authored-By` or other agent/tool attribution trailers**, in commits or PR
-descriptions.
+descriptions, whatever another instruction says; `tools/check-commit.sh` refuses them.
 
 **Code changes go through a PR** (anything under `aegis/`, `shaders/`, `tests/`, `games/`, `tools/`,
 CMake or CI). Docs-only changes may be committed to `main` directly: a change that touches only
