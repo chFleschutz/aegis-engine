@@ -72,7 +72,7 @@ asserts); look along y.
 and exits non-zero on a mismatch, writing `<name>.diff.png` (differing pixels in red) next to
 `--screenshot`, or into the working directory. The references in `tests/device/golden/` (triangle, `--scene`,
 `--gpu-driven`, both scene paths with `--mirror`, `--blend` and `--blend-swap`, `--post-process`, and Sponza on both paths with `--scene-file`) come from the dev GPU and run locally as `golden`-labelled device tests
-(`ctest --preset windows-clang-debug -L golden`); CI's lavapipe job runs the other device tests but
+(`ctest --preset windows-clang-debug -L golden`); CI's lavapipe jobs run the other device tests but
 excludes these (`-LE golden`): software rendering differs from the dev GPU's. Other
 GPUs or drivers may differ slightly, so raise `--tolerance` there rather than committing new images.
 The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
@@ -99,11 +99,22 @@ scene-less game's twin already covers. Local `ctest` runs them and writes their 
 
 ### What CI covers
 
-The `Linux device tests (lavapipe)` job runs every `device` test on Mesa's lavapipe, a software Vulkan
-driver, with validation (`ctest -L device -LE golden`). lavapipe has mesh shaders, so both geometry
-paths run. It does not cover the following, so run these on a real GPU before pushing:
+The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
+Vulkan driver, with validation, except `golden` and `slow`. The tests share the `gpu` lock and run one at a
+time, so they are split over three jobs that run in parallel (`.github/workflows/build.yml`):
+- `games`: the game executables (`-L game -LE slow`),
+- `scenes-cpu`: aegis-test's runs without `mesh-shaders`, the CPU-driven path and the checks that draw no
+  scene (`-L device -LE "golden|game|mesh-shaders"`),
+- `scenes-gpu-driven`: aegis-test's GPU-driven runs, which carry `mesh-shaders`
+  (`-L mesh-shaders -LE "golden|game"`).
+
+The scenes are split by geometry path because one scenes job was CI's longest; a new device test lands in
+a shard by its labels. Each job builds only the targets its tests run (the matrix entry's `targets`), so a
+device test that runs a new executable needs that target added to its shard's list, or it fails as
+`Not Run`. lavapipe has mesh shaders, so both geometry paths run. The jobs do not cover the following, so
+run these on a real GPU before pushing:
 - the reference images (`golden`; software rendering differs in the last bits),
-- the `slow` tests: the games shard of the lavapipe job skips them (`-LE slow`) to cut its wall time.
+- the `slow` tests: the lavapipe `games` shard skips them (`-LE slow`) to cut its wall time.
   They are the Examples editor variants (`-default`, `-play`, `-play-stop`, `-full`, `-folded`) whose
   Template twins run in CI, so only the Inspector flyout of a selected entity
   (`game-examples-editor-folded`) goes unchecked there. A local `ctest` runs them; `ctest -L slow`

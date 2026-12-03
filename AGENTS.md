@@ -222,7 +222,8 @@ synchronization** validation, and a run is only verified if it exits 0.
   `aegis::Engine`; `--screenshot <png>` saves the last frame: look at it after render changes.
 - When surface, swapchain, acquire, present or platform code changed, also run the windowed
   `aegis-test --frames 600`: it exits by itself, and on Windows it also checks `platform::Input`.
-- CI's lavapipe job runs the `device` tests on a software driver. Reference images (`golden`), `slow`
-  tests, windowed runs, Windows drivers and timing need a real GPU before pushing.
+- CI's lavapipe jobs run the `device` tests on a software driver, in three shards (`games`,
+  `scenes-cpu`, `scenes-gpu-driven`), each building only what it runs. Reference images (`golden`),
+  `slow` tests, windowed runs, Windows drivers and timing need a real GPU before pushing.
 
 Flags, reference images, labels and what CI covers in detail: `tests/README.md`.

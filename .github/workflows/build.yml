@@ -76,19 +76,28 @@ jobs:
       matrix:
         config: [debug, release]
         lavapipe: [false]
-        # Two more debug builds that run the device tests on Mesa's lavapipe, a software Vulkan
+        # Three more debug builds that run the device tests on Mesa's lavapipe, a software Vulkan
         # driver, under validation. The tests share a `gpu` resource lock and run one at a time, so
-        # they are split over two jobs (the games, then everything else) to run in parallel. Not
-        # required checks (yet): they run as their own jobs.
+        # they are split over three jobs that run in parallel: `games`, and aegis-test's runs split by
+        # geometry path into `scenes-cpu` and `scenes-gpu-driven` (the `mesh-shaders` label every
+        # GPU-driven run carries), since one scenes job was CI's longest. Each builds only the targets its tests run (`targets`); a test
+        # whose executable isn't built fails as Not Run. Not required checks (yet).
         include:
           - config: debug
             lavapipe: true
             shard: games
             ctest_filter: -L game -LE slow
+            targets: Examples Examples-Editor Template Template-Editor
           - config: debug
             lavapipe: true
-            shard: scenes
-            ctest_filter: -L device -LE "golden|game"
+            shard: scenes-cpu
+            ctest_filter: -L device -LE "golden|game|mesh-shaders"
+            targets: aegis-test
+          - config: debug
+            lavapipe: true
+            shard: scenes-gpu-driven
+            ctest_filter: -L mesh-shaders -LE "golden|game"
+            targets: aegis-test
     env:
       PRESET: linux-clang-${{ matrix.config }}
     steps:
@@ -165,10 +174,11 @@ jobs:
           cmake --version
           cmake --preset "$PRESET"
 
+      # The lavapipe jobs build only their shard's targets; the unit tests build and run in `Linux (debug)`.
       - name: Build
-        run: cmake --build --preset "$PRESET"
+        run: cmake --build --preset "$PRESET" ${{ matrix.targets && format('--target {0}', matrix.targets) || '' }}
 
-      # The device tests need a GPU, which hosted runners lack (the lavapipe job runs them). The build
+      # The device tests need a GPU, which hosted runners lack (the lavapipe jobs run them). The build
       # runs spirv-val on every shader and fails on invalid SPIR-V; configure fails if CI finds no
       # spirv-val in the SDK.
       - name: Test
