@@ -414,8 +414,9 @@ from `shaders/`), C++ scripts (attached by registered name).
 **`AssetRef<T>`**, not `AssetHandle` (`…Handle` means a pooled rhi resource): the ID plus a shared
 slot `{state, T}`, pending, ready or failed. The serializer writes only the ID, and the cook step finds
 dependencies through `AssetRef` fields in the registry. References are hard (they load with their
-owner); soft references, loaded on demand, are a later extension. `load` is async-shaped and
-implemented synchronously first; the slot lets hot reload swap contents.
+owner); soft references, loaded on demand, are a later extension. A **load** returns a ready or failed
+slot; a **request** returns at once and the asset is **published** into its slot later, at a safe point
+(see "Requests" below). The slot lets a request publish and a hot reload swap contents.
 - **Pending:** skip the draw; during a hot reload, keep drawing the old contents. A placeholder for a
   frame or two would look like flicker. A slot reserved pending (`AssetCache::reserve`) that a fill
   readies later is reported by `AssetLibrary::takeReadied`: the engine then reads the worlds' static
@@ -437,14 +438,37 @@ implemented synchronously first; the slot lets hot reload swap contents.
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
   holds. The library registers the engine's types; a new type is one `AssetLibrary::registerLoader<T>` call
-  (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` loads every `AssetRef` field of a component
-  or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::loadSlot`), so a field
+  (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
+  or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
   of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
   default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`,
   `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the import cache, decoding) on copies of the
   entry, its path and a model's sidecar, and never calls the device, fills a slot or writes the database or a
-  sidecar; the upload creates the GPU objects and registers a model's parts. Both still run on the calling thread
-  until #260 moves the prepare to a worker.
+  sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
+- **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
+  the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
+  unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
+  runs on the main thread: it takes copies of what the CPU work reads from the database and gives an `AssetJob`, whose
+  `run` the job system runs as a **job** on a worker, at most one per type and ID. The job hands back an `AssetUpload`.
+  `AssetLibrary::update()`, at the frame's safe point before `takeReadied`, polls the jobs and, in the order they were
+  requested, runs the finished ones' uploads on the main thread (ADR 0014): the upload finds its entry again by ID,
+  since `addFile` or a rescan may have changed the database meanwhile, and fails if it is gone. That publishes the slot,
+  ready or failed with the loader's fallback, and `takeReadied` reports it to the users that skipped it.
+  - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
+    database), and its upload fills them; a part it leaves pending fails with its fallback. Requesting a part requests
+    its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
+    and names it, and the upload runs once those have published. A model's external textures are requested that way,
+    so its upload keeps today's meshes-first order (`assets::Loader`) and finds its textures published.
+  - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
+    while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
+    the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
+  - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
+    callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
+    then reloads. `waitForAssets()` runs `update()` until no job is in flight: `Engine::loadScene` calls it, so a
+    headless run's frames and screenshots see every asset (opening a scene without waiting is #597).
+  - *What stays synchronous:* scene files and material files (#601), and a game's type whose loader has no `prepare`.
+    A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene. Uploads run on the graphics
+    queue (the transfer queue is #391), all of a request's at once (spreading them is #598).
 - **Hot reload (#143):** the editor polls `AssetLibrary::rescan` about twice a second at the frame's safe point and
   gives the changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
   their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A
@@ -456,7 +480,8 @@ implemented synchronously first; the slot lets hot reload swap contents.
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
-  (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF until #260.
+  (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF: a reload loads
+  synchronously.
   `aegis-test --hot-reload` checks it on a temporary project.
 - **Testing it:** `AssetLibrary::create(sources)` makes a library with no device: scene files, audio clips and a
   game's types load as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
