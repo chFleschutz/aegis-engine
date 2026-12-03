@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES extract.test.cpp instance_bridge.test.cpp worlds.test.cpp
     LIBS
         aegis-render-bridge
+        aegis-asset-library # Reserves a mesh slot and fills it later
         aegis-serialize # worlds.test.cpp copies a scene into two worlds
         aegis-assets
         aegis-math

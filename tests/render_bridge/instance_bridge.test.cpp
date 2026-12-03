@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.asset_library;
 import aegis.assets;
 import aegis.render_bridge;
 import aegis.render_passes;
@@ -245,5 +246,33 @@ TEST_SUITE("render_bridge::InstanceBridge")
         scene.add<aegis::MeshRenderer>(entity);
         CHECK(!scene.has<aegis::RenderInstance>(entity));
         CHECK(!scene.has<aegis::StaticDirtyTag>(entity));
+    }
+
+    TEST_CASE("a static renderer whose mesh slot fills later is read again after the engine's resync")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+        aegis::AssetCache cache;
+        constexpr aegis::assets::AssetId meshId{ 0x4d45 };
+
+        const auto entity = scene.create();
+        scene.add<aegis::MeshRenderer>(entity, aegis::MeshRenderer{ .mesh = cache.reserve<aegis::assets::StaticMesh>(meshId) });
+        bridge.sync();
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0); // Skipped while pending, and not read again on its own
+
+        // The fill readies the slot; the engine invalidates the static set when takeReadied asks for a resync. A mesh
+        // needs a device, so an empty one stands in and the renderer still draws nothing.
+        (void)cache.fill<aegis::assets::StaticMesh>(meshId, nullptr);
+        const auto readied = cache.takeReadied();
+        REQUIRE(readied.size() == 1);
+        CHECK(readied[0].assetType == aegis::assets::StaticMesh::assetType);
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 0);
+        scene.invalidateStatic();
+        bridge.sync();
+        CHECK(bridge.staticReadCount() == 1);
     }
 }

@@ -657,6 +657,13 @@ auto Engine::run() -> int
         // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
         const auto views = m_shell->renderViews();
         updateCameraAspect(views);
+        // Assets that became ready since the last frame: a static mesh renderer that skipped a pending mesh or material
+        // is read again only with its world's whole static set.
+        if (m_assets->takeReadied().resync)
+        {
+            for (auto* each : m_worlds.all())
+                each->registry().invalidateStatic();
+        }
         // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
         // derive from them (camera matrices included). In edit mode only the derived ones run.
         updateWorlds(currentFrameBegin);
@@ -895,7 +902,9 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
 auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
     -> render_passes::FrameScene
 {
-    auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta());
+    // A Sky whose environment is still pending lights the scene with the default one meanwhile
+    const auto defaultEnvironment = m_assets->defaultEnvironment();
+    auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta(), defaultEnvironment.get());
     // The views the graph renders, from the plan it was built with. A main view renders through the camera of the
     // shell's view of its name asked for this frame, else the world's main camera; without views of its own (the graph
     // follows the shell's from the next frame) always the main camera, onto the target.

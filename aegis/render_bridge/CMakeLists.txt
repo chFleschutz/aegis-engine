@@ -5,10 +5,11 @@ add_library(aegis-render-bridge STATIC)
 target_link_libraries(
     aegis-render-bridge
     PUBLIC
+        aegis-assets # The environment extractFrameScene takes
         aegis-render-passes # FrameScene and InstanceStore
         aegis-world
         EnTT::EnTT # Follows the world's component signals
-    PRIVATE aegis-assets aegis-core aegis-math aegis-rhi
+    PRIVATE aegis-core aegis-math aegis-rhi
 )
 target_sources(
     aegis-render-bridge
