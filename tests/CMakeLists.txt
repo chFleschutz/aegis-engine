@@ -133,6 +133,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A static renderer whose mesh slot is pending is drawn once the slot fills (#596), on both geometry paths.
+    aegis_add_device_test(
+        aegis-test-scene-late-ready
+        ARGS --headless --scene --late-ready --frames 10
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-late-ready
+        ARGS --headless --gpu-driven --late-ready --frames 10
+        LABELS mesh-shaders
+    )
+
     # A script spawns the engine's cube while frames are in flight and destroys it again, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-spawn
