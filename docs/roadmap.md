@@ -126,11 +126,13 @@ target beyond the render tests: what it lacks becomes issues here.
 
 **Open milestones and next targets,** in working order by area; milestones whose areas don't overlap
 run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-milestone/SKILL.md#milestone-rules)).
-- **Render areas** (`render_graph`, `render_passes`, `renderer`, `rhi`): [M26 RHI hardening](https://github.com/chFleschutz/aegis-engine/milestone/27)
-  (the rhi's known faults fixed and its contracts explicit before threads arrive); its `ResourceState` split
-  ([#386](https://github.com/chFleschutz/aegis-engine/issues/386)) also holds `render_graph` and `render_passes`, and its threading contract
-  ([#345](https://github.com/chFleschutz/aegis-engine/issues/345)) gates the job system. Then:
-  - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19)) and clustered light culling ([#22](https://github.com/chFleschutz/aegis-engine/issues/22)).
+- **Render areas** (`render_graph`, `render_passes`, `renderer`, `rhi`): [M31 Render cost](https://github.com/chFleschutz/aegis-engine/milestone/32)
+  (each view draws only what it can see: frustum culling on the CPU path, two-phase occlusion culling on the
+  GPU-driven path, cascades sized by the light, clustered light culling, and per-view drawn and culled counts).
+  Most of it is `render_passes` and starts at once. Three items wait for areas others hold: the graph readback
+  ([#630](https://github.com/chFleschutz/aegis-engine/issues/630), `rhi`) for M29's [#154](https://github.com/chFleschutz/aegis-engine/issues/154), and with it the GPU counts and occlusion culling;
+  the cascades ([#435](https://github.com/chFleschutz/aegis-engine/issues/435), `app`) for M29; the Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632), `editor`) for M28. Then:
+  - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19), once M29 frees `assets`).
 - **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M27 Physics gameplay](https://github.com/chFleschutz/aegis-engine/milestone/28)
   (forces and impulses, sensors, collision layers, mesh and convex colliders, checked by `aegis-test --gameplay`), in
   `physics`, with its collision-mesh asset ([#568](https://github.com/chFleschutz/aegis-engine/issues/568)) in `assets`. Beside it, in
