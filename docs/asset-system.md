@@ -417,7 +417,11 @@ dependencies through `AssetRef` fields in the registry. References are hard (the
 owner); soft references, loaded on demand, are a later extension. `load` is async-shaped and
 implemented synchronously first; the slot lets hot reload swap contents.
 - **Pending:** skip the draw; during a hot reload, keep drawing the old contents. A placeholder for a
-  frame or two would look like flicker.
+  frame or two would look like flicker. A slot reserved pending (`AssetCache::reserve`) that a fill
+  readies later is reported by `AssetLibrary::takeReadied`: the engine then reads the worlds' static
+  sets again (for a mesh or material), a collider waiting for its collision mesh gets its body, an
+  `AudioSource` waiting for its clip starts, and a pending `Sky` is lit by the default environment
+  meanwhile.
 - **Failed or missing:** a loud fallback from engine content, logged once: the default cube for a
   mesh, a magenta and black checker for a texture, the default material with that checker for a
   material.
