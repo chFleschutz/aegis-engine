@@ -7,7 +7,10 @@ module;
 
 module aegis.editor;
 import std;
+import aegis.asset_library;
+import aegis.assets;
 import aegis.core;
+import aegis.world;
 import :panels;
 import :theme;
 import :widgets;
@@ -29,6 +32,99 @@ auto levelColor(log::Level level) -> ImVec4
         return theme::error;
     }
     std::unreachable();
+}
+
+// The main asset whose source file is 'path': relative to one of the database's roots (as AssetEntry::path), or absolute.
+auto sourceAsset(const assets::AssetDatabase& database, std::string_view path) -> std::optional<assets::AssetId>
+{
+    const auto file = std::filesystem::path{ path }.lexically_normal();
+    const auto& roots = database.roots();
+    for (std::size_t root = 0; root < roots.size(); ++root)
+    {
+        auto relative = file;
+        if (file.is_absolute())
+        {
+            relative = file.lexically_relative(roots[root].path.lexically_normal());
+            if (relative.empty() || *relative.begin() == "..")
+                continue;
+        }
+        if (const auto id = database.find(root, relative.generic_string()))
+            return id;
+    }
+    return std::nullopt;
+}
+
+// What a line's tooltip says about its subject: the entity's name or the asset's file, and what a double click does.
+auto describeSubject(const EditorContext& editor, const assets::AssetDatabase& database, const log::Subject& subject) -> std::string
+{
+    switch (subject.kind)
+    {
+    case log::Subject::Kind::None:
+        return {};
+    case log::Subject::Kind::Entity:
+    {
+        auto* world = editor.world();
+        const auto entity = world ? world->registry().find(StableId{ subject.id }) : world::Entity{};
+        if (!entity)
+            return std::format("Entity {:016x}, not in this world", subject.id);
+        const auto& registry = world->registry();
+        const auto name = registry.has<Name>(entity) ? std::string_view{ registry.get<Name>(entity).name } : std::string_view{ "Entity" };
+        return std::format("Entity '{}'\nDouble-click to select it", name);
+    }
+    case log::Subject::Kind::Asset:
+    {
+        const auto* entry = database.find(assets::AssetId{ subject.id });
+        if (!entry)
+            return std::format("Asset {}, not in the project", assets::AssetId{ subject.id });
+        const auto key = entry->key.empty() ? std::string{} : std::format(" ({})", entry->key);
+        return std::format("{} '{}'{}\nDouble-click to show it in Content", entry->type, entry->path, key);
+    }
+    case log::Subject::Kind::Path:
+        if (!sourceAsset(database, subject.path))
+            return std::format("File '{}', no asset's source", subject.path);
+        return std::format("File '{}'\nDouble-click to show its asset in Content", subject.path);
+    }
+    std::unreachable();
+}
+
+// Selects and frames the entity a subject names in the world the panels show (while playing, the play world, which
+// keeps the StableIds), or reveals its asset in the Content panel. Nothing when the subject names nothing there.
+void goToSubject(EditorContext& editor, const assets::AssetDatabase& database, const log::Subject& subject)
+{
+    switch (subject.kind)
+    {
+    case log::Subject::Kind::None:
+        return;
+    case log::Subject::Kind::Entity:
+    {
+        auto* world = editor.world();
+        const auto entity = world ? world->registry().find(StableId{ subject.id }) : world::Entity{};
+        if (!entity)
+            return;
+        editor.select(entity);
+        editor.requestFocus();
+        return;
+    }
+    case log::Subject::Kind::Asset:
+        if (database.find(assets::AssetId{ subject.id }))
+            editor.requestReveal(subject.id);
+        return;
+    case log::Subject::Kind::Path:
+        if (const auto asset = sourceAsset(database, subject.path))
+            editor.requestReveal(asset->value);
+        return;
+    }
+}
+
+// The mark after a line that links to its subject, in the UI font (the console's monospace font has no icons).
+void drawSubjectMark()
+{
+    ImGui::SameLine();
+    ImGui::PushFont(theme::fonts().ui, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
+    ImGui::TextUnformatted(theme::icons::subject);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
 }
 
 // A button showing whether 'on' is set, which flips it. A '###id' in 'label' keeps the ID while the text changes.
@@ -53,7 +149,8 @@ void drawRepeats(std::size_t repeats)
 }
 
 // The log lines of the editor (EditorContext::console) with level toggles and their counts, Collapse, a search, Clear
-// and Copy.
+// and Copy. A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes to it on a double
+// click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content panel.
 class ConsolePanel final : public Panel
 {
 public:
@@ -84,7 +181,7 @@ public:
         return problem ? std::format("{}: {}", log::levelName(problem->level), problem->message) : std::string{};
     }
 
-    void draw(EditorContext& editor, FrameContext&) override
+    void draw(EditorContext& editor, FrameContext& frame) override
     {
         auto& console = editor.console();
         const auto counts = console.counts();
@@ -122,8 +219,21 @@ public:
                     ImGui::PushStyleColor(ImGuiCol_Text, levelColor(entry.level));
                     ImGui::TextUnformatted(std::format("[{}] {}", log::levelName(entry.level), entry.message).c_str());
                     ImGui::PopStyleColor();
+                    bool hovered = ImGui::IsItemHovered();
                     if (entry.repeats > 1)
                         drawRepeats(entry.repeats);
+                    if (entry.subject)
+                    {
+                        drawSubjectMark();
+                        hovered = hovered || ImGui::IsItemHovered();
+                        if (hovered)
+                        {
+                            const auto& database = frame.assets.database();
+                            ImGui::SetTooltip("%s", describeSubject(editor, database, entry.subject).c_str());
+                            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                                goToSubject(editor, database, entry.subject);
+                        }
+                    }
                 }
             }
             if (atBottom) // Follows new lines until the user scrolls up

@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.core;
 import aegis.platform;
 import aegis.reflect;
 import aegis.world;
@@ -82,6 +83,29 @@ struct EntitySpawner : Script
     }
 };
 
+// Logs each hook, to see what its messages are about
+struct Talker : Script
+{
+    void onCreate(ScriptContext&) override { log::info("talk.create"); }
+    void onFixedUpdate(ScriptContext&, float) override { log::info("talk.fixed"); }
+    void onUpdate(ScriptContext&, float) override { log::info("talk.update"); }
+    void onDestroy(ScriptContext&) override { log::info("talk.destroy"); }
+};
+
+// The log messages of its lifetime with their subjects, instead of stderr
+struct SubjectCapture
+{
+    SubjectCapture()
+    {
+        log::setSink([this](const log::Message& message) { messages.emplace_back(std::string{ message.text }, message.subject); });
+    }
+    ~SubjectCapture() { log::setSink({}); }
+    SubjectCapture(const SubjectCapture&) = delete;
+    auto operator=(const SubjectCapture&) -> SubjectCapture& = delete;
+
+    std::vector<std::pair<std::string, log::Subject>> messages;
+};
+
 struct Orphan : Script
 {
 };
@@ -115,6 +139,7 @@ struct Fixture
         REQUIRE(registerScript<EntitySpawner>(types, "EntitySpawner"));
         REQUIRE(registerScript<NoDefault>(types, "NoDefault"));
         REQUIRE(registerScript<MultiBase>(types, "MultiBase"));
+        REQUIRE(registerScript<Talker>(types, "Talker"));
         REQUIRE(types.script<Orphan>("Orphan"));
         REQUIRE(types.component<Transform>("Transform"));
         scene.addSystem<ScriptSystem>();
@@ -265,6 +290,37 @@ TEST_SUITE("scripting::ScriptSystem")
         g_log.clear();
         f.scene.update(0.125f);
         CHECK(g_log == std::vector<std::string>{ "step.update" });
+    }
+
+    TEST_CASE("what a script logs in any hook is about its entity")
+    {
+        Fixture f;
+        f.scene.fixedStep().setStep(0.25f);
+        const auto first = f.spawn("Talker");
+        const auto second = f.spawn("Talker");
+        const auto firstSubject = log::Subject::entity(f.scene.registry().get<StableId>(first).value);
+        const auto secondSubject = log::Subject::entity(f.scene.registry().get<StableId>(second).value);
+
+        SubjectCapture capture;
+        f.scene.update(0.25f);
+        f.scene.registry().destroy(second);
+        log::info("outside");
+
+        // The view's order of the two entities is entt's, so look each message up by its subject
+        const auto hooksOf = [&](const log::Subject& subject) {
+            std::vector<std::string> hooks;
+            for (const auto& [text, of] : capture.messages)
+            {
+                if (of == subject)
+                    hooks.push_back(text);
+            }
+            return hooks;
+        };
+        CHECK(hooksOf(firstSubject) == std::vector<std::string>{ "talk.create", "talk.fixed", "talk.update" });
+        CHECK(hooksOf(secondSubject) == std::vector<std::string>{ "talk.create", "talk.fixed", "talk.update", "talk.destroy" });
+        REQUIRE_FALSE(capture.messages.empty());
+        CHECK(capture.messages.back() == std::pair<std::string, log::Subject>{ "outside", log::Subject{} });
+        CHECK_FALSE(log::currentSubject());
     }
 
     TEST_CASE("runs onCreate, then the frame's fixed steps, then onUpdate, for any number of fixed steps")

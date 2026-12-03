@@ -229,8 +229,8 @@ TEST_SUITE("editor::ConsoleBuffer")
     TEST_CASE("receives messages from the log through a sink")
     {
         ConsoleBuffer console;
-        const auto sink = aegis::log::addSink([&console](Level level, std::string_view message) { console.push(level, message); });
-        aegis::log::setSink([](Level, std::string_view) {}); // Keep the test output clean
+        const auto sink = aegis::log::addSink([&console](const aegis::log::Message& message) { console.push(message); });
+        aegis::log::setSink([](const aegis::log::Message&) {}); // Keep the test output clean
         aegis::log::warn("value {}", 7);
         aegis::log::setSink({});
         aegis::log::removeSink(sink);
@@ -239,6 +239,55 @@ TEST_SUITE("editor::ConsoleBuffer")
         REQUIRE(entries.size() == 1);
         CHECK(entries[0].level == Level::Warn);
         CHECK(entries[0].message == "value 7");
+    }
+
+    TEST_CASE("keeps the subject of each message")
+    {
+        ConsoleBuffer console;
+        console.push(Level::Info, "plain");
+        console.push(Level::Warn, "StaticMesh 0 has no name", aegis::log::Subject::asset(42));
+
+        const auto entries = console.entries();
+        REQUIRE(entries.size() == 2);
+        CHECK_FALSE(entries[0].subject);
+        CHECK(entries[1].subject == aegis::log::Subject::asset(42));
+        REQUIRE(console.lastProblem());
+        CHECK(console.lastProblem()->subject == aegis::log::Subject::asset(42));
+    }
+
+    TEST_CASE("collapse keeps messages about different subjects apart")
+    {
+        ConsoleBuffer console;
+        console.push(Level::Error, "script failed", aegis::log::Subject::entity(1));
+        console.push(Level::Error, "script failed", aegis::log::Subject::entity(1));
+        console.push(Level::Error, "script failed", aegis::log::Subject::entity(2));
+        console.push(Level::Error, "script failed");
+
+        ConsoleFilter filter;
+        filter.collapse = true;
+        const auto entries = console.entries(filter);
+        REQUIRE(entries.size() == 3);
+        CHECK(entries[0].repeats == 2);
+        CHECK(entries[0].subject == aegis::log::Subject::entity(1));
+        CHECK(entries[1].subject == aegis::log::Subject::entity(2));
+        CHECK_FALSE(entries[2].subject);
+    }
+
+    TEST_CASE("receives the subject of a log scope through a sink")
+    {
+        ConsoleBuffer console;
+        const auto sink = aegis::log::addSink([&console](const aegis::log::Message& message) { console.push(message); });
+        aegis::log::setSink([](const aegis::log::Message&) {}); // Keep the test output clean
+        {
+            const aegis::log::SubjectScope scope{ aegis::log::Subject::file("models/helmet.gltf") };
+            aegis::log::warn("no name");
+        }
+        aegis::log::setSink({});
+        aegis::log::removeSink(sink);
+
+        const auto entries = console.entries();
+        REQUIRE(entries.size() == 1);
+        CHECK(entries[0].subject == aegis::log::Subject::file("models/helmet.gltf"));
     }
 
     TEST_CASE("the revision moves on a push and a clear, not on a read")

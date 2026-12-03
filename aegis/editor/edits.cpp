@@ -12,6 +12,12 @@ namespace aegis::editor
 {
 namespace
 {
+// What a message about 'entity' is about: its StableId.
+auto subjectOf(const world::Registry& registry, world::Entity entity) -> log::Subject
+{
+    return registry.has<StableId>(entity) ? log::Subject::entity(registry.get<StableId>(entity).value) : log::Subject{};
+}
+
 auto nameOf(world::Registry& registry, world::Entity entity) -> const char*
 {
     return registry.has<Name>(entity) ? registry.get<Name>(entity).name.c_str() : "Entity";
@@ -76,6 +82,7 @@ auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool
     std::vector<StableId> copies;
     for (const auto root : roots)
     {
+        const log::SubjectScope subject{ subjectOf(registry, root) };
         if (auto copy = duplicateEntity(editWorld(editor, frame), history, root))
             copies.push_back(registry.get<StableId>(*copy));
         else
@@ -104,6 +111,7 @@ auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool
     for (const auto root : roots)
     {
         const std::string name = nameOf(registry, root);
+        const log::SubjectScope subject{ subjectOf(registry, root) };
         if (auto result = destroyEntity(editWorld(editor, frame), history, root))
             destroyed = true;
         else
@@ -142,6 +150,7 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool
     bool unpacked = false;
     for (const auto holder : holders)
     {
+        const log::SubjectScope subject{ subjectOf(registry, holder) };
         if (auto result = unpackInstance(editWorld(editor, frame), history, holder))
             unpacked = true;
         else
@@ -154,6 +163,7 @@ auto instantiateAsset(EditorContext& editor, FrameContext& frame, std::uint64_t 
 {
     auto& registry = editor.world()->registry();
     const auto edits = editWorld(editor, frame);
+    const log::SubjectScope subject{ log::Subject::asset(asset) };
     const auto create = [&](world::Entity at) -> std::expected<world::Entity, Error> {
         auto holder = frame.assets.instantiateScene(*editor.world(), frame.types, assets::AssetId{ asset }, at);
         const auto* transformType = frame.types.find<Transform>();
@@ -161,7 +171,10 @@ auto instantiateAsset(EditorContext& editor, FrameContext& frame, std::uint64_t 
         {
             const FieldValues values{ { .field = "location", .value = reflect::Value{ *location } } };
             if (auto written = writeComponent(*transformType, registry, *holder, &registry.get<Transform>(*holder), values, edits.prepare); !written)
+            {
+                const log::SubjectScope placed{ subjectOf(registry, *holder) };
                 log::warn("Cannot place the instance: {}", reflect::describe(written.error()));
+            }
         }
         if (!holder)
             return makeAssetError(describe(holder.error()), "cannot instantiate the scene");

@@ -1,10 +1,20 @@
 module aegis.scripting;
 
 import std;
+import aegis.core;
 import aegis.platform;
 
 namespace aegis::scripting
 {
+namespace
+{
+// What the messages a script of 'entity' logs are about: the entity, by its StableId, which a copy of the world keeps
+auto subjectOf(const world::Registry& registry, world::Entity entity) -> log::Subject
+{
+    return registry.has<StableId>(entity) ? log::Subject::entity(registry.get<StableId>(entity).value) : log::Subject{};
+}
+}
+
 void ScriptSystem::onAttach(world::Registry& registry)
 {
     registry.addDestroyListener(this, [this](world::Registry& owner, world::Entity entity) { destroyScripts(owner, entity); });
@@ -29,6 +39,7 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
 
             const auto script = entry.script; // Alive for the call even if the hook destroys the entity
             ScriptContext context{ registry, entity, m_input, m_cursor };
+            const log::SubjectScope subject{ subjectOf(registry, entity) };
             if (entry.state == ScriptEntry::State::Attached)
             {
                 entry.state = ScriptEntry::State::Created;
@@ -59,6 +70,7 @@ void ScriptSystem::destroyScripts(world::Registry& registry, world::Entity entit
 
         const auto script = entry.script;
         ScriptContext context{ registry, entity, m_input, m_cursor };
+        const log::SubjectScope subject{ subjectOf(registry, entity) };
         script->onDestroy(context);
     }
 }

@@ -12,6 +12,7 @@ export namespace aegis::scripting
 /// Per entity, in attach order: onCreate once (before the script's first other hook), then onFixedUpdate once per
 /// fixed step of the world (in Phase::FixedUpdate, before Update) and onUpdate every frame. onDestroy runs when the entity is destroyed and when the scene is reset, while the entity
 /// still has all its components. A script that was never created gets no onDestroy.
+/// What a hook logs is about its entity: each call runs in a log::SubjectScope of the entity's StableId.
 /// Add it before the systems that read what scripts write (the TransformSystem), so a script's change
 /// shows up in the same frame.
 class ScriptSystem : public world::System

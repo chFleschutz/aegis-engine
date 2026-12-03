@@ -279,9 +279,9 @@ TEST_SUITE("serialize::scene instances")
     TEST_CASE("keeps the world's first singleton and warns about the others")
     {
         std::vector<std::string> warnings;
-        aegis::log::setSink([&](aegis::log::Level level, std::string_view message) {
-            if (level == aegis::log::Level::Warn)
-                warnings.emplace_back(message);
+        aegis::log::setSink([&](const aegis::log::Message& message) {
+            if (message.level == aegis::log::Level::Warn)
+                warnings.emplace_back(message.text);
         });
 
         TypeRegistry types;

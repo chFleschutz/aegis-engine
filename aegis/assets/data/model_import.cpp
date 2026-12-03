@@ -9,6 +9,11 @@ auto importModel(const std::filesystem::path& path, core::JobSystem* jobs) -> st
     if (!std::filesystem::exists(path))
         return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", path.string()));
 
+    // What the import logs is about the file, unless an asset's load already names its ID
+    std::optional<log::SubjectScope> subject;
+    if (!log::currentSubject())
+        subject.emplace(log::Subject::file(path));
+
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
 

@@ -120,12 +120,14 @@ public:
 
     /// @brief The asset 'id' names as a T, loaded by T's loader on first use. A failed load fills a failed slot with
     ///        the loader's fallback, if any. A T without a loader, or whose loader is not ready, gives a failed
-    ///        reference of its own, with no fallback, that the cache does not keep.
+    ///        reference of its own, with no fallback, that the cache does not keep. What the load logs is about 'id'
+    ///        (log::SubjectScope), as is what a reload logs.
     template<Asset T>
     auto load(assets::AssetId id) -> assets::AssetRef<T>
     {
         if (auto ref = find<T>(id))
             return *ref;
+        const log::SubjectScope subject{ log::Subject::asset(id.value) }; // What the loader and its failure log is about
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(typeEntry<T>().loader);
         if (!loader || !loader->load)
             return notLoaded<T>(id, std::format("no asset loader for the asset type '{}'", T::assetType), true);
@@ -248,6 +250,7 @@ private:
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(type.loader);
         if (slot->state == assets::AssetState::Pending || !loader || !loader->load || (loader->ready && !loader->ready()))
             return false;
+        const log::SubjectScope subject{ log::Subject::asset(id.value) };
 
         // Only an object of this ID's own is updated in place, never the fallback a failed first load shares
         bool inPlace = loader->update && slot->value;

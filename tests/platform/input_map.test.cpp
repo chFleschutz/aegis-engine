@@ -49,7 +49,7 @@ class LogCapture
 public:
     LogCapture()
     {
-        log::setSink([this](log::Level, std::string_view message) { lines.emplace_back(message); });
+        log::setSink([this](const log::Message& message) { lines.emplace_back(message.text); });
     }
     LogCapture(const LogCapture&) = delete;
     auto operator=(const LogCapture&) -> LogCapture& = delete;
