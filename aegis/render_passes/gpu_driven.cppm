@@ -10,7 +10,6 @@ import aegis.render_graph;
 import aegis.assets;
 import aegis.rhi;
 import aegis.math;
-import aegis.renderer;
 
 export namespace aegis::render_passes::detail
 {
@@ -52,6 +51,8 @@ public:
     InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene);
 
     [[nodiscard]] auto name() const -> std::string_view override;
+    /// @brief Starts each frame copy's dirty range at all positions.
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     /// @brief Grows the instance buffers to the frame's store.
     [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
@@ -64,8 +65,9 @@ private:
     {
         render_graph::ResourceId buffer;
         std::uint32_t capacity;
-        // Per frame copy: the positions changed since it was last written; all of them at first.
-        std::array<DirtyRange, renderer::Renderer::maxFramesInFlight> pending;
+        // Per frame copy (ResourcePool::framesInFlight): the positions changed since it was last written; all of them
+        // at first.
+        std::vector<DirtyRange> pending;
         std::uint32_t written{ 0 }; // Instances in the copy last written
     };
 
