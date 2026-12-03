@@ -42,7 +42,13 @@ build\windows-clang-debug\tests\device\aegis-test.exe --headless --gpu-driven --
 `device/` (`aegis-test`) is the only `main()` that checks a real `rhi::Device` for failures —
 the `games/` targets run the same stack, but open a window and nothing fails them on an RHI
 regression. Debug builds enable core and synchronization validation; the harness exits non-zero on
-a failed check or any validation error. CTest runs the headless form (label `device`); the windowed
+a failed check or any validation error of severity *error* (messages go to stderr; warnings print
+but don't fail, and the count is process-wide). A run is verified only if it exits 0.
+`--headless` renders offscreen (no window, surface or swapchain) and stops after 600 frames or
+`--frames <n>`. `--scene` / `--gpu-driven` load the test scene file
+(`scenes/tests/aegis_test.scene` in the samples; `--scene-file <path>` picks another, such as
+`scenes/sponza.scene`) and run it through the app's `aegis::Engine` (CPU- / GPU-driven geometry)
+instead of the test triangle. CTest runs the headless form (label `device`); the windowed
 form is the only check of surface, swapchain and present, so run it when those change. The commands
 above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
 `build/linux-clang-debug/tests/device/aegis-test`. The windowed run also checks `platform::Input`
@@ -90,6 +96,20 @@ Label `slow` marks device tests that CI's lavapipe games shard skips (`-L game -
 driver makes them the longest checks: the editor variants of a game with `SCENES` (`aegis_add_game`) that a
 scene-less game's twin already covers. Local `ctest` runs them and writes their screenshots to
 `<build>/screenshots/`; `ctest -N -L slow` lists them.
+
+### What CI covers
+
+The `Linux device tests (lavapipe)` job runs every `device` test on Mesa's lavapipe, a software Vulkan
+driver, with validation (`ctest -L device -LE golden`). lavapipe has mesh shaders, so both geometry
+paths run. It does not cover the following, so run these on a real GPU before pushing:
+- the reference images (`golden`; software rendering differs in the last bits),
+- the `slow` tests: the games shard of the lavapipe job skips them (`-LE slow`) to cut its wall time.
+  They are the Examples editor variants (`-default`, `-play`, `-play-stop`, `-full`, `-folded`) whose
+  Template twins run in CI, so only the Inspector flyout of a selected entity
+  (`game-examples-editor-folded`) goes unchecked there. A local `ctest` runs them; `ctest -L slow`
+  runs only them,
+- windowed runs: surface, swapchain, acquire, present and `platform::Input` (`aegis-test --frames 600`),
+- Windows drivers, and anything timing- or performance-related.
 
 ## What we test
 

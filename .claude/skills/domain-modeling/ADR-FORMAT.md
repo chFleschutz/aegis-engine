@@ -32,6 +32,7 @@ An accepted ADR has no status line. When a later ADR replaces one, the old one g
 
 ## Landing it
 
-Add a row to the index, `docs/adr/README.md`. AGENTS.md "Planned work" says which PR the ADR lands
-in and how to cite it. With no PR (a grilling session on a `needs-design` issue), give the file to
-the owner, who commits it to `main` as a docs-only change.
+Add a row to the index, `docs/adr/README.md`. An ADR may land in the feature PR that makes the
+decision; when parallel PRs pick the same number, the one that merges later renumbers. Cite it by its
+file name (AGENTS.md "Decisions are ADRs"). With no PR (a grilling session on a `needs-design`
+issue), give the file to the owner, who commits it to `main` as a docs-only change.

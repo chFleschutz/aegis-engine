@@ -1,0 +1,31 @@
+# rhi
+
+The render hardware interface: the only code that talks to Vulkan. Read this before writing rhi code
+or anything that creates descriptors, pipelines or buffers through it. The terms (`Handle`,
+`Descriptor`, `Id`, bindless slot) are defined in `GLOSSARY.md`.
+
+## Vulkan stays inside rhi
+
+- The rhi modules use `import vulkan` (the pinned SDK's Vulkan-Hpp module) and `vk::raii`, never
+  `#include <vulkan/vulkan.h>`. The vulkan module is linked PRIVATE, so code outside rhi cannot name
+  `vk::` types; everything else goes through `aegis::rhi`.
+- rhi classes expose native `vk::` handles for interop (`Device::device()`, `Buffer::vk()`, ...).
+  ImGui's Vulkan backend sits behind `rhi::ImGuiBackend`.
+- Vulkan-Hpp is built without exceptions and with `VULKAN_HPP_USE_STD_EXPECTED`: calls with one
+  success code return `std::expected` (test `has_value()`, read `.error()` and `*result`). Calls with
+  several success codes (`acquireNextImage`, `QueryPool::getResults`) still return `vk::ResultValue`
+  (`.result`, `.value`). A failed call asserts in a debug build before the `std::expected` is built
+  (`docs/agent-notes.md`).
+
+## Conventions
+
+- Trailing return types, `[[nodiscard]]`, and `Desc` nested config structs.
+- Packed generational handles (`ResourceHandle<T>` / `BufferHandle` / `ImageHandle`) are the public
+  currency instead of raw pointers. A resource *owns* its descriptors
+  (`ImageView::sampledDescriptor()`, `Sampler::descriptor()`).
+- Descriptors are bindless with fixed slots; **buffers use buffer device address, not descriptors**.
+- Every pipeline shares one layout (the bindless set plus 128 bytes of push constants), so
+  `Pipeline::*Desc` names no layout. Shaders get buffer addresses and descriptor indices through push
+  constants (`shaders/modules/README.md`).
+- Errors are the rhi `Error` (`{code, debug location}`), built with `makeError`; the modules above
+  rhi wrap it in their own `Error`'s `rhi` field.

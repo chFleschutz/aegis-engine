@@ -68,7 +68,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   PR body's **Notes**.
 - Follow the issue's **Hazards**. `needs-gpu` means a local run on a real GPU is part of the
   verification (reference images, a windowed run, Windows input: what CI's lavapipe job doesn't
-  cover, AGENTS.md "What CI covers"); without a GPU, the PR body says it was not run.
+  cover, `tests/README.md` "What CI covers"); without a GPU, the PR body says it was not run.
 
 ## 3. Set up
 - Branch: the issue's branch name, else `<kind>/<short-slug>` (kinds in AGENTS.md). In a fresh

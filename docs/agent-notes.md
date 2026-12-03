@@ -47,6 +47,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 
 ## Build
 
+- **About 60 `-Winclude-angled-in-module-purview` warnings on a fresh build are expected.** They
+  appear under "Diagnostics while scanning dependencies" for `std.ixx` and `vulkan.cppm`, come from
+  the dependency scan (which ignores the flags that silence them) and don't fail the build. Twice as
+  many mean a target has another C++ standard, so CMake builds a second std module for it.
 - **Touching a `.cppm` interface recompiles every importer**, even if you only changed a comment
   (about 180 steps for `render_graph`). Put changes in the `.cpp` where you can, and batch interface
   edits before building.

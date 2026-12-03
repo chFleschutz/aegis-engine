@@ -1,0 +1,37 @@
+# Games
+
+The examples are two games built by `aegis_add_game` (`cmake/AegisGame.cmake`, whose header lists the
+targets and the headless `device`/`editor` tests it adds), each in `games/<lowercased-name>` with a
+runtime and an `-Editor` flavor:
+
+- `Template`: an empty project, the safest smoke test.
+- `Examples`: its project is the samples submodule (`games/examples/project/`), and its examples are
+  that project's scene files, picked with `--scene <path>` relative to its `content/` (default
+  `scenes/simple.scene`, the simplest).
+
+```
+cmake --build --preset windows-clang-debug --target Examples
+build\windows-clang-debug\games\examples\Examples.exe --scene scenes/sponza.scene
+```
+
+A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
+`aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and
+reports stderr's `[error]` lines.
+
+## The samples submodule
+
+The sample project (the examples' scenes and the assets the device tests load) is the opt-in
+submodule `samples`, checked out at the `Examples` game's project folder:
+
+```
+git submodule update --init --checkout games/examples/project
+```
+
+Without it, configure skips the `Examples` game and the device tests that load samples, and `ctest`
+runs `aegis-test` with `--no-samples`.
+
+aegis-samples is asset storage, split off only to keep the heavy assets out of the engine
+repository's GitHub storage, so a samples change takes no PR: commit it on top of its `origin/main`
+and push it straight to `main`, then bump the `samples` pointer to that commit in the engine PR. The
+pinned commit is then already on `origin/main`, where a PR branch's commit may never land. A new
+source file in the samples gets a `.meta` sidecar: commit it there.
