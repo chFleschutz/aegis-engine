@@ -417,15 +417,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
             0
         LABELS golden mesh-shaders
     )
-    # The same scene without a reference, so CI's lavapipe job builds the masked pipelines under validation.
+    # The same scene without a reference, so CI's lavapipe job builds the masked pipelines under validation. Only on the
+    # CPU path: game-examples-smoke renders Sponza on the GPU-driven path (the Engine's default), and nothing else
+    # renders it on the CPU path in CI.
     aegis_add_device_test(
         aegis-test-scene-sponza
         ARGS --headless --scene-file scenes/sponza.scene --frames 10 --no-overlay
-    )
-    aegis_add_device_test(
-        aegis-test-scene-sponza-gpu-driven
-        ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 10 --no-overlay
-        LABELS mesh-shaders
     )
     # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
     # there; the end of each hold averages within half a stop of middle grey, on both paths. The holds and the move are
