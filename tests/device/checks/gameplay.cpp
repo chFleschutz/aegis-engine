@@ -33,9 +33,10 @@ constexpr std::array gameplayRates{ 30, 60, 144 };
 constexpr float restTolerance{ 0.01f };
 // How far each box must have moved from where it began: the character pushed it.
 constexpr float pushedDistance{ 0.25f };
-// How far the vase may move over the last settleFrames frames and still lie at rest, in meters
+// How far the vase and the crate may move over the last settleFrames frames and still lie at rest, in meters (the crate
+// along z)
 constexpr float settleDistance{ 1e-3f };
-// The frames the vase is watched for at the end, as --physics watches its bodies
+// The frames the vase and the crate are watched for at the end
 constexpr std::uint32_t settleFrames{ 30 };
 // How far a body at rest may sink into what it lies on: Jolt lets contacts penetrate a little (its penetration slop)
 constexpr float restSlop{ 0.05f };
@@ -46,6 +47,8 @@ constexpr float matrixTolerance{ 1e-4f };
 constexpr std::string_view platformName{ "Platform" };
 constexpr std::string_view markerName{ "Platform Marker" }; // The platform's child
 constexpr std::string_view crateName{ "Spawned Crate" };    // The entity of the prefab the Spawn action spawns
+constexpr std::string_view spawnerName{ "Crate Spawner" };  // Where the crate spawns: it drops from the spawner's height
+constexpr std::string_view floorName{ "Floor" };            // A static box the crate falls onto
 constexpr std::string_view boxPrefix{ "Box " };
 constexpr std::string_view ballName{ "Ball" };            // A dynamic sphere on the layer Ball, which its Launcher script launches
 constexpr std::string_view goalName{ "Goal Zone" };       // A sensor on the ball's path
@@ -89,6 +92,7 @@ struct GameplayRun
     std::uint32_t crates{ 0 };                              // Entities named crateName after the last update
     std::uint32_t platformChecked{ 0 };                     // Frames in which the platform had moved and the marker was checked
     std::uint64_t soundsStarted{ 0 };
+    std::uint64_t soundsPlaying{ 0 };                        // After the last update: the looping Ambient Hum still plays
     std::map<std::string, math::Float3, std::less<>> bodies; // The ball's and the vase's locations after the last update
     math::Float3 ballStart;
     float ghostFarSide{ 0.0f }; // How far the ball must travel to have passed the Ghost: its start to the Ghost's far side
@@ -96,7 +100,12 @@ struct GameplayRun
     bool ghostTouched{ false }; // ... and the Ghost one (its layer ignores the ball's, so it must not)
     float meshFloorTop{ 0.0f }; // The mesh floor's height (the plane is flat)
     math::Float3 vaseStart;
-    std::optional<math::Float3> vaseSettling; // The vase's location settleFrames before the last update
+    std::optional<math::Float3> vaseSettling;  // The vase's location settleFrames before the last update
+    float crateSpawnHeight{ 0.0f };            // The spawner's height, which the crate drops from
+    float floorTop{ 0.0f };                    // The top of the floor's box Collider
+    std::optional<math::Float3> crateSettling; // The crate's global location settleFrames before the last update (it is the
+                                               // child of the holder the spawn places)
+    std::optional<math::Float3> crateRest;     // ... and after it
     std::vector<std::string> errors;
 };
 
@@ -153,6 +162,19 @@ auto farSide(world::Registry& registry, world::Entity box, const math::Float3& f
     return distance + std::abs(direction.x) * half.x + std::abs(direction.y) * half.y + std::abs(direction.z) * half.z;
 }
 
+// The height of the top of a box entity's Collider. The box's Transform has no rotation.
+auto topOf(world::Registry& registry, world::Entity box) -> std::optional<float>
+{
+    if (!box || !registry.has<physics::Collider>(box) || !registry.has<Transform>(box))
+        return std::nullopt;
+    const auto& collider = registry.get<physics::Collider>(box);
+    const auto* shape = std::get_if<physics::BoxShape>(&collider.shape);
+    if (!shape)
+        return std::nullopt;
+    const auto& transform = registry.get<Transform>(box);
+    return transform.location.z + (collider.offset.z + shape->halfExtents.z) * transform.scale.z;
+}
+
 // Whether a contact pairs the entities 'a' and 'b', in either order
 auto pairs(const physics::ContactBegin& contact, world::Entity a, world::Entity b) -> bool
 {
@@ -204,8 +226,13 @@ public:
             findPhysics(registry);
         }
         readContacts(registry);
-        if (m_vase && m_frame + settleFrames == m_frames)
-            m_run.vaseSettling = registry.get<Transform>(m_vase).location;
+        if (m_frame + settleFrames == m_frames)
+        {
+            if (m_vase)
+                m_run.vaseSettling = registry.get<Transform>(m_vase).location;
+            if (const auto crate = findByName(registry, crateName); crate && registry.has<GlobalTransform>(crate))
+                m_run.crateSettling = registry.get<GlobalTransform>(crate).location();
+        }
 
         m_input->beginFrame();
         for (; m_next < timeline.size() && timeline[m_next].seconds <= now + timelineEpsilon; ++m_next)
@@ -231,6 +258,8 @@ public:
             if (entity && registry.valid(entity))
                 m_run.bodies.insert_or_assign(registry.get<Name>(entity).name, registry.get<Transform>(entity).location);
         }
+        if (const auto crate = findByName(registry, crateName); crate && registry.has<GlobalTransform>(crate))
+            m_run.crateRest = registry.get<GlobalTransform>(crate).location();
     }
 
     void setWorld(world::World& world) { m_world = &world; }
@@ -239,6 +268,16 @@ private:
     // Before the first update: the entities of the physics checks, and where they begin
     void findPhysics(world::Registry& registry)
     {
+        const auto spawner = findByName(registry, spawnerName);
+        if (spawner && registry.has<Transform>(spawner))
+            m_run.crateSpawnHeight = registry.get<Transform>(spawner).location.z;
+        else
+            error(std::format("the scene has no '{}' with a Transform", spawnerName));
+        if (const auto top = topOf(registry, findByName(registry, floorName)))
+            m_run.floorTop = *top;
+        else
+            error(std::format("the scene has no '{}' with a box Collider", floorName));
+
         m_ball = findByName(registry, ballName);
         m_goal = findByName(registry, goalName);
         m_ghost = findByName(registry, ghostName);
@@ -378,6 +417,7 @@ auto runOnce([[maybe_unused]] const Options& options, int rate, [[maybe_unused]]
     if ((*engine)->run() != exitSuccess)
         run.errors.push_back("the engine's run failed (see the log)");
     run.soundsStarted = (*engine)->audio().stats().started;
+    run.soundsPlaying = (*engine)->audio().stats().playing;
     engine->reset(); // The shell has finished with the run
 #else
     run.errors.push_back("aegis-test was built without the Examples game (the samples are not checked out)");
@@ -399,8 +439,10 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
     }
     if (run.crates != 1)
         errors.push_back(std::format("{} '{}' entities after the Spawn action, expected 1", run.crates, crateName));
-    if (run.soundsStarted != 1)
-        errors.push_back(std::format("{} sounds started, expected the one the character's first push plays", run.soundsStarted));
+    if (run.soundsStarted != 2)
+        errors.push_back(std::format("{} sounds started, expected 2: the Ambient Hum on begin and the character's first push", run.soundsStarted));
+    if (run.soundsPlaying < 1)
+        errors.push_back("no sound plays after the last update, though the Ambient Hum loops");
     if (run.platformChecked == 0)
         errors.push_back("the platform never moved, so its child was never checked");
 
@@ -434,6 +476,21 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
     }
     else
         errors.push_back(std::format("no '{}' after the last update", vaseName));
+
+    // The crate, dropped from the spawner by the Spawn action, fell onto the floor and lies at rest
+    if (run.crateRest)
+    {
+        const auto height = run.crateRest->z;
+        if (height <= run.floorTop || height >= run.crateSpawnHeight)
+            errors.push_back(std::format("'{}' ended at a height of {:.3f} m, not above '{}' ({:.3f} m) below its spawn height ({:.3f} m)",
+                crateName, height, floorName, run.floorTop, run.crateSpawnHeight));
+        if (!run.crateSettling)
+            errors.push_back(std::format("'{}' was not watched over the last {} frames", crateName, settleFrames));
+        else if (const auto moved = std::abs(height - run.crateSettling->z); moved >= settleDistance)
+            errors.push_back(std::format("'{}' still moves ({:.4f} m along z over the last {} frames)", crateName, moved, settleFrames));
+    }
+    else
+        errors.push_back(std::format("no '{}' with a GlobalTransform after the last update", crateName));
     return errors;
 }
 }
@@ -452,8 +509,9 @@ auto runGameplay(const Options& options) -> int
         if (!errors.empty())
             exitCode = exitFailure;
         else
-            std::println("Gameplay at 1/{} s: the crate spawned, one sound started, the platform's child followed it in {} frames, the "
-                         "ball passed the ghost into the goal zone, the vase lies on the mesh floor",
+            std::println("Gameplay at 1/{} s: the crate spawned and lies on the floor, two sounds started and the hum still plays, the "
+                         "platform's child followed it in {} frames, the ball passed the ghost into the goal zone, the vase lies on the "
+                         "mesh floor",
                 rate, run.platformChecked);
     }
 
