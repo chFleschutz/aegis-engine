@@ -24,8 +24,8 @@ the issues cite and links them, and doesn't repeat their content lists.
 
 The code is the reference for the current state; this section only says which plan items are done.
 
-- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]), asset hot reload ([#143]) and copy and paste of entities between scenes ([#583]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), and log lines linked to their subject (UX-9, [#315]).
-- **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]), context menus (UX-7, [#313]) and multi-edit (UX-12, [#582]).
+- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]), asset hot reload ([#143]) and copy and paste of entities between scenes ([#583]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), log lines linked to their subject (UX-9, [#315]) and context menus on asset rows, the viewport and console lines (UX-7, [#313]).
+- **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]) and multi-edit (UX-12, [#582]).
 - **Not planned yet:** the rest of the nice-to-have list below and of the UX review (UX-11, UX-13 to UX-17); each gets an issue once it is planned.
 
 The editor started from about 900 lines of legacy code attached as a `core::Layer`, with its UI built
@@ -190,7 +190,10 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   `extractFrameScene` takes from the world (see [`0012-views-as-scoped-subgraphs.md`](adr/0012-views-as-scoped-subgraphs.md)). In play mode the viewport shows
   the world's main camera, and "eject" switches back to the editor camera while playing (nice to have).
 - **Controls:** RMB + WASD/QE to fly (wheel changes the speed, which the speed field shows), Alt + LMB to orbit,
-  MMB to pan, wheel to dolly, F to focus the selection (its bounding sphere). Z is up, matching [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md).
+  MMB to pan, wheel to dolly, F to focus the selection (its bounding sphere). The right press flies at once; its release
+  is a click when the cursor stayed within ImGui's drag threshold and no fly key or wheel step came while it was held
+  (`FlyClick`, no timer). A right click picks under the cursor, selects the entity (keeping a selection it belongs to) and
+  opens its hierarchy row's menu (`drawEntityMenu`), or the Create menu on empty space. Z is up, matching [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md).
 - **Overlays** ([#325]): the tool buttons sit in the image's top left corner. The top right holds the camera speed,
   a field marked with a gauge that drags to change it (logarithmically, 0.01 to 1000 units per second) and takes a
   typed value on a click, and the stats toggle. Below them the navigation gizmo shows the world axes in the camera's
@@ -316,7 +319,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   anything is one click away; one undo entry each, the new entity selected and named at once) sits behind the "+"
   button beside the filter and in the Entity menu, and makes up the window's context menu; a row's context menu
   selects the row first and offers Rename, Cut, Copy, Paste, Duplicate, Delete and Focus, named after the action registry, with the
-  Create menu's items below them, which create a child of the row (not for a scene instance's members). "All Entities", a flat list of every entity, is a
+  Create menu's items below them, which create a child of the row (not for a scene instance's members). A right click on
+  the entity in the viewport opens the same menu (`drawEntityMenu`). "All Entities", a flat list of every entity, is a
   debug panel.
 - **Content browser (R10, the Content panel):** a folder tree over `AssetDatabase::entries()` with two roots, the project
   and the engine content (read-only, shown dimmed; Lucide `folder-root` and `package`, folders `folder` and
@@ -325,8 +329,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file or a material file (in the Material panel) or shows a model's parts. The toolbar's New Material
-  writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
+  opens a scene file or a material file (in the Material panel) or shows a model's parts. A right click opens a menu:
+  Open (a scene or material file, as a double click), Instantiate (a model or scene, under the active entity or as a
+  root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
+  Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
   dropping it on an asset slot assigns it (type-checked), and dropping a `Scene` or model on the
   viewport or hierarchy instantiates it (`AssetLibrary::instantiateScene` with a parent; models
   become scenes in [#140]).
@@ -359,7 +365,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   unsaved, with an empty history; Discard deletes it; an edit hides the bar. Headless runs neither
   write nor read autosaves.
 - **Console:** a log sink (R13) feeds a ring buffer with level filters and counts, search, clear, copy and a
-  Collapse toggle that merges repeated messages, while stderr output continues. The status bar's Console button
+  Collapse toggle that merges repeated messages, while stderr output continues. A line's context menu offers Copy (the
+  line), Copy All (the lines shown, as the Copy button) and Go to Subject (as a double click on a linked line). The status bar's Console button
   carries the warning and error counts in the same button while there are any, with the last problem in its tooltip
   ([#279], [#322]).
 
