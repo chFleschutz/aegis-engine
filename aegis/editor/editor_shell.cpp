@@ -322,7 +322,7 @@ void EditorShell::drawUi(FrameContext& frame)
     std::function<void()> topBar;
     if (full)
         topBar = [this, &frame] { drawFullViewportBar(frame); };
-    m_viewport.draw(m_context, frame, bar, topBar);
+    m_viewport.draw(m_actions, m_context, frame, bar, topBar);
     m_workspace.drawOverlays(frame);
     if (const auto scene = m_context.takeSceneRequest())
         m_document.request({ .kind = SceneAction::Kind::Open, .scene = *scene });

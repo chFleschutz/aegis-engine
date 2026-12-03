@@ -5,6 +5,7 @@ import aegis.engine;
 import aegis.math;
 import aegis.reflect;
 import aegis.world;
+import :actions;
 
 export namespace aegis::editor
 {
@@ -13,7 +14,8 @@ export namespace aegis::editor
 ///        selects the mesh or the light or camera icon under the cursor, Ctrl+click adds it to the selection or removes it; the gizmo
 ///        sits on the active entity and moves every selected root with it (W/E/R/Q while the viewport has focus). Corner brackets mark
 ///        what a click picks by (a mesh's bounding sphere, else an icon): around the selected entities, strongest on the active one, and dim
-///        around the one under the cursor. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
+///        around the one under the cursor. A right click (a right press released with no drag or fly input, FlyClick) picks too and opens the
+///        entity's menu (drawEntityMenu), keeping a selection the entity belongs to, or the Create menu on empty space. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
 ///        Overlays sit on the image: the tool buttons top left; top right the camera speed and the stats toggle, the navigation
 ///        gizmo below them, and the stats box below that while it is on; none of them in the game view. EditorShell owns it.
 class Viewport
@@ -28,10 +30,11 @@ public:
         float height{ 1.0f };
     };
 
-    /// @brief Draws the panel and applies this frame's camera moves, gizmo edits and clicks. With 'bar', a row above the
-    ///        image holds what it draws (the recovery bar's text and buttons), and the image is that much shorter. With
-    ///        'topBar', a small bar centered at the top of the image holds what it draws (full viewport's play controls).
-    void draw(EditorContext& editor, FrameContext& frame, const std::function<void()>& bar = {}, const std::function<void()>& topBar = {});
+    /// @brief Draws the panel and applies this frame's camera moves, gizmo edits and clicks; an entity's menu shows the
+    ///        actions of 'actions'. With 'bar', a row above the image holds what it draws (the recovery bar's text and
+    ///        buttons), and the image is that much shorter. With 'topBar', a small bar centered at the top of the image
+    ///        holds what it draws (full viewport's play controls).
+    void draw(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, const std::function<void()>& bar = {}, const std::function<void()>& topBar = {});
 
     /// @brief The view the world renders through: the editor camera (in the game view, the world's main camera) at the
     ///        settled panel size; none until the panel has a size.
@@ -119,6 +122,10 @@ private:
     // The entity a click at 'cursor' picks: an icon there, else the nearest mesh along the ray.
     [[nodiscard]] auto pickAt(const EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons, const math::Float2& cursor) const -> std::optional<StableId>;
     void pick(EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons, bool gizmo);
+    // A right click this frame (m_rightClicked): picks under the cursor and opens the entity's menu, or the Create menu.
+    void openContextMenu(EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons);
+    // The menus a right click opened.
+    void drawContextMenus(ActionRegistry& actions, EditorContext& editor, FrameContext& frame);
     // Picks again what is under the cursor when it moved with no button held.
     void updateHover(const EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons, bool gizmo);
     // The brackets around the selected entities and the hovered one.
@@ -139,6 +146,9 @@ private:
     bool m_hovered{ false };
     bool m_focused{ false };
     bool m_flying{ false };
+    FlyClick m_flyClick;                  // Tells the right press that flies from a right click
+    bool m_rightClicked{ false };         // The right button was released this frame as a click
+    std::optional<StableId> m_menuEntity; // The entity the open context menu is for
     bool m_orbiting{ false };
     bool m_panning{ false };
     // What a click would pick, from the last time the cursor moved; picked again when it moves while 'm_hoverCurrent' is false
