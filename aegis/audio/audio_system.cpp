@@ -38,6 +38,7 @@ void AudioSystem::onAttach(world::Registry& registry)
 {
     registry.setContext<AudioSystem>(*this);
     registry.addDestroyListener(this, [this](world::Registry&, world::Entity entity) { stop(entity); });
+    registry.onDestroy<AudioSource>().connect<&AudioSystem::onSourceDestroyed>(this);
 }
 
 void AudioSystem::onDetach(world::Registry& registry)
@@ -46,6 +47,7 @@ void AudioSystem::onDetach(world::Registry& registry)
     if (registry.context<AudioSystem>() == this)
         registry.eraseContext<AudioSystem>();
     registry.removeDestroyListener(this);
+    registry.onDestroy<AudioSource>().disconnect(this);
 }
 
 void AudioSystem::onBegin(world::Registry& registry)
@@ -70,6 +72,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
         const auto& transform = registry.get<GlobalTransform>(camera);
         m_engine->setListener(transform.location(), transform.forward(), transform.up());
     }
+    startWaiting(registry);
 
     std::erase_if(m_sounds, [this, &registry](const EntitySound& playing) {
         if (!registry.valid(playing.entity) || !registry.has<AudioSource>(playing.entity) || !m_engine->isPlaying(playing.sound))
@@ -93,6 +96,12 @@ auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::
     if (!registry.valid(entity) || !registry.has<AudioSource>(entity))
         return makeError(ErrorCode::NotLoaded, "The entity has no AudioSource");
     const auto& source = registry.get<AudioSource>(entity);
+    if (source.clip.slot() && source.clip.state() == assets::AssetState::Pending)
+    {
+        stop(entity);
+        m_waiting.push_back(entity);
+        return {};
+    }
     if (!source.clip)
         return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded", source.clip.id()));
 
@@ -106,6 +115,7 @@ auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::
 
 void AudioSystem::stop(world::Entity entity)
 {
+    std::erase(m_waiting, entity);
     std::erase_if(m_sounds, [this, entity](const EntitySound& playing) {
         if (playing.entity != entity)
             return false;
@@ -138,6 +148,25 @@ void AudioSystem::stopAll()
         m_engine->stop(sound);
     m_sounds.clear();
     m_oneShots.clear();
+    m_waiting.clear();
+}
+
+void AudioSystem::startWaiting(world::Registry& registry)
+{
+    for (const auto entity : std::exchange(m_waiting, {}))
+    {
+        if (!registry.valid(entity) || !registry.has<AudioSource>(entity))
+            continue;
+        if (registry.get<AudioSource>(entity).clip.state() == assets::AssetState::Pending)
+            m_waiting.push_back(entity);
+        else if (auto played = play(registry, entity); !played)
+            log::warn("An AudioSource does not play: {}", describe(played.error()));
+    }
+}
+
+void AudioSystem::onSourceDestroyed(entt::registry&, entt::entity entity)
+{
+    std::erase(m_waiting, world::Entity{ entity });
 }
 
 auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
