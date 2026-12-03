@@ -8,7 +8,9 @@ module aegis.editor;
 import std;
 import aegis.core;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.world;
+import :actions;
 import :edits;
 import :theme;
 import :widgets;
@@ -50,6 +52,26 @@ void drawCreateMenu(EditorContext& editor, FrameContext& frame, world::Entity pa
         if (ImGui::MenuItem(std::format("{} {}", componentIcon(*type), name).c_str()))
             createAndSelect(editor, frame, name, std::span{ &type, 1 }, parent);
         ImGui::PopID();
+    }
+}
+
+void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, world::Entity entity)
+{
+    auto& registry = editor.world()->registry();
+    actions.menuItem("edit.rename", frame);
+    actions.menuItem("edit.cut", frame);
+    actions.menuItem("edit.copy", frame);
+    actions.menuItem("edit.paste", frame);
+    actions.menuItem("edit.duplicate", frame);
+    actions.menuItem("edit.delete", frame);
+    actions.menuItem("edit.focus", frame);
+    if (canUnpack(registry, entity))
+        actions.menuItem("edit.unpack", frame);
+    // A scene instance's members take no children: they are recreated from its scene
+    if (!registry.has<serialize::InstanceMember>(entity))
+    {
+        ImGui::SeparatorText("Create Child");
+        drawCreateMenu(editor, frame, entity);
     }
 }
 }

@@ -134,7 +134,7 @@ auto Viewport::renderView() const -> std::optional<RenderView>
     };
 }
 
-void Viewport::draw(EditorContext& editor, FrameContext& frame, const std::function<void()>& bar, const std::function<void()>& topBar)
+void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, const std::function<void()>& bar, const std::function<void()>& topBar)
 {
     const bool focusRequested = editor.takeFocusRequest(); // Taken even while the viewport can't show it
     if (focusRequested)
@@ -206,8 +206,10 @@ void Viewport::draw(EditorContext& editor, FrameContext& frame, const std::funct
             drawOverlayCluster(editor, frame, rect);
             updateHover(editor, rect, icons, gizmo);
             pick(editor, rect, icons, gizmo);
+            openContextMenu(editor, rect, icons);
             acceptDrop(editor, frame, rect);
         }
+        drawContextMenus(actions, editor, frame);
     }
     else
     {
@@ -313,11 +315,15 @@ void Viewport::updateCamera(EditorContext& editor, float deltaSeconds)
     // held, even when the cursor leaves the panel. The overlays come later in the frame: this asks about the last one's.
     const bool canStart = m_hovered && !ImGui::IsAnyItemHovered();
     if (canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
         m_flying = true;
+        m_flyClick.press({ io.MousePos.x, io.MousePos.y });
+    }
     if (canStart && io.KeyAlt && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         m_orbiting = true;
     if (canStart && ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
         m_panning = true;
+    const bool released = m_flying && !ImGui::IsMouseDown(ImGuiMouseButton_Right);
     m_flying = m_flying && ImGui::IsMouseDown(ImGuiMouseButton_Right);
     m_orbiting = m_orbiting && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     m_panning = m_panning && ImGui::IsMouseDown(ImGuiMouseButton_Middle);
@@ -336,6 +342,11 @@ void Viewport::updateCamera(EditorContext& editor, float deltaSeconds)
         };
         input.move = { axis(ImGuiKey_D, ImGuiKey_A), axis(ImGuiKey_W, ImGuiKey_S), axis(ImGuiKey_E, ImGuiKey_Q) };
     }
+    // The release frame's movement counts too: the menu opens where the button was let go. Its wheel dollies, not flies
+    if (m_flying || released)
+        m_flyClick.hold({ io.MousePos.x, io.MousePos.y }, m_flying ? input : CameraInput{});
+    // A release that neither dragged past ImGui's threshold nor flew is a click, which opens a menu
+    m_rightClicked = released && m_flyClick.release(io.MouseDragThreshold);
 
     auto& preferences = editor.preferences();
     const float speed = preferences.cameraSpeed;
@@ -819,6 +830,51 @@ void Viewport::pick(EditorContext& editor, const Rect& rect, std::span<const Pic
         selection.select(*picked);
     else if (!io.KeyCtrl)
         selection.clear();
+}
+
+void Viewport::openContextMenu(EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons)
+{
+    if (!std::exchange(m_rightClicked, false) || !editor.world())
+        return;
+    const ImGuiIO& io = ImGui::GetIO();
+    m_menuEntity = pickAt(editor, rect, icons, { io.MousePos.x, io.MousePos.y });
+    if (!m_menuEntity)
+    {
+        ImGui::OpenPopup("CreateMenu");
+        return;
+    }
+    // As a right click on its hierarchy row: one of several selected keeps them (the menu acts on all) and becomes the active one
+    auto& selection = editor.selection();
+    if (selection.contains(*m_menuEntity))
+        selection.add(*m_menuEntity);
+    else
+        selection.select(*m_menuEntity);
+    ImGui::OpenPopup("EntityMenu");
+}
+
+void Viewport::drawContextMenus(ActionRegistry& actions, EditorContext& editor, FrameContext& frame)
+{
+    if (ImGui::BeginPopup("EntityMenu"))
+    {
+        auto* world = editor.world();
+        const auto entity = world && m_menuEntity ? world->registry().find(*m_menuEntity) : world::Entity{};
+        if (entity)
+            drawEntityMenu(actions, editor, frame, entity);
+        else
+            ImGui::CloseCurrentPopup(); // It is gone (an undo, a scene change, play)
+        ImGui::EndPopup();
+    }
+    if (ImGui::BeginPopup("CreateMenu"))
+    {
+        if (editor.world())
+        {
+            ImGui::SeparatorText("Create");
+            drawCreateMenu(editor, frame);
+        }
+        else
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 void Viewport::updateHover(const EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons, bool gizmo)

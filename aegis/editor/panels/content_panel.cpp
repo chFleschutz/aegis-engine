@@ -238,8 +238,9 @@ enum class AssetView
 
 // The content browser over the asset files of the project and the engine content: a folder tree, and the open folder's
 // subfolders and files with their parts as a grid of tiles or a list, under a breadcrumb of the folder's path. A click
-// selects a line, a double click enters a folder, opens a scene file or shows a model's parts. Assets drag onto asset
-// slots, the hierarchy and the viewport. An asset revealed (EditorContext::requestReveal) is selected in its folder.
+// selects a line, a double click enters a folder, opens a scene file or shows a model's parts, a right click opens the
+// line's menu (see drawAssetMenu). Assets drag onto asset slots, the hierarchy and the viewport. An asset revealed
+// (EditorContext::requestReveal) is selected in its folder.
 class ContentPanel final : public Panel
 {
 public:
@@ -276,12 +277,16 @@ public:
                 for (std::size_t root = 0; root < m_tree.roots().size(); ++root)
                     drawFolder(m_tree.rootFolder(root));
                 m_revealFolder.reset();
+                drawAssetMenu(editor, frame);
             }
             ImGui::EndChild();
             ImGui::TableNextColumn();
             drawBreadcrumb();
             if (ImGui::BeginChild("##files"))
+            {
                 drawFiles(editor);
+                drawAssetMenu(editor, frame);
+            }
             ImGui::EndChild();
             ImGui::EndTable();
         }
@@ -308,6 +313,25 @@ private:
         const AssetItem* item{ nullptr };  // The file's main asset (null without one), or the part
         bool part{ false };                // A part's line
         bool hasParts{ false };            // A file's line that lists parts
+    };
+
+    // What opening a line does: a scene file opens in the editor, a material file in the Material panel.
+    enum class Opens
+    {
+        Nothing,
+        Scene,
+        Material,
+    };
+
+    // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
+    // menu is open.
+    struct AssetMenu
+    {
+        std::string path;         // The folder's or the file's path from its root
+        bool folder{ false };     // A folder's line, whose only item is Copy Path
+        std::uint64_t asset{ 0 }; // The file's main asset or the part; 0 for none
+        std::string type;         // The asset's type
+        Opens opens{ Opens::Nothing };
     };
 
     // A file's key for its open state: its root and path, which survive a rebuild.
@@ -455,6 +479,8 @@ private:
             ImGui::SetItemTooltip("Engine content (read-only)");
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             openFolder(index);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+            requestMenu(AssetMenu{ .path = folder.path, .folder = true });
         if (!open)
             return;
         for (const auto child : folder.folders)
@@ -634,6 +660,25 @@ private:
         return view.item && view.item->type == assets::Material::assetType && !view.item->key.empty();
     }
 
+    [[nodiscard]] static auto opens(const LineView& view) -> Opens
+    {
+        if (view.folder || view.part || !view.item)
+            return Opens::Nothing;
+        if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
+            return Opens::Scene;
+        if (view.item->type == assets::Material::assetType && view.item->key.empty())
+            return Opens::Material;
+        return Opens::Nothing;
+    }
+
+    static void open(EditorContext& editor, Opens what, std::uint64_t asset)
+    {
+        if (what == Opens::Scene)
+            editor.requestOpenScene(asset);
+        else if (what == Opens::Material)
+            editor.requestOpenMaterial(asset);
+    }
+
     // A double click on a line: a folder opens, a scene file opens in the editor, a material file in the Material panel,
     // a model shows or hides its parts.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
@@ -645,12 +690,69 @@ private:
         }
         if (view.part || !view.item)
             return;
-        if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
-            editor.requestOpenScene(view.item->id);
-        else if (view.item->type == assets::Material::assetType && view.item->key.empty())
-            editor.requestOpenMaterial(view.item->id);
+        if (const auto what = opens(view); what != Opens::Nothing)
+            open(editor, what, view.item->id);
         else if (view.hasParts)
             setFileOpen(*view.file, !fileOpen(*view.file));
+    }
+
+    // A right click on a line of the file list (released over it): selects it and asks for its menu.
+    void menuOnRightClick(const LineView& view)
+    {
+        if (!ImGui::IsItemHovered() || !ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+            return;
+        m_selected = view.key;
+        if (view.folder)
+        {
+            requestMenu(AssetMenu{ .path = m_tree.folders()[*view.folder].path, .folder = true });
+            return;
+        }
+        requestMenu(AssetMenu{
+            .path = view.file->path,
+            .asset = view.item ? view.item->id : 0,
+            .type = view.item ? view.item->type : std::string{},
+            .opens = opens(view),
+        });
+    }
+
+    void requestMenu(AssetMenu menu)
+    {
+        m_menu = std::move(menu);
+        m_openMenu = true;
+    }
+
+    // The menu of the line right-clicked in this child window (requestMenu), or still open there: Open (a scene or a
+    // material file, as a double click), Instantiate (a model or a scene, under the active entity or as a root entity, as
+    // a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled. A folder's has only Copy Path.
+    void drawAssetMenu(EditorContext& editor, FrameContext& frame)
+    {
+        if (std::exchange(m_openMenu, false))
+            ImGui::OpenPopup("AssetMenu");
+        if (!ImGui::BeginPopup("AssetMenu"))
+            return;
+        if (!m_menu.folder)
+        {
+            if (ImGui::MenuItem("Open", nullptr, false, m_menu.opens != Opens::Nothing))
+                open(editor, m_menu.opens, m_menu.asset);
+            const bool instantiates = m_menu.asset && editor.world() && canInstantiate(makeAssetPayload(m_menu.asset, m_menu.type));
+            if (ImGui::MenuItem("Instantiate", nullptr, false, instantiates))
+                instantiate(editor, frame, m_menu.asset);
+            ImGui::SetItemTooltip("Under the active entity, or as a root entity with none");
+            ImGui::Separator();
+            if (ImGui::MenuItem("Copy ID", nullptr, false, m_menu.asset != 0))
+                ImGui::SetClipboardText(std::format("{}", assets::AssetId{ m_menu.asset }).c_str());
+        }
+        if (ImGui::MenuItem("Copy Path", nullptr, false, !m_menu.path.empty())) // A root's path is empty
+            ImGui::SetClipboardText(m_menu.path.c_str());
+        ImGui::EndPopup();
+    }
+
+    // Instantiates the scene or model 'asset' under the active entity, or as a root entity without one.
+    static void instantiate(EditorContext& editor, FrameContext& frame, std::uint64_t asset)
+    {
+        const auto active = editor.selection().active();
+        const auto parent = active ? editor.world()->registry().find(*active) : world::Entity{};
+        instantiateAsset(editor, frame, asset, parent);
     }
 
     // The open folder's subfolders and files (with a filter, its subfolders' files too), each open file with its parts,
@@ -708,6 +810,7 @@ private:
             ImGui::SetScrollHereY();
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             m_selected = view.key;
+        menuOnRightClick(view);
         if (view.item)
             dragSource(*view.item, view.name);
         if (modelMaterial(view))
@@ -765,6 +868,7 @@ private:
         const bool active = ImGui::IsItemActive();
         if (ImGui::IsItemClicked())
             m_selected = view.key;
+        menuOnRightClick(view);
         if (view.item)
             dragSource(*view.item, view.name);
         if (modelMaterial(view))
@@ -828,6 +932,8 @@ private:
     std::string m_selected;                    // The selected line's LineView::key; empty for none
     bool m_scrollToSelected{ false };          // The file list scrolls to the selected line at its next draw (reveal)
     std::optional<std::size_t> m_revealFolder; // The folder tree opens down to it and scrolls to it at its next draw
+    AssetMenu m_menu;                          // What the open context menu acts on
+    bool m_openMenu{ false };                  // A line was right-clicked: the window it is in opens the menu
     // The file list, see cachedLines
     std::vector<AssetRow> m_rows;
     std::vector<FileLine> m_lines;

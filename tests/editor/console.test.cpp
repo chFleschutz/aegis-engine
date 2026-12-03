@@ -113,6 +113,12 @@ TEST_SUITE("editor::ConsoleBuffer")
         CHECK(console.text() == "[info] hello\n[warn] careful\n");
     }
 
+    TEST_CASE("formats one line for copying, with its repeats")
+    {
+        CHECK(aegis::editor::lineText({ .level = Level::Error, .message = "failed" }) == "[error] failed");
+        CHECK(aegis::editor::lineText({ .level = Level::Warn, .message = "slow", .repeats = 3 }) == "[warn] slow (×3)");
+    }
+
     TEST_CASE("counts the messages of each level, with fatal counting as error")
     {
         ConsoleBuffer console;

@@ -150,7 +150,8 @@ void drawRepeats(std::size_t repeats)
 
 // The log lines of the editor (EditorContext::console) with level toggles and their counts, Collapse, a search, Clear
 // and Copy. A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes to it on a double
-// click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content panel.
+// click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content panel. A right click
+// on a line opens its menu: Copy, Copy All (the lines shown, as the Copy button) and Go to Subject.
 class ConsolePanel final : public Panel
 {
 public:
@@ -234,8 +235,14 @@ public:
                                 goToSubject(editor, database, entry.subject);
                         }
                     }
+                    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+                    {
+                        m_menuLine = entry;
+                        ImGui::OpenPopup("LineMenu");
+                    }
                 }
             }
+            drawLineMenu(editor, frame);
             if (atBottom) // Follows new lines until the user scrolls up
                 ImGui::SetScrollHereY(1.0f);
         }
@@ -243,6 +250,24 @@ public:
     }
 
 private:
+    // The menu of the line right-clicked last (m_menuLine): a copy of its entry, so it outlives a refilter or a clear.
+    void drawLineMenu(EditorContext& editor, FrameContext& frame)
+    {
+        if (!ImGui::BeginPopup("LineMenu"))
+            return;
+        // The menu's text in the UI font, not the lines' monospace one
+        ImGui::PushFont(theme::fonts().ui, 0.0f);
+        if (ImGui::MenuItem("Copy"))
+            ImGui::SetClipboardText(lineText(m_menuLine).c_str());
+        if (ImGui::MenuItem("Copy All"))
+            ImGui::SetClipboardText(editor.console().text(m_filter).c_str());
+        ImGui::SetItemTooltip("The lines the filter shows");
+        if (ImGui::MenuItem("Go to Subject", nullptr, false, static_cast<bool>(m_menuLine.subject)))
+            goToSubject(editor, frame.assets.database(), m_menuLine.subject);
+        ImGui::PopFont();
+        ImGui::EndPopup();
+    }
+
     // Keeps the lines the filter shows until entries arrive or the filter changes.
     void refilter(const ConsoleBuffer& console)
     {
@@ -255,6 +280,7 @@ private:
     }
 
     ConsoleFilter m_filter;
+    ConsoleEntry m_menuLine;                      // The line the open context menu is for
     std::vector<ConsoleEntry> m_lines;            // The entries m_linesFilter shows, at m_linesRevision
     std::optional<std::uint64_t> m_linesRevision; // None until the first filtering
     ConsoleFilter m_linesFilter;
