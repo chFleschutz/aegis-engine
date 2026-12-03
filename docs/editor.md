@@ -24,8 +24,8 @@ the issues cite and links them, and doesn't repeat their content lists.
 
 The code is the reference for the current state; this section only says which plan items are done.
 
-- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]) and asset hot reload ([#143]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), and log lines linked to their subject (UX-9, [#315]).
-- **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]), context menus (UX-7, [#313]), multi-edit (UX-12, [#582]) and copy and paste of entities ([#583]).
+- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]), asset hot reload ([#143]) and copy and paste of entities between scenes ([#583]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), and log lines linked to their subject (UX-9, [#315]).
+- **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]), context menus (UX-7, [#313]) and multi-edit (UX-12, [#582]).
 - **Not planned yet:** the rest of the nice-to-have list below and of the UX review (UX-11, UX-13 to UX-17); each gets an issue once it is planned.
 
 The editor started from about 900 lines of legacy code attached as a `core::Layer`, with its UI built
@@ -299,7 +299,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The "Add..." popup's search field filters components and scripts by name and category; Enter adds the first match.
 - **Structural edits are commands too:** Create, Destroy and Duplicate store the entity's subtree as a
   `serialize::Scene` snapshot (R9), so undo restores it with its IDs and Duplicate gives the copy new
-  ones.
+  ones. Copy puts the selected roots' snapshots on the system clipboard as a subtrees document
+  (`serialize::writeSubtrees`), each root with its world transform; Paste creates them with new IDs after the active
+  entity, each root keeping its world pose (`copySubtrees` / `pasteSubtrees` in `editor_core/commands`), so entities
+  move between scenes and editor instances. Cut is Copy then Delete as one undo entry.
   Add and Remove component store the component's field values. Reparent stores the old parent and the
   sibling index (R11).
 - **Undo stack:** commands with `apply` / `revert` on a `World`, merged by key (same entity, type and
@@ -312,7 +315,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   an entity of each creatable component type, by category a separator apart, each with its icon and no submenus, so
   anything is one click away; one undo entry each, the new entity selected and named at once) sits behind the "+"
   button beside the filter and in the Entity menu, and makes up the window's context menu; a row's context menu
-  selects the row first and offers Rename, Duplicate, Delete and Focus, named after the action registry, with the
+  selects the row first and offers Rename, Cut, Copy, Paste, Duplicate, Delete and Focus, named after the action registry, with the
   Create menu's items below them, which create a child of the row (not for a scene instance's members). "All Entities", a flat list of every entity, is a
   debug panel.
 - **Content browser (R10, the Content panel):** a folder tree over `AssetDatabase::entries()` with two roots, the project
@@ -401,7 +404,6 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 ### Nice to have (after M10, mostly Backlog)
 
 - A pivot choice for the gizmo of several entities (multi-selection and multi-edit are done).
-- Copy and paste of entities across scenes, with the clipboard holding a scene fragment as JSON.
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
 - Grid and debug drawing (light ranges, camera frusta, bounds). This needs a debug-line pass in the render graph.
 - Render debug views (G-buffer channels, wireframe, overdraw), an orthographic editor camera and a view menu for them.
@@ -590,6 +592,7 @@ tokens, not this structure.
   | New, Open, Save, Save As | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
   | Command palette | Ctrl+K |
   | Undo, Redo | Ctrl+Z, Ctrl+Y (also Ctrl+Shift+Z) |
+  | Cut, Copy, Paste (entities) | Ctrl+X, Ctrl+C, Ctrl+V |
   | Duplicate, Delete, Rename (the inspector's name field) | Ctrl+D, Del, F2 |
   | Play/Stop, Pause/Resume, Step | Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P |
   | Open or close the Content, Console drawer | Ctrl+Space, Ctrl+Shift+Space |

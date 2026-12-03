@@ -1044,6 +1044,33 @@ void EditorShell::buildActions()
         .repeats = true,
         .enabled = [this] { return m_context.undoStack().canRedo(); },
         .run = [this](FrameContext& frame) { redoEdit(m_context, frame); } });
+    // The system clipboard holds copied entities as subtrees text, so they paste into another scene or editor
+    m_actions.add({ .id = "edit.copy",
+        .label = "Copy",
+        .icon = theme::icons::copy,
+        .chord = chord(Key::C),
+        .enabled = hasSelection,
+        .run = [this](FrameContext& frame) {
+            if (const auto text = copySelected(m_context, frame))
+                ImGui::SetClipboardText(text->c_str());
+        } });
+    m_actions.add({ .id = "edit.cut",
+        .label = "Cut",
+        .icon = theme::icons::cut,
+        .chord = chord(Key::X),
+        .enabled = hasSelection,
+        .run = [this](FrameContext& frame) {
+            if (const auto text = cutSelected(m_context, frame))
+                ImGui::SetClipboardText(text->c_str());
+        } });
+    m_actions.add({ .id = "edit.paste",
+        .label = "Paste",
+        .icon = theme::icons::paste,
+        .chord = chord(Key::V),
+        .enabled = [this] { return clipboardHoldsSubtrees(); },
+        .run = [this](FrameContext& frame) {
+            const char* text = ImGui::GetClipboardText();
+            pasteText(m_context, frame, text ? text : ""); } });
     m_actions.add({ .id = "edit.duplicate",
         .label = "Duplicate",
         .icon = theme::icons::duplicate,
@@ -1178,6 +1205,9 @@ void EditorShell::drawMenuBar(FrameContext& frame)
         m_actions.menuItem("edit.undo", frame, editLabel("Undo", m_context.undoStack().nextUndo(), m_context.undoStack().nextUndoTitle()));
         m_actions.menuItem("edit.redo", frame, editLabel("Redo", m_context.undoStack().nextRedo(), m_context.undoStack().nextRedoTitle()));
         ImGui::Separator();
+        m_actions.menuItem("edit.cut", frame);
+        m_actions.menuItem("edit.copy", frame);
+        m_actions.menuItem("edit.paste", frame);
         m_actions.menuItem("edit.duplicate", frame);
         m_actions.menuItem("edit.delete", frame);
         m_actions.menuItem("edit.rename", frame);
@@ -1266,6 +1296,19 @@ void EditorShell::drawMenuBar(FrameContext& frame)
     drawPlayControls(frame);
     drawSceneName(frame);
     ImGui::EndMainMenuBar();
+}
+
+auto EditorShell::clipboardHoldsSubtrees() -> bool
+{
+    // Read again only when the clipboard changed: the menus ask every frame they are open
+    const char* text = ImGui::GetClipboardText();
+    const std::string_view current = text ? text : "";
+    if (current != m_clipboardText)
+    {
+        m_clipboardText = current;
+        m_clipboardSubtrees = m_engine && holdsSubtrees(m_engine->types(), current);
+    }
+    return m_clipboardSubtrees;
 }
 
 auto EditorShell::editLabel(std::string_view verb, std::span<const Edit> edits, std::string_view title) const -> std::string
