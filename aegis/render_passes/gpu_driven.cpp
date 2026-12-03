@@ -5,7 +5,6 @@ module aegis.render_passes;
 import std;
 import aegis.assets;
 import aegis.core;
-import aegis.renderer;
 import aegis.rhi;
 import aegis.math;
 
@@ -78,13 +77,18 @@ InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& decla
     m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::Usage::HostWrite,
         { .size = sizeof(DrawBatchData) * InstanceStore::maxDrawBatches, .perFrame = true }) }
 {
-    m_static.pending.fill(DirtyRange::all());
-    m_dynamic.pending.fill(DirtyRange::all());
 }
 
 auto InstanceUpdatePass::name() const -> std::string_view
 {
     return "Instance Update";
+}
+
+auto InstanceUpdatePass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
+{
+    m_static.pending.assign(pool.framesInFlight(), DirtyRange::all());
+    m_dynamic.pending.assign(pool.framesInFlight(), DirtyRange::all());
+    return {};
 }
 
 auto InstanceUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
@@ -103,7 +107,7 @@ auto InstanceUpdatePass::grow(render_graph::ResourcePool& pool, InstanceBuffer& 
         return std::unexpected{ std::move(grown.error()) };
     // A new buffer starts empty in every copy.
     if (*grown)
-        buffer.pending.fill(DirtyRange::all());
+        std::ranges::fill(buffer.pending, DirtyRange::all());
     return {};
 }
 

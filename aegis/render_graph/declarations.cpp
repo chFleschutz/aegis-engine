@@ -181,6 +181,17 @@ auto invalid(std::string message) -> std::unexpected<Error>
 {
     return makeError(ErrorCode::InvalidGraph, std::move(message));
 }
+
+// The one usage that covers both of a pass's accesses to a resource, or none.
+auto mergedUsage(Usage first, Usage second) -> std::optional<Usage>
+{
+    if (first == second)
+        return first;
+    const auto isStorage = [](Usage usage) { return usage == Usage::StorageRead || usage == Usage::StorageWrite; };
+    if (isStorage(first) && isStorage(second))
+        return Usage::StorageWrite; // rhi::Access::StorageWrite includes reads
+    return std::nullopt;
+}
 }
 
 auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>
@@ -304,30 +315,42 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
             plan.imageUsage[i] = plan.imageUsage[i] | texture->usage;
     }
 
-    // A pass reads before it writes, and its barriers are all recorded before it runs.
+    // A pass's barriers are all recorded together before it runs, so it accesses each image or buffer once: a storage
+    // read and write of one resource merge into the write, which includes the read; other pairs can't be one state.
     std::vector<std::vector<Access>> accesses;
     accesses.reserve(plan.order.size());
     for (const auto p : plan.order)
     {
         auto& passAccesses = accesses.emplace_back();
-        std::map<std::pair<std::uint32_t, bool>, std::uint32_t> imageAccess; // Image -> the first entry of this pass accessing it
+        std::map<std::pair<std::uint32_t, bool>, std::size_t> accessed; // Image or buffer -> its access in passAccesses
         for (const auto& handles : { declarations.reads(p), declarations.writes(p) })
         {
             for (const auto handle : handles)
             {
                 const auto target = plan.target[handle.index];
                 const bool previous = plan.previous[handle.index];
-                passAccesses.push_back({ target, entries[handle.index].usage, previous });
-                if (plan.kinds[target] != ResourceKind::Image)
-                    continue;
-
-                const auto [first, inserted] = imageAccess.try_emplace(std::pair{ target, previous }, handle.index);
-                if (!inserted && layoutClass(entries[first->second].usage) != layoutClass(entries[handle.index].usage))
+                const auto usage = entries[handle.index].usage;
+                if (usage == Usage::HostWrite) // No GPU access: nothing to merge
                 {
-                    return invalid(std::format("Pass '{}' accesses texture '{}' as both {} and {}, which need different layouts",
-                        passLabel(declarations, p), entries[target].name, usageName(entries[first->second].usage),
-                        usageName(entries[handle.index].usage)));
+                    passAccesses.push_back({ target, usage, previous });
+                    continue;
                 }
+
+                const auto [found, inserted] = accessed.try_emplace(std::pair{ target, previous }, passAccesses.size());
+                if (inserted)
+                {
+                    passAccesses.push_back({ target, usage, previous });
+                    continue;
+                }
+                auto& access = passAccesses[found->second];
+                if (const auto merged = mergedUsage(access.usage, usage))
+                {
+                    access.usage = *merged;
+                    continue;
+                }
+                return invalid(std::format("Pass '{}' accesses {} '{}' as both {} and {}, which one barrier can't prepare",
+                    passLabel(declarations, p), plan.kinds[target] == ResourceKind::Image ? "texture" : "buffer",
+                    entries[target].name, usageName(access.usage), usageName(usage)));
             }
         }
     }

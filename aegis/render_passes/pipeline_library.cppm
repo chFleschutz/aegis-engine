@@ -68,7 +68,7 @@ export namespace aegis::render_passes::detail
 
 /// @brief The key of a graphics pipeline in a PipelineLibrary: each stage (stage, shader path, entry point), and the
 ///        fields of 'desc' that decide the pipeline: the color attachments' formats and blends, the depth and stencil
-///        formats, the depth state, cull mode, front face and vertex input. Not its name, nor desc.shaders (the
+///        formats, the depth state, cull mode and front face. Not its name, nor desc.shaders (the
 ///        stages' code).
 [[nodiscard]] auto graphicsPipelineKey(const rhi::Pipeline::GraphicsDesc& desc, std::span<const ShaderEntry> stages)
     -> std::string;

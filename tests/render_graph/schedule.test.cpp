@@ -133,15 +133,29 @@ TEST_SUITE("render_graph::planTransitions")
         CHECK(transitions[1][0] == Transition{ image, Usage::StorageWrite, Usage::SampledFragment });
     }
 
-    TEST_CASE("reads in the same layout need no barrier")
+    TEST_CASE("a read in the same state as the one before needs no barrier")
     {
         const std::vector<std::vector<Access>> passes{
             { { image, Usage::ColorAttachment } },
             { { image, Usage::SampledFragment } },
-            { { image, Usage::SampledCompute } }, // Same read-only layout
+            { { image, Usage::SampledFragment } },
         };
         const auto transitions = planTransitions(passes, kinds);
         CHECK(transitions[2].empty());
+    }
+
+    TEST_CASE("a read by another stage needs a barrier, also in the same layout")
+    {
+        // The barrier before the fragment read made the write visible to fragment shaders only.
+        const std::vector<std::vector<Access>> passes{
+            { { image, Usage::DepthAttachment } },
+            { { image, Usage::DepthRead } },
+            { { image, Usage::SampledCompute } },
+            { { image, Usage::SampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[2] == std::vector<Transition>{ { image, Usage::DepthRead, Usage::SampledCompute } });
+        CHECK(transitions[3] == std::vector<Transition>{ { image, Usage::SampledCompute, Usage::SampledFragment } });
     }
 
     TEST_CASE("a read in another layout needs a barrier")
@@ -171,11 +185,11 @@ TEST_SUITE("render_graph::planTransitions")
         CHECK(transitions[2][0] == Transition{ buffer, Usage::StorageWrite, Usage::IndirectRead });
     }
 
-    TEST_CASE("a buffer only ever read needs no barrier")
+    TEST_CASE("a buffer only ever read in one way needs no barrier")
     {
         const std::vector<std::vector<Access>> passes{
             { { buffer, Usage::ShaderRead } },
-            { { buffer, Usage::StorageRead } },
+            { { buffer, Usage::ShaderRead } },
         };
         const auto transitions = planTransitions(passes, kinds);
         CHECK(transitions[0].empty());
@@ -252,8 +266,8 @@ TEST_SUITE("render_graph::planTransitions")
         const auto transitions = planTransitions(passes, resources);
         CHECK(transitions[0] == std::vector<Transition>{
                                     { 0, Usage::ColorAttachment, Usage::TransferDst },
-                                    { 1, std::nullopt, Usage::TransferDst }, // No state: its contents are discarded
-                                    // Resource 2 is read in the layout it arrives in: no barrier
+                                    { 1, std::nullopt, Usage::TransferDst },              // No state: its contents are discarded
+                                    { 2, Usage::SampledFragment, Usage::SampledCompute }, // Ready for another stage
                                 });
     }
 
@@ -275,7 +289,7 @@ TEST_SUITE("render_graph::planEndOfFrame")
     {
         const std::vector<PlannedResource> resources{
             { .kind = ResourceKind::Image, .imported = true, .before = Usage::ColorAttachment, .after = Usage::ColorAttachment },
-            { .kind = ResourceKind::Image, .imported = true, .after = Usage::SampledFragment },
+            { .kind = ResourceKind::Image, .imported = true, .after = Usage::SampledCompute },
             { .kind = ResourceKind::Buffer, .imported = true, .after = Usage::ShaderRead },
             { .kind = ResourceKind::Buffer, .imported = true },                             // Nothing follows the frame
             { .kind = ResourceKind::Image, .imported = true, .after = Usage::TransferSrc }, // Never accessed
@@ -286,7 +300,7 @@ TEST_SUITE("render_graph::planEndOfFrame")
         };
         CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{
                                                        { 0, Usage::TransferDst, Usage::ColorAttachment },
-                                                       // Resource 1 is already in the read-only layout
+                                                       // Resource 1 is already ready for compute reads
                                                        { 2, Usage::StorageWrite, Usage::ShaderRead },
                                                    });
     }

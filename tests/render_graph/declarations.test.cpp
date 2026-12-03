@@ -147,7 +147,7 @@ TEST_SUITE("render_graph::compilePlan")
         CHECK(message.contains("'Image'"));
     }
 
-    TEST_CASE("accepts a pass accessing one texture twice in the same layout")
+    TEST_CASE("merges a pass's storage read and write of one texture into one barrier")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
@@ -156,7 +156,24 @@ TEST_SUITE("render_graph::compilePlan")
         declarations.addReference("Image", Usage::StorageRead);
         declarations.addReference("Image", Usage::StorageWrite);
 
-        CHECK(compilePlan(declarations).has_value());
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(plan->transitions[1] == std::vector<detail::Transition>{ { 0, Usage::StorageWrite, Usage::StorageWrite } });
+    }
+
+    TEST_CASE("rejects a pass reading one resource in two ways")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Producer");
+        declarations.addTexture("Depth", Usage::DepthAttachment, { .format = Format::D32_SFLOAT });
+        declarations.beginPass("Fog");
+        declarations.addReference("Depth", Usage::DepthRead);
+        declarations.addReference("Depth", Usage::SampledFragment);
+
+        const auto message = messageOf(compilePlan(declarations));
+        CHECK(message.contains("'Fog'"));
+        CHECK(message.contains("DepthRead"));
+        CHECK(message.contains("SampledFragment"));
     }
 
     TEST_CASE("reports a dependency cycle")

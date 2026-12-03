@@ -166,7 +166,8 @@ export namespace aegis::render_graph::detail
 ///         - a history reference names a texture that is no history pair, or writes,
 ///         - an access uses a Usage its resource's kind does not support (a buffer usage on a texture or the
 ///           reverse),
-///         - one pass accesses a texture in two layouts (its barriers are all recorded before it runs), or
+///         - one pass accesses a resource twice, in two usages one barrier can't prepare (its barriers are all
+///           recorded before it runs; a storage read and write merge into the write), or
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
 
