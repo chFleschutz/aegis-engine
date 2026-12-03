@@ -16,6 +16,9 @@ struct ConsoleEntry
     log::Subject subject;
 };
 
+/// @brief The entry as one line for copying, without a line break: `[level] message`, then ` (×n)` for repeats.
+[[nodiscard]] auto lineText(const ConsoleEntry& entry) -> std::string;
+
 /// @brief How many messages of each level arrived since the last clear (Error includes Fatal), also those the buffer
 ///        dropped since.
 struct ConsoleCounts
@@ -58,7 +61,7 @@ public:
 
     /// @brief The entries 'filter' accepts, oldest first (a copy: the buffer may change at any time).
     [[nodiscard]] auto entries(const ConsoleFilter& filter = {}) const -> std::vector<ConsoleEntry>;
-    /// @brief The entries 'filter' accepts as lines of `[level] message`, for copying.
+    /// @brief The entries 'filter' accepts as lines (lineText), each ending in a line break, for copying.
     [[nodiscard]] auto text(const ConsoleFilter& filter = {}) const -> std::string;
     [[nodiscard]] auto size() const -> std::size_t;
     /// @brief Changes with every push and clear: a view that keeps its filtered entries refilters when it differs.
