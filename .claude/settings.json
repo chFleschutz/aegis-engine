@@ -34,6 +34,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\" ] || bash \"$CLAUDE_PROJECT_DIR/tools/check-commit.sh\"",
+            "timeout": 60
+          }
+        ]
       }
     ],
     "SessionStart": [
