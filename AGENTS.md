@@ -107,7 +107,8 @@ matrices go to the GPU as they are. Elements are `m[row, column]` (rows and colu
 `m.column(c)`). Matrices and quaternions have no default constructor (`Float4x4::identity()`,
 `Quat::fromXyzw(...)`); vectors default to zero. C++ mirrored from a shader writes `math::mul(a, b)`,
 which means `a * b` (in Slang `*` is per element). glm is only the oracle of `aegis-tests-math` and
-`aegis-bench-math`; no other target includes or links it.
+`aegis-bench-math`; no other target includes or links it (`tools/check-confined-uses.sh` checks it
+in CI).
 
 **Known deviations (current state):** `platform::Window` asserts instead of returning an error, and
 `world` and `scripting` assert on misuse that could be recoverable; components, `Profiler` and
@@ -121,7 +122,7 @@ profiler and the job system; any module may import it.
 - *Logging:* `aegis::log::{info,warn,error,fatal}` take a `std::format_string` and work with no
   setup; `log::setSink` redirects them (tests capture output with it). Library code logs only
   degraded behaviour that carries on; errors are returned and only the top level logs them.
-  `std::print` stays in `aegis-test`, examples and tools.
+  `std::print` stays in `aegis-test`, examples and tools (CI checks `aegis/`).
 - *Flag enums:* opt in with `AEGIS_FLAGS(Enum)` (`#include "aegis/core/flags.h"`) directly after the
   enum, inside its namespace, so ADL finds the operators with no using-directive; an enum without
   it has no `|`. `core::hasFlag` tests bits.

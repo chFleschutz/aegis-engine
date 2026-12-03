@@ -61,6 +61,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tools/check-imports-linked.py
 
+      # glm only in the math oracle's tests and benchmark, std::print only outside library code.
+      - name: Check confined uses
+        if: ${{ !cancelled() }}
+        run: tools/check-confined-uses.sh
+
   linux:
     name: ${{ matrix.lavapipe && format('Linux device tests (lavapipe, {0})', matrix.shard) || format('Linux ({0})', matrix.config) }}
     # Ubuntu 26.04 ships Clang 22 and libstdc++ 15 with a working libstdc++.modules.json (earlier
