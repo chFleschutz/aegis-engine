@@ -10,6 +10,7 @@ aegis_add_test(
         physics_system.test.cpp
         queries.test.cpp
     LIBS
+        aegis-asset-library # Reserves collision mesh slots and fills them later
         aegis-assets-data
         aegis-core
         aegis-physics
