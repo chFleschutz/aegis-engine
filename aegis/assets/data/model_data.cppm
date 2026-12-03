@@ -125,7 +125,7 @@ struct ModelNode
 };
 
 /// @brief Everything a model file holds, decoded and converted to the engine's conventions (plain values,
-///        no GPU state). A cacheable intermediate (see ImportCache): Loader::upload uploads it.
+///        no GPU state). A cacheable intermediate (see ImportCache): Loader::prepare prepares it and Loader::upload uploads it.
 struct ModelData
 {
     std::string name; // The scene's name, or the file's stem

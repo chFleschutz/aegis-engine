@@ -27,7 +27,16 @@ struct ModelMaterialModes
 ///        default anisotropy.
 [[nodiscard]] auto modelSamplerDesc(const ModelSampler& sampler) noexcept -> rhi::Sampler::Desc;
 
-/// @brief Loads a model file into GPU objects.
+/// @brief An imported model with the CPU work of its upload done (Loader::prepare).
+struct PreparedModel
+{
+    ModelData model;
+    /// @brief Per ModelData image: an embedded image's pixels with all its mips; none for an external image and for
+    ///        an embedded one that is left out.
+    std::vector<std::optional<TextureData>> textures;
+};
+
+/// @brief Loads a model file into GPU objects: the CPU work (prepare), then the device work (upload).
 class Loader
 {
 public:
@@ -43,22 +52,26 @@ public:
         /// @brief The texture of an external image (ModelImage::uri set), the asset library's texture of the image's
         ///        own asset. None, or a null texture, leaves the image out of its materials.
         std::function<std::shared_ptr<Texture>(const ModelImage&)> externalTexture{};
-        /// @brief Where the textures of embedded images are read from and written to (ImportCache::loadTexture),
-        ///        by their encoded bytes; none makes them from the decoded pixels. An image that cannot be decoded
-        ///        is logged and left out of its materials.
-        const ImportCache* importCache{ nullptr };
     };
 
     Loader() = delete;
 
-    /// @brief Imports a .gltf / .glb or .obj file (see importModel) and uploads its textures, meshes and
-    ///        materials. External images without Desc::externalTexture are read from the model's folder, with the
-    ///        usage the materials imply; one that cannot be read is logged and left out.
+    /// @brief Imports a .gltf / .glb or .obj file (see importModel), prepares it without an import cache and uploads
+    ///        its textures, meshes and materials. External images without Desc::externalTexture are read from the
+    ///        model's folder, with the usage the materials imply; one that cannot be read is logged and left out.
     /// @return The model. GPU uploads are queued; they complete with the next Device::flushUploads.
     [[nodiscard]] static auto load(const Desc& desc, const std::filesystem::path& path) -> std::expected<Model, Error>;
 
-    /// @brief Uploads the textures, meshes and materials of an imported model (importModel, ImportCache::loadModel).
+    /// @brief The CPU work of uploading an imported model (importModel, ImportCache::loadModel): the pixels of each
+    ///        embedded image with all its mips, read from 'importCache' (ImportCache::loadTexture, by the image's
+    ///        encoded bytes, writing the entry if there is none) or, without one, made from the decoded pixels. An
+    ///        image that cannot be decoded is logged and left out of its materials. Touches no device, so it runs
+    ///        on any thread.
+    [[nodiscard]] static auto prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>;
+
+    /// @brief Uploads the textures, meshes and materials of a prepared model: device work only, apart from what
+    ///        Desc::externalTexture does for an external image (Loader::load's default reads its file).
     /// @return The model. GPU uploads are queued; they complete with the next Device::flushUploads.
-    [[nodiscard]] static auto upload(const Desc& desc, const ModelData& model) -> std::expected<Model, Error>;
+    [[nodiscard]] static auto upload(const Desc& desc, const PreparedModel& model) -> std::expected<Model, Error>;
 };
 }

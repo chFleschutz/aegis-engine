@@ -8,13 +8,27 @@ namespace aegis::assets
 {
 namespace
 {
-/// @brief The GPU objects of one ModelData: textures, meshes and materials, indexed like the data.
+// The pixels of an embedded image with all its mips: its texture entry in 'importCache', else made from the decoded
+// pixels.
+auto textureData(const ModelImage& image, bool srgb, const ImportCache* importCache) -> std::expected<TextureData, Error>
+{
+    if (!importCache)
+        return textureFromImage(image.data, { .srgb = srgb });
+    const auto* decoded = image.data.pixels.empty() ? nullptr : &image.data;
+    auto loaded = importCache->loadTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
+    if (!loaded)
+        return std::unexpected{ std::move(loaded.error()) };
+    return std::move(loaded->texture);
+}
+
+/// @brief The GPU objects of one PreparedModel: textures, meshes and materials, indexed like its data.
 class ModelUpload
 {
 public:
-    ModelUpload(const Loader::Desc& desc, const ModelData& model) :
+    ModelUpload(const Loader::Desc& desc, const PreparedModel& prepared) :
         m_desc{ desc },
-        m_model{ model }
+        m_prepared{ prepared },
+        m_model{ prepared.model }
     {
     }
 
@@ -35,20 +49,18 @@ private:
     auto uploadTextures() -> std::expected<void, Error>
     {
         m_textures.reserve(m_model.images.size());
-        for (const auto& image : m_model.images)
+        for (std::size_t i = 0; i < m_model.images.size(); ++i)
         {
+            const auto& image = m_model.images[i];
             if (!image.uri.empty())
             {
                 m_textures.push_back(m_desc.externalTexture ? m_desc.externalTexture(image) : nullptr);
                 continue;
             }
-            // Color data is sRGB; normal, metal/roughness and occlusion data are linear, unless the image's settings say otherwise.
-            const auto srgb = textureSrgb(image.settings, image.srgb);
-            auto data = textureData(image, srgb);
+            const auto* data = i < m_prepared.textures.size() && m_prepared.textures[i] ? &*m_prepared.textures[i] : nullptr;
             if (!data)
             {
-                log::warn("The texture '{}' is left out ({})", image.name, describe(data.error()));
-                m_textures.push_back(nullptr);
+                m_textures.push_back(nullptr); // Left out by prepare, which logged it
                 continue;
             }
             auto texture = Texture::create(m_desc.device, *data, image.name, modelSamplerDesc(image.sampler));
@@ -57,18 +69,6 @@ private:
             m_textures.push_back(std::move(*texture));
         }
         return {};
-    }
-
-    // The pixels of an embedded image with all its mips: its texture entry, else made from the decoded pixels.
-    auto textureData(const ModelImage& image, bool srgb) const -> std::expected<TextureData, Error>
-    {
-        if (!m_desc.importCache)
-            return textureFromImage(image.data, { .srgb = srgb });
-        const auto* decoded = image.data.pixels.empty() ? nullptr : &image.data;
-        auto loaded = m_desc.importCache->loadTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
-        if (!loaded)
-            return std::unexpected{ std::move(loaded.error()) };
-        return std::move(loaded->texture);
     }
 
     auto uploadMeshes() -> std::expected<void, Error>
@@ -186,7 +186,8 @@ private:
     }
 
     const Loader::Desc& m_desc;
-    const ModelData& m_model;
+    const PreparedModel& m_prepared;
+    const ModelData& m_model;                                       // m_prepared's
     std::vector<std::shared_ptr<Texture>> m_textures;               // Per ModelData image; null if left out
     std::vector<std::vector<std::shared_ptr<StaticMesh>>> m_meshes; // Per ModelData mesh, one per primitive
     std::vector<std::shared_ptr<Material>> m_materials;             // Per ModelData material
@@ -234,7 +235,10 @@ auto modelSamplerDesc(const ModelSampler& sampler) noexcept -> rhi::Sampler::Des
 
 auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::expected<Model, Error>
 {
-    auto model = importModel(path);
+    auto imported = importModel(path);
+    if (!imported)
+        return std::unexpected{ std::move(imported.error()) };
+    auto model = prepare(std::move(*imported), nullptr);
     if (!model)
         return std::unexpected{ std::move(model.error()) };
     if (desc.externalTexture)
@@ -254,7 +258,31 @@ auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::e
     return upload(withFiles, *model);
 }
 
-auto Loader::upload(const Desc& desc, const ModelData& model) -> std::expected<Model, Error>
+auto Loader::prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>
+{
+    PreparedModel prepared{ .model = std::move(model), .textures = {} };
+    prepared.textures.reserve(prepared.model.images.size());
+    for (const auto& image : prepared.model.images)
+    {
+        if (!image.uri.empty())
+        {
+            prepared.textures.emplace_back(); // An external image is a texture asset of its own
+            continue;
+        }
+        // Color data is sRGB; normal, metal/roughness and occlusion data are linear, unless the image's settings say otherwise.
+        auto data = textureData(image, textureSrgb(image.settings, image.srgb), importCache);
+        if (!data)
+        {
+            log::warn("The texture '{}' is left out ({})", image.name, describe(data.error()));
+            prepared.textures.emplace_back();
+            continue;
+        }
+        prepared.textures.emplace_back(std::move(*data));
+    }
+    return prepared;
+}
+
+auto Loader::upload(const Desc& desc, const PreparedModel& model) -> std::expected<Model, Error>
 {
     return ModelUpload{ desc, model }.run();
 }
