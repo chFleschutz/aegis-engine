@@ -64,8 +64,8 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
         m_shadowView = shadow->view;
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
             m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], render_graph::Usage::SampledCompute);
-        if (!shadow->spotAtlas.empty())
-            m_spotShadowAtlas = declarations.addReference(shadow->spotAtlas, render_graph::Usage::SampledCompute);
+        if (shadow->spotAtlas)
+            m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::Usage::SampledCompute);
     }
 }
 
@@ -143,8 +143,8 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
             const auto& map = pool.texture(m_shadowMaps[cascade]);
             shadow->maps[cascade] = { *m_device->get(map.view).sampledDescriptor(), sampler };
         }
-        if (m_spotShadowAtlas.isValid())
-            shadow->spotAtlas = rhi::TextureDescriptor{ *m_device->get(pool.texture(m_spotShadowAtlas).view).sampledDescriptor(), sampler };
+        if (m_spotShadowAtlas)
+            shadow->spotAtlas = rhi::TextureDescriptor{ *m_device->get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), sampler };
     }
     const auto uniforms = detail::packLighting(scene, m_view, pool.bufferAddress(m_lights),
         lightCapacity, m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor());

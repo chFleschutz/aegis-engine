@@ -20,8 +20,8 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     {
         for (const auto& map : shadow->maps)
             m_shadowMaps.push_back(declarations.addReference(map, render_graph::Usage::SampledFragment));
-        if (!shadow->spotAtlas.empty())
-            m_shadowMaps.push_back(declarations.addReference(shadow->spotAtlas, render_graph::Usage::SampledFragment));
+        if (shadow->spotAtlas)
+            m_shadowMaps.push_back(declarations.addReference(*shadow->spotAtlas, render_graph::Usage::SampledFragment));
     }
 }
 

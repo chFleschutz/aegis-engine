@@ -54,8 +54,8 @@ public:
         std::uint32_t view; // The index in FrameScene::views of the first; the others follow it (their cameras)
         /// @brief Each cascade's "Depth" by scoped name, "<view>Shadow<cascade>/Depth" (scopedName).
         std::array<std::string, maxShadowCascades> maps;
-        /// @brief "SpotShadowAtlas", whose tiles the light records name; empty: the spot lights are unshadowed.
-        std::string spotAtlas;
+        /// @brief "SpotShadowAtlas", whose tiles the light records name; none: the spot lights are unshadowed.
+        std::optional<std::string> spotAtlas;
     };
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
@@ -88,7 +88,7 @@ private:
     render_graph::ResourceId m_lights;
     std::optional<std::uint32_t> m_shadowView;
     std::array<render_graph::ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
-    render_graph::ResourceId m_spotShadowAtlas;                             // Invalid without spot shadow views
+    std::optional<render_graph::ResourceId> m_spotShadowAtlas;              // None without spot shadow views
     rhi::Device* m_device{ nullptr };
     std::optional<rhi::SamplerHandle> m_shadowSampler;
     const rhi::Pipeline* m_pipeline{ nullptr };
