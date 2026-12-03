@@ -559,9 +559,11 @@ private:
         const auto externalTexture = [this](const assets::ModelImage& image) {
             return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
         };
-        auto model = assets::Loader::upload(
-            { .device = *m_device, .defaults = m_defaults, .framesInFlight = m_framesInFlight, .externalTexture = externalTexture, .importCache = &m_importCache },
-            imported->model);
+        auto prepared = assets::Loader::prepare(std::move(imported->model), &m_importCache);
+        if (!prepared)
+            return std::unexpected{ assets::describe(prepared.error()) };
+        auto model = assets::Loader::upload({ .device = *m_device, .defaults = m_defaults, .framesInFlight = m_framesInFlight, .externalTexture = externalTexture },
+            *prepared);
         if (!model)
             return std::unexpected{ assets::describe(model.error()) };
 

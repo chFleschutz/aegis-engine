@@ -10,6 +10,7 @@ aegis_add_test(
         gpu_types.test.cpp
         image_data.test.cpp
         import_cache.test.cpp
+        loader.test.cpp
         material.test.cpp
         material_template.test.cpp
         mesh_blob.test.cpp
