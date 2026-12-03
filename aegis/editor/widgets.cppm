@@ -5,9 +5,10 @@ import aegis.editor.core;
 import aegis.engine;
 import aegis.reflect;
 import aegis.world;
+import :actions;
 
-// The widgets the panels and the bars share: the bars' buttons and tabular digits, hints, search fields, the icons of entities, components and assets, the Create menu
-// and the asset drop target.
+// The widgets the panels and the bars share: the bars' buttons and tabular digits, hints, search fields, the icons of entities, components and assets, the Create menu,
+// the entity menu and the asset drop target.
 namespace aegis::editor
 {
 /// @brief Draws 'text' dimmed in the window's free space, centered line by line and wrapped inside a margin, for an empty panel. The
@@ -50,6 +51,11 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
 ///        type that can be created, by category, each a click away. Each creates one entity under 'parent' (a root entity
 ///        for a null one) as one undo entry, selects it and asks for its name to be typed (EditorContext::requestRename).
 void drawCreateMenu(EditorContext& editor, FrameContext& frame, world::Entity parent = {});
+
+/// @brief The menu of 'entity' for a popup, the same wherever it opens (its hierarchy row, a right click on it in the
+///        viewport): the edit actions of 'actions', which act on the selection, so the caller selects the entity first,
+///        then the Create menu's items, which create a child of it (none for a scene instance's member, which takes no children).
+void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, world::Entity entity);
 
 /// @brief The asset dragged onto the item of the open drag and drop target, once dropped, if 'accepts' takes it; one it
 ///        refuses shows a tooltip saying so while it hovers. Call between BeginDragDropTarget and EndDragDropTarget.

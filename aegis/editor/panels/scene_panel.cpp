@@ -303,8 +303,8 @@ private:
         }
     }
 
-    // The menu of the row that was right-clicked (selected by the click, so the actions, which act on the selection, act on
-    // it and on the other selected rows), with the Create menu's items below, which create a child of the row.
+    // The menu of the row that was right-clicked (drawEntityMenu): the click selected it, so the actions act on it and on
+    // the other selected rows.
     void drawRowMenu(EditorContext& editor, FrameContext& frame)
     {
         if (!ImGui::BeginPopup("RowMenu"))
@@ -318,21 +318,7 @@ private:
             return;
         }
 
-        m_actions.menuItem("edit.rename", frame);
-        m_actions.menuItem("edit.cut", frame);
-        m_actions.menuItem("edit.copy", frame);
-        m_actions.menuItem("edit.paste", frame);
-        m_actions.menuItem("edit.duplicate", frame);
-        m_actions.menuItem("edit.delete", frame);
-        m_actions.menuItem("edit.focus", frame);
-        if (canUnpack(registry, row))
-            m_actions.menuItem("edit.unpack", frame);
-        // A scene instance's members take no children: they are recreated from its scene
-        if (!registry.has<serialize::InstanceMember>(row))
-        {
-            ImGui::SeparatorText("Create Child");
-            drawCreateMenu(editor, frame, row);
-        }
+        drawEntityMenu(m_actions, editor, frame, row);
         ImGui::EndPopup();
     }
 
