@@ -537,12 +537,17 @@ void Viewport::drawOverlayCluster(EditorContext& editor, const FrameContext& fra
     // The camera speed's field: the speed icon and the value, to three figures, with its unit. Its width fits the
     // widest value, so the field doesn't change size as the speed does.
     auto& preferences = editor.preferences();
-    const float speed = preferences.cameraSpeed;
-    const auto format = std::format("{} {} m/s", theme::icons::speed, speed < 1.0f ? "%.2f" : speed < 100.0f ? "%.1f"
-                                                                                                             : "%.0f");
+    // 99.95 and above would round to "100.0", wider than the samples
+    const auto decimals = [](float value) { return value < 1.0f ? 2 : value < 99.95f ? 1
+                                                                                     : 0; };
+    const auto format = std::format("{} %.{}f m/s", theme::icons::speed, decimals(preferences.cameraSpeed));
+    // Each sample is the widest value one number of decimals shows, written as the field writes it
     float labelWidth = 0.0f;
-    for (const char* widest : { "1000", "88.8", "0.88" })
-        labelWidth = std::max(labelWidth, ImGui::CalcTextSize(format.c_str()).x);
+    for (const float widest : { 1000.0f, 88.8f, 0.88f })
+    {
+        const auto label = std::format("{} {:.{}f} m/s", theme::icons::speed, widest, decimals(widest));
+        labelWidth = std::max(labelWidth, ImGui::CalcTextSize(label.c_str()).x);
+    }
     const float speedWidth = labelWidth + 2.0f * style.FramePadding.x;
     const float right = rect.x + rect.width - style.ItemSpacing.x;
     const float top = rect.y + style.ItemSpacing.y;

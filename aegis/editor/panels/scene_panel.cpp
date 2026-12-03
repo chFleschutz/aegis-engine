@@ -199,9 +199,6 @@ private:
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
             m_narrowOnRelease.reset(); // Released over no row, or the row is gone
         if (filtered && rows.empty())
-            ImGui::TextDisabled("No entity matches");
-
-        if (filtered && rows.empty())
             drawCenteredHint("No matching entities");
         else if (!filtered && holdsOnlyDefaults(*editor.world(), rows))
             drawCenteredHint("Right-click to create an entity, or drop a model here");
