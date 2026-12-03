@@ -14,6 +14,25 @@ std::mutex g_mutex;
 Sink g_sink;
 std::vector<std::pair<SinkId, Sink>> g_sinks;
 std::uint32_t g_nextSinkId{ 1 };
+
+// This thread's SubjectScopes, innermost last
+thread_local std::vector<Subject> t_subjects;
+}
+
+SubjectScope::SubjectScope(Subject subject)
+{
+    t_subjects.push_back(std::move(subject));
+}
+
+SubjectScope::~SubjectScope()
+{
+    t_subjects.pop_back();
+}
+
+auto currentSubject() -> const Subject&
+{
+    static const Subject none;
+    return t_subjects.empty() ? none : t_subjects.back();
 }
 
 auto levelName(Level level) noexcept -> std::string_view
@@ -56,14 +75,15 @@ namespace detail
 {
 void write(Level level, std::string_view message)
 {
+    const Message entry{ .level = level, .text = message, .subject = currentSubject() };
     std::lock_guard lock{ g_mutex };
     if (g_sink)
-        g_sink(level, message);
+        g_sink(entry);
     else
         std::println(stderr, "[{}] {}", levelName(level), message);
 
     for (const auto& [id, sink] : g_sinks)
-        sink(level, message);
+        sink(entry);
 }
 }
 }

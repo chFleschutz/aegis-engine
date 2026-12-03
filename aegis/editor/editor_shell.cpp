@@ -139,7 +139,7 @@ auto findProjectScene(const assets::AssetDatabase& database, std::string_view pa
 EditorShell::EditorShell()
 {
     // The console sees every message from here on, and the log still writes to stderr.
-    m_logSink = log::addSink([this](log::Level level, std::string_view message) { m_context.console().push(level, message); });
+    m_logSink = log::addSink([this](const log::Message& message) { m_context.console().push(message); });
 
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());

@@ -15,9 +15,43 @@ enum class Level
     Fatal,
 };
 
-/// @brief Receives messages. 'message' has no severity tag or newline.
+/// @brief What a message is about, so a tool can lead to it (the editor's console selects an entity or reveals an
+///        asset). Core names no asset or world type, so a subject holds their plain values.
+struct Subject
+{
+    enum class Kind
+    {
+        None,
+        Asset,  ///< 'id' is an asset ID (assets::AssetId::value)
+        Entity, ///< 'id' is an entity's StableId value
+        Path,   ///< 'path' is a file: an asset's source before it has an ID
+    };
+
+    Kind kind{ Kind::None };
+    std::uint64_t id{ 0 };
+    std::string path; ///< With '/' separators
+
+    [[nodiscard]] static auto asset(std::uint64_t id) -> Subject { return { .kind = Kind::Asset, .id = id, .path = {} }; }
+    [[nodiscard]] static auto entity(std::uint64_t stableId) -> Subject { return { .kind = Kind::Entity, .id = stableId, .path = {} }; }
+    [[nodiscard]] static auto file(const std::filesystem::path& path) -> Subject { return { .kind = Kind::Path, .id = 0, .path = path.generic_string() }; }
+
+    /// @brief Whether the subject names something (its kind is not None).
+    [[nodiscard]] explicit operator bool() const noexcept { return kind != Kind::None; }
+
+    friend auto operator==(const Subject&, const Subject&) -> bool = default;
+};
+
+/// @brief One message as sinks receive it.
+struct Message
+{
+    Level level{ Level::Info };
+    std::string_view text; ///< No severity tag or newline
+    Subject subject;       ///< The innermost SubjectScope of the thread that logged it; none outside every scope
+};
+
+/// @brief Receives messages.
 /// @note Called with the log mutex held, so a sink must not log, add or remove sinks itself.
-using Sink = std::function<void(Level, std::string_view)>;
+using Sink = std::function<void(const Message&)>;
 
 /// @brief Identifies a sink added with addSink.
 enum class SinkId : std::uint32_t
@@ -37,6 +71,21 @@ void setSink(Sink sink);
 
 /// @brief Removes a sink added with addSink. Unknown IDs are ignored.
 void removeSink(SinkId id);
+
+/// @brief Makes 'subject' the subject of every message this thread logs until the scope ends (an inner scope wins
+///        while it lasts). Other threads don't see it: a job started inside a scope logs without it.
+class SubjectScope
+{
+public:
+    explicit SubjectScope(Subject subject);
+    ~SubjectScope();
+
+    SubjectScope(const SubjectScope&) = delete;
+    auto operator=(const SubjectScope&) -> SubjectScope& = delete;
+};
+
+/// @brief The subject of this thread's innermost SubjectScope, or none.
+[[nodiscard]] auto currentSubject() -> const Subject&;
 
 namespace detail
 {

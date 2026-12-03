@@ -48,10 +48,10 @@ ConsoleBuffer::ConsoleBuffer(std::size_t capacity) :
 {
 }
 
-void ConsoleBuffer::push(log::Level level, std::string_view message)
+void ConsoleBuffer::push(log::Level level, std::string_view message, log::Subject subject)
 {
     std::lock_guard lock{ m_mutex };
-    ConsoleEntry entry{ .level = level, .message = std::string{ message }, .sequence = m_nextSequence++ };
+    ConsoleEntry entry{ .level = level, .message = std::string{ message }, .sequence = m_nextSequence++, .repeats = 1, .subject = std::move(subject) };
     if (level == log::Level::Info)
         ++m_counts.info;
     else
@@ -82,7 +82,7 @@ auto ConsoleBuffer::entries(const ConsoleFilter& filter) const -> std::vector<Co
     {
         if (!filter.matches(entry))
             continue;
-        if (filter.collapse && !result.empty() && result.back().level == entry.level && sameShape(result.back().message, entry.message))
+        if (filter.collapse && !result.empty() && result.back().level == entry.level && result.back().subject == entry.subject && sameShape(result.back().message, entry.message))
             ++result.back().repeats;
         else
             result.push_back(entry);

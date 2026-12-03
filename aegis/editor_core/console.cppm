@@ -12,6 +12,8 @@ struct ConsoleEntry
     std::uint64_t sequence{ 0 };
     /// @brief How many messages the line stands for: more than 1 when ConsoleFilter::collapse merged repeats into it.
     std::size_t repeats{ 1 };
+    /// @brief What the message is about (log::Message::subject): the line links to it. None for most lines.
+    log::Subject subject;
 };
 
 /// @brief How many messages of each level arrived since the last clear (Error includes Fatal), also those the buffer
@@ -31,8 +33,8 @@ struct ConsoleFilter
     bool error{ true };
     /// @brief Shown only if the message contains it, ignoring case. Empty matches all.
     std::string search;
-    /// @brief Merges consecutive shown messages of one level that are the same, or differ only in their numbers, into
-    ///        the first of them (ConsoleEntry::repeats).
+    /// @brief Merges consecutive shown messages of one level and subject that are the same, or differ only in their
+    ///        numbers, into the first of them (ConsoleEntry::repeats).
     bool collapse{ false };
 
     [[nodiscard]] auto matches(const ConsoleEntry& entry) const -> bool;
@@ -47,8 +49,10 @@ class ConsoleBuffer
 public:
     explicit ConsoleBuffer(std::size_t capacity = 2000);
 
-    /// @brief Adds a message; the oldest entry goes when the buffer is full.
-    void push(log::Level level, std::string_view message);
+    /// @brief Adds a message about 'subject'; the oldest entry goes when the buffer is full.
+    void push(log::Level level, std::string_view message, log::Subject subject = {});
+    /// @brief Adds a message as a log sink receives it.
+    void push(const log::Message& message) { push(message.level, message.text, message.subject); }
     /// @brief Removes all entries, resets the counts and forgets the last problem.
     void clear();
 

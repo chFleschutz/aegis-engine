@@ -147,7 +147,7 @@ public:
         static std::atomic<int> counter{ 0 };
         m_root = std::filesystem::temp_directory_path() / std::format("aegis-library-test-{}-{}", AssetId::generate().toString(), counter++);
         std::filesystem::create_directories(content());
-        log::setSink([this](log::Level, std::string_view message) { m_messages.emplace_back(message); });
+        log::setSink([this](const log::Message& message) { m_messages.emplace_back(message.text); });
     }
     ~TempProject()
     {

@@ -47,7 +47,7 @@ struct LogCapture
 
     LogCapture()
     {
-        log::setSink([this](log::Level, std::string_view message) { messages.emplace_back(message); });
+        log::setSink([this](const log::Message& message) { messages.emplace_back(message.text); });
     }
     ~LogCapture() { log::setSink({}); }
     LogCapture(const LogCapture&) = delete;

@@ -52,9 +52,9 @@ class LogCapture
 public:
     LogCapture()
     {
-        log::setSink([this](log::Level level, std::string_view message) {
-            if (level == log::Level::Warn)
-                warnings.emplace_back(message);
+        log::setSink([this](const log::Message& message) {
+            if (message.level == log::Level::Warn)
+                warnings.emplace_back(message.text);
         });
     }
     ~LogCapture() { log::setSink({}); }

@@ -333,10 +333,10 @@ public:
     {
         m_engine = &engine;
         // Counts the warnings that name B or the texture, next to stderr
-        m_sink = log::addSink([this](log::Level level, std::string_view message) {
-            if (level == log::Level::Warn && message.contains(meshB.toString()))
+        m_sink = log::addSink([this](const log::Message& message) {
+            if (message.level == log::Level::Warn && message.text.contains(meshB.toString()))
                 ++m_warningsOfB;
-            if (level == log::Level::Warn && message.contains(textureId.toString()))
+            if (message.level == log::Level::Warn && message.text.contains(textureId.toString()))
                 ++m_warningsOfTexture;
         });
         return {};
