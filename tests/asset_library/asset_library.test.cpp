@@ -1261,9 +1261,11 @@ TEST_SUITE("AssetLibrary::request")
         const auto clip = library.request<assets::AudioClip>(*second);
         REQUIRE(clip.state() == AssetState::Pending);
 
-        std::filesystem::remove(project.content() / "sounds/second.wav");
+        // A new sidecar gives the file a new ID; the job may be reading the file itself
         std::filesystem::remove(project.content() / "sounds/second.wav.meta");
-        REQUIRE(library.rescan());
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(std::ranges::contains(changes->gone, *second));
         library.waitForAssets();
         CHECK(clip.state() == AssetState::Failed);
     }
