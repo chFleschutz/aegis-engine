@@ -44,10 +44,14 @@ auto dialogueLoader(int& loads) -> AssetLoader<Dialogue>
 struct LogCapture
 {
     std::vector<std::string> messages;
+    std::vector<log::Subject> subjects; // By message
 
     LogCapture()
     {
-        log::setSink([this](const log::Message& message) { messages.emplace_back(message.text); });
+        log::setSink([this](const log::Message& message) {
+            messages.emplace_back(message.text);
+            subjects.push_back(message.subject);
+        });
     }
     ~LogCapture() { log::setSink({}); }
     LogCapture(const LogCapture&) = delete;
@@ -92,6 +96,32 @@ TEST_SUITE("AssetCache")
         REQUIRE(log.messages.size() == 1);
         CHECK(log.messages.front().starts_with("Failed to load Dialogue "));
         CHECK(log.messages.front().ends_with("no such line; using a fallback"));
+    }
+
+    TEST_CASE("What a load or a reload logs is about its asset")
+    {
+        LogCapture log;
+        AssetCache cache;
+        int loads = 0;
+        auto loader = dialogueLoader(loads);
+        loader.load = [inner = std::move(loader.load)](assets::AssetId id) {
+            log::info("loading");
+            return inner(id);
+        };
+        REQUIRE(cache.registerLoader(std::move(loader)));
+
+        std::ignore = cache.load<Dialogue>(hello);
+        std::ignore = cache.load<Dialogue>(missing);
+        CHECK(cache.reload<Dialogue>(hello));
+        log::info("after");
+
+        REQUIRE(log.subjects.size() == 5);
+        CHECK(log.subjects[0] == log::Subject::asset(hello.value));
+        CHECK(log.subjects[1] == log::Subject::asset(missing.value));
+        CHECK(log.messages[2].starts_with("Failed to load Dialogue "));
+        CHECK(log.subjects[2] == log::Subject::asset(missing.value));
+        CHECK(log.subjects[3] == log::Subject::asset(hello.value));
+        CHECK_FALSE(log.subjects[4]);
     }
 
     TEST_CASE("A loader that logs no failures fails silently")
