@@ -470,7 +470,8 @@ public:
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError>;
 
-    /// @brief Empties the main world for a new scene that has no file yet. It begins with its next update.
+    /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
+    ///        more (AssetLibrary::collect): what only the old scene used. It begins with its next update.
     void newScene();
 
     /// @brief Sets the window's title; headless, nothing.

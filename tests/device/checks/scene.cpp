@@ -28,7 +28,11 @@ struct SceneResult
     rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
     std::string physicsVerified;      // --physics: what the check saw, when it passed
+    std::size_t slotsBefore{ 0 };     // --unload: the asset library's slots before the scene loaded
 };
+
+// --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
+constexpr assets::AssetId missingMaterial{ 0x7e5a1c3b9d2f4068 };
 
 // --views: the views, by name; the main one renders through the main camera.
 constexpr std::string_view mainView{ "Main" };
@@ -243,6 +247,11 @@ public:
         auto& registry = frame.world.registry();
         if (m_frame == 0)
             setUp(frame.world);
+        if (m_options.unload)
+        {
+            if (auto checked = checkUnload(); !checked)
+                m_result.errors.push_back(std::format("Asset unload check failed: {}", checked.error()));
+        }
         // --views compares a view rendered alone, right after a graph rebuild, with it rendered together: without
         // temporal AA, as a rebuilt view starts its history and jitter over.
         if (m_options.views && m_frame == 0)
@@ -1159,6 +1168,48 @@ private:
         return {};
     }
 
+    // --unload: a third of the way in, the main world switches to an empty scene (Engine::newScene), which must release
+    // what the scene loaded: the asset library holds as many slots as before the scene loaded. At two thirds the scene
+    // loads again under the same IDs, into as many slots as the first time, and renders to the last frame, which the
+    // offscreen frame check reads back (and --compare, if given). The frames between render the empty world. Called once per
+    // frame at the safe point, before the world's update; without a frame count (a windowed run until closed) nothing
+    // switches.
+    auto checkUnload() -> std::expected<void, std::string>
+    {
+        if (m_frame == 0)
+        {
+            m_loadedSlots = m_engine->assets().slotCount();
+            // A material that fails to load: its fallback material and the checker texture it holds must go too
+            if (m_engine->assets().loadMaterial(missingMaterial).state() != assets::AssetState::Failed)
+                return std::unexpected{ std::format("material {} loaded, expected it to fail", missingMaterial) };
+        }
+        if (m_options.frames == 0)
+            return {};
+        if (m_frame == m_options.frames / 3)
+        {
+            m_engine->newScene();
+            m_helmet = {};
+            const auto slots = m_engine->assets().slotCount();
+            if (slots != m_result.slotsBefore)
+                return std::unexpected{ std::format("the library holds {} asset slots after switching to an empty scene, {} before the scene loaded ({} with it)",
+                    slots, m_result.slotsBefore, m_loadedSlots) };
+            std::println("Asset unload verified: {} asset slots with the scene, back to {} after switching to an empty scene", m_loadedSlots, slots);
+        }
+        if (m_frame == 2 * m_options.frames / 3)
+        {
+            const auto scene = m_engine->assets().find(m_options.sceneFile);
+            if (!scene)
+                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
+            if (auto loaded = m_engine->loadScene(*scene); !loaded)
+                return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
+            const auto slots = m_engine->assets().slotCount();
+            if (slots != m_loadedSlots)
+                return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
+            std::println("Asset reload verified: the scene loaded again into {} asset slots", slots);
+        }
+        return {};
+    }
+
     // --worlds: a second world from the scene file, with the helmet left out so it draws fewer instances. It updates
     // once, in the first frame (it begins: its transforms and camera matrices are set), and then renders in the middle
     // third of the frames without updating. The main world updates in every frame and renders in the others, the
@@ -1214,6 +1265,7 @@ private:
     const Options& m_options;
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
+    std::size_t m_loadedSlots{ 0 }; // --unload: the asset library's slots with the scene loaded
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
     std::vector<WatchedBody> m_watched;                                    // --physics: the dynamic bodies
@@ -1365,6 +1417,7 @@ auto runScene(const Options& options) -> int
     }
 
     SceneResult result;
+    result.slotsBefore = (*engine)->assets().slotCount();
     (*engine)->setShell(std::make_unique<SceneShell>(options, result));
     const auto scene = (*engine)->assets().find(options.sceneFile);
     if (!scene)

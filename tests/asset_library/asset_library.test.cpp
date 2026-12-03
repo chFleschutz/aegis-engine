@@ -551,6 +551,63 @@ TEST_SUITE("AssetLibrary::add")
     }
 }
 
+TEST_SUITE("AssetLibrary::collect")
+{
+    TEST_CASE("a held asset survives, an unreferenced one goes and loads again by its ID")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto before = library.slotCount();
+
+        auto clip = library.loadAudioClip(*tone);
+        REQUIRE(clip.state() == AssetState::Ready);
+        CHECK(library.slotCount() == before + 1);
+        CHECK(library.collect() == 0);
+        CHECK(library.load<assets::AudioClip>(*tone).slot() == clip.slot());
+
+        const std::weak_ptr<assets::AssetSlot<assets::AudioClip>> slot = clip.slot();
+        clip = {};
+        CHECK(library.collect() == 1);
+        CHECK(slot.expired());
+        CHECK(library.slotCount() == before);
+
+        const auto again = library.loadAudioClip(*tone);
+        CHECK(again.state() == AssetState::Ready);
+        CHECK(again.id() == *tone);
+        CHECK(again->frames == 4410);
+    }
+
+    TEST_CASE("a run-time asset goes once its last reference does")
+    {
+        TempProject project;
+        auto library = project.library();
+        auto line = library.add(std::make_shared<Dialogue>(Dialogue{ .text = "Hi" }));
+        const auto id = line.id();
+        CHECK(library.collect() == 0);
+        CHECK(library.load<Dialogue>(id).get() == line.get());
+
+        line = {};
+        CHECK(library.collect() == 1);
+        // Made at run time, nothing can load it again
+        CHECK(library.load<Dialogue>(id).state() == AssetState::Failed);
+    }
+
+    TEST_CASE("the default environment stays though nothing else holds it")
+    {
+        TempProject project;
+        auto library = project.library();
+        const auto id = library.defaultEnvironment().id();
+        const auto* environment = library.defaultEnvironment().get();
+        CHECK(library.collect() == 0);
+        CHECK(library.defaultEnvironment().id() == id);
+        CHECK(library.defaultEnvironment().get() == environment);
+        CHECK(library.load<assets::Environment>(id).get() == environment);
+    }
+}
+
 TEST_SUITE("AssetLibrary::addFile")
 {
     TEST_CASE("a scene written after the scan is found by ID once added")

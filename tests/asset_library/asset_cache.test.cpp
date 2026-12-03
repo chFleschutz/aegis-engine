@@ -23,6 +23,14 @@ struct OtherDialogue
     static constexpr std::string_view assetType{ "Dialogue" };
 };
 
+// An asset whose object holds a reference to a part of another asset type (a model and its meshes).
+struct Owner
+{
+    static constexpr std::string_view assetType{ "Owner" };
+
+    assets::AssetRef<assets::AudioClip> part;
+};
+
 constexpr assets::AssetId hello{ 0x1111 };
 constexpr assets::AssetId missing{ 0x2222 };
 
@@ -357,5 +365,83 @@ TEST_SUITE("AssetCache")
         ready = false;
         CHECK(cache.reload(hello).empty());
         CHECK(loads == 1);
+    }
+
+    TEST_CASE("A collect erases the slots nothing holds and keeps the held ones")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+        constexpr assets::AssetId other{ 0x3333 };
+        const auto held = cache.load<Dialogue>(hello);
+        (void)cache.fill(other, std::make_shared<Dialogue>(Dialogue{ .text = "Unused" }));
+        REQUIRE(cache.slotCount() == 2);
+
+        CHECK(cache.collect() == 1);
+        CHECK(cache.slotCount() == 1);
+        CHECK(cache.find<Dialogue>(hello));
+        CHECK_FALSE(cache.find<Dialogue>(other));
+        CHECK(held->text == "Hello");
+        CHECK(cache.collect() == 0);
+    }
+
+    TEST_CASE("A collected ID loads again under the same ID, into a new slot")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+        std::weak_ptr<void> before = cache.load<Dialogue>(hello).slot();
+        REQUIRE(cache.collect() == 1);
+        CHECK(before.expired());
+        CHECK_FALSE(cache.loaded(hello));
+
+        const auto again = cache.load<Dialogue>(hello);
+        CHECK(again.state() == assets::AssetState::Ready);
+        CHECK(again.id() == hello);
+        CHECK(again->text == "Hello");
+        CHECK(loads == 2);
+    }
+
+    TEST_CASE("A ready slot whose asset something else holds survives a collect")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+        const auto value = cache.load<Dialogue>(hello).shared();
+
+        CHECK(cache.collect() == 0);
+        const auto found = cache.find<Dialogue>(hello);
+        REQUIRE(found);
+        CHECK(found->get() == value.get());
+    }
+
+    TEST_CASE("A failed slot goes once nothing holds it, though its fallback is shared")
+    {
+        AssetCache cache;
+        const auto fallback = std::make_shared<Dialogue>(Dialogue{ .text = "..." });
+        AssetLoader<Dialogue> loader;
+        loader.load = [](assets::AssetId) -> std::expected<std::shared_ptr<Dialogue>, std::string> { return std::unexpected{ "no such line" }; };
+        loader.fallback = [fallback](assets::AssetId) { return fallback; };
+        loader.logFailures = false;
+        REQUIRE(cache.registerLoader(std::move(loader)));
+        REQUIRE(cache.load<Dialogue>(missing).state() == assets::AssetState::Failed);
+
+        CHECK(cache.collect() == 1);
+        CHECK_FALSE(cache.loaded(missing));
+    }
+
+    TEST_CASE("A held owner keeps the slot of its part, and both go in one collect once it is let go")
+    {
+        AssetCache cache;
+        constexpr assets::AssetId part{ 0x3333 };
+        auto owner = cache.fill(hello, std::make_shared<Owner>(Owner{ .part = cache.fill(part, std::make_shared<assets::AudioClip>()) }));
+        REQUIRE(cache.slotCount() == 2);
+
+        CHECK(cache.collect() == 0);
+        CHECK(cache.slotCount() == 2);
+
+        owner = {};
+        CHECK(cache.collect() == 2);
+        CHECK(cache.slotCount() == 0);
     }
 }

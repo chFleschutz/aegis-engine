@@ -214,14 +214,26 @@ public:
         return m_cache.fill<assets::Material>(AssetId::generate(), std::move(*material));
     }
 
+    // Made with the library (create), so its slot is there before any scene loads; the library holds it, so a collect
+    // never takes it.
     auto defaultEnvironment() -> AssetRef<assets::Environment>
     {
-        if (!m_defaultEnvironment.valid())
+        if (!m_defaultEnvironment.slot())
+            m_defaultEnvironment = m_cache.fill<assets::Environment>(AssetId::generate(), blackEnvironment());
+        return m_defaultEnvironment;
+    }
+
+    auto collect() -> std::size_t
+    {
+        // The fallback material holds the checker texture; the next failed material makes it again. The failed
+        // material slots that hold it go in the first collect, then the checker in a second one.
+        auto erased = m_cache.collect();
+        if (m_fallbackMaterial.use_count() == 1)
         {
-            m_defaultEnvironment = AssetId::generate();
-            m_cache.fill<assets::Environment>(m_defaultEnvironment, blackEnvironment());
+            m_fallbackMaterial.reset();
+            erased += m_cache.collect();
         }
-        return *m_cache.find<assets::Environment>(m_defaultEnvironment);
+        return erased;
     }
 
     auto applyMaterialFile(AssetId id, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>
@@ -839,7 +851,7 @@ private:
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
     core::JobSystem* m_jobs; // Imports a model's parts in parallel; null on the calling thread
-    AssetId m_defaultEnvironment;
+    AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
     const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
     std::unordered_set<AssetId>* m_filledParts{ nullptr }; // While reload reloads a model file: the parts its load filled
@@ -955,6 +967,7 @@ auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, Asset
         openImportCache(desc.sources), desc.jobs);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
+    (void)impl->defaultEnvironment();
     return AssetLibrary{ std::move(impl) };
 }
 
@@ -966,6 +979,7 @@ auto AssetLibrary::create(const Sources& sources) -> std::expected<AssetLibrary,
     auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), nullptr);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
+    (void)impl->defaultEnvironment();
     return AssetLibrary{ std::move(impl) };
 }
 
@@ -1058,6 +1072,11 @@ auto AssetLibrary::copyMaterial(const AssetRef<assets::Material>& material) -> s
 auto AssetLibrary::defaultEnvironment() -> AssetRef<assets::Environment>
 {
     return m_impl->defaultEnvironment();
+}
+
+auto AssetLibrary::collect() -> std::size_t
+{
+    return m_impl->collect();
 }
 
 auto AssetLibrary::loadTexture(AssetId id) -> AssetRef<assets::Texture>

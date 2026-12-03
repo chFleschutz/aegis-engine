@@ -71,6 +71,8 @@ struct Options
     bool physics{ false };      // Run the physics scene (physicsSceneFile) and check that its dynamic bodies fell, stayed above the
                                 // floor and came to rest (see SceneShell::watchPhysics)
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
+    bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
+                                // assets, and load the scene again at two thirds (see SceneShell::checkUnload)
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine

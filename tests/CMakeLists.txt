@@ -144,6 +144,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # An empty scene releases the test scene's assets, which load again after it, on both geometry paths.
+    aegis_add_device_test(
+        aegis-test-scene-unload
+        ARGS --headless --scene --unload --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-unload
+        ARGS --headless --gpu-driven --unload --frames 60
+        LABELS mesh-shaders
+    )
+
     # An unlit cube next to a PBR one: the last frame shows its colour unlit, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-unlit

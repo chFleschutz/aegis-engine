@@ -37,6 +37,11 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.spawn = true;
         }
+        else if (arg == "--unload")
+        {
+            options.scene = true;
+            options.unload = true;
+        }
         else if (arg == "--view")
         {
             options.scene = true;
@@ -205,6 +210,17 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--spawn and --mutate-scene both count the static instances, so they can't run together" };
     if (options.spawn && options.frames != 0 && options.frames < 30)
         return std::unexpected{ "--spawn needs at least 30 frames to spawn the cube and destroy it again" };
+    if (options.unload)
+    {
+        // Every other scene option adds to the scene, or keeps a world of its own, across the switch
+        const bool sceneOptions = options.mutateScene || options.spawn || options.mirror || options.unlit ||
+                                  options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess ||
+                                  options.movingCamera || options.autoExposure || options.audio || options.physics;
+        if (sceneOptions)
+            return std::unexpected{ "--unload counts the assets of the scene file alone, so it takes no other scene option than --gpu-driven and --scene-file" };
+        if (options.frames != 0 && options.frames < 30)
+            return std::unexpected{ "--unload needs at least 30 frames to unload the scene and load it again" };
+    }
     if (options.materialFile && options.hotReload)
         return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
     if (options.materialFile || options.hotReload)
@@ -212,7 +228,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         // --gpu-driven picks its geometry path too; every other scene option is written for the test scene.
         const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
                                   options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure || options.audio ||
-                                  options.physics || (options.scene && !options.gpuDriven);
+                                  options.physics || options.unload || (options.scene && !options.gpuDriven);
         if (!options.headless || !options.compare.empty() || sceneOptions)
             return std::unexpected{ "--material-file and --hot-reload render a project of their own headless, so they need --headless and take no other scene option than --gpu-driven, nor --compare" };
         options.scene = false;
@@ -232,7 +248,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--audio] [--physics] [--material-file] [--hot-reload] [--gameplay] [--no-overlay] [--no-samples] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--unload] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--audio] [--physics] [--material-file] [--hot-reload] [--gameplay] [--no-overlay] [--no-samples] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]]", options.error());
         return 2;
     }
 

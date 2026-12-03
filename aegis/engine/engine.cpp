@@ -397,6 +397,8 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
 void Engine::newScene()
 {
     resetWorld();
+    // The old scene's assets that nothing holds any more (an editor's undo history and other worlds may)
+    m_assets->collect();
 }
 
 void Engine::setTitle(std::string_view title)
