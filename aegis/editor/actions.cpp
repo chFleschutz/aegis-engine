@@ -18,6 +18,8 @@ auto toImGui(Key key) -> ImGuiKey
     {
     case Key::B:
         return ImGuiKey_B;
+    case Key::C:
+        return ImGuiKey_C;
     case Key::D:
         return ImGuiKey_D;
     case Key::F:
@@ -32,6 +34,10 @@ auto toImGui(Key key) -> ImGuiKey
         return ImGuiKey_P;
     case Key::S:
         return ImGuiKey_S;
+    case Key::V:
+        return ImGuiKey_V;
+    case Key::X:
+        return ImGuiKey_X;
     case Key::Y:
         return ImGuiKey_Y;
     case Key::Z:

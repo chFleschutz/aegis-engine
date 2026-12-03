@@ -18,6 +18,7 @@ using reflect::Node;
 using namespace detail;
 
 constexpr std::string_view sceneType{ "Scene" };
+constexpr std::string_view subtreesType{ "Subtrees" };
 
 // Brings a saved component or script up to its type's current version and checks every field: that the type
 // has it (under its name or an alias), that it is set once, and that its value has the field's kind.
@@ -784,18 +785,18 @@ auto holdsScene(world::Registry& registry, std::uint64_t scene, world::Entity ro
     return false;
 }
 
-auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<Scene, Error>
+namespace
+{
+// Reads a scene file's root node (parseScene); with `subtree` its ID may be zero (saveScene of an entity as 0).
+auto readScene(Node& root, const reflect::TypeRegistry& types, bool subtree) -> std::expected<Scene, Error>
 {
     static constexpr auto keys = std::to_array<std::string_view>({ "type", "id", "version", "types", "entities" });
 
-    auto root = parseJson(text);
-    if (!root)
-        return std::unexpected{ root.error() };
-    auto header = readHeader(*root, sceneType, sceneVersion, keys);
+    auto header = readHeader(root, sceneType, sceneVersion, keys, {}, subtree);
     if (!header)
         return std::unexpected{ header.error() };
 
-    auto typeTable = required(*root, "types", Node::Kind::Object, "the scene");
+    auto typeTable = required(root, "types", Node::Kind::Object, "the scene");
     if (!typeTable)
         return std::unexpected{ typeTable.error() };
     std::map<const reflect::TypeInfo*, std::uint32_t> versions;
@@ -811,7 +812,7 @@ auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> st
             return makeError(ErrorCode::InvalidData, std::format("'{}' is listed twice in \"types\"", info->name), entry.line);
     }
 
-    auto entityList = required(*root, "entities", Node::Kind::Array, "the scene");
+    auto entityList = required(root, "entities", Node::Kind::Array, "the scene");
     if (!entityList)
         return std::unexpected{ entityList.error() };
 
@@ -836,7 +837,8 @@ auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> st
     return scene;
 }
 
-auto writeScene(const Scene& scene) -> std::string
+// The root node of the scene file of `scene` (writeScene).
+auto sceneNode(const Scene& scene) -> Node
 {
     std::map<std::string, std::uint32_t> typeVersions;
     for (const SceneEntity& entity : scene.entities)
@@ -907,6 +909,71 @@ auto writeScene(const Scene& scene) -> std::string
                 scripts.push(Node::makeObject()).add(script.type->name, orderedFields(script));
         }
     }
+    return root;
+}
+}
+
+auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<Scene, Error>
+{
+    auto root = parseJson(text);
+    if (!root)
+        return std::unexpected{ root.error() };
+    return readScene(*root, types, false);
+}
+
+auto writeScene(const Scene& scene) -> std::string
+{
+    return writeJson(sceneNode(scene));
+}
+
+auto parseSubtrees(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<std::vector<Scene>, Error>
+{
+    static constexpr auto keys = std::to_array<std::string_view>({ "type", "version", "subtrees" });
+
+    auto root = parseJson(text);
+    if (!root)
+        return std::unexpected{ root.error() };
+    if (auto checked = expectKind(*root, Node::Kind::Object, "the document"); !checked)
+        return std::unexpected{ checked.error() };
+    auto typeNode = required(*root, "type", Node::Kind::String, "the document");
+    if (!typeNode)
+        return std::unexpected{ typeNode.error() };
+    if ((*typeNode)->text != subtreesType)
+        return makeError(ErrorCode::WrongType, std::format("the document is a '{}', not a '{}'", (*typeNode)->text, subtreesType), (*typeNode)->line);
+    auto versionNode = required(*root, "version", Node::Kind::Number, "the document");
+    if (!versionNode)
+        return std::unexpected{ versionNode.error() };
+    auto version = parseVersion(**versionNode, "\"version\"");
+    if (!version)
+        return std::unexpected{ version.error() };
+    if (*version > subtreesVersion)
+        return makeError(ErrorCode::UnsupportedVersion, std::format("version {} of the subtrees is newer than {}", *version, subtreesVersion), (*versionNode)->line);
+    if (auto checked = checkKeys(*root, keys, "the subtrees"); !checked)
+        return std::unexpected{ checked.error() };
+    if (auto list = required(*root, "subtrees", Node::Kind::Array, "the document"); !list)
+        return std::unexpected{ list.error() };
+
+    std::vector<Scene> subtrees;
+    for (Node& node : root->find("subtrees")->items)
+    {
+        auto subtree = readScene(node, types, true);
+        if (!subtree)
+            return std::unexpected{ std::move(subtree.error()) };
+        if (auto found = findRoot(*subtree); !found)
+            return std::unexpected{ std::move(found.error()) };
+        subtrees.push_back(std::move(*subtree));
+    }
+    return subtrees;
+}
+
+auto writeSubtrees(std::span<const Scene> subtrees) -> std::string
+{
+    Node root = Node::makeObject();
+    root.add("type", Node::makeString(std::string{ subtreesType }));
+    root.add("version", Node::makeNumber(std::to_string(subtreesVersion)));
+    Node& list = root.add("subtrees", Node::makeArray());
+    for (const Scene& subtree : subtrees)
+        list.push(sceneNode(subtree));
     return writeJson(root);
 }
 

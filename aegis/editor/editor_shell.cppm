@@ -120,6 +120,8 @@ private:
     /// @brief The Debug menu's ImGui windows: the demo and the style editor, while open.
     void drawStyleEditor();
     void drawMenuBar(FrameContext& frame);
+    /// @brief Whether the system clipboard holds copied entities (holdsSubtrees), for Paste.
+    [[nodiscard]] auto clipboardHoldsSubtrees() -> bool;
     /// @brief "Undo Move 'Helmet'": 'verb' and the title of the entry it would take (its edits and group title), or
     ///        'verb' alone without one.
     [[nodiscard]] auto editLabel(std::string_view verb, std::span<const Edit> edits, std::string_view title) const -> std::string;
@@ -207,6 +209,8 @@ private:
     std::unique_ptr<StatisticsCheck> m_statisticsCheck;    // --editor-check-stats
     RollingAverage<20> m_gpuMs;                            // The frame graph's GPU time, which varies from frame to frame
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
+    std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it
+    bool m_clipboardSubtrees{ false };                     // Whether it holds subtrees
     std::string m_assetPollError;                          // Why the last rescan failed, logged once while it fails
 };
 }

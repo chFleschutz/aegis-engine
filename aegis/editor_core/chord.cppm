@@ -7,6 +7,7 @@ export namespace aegis::editor
 enum class Key
 {
     B,
+    C,
     D,
     F,
     K,
@@ -14,6 +15,8 @@ enum class Key
     O,
     P,
     S,
+    V,
+    X,
     Y,
     Z,
     Delete,

@@ -11,6 +11,8 @@ auto keyName(Key key) -> std::string_view
     {
     case Key::B:
         return "B";
+    case Key::C:
+        return "C";
     case Key::D:
         return "D";
     case Key::F:
@@ -25,6 +27,10 @@ auto keyName(Key key) -> std::string_view
         return "P";
     case Key::S:
         return "S";
+    case Key::V:
+        return "V";
+    case Key::X:
+        return "X";
     case Key::Y:
         return "Y";
     case Key::Z:

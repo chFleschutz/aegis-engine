@@ -319,6 +319,9 @@ private:
         }
 
         m_actions.menuItem("edit.rename", frame);
+        m_actions.menuItem("edit.cut", frame);
+        m_actions.menuItem("edit.copy", frame);
+        m_actions.menuItem("edit.paste", frame);
         m_actions.menuItem("edit.duplicate", frame);
         m_actions.menuItem("edit.delete", frame);
         m_actions.menuItem("edit.focus", frame);

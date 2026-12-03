@@ -271,6 +271,103 @@ auto duplicateEntity(const EditWorld& world, UndoStack& history, world::Entity e
     return *copy;
 }
 
+auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots) -> std::expected<std::vector<serialize::Scene>, Error>
+{
+    auto& registry = world.registry;
+    const auto* transformType = world.types.find<Transform>();
+    if (!transformType)
+        return makeError(ErrorCode::UnknownType, "Transform is not registered");
+
+    std::vector<serialize::Scene> subtrees;
+    for (const auto root : roots)
+    {
+        if (auto editable = checkEditable(registry, root); !editable)
+            return std::unexpected{ std::move(editable.error()) };
+        auto scene = serialize::saveScene(registry, world.types, root, 0);
+        if (!scene)
+            return makeError(scene.error(), "cannot capture the entities");
+
+        // The root's Transform, written as its world transform
+        const Transform global = world::detail::toLocal(GlobalTransform{}, worldTransform(registry, root).matrix);
+        const std::uint64_t rootId = registry.get<StableId>(root).value;
+        auto& entity = *std::ranges::find(scene->entities, rootId, &serialize::SceneEntity::id);
+        const auto component = std::ranges::find(entity.components, transformType, &serialize::SceneComponent::type);
+        if (component != entity.components.end())
+        {
+            for (const auto& value : fieldValues(*transformType, &global))
+            {
+                const auto* field = transformType->findField(value.field);
+                auto node = reflect::toNode(field->kind, value.value, field->enumEntries);
+                if (!node)
+                    return makeError(node.error(), std::format("cannot write the world transform's '{}'", value.field));
+                component->fields.set(value.field, std::move(*node));
+            }
+        }
+        subtrees.push_back(std::move(*scene));
+    }
+    return subtrees;
+}
+
+auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity parent, std::size_t index, std::span<const serialize::Scene> subtrees)
+    -> std::expected<std::vector<world::Entity>, Error>
+{
+    auto& registry = world.registry;
+    if (parent)
+    {
+        if (auto editable = checkEditable(registry, parent, "parent"); !editable)
+            return std::unexpected{ std::move(editable.error()) };
+    }
+    const auto* transformType = world.types.find<Transform>();
+    if (!transformType)
+        return makeError(ErrorCode::UnknownType, "Transform is not registered");
+
+    // Every copy is created before any is recorded, so a failure leaves nothing behind
+    const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
+    std::vector<world::Entity> copies;
+    const auto rollback = [&registry, &copies] {
+        for (const auto copy : copies)
+            registry.destroySubtree(copy);
+    };
+    for (std::size_t i = 0; i < subtrees.size(); ++i)
+    {
+        auto copy = serialize::instantiate(registry, world.types, subtrees[i], parent, index + i, serialize::EntityIds::New, world.prepare);
+        if (!copy)
+        {
+            rollback();
+            return makeError(copy.error(), "cannot paste the entities");
+        }
+        copies.push_back(*copy);
+
+        // The subtree holds the root's world transform
+        auto& transform = registry.get<Transform>(*copy);
+        const Transform local = world::detail::toLocal(parentGlobal, transform.matrix());
+        if (auto written = writeComponent(*transformType, registry, *copy, &transform, fieldValues(*transformType, &local), world.prepare); !written)
+        {
+            rollback();
+            return makeError(written.error(), "cannot place the pasted entities");
+        }
+    }
+
+    // Recorded with the copies' IDs, so redo restores the same ones
+    std::vector<SubtreeEdit> edits;
+    for (std::size_t i = 0; i < copies.size(); ++i)
+    {
+        auto scene = snapshot(world, copies[i]);
+        if (!scene)
+        {
+            rollback();
+            return std::unexpected{ std::move(scene.error()) };
+        }
+        edits.push_back(SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(copies[i]), .parent = idOf(registry, parent), .index = index + i });
+    }
+    const auto nameOf = [&registry](world::Entity entity) { return registry.has<Name>(entity) ? registry.get<Name>(entity).name : std::string{ "Entity" }; };
+    const std::string title = copies.size() == 1 ? std::format("Paste '{}'", nameOf(copies.front())) : std::format("Paste {} entities", copies.size());
+    const UndoGroup group{ history, title };
+    for (auto& edit : edits)
+        history.record(std::move(edit));
+    return copies;
+}
+
 auto renameEntity(const EditWorld& world, UndoStack& history, world::Entity entity, std::string name, bool continuous)
     -> std::expected<void, Error>
 {

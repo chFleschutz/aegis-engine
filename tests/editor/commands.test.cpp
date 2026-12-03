@@ -394,6 +394,97 @@ TEST_SUITE("editor::duplicateEntity")
     }
 }
 
+TEST_SUITE("editor::pasteSubtrees")
+{
+    TEST_CASE("pastes copies with new StableIds under the parent as one undo entry that undo removes")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto lamp = registry.create("Lamp");
+        const auto bulb = registry.create("Bulb");
+        REQUIRE(registry.addChild(lamp, bulb).has_value());
+        registry.add<Health>(bulb).value = 3.0f;
+        const auto crate = registry.create("Crate");
+        const auto holder = registry.create("Holder");
+        const auto first = registry.create("First");
+        const auto last = registry.create("Last");
+        REQUIRE(registry.addChild(holder, first).has_value());
+        REQUIRE(registry.addChild(holder, last).has_value());
+
+        const std::array roots{ lamp, crate };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+        auto pasted = aegis::editor::pasteSubtrees(f.edits(), f.history, holder, 1, *copied);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 2);
+        const auto lampCopy = f.idOf((*pasted)[0]);
+        const auto crateCopy = f.idOf((*pasted)[1]);
+        CHECK(lampCopy != f.idOf(lamp));
+        CHECK(crateCopy != f.idOf(crate));
+        CHECK(f.childIds(holder) == std::vector{ f.idOf(first), lampCopy, crateCopy, f.idOf(last) });
+        const auto bulbCopy = f.childIds((*pasted)[0]);
+        REQUIRE(bulbCopy.size() == 1);
+        CHECK(bulbCopy[0] != f.idOf(bulb));
+        CHECK(registry.get<Health>(f.find(bulbCopy[0])).value == 3.0f);
+        CHECK(f.history.nextUndoTitle() == "Paste 2 entities");
+
+        CHECK(f.undo());
+        CHECK_FALSE(f.find(lampCopy));
+        CHECK_FALSE(f.find(crateCopy));
+        CHECK_FALSE(f.find(bulbCopy[0]));
+        CHECK(f.childIds(holder) == std::vector{ f.idOf(first), f.idOf(last) });
+        CHECK_FALSE(f.history.canUndo());
+
+        CHECK(f.redo());
+        CHECK(f.childIds(holder) == std::vector{ f.idOf(first), lampCopy, crateCopy, f.idOf(last) });
+        CHECK(f.find(bulbCopy[0]));
+    }
+
+    TEST_CASE("a root copied from under a moved parent keeps its world transform under another")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto oldParent = registry.create("Old", math::Float3{ 10.0f, 0.0f, 0.0f });
+        const auto lamp = registry.create("Lamp", math::Float3{ 1.0f, 0.0f, 0.0f });
+        const auto bulb = registry.create("Bulb", math::Float3{ 0.0f, 0.0f, 1.0f });
+        REQUIRE(registry.addChild(oldParent, lamp).has_value());
+        REQUIRE(registry.addChild(lamp, bulb).has_value());
+        registry.get<Transform>(oldParent).location = math::Float3{ 20.0f, 0.0f, 0.0f };
+        const auto lampWorld = aegis::editor::worldTransform(registry, lamp).location();
+        const auto bulbWorld = aegis::editor::worldTransform(registry, bulb).location();
+        const auto newParent = registry.create("New", math::Float3{ 0.0f, 5.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f });
+
+        // Through the clipboard's text, as Copy and Paste take it
+        const std::array roots{ lamp };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+        auto read = aegis::serialize::parseSubtrees(aegis::serialize::writeSubtrees(*copied), f.types);
+        REQUIRE(read.has_value());
+        auto pasted = aegis::editor::pasteSubtrees(f.edits(), f.history, newParent, 0, *read);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 1);
+
+        const auto copy = pasted->front();
+        CHECK(f.parentOf(copy) == newParent);
+        CHECK(near(aegis::editor::worldTransform(registry, copy).location(), lampWorld));
+        CHECK(near(registry.get<Transform>(copy).location, math::Float3{ 10.5f, -2.5f, 0.0f }));
+        CHECK(f.history.nextUndoTitle() == "Paste 'Lamp'");
+        const auto copyChildren = f.childIds(copy);
+        REQUIRE(copyChildren.size() == 1);
+        // Its child keeps its local Transform, so the whole subtree keeps its world pose
+        CHECK(near(registry.get<Transform>(f.find(copyChildren[0])).location, math::Float3{ 0.0f, 0.0f, 1.0f }));
+        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyChildren[0])).location(), bulbWorld));
+
+        // Redo restores the copy where the paste put it
+        const auto copyId = f.idOf(copy);
+        CHECK(f.undo());
+        CHECK_FALSE(f.find(copyId));
+        CHECK(f.redo());
+        REQUIRE(f.find(copyId));
+        CHECK(near(aegis::editor::worldTransform(registry, f.find(copyId)).location(), lampWorld));
+    }
+}
+
 TEST_SUITE("editor::addComponent")
 {
     TEST_CASE("undo removes the added component and redo adds it again")

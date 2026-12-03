@@ -3,6 +3,7 @@ import std;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
+import aegis.reflect;
 import aegis.world;
 
 // The changes the menus, the shortcuts and the panels make to the world the panels show, each as one undo entry, and
@@ -29,6 +30,22 @@ auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool;
 /// @brief Destroys the selected roots (selectedRoots) and their descendants as one undo entry and clears the
 ///        selection; false if nothing is selected or every destroy failed (logged).
 auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool;
+
+/// @brief The selected roots (selectedRoots) as subtrees text for the clipboard (copySubtrees, serialize::writeSubtrees);
+///        none if nothing is selected or the copy failed (logged).
+[[nodiscard]] auto copySelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>;
+
+/// @brief copySelected, then destroySelected, as one undo entry ("Cut 3 entities"); none (and nothing destroyed) if the
+///        copy failed.
+[[nodiscard]] auto cutSelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>;
+
+/// @brief Whether 'text' holds subtrees to paste (serialize::parseSubtrees, at least one).
+[[nodiscard]] auto holdsSubtrees(const reflect::TypeRegistry& types, std::string_view text) -> bool;
+
+/// @brief Pastes the subtrees 'text' holds (pasteSubtrees) as siblings after the active entity, or as root entities
+///        without one, as one undo entry, resolving their asset references, and selects the copies; false if 'text'
+///        holds none, the active entity belongs to a scene instance (as Duplicate refuses it) or the paste failed (logged).
+auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text) -> bool;
 
 /// @brief Whether a selected root holds a scene instance that can be unpacked (canUnpack).
 [[nodiscard]] auto canUnpackSelected(const EditorContext& editor) -> bool;

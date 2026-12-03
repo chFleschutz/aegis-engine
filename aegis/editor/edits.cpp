@@ -5,6 +5,7 @@ import aegis.assets;
 import aegis.core;
 import aegis.math;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.world;
 import :edits;
 
@@ -119,6 +120,83 @@ auto destroySelected(EditorContext& editor, FrameContext& frame) -> bool
     }
     editor.selection().clear();
     return destroyed;
+}
+
+auto copySelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>
+{
+    if (!editor.world())
+        return std::nullopt;
+    auto& registry = editor.world()->registry();
+    const auto roots = selectedRoots(registry, editor.selection());
+    if (roots.empty())
+        return std::nullopt;
+    auto subtrees = copySubtrees(editWorld(editor, frame), roots);
+    if (!subtrees)
+    {
+        log::warn("Cannot copy the selection: {}", describe(subtrees.error()));
+        return std::nullopt;
+    }
+    return serialize::writeSubtrees(*subtrees);
+}
+
+auto cutSelected(EditorContext& editor, FrameContext& frame) -> std::optional<std::string>
+{
+    auto text = copySelected(editor, frame);
+    if (!text)
+        return std::nullopt;
+    auto& registry = editor.world()->registry();
+    const auto roots = selectedRoots(registry, editor.selection());
+    const std::string title = roots.size() == 1 ? std::format("Cut '{}'", nameOf(registry, roots.front())) : std::format("Cut {} entities", roots.size());
+    const UndoGroup group{ editor.undoStack(), title };
+    destroySelected(editor, frame);
+    return text;
+}
+
+auto holdsSubtrees(const reflect::TypeRegistry& types, std::string_view text) -> bool
+{
+    const auto subtrees = serialize::parseSubtrees(text, types);
+    return subtrees && !subtrees->empty();
+}
+
+auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text) -> bool
+{
+    if (!editor.world())
+        return false;
+    const auto subtrees = serialize::parseSubtrees(text, frame.types);
+    if (!subtrees || subtrees->empty())
+        return false;
+
+    // After the active entity among its siblings; root entities have no order, so pasted ones come last
+    auto& registry = editor.world()->registry();
+    world::Entity parent;
+    std::size_t index = 0;
+    if (const auto active = editor.selectedEntity())
+    {
+        if (entityAccess(registry, active) != EntityAccess::Plain)
+        {
+            log::warn("Cannot paste beside '{}': it is part of a scene instance", nameOf(registry, active));
+            return false;
+        }
+        if (registry.has<Parent>(active) && registry.get<Parent>(active).entity)
+        {
+            parent = registry.get<Parent>(active).entity;
+            for (auto child = registry.get<Children>(parent).first; child && child != active; child = registry.get<Siblings>(child).next)
+                ++index;
+            ++index;
+        }
+    }
+
+    auto copies = pasteSubtrees(editWorld(editor, frame), editor.undoStack(), parent, index, *subtrees);
+    if (!copies)
+    {
+        log::warn("Cannot paste the entities: {}", describe(copies.error()));
+        return false;
+    }
+    std::vector<StableId> ids;
+    for (const auto copy : *copies)
+        ids.push_back(registry.get<StableId>(copy));
+    editor.selection().assign(ids);
+    return true;
 }
 
 auto canUnpackSelected(const EditorContext& editor) -> bool

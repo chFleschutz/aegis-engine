@@ -7,7 +7,7 @@ namespace aegis::serialize::detail
 using reflect::Node;
 
 auto readHeader(Node& root, std::string_view type, std::uint32_t current, std::span<const std::string_view> keys,
-    const FileMigrations& migrations) -> std::expected<Header, Error>
+    const FileMigrations& migrations, bool zeroId) -> std::expected<Header, Error>
 {
     if (auto checked = expectKind(root, Node::Kind::Object, "the file"); !checked)
         return std::unexpected{ checked.error() };
@@ -21,7 +21,7 @@ auto readHeader(Node& root, std::string_view type, std::uint32_t current, std::s
     auto idNode = required(root, "id", Node::Kind::String, "the file");
     if (!idNode)
         return std::unexpected{ idNode.error() };
-    auto id = parseId(**idNode, "the file's \"id\"");
+    auto id = parseId(**idNode, "the file's \"id\"", zeroId);
     if (!id)
         return std::unexpected{ id.error() };
 
@@ -54,7 +54,7 @@ auto formatId(std::uint64_t id) -> std::string
     return std::format("{:016x}", id);
 }
 
-auto parseId(const Node& node, std::string_view what) -> std::expected<std::uint64_t, Error>
+auto parseId(const Node& node, std::string_view what, bool zero) -> std::expected<std::uint64_t, Error>
 {
     if (auto checked = expectKind(node, Node::Kind::String, what); !checked)
         return std::unexpected{ checked.error() };
@@ -64,7 +64,7 @@ auto parseId(const Node& node, std::string_view what) -> std::expected<std::uint
         return makeError(ErrorCode::InvalidData, std::format("{} '{}' is not 16 lowercase hex digits", what, text), node.line);
     std::uint64_t id = 0;
     std::from_chars(text.data(), text.data() + text.size(), id, 16);
-    if (id == 0)
+    if (id == 0 && !zero)
         return makeError(ErrorCode::InvalidData, std::format("{} must not be zero", what), node.line);
     return id;
 }
