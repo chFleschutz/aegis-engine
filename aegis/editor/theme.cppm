@@ -104,6 +104,8 @@ inline constexpr const char* pin = lucide::pin;
 // The status bar's warning and error counts.
 inline constexpr const char* warning = lucide::alertTriangle;
 inline constexpr const char* error = lucide::circleX;
+// A console line that links to its subject (an entity, an asset or a file).
+inline constexpr const char* subject = lucide::link;
 
 // Read-only content: the members of a scene instance, the engine content.
 inline constexpr const char* locked = lucide::lock;
