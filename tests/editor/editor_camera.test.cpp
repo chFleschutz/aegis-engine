@@ -342,3 +342,72 @@ TEST_SUITE("editor::navigationAxes")
         CHECK_FALSE(aegis::editor::pickNavigationAxis(axes, math::Float2{ 0.5f, 0.5f }, 0.2f));
     }
 }
+
+TEST_SUITE("editor::FlyClick")
+{
+    using aegis::editor::FlyClick;
+    constexpr float threshold{ 6.0f };
+
+    TEST_CASE("a release within the threshold with no fly input is a click")
+    {
+        FlyClick click;
+        click.press({ 100.0f, 100.0f });
+        click.hold({ 103.0f, 98.0f }, CameraInput{ .cursorDelta = { 3.0f, -2.0f }, .fly = true });
+        click.hold({ 101.0f, 100.0f }, CameraInput{ .cursorDelta = { -2.0f, 2.0f }, .fly = true });
+        CHECK(click.release(threshold));
+    }
+
+    TEST_CASE("a slow click is still a click")
+    {
+        FlyClick click;
+        click.press({ 10.0f, 10.0f });
+        for (int frame = 0; frame < 600; ++frame)
+            click.hold({ 10.0f, 10.0f }, CameraInput{ .fly = true });
+        CHECK(click.release(threshold));
+    }
+
+    TEST_CASE("movement past the threshold is a fly, also when the cursor comes back")
+    {
+        FlyClick click;
+        click.press({ 100.0f, 100.0f });
+        click.hold({ 106.0f, 100.0f }, CameraInput{ .cursorDelta = { 6.0f, 0.0f }, .fly = true });
+        click.hold({ 100.0f, 100.0f }, CameraInput{ .cursorDelta = { -6.0f, 0.0f }, .fly = true });
+        CHECK_FALSE(click.release(threshold));
+    }
+
+    TEST_CASE("a fly key while held is a fly, with no movement")
+    {
+        FlyClick click;
+        click.press({ 100.0f, 100.0f });
+        click.hold({ 100.0f, 100.0f }, CameraInput{ .move = { 0.0f, 1.0f, 0.0f }, .fly = true });
+        click.hold({ 100.0f, 100.0f }, CameraInput{ .fly = true });
+        CHECK_FALSE(click.release(threshold));
+    }
+
+    TEST_CASE("a wheel step while held is a fly")
+    {
+        FlyClick click;
+        click.press({ 100.0f, 100.0f });
+        click.hold({ 100.0f, 100.0f }, CameraInput{ .wheel = -1.0f, .fly = true });
+        CHECK_FALSE(click.release(threshold));
+    }
+
+    TEST_CASE("a release without a press is no click, and a release forgets the press")
+    {
+        FlyClick click;
+        CHECK_FALSE(click.release(threshold));
+        click.press({ 0.0f, 0.0f });
+        CHECK(click.release(threshold));
+        CHECK_FALSE(click.release(threshold));
+    }
+
+    TEST_CASE("a new press forgets the last one's fly input")
+    {
+        FlyClick click;
+        click.press({ 0.0f, 0.0f });
+        click.hold({ 50.0f, 0.0f }, CameraInput{ .move = { 1.0f, 0.0f, 0.0f }, .fly = true });
+        CHECK_FALSE(click.release(threshold));
+        click.press({ 50.0f, 0.0f });
+        CHECK(click.release(threshold));
+    }
+}

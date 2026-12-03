@@ -23,6 +23,31 @@ struct CameraInput
     bool pan{ false };
 };
 
+/// @brief Whether 'input' moves the flying camera by more than the cursor: a fly key (WASD/QE) or a wheel step, which
+///        changes the speed while flying.
+[[nodiscard]] auto hasFlyInput(const CameraInput& input) -> bool;
+
+/// @brief Tells a right click on the viewport from a fly. The right press flies the camera at once; its release counts as
+///        a click when the cursor stayed within the drag threshold of where it was pressed and no fly input (hasFlyInput)
+///        came while the button was held. No timer: a slow click is still a click, and a held button with only a fly
+///        key is a fly.
+class FlyClick
+{
+public:
+    /// @brief The right button went down at 'cursor' (pixels).
+    void press(const math::Float2& cursor);
+    /// @brief A frame with the button held since press: the cursor is at 'cursor', 'input' is the frame's camera input.
+    void hold(const math::Float2& cursor, const CameraInput& input);
+    /// @brief Whether the button released now makes a click: pressed, never farther than 'threshold' pixels from where it
+    ///        was pressed and no fly input since. Forgets the press.
+    [[nodiscard]] auto release(float threshold) -> bool;
+
+private:
+    std::optional<math::Float2> m_pressedAt;
+    float m_travel{ 0.0f }; // The farthest the cursor got from m_pressedAt
+    bool m_flew{ false };
+};
+
 /// @brief A rectangle in a view's ndc (-1 to 1, y up).
 struct NdcRect
 {

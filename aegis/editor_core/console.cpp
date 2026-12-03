@@ -90,13 +90,21 @@ auto ConsoleBuffer::entries(const ConsoleFilter& filter) const -> std::vector<Co
     return result;
 }
 
+auto lineText(const ConsoleEntry& entry) -> std::string
+{
+    auto line = std::format("[{}] {}", log::levelName(entry.level), entry.message);
+    if (entry.repeats > 1)
+        line += std::format(" (×{})", entry.repeats);
+    return line;
+}
+
 auto ConsoleBuffer::text(const ConsoleFilter& filter) const -> std::string
 {
     std::string result;
     for (const auto& entry : entries(filter))
     {
-        result += std::format("[{}] {}", log::levelName(entry.level), entry.message);
-        result += entry.repeats > 1 ? std::format(" (×{})\n", entry.repeats) : "\n";
+        result += lineText(entry);
+        result += '\n';
     }
     return result;
 }
