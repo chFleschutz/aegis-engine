@@ -620,10 +620,14 @@ private:
         auto begin(Clock::time_point start) -> void;
         /// @brief Frame 'index' rendered; its row waits for the next frame's start (begin) or finish.
         auto rendered(std::uint32_t index) -> void;
-        /// @brief The run ended: writes the last frame's row, ending now, and flushes the file. A failed write is logged.
+        /// @brief The run ended: writes the last frame's row, ending now, and the rows still in memory to the file. A
+        ///        failed write is logged.
         auto finish() -> void;
 
-        std::vector<char> buffer; // The file's, so a frame writes to memory only; before the file, which uses it
+        // The rows not yet written: about 20,000 fit, so a frame writes to memory and the file is written rarely
+        static constexpr std::size_t ROWS_SIZE{ std::size_t{ 1 } << 20 };
+        static constexpr std::size_t MAX_ROW_SIZE{ 8 * 21 }; // Eight numbers and their separators
+        std::string rows;
         std::ofstream file;
         std::array<Clock::time_point, std::to_underlying(Mark::Count)> marks{};
         std::uint32_t frame{ 0 };

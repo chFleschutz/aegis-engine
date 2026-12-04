@@ -121,6 +121,16 @@ else {
     $processName = $Name
 }
 
+# A failure leaves no started process behind, and shows what it wrote to stderr
+trap {
+    if ($started -and $null -ne $process) {
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        Write-Output "Stopped; the last lines of $($stderr):"
+        Get-Content $stderr -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "  $_" }
+    }
+    break
+}
+
 $waited = [Diagnostics.Stopwatch]::StartNew()
 while ($process.MainWindowHandle -eq [IntPtr]::Zero) {
     if ($process.HasExited) { throw "The process exited (code $($process.ExitCode)) before it opened a window" }

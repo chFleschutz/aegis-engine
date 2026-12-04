@@ -591,16 +591,12 @@ Engine::~Engine()
 
 auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
 {
-    // About 20,000 rows: a frame writes to memory, the file is written every few thousand frames
-    constexpr std::size_t BUFFER_SIZE{ std::size_t{ 1 } << 20 };
     auto timer = std::make_unique<FrameTimer>();
-    timer->buffer.resize(BUFFER_SIZE);
-    // Before open: the standard libraries take a buffer only while no file is open
-    timer->file.rdbuf()->pubsetbuf(timer->buffer.data(), static_cast<std::streamsize>(timer->buffer.size()));
-    timer->file.open(path, std::ios::out | std::ios::trunc);
+    timer->file.open(path, std::ios::out | std::ios::trunc | std::ios::binary);
     if (!timer->file)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--frame-times: can't create '{}'", path.string())) };
-    timer->file << "frame,interval_us,events_us,shell_us,worlds_us,flush_us,prepare_us,render_us\n";
+    timer->rows.reserve(ROWS_SIZE);
+    timer->rows = "frame,interval_us,events_us,shell_us,worlds_us,flush_us,prepare_us,render_us\n";
     return timer;
 }
 
@@ -623,6 +619,8 @@ auto Engine::FrameTimer::finish() -> void
     if (pending)
         write(Clock::now());
     pending = false;
+    file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
+    rows.clear();
     file.flush();
     if (!file)
         log::warn("Failed to write the frame times; the file may be incomplete");
@@ -634,9 +632,15 @@ auto Engine::FrameTimer::write(Clock::time_point end) -> void
         return std::chrono::duration_cast<std::chrono::microseconds>(to - from).count();
     };
     const auto at = [this](Mark mark) { return marks[std::to_underlying(mark)]; };
-    std::print(file, "{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end), us(at(Mark::Begin), at(Mark::Events)),
+    std::format_to(std::back_inserter(rows), "{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end), us(at(Mark::Begin), at(Mark::Events)),
         us(at(Mark::Events), at(Mark::Shell)), us(at(Mark::Shell), at(Mark::Worlds)), us(at(Mark::Worlds), at(Mark::Flush)),
         us(at(Mark::Flush), at(Mark::Prepare)), us(at(Mark::Prepare), end));
+    // The file is written once the rows fill the reserved memory: every few thousand frames, never a flush
+    if (rows.size() + MAX_ROW_SIZE > ROWS_SIZE)
+    {
+        file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
+        rows.clear();
+    }
 }
 
 auto Engine::useGpuDrivenRendering() const -> bool
