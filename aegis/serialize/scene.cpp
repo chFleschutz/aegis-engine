@@ -294,6 +294,9 @@ auto saveFields(const reflect::TypeInfo& type, const void* object) -> std::expec
     SceneComponent component{ .type = &type, .fields = Node::makeObject() };
     for (const reflect::FieldInfo& field : type.fields)
     {
+        // An inactive field means nothing for the object: a reader that finds one would still write it, so leave it out
+        if (!type.isActive(object, field))
+            continue;
         auto node = reflect::toNode(field.kind, field.getter(object), field.enumEntries);
         if (!node)
             return makeError(ErrorCode::InvalidValue, node.error(), std::format("cannot save '{}.{}'", type.name, field.name));
@@ -491,6 +494,15 @@ auto loadFields(const SceneComponent& component, void* object) -> std::expected<
     return {};
 }
 
+// Where the field `field` sits among the fields of `type`, in registration order; past them for none. Overrides of a
+// component apply in this order, not in their stored one (by name), so an override of a controller (a Collider's
+// shape) comes before those of the fields it decides about (its radius).
+auto fieldPosition(const reflect::TypeInfo& type, std::string_view field) -> std::size_t
+{
+    const reflect::FieldInfo* info = type.findField(field);
+    return info ? static_cast<std::size_t>(info - type.fields.data()) : type.fields.size();
+}
+
 // Creates a scene's entities and then the instances they hold, and destroys all it created when told to.
 class Instantiator
 {
@@ -653,12 +665,21 @@ private:
             storage->add(m_registry, entity, value->get());
         }
 
-        // The components every entity has, which the file may leave out (its Transform), are written in place
+        // The components every entity has, which the file may leave out (its Transform), are written in place, each
+        // component's overrides in the order of its fields
+        std::vector<std::size_t> inPlace;
         for (std::size_t i = 0; i < overrides.size(); ++i)
         {
+            if (!applied[i] && overrides[i].entity == saved.id)
+                inPlace.push_back(i);
+        }
+        std::ranges::stable_sort(inPlace, {}, [&](std::size_t i) {
+            const reflect::TypeInfo* type = m_types.find(overrides[i].component);
+            return std::pair{ std::string_view{ overrides[i].component }, type ? fieldPosition(*type, overrides[i].field) : 0 };
+        });
+        for (const std::size_t i : inPlace)
+        {
             const InstanceOverride& entry = overrides[i];
-            if (applied[i] || entry.entity != saved.id)
-                continue;
             const reflect::TypeInfo* type = m_types.find(entry.component);
             const auto* storage = type ? type->attachment<world::ComponentStorage>() : nullptr;
             void* component = storage ? storage->find(m_registry, entity) : nullptr;
@@ -685,14 +706,19 @@ private:
         return {};
     }
 
-    // Writes the overrides of the component `type` of the entity `localId` to `component`.
+    // Writes the overrides of the component `type` of the entity `localId` to `component`, in the order of its fields.
     static void applyOverrides(const reflect::TypeInfo& type, void* component, std::uint64_t localId, std::span<const InstanceOverride> overrides, std::vector<bool>& applied)
     {
+        std::vector<std::size_t> order;
         for (std::size_t i = 0; i < overrides.size(); ++i)
         {
+            if (overrides[i].entity == localId && overrides[i].component == type.name)
+                order.push_back(i);
+        }
+        std::ranges::stable_sort(order, {}, [&](std::size_t i) { return fieldPosition(type, overrides[i].field); });
+        for (const std::size_t i : order)
+        {
             const InstanceOverride& entry = overrides[i];
-            if (entry.entity != localId || entry.component != type.name)
-                continue;
             const reflect::FieldInfo* field = type.findField(entry.field);
             if (field && field->setter(component, entry.value))
                 applied[i] = true;

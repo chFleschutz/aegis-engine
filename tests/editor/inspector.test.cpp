@@ -22,6 +22,7 @@ using aegis::editor::editField;
 using aegis::editor::EditSide;
 using aegis::editor::EditWorld;
 using aegis::editor::filterTypes;
+using aegis::editor::inactiveFields;
 using aegis::editor::mixedFields;
 using aegis::editor::pasteFields;
 using aegis::editor::removeComponent;
@@ -504,6 +505,39 @@ TEST_SUITE("editor::sharedComponents")
         CHECK(names(sharedComponents(types, registry, entities)) == std::vector<std::string>{ "Transform", "PointLight", "Health" });
         CHECK(names(sharedComponents(types, registry, std::span{ &c, 1 })) == sectionNames(types, world, c));
         CHECK(sharedComponents(types, registry, {}).empty());
+    }
+}
+
+TEST_SUITE("editor::inactiveFields")
+{
+    TEST_CASE("names the fields inactive on any of the objects, in registration order")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        const auto& type = *types.find<aegis::PostProcess>();
+        const aegis::PostProcess manual{ .exposureMode = aegis::ExposureMode::Manual };
+        const aegis::PostProcess automatic{ .exposureMode = aegis::ExposureMode::Auto };
+        const auto autoFields = std::vector<std::string>{ "exposureCompensation", "minExposure", "maxExposure", "adaptationSpeedUp", "adaptationSpeedDown" };
+
+        const std::array<const void*, 2> manuals{ &manual, &manual };
+        CHECK(inactiveFields(type, manuals) == autoFields);
+        const std::array<const void*, 1> single{ &automatic };
+        CHECK(inactiveFields(type, single) == std::vector<std::string>{ "exposure" });
+
+        // Each mode's fields are active on one of them only: neither is drawn, the fields without a condition are
+        std::vector<std::string> both{ "exposure" };
+        both.append_range(autoFields);
+        const std::array<const void*, 2> mixed{ &manual, &automatic };
+        CHECK(inactiveFields(type, mixed) == both);
+    }
+
+    TEST_CASE("none for a type without conditions")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        const aegis::PointLight light;
+        const std::array<const void*, 1> objects{ &light };
+        CHECK(inactiveFields(*types.find<aegis::PointLight>(), objects).empty());
     }
 }
 

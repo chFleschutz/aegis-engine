@@ -63,6 +63,8 @@ struct Options
                                 // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
                                 // each hold (see SceneShell::checkAutoExposure)
     bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
+    // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
+    bool noClusteredLights{ false };
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
     bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
                                 // fills, frames later (see SceneShell::checkLateReady)
@@ -106,6 +108,9 @@ auto runScene(const Options& options) -> int;
 // renderer panel sets them (the engine's RenderSettings, which outlive the graph's rebuilds). For checks that compare a
 // frame right after a change (a rebuilt graph, a reloaded texture) with exact colours, which TAA blends with history.
 auto disableTemporalAa(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
+// checks/scene.cpp: turns clustered light culling off for every view of the engine's graphs, through the first lighting
+// pass's settings as the renderer panel sets them (the engine's RenderSettings), so every pixel loops over every light.
+auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
 

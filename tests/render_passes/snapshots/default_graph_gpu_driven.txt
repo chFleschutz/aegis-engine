@@ -47,13 +47,22 @@
     barrier Main/Emissive: undefined -> ColorAttachment
     barrier Main/MotionVectors: undefined -> ColorAttachment
     barrier Main/Depth: undefined -> DepthAttachment
-7. Main/Lighting
+7. Main/Light Culling
+    use    Main/CameraData ShaderRead
+    use    Lights ShaderRead
+    create Main/LightClusters StorageWrite
+    create Main/LightIndices StorageWrite
+    barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite
+    barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite
+8. Main/Lighting
     use    Main/Position StorageRead
     use    Main/Normal StorageRead
     use    Main/Albedo StorageRead
     use    Main/ARM StorageRead
     use    Main/Emissive StorageRead
     use    Lights ShaderRead
+    use    Main/LightClusters ShaderRead
+    use    Main/LightIndices ShaderRead
     create Main/SceneColor StorageWrite
     create Main/LightingUniforms HostWrite
     barrier Main/Position: ColorAttachment -> StorageRead
@@ -61,25 +70,29 @@
     barrier Main/Albedo: ColorAttachment -> StorageRead
     barrier Main/ARM: ColorAttachment -> StorageRead
     barrier Main/Emissive: ColorAttachment -> StorageRead
+    barrier Main/LightClusters: StorageWrite -> ShaderRead
+    barrier Main/LightIndices: StorageWrite -> ShaderRead
     barrier Main/SceneColor: undefined -> StorageWrite
-8. Main/Sky Box
+9. Main/Sky Box
     use    Main/Depth DepthRead
     use    Main/SceneColor ColorAttachment
     barrier Main/Depth: DepthAttachment -> DepthRead
     barrier Main/SceneColor: StorageWrite -> ColorAttachment
-9. Main/Forward
+10. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
     use    Lights ShaderRead
+    use    Main/LightClusters ShaderRead
+    use    Main/LightIndices ShaderRead
     use    Main/SceneColor ColorAttachment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-10. Main/Transparent
+11. Main/Transparent
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/SceneColor ColorAttachment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-11. Main/Temporal AA
+12. Main/Temporal AA
     use    Main/SceneColor StorageRead
     use    Main/Depth SampledCompute
     use    Main/MotionVectors SampledCompute
@@ -90,18 +103,18 @@
     barrier Main/MotionVectors: ColorAttachment -> SampledCompute
     barrier Main/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Main/TemporalColor: last frame's SampledCompute -> StorageWrite
-12. Main/Auto Exposure
+13. Main/Auto Exposure
     use    Main/TemporalColor StorageRead
     create Main/ExposureHistogram StorageWrite
     create Main/Exposure StorageWrite
     barrier Main/TemporalColor: StorageWrite -> StorageRead
     barrier Main/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Main/Exposure: last frame's StorageRead -> StorageWrite
-13. Main/Bloom
+14. Main/Bloom
     use    Main/TemporalColor StorageRead
     create Main/Bloom StorageWrite
     barrier Main/Bloom: undefined -> StorageWrite
-14. Main/Post Processing
+15. Main/Post Processing
     use    Main/TemporalColor StorageRead
     use    Main/Bloom StorageRead
     use    Main/Exposure StorageRead
@@ -109,10 +122,10 @@
     barrier Main/Bloom: StorageWrite -> StorageRead
     barrier Main/Exposure: StorageWrite -> StorageRead
     barrier Main/Final: undefined -> StorageWrite
-15. UI
+16. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite -> ColorAttachment
-16. Present
+17. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -135,6 +148,8 @@ resources
     Main/Emissive: texture RGBA8_UNORM
     Main/MotionVectors: texture RG16_SFLOAT
     Main/Depth: texture D32_SFLOAT
+    Main/LightClusters: buffer
+    Main/LightIndices: buffer
     Main/SceneColor: texture RGBA16_SFLOAT
     Main/LightingUniforms: buffer, host written
     Main/TemporalColor: texture RGBA16_SFLOAT, history pair

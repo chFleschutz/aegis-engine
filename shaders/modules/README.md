@@ -80,6 +80,11 @@ ambient light (the sky's `Environment` maps), the directional light and the poin
 `lighting::Lighting` block, which holds all of them (`render_passes::LightingUniforms`). The lighting pass (`lighting.slang`) shades G-buffer
 pixels with it; any other pass that lights surfaces calls it too rather than copying it, so all passes shade alike.
 
+The point and spot lights reach `shade` through the point's light cluster: the caller passes `lighting::clusterIndex`
+of its pixel and `lighting::viewDepth`, and `shade` loops over the lights the light culling pass (`light_culling.slang`)
+listed for that cluster, or over all of them when the block's cluster address is zero (`LightingPass::Settings::clusteredLights`
+off). The cluster math has C++ twins in `render_passes::detail` (`clusterSlice`, `clusterBounds`, ...), unit-tested.
+
 ## Techniques and surface shaders
 
 A material draws through its material template's surface shader (`surfaces/<name>.slang`), which implements

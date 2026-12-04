@@ -55,6 +55,7 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
         if (desc.views.drawsSpotShadows())
             shadow->spotAtlas = std::string{ names::spotShadowAtlas };
     }
+    graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
     graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow);
     graph.add<SkyBoxPass>(scene, desc.pipelines, view.index);
     // Blended draws take the CPU-driven draw on both geometry paths.

@@ -7,9 +7,9 @@ import modules.surface;
 
 // The shading of a surface point by a view's lights: the ambient light (the sky's image-based lighting), the
 // directional light, shadowed by its cascades' shadow maps, and the point and spot lights, the shadowed spot lights
-// through their tiles of the spot shadow atlas. The lighting pass
-// (lighting.slang) shades its G-buffer pixels with it; a pass that lights surfaces itself calls lighting::shade too, so
-// every pass shades alike.
+// through their tiles of the spot shadow atlas. The point and spot lights come from the point's light cluster, which
+// the light culling pass (light_culling.slang) fills. The lighting pass (lighting.slang) shades its G-buffer pixels
+// with it; a pass that lights surfaces itself calls lighting::shade too, so every pass shades alike.
 
 namespace lighting
 {
@@ -54,6 +54,30 @@ namespace lighting
     /// render_passes::maxShadowCascades
     public static const uint MAX_SHADOW_CASCADES = 4;
 
+    // A view's light clusters: its frustum split into screen tiles and exponential depth slices
+    // (render_passes::lightClusterTilesX and the others next to it). A cluster's index counts tiles across, then down,
+    // then slices.
+    public static const uint CLUSTER_TILES_X = 16;
+    public static const uint CLUSTER_TILES_Y = 9;
+    public static const uint CLUSTER_SLICES = 24;
+    public static const uint CLUSTER_COUNT = CLUSTER_TILES_X * CLUSTER_TILES_Y * CLUSTER_SLICES;
+    public static const uint MAX_CLUSTER_LIGHTS = 256;
+
+    /// render_passes::LightClusterData: a cluster's lights, 'count' indices into the light buffer from 'offset' in the
+    /// light index buffer.
+    public struct LightCluster
+    {
+        public uint offset;
+        public uint count;
+    }
+
+    /// render_passes::detail::ClusterBounds: a box in the camera's view space.
+    public struct ClusterBounds
+    {
+        public float3 min;
+        public float3 max;
+    }
+
     /// The directional light's shadow: its cascades, each covering the camera's axis up to its splitFar.
     public struct DirectionalShadow
     {
@@ -95,10 +119,30 @@ namespace lighting
         public bindless::TextureDescriptor spotShadowAtlas; // With a comparison sampler
         public uint spotShadows;                            // 0: the spot lights are unshadowed
         public Environment environment;
+        uint64_t clusterAddress;    // LightCluster[CLUSTER_COUNT]; 0: shade loops over every light
+        uint64_t lightIndexAddress; // uint[CLUSTER_COUNT * MAX_CLUSTER_LIGHTS]: indices into lights
+        public float2 clusterExtent; // The view's size in pixels, which its tiles divide
+        public float clusterNear;    // Meters along the camera's axis where the first slice starts
+        public float clusterFar;     // Meters along the camera's axis the slices are spread to
 
         public property Light* lights
         {
             get { return (Light*)lightAddress; }
+        }
+
+        public property bool clustered
+        {
+            get { return clusterAddress != 0; }
+        }
+
+        public property LightCluster* clusters
+        {
+            get { return (LightCluster*)clusterAddress; }
+        }
+
+        public property uint* lightIndices
+        {
+            get { return (uint*)lightIndexAddress; }
         }
     }
 
@@ -263,36 +307,133 @@ namespace lighting
         return PBR::computeLighting(N, V, L, albedo, roughness, metallic, radiance, F0);
     }
 
-    // Point and spot lights: they shade alike
-    func punctualLights(Lighting* lighting, float3 position, float3 N, float3 V, float3 albedo, float roughness,
-                        float metallic, float3 F0) -> float3
+    // A point or spot light: they shade alike
+    func punctualLight(Lighting* lighting, Light light, float3 position, float3 N, float3 V, float3 albedo,
+                       float roughness, float metallic, float3 F0) -> float3
+    {
+        float3 toLight = light.position - position;
+        float distance = length(toLight);
+        if (distance >= light.range)
+            return float3(0.0);
+        float3 L = toLight / max(distance, constants::EPSILON);
+
+        float attenuation = PBR::distanceAttenuation(distance, light.range) *
+                            PBR::coneAttenuation(light.direction, light.coneScale, light.coneOffset, -L);
+        if (attenuation <= 0.0)
+            return float3(0.0);
+        attenuation *= spotShadow(lighting, light, position, N, L);
+        float3 radiance = light.color * light.intensity * attenuation;
+        return PBR::computeLighting(N, V, L, albedo, roughness, metallic, radiance, F0);
+    }
+
+    // The point and spot lights of the cluster 'cluster', or all of them when the view isn't clustered.
+    func punctualLights(Lighting* lighting, uint cluster, float3 position, float3 N, float3 V, float3 albedo,
+                        float roughness, float metallic, float3 F0) -> float3
     {
         float3 Lo = float3(0.0);
         let lights = lighting->lights;
+        if (lighting->clustered)
+        {
+            let entry = lighting->clusters[cluster];
+            for (uint i = 0; i < entry.count; i++)
+                Lo += punctualLight(lighting, lights[lighting->lightIndices[entry.offset + i]], position, N, V, albedo, roughness, metallic, F0);
+            return Lo;
+        }
+
         let lightCount = lighting->pointLightCount + lighting->spotLightCount;
         for (uint i = 0; i < lightCount; i++)
-        {
-            Light light = lights[i];
-            float3 toLight = light.position - position;
-            float distance = length(toLight);
-            if (distance >= light.range)
-                continue;
-            float3 L = toLight / max(distance, constants::EPSILON);
-
-            float attenuation = PBR::distanceAttenuation(distance, light.range) *
-                                PBR::coneAttenuation(light.direction, light.coneScale, light.coneOffset, -L);
-            if (attenuation <= 0.0)
-                continue;
-            attenuation *= spotShadow(lighting, light, position, N, L);
-            float3 radiance = light.color * light.intensity * attenuation;
-            Lo += PBR::computeLighting(N, V, L, albedo, roughness, metallic, radiance, F0);
-        }
+            Lo += punctualLight(lighting, lights[i], position, N, V, albedo, roughness, metallic, F0);
         return Lo;
     }
 
-    /// The color 'point' leaves towards the view's camera: its emissive plus every light it reflects. An unlit point's
-    /// color is its emissive, as it is.
-    public func shade(Lighting* lighting, SurfacePoint point) -> float3
+    /// Meters along the view camera's axis to 'position', in world space.
+    public func viewDepth(Lighting* lighting, float3 position) -> float
+    {
+        return dot(position - lighting->cameraPosition.xyz, lighting->shadow.cameraForward.xyz);
+    }
+
+    /// render_passes::detail::clusterSlice: the depth slice of a point 'viewDepth' meters along the camera's axis.
+    public func clusterSlice(float viewDepth, float near, float far) -> uint
+    {
+        // Not '<=': a NaN depth takes the first slice too.
+        if (!(viewDepth > near))
+            return 0;
+        float fraction = log(viewDepth / near) / log(far / near);
+        return uint(clamp(fraction * float(CLUSTER_SLICES), 0.0, float(CLUSTER_SLICES - 1)));
+    }
+
+    /// render_passes::detail::clusterIndex: the cluster of the pixel at 'pixel' (its center, in pixels from the
+    /// view's top left corner; SV_Position's xy), 'viewDepth' meters along the camera's axis (viewDepth). 0 when the
+    /// view isn't clustered.
+    public func clusterIndex(Lighting* lighting, float2 pixel, float viewDepth) -> uint
+    {
+        if (!lighting->clustered)
+            return 0;
+        float2 tile = pixel * float2(CLUSTER_TILES_X, CLUSTER_TILES_Y) / lighting->clusterExtent;
+        uint x = uint(clamp(tile.x, 0.0, float(CLUSTER_TILES_X - 1)));
+        uint y = uint(clamp(tile.y, 0.0, float(CLUSTER_TILES_Y - 1)));
+        uint slice = clusterSlice(viewDepth, lighting->clusterNear, lighting->clusterFar);
+        return x + y * CLUSTER_TILES_X + slice * CLUSTER_TILES_X * CLUSTER_TILES_Y;
+    }
+
+    /// The point and spot lights the cluster 'cluster' shades with: all of them when the view isn't clustered.
+    public func clusterLightCount(Lighting* lighting, uint cluster) -> uint
+    {
+        if (lighting->clustered)
+            return lighting->clusters[cluster].count;
+        return lighting->pointLightCount + lighting->spotLightCount;
+    }
+
+    // The view-space point of the camera's frustum at the NDC position (x, y, depth).
+    func unproject(float4x4 inverseProjection, float x, float y, float depth) -> float3
+    {
+        float4 point = mul(inverseProjection, float4(x, y, depth, 1.0));
+        return point.xyz / point.w;
+    }
+
+    /// render_passes::detail::clusterBounds: the view-space box around the cluster 'cluster' of a camera whose inverse
+    /// projection is 'inverseProjection', the corners of its tile carried along to its slice's depths. The first slice
+    /// starts at the camera's near plane and the last ends at its far plane.
+    public func clusterBounds(float4x4 inverseProjection, uint cluster, float near, float far) -> ClusterBounds
+    {
+        uint x = cluster % CLUSTER_TILES_X;
+        uint y = cluster / CLUSTER_TILES_X % CLUSTER_TILES_Y;
+        uint slice = cluster / (CLUSTER_TILES_X * CLUSTER_TILES_Y);
+        float sliceNear = near * pow(far / near, float(slice) / float(CLUSTER_SLICES));
+        float sliceFar = near * pow(far / near, float(slice + 1) / float(CLUSTER_SLICES));
+
+        ClusterBounds bounds;
+        bounds.min = float3(3.402823466e+38);
+        bounds.max = float3(-3.402823466e+38);
+        for (uint corner = 0; corner < 4; corner++)
+        {
+            // The tile's corner in normalized device coordinates, which run from -1 to 1 across the view, y down.
+            float cornerX = -1.0 + 2.0 * float(x + (corner & 1)) / float(CLUSTER_TILES_X);
+            float cornerY = -1.0 + 2.0 * float(y + (corner >> 1)) / float(CLUSTER_TILES_Y);
+            // Along the edge through the corner from the near plane (depth 0) to the far plane (depth 1).
+            float3 nearPlane = unproject(inverseProjection, cornerX, cornerY, 0.0);
+            float3 farPlane = unproject(inverseProjection, cornerX, cornerY, 1.0);
+            float from = slice == 0 ? 0.0 : saturate((sliceNear + nearPlane.z) / (nearPlane.z - farPlane.z));
+            float to = slice + 1 == CLUSTER_SLICES ? 1.0 : saturate((sliceFar + nearPlane.z) / (nearPlane.z - farPlane.z));
+            float3 first = lerp(nearPlane, farPlane, from);
+            float3 last = lerp(nearPlane, farPlane, to);
+            bounds.min = min(bounds.min, min(first, last));
+            bounds.max = max(bounds.max, max(first, last));
+        }
+        return bounds;
+    }
+
+    /// render_passes::detail::sphereTouchesBox: whether a light's sphere ('center', 'radius', in view space) touches
+    /// 'box'.
+    public func sphereTouchesBox(float3 center, float radius, ClusterBounds box) -> bool
+    {
+        float3 offset = center - clamp(center, box.min, box.max);
+        return dot(offset, offset) <= radius * radius;
+    }
+
+    /// The color 'point' leaves towards the view's camera: its emissive plus every light it reflects, the point and spot
+    /// lights from its light cluster 'cluster' (clusterIndex). An unlit point's color is its emissive, as it is.
+    public func shade(Lighting* lighting, SurfacePoint point, uint cluster) -> float3
     {
         if (point.shadingModel == ShadingModel::Unlit)
             return max(point.emissive, 0.0);
@@ -307,7 +448,7 @@ namespace lighting
         float3 Lo = point.emissive * EMISSIVE_INTENSITY;
         Lo += ambientLight(lighting, N, V, point.albedo, ao, point.roughness, point.metallic, F0);
         Lo += directionalLight(lighting, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
-        Lo += punctualLights(lighting, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
+        Lo += punctualLights(lighting, cluster, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
         return max(Lo, 0.0);
     }
 }

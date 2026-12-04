@@ -584,10 +584,10 @@ struct SectionTarget
 };
 
 // The registered fields of 'object' (the active entity's component or script of 'type') as a two-column property grid,
-// the 'overridden' ones marked and the 'mixed' ones shown as mixed. Each edit is recorded in the undo stack, on every
-// entity of 'target' as one entry; a widget still being dragged or typed in extends one entry.
+// the 'overridden' ones marked, the 'mixed' ones shown as mixed and the 'inactive' ones left out. Each edit is recorded in
+// the undo stack, on every entity of 'target' as one entry; a widget still being dragged or typed in extends one entry.
 void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget& target, bool readOnly,
-    std::span<const std::string> overridden, std::span<const MixedField> mixed, EditorContext& editor, FrameContext& frame)
+    std::span<const std::string> overridden, std::span<const MixedField> mixed, std::span<const std::string> inactive, EditorContext& editor, FrameContext& frame)
 {
     const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool active) {
         // Only an asset slot loads what it names
@@ -599,7 +599,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
     };
-    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed);
+    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive);
 }
 }
 
@@ -611,9 +611,12 @@ auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, co
 
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
-    const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed)
+    const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
+    std::span<const std::string> inactive)
 {
-    const auto rows = propertyRows(type);
+    // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
+    auto rows = propertyRows(type);
+    std::erase_if(rows, [&](const PropertyRow& row) { return !type.isActive(object, *row.field) || std::ranges::contains(inactive, row.field->name); });
     // The values take most of the width (three axes share a row): the labels get what their widest needs, at least
     // labelMinShare of the width so the sections line up, and at most labelMaxShare
     float widest = 0.0f;
@@ -815,10 +818,12 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
 
     if (menuRequested)
         ImGui::OpenPopup("##section");
-    // The fields any of the entities' holders override, and those whose values differ between the entities
+    // The fields any of the entities' holders override, those whose values differ between the entities, and those
+    // inactive on one of them
     auto& registry = editor.world()->registry();
     std::vector<std::string> overridden;
     std::vector<MixedField> mixed;
+    std::vector<std::string> inactive;
     if (!target.scriptIndex)
     {
         for (const auto entity : target.entities)
@@ -837,11 +842,12 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
         for (const auto entity : target.entities)
             objects.push_back(storage->find(registry, entity));
         mixed = mixedFields(type, objects);
+        inactive = inactiveFields(type, objects);
     }
     const auto action = drawSectionMenu(type, object, target, overridden, editor, frame);
 
     if (open)
-        drawFields(type, object, target, fieldsReadOnly(target.access, target.scriptIndex), overridden, mixed, editor, frame);
+        drawFields(type, object, target, fieldsReadOnly(target.access, target.scriptIndex), overridden, mixed, inactive, editor, frame);
     ImGui::Spacing();
     return action != SectionAction::Remove;
 }
