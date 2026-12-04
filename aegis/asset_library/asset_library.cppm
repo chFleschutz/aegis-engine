@@ -294,6 +294,9 @@ public:
 
     /// @brief How many asset slots the library holds, of every asset type (AssetCache::slotCount).
     [[nodiscard]] auto slotCount() const -> std::size_t { return m_cache->slotCount(); }
+    /// @brief How many asset slots are Pending (AssetCache::pendingCount): none after waitForAssets(), but for reserved
+    ///        slots nothing filled.
+    [[nodiscard]] auto pendingCount() const -> std::size_t { return m_cache->pendingCount(); }
 
     [[nodiscard]] auto defaults() const -> const assets::DefaultAssets& { return *m_defaults; }
     [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return *m_database; }

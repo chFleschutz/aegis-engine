@@ -163,6 +163,9 @@ auto run(int argc, char** argv) -> int
         shell.setStartupScene(*id); // The editor's scene document owns the current scene
 #endif
     }
+    // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) renders them from its first frame
+    if (engine.headless())
+        engine.assets().waitForAssets();
     return engine.run();
 }
 }

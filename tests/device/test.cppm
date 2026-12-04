@@ -65,6 +65,9 @@ struct Options
     bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
     // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
+    // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
+    // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
+    bool resetDuringLoad{ false };
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
     bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
                                 // fills, frames later (see SceneShell::checkLateReady)

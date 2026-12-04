@@ -369,7 +369,12 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
     case SceneAction::Kind::Open:
         stopPlay(frame);
         if (auto loaded = frame.engine.loadScene(assets::AssetId{ action.scene }); loaded)
+        {
             opened = action.scene;
+            // The editor keeps drawing while its assets arrive; a headless run (a test) renders them from the next frame
+            if (frame.engine.headless())
+                frame.assets.waitForAssets();
+        }
         else
             log::warn("Cannot open the scene: {}", describe(loaded.error()));
         break;

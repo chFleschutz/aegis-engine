@@ -26,7 +26,7 @@ struct SceneResult
     std::vector<std::string> errors;
     rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
-    std::size_t slotsBefore{ 0 };     // --unload: the asset library's slots before the scene loaded
+    std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
 };
 
 // --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
@@ -275,6 +275,11 @@ public:
         {
             if (auto checked = checkUnload(); !checked)
                 m_result.errors.push_back(std::format("Asset unload check failed: {}", checked.error()));
+        }
+        if (m_options.resetDuringLoad)
+        {
+            if (auto checked = checkResetDuringLoad(); !checked)
+                m_result.errors.push_back(std::format("Reset during load check failed: {}", checked.error()));
         }
         // --views compares a view rendered alone, right after a graph rebuild, with it rendered together: without
         // temporal AA, as a rebuilt view starts its history and jitter over.
@@ -1379,10 +1384,71 @@ private:
                 return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
             if (auto loaded = m_engine->loadScene(*scene); !loaded)
                 return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
+            m_engine->assets().waitForAssets();
             const auto slots = m_engine->assets().slotCount();
             if (slots != m_loadedSlots)
                 return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
             std::println("Asset reload verified: the scene loaded again into {} asset slots", slots);
+        }
+        return {};
+    }
+
+    // --reset-during-load: the scene loaded without waiting, so its requests are in flight at the first frame's safe
+    // point, where the main world is reset (Engine::newScene) while their jobs run. Nothing holds their slots any more,
+    // so each finished job is dropped, by this frame's update or the wait at the next: its pending slots are erased,
+    // and the library holds as many slots as before the scene loaded. That frame loads the scene again without
+    // waiting, resets it at once and loads it once more: each request finds its load still running and takes its slot
+    // over, starting no new job. Frames render while they publish, until resetWaitFrame waits for them: no slot may
+    // stay pending.
+    // Validation (the run's exit code) covers the uploads that finish after a reset. Called once per frame at the safe
+    // point, before the engine publishes the finished requests.
+    auto checkResetDuringLoad() -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t reloadFrame{ 1 };
+        constexpr std::uint32_t resetWaitFrame{ 4 };
+        auto& assets = m_engine->assets();
+        const auto loadAgain = [this, &assets]() -> std::expected<void, std::string> {
+            const auto scene = assets.find(m_options.sceneFile);
+            if (!scene)
+                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
+            if (auto loaded = m_engine->loadScene(*scene); !loaded)
+                return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
+            m_helmet = {};
+            return {};
+        };
+        if (m_frame == 0)
+        {
+            m_resetInFlight = assets.jobsInFlight();
+            if (m_resetInFlight == 0)
+                return std::unexpected{ "no request was in flight at the first frame: the scene's assets published before the reset" };
+            m_engine->newScene();
+            m_helmet = {};
+        }
+        else if (m_frame == reloadFrame)
+        {
+            assets.waitForAssets(); // Drops what the update didn't
+            if (const auto slots = assets.slotCount(); slots != m_result.slotsBefore || assets.pendingCount() != 0)
+                return std::unexpected{ std::format("the dropped requests left {} asset slots ({} pending), {} before the scene loaded",
+                    slots, assets.pendingCount(), m_result.slotsBefore) };
+            if (auto loaded = loadAgain(); !loaded)
+                return loaded;
+            m_takeOverInFlight = assets.jobsInFlight();
+            if (m_takeOverInFlight == 0)
+                return std::unexpected{ "loading the scene again requested nothing" };
+            m_engine->newScene();
+            if (auto loaded = loadAgain(); !loaded)
+                return loaded;
+            if (const auto inFlight = assets.jobsInFlight(); inFlight != m_takeOverInFlight)
+                return std::unexpected{ std::format("{} requests in flight after a reset and a load, {} before: the running loads were not taken over",
+                    inFlight, m_takeOverInFlight) };
+        }
+        else if (m_frame == resetWaitFrame)
+        {
+            assets.waitForAssets();
+            if (const auto pending = assets.pendingCount(); pending != 0 || assets.jobsInFlight() != 0)
+                return std::unexpected{ std::format("{} asset slots still pending and {} requests in flight after waitForAssets", pending, assets.jobsInFlight()) };
+            std::println("Reset during load verified: {} requests dropped by a reset, {} taken over by a load after another; none pending after the wait",
+                m_resetInFlight, m_takeOverInFlight);
         }
         return {};
     }
@@ -1442,7 +1508,9 @@ private:
     const Options& m_options;
     SceneResult& m_result;
     Engine* m_engine{ nullptr };
-    std::size_t m_loadedSlots{ 0 }; // --unload: the asset library's slots with the scene loaded
+    std::size_t m_loadedSlots{ 0 };      // --unload: the asset library's slots with the scene loaded
+    std::size_t m_resetInFlight{ 0 };    // --reset-during-load: the requests in flight at the first reset
+    std::size_t m_takeOverInFlight{ 0 }; // --reset-during-load: the loads a reset and a load took over
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
     world::Entity m_helmet;                                                // The holder of the model instance the scene file holds
@@ -1630,6 +1698,10 @@ auto runScene(const Options& options) -> int
         std::println("{}", describe(loaded.error()));
         return exitFailure;
     }
+    // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load resets
+    // the world while they load
+    if (!options.resetDuringLoad)
+        (*engine)->assets().waitForAssets();
 
     auto exitCode = (*engine)->run();
     engine->reset(); // The shell has finished with the result

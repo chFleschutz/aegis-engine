@@ -391,8 +391,6 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
     newScene();
     if (auto created = m_assets->instantiateScene(world(), m_types, scene); !created)
         return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
-    // The scene's assets were requested; opening it without waiting is #597
-    m_assets->waitForAssets();
     return {};
 }
 

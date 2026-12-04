@@ -244,6 +244,13 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The world is reset while the scene's assets load in the background, and the scene loads again (#597): every slot
+    # publishes, and the uploads of the loads that finish after the reset pass validation.
+    aegis_add_device_test(
+        aegis-test-scene-reset-during-load
+        ARGS --headless --scene --reset-during-load --frames 30
+    )
+
     # An unlit cube next to a PBR one: the last frame shows its colour unlit, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-unlit
