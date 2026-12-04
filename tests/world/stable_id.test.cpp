@@ -5,6 +5,7 @@ import aegis.world;
 
 namespace
 {
+using aegis::EntityRef;
 using aegis::StableId;
 using aegis::world::Entity;
 using aegis::world::Registry;
@@ -37,6 +38,35 @@ TEST_SUITE("world::StableId")
         CHECK(registry.find(registry.get<StableId>(a)) == a);
         CHECK(registry.find(registry.get<StableId>(b)) == b);
         CHECK(registry.find(StableId{ 0 }) == Entity{});
+    }
+
+    TEST_CASE("finds the entity a reference names while it lives")
+    {
+        Registry registry;
+        const auto gate = registry.create("Gate");
+        const EntityRef ref{ registry.get<StableId>(gate) };
+        CHECK(ref);
+        CHECK(registry.find(ref) == gate);
+
+        registry.destroy(gate);
+        CHECK(registry.find(ref) == Entity{});
+        CHECK(ref.id.value != 0); // Nothing clears the reference
+    }
+
+    TEST_CASE("finds nothing for an empty reference or an ID no entity has")
+    {
+        Registry registry;
+        registry.create("Gate");
+        CHECK_FALSE(EntityRef{});
+        CHECK(registry.find(EntityRef{}) == Entity{});
+        CHECK(registry.find(EntityRef{ StableId{ 0x1234 } }) == Entity{});
+    }
+
+    TEST_CASE("compares references by the ID they hold")
+    {
+        CHECK(EntityRef{ StableId{ 5 } } == EntityRef{ StableId{ 5 } });
+        CHECK_FALSE(EntityRef{ StableId{ 5 } } == EntityRef{ StableId{ 6 } });
+        CHECK(EntityRef{} == EntityRef{ StableId{ 0 } });
     }
 
     TEST_CASE("keeps an entity's id when entt reuses the indices of destroyed entities")

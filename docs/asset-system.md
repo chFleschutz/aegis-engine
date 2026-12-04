@@ -369,6 +369,9 @@ Chosen for readability and for catching mistakes, independent of the math librar
   (`T' = C · T · C⁻¹`), and a handedness change also flips the triangle winding. glTF is Y-up and
   right-handed by its spec; the settings matter for OBJ and future formats.
 - **Enums** by name; **floats** as the shortest text that round-trips.
+- **Asset references** as the asset's ID, 16 lowercase hex digits; `null` for none.
+- **Entity references** (`EntityRef`) as the entity's stable ID, written like an asset reference's;
+  `null` for none. The ID is kept when its entity is gone: the field then finds nothing.
 
 ## Asset types
 

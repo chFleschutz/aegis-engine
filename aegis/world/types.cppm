@@ -26,6 +26,14 @@ struct aegis::reflect::EnumNames<aegis::ExposureMode>
     });
 };
 
+// An entity reference field holds the StableId value of the entity it names
+export template<>
+struct aegis::reflect::EntityFieldTraits<aegis::EntityRef>
+{
+    static auto id(const aegis::EntityRef& ref) -> std::uint64_t { return ref.id.value; }
+    static auto make(std::uint64_t id) -> aegis::EntityRef { return aegis::EntityRef{ aegis::StableId{ id } }; }
+};
+
 export namespace aegis::world
 {
 /// @brief Reaches a registered component on an entity without naming its type, for code that works only

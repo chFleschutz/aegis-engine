@@ -40,6 +40,21 @@ public:
     float speed{ 1.0f };
 };
 
+// A game's component that names other entities
+struct Sensor
+{
+    aegis::EntityRef target;
+    aegis::EntityRef self;
+    aegis::EntityRef unset;
+};
+
+// A game's script that names another entity
+class Opener : public aegis::scripting::Script
+{
+public:
+    aegis::EntityRef gate;
+};
+
 // A game's script that names an asset
 class Shooter : public aegis::scripting::Script
 {
@@ -368,6 +383,57 @@ TEST_SUITE("serialize::scene")
         const auto& entries = registry.get<aegis::scripting::Scripts>(registry.find(aegis::StableId{ 1 })).entries;
         REQUIRE(entries.size() == 1);
         CHECK(static_cast<Shooter*>(entries[0].script.get())->projectile.slot() == projectile.slot());
+    }
+
+    TEST_CASE("round-trips entity references of a component and a script")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+        REQUIRE(sensor.has_value());
+        REQUIRE(sensor->field("target", &Sensor::target).field("self", &Sensor::self).field("unset", &Sensor::unset).status().has_value());
+        auto opener = aegis::scripting::registerScript<Opener>(types, "Opener");
+        REQUIRE(opener.has_value());
+        REQUIRE(opener->field("gate", &Opener::gate).status().has_value());
+
+        constexpr aegis::StableId gateId{ 0x1c5e09b7f3a8d264 };
+        constexpr aegis::StableId zoneId{ 0x3b0f5e2a9c1d4e77 };
+        Registry original;
+        original.createWithId(gateId.value, "Gate");
+        const auto zone = original.createWithId(zoneId.value, "Goal Zone");
+        original.add<Sensor>(zone, aegis::EntityRef{ gateId }, aegis::EntityRef{ zoneId }, aegis::EntityRef{});
+        auto script = aegis::scripting::attachScript(original, types, zone, "Opener");
+        REQUIRE(script.has_value());
+        static_cast<Opener*>(*script)->gate = aegis::EntityRef{ gateId };
+
+        const std::string text = saveText(original, types);
+        CHECK(text.contains(R"("target": "1c5e09b7f3a8d264")"));
+        CHECK(text.contains(R"("self": "3b0f5e2a9c1d4e77")"));
+        CHECK(text.contains(R"("unset": null)"));
+        CHECK(text.contains(R"("gate": "1c5e09b7f3a8d264")"));
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        CHECK(saveText(loaded, types) == text);
+
+        const auto loadedGate = loaded.find(gateId);
+        const auto loadedZone = loaded.find(zoneId);
+        REQUIRE(loadedGate);
+        REQUIRE(loadedZone);
+        const auto& loadedSensor = loaded.get<Sensor>(loadedZone);
+        CHECK(loaded.find(loadedSensor.target) == loadedGate);
+        CHECK(loaded.find(loadedSensor.self) == loadedZone);
+        CHECK_FALSE(loadedSensor.unset);
+        const auto& entries = loaded.get<aegis::scripting::Scripts>(loadedZone).entries;
+        REQUIRE(entries.size() == 1);
+        CHECK(loaded.find(static_cast<Opener*>(entries[0].script.get())->gate) == loadedGate);
+
+        // The reference outlives its entity: find gives a null Entity and the field keeps the ID
+        loaded.destroy(loadedGate);
+        CHECK(loaded.find(loadedSensor.target) == Entity{});
+        CHECK(loadedSensor.target == aegis::EntityRef{ gateId });
     }
 
     TEST_CASE("leaves the world unchanged when the scene does not fit it")

@@ -540,6 +540,20 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
     return edited;
 }
 
+// The entity an entity slot names, read-only: "None", or its ID in hex (the slot has no registry to name it by).
+// A 'mixed' slot shows "Mixed".
+auto drawEntitySlot(const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
+{
+    const auto id = as<std::uint64_t>(value);
+    const std::string shown = mixed ? std::string{ mixedText } : id == 0 ? std::string{ "None" }
+                                                                         : std::format("{:016x}", id);
+    ImGui::BeginDisabled();
+    if (ImGui::BeginCombo("##value", shown.c_str(), ImGuiComboFlags_NoArrowButton))
+        ImGui::EndCombo();
+    ImGui::EndDisabled();
+    return std::nullopt;
+}
+
 // The row's widget for 'value', showing the 'mixed' elements as mixed; the new value when it was edited this frame.
 auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable,
     MixedElements mixed = 0) -> std::optional<reflect::Value>
@@ -563,6 +577,7 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
     case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
     case PropertyWidget::Text: return drawText(value, mixed != 0);
     case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0);
+    case PropertyWidget::EntitySlot: return drawEntitySlot(value, mixed != 0);
     }
     return std::nullopt;
 }

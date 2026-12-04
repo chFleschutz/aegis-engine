@@ -97,6 +97,7 @@ TEST_SUITE("reflect::toNode")
         CHECK((q.x == 0.1f && q.y == 0.2f && q.z == 0.3f && q.w == 0.4f));
         CHECK(std::get<std::int64_t>(roundTrip(FieldKind::Enum, std::int64_t{ 3 }).second) == 3);
         CHECK(std::get<std::uint64_t>(roundTrip(FieldKind::AssetRef, std::uint64_t{ 0xa3f09c2e4b1d7788 }).second) == 0xa3f09c2e4b1d7788);
+        CHECK(std::get<std::uint64_t>(roundTrip(FieldKind::EntityRef, std::uint64_t{ 0x1c5e09b7f3a8d264 }).second) == 0x1c5e09b7f3a8d264);
     }
 
     TEST_CASE("writes floats as their shortest text")
@@ -116,20 +117,39 @@ TEST_SUITE("reflect::toNode")
         CHECK(node->items[3].text == "4");
     }
 
-    TEST_CASE("writes enums and asset references as strings")
+    TEST_CASE("writes enums and asset and entity references as strings")
     {
         CHECK(toNode(FieldKind::Enum, std::int64_t{ 3 }, modeEntries)->text == "On");
-        auto asset = toNode(FieldKind::AssetRef, std::uint64_t{ 0x00000000000000ff });
-        CHECK(asset->kind == Node::Kind::String);
-        CHECK(asset->text == "00000000000000ff");
+        for (const FieldKind kind : { FieldKind::AssetRef, FieldKind::EntityRef })
+        {
+            CAPTURE(kindName(kind));
+            auto reference = toNode(kind, std::uint64_t{ 0x00000000000000ff });
+            REQUIRE(reference.has_value());
+            CHECK(reference->kind == Node::Kind::String);
+            CHECK(reference->text == "00000000000000ff");
+        }
     }
 
-    TEST_CASE("writes an empty asset reference as null")
+    TEST_CASE("writes an empty asset or entity reference as null")
     {
-        auto node = toNode(FieldKind::AssetRef, std::uint64_t{ 0 });
-        REQUIRE(node.has_value());
-        CHECK(node->isNull());
-        CHECK(std::get<std::uint64_t>(*fromNode(FieldKind::AssetRef, *node)) == 0);
+        for (const FieldKind kind : { FieldKind::AssetRef, FieldKind::EntityRef })
+        {
+            CAPTURE(kindName(kind));
+            auto node = toNode(kind, std::uint64_t{ 0 });
+            REQUIRE(node.has_value());
+            CHECK(node->isNull());
+            CHECK(std::get<std::uint64_t>(*fromNode(kind, *node)) == 0);
+        }
+    }
+
+    TEST_CASE("writes an entity reference as text the way it writes an asset reference")
+    {
+        CHECK(kindName(FieldKind::EntityRef) == "EntityRef");
+        CHECK(toText(FieldKind::EntityRef, std::uint64_t{ 0x1c5e09b7f3a8d264 }).value() == "1c5e09b7f3a8d264");
+        CHECK(toText(FieldKind::EntityRef, std::uint64_t{ 0 }).value().empty());
+        CHECK(std::get<std::uint64_t>(fromText(FieldKind::EntityRef, "").value()) == 0);
+        CHECK(std::get<std::uint64_t>(fromText(FieldKind::EntityRef, "00000000000000ab").value()) == 0xab);
+        CHECK(toText(FieldKind::EntityRef, std::int64_t{ 5 }).error().code == ErrorCode::TypeMismatch);
     }
 
     TEST_CASE("rejects numbers JSON cannot hold")
@@ -148,6 +168,7 @@ TEST_SUITE("reflect::fromNode")
         CHECK(fromNode(FieldKind::String, Node::makeNumber(std::string{ "1" })).error().code == ErrorCode::TypeMismatch);
         CHECK(fromNode(FieldKind::Enum, Node{}).error().code == ErrorCode::TypeMismatch);
         CHECK(fromNode(FieldKind::AssetRef, Node::makeNumber(std::string{ "1" })).error().code == ErrorCode::TypeMismatch);
+        CHECK(fromNode(FieldKind::EntityRef, Node::makeNumber(std::string{ "1" })).error().code == ErrorCode::TypeMismatch);
     }
 
     TEST_CASE("rejects an array of the wrong length or with non-numbers")
@@ -178,6 +199,16 @@ TEST_SUITE("reflect::fromNode")
         CHECK(fromNode(FieldKind::AssetRef, Node::makeString("")).error().code == ErrorCode::ParseError);
         CHECK(fromNode(FieldKind::AssetRef, Node::makeString("A3F09C2E4B1D7788")).error().code == ErrorCode::ParseError);
         CHECK(fromNode(FieldKind::AssetRef, Node::makeString("a3f0")).error().code == ErrorCode::ParseError);
+    }
+
+    TEST_CASE("rejects an entity ID that is not 16 lowercase hex digits")
+    {
+        CHECK(fromNode(FieldKind::EntityRef, Node::makeString("")).error().code == ErrorCode::ParseError);
+        CHECK(fromNode(FieldKind::EntityRef, Node::makeString("1C5E09B7F3A8D264")).error().code == ErrorCode::ParseError);
+        CHECK(fromNode(FieldKind::EntityRef, Node::makeString("1c5e")).error().code == ErrorCode::ParseError);
+        const auto error = fromNode(FieldKind::EntityRef, Node::makeString("1c5e09b7f3a8d26g")).error();
+        CHECK(error.code == ErrorCode::ParseError);
+        CHECK(error.message.contains("entity ID"));
     }
 
     TEST_CASE("rejects a name that is not an enumerator")

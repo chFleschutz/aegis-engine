@@ -786,6 +786,95 @@ TEST_SUITE("reflect::AssetRef")
     }
 }
 
+namespace
+{
+// Stands in for aegis::EntityRef: reflect only needs the ID and a way to make one from it.
+struct FakeEntityRef
+{
+    std::uint64_t id{ 0 };
+};
+
+struct Sensor
+{
+    FakeEntityRef target;
+};
+}
+
+template<>
+struct aegis::reflect::EntityFieldTraits<FakeEntityRef>
+{
+    static auto id(const FakeEntityRef& ref) -> std::uint64_t { return ref.id; }
+    static auto make(std::uint64_t id) -> FakeEntityRef { return FakeEntityRef{ id }; }
+};
+
+namespace
+{
+auto registerSensor(TypeRegistry& types) -> const TypeInfo*
+{
+    auto builder = types.component<Sensor>("Sensor");
+    REQUIRE(builder.has_value());
+    builder->field("target", &Sensor::target);
+    REQUIRE(builder->status().has_value());
+    return types.find<Sensor>();
+}
+}
+
+TEST_SUITE("reflect::EntityRef")
+{
+    TEST_CASE("an entity reference field is written as its ID")
+    {
+        TypeRegistry types;
+        const TypeInfo* info = registerSensor(types);
+        const FieldInfo* target = info->findField("target");
+        REQUIRE(target != nullptr);
+        CHECK(target->kind == FieldKind::EntityRef);
+        CHECK(target->assetType.empty());
+        CHECK_FALSE(target->assetSlot);
+
+        Sensor sensor{ FakeEntityRef{ 0x1c5e09b7f3a8d264ULL } };
+        CHECK(info->getText(&sensor, "target").value() == "1c5e09b7f3a8d264");
+
+        Sensor other;
+        REQUIRE(info->setText(&other, "target", "00000000000000ab").has_value());
+        CHECK(other.target.id == 0xab);
+    }
+
+    TEST_CASE("an empty entity reference is empty text and parses back")
+    {
+        TypeRegistry types;
+        const TypeInfo* info = registerSensor(types);
+
+        Sensor sensor;
+        CHECK(info->getText(&sensor, "target").value().empty());
+        sensor.target.id = 5;
+        REQUIRE(info->setText(&sensor, "target", "").has_value());
+        CHECK(sensor.target.id == 0);
+    }
+
+    TEST_CASE("rejects entity IDs of the wrong width or case and leaves the field unchanged")
+    {
+        TypeRegistry types;
+        const TypeInfo* info = registerSensor(types);
+
+        Sensor sensor{ FakeEntityRef{ 7 } };
+        CHECK(info->setText(&sensor, "target", "abc").error().code == ErrorCode::ParseError);
+        CHECK(info->setText(&sensor, "target", "1C5E09B7F3A8D264").error().code == ErrorCode::ParseError);
+        CHECK(info->setText(&sensor, "target", "1c5e09b7f3a8d26g").error().code == ErrorCode::ParseError);
+        CHECK(sensor.target.id == 7);
+    }
+
+    TEST_CASE("an integer value is not an entity reference")
+    {
+        TypeRegistry types;
+        const TypeInfo* info = registerSensor(types);
+
+        Sensor sensor;
+        CHECK(info->set(&sensor, "target", std::int64_t{ 5 }).error().code == ErrorCode::TypeMismatch);
+        REQUIRE(info->set(&sensor, "target", std::uint64_t{ 5 }).has_value());
+        CHECK(std::get<std::uint64_t>(info->get(&sensor, "target").value()) == 5);
+    }
+}
+
 TEST_SUITE("reflect::TypeMeta")
 {
     TEST_CASE("a type has no metadata until the builder sets it")

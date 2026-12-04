@@ -52,6 +52,7 @@ auto widgetOf(const reflect::FieldInfo& field) -> PropertyWidget
     case FieldKind::Quat: return PropertyWidget::Rotation;
     case FieldKind::Enum: return PropertyWidget::Combo;
     case FieldKind::AssetRef: return PropertyWidget::AssetSlot;
+    case FieldKind::EntityRef: return PropertyWidget::EntitySlot;
     case FieldKind::Int:
     case FieldKind::UInt:
     case FieldKind::Float:
