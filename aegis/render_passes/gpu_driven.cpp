@@ -14,6 +14,7 @@ namespace
 {
 constexpr std::uint32_t initialCapacity = InstanceUpdatePass::initialStaticCapacity + InstanceUpdatePass::initialDynamicCapacity;
 constexpr std::size_t indirectCommandSize{ 3 * sizeof(std::uint32_t) }; // VkDrawMeshTasksIndirectCommandEXT
+constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
 
 auto gpuKey(Technique technique, const assets::MaterialVariant& variant) -> PipelineKey
 {
@@ -147,7 +148,10 @@ auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_
     std::vector<DrawBatchData> batches;
     batches.reserve(store.batches().size());
     for (const auto& batch : store.batches())
-        batches.push_back({ batch.firstInstance, batch.instanceCount });
+    {
+        // The G-buffer and depth techniques draw the same batches, so one flag serves main and shadow views.
+        batches.push_back({ .offset = batch.firstInstance, .count = batch.instanceCount, .drawsGeometry = drawsInGBuffer(batch) ? 1u : 0u });
+    }
     pool.write(m_drawBatchData, std::as_bytes(std::span{ batches }));
 }
 
@@ -164,6 +168,9 @@ CullingPass::CullingPass(render_graph::ResourceDeclarations& declarations, const
     m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
     m_visibility{ declarations.addBuffer(names::visibleInstances, render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
     m_commands{ declarations.addBuffer(names::indirectDrawCommands, render_graph::Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
+    m_cullCounts{ declarations.addBuffer(names::cullCounts, render_graph::Usage::StorageWrite, { .size = sizeof(CullCountsData), .perFrame = true }) },
+    // Declared after the GPU access: the graph makes the buffer visible to the host at the end of the frame.
+    m_cullCountsReadback{ declarations.addReference(names::cullCounts, render_graph::Usage::HostRead) },
     m_visibilityCapacity{ initialCapacity },
     m_commandCapacity{ initialCapacity }
 {
@@ -180,6 +187,12 @@ auto CullingPass::createResources(render_graph::ResourcePool& pool) -> std::expe
     if (!pipeline)
         return std::unexpected{ pipeline.error() };
     m_pipeline = *pipeline;
+    auto clear = m_pipelines.compute(pool.device(), "CullCountsClear", "gpu_driven/cull_counts_clear.slang.spv");
+    if (!clear)
+        return std::unexpected{ clear.error() };
+    m_clearPipeline = *clear;
+    m_hadCamera.assign(pool.framesInFlight(), false);
+    m_counts.reset();
     return {};
 }
 
@@ -197,13 +210,34 @@ auto CullingPass::prepare(render_graph::ResourcePool& pool) -> std::expected<voi
 
 auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
+    // The counts of the frame that last ran in this slot, which the renderer has waited for, before this frame's
+    // commands zero them.
+    const auto slot = frameInfo.frameIndex;
+    m_counts.reset();
+    if (m_hadCamera[slot])
+    {
+        CullCountsData read{};
+        std::memcpy(&read, pool.read(m_cullCountsReadback).data(), sizeof(read));
+        m_counts = DrawCounts{ .drawn = read.drawn, .culled = read.culled };
+    }
+    const bool hasCamera{ m_scene.current().camera(m_view).has_value() };
+    m_hadCamera[slot] = hasCamera;
+
+    // Zeroed every frame, also when nothing is culled: an empty store then reads back as nothing drawn.
+    const auto& cmd = frameInfo.cmd;
+    const auto counts = pool.bufferAddress(m_cullCounts);
+    cmd.bindPipeline(*m_clearPipeline);
+    cmd.pushConstants(CullCountsClearConstants{ .counts = counts });
+    cmd.dispatch(1);
+
     // The InstanceUpdatePass's prepare grew the instance buffers to the store, so they hold all its instances.
     const auto& store = m_scene.current().instances;
     const auto instanceCount = store.instanceCount();
-    if (instanceCount == 0 || !m_scene.current().camera(m_view))
+    if (instanceCount == 0 || !hasCamera)
         return;
 
-    const auto& cmd = frameInfo.cmd;
+    // The graph synchronized the counts for compute storage before the pass; culling adds to what the clear wrote.
+    cmd.memoryBarrier(computeStorage, computeStorage);
     cmd.bindPipeline(*m_pipeline);
     cmd.pushConstants(CullingConstants{
         .camera = pool.bufferAddress(m_cameraData),
@@ -212,6 +246,7 @@ auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .drawBatches = pool.bufferAddress(m_drawBatchData),
         .visibility = pool.bufferAddress(m_visibility),
         .commands = pool.bufferAddress(m_commands),
+        .counts = counts,
         .staticCount = store.staticInstanceCount(),
         .dynamicCount = store.dynamicInstanceCount(),
     });

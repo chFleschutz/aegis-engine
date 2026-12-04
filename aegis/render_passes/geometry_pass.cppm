@@ -69,6 +69,9 @@ public:
 
     [[nodiscard]] auto technique() const noexcept -> Technique { return m_technique; }
     [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems; }
+    /// @brief Whether its last execute found a camera for its view. Without one it returns before its render systems
+    ///        render, so their counts (StaticMeshRenderSystem::counts) are still an earlier frame's.
+    [[nodiscard]] auto hadCamera() const noexcept -> bool { return m_hadCamera; }
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -88,6 +91,7 @@ private:
     std::uint32_t m_previousModelCapacity{ initialPreviousModelCapacity };
     std::vector<math::Float3x4> m_previousModelRows; // This frame's "PreviousModels", kept to reuse its memory
     std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
+    bool m_hadCamera{ false };
 };
 
 /// @brief Adds the callback pass "Spot Shadow Atlas", which creates "SpotShadowAtlas" (spotShadowAtlasExtent,

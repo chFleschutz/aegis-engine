@@ -120,6 +120,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
     // Without a camera (a shadow view without a directional light, or past its cascade count) the targets stay
     // cleared.
     const auto camera = m_scene.current().camera(m_view);
+    m_hadCamera = camera.has_value();
     if (!camera)
     {
         cmd.endRendering();

@@ -179,9 +179,11 @@ auto FrameGraph::describePasses() const -> std::vector<PassDescription>
     ordered.reserve(m_order.size());
     for (const auto index : m_order)
     {
+        const auto scope = m_declarations.passScope(index);
         ordered.push_back({
             .pass = m_passes[index].get(),
             .name = m_declarations.passName(index),
+            .scope = scope ? std::string_view{ m_declarations.scopes()[*scope].name } : std::string_view{},
             .reads = m_declarations.reads(index),
             .writes = m_declarations.writes(index),
         });

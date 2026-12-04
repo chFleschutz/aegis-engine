@@ -203,11 +203,16 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
-    # A cube behind the main camera is culled from its G-buffer pass on the CPU-driven path (#517); the GPU-driven path
-    # culls on the GPU and counts nothing yet.
+    # A cube behind the main camera is counted culled in the main view, and --blend's blended cubes in neither count, on
+    # both geometry paths (#517, #631).
     aegis_add_device_test(
         aegis-test-scene-culling
-        ARGS --headless --scene --culling --frames 30
+        ARGS --headless --scene --culling --blend --frames 30
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-culling
+        ARGS --headless --gpu-driven --culling --blend --frames 30
+        LABELS mesh-shaders
     )
 
     # The shadow cascades follow the directional light's presence and count, in the same frame graph, on both paths,

@@ -11,10 +11,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    Main/CullCounts HostRead
     create Main/VisibleInstances StorageWrite
     create Main/IndirectDrawCommands StorageWrite
+    create Main/CullCounts StorageWrite
     barrier Main/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Main/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier Main/CullCounts: last frame's StorageWrite -> StorageWrite
 5. Main/Draw Compaction
     use    DrawBatches ShaderRead
     use    Main/VisibleInstances StorageWrite
@@ -131,6 +134,7 @@
     barrier Main/Final: ColorAttachment -> TransferSrc
     barrier Target: ColorAttachment -> TransferDst
 end of frame
+    barrier Main/CullCounts: StorageWrite -> HostRead
     barrier Target: TransferDst -> ColorAttachment
 resources
     Lights: buffer, host written
@@ -140,6 +144,7 @@ resources
     Main/CameraData: buffer, host written
     Main/VisibleInstances: buffer
     Main/IndirectDrawCommands: buffer
+    Main/CullCounts: buffer, host read
     Main/IndirectDrawCounts: buffer
     Main/Position: texture RGBA16_SFLOAT
     Main/Normal: texture RGBA16_SFLOAT

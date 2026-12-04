@@ -11,10 +11,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    Edit/CullCounts HostRead
     create Edit/VisibleInstances StorageWrite
     create Edit/IndirectDrawCommands StorageWrite
+    create Edit/CullCounts StorageWrite
     barrier Edit/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Edit/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier Edit/CullCounts: last frame's StorageWrite -> StorageWrite
 5. Edit/Draw Compaction
     use    DrawBatches ShaderRead
     use    Edit/VisibleInstances StorageWrite
@@ -129,10 +132,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    Play/CullCounts HostRead
     create Play/VisibleInstances StorageWrite
     create Play/IndirectDrawCommands StorageWrite
+    create Play/CullCounts StorageWrite
     barrier Play/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Play/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier Play/CullCounts: last frame's StorageWrite -> StorageWrite
 18. Play/Draw Compaction
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite
@@ -248,6 +254,8 @@
     barrier Play/Final: StorageWrite -> SampledFragment
     barrier Target: ColorAttachment -> ColorAttachment
 end of frame
+    barrier Edit/CullCounts: StorageWrite -> HostRead
+    barrier Play/CullCounts: StorageWrite -> HostRead
     barrier Target: ColorAttachment -> ColorAttachment
 resources
     Lights: buffer, host written
@@ -257,6 +265,7 @@ resources
     Edit/CameraData: buffer, host written
     Edit/VisibleInstances: buffer
     Edit/IndirectDrawCommands: buffer
+    Edit/CullCounts: buffer, host read
     Edit/IndirectDrawCounts: buffer
     Edit/Position: texture RGBA16_SFLOAT
     Edit/Normal: texture RGBA16_SFLOAT
@@ -277,6 +286,7 @@ resources
     Play/CameraData: buffer, host written
     Play/VisibleInstances: buffer
     Play/IndirectDrawCommands: buffer
+    Play/CullCounts: buffer, host read
     Play/IndirectDrawCounts: buffer
     Play/Position: texture RGBA16_SFLOAT
     Play/Normal: texture RGBA16_SFLOAT
