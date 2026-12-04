@@ -3,7 +3,7 @@ export module aegis.asset_library:material_file;
 import std;
 import aegis.assets;
 import aegis.reflect;
-import aegis.rhi;
+import aegis.rhi.types;
 import aegis.serialize;
 
 export namespace aegis::detail

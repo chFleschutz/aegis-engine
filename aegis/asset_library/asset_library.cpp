@@ -1077,7 +1077,7 @@ private:
                 [](const assets::MaterialValue& converted) { return converted; },
                 [this](assets::AssetId texture) { return assets::MaterialValue{ m_cache.load<assets::Texture>(texture).shared() }; });
             if (auto set = (*material)->setParameter(parameter.key, std::move(value)); !set)
-                return std::unexpected{ std::format("'{}' line {}: {}", entry.path, parameter.line, assets::describe(set.error())) };
+                return std::unexpected{ std::format("'{}': line {}: {}", entry.path, parameter.line, assets::describe(set.error())) };
         }
         (*material)->setAlphaMode(prepared.alphaMode);
         (*material)->setCullMode(prepared.cullMode);
