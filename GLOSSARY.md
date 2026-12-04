@@ -155,6 +155,18 @@ _Avoid_: material shader
 How the lighting pass shades a G-buffer pixel: lit or unlit.
 _Avoid_: lighting model
 
+**Depth pyramid**:
+A main view's depth reduced into a mip chain, each texel holding the farthest depth of the texels it covers, which occlusion culling tests bounds against.
+_Avoid_: Hi-Z, HZB, depth mip chain
+
+**Two-phase occlusion culling**:
+Culling instances hidden behind others in two steps: draw what was visible last frame, build the depth pyramid from it, then test the rest against the pyramid and draw what passes.
+_Avoid_: HZB culling
+
+**Light cluster**:
+One cell of a main view's frustum, a screen tile by a depth slice, with the point and spot lights that reach it.
+_Avoid_: froxel, light tile
+
 ### World
 
 **Static entity**:
