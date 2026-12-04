@@ -32,7 +32,10 @@ struct PassTiming
 struct PassDescription
 {
     RenderPass* pass;
+    /// @brief Inside a scope, "<scope>/<name>" (ResourceDeclarations::setPassName).
     std::string_view name;
+    /// @brief The name of the scope the pass was declared in (GraphBuilder::beginScope); empty for an unscoped pass.
+    std::string_view scope;
     std::vector<ResourceId> reads;
     std::vector<ResourceId> writes;
 };
