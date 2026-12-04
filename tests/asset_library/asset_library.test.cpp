@@ -1006,6 +1006,66 @@ TEST_SUITE("AssetLibrary::rescan")
         CHECK(changes.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(library.find("scenes/level.scene") == levelId);
     }
+    TEST_CASE("a rescan begun on a job system is taken into the database once its walk is done")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        project.write("scenes/new.scene", sceneText(AssetId{ 0xc2 }, { entityText(1, "New") }));
+
+        library.beginRescan();
+        CHECK(library.rescanPending());
+        library.beginRescan(); // One walk at a time: this one does nothing
+        std::optional<std::expected<assets::SourceChanges, AssetLibraryError>> finished;
+        for (int tries = 0; tries < 5000 && !finished; ++tries)
+        {
+            finished = library.finishRescan();
+            if (!finished)
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        REQUIRE(finished);
+        REQUIRE(*finished);
+        CHECK((*finished)->added == std::vector<assets::SourceFile>{ { 0, "scenes/new.scene" } });
+        CHECK(library.find("scenes/new.scene") == AssetId{ 0xc2 });
+        CHECK_FALSE(library.rescanPending());
+        CHECK_FALSE(library.finishRescan());
+    }
+
+    TEST_CASE("a rescan whose walk began before addFile is dropped and walked again")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library(); // No job system: the walk runs in beginRescan
+
+        library.beginRescan();
+        project.write("scenes/saved.scene", sceneText(AssetId{ 0xc3 }, { entityText(1, "Saved") }));
+        REQUIRE(library.addFile("scenes/saved.scene"));
+        CHECK_FALSE(library.finishRescan());
+        REQUIRE(library.rescanPending());
+
+        const auto finished = library.finishRescan();
+        REQUIRE(finished);
+        REQUIRE(*finished);
+        CHECK((*finished)->empty());
+        CHECK(library.find("scenes/saved.scene") == AssetId{ 0xc3 });
+    }
+
+    TEST_CASE("a rescan begun for a project that cannot be walked fails with ReadFailed and keeps the database")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        std::filesystem::remove_all(project.content());
+
+        library.beginRescan();
+        const auto finished = library.finishRescan();
+        REQUIRE(finished);
+        REQUIRE_FALSE(*finished);
+        CHECK(finished->error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(library.find("scenes/level.scene") == levelId);
+        CHECK_FALSE(library.rescanPending());
+    }
 }
 
 TEST_SUITE("AssetLibrary::reload")

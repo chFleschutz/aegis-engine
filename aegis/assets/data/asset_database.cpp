@@ -98,6 +98,14 @@ auto readFile(const std::filesystem::path& path) -> std::expected<std::string, E
     return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
 
+// The extension of a relative path with '/', as std::filesystem::path::extension has it for a file that is no dot-file.
+auto extensionOf(std::string_view path) -> std::string_view
+{
+    const auto name = path.substr(path.rfind('/') + 1); // From 0 without a '/'
+    const auto dot = name.rfind('.');
+    return dot == std::string_view::npos || dot == 0 ? std::string_view{} : name.substr(dot);
+}
+
 auto lowercase(std::string text) -> std::string
 {
     for (auto& c : text)
@@ -288,16 +296,25 @@ auto isNativeFile(const std::filesystem::path& path) -> bool
 
 auto AssetDatabase::scan(ScanDesc desc) -> std::expected<AssetDatabase, Error>
 {
-    CachedFiles cached;
+    CachedFiles index;
     for (const auto& file : loadIndex(desc.indexFile).files)
     {
         const auto root = static_cast<std::size_t>(file.root);
         if (auto entries = cachedEntries(file, root))
-            cached.emplace(std::pair{ root, file.path }, CachedFile{ file.modified, file.size, std::move(*entries) });
+            index.emplace(std::pair{ root, file.path }, CachedFile{ file.modified, file.size, std::move(*entries) });
     }
-    auto database = scanWith(std::move(desc), cached);
-    if (database)
-        database->writeIndex();
+    AssetDatabase database;
+    database.m_desc = std::move(desc);
+    auto walked = walk(database.walkDesc());
+    if (!walked)
+        return std::unexpected{ std::move(walked.error()) };
+    auto records = database.recordsOf(*walked);
+    if (!records)
+        return std::unexpected{ std::move(records.error()) };
+    if (auto taken = database.take(std::move(*records), index); !taken)
+        return std::unexpected{ std::move(taken.error()) };
+    database.m_generation = 0;
+    database.writeIndex();
     return database;
 }
 
@@ -323,24 +340,18 @@ auto AssetDatabase::record(std::size_t root, std::string relative, const std::fi
     return record;
 }
 
-auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> std::expected<AssetDatabase, Error>
+auto AssetDatabase::walk(const WalkDesc& desc) -> std::expected<Walk, Error>
 {
-    AssetDatabase database;
-    database.m_desc = std::move(desc);
-    const auto& roots = database.m_desc.roots;
-
-    for (std::size_t root = 0; root < roots.size(); ++root)
+    Walk walk;
+    walk.generation = desc.generation;
+    for (const auto& root : desc.roots)
     {
-        const auto& rootPath = roots[root].path;
+        const auto& rootPath = root.path;
         std::error_code ec;
         if (!std::filesystem::is_directory(rootPath, ec))
             return makeError(ErrorCode::FileNotFound, std::format("asset root '{}' is not a folder", rootPath.generic_string()));
 
-        std::vector<std::string> allPaths;
-        std::vector<std::filesystem::path> files;
-        std::vector<std::filesystem::path> sources;        // Foreign files that may need a sidecar
-        std::vector<OtherFile> others;                     // The other files, until those with a sidecar are taken out
-        std::unordered_map<std::string, FileStamp> walked; // The regular files' stamps, by relative path
+        auto& files = walk.roots.emplace_back();
         // An error while walking ends the walk, so it fails the scan instead of leaving assets out.
         std::error_code walkError;
         for (auto it = std::filesystem::recursive_directory_iterator{ rootPath, walkError };
@@ -355,133 +366,202 @@ auto AssetDatabase::scanWith(ScanDesc desc, const CachedFiles& cachedFiles) -> s
             }
             if (!it->is_regular_file(ec))
                 continue;
-            const auto relative = it->path().lexically_relative(rootPath).generic_string();
-            allPaths.push_back(relative);
             const auto stamp = stampOf(*it);
-            walked.emplace(relative, stamp);
-            if (isSidecar(it->path()) || isNativeFile(it->path()))
-            {
-                files.push_back(it->path());
-                continue;
-            }
-            if (database.m_desc.createSidecars && !roots[root].readOnly && !importerFor(it->path()).empty())
-                sources.push_back(it->path());
-            others.push_back(OtherFile{ root, relative, stamp.modified, stamp.size });
+            files.push_back({ it->path().lexically_relative(rootPath).generic_string(), stamp.modified, stamp.size });
         }
         if (walkError)
             return makeError(ErrorCode::FileNotFound,
                 std::format("cannot read the asset root '{}': {}", rootPath.generic_string(), walkError.message()));
-        for (const auto& source : sources)
+        std::ranges::sort(files, {}, &Walk::File::path);
+    }
+    return walk;
+}
+
+auto AssetDatabase::recordsOf(const Walk& walk) const -> std::expected<Records, Error>
+{
+    const auto& roots = m_desc.roots;
+    if (walk.roots.size() != roots.size())
+        return makeError(ErrorCode::InvalidArgument, std::format("the walk has {} roots, the database {}", walk.roots.size(), roots.size()));
+
+    Records records;
+    for (std::size_t root = 0; root < roots.size(); ++root)
+    {
+        const auto& rootPath = roots[root].path;
+        const auto& walked = walk.roots[root];
+        const auto find = [&](std::string_view path) -> const Walk::File* {
+            const auto it = std::ranges::lower_bound(walked, path, {}, &Walk::File::path);
+            return it != walked.end() && it->path == path ? &*it : nullptr;
+        };
+
+        std::vector<std::string> allPaths;
+        allPaths.reserve(walked.size());
+        std::vector<std::string> created; // The sidecars the walk missed, which this scan writes, relative to the root
+        for (const auto& file : walked)
         {
-            if (walked.contains(sidecarPath(source).lexically_relative(rootPath).generic_string()))
+            allPaths.push_back(file.path);
+            // By the path as a string: the walk has many files, and this runs on the main thread
+            const auto extension = extensionOf(file.path);
+            const bool sidecarFile = extension == sidecarExtension;
+            if (sidecarFile || std::ranges::contains(nativeExtensions, extension))
+            {
+                IndexedFile record{ root, file.path, file.modified, file.size, {} };
+                // The source of a sidecar is its path without ".meta"; a native file is its own
+                const auto* source = sidecarFile ? find(sourceOf(file.path)) : &file;
+                record.sourceExists = source != nullptr;
+                if (source)
+                {
+                    record.sourceModified = source->modified;
+                    record.sourceSize = source->size;
+                }
+                records.files.push_back(std::move(record));
                 continue;
-            auto meta = createSidecar(source);
-            if (!meta)
-                return std::unexpected{ std::move(meta.error()) };
-            allPaths.push_back(meta->lexically_relative(rootPath).generic_string());
-            files.push_back(std::move(*meta));
+            }
+            // A file with a sidecar is an asset source, which its sidecar's record stands for
+            auto sidecar = file.path + std::string{ sidecarExtension };
+            if (find(sidecar))
+                continue;
+            const std::filesystem::path path{ file.path };
+            if (m_desc.createSidecars && !roots[root].readOnly && !importerFor(path).empty())
+            {
+                // One written since the walk (on another thread) is taken as it is, not written over with new IDs
+                std::error_code ec;
+                if (!std::filesystem::exists(rootPath / std::filesystem::path{ sidecar }, ec))
+                {
+                    if (auto meta = createSidecar(rootPath / path); !meta)
+                        return std::unexpected{ std::move(meta.error()) };
+                }
+                allPaths.push_back(sidecar);
+                created.push_back(std::move(sidecar));
+                continue;
+            }
+            records.others.push_back(OtherFile{ root, file.path, file.modified, file.size });
         }
         if (const auto clash = detail::findCaseClash(allPaths))
             return makeError(ErrorCode::InvalidData,
                 std::format("'{}' and '{}' differ only in case; paths are case-sensitive", clash->first, clash->second));
-        std::ranges::sort(files);
-
-        // A file with a sidecar (found or just written) is an asset source
-        std::set<std::string> sidecarSources;
-        for (const auto& file : files)
+        // Not in the walk: stamped by path
+        for (auto& sidecar : created)
         {
-            if (isSidecar(file))
-                sidecarSources.insert(sourceOf(file.lexically_relative(rootPath).generic_string()));
-        }
-        std::erase_if(others, [&](const OtherFile& other) { return sidecarSources.contains(other.path); });
-        std::ranges::move(others, std::back_inserter(database.m_others));
-
-        for (const auto& file : files)
-        {
-            const auto relative = file.lexically_relative(rootPath).generic_string();
-            // As record() makes it, with the stamps from the walk; a sidecar this scan created is not in it
-            auto record = [&] {
-                const auto stamp = walked.find(relative);
-                if (stamp == walked.end())
-                    return AssetDatabase::record(root, relative, file);
-                IndexedFile walkedRecord{ root, relative, stamp->second.modified, stamp->second.size, {} };
-                // The source of a sidecar is its path without ".meta"; a native file is its own
-                const auto source = isSidecar(file) ? walked.find(sourceOf(relative)) : stamp;
-                walkedRecord.sourceExists = source != walked.end();
-                if (walkedRecord.sourceExists)
-                {
-                    walkedRecord.sourceModified = source->second.modified;
-                    walkedRecord.sourceSize = source->second.size;
-                }
-                return walkedRecord;
-            }();
-
-            std::optional<std::vector<AssetEntry>> entries;
-            if (const auto found = cachedFiles.find({ root, relative });
-                found != cachedFiles.end() && found->second.modified == record.modified && found->second.size == record.size)
-                entries = found->second.entries;
-            if (!entries)
-            {
-                auto read = readEntries(file, relative, root);
-                if (!read)
-                    return std::unexpected{ std::move(read.error()) };
-                entries = std::move(*read);
-                ++database.m_filesRead;
-            }
-
-            for (auto& entry : *entries)
-            {
-                record.entries.push_back(entry.id);
-                database.m_entries.push_back(std::move(entry));
-            }
-            database.m_files.push_back(std::move(record));
+            const auto file = rootPath / std::filesystem::path{ sidecar };
+            records.files.push_back(AssetDatabase::record(root, std::move(sidecar), file));
         }
     }
-    std::ranges::sort(database.m_files, {}, byRootAndPath);
-    std::ranges::sort(database.m_others, {}, byRootAndPath);
+    std::ranges::sort(records.files, {}, byRootAndPath);
+    return records;
+}
 
-    std::ranges::sort(database.m_entries, {}, &AssetEntry::id);
-    for (std::size_t i = 1; i < database.m_entries.size(); ++i)
+auto AssetDatabase::take(Records records, const CachedFiles& index) -> std::expected<SourceChanges, Error>
+{
+    auto& [files, others] = records;
+    const auto sameFile = [](const IndexedFile& a, const IndexedFile& b) {
+        return a.root == b.root && a.path == b.path && a.modified == b.modified && a.size == b.size && a.sourceExists == b.sourceExists &&
+               a.sourceModified == b.sourceModified && a.sourceSize == b.sourceSize;
+    };
+    const auto sameOther = [](const OtherFile& a, const OtherFile& b) {
+        return a.root == b.root && a.path == b.path && a.modified == b.modified && a.size == b.size;
+    };
+    // Nothing changed, what a poll finds almost always: no entry is touched
+    if (std::ranges::equal(files, m_files, sameFile) && std::ranges::equal(others, m_others, sameOther))
     {
-        const auto& a = database.m_entries[i - 1];
-        const auto& b = database.m_entries[i];
-        if (a.id == b.id)
-            return makeError(ErrorCode::InvalidData, std::format("ID {} is used by both '{}' and '{}'", a.id, nameOf(a), nameOf(b)));
+        m_filesRead = 0;
+        return SourceChanges{};
     }
-    return database;
+
+    // A file whose own stamp is unchanged keeps its entries, by ID; the others' entries are taken from the index or read
+    std::vector<AssetId> kept;
+    std::vector<AssetEntry> fresh;
+    std::size_t filesRead = 0;
+    auto earlier = m_files.begin();
+    for (auto& file : files)
+    {
+        while (earlier != m_files.end() && byRootAndPath(*earlier) < byRootAndPath(file))
+            ++earlier;
+        if (earlier != m_files.end() && byRootAndPath(*earlier) == byRootAndPath(file) && earlier->modified == file.modified &&
+            earlier->size == file.size)
+        {
+            file.entries = earlier->entries;
+            kept.insert(kept.end(), file.entries.begin(), file.entries.end());
+            continue;
+        }
+
+        std::vector<AssetEntry> entries;
+        if (const auto cached = index.find({ file.root, file.path });
+            cached != index.end() && cached->second.modified == file.modified && cached->second.size == file.size)
+        {
+            entries = cached->second.entries;
+        }
+        else
+        {
+            auto read = readEntries(m_desc.roots[file.root].path / std::filesystem::path{ file.path }, file.path, file.root);
+            if (!read)
+                return std::unexpected{ std::move(read.error()) };
+            entries = std::move(*read);
+            ++filesRead;
+        }
+        for (auto& entry : entries)
+        {
+            file.entries.push_back(entry.id);
+            fresh.push_back(std::move(entry));
+        }
+    }
+
+    // An ID that two files claim: two fresh entries, or a fresh and a kept one (the kept ones were unique already)
+    std::ranges::sort(kept);
+    std::ranges::sort(fresh, {}, &AssetEntry::id);
+    for (std::size_t i = 0; i < fresh.size(); ++i)
+    {
+        const auto& entry = fresh[i];
+        const AssetEntry* other = i > 0 && fresh[i - 1].id == entry.id ? &fresh[i - 1] : nullptr;
+        if (!other && std::ranges::binary_search(kept, entry.id))
+            other = find(entry.id);
+        if (other)
+            return makeError(ErrorCode::InvalidData, std::format("ID {} is used by both '{}' and '{}'", entry.id, nameOf(*other), nameOf(entry)));
+    }
+
+    const auto stays = [&](AssetId id) { return std::ranges::binary_search(kept, id) || std::ranges::binary_search(fresh, id, {}, &AssetEntry::id); };
+    auto changes = diff(m_files, files);
+    for (const auto& entry : m_entries)
+    {
+        if (!stays(entry.id))
+            changes.gone.push_back(entry.id); // m_entries is sorted by ID
+    }
+    // The other files are not in the index: they alone do not rewrite it
+    const bool rewrite = filesRead > 0 || !changes.empty();
+    changes.files = diffOthers(m_others, others);
+
+    // An entry that no file keeps goes (a file read again lists its entries anew)
+    std::erase_if(m_entries, [&](const AssetEntry& entry) { return !std::ranges::binary_search(kept, entry.id); });
+    const auto keptEnd = static_cast<std::ptrdiff_t>(m_entries.size());
+    std::ranges::move(fresh, std::back_inserter(m_entries));
+    std::ranges::inplace_merge(m_entries, m_entries.begin() + keptEnd, {}, &AssetEntry::id);
+    m_files = std::move(files);
+    m_others = std::move(others);
+    m_filesRead = filesRead;
+    ++m_generation;
+    if (rewrite)
+        writeIndex();
+    return changes;
+}
+
+auto AssetDatabase::apply(Walk walk) -> std::expected<std::optional<SourceChanges>, Error>
+{
+    if (walk.generation != m_generation)
+        return std::nullopt;
+    auto records = recordsOf(walk);
+    if (!records)
+        return std::unexpected{ std::move(records.error()) };
+    return take(std::move(*records), {});
 }
 
 auto AssetDatabase::rescan() -> std::expected<SourceChanges, Error>
 {
-    // The files as this database has them stand in for the index: the same stamps and entries, without reading it.
-    CachedFiles cached;
-    for (const auto& file : m_files)
-    {
-        CachedFile entry{ file.modified, file.size, {} };
-        for (const auto id : file.entries)
-        {
-            if (const auto* found = find(id))
-                entry.entries.push_back(*found);
-        }
-        cached.emplace(std::pair{ file.root, file.path }, std::move(entry));
-    }
-    auto scanned = scanWith(m_desc, cached);
-    if (!scanned)
-        return std::unexpected{ std::move(scanned.error()) };
-
-    auto changes = diff(m_files, scanned->m_files);
-    for (const auto& entry : m_entries)
-    {
-        if (!scanned->find(entry.id))
-            changes.gone.push_back(entry.id); // m_entries is sorted by ID
-    }
-    // The other files are not in the index: they alone do not rewrite it
-    const bool rewrite = scanned->m_filesRead > 0 || !changes.empty();
-    changes.files = diffOthers(m_others, scanned->m_others);
-    *this = std::move(*scanned);
-    if (rewrite)
-        writeIndex();
-    return changes;
+    auto walked = walk(walkDesc());
+    if (!walked)
+        return std::unexpected{ std::move(walked.error()) };
+    auto applied = apply(std::move(*walked));
+    if (!applied)
+        return std::unexpected{ std::move(applied.error()) };
+    return std::move(**applied); // Walked at the database's generation, so not dropped
 }
 
 auto AssetDatabase::diff(std::span<const IndexedFile> before, std::span<const IndexedFile> after) -> SourceChanges
@@ -611,6 +691,8 @@ auto AssetDatabase::addFile(std::size_t root, std::string_view path) -> std::exp
 {
     if (root >= m_desc.roots.size())
         return makeError(ErrorCode::InvalidArgument, std::format("there is no asset root {}", root));
+    // Before anything is written: a walk from before may miss the file, or the sidecar written below
+    ++m_generation;
     const auto& [rootPath, readOnly] = m_desc.roots[root];
     const std::string source{ path };
     const auto native = isNativeFile(source);
@@ -746,6 +828,7 @@ auto AssetDatabase::addSubAssets(std::size_t root, std::string_view path, std::s
         if (const auto it = std::ranges::lower_bound(m_files, fileKey, {}, byRootAndPath); it != m_files.end() && byRootAndPath(*it) == fileKey)
             it->entries.push_back(id);
         m_entries.insert(std::ranges::lower_bound(m_entries, id, {}, &AssetEntry::id), entry);
+        ++m_generation; // A walk from before was taken against the database without it
     }
     return {};
 }

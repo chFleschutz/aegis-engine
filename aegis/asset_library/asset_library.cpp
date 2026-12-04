@@ -58,6 +58,37 @@ public:
     [[nodiscard]] auto database() -> assets::AssetDatabase& { return m_database; }
     [[nodiscard]] auto rescan() -> std::expected<assets::SourceChanges, assets::Error> { return m_database.rescan(); }
 
+    auto beginRescan() -> void
+    {
+        if (m_walk)
+            return;
+        // The job has its own copy of the roots and writes only its result: it may outlive the library
+        auto result = std::make_shared<std::optional<WalkResult>>();
+        auto job = core::submit(m_jobs, [desc = m_database.walkDesc(), result] { *result = assets::AssetDatabase::walk(desc); });
+        m_walk = PendingWalk{ std::move(job), std::move(result) };
+    }
+    [[nodiscard]] auto rescanPending() const -> bool { return m_walk.has_value(); }
+
+    [[nodiscard]] auto finishRescan() -> std::optional<std::expected<assets::SourceChanges, assets::Error>>
+    {
+        if (!m_walk || !m_walk->job.done())
+            return std::nullopt;
+        auto walked = std::move(**m_walk->result);
+        m_walk.reset();
+        if (!walked)
+            return std::unexpected{ std::move(walked.error()) };
+        auto applied = m_database.apply(std::move(*walked));
+        if (!applied)
+            return std::unexpected{ std::move(applied.error()) };
+        if (!*applied)
+        {
+            // The database changed since the walk began (addFile, a model's new parts): walk again
+            beginRescan();
+            return std::nullopt;
+        }
+        return std::move(**applied);
+    }
+
     auto reload(const assets::SourceChanges& changes) -> ReloadResult
     {
         ReloadResult result;
@@ -1171,6 +1202,14 @@ private:
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
     core::JobSystem* m_jobs; // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
+    // A rescan's walk (beginRescan): its job and the result the job writes, which finishRescan reads once it is done
+    using WalkResult = std::expected<assets::AssetDatabase::Walk, assets::Error>;
+    struct PendingWalk
+    {
+        core::JobHandle job;
+        std::shared_ptr<std::optional<WalkResult>> result;
+    };
+    std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
     const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
@@ -1309,6 +1348,26 @@ auto AssetLibrary::rescan() -> std::expected<assets::SourceChanges, AssetLibrary
     if (!scanned)
         return makeError(AssetLibraryErrorCode::ReadFailed, scanned.error(), "failed to rescan the assets");
     return std::move(*scanned);
+}
+
+auto AssetLibrary::beginRescan() -> void
+{
+    m_impl->beginRescan();
+}
+
+auto AssetLibrary::rescanPending() const -> bool
+{
+    return m_impl->rescanPending();
+}
+
+auto AssetLibrary::finishRescan() -> std::optional<std::expected<assets::SourceChanges, AssetLibraryError>>
+{
+    auto finished = m_impl->finishRescan();
+    if (!finished)
+        return std::nullopt;
+    if (!*finished)
+        return makeError(AssetLibraryErrorCode::ReadFailed, finished->error(), "failed to rescan the assets");
+    return std::move(**finished);
 }
 
 auto AssetLibrary::reload(const assets::SourceChanges& changes) -> ReloadResult

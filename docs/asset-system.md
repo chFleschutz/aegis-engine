@@ -247,7 +247,7 @@ marks its key as extracted; it is an idea, not planned (#245).
 - *Development:* the database scans `content/` and the engine content, reading sidecars and native
   headers into `ID → path (+ key)`. It keeps the index in `.aegis/cache/index` with each file's
   modification time and size, so a later start rereads only changed files. The editor rescans about twice a
-  second (`AssetDatabase::rescan`, which compares each source's and sidecar's stamp with the scan before and
+  second (`AssetDatabase::rescan`, walked on a worker and applied on the main thread, which compares each source's and sidecar's stamp with the scan before and
   reports the sources changed, added and removed) and adds a file it wrote (`addFile`), so its own writes are no
   change. A removed and an added source with the same main ID (a source moved or renamed with its sidecar, or a
   native file) is a move (`SourceChanges::moved`): the index takes the new path and the IDs stay. Files that are no
@@ -469,8 +469,12 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *What stays synchronous:* scene files and material files (#601), and a game's type whose loader has no `prepare`.
     A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene. Uploads run on the graphics
     queue (the transfer queue is #391), all of a request's at once (spreading them is #598).
-- **Hot reload (#143):** the editor polls `AssetLibrary::rescan` about twice a second at the frame's safe point and
-  gives the changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
+- **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders
+  on a worker (`AssetDatabase::walk`, which stamps the files and touches no database), and once the walk is done
+  `finishRescan` takes it into the database at the frame's safe point (`AssetDatabase::apply`: it writes the
+  missing sidecars, reads only the files whose stamps changed, and drops a walk that began before one of the
+  database's own writes, `addFile` or new parts, by its generation; the walk begins again). The editor gives the
+  changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
   their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A
   texture keeps its object and bindless descriptor (the loader's `update` hook, `Texture::adopt`), so materials
   need no update; a mesh or material gets a new object, and the editor has the worlds read their static sets

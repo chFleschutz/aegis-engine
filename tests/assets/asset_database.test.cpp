@@ -758,4 +758,125 @@ TEST_SUITE("assets::AssetDatabase")
         REQUIRE(next);
         CHECK(next->find(0, "a.gltf", "Material/A") == AssetId{ 10 });
     }
+    TEST_CASE("a walk writes nothing, and apply takes its changed, added and removed sources")
+    {
+        TempRoot root;
+        root.writeSidecarFor("changed.png", sidecarOf(AssetId{ 1 }, {}, "texture"));
+        root.writeSidecarFor("same.png", sidecarOf(AssetId{ 2 }, {}, "texture"));
+        root.write("gone.scene", R"({"type":"Scene","id":"0000000000000003","version":1})");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } }, .createSidecars = true });
+        REQUIRE(database);
+
+        root.write("changed.png", "a longer source");
+        std::filesystem::remove(root.path / "gone.scene");
+        root.write("added.scene", R"({"type":"Scene","id":"0000000000000004","version":1})");
+        root.write("new.png", "source"); // Gets its sidecar from apply, not from the walk
+        const auto walked = AssetDatabase::walk(database->walkDesc());
+        REQUIRE(walked);
+        REQUIRE(walked->roots.size() == 1);
+        CHECK_FALSE(std::filesystem::exists(root.path / "new.png.meta"));
+        CHECK(database->find(AssetId{ 3 }));
+        CHECK_FALSE(database->find(AssetId{ 4 }));
+
+        const auto generation = database->generation();
+        const auto applied = database->apply(*walked);
+        REQUIRE(applied);
+        REQUIRE(*applied);
+        const auto& changes = **applied;
+        CHECK(changes.changed == std::vector<SourceFile>{ { 0, "changed.png" } });
+        CHECK(changes.added == std::vector<SourceFile>{ { 0, "added.scene" }, { 0, "new.png" } });
+        CHECK(changes.removed == std::vector<SourceFile>{ { 0, "gone.scene" } });
+        CHECK(changes.gone == std::vector<AssetId>{ AssetId{ 3 } });
+        CHECK(std::filesystem::exists(root.path / "new.png.meta"));
+        CHECK(database->find(AssetId{ 4 }));
+        CHECK(database->find(0, "new.png"));
+        CHECK(database->find(AssetId{ 2 }));
+        CHECK(database->generation() > generation);
+
+        // Nothing changed since: the next walk reads no file and leaves the database as it is
+        const auto again = database->apply(*AssetDatabase::walk(database->walkDesc()));
+        REQUIRE(again);
+        REQUIRE(*again);
+        CHECK((*again)->empty());
+        CHECK(database->filesRead() == 0);
+        CHECK(database->generation() == generation + 1);
+    }
+
+    TEST_CASE("a walk begun before an addFile is dropped, not taken for a change")
+    {
+        TempRoot root;
+        root.write("a.scene", R"({"type":"Scene","id":"0000000000000001","version":1})");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        // The walk misses the file the database writes after it began
+        const auto walked = AssetDatabase::walk(database->walkDesc());
+        REQUIRE(walked);
+        root.write("b.scene", R"({"type":"Scene","id":"0000000000000002","version":1})");
+        REQUIRE(database->addFile(0, "b.scene"));
+        const auto applied = database->apply(*walked);
+        REQUIRE(applied);
+        CHECK_FALSE(*applied);
+        CHECK(database->find(AssetId{ 2 }));
+
+        // The next walk sees the file as addFile recorded it
+        const auto next = database->apply(*AssetDatabase::walk(database->walkDesc()));
+        REQUIRE(next);
+        REQUIRE(*next);
+        CHECK((*next)->empty());
+        CHECK(database->find(AssetId{ 2 }));
+    }
+
+    TEST_CASE("a walk begun before new parts or another rescan is dropped")
+    {
+        TempRoot root;
+        root.writeSidecarFor("a.gltf", sidecarOf(AssetId{ 1 }));
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        auto walked = AssetDatabase::walk(database->walkDesc());
+        REQUIRE(walked);
+        const std::vector<std::pair<std::string, AssetId>> known{};
+        REQUIRE(database->addSubAssets(0, "a.gltf", known));
+        CHECK(database->apply(*walked).value().has_value()); // Nothing added: the walk stays good
+
+        walked = AssetDatabase::walk(database->walkDesc());
+        REQUIRE(walked);
+        const std::vector<std::pair<std::string, AssetId>> parts{ { "Material/A", AssetId{ 10 } } };
+        REQUIRE(database->addSubAssets(0, "a.gltf", parts));
+        CHECK_FALSE(database->apply(*walked).value().has_value());
+
+        walked = AssetDatabase::walk(database->walkDesc());
+        REQUIRE(walked);
+        root.write("b.scene", R"({"type":"Scene","id":"0000000000000002","version":1})");
+        REQUIRE(database->rescan());
+        CHECK_FALSE(database->apply(*walked).value().has_value());
+        CHECK(database->find(AssetId{ 2 }));
+        CHECK(database->find(AssetId{ 10 }));
+    }
+
+    TEST_CASE("an apply that fails keeps the entries and the generation")
+    {
+        TempRoot root;
+        root.write("a.scene", R"({"type":"Scene","id":"0000000000000001","version":1})");
+        auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+
+        root.write("copy.scene", R"({"type":"Scene","id":"0000000000000001","version":1})");
+        const auto generation = database->generation();
+        const auto applied = database->apply(*AssetDatabase::walk(database->walkDesc()));
+        REQUIRE_FALSE(applied);
+        CHECK(applied.error().message.contains("a.scene"));
+        CHECK(applied.error().message.contains("copy.scene"));
+        CHECK(database->size() == 1);
+        CHECK(database->generation() == generation);
+    }
+
+    TEST_CASE("a walk of a missing root fails")
+    {
+        TempRoot root;
+        const auto walked = AssetDatabase::walk({ .roots = { { root.path / "missing" } } });
+        REQUIRE_FALSE(walked);
+        CHECK(walked.error().code == ErrorCode::FileNotFound);
+    }
 }

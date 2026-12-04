@@ -255,6 +255,20 @@ public:
     /// @return The sources changed, added or removed since the last scan.
     [[nodiscard]] auto rescan() -> std::expected<assets::SourceChanges, AssetLibraryError>;
 
+    /// @brief Begins a rescan whose walk of the asset folders (assets::AssetDatabase::walk) runs as a job of the
+    ///        library's job system (on the calling thread without one), so a poll costs the main thread only
+    ///        finishRescan. Does nothing while one is pending.
+    auto beginRescan() -> void;
+
+    /// @brief Whether a rescan that beginRescan began waits for finishRescan.
+    [[nodiscard]] auto rescanPending() const -> bool;
+
+    /// @brief Takes the rescan that beginRescan began into the database once its walk is done, as rescan does (the
+    ///        sidecars it writes, the files it reads and its result), on the calling thread.
+    /// @return None while the walk runs or with no rescan pending. A walk that began before a write to the database
+    ///         (addFile, a model's new parts) may miss that write, so it is dropped and begun again: none then too.
+    [[nodiscard]] auto finishRescan() -> std::optional<std::expected<assets::SourceChanges, AssetLibraryError>>;
+
     /// @brief Hot reload: gives the loaded assets of the sources in 'changes' (from rescan) their new contents, through
     ///        each asset type's loader (AssetCache::reload), so every reference sees them. A changed source is imported
     ///        again through the import cache. A model file's loaded parts get the parts of the new import that have their

@@ -83,9 +83,10 @@ private:
     /// @brief Writes the edited material files, then the edit world to the open scene file, or opens Save As without one
     ///        (SceneDocument::save). A material that fails to save stops it, dropping the pending action.
     void save(FrameContext& frame);
-    /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan) and
-    ///        reloads the loaded assets of the files that changed (AssetLibrary::reload), at the frame's safe point. A
-    ///        mesh or material that got a new object has the worlds read their static sets again.
+    /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
+    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done reloads the loaded assets of
+    ///        the files that changed (AssetLibrary::reload), at the frame's safe point. A mesh or material that got a
+    ///        new object has the worlds read their static sets again.
     void pollAssets(FrameContext& frame);
     /// @brief The Material panel's documents of the reloaded 'materials': one without unsaved edits reads its file
     ///        again; one with them keeps them, puts them back on the reloaded material and warns.
