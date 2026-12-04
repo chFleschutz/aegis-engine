@@ -51,6 +51,7 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--headless", "Render offscreen, with no window, input or UI. The run stops by itself,\nafter 600 frames unless --frames says otherwise." },
     OptionHelp{ "--frames <n>", "Render <n> frames, then exit." },
     OptionHelp{ "--screenshot <png>", "Save the last frame as PNG. Needs --headless." },
+    OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
     OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
     OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
     OptionHelp{ "--project <dir>", "The project folder the assets come from. Defaults to project/ next to\nthe executable, then the game's folder in the source tree." },
@@ -182,8 +183,8 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
     {
         const std::string_view arg{ args[i] };
         const auto hasValue = i + 1 < args.size();
-        const auto takesValue = arg == "--screenshot" || arg == "--project" || arg == "--scene" || arg == "--dump-asset" ||
-                                arg == "--frames" || arg == "--width" || arg == "--height";
+        const auto takesValue = arg == "--screenshot" || arg == "--frame-times" || arg == "--project" || arg == "--scene" ||
+                                arg == "--dump-asset" || arg == "--frames" || arg == "--width" || arg == "--height";
         if (takesValue && !hasValue)
             return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a value", arg)) };
 
@@ -198,6 +199,10 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
         else if (arg == "--screenshot")
         {
             desc.screenshot = args[++i];
+        }
+        else if (arg == "--frame-times")
+        {
+            desc.frameTimes = args[++i]; // argv is in the native narrow encoding, as path expects
         }
         else if (arg == "--project")
         {
@@ -513,6 +518,14 @@ auto Engine::create(const AppDesc& desc) -> std::expected<std::unique_ptr<Engine
 
 auto Engine::initialize() -> std::expected<void, EngineError>
 {
+    // First, so a path that can't be written fails before the window and device are made
+    if (!m_desc.frameTimes.empty())
+    {
+        auto timer = FrameTimer::open(m_desc.frameTimes);
+        if (!timer)
+            return std::unexpected{ std::move(timer.error()) };
+        m_frameTimer = std::move(*timer);
+    }
     auto registered = world::registerComponents(m_types)
                           .and_then([this] { return serialize::registerComponents(m_types); })
                           .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
@@ -576,6 +589,56 @@ Engine::~Engine()
         savePipelineCache(*m_gpu->device);
 }
 
+auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
+{
+    // About 20,000 rows: a frame writes to memory, the file is written every few thousand frames
+    constexpr std::size_t BUFFER_SIZE{ std::size_t{ 1 } << 20 };
+    auto timer = std::make_unique<FrameTimer>();
+    timer->buffer.resize(BUFFER_SIZE);
+    // Before open: the standard libraries take a buffer only while no file is open
+    timer->file.rdbuf()->pubsetbuf(timer->buffer.data(), static_cast<std::streamsize>(timer->buffer.size()));
+    timer->file.open(path, std::ios::out | std::ios::trunc);
+    if (!timer->file)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--frame-times: can't create '{}'", path.string())) };
+    timer->file << "frame,interval_us,events_us,shell_us,worlds_us,flush_us,prepare_us,render_us\n";
+    return timer;
+}
+
+auto Engine::FrameTimer::begin(Clock::time_point start) -> void
+{
+    if (pending)
+        write(start);
+    pending = false;
+    marks[std::to_underlying(Mark::Begin)] = start;
+}
+
+auto Engine::FrameTimer::rendered(std::uint32_t index) -> void
+{
+    frame = index;
+    pending = true;
+}
+
+auto Engine::FrameTimer::finish() -> void
+{
+    if (pending)
+        write(Clock::now());
+    pending = false;
+    file.flush();
+    if (!file)
+        log::warn("Failed to write the frame times; the file may be incomplete");
+}
+
+auto Engine::FrameTimer::write(Clock::time_point end) -> void
+{
+    const auto us = [](Clock::time_point from, Clock::time_point to) {
+        return std::chrono::duration_cast<std::chrono::microseconds>(to - from).count();
+    };
+    const auto at = [this](Mark mark) { return marks[std::to_underlying(mark)]; };
+    std::print(file, "{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end), us(at(Mark::Begin), at(Mark::Events)),
+        us(at(Mark::Events), at(Mark::Shell)), us(at(Mark::Shell), at(Mark::Worlds)), us(at(Mark::Worlds), at(Mark::Flush)),
+        us(at(Mark::Flush), at(Mark::Prepare)), us(at(Mark::Prepare), end));
+}
+
 auto Engine::useGpuDrivenRendering() const -> bool
 {
     return m_desc.gpuDriven && m_gpu->device->capabilities().meshShaders;
@@ -587,6 +650,7 @@ auto Engine::run() -> int
     auto* window = m_platform->window.get();
     auto& device = *m_gpu->device;
     auto& renderer = *m_gpu->renderer;
+    auto* timer = m_frameTimer.get();
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
 
@@ -616,6 +680,8 @@ auto Engine::run() -> int
         ScopeProfiler frameTime("Frame Time");
 
         const auto currentFrameBegin = std::chrono::steady_clock::now();
+        if (timer)
+            timer->begin(currentFrameBegin);
 
         if (!headless)
         {
@@ -648,9 +714,13 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
+        if (timer)
+            timer->mark(FrameTimer::Mark::Events);
         // The safe point: the shell's UI and edits come before the update, so an edit shows this frame. The shell
         // also picks the worlds that update and the one that renders.
         runShell(frameTimeSec);
+        if (timer)
+            timer->mark(FrameTimer::Mark::Shell);
         // A shortcut the shell ran this frame keeps its key from the game's update too.
         if (!headless)
             captureInput();
@@ -669,6 +739,8 @@ auto Engine::run() -> int
         // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
         // derive from them (camera matrices included). In edit mode only the derived ones run.
         updateWorlds(currentFrameBegin);
+        if (timer)
+            timer->mark(FrameTimer::Mark::Worlds);
         // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
         m_platform->audio->advance(frameTimeSec);
 
@@ -679,6 +751,8 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
+        if (timer)
+            timer->mark(FrameTimer::Mark::Flush);
         // The passes draw one world's instances, camera, lights and sky as its last update left them.
         auto& shown = m_renderRequest ? *m_renderRequest : world();
         auto& instances = m_worlds.instances(shown);
@@ -708,6 +782,8 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
+        if (timer)
+            timer->mark(FrameTimer::Mark::Prepare);
         auto rendered = renderer.renderFrame([this, &frameGraph, &instances](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
             frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
@@ -722,8 +798,12 @@ auto Engine::run() -> int
         }
         // Frame Time less this is the CPU's time (the editor's status bar)
         Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+        if (timer)
+            timer->rendered(frames);
         ++frames;
     }
+    if (timer)
+        timer->finish();
 
     device.waitIdle();
 
