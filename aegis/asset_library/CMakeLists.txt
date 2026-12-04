@@ -7,6 +7,7 @@ target_link_libraries(
         aegis-core # AssetCache checks its thread with core::ThreadCheck
         aegis-reflect
         aegis-rhi
+        aegis-rhi-types # rhi::CullMode of a prepared material file
         aegis-serialize # AssetLibraryError carries serialize::Error
         aegis-world
     PRIVATE
