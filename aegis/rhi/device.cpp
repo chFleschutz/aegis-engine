@@ -355,14 +355,20 @@ auto Device::upload(BufferHandle dst, std::span<const std::byte> data, std::size
     std::size_t dstOffset) -> std::expected<void, Error>
 {
     m_mainThread.assertSameThread();
-    return m_uploadManager->upload(get(dst), data, alignment, dstOffset);
+    auto uploaded = m_uploadManager->upload(get(dst), data, alignment, dstOffset);
+    if (uploaded)
+        m_queuedUploadBytes += data.size();
+    return uploaded;
 }
 
 auto Device::upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips,
     std::optional<ResourceState> finalState) -> std::expected<void, Error>
 {
     m_mainThread.assertSameThread();
-    return m_uploadManager->upload(dst, data, generateMips, finalState);
+    auto uploaded = m_uploadManager->upload(dst, data, generateMips, finalState);
+    if (uploaded)
+        m_queuedUploadBytes += data.size();
+    return uploaded;
 }
 
 auto Device::flushUploads() -> std::expected<std::optional<TimelineValue>, Error>

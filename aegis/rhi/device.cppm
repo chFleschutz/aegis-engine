@@ -279,6 +279,11 @@ public:
     [[nodiscard]] auto upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips = false,
         std::optional<ResourceState> finalState = std::nullopt) -> std::expected<void, Error>;
 
+    /// @brief The bytes queued through upload since the device was created: the sum of the 'data' sizes of the uploads
+    ///        that returned success. A caller that spreads its uploads over frames reads it before and after a step
+    ///        (the asset library's upload budget); flushUploads doesn't reset it.
+    [[nodiscard]] auto queuedUploadBytes() const noexcept -> std::uint64_t { return m_queuedUploadBytes; }
+
     /// @brief Submits the open upload batch on the graphics queue and reclaims completed staging.
     /// @return The timeline value the submitted batch signals, or nullopt if nothing was submitted.
     ///         The queue's submit error if the submission failed; the batch is dropped then.
@@ -414,6 +419,7 @@ private:
     vk::raii::PipelineCache m_pipelineCache; // Every pipeline is created with it
     mutable bool m_pipelineCreated{ false }; // For loadPipelineCache's assert; createPipeline() is const
     std::optional<UploadManager> m_uploadManager;
-    core::ThreadCheck m_mainThread; // The thread that created the device
+    std::uint64_t m_queuedUploadBytes{ 0 }; // queuedUploadBytes()
+    core::ThreadCheck m_mainThread;         // The thread that created the device
 };
 }
