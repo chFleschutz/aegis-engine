@@ -74,7 +74,7 @@ private:
     [[nodiscard]] static auto grow(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::uint32_t count)
         -> std::expected<void, render_graph::Error>;
     static auto write(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::span<const Instance> instances,
-        DirtyRange dirty, std::uint32_t frameIndex) -> void;
+        std::span<const detail::GpuTransform> transforms, DirtyRange dirty, std::uint32_t frameIndex) -> void;
 
     const FrameSceneSource& m_scene;
     InstanceBuffer m_static;
