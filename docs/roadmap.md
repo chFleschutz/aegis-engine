@@ -131,22 +131,15 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
   GPU-driven path, cascades sized by the light, clustered light culling, and per-view drawn and culled counts).
   Most of it is `render_passes` and starts at once. Three items wait for areas others hold: the graph readback
   ([#630](https://github.com/chFleschutz/aegis-engine/issues/630), `rhi`) for M29's [#154](https://github.com/chFleschutz/aegis-engine/issues/154), and with it the GPU counts and occlusion culling;
-  the cascades ([#435](https://github.com/chFleschutz/aegis-engine/issues/435), `app`) for M29; the Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632), `editor`) for M28. Then:
+  the cascades ([#435](https://github.com/chFleschutz/aegis-engine/issues/435), `app`) for M29; the Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632), `editor`) takes turns with M32. Then:
   - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19), once M29 frees `assets`).
-- **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M27 Physics gameplay](https://github.com/chFleschutz/aegis-engine/milestone/28)
-  (forces and impulses, sensors, collision layers, mesh and convex colliders, checked by `aegis-test --gameplay`), in
-  `physics`, with its collision-mesh asset ([#568](https://github.com/chFleschutz/aegis-engine/issues/568)) in `assets`. Beside it, in
-  the free `editor` area, [M28 Editor workflow](https://github.com/chFleschutz/aegis-engine/milestone/29) (a command palette,
-  context menus, log lines linked to their subject, multi-edit, copy and paste of entities, and the picking and
-  play-order bugs). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
-  Then [M29 Background loading](https://github.com/chFleschutz/aegis-engine/milestone/30) (assets import on worker
-  threads and publish at the safe point, so opening a scene keeps the frame loop running), in `assets`, `app` and
-  `physics` once M27 frees it. Its job system waits for M26's threading contract (#345), and its device-lost fix
-  ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) for M26's `rhi` items.
-  After M28, in `world` and `editor`: [M32 Entity references and field layout](https://github.com/chFleschutz/aegis-engine/milestone/33)
-  (entity reference fields that duplication and instantiation point at the copies, picked in the inspector, and moving a gate
-  in the gameplay scene; fields shown and saved only for the mode that uses them; field groups). Its `editor` items take
-  turns with M31's Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632)).
+- **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M29 Background loading](https://github.com/chFleschutz/aegis-engine/milestone/30)
+  (assets import on worker threads and publish at the safe point, so opening a scene keeps the frame loop running), in
+  `assets` and `app`, with its device-lost fix ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) in `rhi` too. Beside it, in `world` and `editor`:
+  [M32 Entity references and field layout](https://github.com/chFleschutz/aegis-engine/milestone/33) (entity reference fields that duplication and
+  instantiation point at the copies, picked in the inspector, and moving a gate in the gameplay scene; fields shown and
+  saved only for the mode that uses them; field groups). Its `editor` items take turns with M31's Statistics panel
+  ([#632](https://github.com/chFleschutz/aegis-engine/issues/632)). Save games ([#168](https://github.com/chFleschutz/aegis-engine/issues/168)) can follow at any point.
 - **No area** (tests, CI, build): [M30 CI speed and coverage](https://github.com/chFleschutz/aegis-engine/milestone/31)
   (a PR's Build workflow under 12 minutes, the launcher's physics and audio checked, the link rule checked in the
   `Format` job). It holds no `area/*` label, so it runs beside all of the above.
