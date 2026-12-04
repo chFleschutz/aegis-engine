@@ -39,6 +39,12 @@ struct AssetUpload
     /// @brief Runs on the main thread once the job finished, before 'upload': requests the assets the upload takes (a
     ///        model's external textures) and names them; the upload waits until they have published. Empty for none.
     std::function<std::vector<TypedAssetId>()> request;
+    /// @brief Uploads the next part of a large asset (a model's mesh, texture or material) on the main thread, before
+    ///        'upload': an update with a budget (AssetCache::update) calls it while the budget lasts, resuming in the
+    ///        next update, until it returns true (no part left, or one failed, which 'upload' then returns). 'upload'
+    ///        uploads the parts left itself, so an update without a budget, or a load that waits, skips this step.
+    ///        Empty: 'upload' is one part.
+    std::function<bool()> stage;
     /// @brief Makes the asset on the main thread at the safe point (AssetCache::update): its GPU objects and the
     ///        bookkeeping. The database may have changed since the request: it finds what it needs again by ID.
     std::function<Loaded<T>()> upload;
@@ -264,8 +270,12 @@ public:
     ///        once the assets their uploads wait for (AssetUpload::request) have published. A finished job whose slots
     ///        nothing outside the cache holds any more is dropped instead: it uploads nothing and its pending slots are
     ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied.
+    ///
+    ///        'withinBudget', if given, is asked before each upload and before each part of one (AssetUpload::stage):
+    ///        once it says no, the update stops, and the jobs left, a partly uploaded one included, go on in the next
+    ///        update. An upload whose last part is done publishes at once, so its slots leave Pending together.
     /// @return How many jobs it published or dropped.
-    auto update() -> std::size_t;
+    auto update(const std::function<bool()>& withinBudget = {}) -> std::size_t;
 
     /// @brief Runs update() until no job is in flight, helping run the jobs meanwhile.
     auto waitForAll() -> void;
@@ -407,9 +417,11 @@ private:
         std::vector<std::shared_ptr<void>> held;
         core::JobHandle job;
         std::function<std::vector<TypedAssetId>()> request;                // AssetUpload::request, once the job is done
+        std::function<bool()> stage;                                       // AssetUpload::stage; true without one
         std::function<std::optional<std::string>(AssetCache&)> publish;    // Fills or fails the slot; the failure's message
         std::vector<std::pair<TypedAssetId, std::shared_ptr<void>>> waits; // What 'request' named, and their slots
         bool requested{ false };
+        bool staged{ false };    // 'stage' returned true: every part is uploaded
         bool finishing{ false }; // finish is publishing what it waits for
         bool finished{ false };  // Published or dropped: no longer in m_inFlight
     };
@@ -435,6 +447,10 @@ private:
         entry->request = [result] {
             const auto& prepared = *result;
             return prepared && *prepared && (*prepared)->request ? (*prepared)->request() : std::vector<TypedAssetId>{};
+        };
+        entry->stage = [result] {
+            const auto& prepared = *result;
+            return !(prepared && *prepared && (*prepared)->stage) || (*prepared)->stage();
         };
         entry->publish = [result, id, loader](AssetCache& cache) -> std::optional<std::string> {
             auto loaded = [&]() -> Loaded<T> {

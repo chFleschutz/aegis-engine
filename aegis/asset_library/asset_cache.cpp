@@ -27,7 +27,7 @@ AssetCache::~AssetCache()
     }
 }
 
-auto AssetCache::update() -> std::size_t
+auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_t
 {
     m_mainThread.assertSameThread();
     std::size_t handled = 0;
@@ -46,7 +46,19 @@ auto AssetCache::update() -> std::size_t
         requestWaits(*entry);
         if (waiting(*entry))
             continue;
-        publish(entry);
+        if (withinBudget)
+        {
+            // Part by part while the budget lasts; an upload without parts is one. What a part logs is about its asset.
+            const log::SubjectScope subject{ log::Subject::asset(entry->asset.id.value) };
+            while (!entry->staged && !entry->finished)
+            {
+                if (!withinBudget())
+                    return handled;
+                entry->staged = entry->stage();
+            }
+        }
+        if (!entry->finished)
+            publish(entry);
         ++handled;
     }
     return handled;

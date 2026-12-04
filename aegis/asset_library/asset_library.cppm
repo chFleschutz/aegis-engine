@@ -87,6 +87,12 @@ public:
         ///        jobs still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as
         ///        the engine's does).
         core::JobSystem* jobs{ nullptr };
+        /// @brief The bytes update() uploads per call at most: it stops publishing requests once the uploads it queued
+        ///        reach it (rhi::Device::queuedUploadBytes, the staging bytes, so it is the same on every machine), and
+        ///        the rest go on in the next update. A model uploads part by part (assets::ModelUpload) and publishes
+        ///        once its last part is done. A part larger than the budget still uploads whole, in an update of its
+        ///        own if it comes first. waitForAssets() and a load ignore it. The default is the staging ring's size.
+        std::uint64_t uploadBudget{ 64ull * 1024 * 1024 };
     };
 
     /// @brief Scans the sources and creates the default assets.
@@ -135,11 +141,13 @@ public:
     }
 
     /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
-    ///        holds any more (AssetCache::update); takeReadied then reports what published. The engine calls it at the
-    ///        frame's safe point.
-    auto update() -> void { (void)m_cache->update(); }
+    ///        holds any more (AssetCache::update); takeReadied then reports what published. With a device it uploads
+    ///        no more than Desc::uploadBudget per call, resuming a model's upload where the last call stopped. The
+    ///        engine calls it at the frame's safe point.
+    auto update() -> void;
 
-    /// @brief Runs update() until no request is in flight: what a headless run does after loading its scene.
+    /// @brief Publishes every request, waiting for their jobs, regardless of the upload budget: what a headless run
+    ///        does after loading its scene.
     auto waitForAssets() -> void { m_cache->waitForAll(); }
 
     /// @brief How many requests have not published yet.
