@@ -52,6 +52,13 @@ inline constexpr float maxSpotShadowFov{ 160.0f * std::numbers::pi_v<float> / 18
 [[nodiscard]] auto shadowCascadeSplits(const FrameScene::DirectionalLight& light, const math::Float4x4& projection)
     -> std::vector<float>;
 
+/// @brief The extent of each of a main view's shadow views (cascades) for the directional light 'light': shadowMapExtent
+///        for the light's cascades (light->shadowCascades, clamped as shadowCascadeSplits clamps it), 1x1 for the ones
+///        past them and for all of them without a light. A cascade view's "Depth" follows its scope's extent, so the
+///        unused ones cost almost nothing.
+[[nodiscard]] auto shadowCascadeExtents(const std::optional<FrameScene::DirectionalLight>& light)
+    -> std::array<rhi::Extent2D, maxShadowCascades>;
+
 /// @brief The camera of a directional light's shadow view for the slice of 'camera' between 'near' and 'far' meters
 ///        along its axis (a cascade's, shadowCascadeSplits), with a shadow map of 'extent': an orthographic projection
 ///        looking along the light that covers the bounding sphere of that slice of the camera's frustum, and reaches

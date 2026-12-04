@@ -58,6 +58,14 @@ auto shadowViewName(std::string_view view, std::uint32_t cascade) -> std::string
     return std::format("{}Shadow{}", view, cascade);
 }
 
+auto shadowCascadeExtents(const std::optional<FrameScene::DirectionalLight>& light) -> std::array<rhi::Extent2D, maxShadowCascades>
+{
+    const auto count = light ? std::clamp(light->shadowCascades, 1u, maxShadowCascades) : 0u;
+    return [count]<std::size_t... cascade>(std::index_sequence<cascade...>) {
+        return std::array{ (cascade < count ? shadowMapExtent : rhi::Extent2D{ 1, 1 })... };
+    }(std::make_index_sequence<maxShadowCascades>{});
+}
+
 auto shadowCascadeSplits(const FrameScene::DirectionalLight& light, const math::Float4x4& projection) -> std::vector<float>
 {
     const auto inverseProjection = math::inverse(projection);

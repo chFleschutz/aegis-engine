@@ -151,6 +151,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The shadow cascades follow the directional light's presence and count, in the same frame graph, on both paths,
+    # while the UI shows a view: resizing them must leave its texture registered.
+    aegis_add_device_test(
+        aegis-test-scene-cascades
+        ARGS --headless --scene --view --cascades --frames 30
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-cascades
+        ARGS --headless --gpu-driven --view --cascades --frames 30
+        LABELS mesh-shaders
+    )
+
     # A script spawns the engine's cube while frames are in flight and destroys it again, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-spawn

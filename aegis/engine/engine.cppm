@@ -245,6 +245,12 @@ public:
     /// @brief Rebuilds or resizes the frame graph for the shell's views, if they changed since the last frame. Waits
     ///        for the frames in flight first.
     [[nodiscard]] auto followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>;
+    /// @brief Sizes every main view's shadow views (cascades) for the frame's directional light 'light'
+    ///        (render_passes::shadowCascadeExtents), if that changed since the last frame: waits for the frames in
+    ///        flight and resizes the changed scopes alone, keeping the graph and its passes. A new graph starts at
+    ///        shadowMapExtent. Call once the frame scene is built and before the graph is prepared.
+    [[nodiscard]] auto followLight(const std::optional<render_passes::FrameScene::DirectionalLight>& light)
+        -> std::expected<void, EngineError>;
     /// @brief Follows the renderer's resized target, unless the graph renders into views of its own. The renderer
     ///        waited for the frames in flight.
     [[nodiscard]] auto targetResized() -> std::expected<void, EngineError>;
@@ -268,6 +274,8 @@ private:
 
     /// @brief Releases every texture uiTexture handed out, before the views the UI shows are recreated. The GPU is idle.
     void releaseTextures();
+    /// @brief Releases what uiTexture handed out for 'views' alone, before they are recreated. The GPU is idle.
+    void releaseTextures(std::span<const rhi::ImageViewHandle> views);
 
     rhi::Device* m_device;
     const renderer::Renderer* m_renderer;
@@ -286,6 +294,8 @@ private:
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
     render_passes::ViewPlan m_viewPlan;
+    // The extent of each main view's cascades, which followLight gives the light's (all main views share it).
+    std::vector<rhi::Extent2D> m_cascadeExtents;
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,

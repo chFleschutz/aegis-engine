@@ -29,6 +29,20 @@ auto planViews(std::span<const ViewTarget> targets) -> render_passes::ViewPlan
         mainViews.push_back({ .name = target.name, .extent = target.extent });
     return render_passes::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
 }
+
+// The image views of the textures the scope 'scope' of 'graph' creates (each texture's own view, the one the UI can
+// show): what the UI may have registered of it.
+auto scopeTextureViews(render_graph::FrameGraph& graph, std::uint32_t scope) -> std::vector<rhi::ImageViewHandle>
+{
+    std::vector<rhi::ImageViewHandle> views;
+    const auto entries = graph.declarations().entries();
+    for (std::uint32_t i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].scope == scope && std::holds_alternative<render_graph::TextureDesc>(entries[i].info))
+            views.push_back(graph.pool().texture({ .index = i }).view);
+    }
+    return views;
+}
 }
 
 // Image views the UI shows, registered with the backend. A registration no frame asked for during the frames in flight
@@ -91,6 +105,17 @@ struct Presentation::Textures
                 backend->removeTexture(registration.id);
         }
         std::erase_if(registrations, done);
+    }
+
+    auto release(std::span<const rhi::ImageViewHandle> views) -> void
+    {
+        const auto released = [&](const Registration& registration) { return std::ranges::contains(views, registration.view); };
+        for (const auto& registration : registrations)
+        {
+            if (released(registration))
+                backend->removeTexture(registration.id);
+        }
+        std::erase_if(registrations, released);
     }
 
     auto releaseAll() -> void
@@ -191,6 +216,11 @@ void Presentation::releaseTextures()
     m_textures->releaseAll();
 }
 
+void Presentation::releaseTextures(std::span<const rhi::ImageViewHandle> views)
+{
+    m_textures->release(views);
+}
+
 auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
 {
     m_views = std::move(views);
@@ -213,6 +243,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
     if (!created)
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to compile the frame graph: {}", describe(created.error()))) };
     m_frameGraph = std::move(*created);
+    m_cascadeExtents.assign(render_passes::maxShadowCascades, render_passes::shadowMapExtent); // As the plan creates them
     for (auto& view : m_views)
     {
         const auto final = m_frameGraph->declarations().find(render_graph::scopedName(view.name, render_passes::names::finalImage));
@@ -252,6 +283,37 @@ auto Presentation::followViews(const std::vector<RenderView>& views) -> std::exp
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to resize the view '{}': {}", m_views[i].name, describe(resized.error()))) };
     }
     m_viewPlan = planViews(m_views); // The frame scene's views take the new extents too
+    return {};
+}
+
+auto Presentation::followLight(const std::optional<render_passes::FrameScene::DirectionalLight>& light) -> std::expected<void, EngineError>
+{
+    const auto wanted = render_passes::shadowCascadeExtents(light);
+    if (std::ranges::equal(wanted, m_cascadeExtents))
+        return {};
+
+    // Frames in flight still use the cascades' textures. The UI built this frame's draw data already, which may show a
+    // view's "Final": only the registrations of the textures recreated go.
+    m_device->waitIdle();
+    for (const auto& view : m_viewPlan.views())
+    {
+        if (view.kind != render_passes::ViewKind::Main || !view.shadow)
+            continue;
+        for (std::uint32_t cascade = 0; cascade < render_passes::maxShadowCascades; ++cascade)
+        {
+            if (wanted[cascade] == m_cascadeExtents[cascade])
+                continue;
+            // A game's graph may leave a cascade out.
+            const auto& name = m_viewPlan.view(*view.shadow + cascade).name;
+            const auto scope = m_frameGraph->declarations().findScope(name);
+            if (!scope)
+                continue;
+            releaseTextures(scopeTextureViews(*m_frameGraph, *scope));
+            if (auto resized = m_frameGraph->resized(name, wanted[cascade]); !resized)
+                return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to resize the shadow view '{}': {}", name, describe(resized.error()))) };
+        }
+    }
+    m_cascadeExtents.assign(wanted.begin(), wanted.end());
     return {};
 }
 
