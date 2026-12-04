@@ -131,7 +131,7 @@ auto AssetCache::removeInFlight(const std::shared_ptr<InFlight>& entry) -> void
     std::erase(m_inFlight, entry);
 }
 
-auto AssetCache::publish(const std::shared_ptr<InFlight>& entry) -> void
+auto AssetCache::publish(std::shared_ptr<InFlight> entry) -> void
 {
     // Out of the table first: what the upload loads must not wait for this load
     removeInFlight(entry);
@@ -149,7 +149,7 @@ auto AssetCache::publish(const std::shared_ptr<InFlight>& entry) -> void
     entry->waits.clear();
 }
 
-auto AssetCache::drop(const std::shared_ptr<InFlight>& entry) -> void
+auto AssetCache::drop(std::shared_ptr<InFlight> entry) -> void
 {
     removeInFlight(entry);
     for (const auto& asset : entry->fills)
@@ -162,7 +162,7 @@ auto AssetCache::drop(const std::shared_ptr<InFlight>& entry) -> void
     entry->waits.clear();
 }
 
-auto AssetCache::finish(const std::shared_ptr<InFlight>& entry) -> void
+auto AssetCache::finish(std::shared_ptr<InFlight> entry) -> void
 {
     m_mainThread.assertSameThread();
     if (entry->finished)

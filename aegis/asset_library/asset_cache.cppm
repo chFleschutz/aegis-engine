@@ -461,12 +461,14 @@ private:
     auto requestWaits(InFlight& entry) -> void;
     // Whether a finished job's upload still waits for an asset that a load in flight fills.
     [[nodiscard]] auto waiting(const InFlight& entry) const -> bool;
+    // Publish, drop and finish take the entry by value: they erase it from m_inFlight, where a caller's reference may
+    // point (m_inFlight.front()).
     // Publishes a load whose job finished and whose waits have published, then fails the fills it left pending.
-    auto publish(const std::shared_ptr<InFlight>& entry) -> void;
+    auto publish(std::shared_ptr<InFlight> entry) -> void;
     // Erases an unwanted load whose job finished, and its slots that are still pending.
-    auto drop(const std::shared_ptr<InFlight>& entry) -> void;
+    auto drop(std::shared_ptr<InFlight> entry) -> void;
     // Waits for a load's job and what its upload waits for, then publishes it, out of order.
-    auto finish(const std::shared_ptr<InFlight>& entry) -> void;
+    auto finish(std::shared_ptr<InFlight> entry) -> void;
     auto removeInFlight(const std::shared_ptr<InFlight>& entry) -> void;
 
     template<Asset T>
