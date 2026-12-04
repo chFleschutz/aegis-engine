@@ -43,6 +43,10 @@ struct MixedField
 ///        the inspector shows them as mixed. None for fewer than two objects.
 [[nodiscard]] auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<MixedField>;
 
+/// @brief The fields of 'type' that are inactive (reflect::TypeInfo::isActive) on any of 'objects' (instances of it),
+///        in registration order: the inspector draws a field's row only when it is active on every edited object.
+[[nodiscard]] auto inactiveFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<std::string>;
+
 /// @brief The components the Add menu offers for 'entity': the registered ones it does not have that can be
 ///        created, except required ones and singletons another entity already has. Sorted by category, then name.
 [[nodiscard]] auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)

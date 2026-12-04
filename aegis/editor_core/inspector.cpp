@@ -134,6 +134,17 @@ auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> obj
     return mixed;
 }
 
+auto inactiveFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<std::string>
+{
+    std::vector<std::string> inactive;
+    for (const auto& field : type.fields)
+    {
+        if (std::ranges::any_of(objects, [&](const void* object) { return !type.isActive(object, field); }))
+            inactive.push_back(field.name);
+    }
+    return inactive;
+}
+
 auto componentSections(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
     -> std::vector<ComponentSection>
 {

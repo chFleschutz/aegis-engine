@@ -59,6 +59,14 @@ struct Other
     int count{ 0 };
 };
 
+// A field that only means something while 'mode' is On
+struct Gated
+{
+    Mode mode{ Mode::Off };
+    float speed{ 1.0f };
+    int count{ 0 };
+};
+
 struct Types
 {
     Types()
@@ -80,6 +88,10 @@ struct Types
         auto other = types.component<Other>("Other");
         REQUIRE(other.has_value());
         other->field("count", &Other::count);
+        auto gated = types.component<Gated>("Gated");
+        REQUIRE(gated.has_value());
+        gated->field("mode", &Gated::mode).field("speed", &Gated::speed).activeWhen("mode", Mode::On).field("count", &Gated::count);
+        REQUIRE(gated->status().has_value());
     }
 
     auto everything() const -> const TypeInfo& { return *types.find<Everything>(); }
@@ -188,6 +200,32 @@ TEST_SUITE("editor::componentText")
         REQUIRE(values->size() == 1);
         CHECK((*values)[0].field == "count");
         CHECK(sameValue((*values)[0].value, aegis::reflect::Value{ std::int64_t{ 3 } }));
+    }
+
+    TEST_CASE("only the active fields are copied")
+    {
+        Types t;
+        const auto& gated = *t.types.find<Gated>();
+        const Gated offObject{ .mode = Mode::Off, .speed = 3.0f, .count = 2 };
+        const auto off = componentToText(gated, &offObject);
+        REQUIRE(off.has_value());
+        CHECK_FALSE(off->contains(R"("speed")"));
+        CHECK(off->contains(R"("count":"2")"));
+        const Gated onObject{ .mode = Mode::On, .speed = 3.0f };
+        const auto on = componentToText(gated, &onObject);
+        REQUIRE(on.has_value());
+        CHECK(on->contains(R"("speed":"3")"));
+    }
+
+    TEST_CASE("pasted fields come in registration order, the field deciding about others first")
+    {
+        Types t;
+        const auto values = componentFromText(*t.types.find<Gated>(), R"({"component":"Gated","fields":{"count":"1","speed":"3","mode":"On"}})");
+        REQUIRE(values.has_value());
+        REQUIRE(values->size() == 3);
+        CHECK((*values)[0].field == "mode");
+        CHECK((*values)[1].field == "speed");
+        CHECK((*values)[2].field == "count");
     }
 
     TEST_CASE("read-only fields are not pasted")
