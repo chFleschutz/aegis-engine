@@ -552,3 +552,134 @@ TEST_SUITE("AssetCache::reserve")
         CHECK(cache.takeReadied().empty());
     }
 }
+
+namespace
+{
+// A part another asset's upload fills (a model's mesh): it does not load by itself.
+struct Page
+{
+    static constexpr std::string_view assetType{ "Page" };
+
+    std::string text;
+};
+
+// An asset whose request reserves its pages and whose upload waits for a dialogue line (a model and its textures).
+struct Book
+{
+    static constexpr std::string_view assetType{ "Book" };
+
+    std::string line; // The line's text when the upload ran
+};
+
+constexpr assets::AssetId book{ 0x3333 };
+constexpr assets::AssetId firstPage{ 0x3334 };
+constexpr assets::AssetId lostPage{ 0x3335 }; // Reserved, but the upload does not make it
+
+// Registers loaders that load in the background: the line 'hello', and books whose upload waits for it.
+auto registerBackgroundLoaders(AssetCache& cache) -> void
+{
+    REQUIRE(cache.registerLoader<Dialogue>({
+        .load = [](assets::AssetId) -> Loaded<Dialogue> { return std::unexpected{ "requested only" }; },
+        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
+            return AssetJob<Dialogue>{ .run = []() -> std::expected<AssetUpload<Dialogue>, std::string> {
+                return AssetUpload<Dialogue>{ .upload = []() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" }); } };
+            } };
+        },
+    }));
+    REQUIRE(cache.registerLoader<Page>({
+        .load = [](assets::AssetId) -> Loaded<Page> { return std::unexpected{ "a page loads with its book" }; },
+        .fallback = [](assets::AssetId) { return std::make_shared<Page>(Page{ .text = "blank" }); },
+    }));
+    REQUIRE(cache.registerLoader<Book>({
+        .load = [](assets::AssetId) -> Loaded<Book> { return std::unexpected{ "requested only" }; },
+        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Book>, std::string> {
+            (void)cache.reserve<Page>(firstPage);
+            (void)cache.reserve<Page>(lostPage);
+            return AssetJob<Book>{
+                .run = [&cache]() -> std::expected<AssetUpload<Book>, std::string> {
+                    return AssetUpload<Book>{
+                        .request = [&cache] {
+                            (void)cache.request<Dialogue>(hello);
+                            return std::vector{ TypedAssetId::of<Dialogue>(hello) }; },
+                        .upload = [&cache]() -> Loaded<Book> {
+                            const auto line = cache.find<Dialogue>(hello);
+                            cache.fill<Page>(firstPage, std::make_shared<Page>(Page{ .text = "Once" }));
+                            return std::make_shared<Book>(Book{ .line = line && *line ? (*line)->text : "pending" });
+                        },
+                    };
+                },
+                .fills = { TypedAssetId::of<Page>(firstPage), TypedAssetId::of<Page>(lostPage) },
+            };
+        },
+    }));
+}
+}
+
+TEST_SUITE("AssetCache::request")
+{
+    TEST_CASE("An upload waits for what it requests, fills its parts and fails the parts it leaves pending")
+    {
+        LogCapture log;
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+
+        const auto requested = cache.request<Book>(book);
+        CHECK(requested.state() == assets::AssetState::Pending);
+        // Reserved by the book's request: a request returns them as they are
+        const auto first = cache.request<Page>(firstPage);
+        const auto lost = cache.request<Page>(lostPage);
+        CHECK(first.state() == assets::AssetState::Pending);
+        CHECK(lost.state() == assets::AssetState::Pending);
+        CHECK(cache.jobsInFlight() == 1);
+
+        cache.waitForAll();
+        CHECK(cache.jobsInFlight() == 0);
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK(requested->line == "Hello"); // The line published before the book's upload ran
+        REQUIRE(first.state() == assets::AssetState::Ready);
+        CHECK(first->text == "Once");
+        REQUIRE(lost.state() == assets::AssetState::Failed);
+        CHECK(lost->text == "blank");
+        CHECK(std::ranges::any_of(log.messages, [](const std::string& message) { return message.contains("does not have it"); }));
+    }
+
+    TEST_CASE("A part that is held keeps its owner's load, and a dropped load erases its pending parts too")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+
+        // Only a part is held: the book still publishes
+        (void)cache.request<Book>(book);
+        const auto first = cache.find<Page>(firstPage);
+        REQUIRE(first);
+        cache.waitForAll();
+        CHECK(first->state() == assets::AssetState::Ready);
+        CHECK(cache.find<Book>(book));
+    }
+
+    TEST_CASE("A load nobody holds is dropped with its pending parts")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+
+        (void)cache.request<Book>(book);
+        CHECK(cache.slotCount() == 3);
+        cache.waitForAll();
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(cache.slotCount() == 0);
+        CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("Without a job system a request is a load")
+    {
+        AssetCache cache;
+        int loads = 0;
+        REQUIRE(cache.registerLoader(dialogueLoader(loads)));
+        CHECK(cache.request<Dialogue>(hello).state() == assets::AssetState::Ready);
+        CHECK(loads == 1);
+        CHECK(cache.jobsInFlight() == 0);
+    }
+}

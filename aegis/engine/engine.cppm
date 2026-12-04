@@ -452,7 +452,8 @@ public:
     ///        launcher sets); empty for the engine's. Set it before run(), which builds the frame graph.
     void setGraphBuild(GraphBuild build) { m_graphBuild = std::move(build); }
 
-    /// @brief Replaces the main world's entities with a scene from a description. It begins with its next update.
+    /// @brief Replaces the main world's entities with a scene from a description, and waits for the assets it requested.
+    ///        It begins with its next update.
     /// @tparam T Description of the scene (Derived from SceneDescription)
     template<SceneDescriptionDerived T, typename... Args>
     void loadScene(Args&&... args)
@@ -461,11 +462,13 @@ public:
         T description{ std::forward<Args>(args)... };
         SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
         description.initialize(context);
+        m_assets->waitForAssets(); // What the description requested
     }
 
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
-    ///        and scripts the file gives them, and the assets they reference. Register the game's types first
-    ///        (types()). The world begins with its next update.
+    ///        and scripts the file gives them, and the assets they reference, which it waits for
+    ///        (AssetLibrary::waitForAssets). Register the game's types first (types()). The world begins with its next
+    ///        update.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError>;

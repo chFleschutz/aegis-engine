@@ -39,10 +39,11 @@ struct ReloadResult
 /// load through their importers, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
 /// type loads through its asset loader in the library's AssetCache: the library registers the engine's types
 /// (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model, assets::AudioClip,
-/// assets::CollisionMesh and serialize::Scene), a game registers its own (registerLoader). Loading is
-/// async-shaped and synchronous for now: a returned AssetRef is ready or failed. A failed or missing asset
-/// is logged once and replaced by engine content (the checker texture, the default cube, a material with the
-/// checker), so a scene with a broken reference still draws.
+/// assets::CollisionMesh and serialize::Scene), a game registers its own (registerLoader). A load returns a ready or
+/// failed AssetRef. A request returns at once: with a job system (Desc::jobs), an unknown asset comes back pending,
+/// its CPU work runs as a job, and update() publishes it at the frame's safe point; without one, a request is a load.
+/// A failed or missing asset is logged once and replaced by engine content (the checker texture, the default cube, a
+/// material with the checker), so a scene with a broken reference still draws.
 ///
 /// A loaded asset is shared: changing it (a material's parameters, say) changes it for every user, in every
 /// scene of this library. To change one object only, give it its own asset first (copyMaterial,
@@ -81,8 +82,10 @@ public:
         ///        get the black environment.
         EnvironmentBaker bakeEnvironment;
         Sources sources{ Sources::standard() };
-        /// @brief Runs the parts of a model's import in parallel (the engine's); null imports on the calling thread.
-        ///        It must outlive the loads, not the library.
+        /// @brief Loads requested assets in the background and runs the parts of a model's import in parallel (the
+        ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its
+        ///        jobs still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as
+        ///        the engine's does).
         core::JobSystem* jobs{ nullptr };
     };
 
@@ -95,9 +98,9 @@ public:
     ///        loads scene files, audio clips and the types registered with registerLoader as one with a device does.
     ///        The GPU types (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model)
     ///        fail to load, with no fallback; createMaterial and copyMaterial fail, defaults() is empty and
-    ///        defaultEnvironment() has no maps.
+    ///        defaultEnvironment() has no maps. 'jobs' is Desc::jobs.
     /// @return ReadFailed if the sources cannot be scanned.
-    [[nodiscard]] static auto create(const Sources& sources) -> std::expected<AssetLibrary, AssetLibraryError>;
+    [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
     ///        with '/') and a sub-asset key ("" for the file's main asset).
@@ -112,11 +115,34 @@ public:
     ///        assets::AudioClip, assets::CollisionMesh (a mesh part's triangles on the CPU, by the part's ID, with or
     ///        without a device), or a type registered with registerLoader. A serialize::Scene loads only through
     ///        instantiateScene and resolve, which name the types its components need. A T without a loader fails.
+    ///        An asset that was requested and has not published yet is waited for and published at once.
     template<Asset T>
     [[nodiscard]] auto load(assets::AssetId id) -> assets::AssetRef<T>
     {
         return m_cache->load<T>(id);
     }
+
+    /// @brief Requests the asset 'id' names as a T (AssetCache::request): returns at once. A known ID gives its slot as
+    ///        it is. With a job system, an unknown one comes back pending, its CPU work runs as a job, and update()
+    ///        publishes it; a model's parts (meshes, materials, embedded textures) are reserved with it and published by
+    ///        its upload, and a part requests its model. Without a job system, or for a type without a prepare step
+    ///        (scene and material files, a game's type that has none), it is load.
+    template<Asset T>
+    [[nodiscard]] auto request(assets::AssetId id) -> assets::AssetRef<T>
+    {
+        return m_cache->request<T>(id);
+    }
+
+    /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
+    ///        holds any more (AssetCache::update); takeReadied then reports what published. The engine calls it at the
+    ///        frame's safe point.
+    auto update() -> void { (void)m_cache->update(); }
+
+    /// @brief Runs update() until no request is in flight: what a headless run does after loading its scene.
+    auto waitForAssets() -> void { m_cache->waitForAll(); }
+
+    /// @brief How many requests have not published yet.
+    [[nodiscard]] auto jobsInFlight() const -> std::size_t { return m_cache->jobsInFlight(); }
 
     /// @brief The slot of 'id' as a T, created Pending if it has none (AssetCache::reserve): what a load that finishes
     ///        later hands out first. Its users skip it until a fill (or a failed load) gives it the asset; takeReadied
@@ -165,8 +191,8 @@ public:
 
     /// @brief Reads the scene file 'scene' (or a model file's scene, see below) and creates its entities in 'world'
     ///        with the IDs the file gives them (a world's root scene keeps its local IDs). 'types' names the components and scripts the file may
-    ///        hold. The assets a MeshRenderer or Sky names are loaded before the component joins its entity, so
-    ///        observers of the world (the draw batches) see it complete. A Sky without an environment gets
+    ///        hold. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
+    ///        resolve); waitForAssets() then waits for them. A Sky without an environment gets
     ///        defaultEnvironment(); a mesh renderer without a mesh or material is not drawn. The scenes its
     ///        SceneInstance components name are instantiated under their holders (see the overload below).
     /// @return Why the scene could not be read or instantiated (the file and line); 'world' is then unchanged.
@@ -189,9 +215,9 @@ public:
     [[nodiscard]] auto instantiateScene(world::World& world, const reflect::TypeRegistry& types, assets::AssetId scene, world::Entity parent,
         std::uint64_t holderId = 0) -> std::expected<world::Entity, AssetLibraryError>;
 
-    /// @brief Loads the asset references of 'component', an instance of 'type', that are IDs without a slot: what
+    /// @brief Requests the asset references of 'component', an instance of 'type', that are IDs without a slot: what
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
-    ///        or a property's, loads through the asset loader of its asset type (a SceneInstance's scene file is read
+    ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
     ///        against 'types'); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
     ///        without an environment gets defaultEnvironment(). The editor calls it after assigning an asset by ID.
     void resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types);

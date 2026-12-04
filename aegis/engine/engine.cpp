@@ -391,6 +391,8 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
     newScene();
     if (auto created = m_assets->instantiateScene(world(), m_types, scene); !created)
         return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
+    // The scene's assets were requested; opening it without waiting is #597
+    m_assets->waitForAssets();
     return {};
 }
 
@@ -657,8 +659,10 @@ auto Engine::run() -> int
         // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
         const auto views = m_shell->renderViews();
         updateCameraAspect(views);
-        // Assets that became ready since the last frame: a static mesh renderer that skipped a pending mesh or material
-        // is read again only with its world's whole static set.
+        // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
+        // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
+        // static set.
+        m_assets->update();
         if (m_assets->takeReadied().resync)
         {
             for (auto* each : m_worlds.all())

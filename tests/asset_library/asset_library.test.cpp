@@ -204,9 +204,10 @@ public:
         return { .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = {} };
     }
 
-    [[nodiscard]] auto library() const -> AssetLibrary
+    // A library of the project; with 'jobs', requests load in the background
+    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
-        auto library = AssetLibrary::create(sources());
+        auto library = AssetLibrary::create(sources(), jobs);
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }
@@ -253,6 +254,19 @@ struct MeshCollider
 {
     AssetRef<assets::CollisionMesh> mesh;
 };
+
+// Runs the library's update until 'ref' leaves Pending, for half a minute at most: whether it did.
+template<class T>
+auto updateUntilPublished(AssetLibrary& library, const AssetRef<T>& ref) -> bool
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+    while (ref.state() == AssetState::Pending && std::chrono::steady_clock::now() < deadline)
+    {
+        library.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+    return ref.state() != AssetState::Pending;
+}
 }
 
 TEST_SUITE("AssetLibrary::create")
@@ -1086,6 +1100,234 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(mesh->positions.size() == 3);
         CHECK(validTriangles(*mesh));
         CHECK(std::ranges::contains(mesh->positions, math::Float3{ 2.0f, 0.0f, 0.0f }));
+    }
+}
+
+TEST_SUITE("AssetLibrary::request")
+{
+    TEST_CASE("without a job system a request gives a ready slot, as a load does")
+    {
+        TempProject project;
+        writeLevel(project);
+        auto library = project.library();
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.request<assets::AudioClip>(*tone);
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(library.jobsInFlight() == 0);
+        CHECK(library.loadAudioClip(*tone).slot() == clip.slot());
+    }
+
+    TEST_CASE("a request comes back pending and update publishes it")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.request<assets::AudioClip>(*tone);
+        // Only the main thread publishes, at update
+        CHECK(clip.state() == AssetState::Pending);
+        CHECK(library.jobsInFlight() == 1);
+
+        REQUIRE(updateUntilPublished(library, clip));
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(clip->frames == 4410);
+        CHECK(library.jobsInFlight() == 0);
+        CHECK(library.takeReadied().reloaded == std::vector<AssetId>{ *tone });
+        CHECK(library.loadAudioClip(*tone).slot() == clip.slot());
+    }
+
+    TEST_CASE("a second request of an ID gives the same slot and runs no second job")
+    {
+        TempProject project;
+        project.writeCube();
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto first = library.request<assets::CollisionMesh>(cubeMeshId);
+        const auto second = library.request<assets::CollisionMesh>(cubeMeshId);
+        CHECK(first.state() == AssetState::Pending);
+        CHECK(second.slot() == first.slot());
+        CHECK(library.jobsInFlight() == 1);
+
+        REQUIRE(updateUntilPublished(library, first));
+        REQUIRE(first.state() == AssetState::Ready);
+        CHECK(first->indices.size() == 36);
+        CHECK(validTriangles(*first));
+        // A known ID is returned as it is
+        CHECK(library.request<assets::CollisionMesh>(cubeMeshId).slot() == first.slot());
+        CHECK(library.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("a load of a requested ID waits for its job and publishes it at once")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto requested = library.request<assets::AudioClip>(*tone);
+        REQUIRE(requested.state() == AssetState::Pending);
+
+        const auto loaded = library.loadAudioClip(*tone);
+        CHECK(loaded.slot() == requested.slot());
+        CHECK(requested.state() == AssetState::Ready);
+        CHECK(library.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("waitForAssets publishes every request")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.writeCube();
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.request<assets::AudioClip>(*tone);
+        const auto mesh = library.request<assets::CollisionMesh>(cubeMeshId);
+        CHECK(library.jobsInFlight() == 2);
+
+        library.waitForAssets();
+        CHECK(library.jobsInFlight() == 0);
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(mesh.state() == AssetState::Ready);
+        // In the order they were requested
+        CHECK(library.takeReadied().reloaded == std::vector<AssetId>{ *tone, cubeMeshId });
+    }
+
+    TEST_CASE("a request that cannot load fails at once, and one whose job fails fails at update")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.write("sounds/junk.wav", "not audio");
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+
+        // No such asset: the prepare step fails on the main thread
+        const auto unknown = library.request<assets::AudioClip>(AssetId{ 0x0123456789abcdefULL });
+        CHECK(unknown.state() == AssetState::Failed);
+        CHECK(library.jobsInFlight() == 0);
+        CHECK(library.request<assets::AudioClip>(levelId).state() == AssetState::Failed);
+
+        const auto junk = library.find("sounds/junk.wav");
+        REQUIRE(junk);
+        const auto undecodable = library.request<assets::AudioClip>(*junk);
+        CHECK(undecodable.state() == AssetState::Pending);
+        library.waitForAssets();
+        CHECK(undecodable.state() == AssetState::Failed);
+        CHECK(std::ranges::count_if(project.messages(), [](const std::string& message) { return message.contains("junk.wav"); }) == 1);
+    }
+
+    TEST_CASE("a finished job whose slot nobody holds is dropped, and a later request loads it again")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto slots = library.slotCount();
+
+        // The world that requested it went before the job finished
+        const std::weak_ptr<assets::AssetSlot<assets::AudioClip>> slot = library.request<assets::AudioClip>(*tone).slot();
+        CHECK(library.jobsInFlight() == 1);
+        CHECK_FALSE(slot.expired()); // The library keeps it while its job runs, through a collect too
+        CHECK(library.collect() == 0);
+        library.waitForAssets();
+        CHECK(library.jobsInFlight() == 0);
+        // Erased, not left pending: nothing was published
+        CHECK(slot.expired());
+        CHECK(library.slotCount() == slots);
+        CHECK(library.takeReadied().reloaded.empty());
+
+        const auto again = library.request<assets::AudioClip>(*tone);
+        CHECK(again.state() == AssetState::Pending);
+        library.waitForAssets();
+        CHECK(again.state() == AssetState::Ready);
+    }
+
+    TEST_CASE("an upload whose entry left the database meanwhile fails")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.write("sounds/second.wav", toneWav());
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto second = library.find("sounds/second.wav");
+        REQUIRE(second);
+        const auto clip = library.request<assets::AudioClip>(*second);
+        REQUIRE(clip.state() == AssetState::Pending);
+
+        // A new sidecar gives the file a new ID; the job may be reading the file itself
+        std::filesystem::remove(project.content() / "sounds/second.wav.meta");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(std::ranges::contains(changes->gone, *second));
+        library.waitForAssets();
+        CHECK(clip.state() == AssetState::Failed);
+    }
+
+    TEST_CASE("a game's type without a prepare step loads at once")
+    {
+        TempProject project;
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        REQUIRE(library.registerLoader<Dialogue>(dialogueLoader()));
+        const auto line = library.request<Dialogue>(helloId);
+        REQUIRE(line.state() == AssetState::Ready);
+        CHECK(line->text == "Hello");
+        CHECK(library.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("a scene's components request their assets, which waitForAssets publishes")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.writeCube();
+        const auto tone = std::format("{:016x}", project.library().find("sounds/tone.wav")->value);
+        constexpr AssetId sceneId{ 0x00000000000000d1 };
+        project.write("scenes/assets.scene",
+            sceneText(sceneId, {
+                                   entityText(1, "Speaker", componentsText(std::format(R"("AudioSource": {{ "clip": "{}" }})", tone))),
+                                   entityText(2, "Holder", componentsText(std::format(R"("ClipHolder": {{ "clip": "{}" }})", tone))),
+                               }));
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        world::World world;
+        REQUIRE(library.instantiateScene(world, componentTypes(), sceneId));
+
+        auto& registry = world.registry();
+        const auto& clip = registry.get<audio::AudioSource>(registry.find(StableId{ 1 })).clip;
+        const auto& held = registry.get<ClipHolder>(registry.find(StableId{ 2 })).clip;
+        CHECK(clip.state() == AssetState::Pending);
+        CHECK(held.slot() == clip.slot()); // One job for both
+        CHECK(library.jobsInFlight() == 1);
+        library.waitForAssets();
+        CHECK(clip.state() == AssetState::Ready);
+    }
+
+    TEST_CASE("a hot reload of a requested asset waits for its job, then reloads it")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.request<assets::AudioClip>(*tone);
+        REQUIRE(clip.state() == AssetState::Pending);
+
+        project.write("sounds/tone.wav", "not audio");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded == std::vector<AssetId>{ *tone });
+        CHECK(library.jobsInFlight() == 0);
+        // The reload read the new contents, whatever the job read
+        CHECK(clip.state() == AssetState::Failed);
     }
 }
 
