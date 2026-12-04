@@ -169,6 +169,10 @@ _Avoid_: froxel, light tile
 
 ### World
 
+**Stable ID**:
+An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
+_Avoid_: entity ID, GUID, UUID
+
 **Static entity**:
 An entity without a `DynamicTag`: frozen after `begin`, and part of the static set the renderer keeps.
 _Avoid_: fixed entity, immovable entity
