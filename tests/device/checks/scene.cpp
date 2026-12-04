@@ -297,6 +297,11 @@ public:
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
             frame.update(frame.world, world::UpdateMode::Play);
+        if (m_options.cascades)
+        {
+            if (auto checked = checkCascades(frame); !checked)
+                m_result.errors.push_back(std::format("Cascades check failed: {}", checked.error()));
+        }
         if (m_options.lateReady)
         {
             if (auto checked = checkLateReady(frame); !checked)
@@ -968,6 +973,88 @@ private:
         return {};
     }
 
+    // --cascades: the extent of each of the main view's cascade "Depth" textures.
+    [[nodiscard]] static auto cascadeExtents(render_graph::FrameGraph& graph) -> std::expected<std::vector<rhi::Extent2D>, std::string>
+    {
+        std::vector<rhi::Extent2D> extents;
+        for (std::uint32_t cascade = 0; cascade < render_passes::maxShadowCascades; ++cascade)
+        {
+            const auto name = render_graph::scopedName(render_passes::shadowViewName(render_passes::names::mainView, cascade), render_passes::names::depth);
+            const auto depth = graph.declarations().find(name);
+            if (!depth)
+                return std::unexpected{ std::format("the frame graph has no \"{}\"", name) };
+            extents.push_back(graph.pool().extent(*depth));
+        }
+        return extents;
+    }
+
+    // --cascades: the main view's cascade maps follow the directional light, each frame after an edit: the scene's light,
+    // no light (all 1x1), the light back with one cascade, then with three. The graph and its passes stay the same.
+    auto checkCascades(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t removeFrame{ 1 }; // Frame 0 rendered the scene's light
+        constexpr std::uint32_t oneFrame{ 2 };
+        constexpr std::uint32_t threeFrame{ 3 };
+        constexpr std::uint32_t lastFrame{ 4 };
+        if (m_frame < removeFrame || m_frame > lastFrame)
+            return {};
+
+        auto& registry = frame.world.registry();
+        const auto describeExtents = [](std::span<const rhi::Extent2D> extents) {
+            std::string text;
+            for (const auto& extent : extents)
+                text += std::format("{}{}x{}", text.empty() ? "" : ", ", extent.x, extent.y);
+            return text;
+        };
+        // What the last frame rendered with: the first 'full' cascades at shadowMapExtent, the others 1x1.
+        const auto check = [&](std::uint32_t full) -> std::expected<void, std::string> {
+            const auto extents = cascadeExtents(frame.frameGraph);
+            if (!extents)
+                return std::unexpected{ extents.error() };
+            std::vector<rhi::Extent2D> expected(render_passes::maxShadowCascades, rhi::Extent2D{ 1, 1 });
+            std::fill_n(expected.begin(), full, render_passes::shadowMapExtent);
+            if (!std::ranges::equal(*extents, expected))
+                return std::unexpected{ std::format("frame {}: the cascade maps are {}, expected {}", m_frame, describeExtents(*extents), describeExtents(expected)) };
+            if (&frame.frameGraph != m_cascadeGraph || frame.frameGraph.passes() != m_cascadePasses)
+                return std::unexpected{ std::format("frame {}: the frame graph or its passes were recreated", m_frame) };
+            return {};
+        };
+
+        if (m_frame == removeFrame)
+        {
+            m_sun = frame.world.directionalLight();
+            if (!m_sun || !registry.has<DirectionalLight>(m_sun))
+                return std::unexpected{ std::format("{} has no directional light", m_options.sceneFile) };
+            m_cascadeGraph = &frame.frameGraph;
+            m_cascadePasses = frame.frameGraph.passes();
+            m_cascadeLight = registry.get<DirectionalLight>(m_sun);
+            if (auto checked = check(std::clamp(m_cascadeLight.shadowCascades, 1u, render_passes::maxShadowCascades)); !checked)
+                return checked;
+            registry.remove<DirectionalLight>(m_sun);
+        }
+        else if (m_frame == oneFrame)
+        {
+            if (auto checked = check(0); !checked)
+                return checked;
+            auto light = m_cascadeLight;
+            light.shadowCascades = 1;
+            registry.add<DirectionalLight>(m_sun, light);
+        }
+        else if (m_frame == threeFrame)
+        {
+            if (auto checked = check(1); !checked)
+                return checked;
+            registry.get<DirectionalLight>(m_sun).shadowCascades = 3;
+        }
+        else if (m_frame == lastFrame)
+        {
+            if (auto checked = check(3); !checked)
+                return checked;
+            std::println("Cascades verified: the cascade maps follow the light ({} cascades, none, 1, 3) in the same frame graph", m_cascadeLight.shadowCascades);
+        }
+        return {};
+    }
+
     [[nodiscard]] auto cubeSpawner(world::Registry& registry) const -> CubeSpawner&
     {
         return *dynamic_cast<CubeSpawner*>(registry.get<scripting::Scripts>(m_spawner).entries[0].script.get());
@@ -1250,6 +1337,10 @@ private:
     std::optional<RenderView::Camera> m_movingCamera;                      // --moving-camera, --auto-exposure: this frame's camera
     std::vector<std::byte> m_afterCut;                                     // --moving-camera: the view's image of the cut's frame
     std::uint32_t m_staticDrawn{ 0 };                                      // --mutate-scene: drawable static entities before the last change
+    world::Entity m_sun;                                                   // --cascades: the scene's directional light
+    DirectionalLight m_cascadeLight;                                       // --cascades: the light as the scene file left it
+    const render_graph::FrameGraph* m_cascadeGraph{ nullptr };             // --cascades: the graph of the first check
+    std::vector<render_graph::RenderPass*> m_cascadePasses;                // --cascades: its passes
     MeshRenderer m_lateSource;                                             // --late-ready: a drawn renderer of the scene
     std::size_t m_lateBaseline{ 0 };                                       // --late-ready: the static instances before
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
