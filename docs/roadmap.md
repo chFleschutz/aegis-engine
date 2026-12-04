@@ -143,6 +143,10 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
   threads and publish at the safe point, so opening a scene keeps the frame loop running), in `assets`, `app` and
   `physics` once M27 frees it. Its job system waits for M26's threading contract (#345), and its device-lost fix
   ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) for M26's `rhi` items.
+  After M28, in `world` and `editor`: [M32 Entity references and field layout](https://github.com/chFleschutz/aegis-engine/milestone/33)
+  (entity reference fields that duplication and instantiation point at the copies, picked in the inspector, and moving a gate
+  in the gameplay scene; fields shown and saved only for the mode that uses them; field groups). Its `editor` items take
+  turns with M31's Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632)).
 - **No area** (tests, CI, build): [M30 CI speed and coverage](https://github.com/chFleschutz/aegis-engine/milestone/31)
   (a PR's Build workflow under 12 minutes, the launcher's physics and audio checked, the link rule checked in the
   `Format` job). It holds no `area/*` label, so it runs beside all of the above.
