@@ -5,8 +5,7 @@ namespace
 {
 /// @brief Starts its entity's AudioSource once, the first time its entity's body starts touching a dynamic body
 ///        (physics::ContactBegin)
-/// @note Give the AudioSource playOnBegin false. A sound of its own would be a clip field, but a scene doesn't load
-///       the assets of a script's fields, only those of components.
+/// @note Give the AudioSource playOnBegin false.
 class ContactSound : public aegis::scripting::Script
 {
 public:

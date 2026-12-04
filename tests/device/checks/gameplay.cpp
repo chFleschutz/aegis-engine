@@ -42,6 +42,11 @@ constexpr std::uint32_t settleFrames{ 30 };
 constexpr float restSlop{ 0.05f };
 // How far the marker's global matrix may differ from the platform's times its local one, per element.
 constexpr float matrixTolerance{ 1e-4f };
+// How far the Gate rises once the ball reaches the Goal Zone: the offset of the Goal Zone's ContactMover, in meters
+constexpr math::Float3 gateRise{ 0.0f, 0.0f, 2.0f };
+// How far the Gate's global location may lie from where the rise puts it: the move is one addition, so this only allows
+// for rounding
+constexpr float gateTolerance{ 1e-4f };
 
 // The scene's entities the checks read, by name.
 constexpr std::string_view platformName{ "Platform" };
@@ -55,6 +60,7 @@ constexpr std::string_view goalName{ "Goal Zone" };       // A sensor on the bal
 constexpr std::string_view ghostName{ "Ghost" };          // A static box on the layer Ghost, on the ball's path: the layers ignore each other
 constexpr std::string_view meshFloorName{ "Mesh Floor" }; // A static triangle-mesh plane above the main floor
 constexpr std::string_view vaseName{ "Vase" };            // A dynamic convex hull dropped onto the mesh floor
+constexpr std::string_view gateName{ "Gate" };            // A static box without a collider, the target of the Goal Zone's ContactMover
 
 // An input event at a time of the simulation, in seconds.
 struct TimedInput
@@ -106,6 +112,8 @@ struct GameplayRun
     std::optional<math::Float3> crateSettling; // The crate's global location settleFrames before the last update (it is the
                                                // child of the holder the spawn places)
     std::optional<math::Float3> crateRest;     // ... and after it
+    std::optional<math::Float3> gateStart;     // The Gate's location before the first update
+    std::optional<math::Float3> gateEnd;       // Its global location after the last update: where it is drawn
     std::vector<std::string> errors;
 };
 
@@ -260,6 +268,8 @@ public:
         }
         if (const auto crate = findByName(registry, crateName); crate && registry.has<GlobalTransform>(crate))
             m_run.crateRest = registry.get<GlobalTransform>(crate).location();
+        if (m_gate && registry.valid(m_gate) && registry.has<GlobalTransform>(m_gate))
+            m_run.gateEnd = registry.get<GlobalTransform>(m_gate).location();
     }
 
     void setWorld(world::World& world) { m_world = &world; }
@@ -277,6 +287,12 @@ private:
             m_run.floorTop = *top;
         else
             error(std::format("the scene has no '{}' with a box Collider", floorName));
+        // A root entity, so its Transform's location is its global one
+        m_gate = findByName(registry, gateName);
+        if (m_gate && registry.has<Transform>(m_gate) && !registry.get<Parent>(m_gate).entity)
+            m_run.gateStart = registry.get<Transform>(m_gate).location;
+        else
+            error(std::format("the scene has no root entity '{}' with a Transform", gateName));
 
         m_ball = findByName(registry, ballName);
         m_goal = findByName(registry, goalName);
@@ -360,6 +376,7 @@ private:
     world::Entity m_goal;
     world::Entity m_ghost;
     world::Entity m_vase;
+    world::Entity m_gate;
     std::optional<math::Float4x4> m_lastPlatform;
 };
 
@@ -463,6 +480,19 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
     if (run.ghostTouched)
         errors.push_back(std::format("'{}' and '{}' began a contact, though their layers ignore each other", ballName, ghostName));
 
+    // The Gate, which the Goal Zone's ContactMover raised once the ball reached it: its global transform, so the move
+    // reached what the renderer draws
+    if (run.gateStart)
+    {
+        const auto expected = *run.gateStart + gateRise;
+        if (!run.gateEnd)
+            errors.push_back(std::format("no '{}' with a GlobalTransform after the last update", gateName));
+        else if (const auto distance = math::length(*run.gateEnd - expected); distance > gateTolerance)
+            errors.push_back(std::format("'{}' ended at ({:.3f}, {:.3f}, {:.3f}), {:.4f} m from ({:.3f}, {:.3f}, {:.3f}) where the Goal "
+                                         "Zone's ContactMover raises it",
+                gateName, run.gateEnd->x, run.gateEnd->y, run.gateEnd->z, distance, expected.x, expected.y, expected.z));
+    }
+
     // The vase, a convex hull dropped onto the triangle-mesh floor, lies on it at rest
     if (const auto vase = run.bodies.find(vaseName); vase != run.bodies.end())
     {
@@ -511,8 +541,8 @@ auto runGameplay(const Options& options) -> int
             exitCode = exitFailure;
         else
             std::println("Gameplay at 1/{} s: the crate spawned and lies on the floor, two sounds started and the hum still plays, the "
-                         "platform's child followed it in {} frames, the ball passed the ghost into the goal zone, the vase lies on the "
-                         "mesh floor",
+                         "platform's child followed it in {} frames, the ball passed the ghost into the goal zone and raised the gate, the "
+                         "vase lies on the mesh floor",
                 rate, run.platformChecked);
     }
 
