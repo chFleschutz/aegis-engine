@@ -11,10 +11,13 @@ import aegis.rhi;
 
 namespace
 {
+namespace math = aegis::math;
+using aegis::assets::BoundingSphere;
 using aegis::assets::MaterialTemplate;
 using aegis::assets::MaterialVariant;
 using aegis::render_passes::DirtyRange;
 using aegis::render_passes::Instance;
+using aegis::render_passes::InstanceFlags;
 using aegis::render_passes::InstanceId;
 using aegis::render_passes::InstanceStore;
 
@@ -36,6 +39,60 @@ auto add(InstanceStore& store, const MaterialVariant& variant, float x = 0.0f,
     auto id = store.add(at(x), variant, dynamic);
     REQUIRE(id.has_value());
     return *id;
+}
+
+auto add(InstanceStore& store, const MaterialVariant& variant, const math::Float3x4& model, bool dynamic = false) -> InstanceId
+{
+    Instance instance;
+    instance.model = model;
+    auto id = store.add(instance, variant, dynamic);
+    REQUIRE(id.has_value());
+    return *id;
+}
+
+// Model matrices by their rows, translation in .w: scaled by (2, 4, 3) and moved by (1, 0, 0); a quarter turn about +z
+// and moved by (0, 5, 0); mirrored in x and moved by (0, 0, 3).
+auto scaled() -> math::Float3x4
+{
+    return math::Float3x4::fromRows(math::Float4{ 2.0f, 0.0f, 0.0f, 1.0f }, math::Float4{ 0.0f, 4.0f, 0.0f, 0.0f }, math::Float4{ 0.0f, 0.0f, 3.0f, 0.0f });
+}
+
+auto rotated() -> math::Float3x4
+{
+    return math::Float3x4::fromRows(math::Float4{ 0.0f, -1.0f, 0.0f, 0.0f }, math::Float4{ 1.0f, 0.0f, 0.0f, 5.0f }, math::Float4{ 0.0f, 0.0f, 1.0f, 0.0f });
+}
+
+auto mirrored() -> math::Float3x4
+{
+    return math::Float3x4::fromRows(math::Float4{ -1.0f, 0.0f, 0.0f, 0.0f }, math::Float4{ 0.0f, 1.0f, 0.0f, 0.0f }, math::Float4{ 0.0f, 0.0f, 1.0f, 3.0f });
+}
+
+// Each position's transform and bounds are those of the instance there: no mesh, so a sphere of radius 0 at its origin.
+auto checkCached(const InstanceStore& store) -> void
+{
+    using aegis::render_passes::detail::toGpuTransform;
+    using aegis::render_passes::detail::worldBoundingSphere;
+    const std::array sets{
+        std::tuple{ store.staticInstances(), store.staticTransforms(), store.staticBounds() },
+        std::tuple{ store.dynamicInstances(), store.dynamicTransforms(), store.dynamicBounds() },
+    };
+    for (const auto& [instances, transforms, bounds] : sets)
+    {
+        REQUIRE(transforms.size() == instances.size());
+        REQUIRE(bounds.size() == instances.size());
+        for (std::size_t i = 0; i < instances.size(); ++i)
+        {
+            const auto expected = toGpuTransform(instances[i].model);
+            CHECK(transforms[i].model == expected.model);
+            CHECK(transforms[i].normalRow0 == expected.normalRow0);
+            CHECK(transforms[i].normalRow1 == expected.normalRow1);
+            CHECK(transforms[i].normalRow2 == expected.normalRow2);
+            CHECK(transforms[i].flags == expected.flags);
+            const auto sphere = worldBoundingSphere(instances[i].model, BoundingSphere{});
+            CHECK(bounds[i].center == sphere.center);
+            CHECK(bounds[i].radius == sphere.radius);
+        }
+    }
 }
 
 // Each batch's instances, static and dynamic, hold the slots [0, its instance count) once each.
@@ -596,5 +653,118 @@ TEST_SUITE("render_passes::InstanceStore")
         InstanceStore store;
         add(store, makeVariant());
         CHECK(store.materials().empty());
+    }
+
+    TEST_CASE("each instance's transform and bounds follow its model: a scaled, a rotated and a mirrored instance")
+    {
+        InstanceStore store;
+        const auto material = makeVariant();
+        add(store, material, scaled());
+        add(store, material, rotated());
+        add(store, material, mirrored(), true);
+
+        checkCached(store);
+        CHECK(store.staticTransforms()[0].flags == InstanceFlags::None);
+        CHECK(store.dynamicTransforms()[0].flags == InstanceFlags::Mirrored);
+        // Without a mesh the sphere is the model's origin.
+        CHECK(store.staticBounds()[0].center.x == doctest::Approx(1.0f));
+        CHECK(store.staticBounds()[0].radius == 0.0f);
+    }
+
+    TEST_CASE("the instance a remove moves into the removed one's position takes its transform and bounds along")
+    {
+        InstanceStore store;
+        const auto material = makeVariant();
+        const auto first = add(store, material, scaled());
+        add(store, material, rotated());
+        const auto last = add(store, material, mirrored());
+
+        store.remove(first); // 'last' takes position 0
+        REQUIRE(store.staticInstanceCount() == 2);
+        checkCached(store);
+        CHECK(store.staticTransforms()[0].flags == InstanceFlags::Mirrored);
+        CHECK(store.staticBounds()[0].center.z == doctest::Approx(store.get(last).model[2, 3]));
+    }
+
+    TEST_CASE("setDynamic carries the transform and bounds to the other set, and the set's last into the gap")
+    {
+        InstanceStore store;
+        const auto material = makeVariant();
+        const auto id = add(store, material, mirrored());
+        add(store, material, scaled());
+        add(store, material, rotated(), true);
+
+        store.setDynamic(id, true);
+        REQUIRE(store.dynamicInstanceCount() == 2);
+        checkCached(store);
+        CHECK(store.dynamicTransforms()[1].flags == InstanceFlags::Mirrored);
+
+        store.setDynamic(id, false);
+        checkCached(store);
+        CHECK(store.staticTransforms()[1].flags == InstanceFlags::Mirrored);
+    }
+
+    TEST_CASE("an update recomputes the transform and bounds of a moved instance")
+    {
+        InstanceStore store;
+        const auto material = makeVariant();
+        const auto id = add(store, material, scaled());
+        add(store, material, rotated());
+
+        Instance moved;
+        moved.model = mirrored();
+        REQUIRE(store.update(id, moved, material));
+        checkCached(store);
+        CHECK(store.staticTransforms()[0].flags == InstanceFlags::Mirrored);
+    }
+}
+
+TEST_SUITE("render_passes::detail::worldBoundingSphere")
+{
+    using aegis::render_passes::detail::worldBoundingSphere;
+    constexpr BoundingSphere local{ .center = { 1.0f, -1.0f, 0.5f }, .radius = 2.0f };
+
+    TEST_CASE("the centre moves by the model matrix")
+    {
+        // Scaled by 2 and moved by (10, 20, 30): rows of the model matrix with the translation in .w.
+        const auto model = math::Float3x4::fromRows(
+            math::Float4{ 2.0f, 0.0f, 0.0f, 10.0f },
+            math::Float4{ 0.0f, 2.0f, 0.0f, 20.0f },
+            math::Float4{ 0.0f, 0.0f, 2.0f, 30.0f });
+        const auto sphere = worldBoundingSphere(model, local);
+        CHECK(sphere.center.x == doctest::Approx(12.0f));
+        CHECK(sphere.center.y == doctest::Approx(18.0f));
+        CHECK(sphere.center.z == doctest::Approx(31.0f));
+        CHECK(sphere.radius == doctest::Approx(4.0f));
+    }
+
+    TEST_CASE("a non-uniform scale grows the radius by its largest axis")
+    {
+        CHECK(worldBoundingSphere(scaled(), local).radius == doctest::Approx(8.0f));
+    }
+
+    TEST_CASE("a rotation keeps the radius and turns the centre")
+    {
+        const auto sphere = worldBoundingSphere(rotated(), local);
+        CHECK(sphere.radius == doctest::Approx(2.0f));
+        // A quarter turn about +z takes (1, -1) to (1, 1); the translation adds (0, 5, 0).
+        CHECK(sphere.center.x == doctest::Approx(1.0f));
+        CHECK(sphere.center.y == doctest::Approx(6.0f));
+        CHECK(sphere.center.z == doctest::Approx(0.5f));
+    }
+
+    TEST_CASE("a mirror keeps the radius positive")
+    {
+        const auto sphere = worldBoundingSphere(mirrored(), local);
+        CHECK(sphere.radius == doctest::Approx(2.0f));
+        CHECK(sphere.center.x == doctest::Approx(-1.0f));
+    }
+
+    TEST_CASE("the overload taking the whole matrix agrees")
+    {
+        const auto model = math::Float4x4{ rotated() };
+        const auto sphere = worldBoundingSphere(model, local);
+        CHECK(sphere.center.y == doctest::Approx(worldBoundingSphere(rotated(), local).center.y));
+        CHECK(sphere.radius == doctest::Approx(2.0f));
     }
 }

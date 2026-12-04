@@ -108,6 +108,29 @@ auto hasForwardPipeline(const render_graph::FrameGraph& frameGraph, const assets
     return false;
 }
 
+// --culling: the draw counts of the first G-buffer pass of 'frameGraph' on the CPU-driven path (the main view's, with
+// one view): its StaticMeshRenderSystems' summed. None without such a pass.
+auto gBufferCounts(const render_graph::FrameGraph& frameGraph) -> std::optional<render_passes::DrawCounts>
+{
+    for (const auto* pass : frameGraph.passes())
+    {
+        const auto* geometry = dynamic_cast<const render_passes::GeometryPass*>(pass);
+        if (!geometry || geometry->technique() != render_passes::Technique::GBuffer)
+            continue;
+        render_passes::DrawCounts sum;
+        for (const auto& system : geometry->renderSystems())
+        {
+            if (const auto* meshes = dynamic_cast<const render_passes::StaticMeshRenderSystem*>(system.get()))
+            {
+                sum.drawn += meshes->counts().drawn;
+                sum.culled += meshes->counts().culled;
+            }
+        }
+        return sum;
+    }
+    return std::nullopt;
+}
+
 // 'root' and its descendants.
 auto subtree(world::Registry& registry, world::Entity root) -> std::vector<world::Entity>
 {
@@ -296,6 +319,11 @@ public:
         {
             if (auto added = addSideCube(frame); !added)
                 m_result.errors.push_back(std::format("Adding the side view's cube failed: {}", added.error()));
+        }
+        if (m_options.culling)
+        {
+            if (auto checked = checkCulling(frame); !checked)
+                m_result.errors.push_back(std::format("Culling check failed: {}", checked.error()));
         }
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
@@ -1006,6 +1034,57 @@ private:
         return {};
     }
 
+    // --culling, before the update: frame addFrame adds the engine's cube 5 m behind the main camera, as a static
+    // entity; frame checkFrame, with the cube in the instance store, finds the main view's G-buffer pass counting its
+    // instances culled and drawing what it drew before. The counts are the last frame's, so the comparison holds
+    // whichever batches the scene has.
+    auto checkCulling(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t addFrame{ 5 };
+        constexpr std::uint32_t checkFrame{ addFrame + 4 };
+        if (m_frame != addFrame && m_frame != checkFrame)
+            return {};
+        const auto counts = gBufferCounts(frame.frameGraph);
+        if (!counts)
+            return std::unexpected{ "the frame graph has no CPU-driven G-buffer pass" };
+        auto& registry = frame.world.registry();
+        const auto staticCount = frame.instances(frame.world).staticInstanceCount();
+        if (m_frame == addFrame)
+        {
+            const auto camera = frame.world.mainCamera();
+            if (!camera)
+                return std::unexpected{ std::format("{} has no main camera", m_options.sceneFile) };
+            m_cullingBefore = *counts;
+            m_cullingStaticBefore = staticCount;
+            const auto& view = registry.get<GlobalTransform>(camera);
+            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            if (!cube)
+                return std::unexpected{ describe(cube.error()) };
+            registry.get<Transform>(*cube).location = view.location() - view.forward() * 5.0f;
+            m_cullingAdded = 0;
+            for (const auto entity : subtree(registry, *cube))
+            {
+                if (registry.has<MeshRenderer>(entity))
+                    ++m_cullingAdded;
+                registry.markStaticDirty(entity);
+            }
+            if (m_cullingAdded == 0)
+                return std::unexpected{ "the engine's cube has no mesh renderer" };
+            return {};
+        }
+
+        if (staticCount != m_cullingStaticBefore + m_cullingAdded)
+            return std::unexpected{ std::format("{} static instances with the cube, expected {} + {}", staticCount, m_cullingStaticBefore, m_cullingAdded) };
+        if (counts->culled != m_cullingBefore.culled + m_cullingAdded || counts->drawn != m_cullingBefore.drawn)
+        {
+            return std::unexpected{ std::format("the G-buffer pass drew {} and culled {} with the cube behind the camera, {} and {} before: expected {} more culled and the same drawn",
+                counts->drawn, counts->culled, m_cullingBefore.drawn, m_cullingBefore.culled, m_cullingAdded) };
+        }
+        std::println("Culling verified: a cube behind the main camera is culled from its G-buffer pass, {} drawn, {} -> {} culled",
+            counts->drawn, m_cullingBefore.culled, counts->culled);
+        return {};
+    }
+
     // --cascades: the extent of each of the main view's cascade "Depth" textures.
     [[nodiscard]] static auto cascadeExtents(render_graph::FrameGraph& graph) -> std::expected<std::vector<rhi::Extent2D>, std::string>
     {
@@ -1376,6 +1455,9 @@ private:
     std::vector<render_graph::RenderPass*> m_cascadePasses;                // --cascades: its passes
     MeshRenderer m_lateSource;                                             // --late-ready: a drawn renderer of the scene
     std::size_t m_lateBaseline{ 0 };                                       // --late-ready: the static instances before
+    render_passes::DrawCounts m_cullingBefore;                             // --culling: the G-buffer pass's counts before the cube
+    std::size_t m_cullingStaticBefore{ 0 };                                // --culling: the static instances before the cube
+    std::uint32_t m_cullingAdded{ 0 };                                     // --culling: the cube's mesh renderers
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
     std::uint32_t m_spawnBaseline{ 0 };                                    // --spawn: drawable static entities before the spawn
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing

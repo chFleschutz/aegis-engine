@@ -21,10 +21,10 @@ auto gpuKey(Technique technique, const assets::MaterialVariant& variant) -> Pipe
     return { .technique = technique, .variant = variant, .path = GeometryPath::GpuDriven };
 }
 
-auto makeInstance(const Instance& instance, std::uint32_t frameIndex) -> InstanceData
+// 'gpuTransform' is the instance's, as the store keeps it (InstanceStore::staticTransforms).
+auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTransform, std::uint32_t frameIndex) -> InstanceData
 {
     assert(instance.mesh && instance.material && "The GPU-driven path draws only instances with a mesh and a material");
-    const auto gpuTransform = detail::toGpuTransform(instance.model);
     return {
         .model = gpuTransform.model,
         .normalRow0 = gpuTransform.normalRow0,
@@ -114,7 +114,7 @@ auto InstanceUpdatePass::grow(render_graph::ResourcePool& pool, InstanceBuffer& 
 // Writes the positions of frame 'frameIndex's copy that changed since it was last written. prepare grew the
 // buffer to hold every instance.
 auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::span<const Instance> instances,
-    DirtyRange dirty, std::uint32_t frameIndex) -> void
+    std::span<const detail::GpuTransform> transforms, DirtyRange dirty, std::uint32_t frameIndex) -> void
 {
     for (auto& pending : buffer.pending)
         pending = pending.merged(dirty);
@@ -128,8 +128,8 @@ auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer&
 
     std::vector<InstanceData> data;
     data.reserve(range.size());
-    for (const auto& instance : instances.subspan(range.begin, range.size()))
-        data.push_back(makeInstance(instance, frameIndex));
+    for (auto position = range.begin; position < range.end; ++position)
+        data.push_back(makeInstance(instances[position], transforms[position], frameIndex));
     pool.write(buffer.buffer, std::as_bytes(std::span{ data }), sizeof(InstanceData) * range.begin);
 }
 
@@ -141,8 +141,8 @@ auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_
     for (const auto& material : store.materials())
         material->update(frameInfo.frameIndex);
 
-    write(pool, m_static, store.staticInstances(), store.staticDirty(), frameInfo.frameIndex);
-    write(pool, m_dynamic, store.dynamicInstances(), store.dynamicDirty(), frameInfo.frameIndex);
+    write(pool, m_static, store.staticInstances(), store.staticTransforms(), store.staticDirty(), frameInfo.frameIndex);
+    write(pool, m_dynamic, store.dynamicInstances(), store.dynamicTransforms(), store.dynamicDirty(), frameInfo.frameIndex);
 
     std::vector<DrawBatchData> batches;
     batches.reserve(store.batches().size());

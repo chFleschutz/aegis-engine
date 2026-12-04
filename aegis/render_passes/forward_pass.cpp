@@ -55,7 +55,8 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
 {
     // Without an environment the lighting pass wrote no lighting block to shade with (its prepare warned).
     const auto& scene = m_scene.current();
-    if (!scene.camera(m_view) || !scene.environment.irradiance || !scene.environment.prefiltered)
+    const auto camera = scene.camera(m_view);
+    if (!camera || !scene.environment.irradiance || !scene.environment.prefiltered)
         return;
 
     const auto& cmd = frameInfo.cmd;
@@ -73,7 +74,8 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .lighting = pool.bufferAddress(m_lighting),
-        .view = scene.camera(m_view)->view,
+        .view = camera->view,
+        .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
     };
     for (const auto& system : m_renderSystems)
         system->render(context);

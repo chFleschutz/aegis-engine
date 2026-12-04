@@ -119,7 +119,8 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
     cmd.setScissor(area);
     // Without a camera (a shadow view without a directional light, or past its cascade count) the targets stay
     // cleared.
-    if (!m_scene.current().camera(m_view))
+    const auto camera = m_scene.current().camera(m_view);
+    if (!camera)
     {
         cmd.endRendering();
         return;
@@ -147,6 +148,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .previousModels = previousModels,
+        .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
     };
     for (const auto& system : m_renderSystems)
         system->render(context);
