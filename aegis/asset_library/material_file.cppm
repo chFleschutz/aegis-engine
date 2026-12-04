@@ -3,6 +3,7 @@ export module aegis.asset_library:material_file;
 import std;
 import aegis.assets;
 import aegis.reflect;
+import aegis.rhi.types;
 import aegis.serialize;
 
 export namespace aegis::detail
@@ -13,12 +14,47 @@ export namespace aegis::detail
 [[nodiscard]] auto materialFileTemplate(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
     -> std::expected<std::shared_ptr<const assets::MaterialTemplate>, std::string>;
 
+/// @brief A material file's value of one parameter, before its textures load: the value, or for a texture parameter
+///        the ID of the texture it names.
+using MaterialFileParameter = std::variant<assets::MaterialValue, assets::AssetId>;
+
+/// @brief A material file's value of the parameter 'value.key', read as the kind of the parameter's default in
+///        'materialTemplate'. A texture value is the asset ID it names, not loaded.
+/// @return Why the value cannot be taken: a parameter the template lacks, or a value of another kind, naming the key.
+[[nodiscard]] auto materialFileParameter(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value)
+    -> std::expected<MaterialFileParameter, std::string>;
+
 /// @brief Loads a texture a material file names by ID (the checker, or null, if it fails).
 using MaterialTextureLoader = std::function<std::shared_ptr<assets::Texture>(assets::AssetId id)>;
 
-/// @brief A material file's value of the parameter 'value.key', read as the kind of the parameter's default in
-///        'materialTemplate'. A texture value is an asset ID, loaded through 'loadTexture'.
-/// @return Why the value cannot be taken: a parameter the template lacks, or a value of another kind, naming the key.
+/// @brief materialFileParameter, with a texture loaded through 'loadTexture'.
 [[nodiscard]] auto materialFileValue(const assets::MaterialTemplate& materialTemplate, const reflect::Node& value,
     const MaterialTextureLoader& loadTexture) -> std::expected<assets::MaterialValue, std::string>;
+
+/// @brief A parameter of a PreparedMaterialFile: its key, its value and the file's line that gave it.
+struct PreparedMaterialParameter
+{
+    std::string key;
+    MaterialFileParameter value;
+    std::uint32_t line{ 0 };
+};
+
+/// @brief What a material file's load needs once its file is read: the CPU part of the load, which needs no device and
+///        loads no texture, so it can run on a worker.
+struct PreparedMaterialFile
+{
+    std::shared_ptr<const assets::MaterialTemplate> materialTemplate;
+    std::vector<PreparedMaterialParameter> parameters; // In the file's order
+    assets::AlphaMode alphaMode{ assets::AlphaMode::Opaque };
+    rhi::CullMode cullMode{ rhi::CullMode::Back };
+
+    /// @brief The IDs of the textures its parameters name, each once, in the file's order.
+    [[nodiscard]] auto textures() const -> std::vector<assets::AssetId>;
+};
+
+/// @brief Resolves the template of the material file 'file' (materialFileTemplate) and converts every parameter
+///        (materialFileParameter), collecting the IDs of the textures it names.
+/// @return Why the file cannot load: its template's error, or a parameter's, prefixed with its line ("line 7: ...").
+[[nodiscard]] auto prepareMaterialFile(const serialize::MaterialFile& file, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+    -> std::expected<PreparedMaterialFile, std::string>;
 }

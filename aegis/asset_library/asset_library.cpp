@@ -148,7 +148,7 @@ public:
             }),
             m_cache.registerLoader<assets::Material>({
                 .load = [this](AssetId id) { return loadMaterial(id); },
-                .prepare = [this](AssetId id) { return requestPart<assets::Material>(id); }, // A material file loads at once (#601)
+                .prepare = [this](AssetId id) { return requestMaterial(id); },
                 .fallback = [this](AssetId) { return fallbackMaterial(); },
             }),
             m_cache.registerLoader<assets::Environment>({
@@ -487,8 +487,8 @@ private:
     }
 
     // A request of a part of a model file (a mesh, a material or an embedded texture) requests its model, whose request
-    // reserves its parts' slots and whose upload fills them: the cache then returns the part's slot. Anything else (a
-    // material file, an unknown ID, a part the model's sidecar does not list) loads at once.
+    // reserves its parts' slots and whose upload fills them: the cache then returns the part's slot. Anything else (an
+    // unknown ID, a part the model's sidecar does not list) loads at once.
     template<class T>
     auto requestPart(AssetId id) -> std::expected<AssetJob<T>, std::string>
     {
@@ -522,6 +522,46 @@ private:
                 };
             },
         };
+    }
+
+    // A material file's request reads and converts the file in its job; its upload requests the textures the file names
+    // and waits until they have published, so the material is never published with some of them missing. A part of a
+    // model file requests its model (requestPart).
+    auto requestMaterial(AssetId id) -> std::expected<AssetJob<assets::Material>, std::string>
+    {
+        const auto* found = m_database.find(id);
+        if (!found || !isMaterialFile(*found))
+            return requestPart<assets::Material>(id);
+        return AssetJob<assets::Material>{
+            .run = [this, id, entry = *found, path = m_database.absolutePath(*found), pbrTemplate = m_defaults.pbrTemplate]()
+                -> std::expected<AssetUpload<assets::Material>, std::string> {
+                auto prepared = prepareMaterialFile(entry, path, pbrTemplate);
+                if (!prepared)
+                    return std::unexpected{ std::move(prepared.error()) };
+                auto material = std::make_shared<detail::PreparedMaterialFile>(std::move(*prepared));
+                return AssetUpload<assets::Material>{
+                    .request = [this, material] { return requestMaterialTextures(*material); },
+                    .upload = [this, id, material]() -> Loaded<assets::Material> {
+                        const auto found = uploadEntry(id);
+                        if (!found)
+                            return std::unexpected{ found.error() };
+                        return uploadMaterialFile(*found, *material);
+                    },
+                };
+            },
+        };
+    }
+
+    // Requests the textures a prepared material file names: what its upload waits for.
+    auto requestMaterialTextures(const detail::PreparedMaterialFile& material) -> std::vector<TypedAssetId>
+    {
+        std::vector<TypedAssetId> textures;
+        for (const auto texture : material.textures())
+        {
+            (void)m_cache.request<assets::Texture>(texture);
+            textures.push_back(TypedAssetId::of<assets::Texture>(texture));
+        }
+        return textures;
     }
 
     auto requestAudioClip(AssetId id) -> std::expected<AssetJob<assets::AudioClip>, std::string>
@@ -711,7 +751,7 @@ private:
     auto loadMaterial(AssetId id) -> Loaded<assets::Material>
     {
         const auto* entry = m_database.find(id);
-        if (entry && entry->key.empty() && entry->type == "Material")
+        if (entry && isMaterialFile(*entry))
             return loadMaterialFile(*entry); // A copy: its textures may load a model, which moves the database's entries
         return loadPart<assets::Material>(id, "material");
     }
@@ -972,6 +1012,12 @@ private:
         return entry.key.empty() && assets::importerFor(entry.path) == "model";
     }
 
+    // A .material file, whose main asset is a Material (not a material part of a model file).
+    static auto isMaterialFile(const assets::AssetEntry& entry) -> bool
+    {
+        return entry.key.empty() && entry.type == assets::Material::assetType;
+    }
+
     // The scene of the model file 'id' (see serialize::modelScene), with the local IDs of its entities from the
     // file's sidecar: new entities get new IDs, recorded there.
     auto loadModelScene(AssetId id, const reflect::TypeRegistry& types) -> Loaded<serialize::Scene>
@@ -994,30 +1040,47 @@ private:
     // value the template's parameter cannot take fails the whole material (the checker fallback).
     auto loadMaterialFile(assets::AssetEntry entry) -> Loaded<assets::Material>
     {
-        auto text = readFile(m_database.absolutePath(entry));
+        auto prepared = prepareMaterialFile(entry, m_database.absolutePath(entry), m_defaults.pbrTemplate);
+        if (!prepared)
+            return std::unexpected{ std::move(prepared.error()) };
+        return uploadMaterialFile(entry, *prepared);
+    }
+
+    // The material file 'entry' at 'path', read and converted for its template, 'pbrTemplate' being the PBR template
+    // (detail::prepareMaterialFile). It loads no texture and calls no device, so it can run on a worker.
+    static auto prepareMaterialFile(assets::AssetEntry entry, std::filesystem::path path, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
+        -> Prepared<detail::PreparedMaterialFile>
+    {
+        auto text = readFile(path);
         if (!text)
             return std::unexpected{ std::format("cannot read '{}'", entry.path) };
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return std::unexpected{ std::format("'{}' {}", entry.path, serialize::describe(file.error())) };
+        auto prepared = detail::prepareMaterialFile(*file, std::move(pbrTemplate));
+        if (!prepared)
+            return std::unexpected{ std::format("'{}': {}", entry.path, prepared.error()) };
+        return std::move(*prepared);
+    }
 
-        auto materialTemplate = fileTemplate(*file);
-        if (!materialTemplate)
-            return std::unexpected{ std::format("'{}': {}", entry.path, materialTemplate.error()) };
-        auto material = assets::Material::create(*m_device, *materialTemplate, m_framesInFlight);
+    // Creates the material of a prepared material file. Its textures load by their IDs (the checker if one failed); a
+    // request published them already.
+    auto uploadMaterialFile(const assets::AssetEntry& entry, const detail::PreparedMaterialFile& prepared) -> Loaded<assets::Material>
+    {
+        auto material = assets::Material::create(*m_device, prepared.materialTemplate, m_framesInFlight);
         if (!material)
             return std::unexpected{ assets::describe(material.error()) };
-
-        for (const auto& value : file->parameters.items)
+        for (const auto& parameter : prepared.parameters)
         {
-            auto converted = convertParameter(**materialTemplate, value);
-            if (!converted)
-                return std::unexpected{ std::format("'{}' line {}: {}", entry.path, value.line, converted.error()) };
-            if (auto set = (*material)->setParameter(value.key, std::move(*converted)); !set)
-                return std::unexpected{ std::format("'{}' line {}: {}", entry.path, value.line, assets::describe(set.error())) };
+            auto value = core::match(
+                parameter.value,
+                [](const assets::MaterialValue& converted) { return converted; },
+                [this](assets::AssetId texture) { return assets::MaterialValue{ m_cache.load<assets::Texture>(texture).shared() }; });
+            if (auto set = (*material)->setParameter(parameter.key, std::move(value)); !set)
+                return std::unexpected{ std::format("'{}': line {}: {}", entry.path, parameter.line, assets::describe(set.error())) };
         }
-        (*material)->setAlphaMode(file->alphaMode);
-        (*material)->setCullMode(file->cullMode);
+        (*material)->setAlphaMode(prepared.alphaMode);
+        (*material)->setCullMode(prepared.cullMode);
         return std::move(*material);
     }
 

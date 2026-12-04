@@ -3,6 +3,7 @@ module aegis.test;
 import std;
 import aegis.asset_library;
 import aegis.assets;
+import aegis.core;
 import aegis.paths;
 import aegis.reflect;
 import aegis.render_passes;
@@ -26,8 +27,9 @@ struct TextureUser : scripting::Script
     void onCreate(scripting::ScriptContext&) override { loadedAtCreate = texture.state() == assets::AssetState::Ready; }
 };
 
-// An asset library on 'device' that bakes environments with Ibl, as the engine's does
-auto createLibrary(rhi::Device& device) -> std::expected<AssetLibrary, std::string>
+// An asset library on 'device' that bakes environments with Ibl, as the engine's does; with 'jobs', requests load in
+// the background
+auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, std::string>
 {
     auto created = render_passes::Ibl::create(device);
     if (!created)
@@ -45,6 +47,7 @@ auto createLibrary(rhi::Device& device) -> std::expected<AssetLibrary, std::stri
                 return std::unexpected{ render_graph::describe(environment.error()) };
             return std::move(*environment);
         },
+        .jobs = jobs,
     });
     if (!library)
         return std::unexpected{ describe(library.error()) };
@@ -369,10 +372,50 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (!user || !user->loadedAtCreate || user->texture.get() != library->loadTexture(assets::engine::checker).get())
         return fail("A script's asset field from a scene file must be loaded when its onCreate runs");
 
+    // A requested material file loads in the background: its slot stays Pending until the texture it names has
+    // published, then turns ready holding it. A library of its own, whose job system outlives it and whose uploads the
+    // flush below submits.
+    core::JobSystem jobs{ { .threads = 2 } };
+    auto background = createLibrary(*m_device, &jobs);
+    if (!background)
+        return std::unexpected{ std::format("Asset library with a job system: {}", background.error()) };
+    const auto materialFile = background->id("materials/brushed_metal.material");
+    const auto albedoFile = background->id("materials/textures/brushed-metal.png");
+    if (!materialFile || !albedoFile)
+        return fail("The sample project has no brushed_metal.material or its brushed-metal.png");
+    (void)background->takeReadied();
+    const auto requested = background->request<assets::Material>(*materialFile);
+    if (requested.state() != assets::AssetState::Pending)
+        return fail("A requested material file must come back Pending");
+    // The update in which each left Pending
+    std::optional<std::size_t> albedoReadied, materialReadied;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
+    for (std::size_t update = 0; background->jobsInFlight() != 0; ++update)
+    {
+        if (std::chrono::steady_clock::now() > deadline)
+            return fail("A requested material file did not publish within 60 s");
+        background->update();
+        const auto readied = background->takeReadied().reloaded;
+        if (!albedoReadied && std::ranges::contains(readied, *albedoFile))
+            albedoReadied = update;
+        if (!materialReadied && std::ranges::contains(readied, *materialFile))
+            materialReadied = update;
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+    if (requested.state() != assets::AssetState::Ready)
+        return fail(std::format("A requested material file must turn ready: {}", requested.slot()->message));
+    if (!albedoReadied || !materialReadied || *albedoReadied >= *materialReadied)
+        return fail("A requested material file must stay Pending until the texture it names has published in an earlier update");
+    const auto* albedo = requested->parameter<std::shared_ptr<assets::Texture>>(assets::pbr::albedoMap);
+    const auto albedoTexture = background->loadTexture(*albedoFile);
+    if (!albedo || !*albedo || albedoTexture.state() != assets::AssetState::Ready || albedo->get() != albedoTexture.get())
+        return fail("A requested material file's albedoMap must be the texture its ID loads");
+
     if (auto result = flushAndWait(); !result)
         return result;
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
-                 "model entity IDs in the sidecar, a script's asset field loaded from a scene file",
+                 "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
+                 "published after its texture",
         parts);
     return {};
 }
