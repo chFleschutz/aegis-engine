@@ -62,6 +62,9 @@ public:
     /// @brief The entity with this StableId, or a null Entity
     [[nodiscard]] auto find(StableId id) const -> world::Entity { return m_registry.find(id); }
 
+    /// @brief The entity 'ref' names, or a null Entity for none or for an ID no entity has
+    [[nodiscard]] auto find(EntityRef ref) const -> world::Entity { return m_registry.find(ref); }
+
     /// @brief Instantiates the scene or model asset 'scene' at the start of the next update: a new entity holds the
     ///        instance, as a child of 'parent' (a root entity for a null 'parent'), with 'transform' as its local
     ///        transform

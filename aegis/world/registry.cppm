@@ -85,6 +85,9 @@ public:
     /// @brief The entity with this StableId, or a null Entity
     [[nodiscard]] auto find(StableId id) const -> Entity;
 
+    /// @brief The entity 'ref' names, or a null Entity for none or for an ID no entity has
+    [[nodiscard]] auto find(EntityRef ref) const -> Entity { return find(ref.id); }
+
     /// @brief The first entity that has all components of type T... (a null Entity if none does)
     /// @note This is how the scene's singletons are found: there is no side table that could dangle
     template<typename... T>
