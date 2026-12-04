@@ -605,6 +605,7 @@ auto runHotReload(const Options& options) -> int
             return fail(std::format("'{}' is not in the temporary project", sceneFile));
         if (auto loaded = (*engine)->loadScene(*scene); !loaded)
             return fail(describe(loaded.error()));
+        (*engine)->assets().waitForAssets();
         if ((*engine)->run() != exitSuccess)
             return fail("the run failed (see the errors above)");
         counts = hotReload->counts();

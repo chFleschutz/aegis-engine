@@ -1374,6 +1374,7 @@ private:
                 return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
             if (auto loaded = m_engine->loadScene(*scene); !loaded)
                 return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
+            m_engine->assets().waitForAssets();
             const auto slots = m_engine->assets().slotCount();
             if (slots != m_loadedSlots)
                 return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
@@ -1611,6 +1612,8 @@ auto runScene(const Options& options) -> int
         std::println("{}", describe(loaded.error()));
         return exitFailure;
     }
+    // Every frame sees the scene's assets, windowed too, so the checks are deterministic
+    (*engine)->assets().waitForAssets();
 
     auto exitCode = (*engine)->run();
     engine->reset(); // The shell has finished with the result

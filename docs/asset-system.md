@@ -464,8 +464,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
-    then reloads. `waitForAssets()` runs `update()` until no job is in flight: `Engine::loadScene` calls it, so a
-    headless run's frames and screenshots see every asset (opening a scene without waiting is #597).
+    then reloads. `waitForAssets()` runs `update()` until no job is in flight. `Engine::loadScene` returns once the
+    entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, the editor's
+    open action, `aegis-test`) calls `waitForAssets()` after it, so its frames and screenshots see every asset.
   - *What stays synchronous:* scene files and material files (#601), and a game's type whose loader has no `prepare`.
     A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene. Uploads run on the graphics
     queue (the transfer queue is #391), all of a request's at once (spreading them is #598).
