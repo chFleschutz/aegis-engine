@@ -84,6 +84,11 @@ plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
 (triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`),
 look at the image, and commit it with the change.
 
+A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair
+(`FIXTURES_SETUP` / `FIXTURES_REQUIRED`) renders one way into a PNG in the build folder, then the other way against it.
+`aegis-test-scene-lights-clustered-*` checks clustered light culling against the loop over every light
+(`--no-clustered-lights`) on the samples' stress scene this way.
+
 ### Flaky tests
 
 Label `flaky` marks a test that fails now and then on an untouched `main`, while its open issue (named in the comment
