@@ -1,24 +1,9 @@
 export module aegis.render_passes:instance_store;
 import std;
+import :instance_transform;
 import aegis.assets;
 import aegis.math;
 import aegis.render_graph;
-
-export namespace aegis::render_passes::detail
-{
-/// @brief The top three rows of 'model', each with its translation in .w: how shaders, and InstanceStore,
-///        hold a model matrix.
-[[nodiscard]] inline auto toModelRows(const math::Float4x4& model) -> math::Float3x4
-{
-    return math::Float3x4{ model };
-}
-
-/// @brief Whether two model matrices (Instance::model) are equal, element by element.
-[[nodiscard]] constexpr auto sameModel(const math::Float3x4& a, const math::Float3x4& b) noexcept -> bool
-{
-    return a == b;
-}
-}
 
 export namespace aegis::render_passes
 {

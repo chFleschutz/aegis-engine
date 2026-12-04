@@ -17,6 +17,7 @@ export import :gpu_driven;
 export import :gpu_types;
 export import :ibl;
 export import :instance_store;
+export import :instance_transform;
 export import :lighting_pass;
 export import :names;
 export import :pass_settings;

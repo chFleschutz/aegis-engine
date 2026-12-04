@@ -30,6 +30,7 @@ target_sources(
                 gpu_types.cppm
                 ibl.cppm
                 instance_store.cppm
+                instance_transform.cppm
                 lighting_pass.cppm
                 names.cppm
                 pass_settings.cppm
