@@ -108,6 +108,67 @@ TEST_SUITE("physics::components")
         CHECK(sphere.layer.empty());
     }
 
+    TEST_CASE("saves only the fields of a Collider's shape")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        const assets::AssetId rock{ 0x0f1e2d3c4b5a6978 };
+        struct Expected
+        {
+            physics::ColliderShape shape;
+            std::vector<std::string_view> sizes;
+        };
+        const auto cases = std::to_array<Expected>({
+            { BoxShape{ .halfExtents = { 0.5f, 1.0f, 1.5f } }, { "halfExtents" } },
+            { SphereShape{ .radius = 2.0f }, { "radius" } },
+            { CapsuleShape{ .radius = 0.3f, .halfHeight = 0.9f }, { "radius", "halfHeight" } },
+            { MeshShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ rock } }, { "mesh" } },
+            { ConvexShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ rock } }, { "mesh" } },
+        });
+        for (const auto& expected : cases)
+        {
+            world::Registry registry;
+            registry.add<Collider>(registry.create("Shape"), Collider{ .shape = expected.shape });
+            auto scene = serialize::saveScene(registry, types, 0x5e3a91c4d07b2f68);
+            REQUIRE(scene.has_value());
+            REQUIRE(scene->entities.size() == 1);
+            const auto& components = scene->entities.front().components;
+            const auto collider = std::ranges::find(components, std::string_view{ "Collider" }, [](const serialize::SceneComponent& component) { return std::string_view{ component.type->name }; });
+            REQUIRE(collider != components.end());
+            CAPTURE(collider->fields.find("shape")->text);
+            for (const std::string_view size : { "halfExtents", "radius", "halfHeight", "mesh" })
+            {
+                CAPTURE(size);
+                CHECK((collider->fields.find(size) != nullptr) == std::ranges::contains(expected.sizes, size));
+            }
+            for (const std::string_view always : { "shape", "offset", "sensor", "layer" })
+                CHECK(collider->fields.find(always) != nullptr);
+        }
+    }
+
+    TEST_CASE("loads a Collider saved with the fields of every shape as the same component")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        // Written before the sizes had conditions: a box with the sizes of the other shapes as well
+        world::Registry original;
+        original.add<Collider>(original.create("Goal Zone"), Collider{ .shape = BoxShape{ .halfExtents = { 2.0f, 1.0f, 2.0f } }, .sensor = true });
+        std::string text = saveText(original, types);
+        const std::string_view box = R"("halfExtents": [2, 1, 2],)";
+        const auto at = text.find(box);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + box.size(), R"( "radius": 0.5, "halfHeight": 0.5, "mesh": null,)");
+        CHECK(text.contains(R"("halfHeight": 0.5)"));
+
+        world::Registry loaded;
+        load(text, types, loaded);
+        const auto& collider = loaded.get<Collider>(named(loaded, "Goal Zone"));
+        REQUIRE(std::holds_alternative<BoxShape>(collider.shape));
+        CHECK(std::get<BoxShape>(collider.shape).halfExtents == math::Float3{ 2.0f, 1.0f, 2.0f });
+        CHECK(collider.sensor);
+        CHECK(saveText(loaded, types) == saveText(original, types));
+    }
+
     TEST_CASE("switches a Collider's shape through its shape field")
     {
         reflect::TypeRegistry types;
