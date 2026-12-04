@@ -492,8 +492,10 @@ TEST_SUITE("AssetCache::reserve")
         CHECK(loads == 0);
         CHECK_FALSE(cache.loaded(hello));
         CHECK(cache.takeReadied().empty());
+        CHECK(cache.pendingCount() == 1);
 
         (void)cache.fill(hello, std::make_shared<Dialogue>(Dialogue{ .text = "Later" }));
+        CHECK(cache.pendingCount() == 0);
         CHECK(reserved.state() == assets::AssetState::Ready);
         CHECK(reserved->text == "Later");
         const auto readied = cache.takeReadied();
@@ -632,9 +634,11 @@ TEST_SUITE("AssetCache::request")
         CHECK(first.state() == assets::AssetState::Pending);
         CHECK(lost.state() == assets::AssetState::Pending);
         CHECK(cache.jobsInFlight() == 1);
+        CHECK(cache.pendingCount() == 3);
 
         cache.waitForAll();
         CHECK(cache.jobsInFlight() == 0);
+        CHECK(cache.pendingCount() == 0); // The line, published before the book; the lost page failed
         REQUIRE(requested.state() == assets::AssetState::Ready);
         CHECK(requested->line == "Hello"); // The line published before the book's upload ran
         REQUIRE(first.state() == assets::AssetState::Ready);

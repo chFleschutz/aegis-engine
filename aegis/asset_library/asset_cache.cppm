@@ -372,6 +372,16 @@ public:
         return count;
     }
 
+    /// @brief How many slots are Pending, of every asset type: requests in flight, the parts they reserved and reserved
+    ///        slots not filled yet.
+    [[nodiscard]] auto pendingCount() const -> std::size_t
+    {
+        std::size_t count = 0;
+        for (const auto& [index, type] : m_types)
+            count += static_cast<std::size_t>(std::ranges::count_if(type.slots, [&type](const auto& slot) { return type.pending(slot.second.get()); }));
+        return count;
+    }
+
 private:
     struct TypeEntry
     {
