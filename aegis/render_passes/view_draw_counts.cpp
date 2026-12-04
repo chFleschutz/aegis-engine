@@ -35,11 +35,14 @@ auto viewDrawCounts(const render_graph::FrameGraph& frameGraph, const ViewPlan& 
         {
             if (description.scope != view.name)
                 continue;
+            // Only a G-buffer or depth geometry pass makes the view one that draws geometry.
             if (const auto* culling = dynamic_cast<const CullingPass*>(description.pass))
                 counts = culling->counts();
-            else if (dynamic_cast<const GpuDrivenGeometryPass*>(description.pass))
+            else if (const auto* gpuGeometry = dynamic_cast<const GpuDrivenGeometryPass*>(description.pass);
+                gpuGeometry && gpuGeometry->technique() != Technique::Forward)
                 drawsGeometry = true;
-            else if (const auto* geometry = dynamic_cast<const GeometryPass*>(description.pass))
+            else if (const auto* geometry = dynamic_cast<const GeometryPass*>(description.pass);
+                geometry && geometry->technique() != Technique::Forward)
             {
                 drawsGeometry = true;
                 counts = cpuCounts(*geometry);
