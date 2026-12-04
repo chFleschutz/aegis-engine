@@ -74,18 +74,47 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
             batchPipelines.push_back({ find(batch.variant, false), find(batch.variant, true) });
     }
 
+    // 'index' counts the static instances, then the dynamic ones, as "PreviousModels" holds them.
+    const auto staticCount = instances.staticInstanceCount();
+    const auto count = instances.instanceCount();
+    const auto instanceAt = [&](std::uint32_t index) -> const Instance& {
+        return index < staticCount ? instances.staticInstances()[index] : instances.dynamicInstances()[index - staticCount];
+    };
+    const auto transformAt = [&](std::uint32_t index) -> const detail::GpuTransform& {
+        return index < staticCount ? instances.staticTransforms()[index] : instances.dynamicTransforms()[index - staticCount];
+    };
+    const auto boundsAt = [&](std::uint32_t index) -> const assets::BoundingSphere& {
+        return index < staticCount ? instances.staticBounds()[index] : instances.dynamicBounds()[index - staticCount];
+    };
+    // The pipeline the instance draws with; null if this system doesn't draw it.
+    const auto pipelineOf = [&](std::uint32_t index) -> const rhi::Pipeline* {
+        const auto& instance = instanceAt(index);
+        if (!instance.mesh || !instance.material)
+            return nullptr;
+        const bool mirrored = core::hasFlag(transformAt(index).flags, InstanceFlags::Mirrored);
+        return batchPipelines[instance.drawBatch][mirrored ? 1 : 0];
+    };
+    // Whether the system draws the instance and its bounding sphere is in the view, counting it culled if it is not.
+    m_counts = {};
+    const auto visible = [&](std::uint32_t index) -> bool {
+        if (!pipelineOf(index))
+            return false;
+        const auto& bounds = boundsAt(index);
+        if (context.frustum && !context.frustum->intersects(bounds.center, bounds.radius))
+        {
+            ++m_counts.culled;
+            return false;
+        }
+        return true;
+    };
+
     const auto& cmd = context.cmd;
     const rhi::Pipeline* bound{ nullptr };
-    // 'index' counts the static instances, then the dynamic ones, as "PreviousModels" holds them.
-    const auto draw = [&](const Instance& instance, std::uint32_t index) {
-        if (!instance.mesh || !instance.material)
-            return;
-
-        const auto gpuTransform = detail::toGpuTransform(instance.model);
-        const bool mirrored = core::hasFlag(gpuTransform.flags, InstanceFlags::Mirrored);
-        const auto* pipeline = batchPipelines[instance.drawBatch][mirrored ? 1 : 0];
-        if (!pipeline)
-            return;
+    const auto draw = [&](std::uint32_t index) {
+        const auto& instance = instanceAt(index);
+        const auto& gpuTransform = transformAt(index);
+        const auto* pipeline = pipelineOf(index);
+        ++m_counts.drawn;
         if (pipeline != bound)
         {
             cmd.bindPipeline(*pipeline);
@@ -122,16 +151,13 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
         cmd.bindIndexBuffer(m_device->get(instance.mesh->indexBuffer()));
         cmd.drawIndexed(instance.mesh->indexCount());
     };
-    const auto staticInstances = instances.staticInstances();
-    const auto dynamicInstances = instances.dynamicInstances();
-    const auto instanceAt = [&](std::uint32_t index) -> const Instance& {
-        return index < staticInstances.size() ? staticInstances[index] : dynamicInstances[index - staticInstances.size()];
-    };
-    const auto count = static_cast<std::uint32_t>(staticInstances.size() + dynamicInstances.size());
     if (m_technique != Technique::Forward)
     {
         for (std::uint32_t i = 0; i < count; ++i)
-            draw(instanceAt(i), i);
+        {
+            if (visible(i))
+                draw(i);
+        }
         return;
     }
 
@@ -139,15 +165,12 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
     m_order.clear();
     for (std::uint32_t i = 0; i < count; ++i)
     {
-        const auto& instance = instanceAt(i);
-        if (!instance.mesh || !instance.material || !batchPipelines[instance.drawBatch][0])
-            continue;
-        const auto center = detail::worldCenter(instance.model, instance.mesh->bounds().center);
-        m_order.push_back({ .depth = detail::viewDepth(context.view, center), .index = i });
+        if (visible(i))
+            m_order.push_back({ .depth = detail::viewDepth(context.view, boundsAt(i).center), .index = i });
     }
     detail::sortBackToFront(m_order);
     for (const auto& entry : m_order)
-        draw(instanceAt(entry.index), entry.index);
+        draw(entry.index);
 }
 
 auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>

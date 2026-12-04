@@ -12,13 +12,24 @@ import aegis.math;
 
 export namespace aegis::render_passes
 {
+/// @brief What a render system's last render did with the instances of the draw batches it draws: drew them, or culled
+///        them, their bounding sphere outside the view. Instances of other batches, or without a mesh, a material or a
+///        pipeline, count as neither.
+struct DrawCounts
+{
+    std::uint32_t drawn{ 0 };
+    std::uint32_t culled{ 0 };
+};
+
 /// @brief Draws every instance of the frame's InstanceStore whose draw batch its technique draws (drawsBatch: for the
 ///        G-buffer and depth, the unblended batches of one MaterialType; forward, the blended ones), one indexed draw
 ///        each (the CPU-driven path), with its batch's pipeline for its technique (mirrored instances with the
 ///        clockwise one), built for the batch template's surface shader: from cpu_driven/geometry.slang into the
 ///        G-buffer, or depth only for a shadow view; from cpu_driven/forward.slang lit and blended into the scene
 ///        color, with the lighting block of its pass (RenderContext::lighting), back to front by the view depth of each
-///        instance's bounding-sphere centre (RenderContext::view), so the blends compose.
+///        instance's bounding-sphere centre (RenderContext::view), so the blends compose. Skips, for every technique, an
+///        instance whose world bounding sphere (InstanceStore::staticBounds) is outside the view (RenderContext::frustum),
+///        and draws with the transform the store keeps (InstanceStore::staticTransforms).
 class StaticMeshRenderSystem : public RenderSystem
 {
 public:
@@ -39,6 +50,8 @@ public:
 
     [[nodiscard]] auto technique() const noexcept -> Technique { return m_technique; }
     [[nodiscard]] auto pipelines() const noexcept -> const PipelineCache<>& { return m_pipelines; }
+    /// @brief The instances its last render drew and culled.
+    [[nodiscard]] auto counts() const noexcept -> DrawCounts { return m_counts; }
 
 private:
     [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>;
@@ -51,5 +64,6 @@ private:
     rhi::Format m_depthAttachment{ rhi::Format::Unknown };
     PipelineCache<> m_pipelines;
     std::vector<detail::DepthSortedDraw> m_order; // Forward: this frame's draws, back to front (indices: static, then dynamic)
+    DrawCounts m_counts;
 };
 }

@@ -22,6 +22,9 @@ struct RenderContext
     /// @brief The view matrix of the pass's camera (FrameScene::Camera::view), which blended draws sort by
     ///        (detail::sortBackToFront); identity without a camera.
     math::Float4x4 view = math::Float4x4::identity();
+    /// @brief The planes of the pass's view, from the unjittered projection * view of its camera (as
+    ///        CameraData::frustum), which render systems cull instances by; none: draw every instance.
+    std::optional<render_graph::Frustum> frustum;
 };
 
 /// @brief The attachments a pass renders into, which a render system's pipelines must match.

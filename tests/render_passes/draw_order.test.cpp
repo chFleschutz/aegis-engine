@@ -30,19 +30,6 @@ TEST_SUITE("render_passes::draw_order")
         CHECK(detail::viewDepth(view, math::Float3{ 1.0f, -1.0f, 3.0f }) == doctest::Approx(-3.0f));
     }
 
-    TEST_CASE("worldCenter moves the bounding sphere's centre by the model matrix")
-    {
-        // Scaled by 2 and moved by (10, 20, 30): rows of the model matrix with the translation in .w.
-        const auto model = math::Float3x4::fromRows(
-            math::Float4{ 2.0f, 0.0f, 0.0f, 10.0f },
-            math::Float4{ 0.0f, 2.0f, 0.0f, 20.0f },
-            math::Float4{ 0.0f, 0.0f, 2.0f, 30.0f });
-        const auto center = detail::worldCenter(model, math::Float3{ 1.0f, -1.0f, 0.5f });
-        CHECK(center.x == doctest::Approx(12.0f));
-        CHECK(center.y == doctest::Approx(18.0f));
-        CHECK(center.z == doctest::Approx(31.0f));
-    }
-
     TEST_CASE("sortBackToFront draws the deepest first")
     {
         std::vector<detail::DepthSortedDraw> draws{
