@@ -29,13 +29,14 @@ struct TextureUser : scripting::Script
 
 // An asset library on 'device' that bakes environments with Ibl, as the engine's does; with 'jobs', requests load in
 // the background
-auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, std::string>
+auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::optional<std::uint64_t> uploadBudget = std::nullopt)
+    -> std::expected<AssetLibrary, std::string>
 {
     auto created = render_passes::Ibl::create(device);
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    auto library = AssetLibrary::create({
+    AssetLibrary::Desc desc{
         .device = device,
         .framesInFlight = renderer::Renderer::maxFramesInFlight,
         .bakeEnvironment = [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
@@ -48,7 +49,10 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr) -> std:
             return std::move(*environment);
         },
         .jobs = jobs,
-    });
+    };
+    if (uploadBudget)
+        desc.uploadBudget = *uploadBudget;
+    auto library = AssetLibrary::create(desc);
     if (!library)
         return std::unexpected{ describe(library.error()) };
     return std::move(*library);
@@ -410,13 +414,74 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     const auto albedoTexture = background->loadTexture(*albedoFile);
     if (!albedo || !*albedo || albedoTexture.state() != assets::AssetState::Ready || albedo->get() != albedoTexture.get())
         return fail("A requested material file's albedoMap must be the texture its ID loads");
-
     if (auto result = flushAndWait(); !result)
         return result;
+
+    // Under a 1 MB upload budget a requested model uploads part by part, one update and flush per frame, and its parts
+    // stay Pending until the update that publishes the whole model.
+    auto budgeted = createLibrary(*m_device, &jobs, 1024 * 1024);
+    if (!budgeted)
+        return std::unexpected{ std::format("Asset library with a 1 MB upload budget: {}", budgeted.error()) };
+    constexpr std::string_view spheresPath{ "models/metal_rough_spheres/MetalRoughSpheres.gltf" };
+    const auto spheresFile = budgeted->find(spheresPath);
+    if (!spheresFile)
+        return fail(std::format("'{}' has no ID in the database", spheresPath));
+    (void)budgeted->takeReadied();
+    const auto spheres = budgeted->request<assets::Model>(*spheresFile);
+    // The mesh and material parts its sidecar names, which the request reserved
+    std::vector<std::pair<assets::AssetId, std::function<assets::AssetState()>>> spheresParts;
+    for (const auto& entry : budgeted->database().entries())
+    {
+        if (entry.path != spheresPath || entry.key.empty())
+            continue;
+        if (entry.type == assets::StaticMesh::assetType)
+            spheresParts.emplace_back(entry.id, [part = budgeted->reserve<assets::StaticMesh>(entry.id)] { return part.state(); });
+        else if (entry.type == assets::Material::assetType)
+            spheresParts.emplace_back(entry.id, [part = budgeted->reserve<assets::Material>(entry.id)] { return part.state(); });
+    }
+    if (spheresParts.size() < 2)
+        return fail(std::format("The sidecar of '{}' must name its mesh and material parts", spheresPath));
+    std::size_t partialUpdates{ 0 };             // Updates that queued uploads and published nothing: a part of the model
+    std::optional<rhi::TimelineValue> lastBatch; // Of the last flush that submitted a batch
+    const auto spheresDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
+    while (budgeted->jobsInFlight() != 0)
+    {
+        if (std::chrono::steady_clock::now() > spheresDeadline)
+            return fail("A requested model under an upload budget did not publish within 60 s");
+        const auto before = m_device->queuedUploadBytes();
+        budgeted->update();
+        const auto queued = m_device->queuedUploadBytes() - before;
+        auto flushed = m_device->flushUploads();
+        if (!flushed)
+            return fail(std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())));
+        if (*flushed)
+            lastBatch = **flushed;
+        const auto readied = budgeted->takeReadied().reloaded;
+        const bool published = std::ranges::contains(readied, *spheresFile);
+        if (!published && spheres.state() != assets::AssetState::Pending)
+            return fail("A model under an upload budget must stay Pending until the update that publishes it");
+        for (const auto& [id, state] : spheresParts)
+        {
+            if (!published && state() != assets::AssetState::Pending)
+                return fail("A part of a model under an upload budget must stay Pending until the model publishes");
+            if (published && (state() != assets::AssetState::Ready || !std::ranges::contains(readied, id)))
+                return fail("A part of a model under an upload budget must turn ready in the update that publishes the model");
+        }
+        if (!published && readied.empty() && queued != 0)
+            ++partialUpdates;
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+    if (spheres.state() != assets::AssetState::Ready)
+        return fail(std::format("A requested model under an upload budget must turn ready: {}", spheres.slot()->message));
+    if (partialUpdates == 0)
+        return fail("A requested model under a 1 MB upload budget must upload over more than one update");
+    if (lastBatch)
+        (void)m_device->graphicsQueue().wait(*lastBatch);
+
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
                  "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
-                 "published after its texture",
-        parts);
+                 "published after its texture, a model under a 1 MB upload budget published after {} updates of its parts",
+        parts, partialUpdates + 1);
     return {};
 }
 }

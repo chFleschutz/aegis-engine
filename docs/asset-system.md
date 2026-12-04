@@ -466,6 +466,13 @@ slot; a **request** returns at once and the asset is **published** into its slot
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
     never published with some of its textures missing.
+  - *Upload budget (#598):* one `update()` uploads up to `AssetLibrary::Desc::uploadBudget` bytes (default 64 MB,
+    the staging ring's size). It counts the staging bytes it queued (`rhi::Device::queuedUploadBytes`), not time, so
+    the result is the same on every machine. Once the budget is reached it stops, and the jobs left go on in the next
+    update. A model uploads one part per `AssetUpload::stage` call (`assets::ModelUpload`: its meshes, then its
+    textures, then its materials, one at a time). It resumes where it stopped and publishes once its last part is done,
+    so its slots leave Pending together. The first upload of an update goes whatever its size: a part larger than the
+    budget uploads whole, and is logged at info. `load` and `waitForAssets()` ignore the budget.
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
@@ -477,7 +484,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *What stays synchronous:* scene files, material templates (engine content), and a game's type whose loader has no
     `prepare`.
     A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene (#650). Uploads run on the graphics
-    queue (the transfer queue is #391), all of a request's at once (spreading them is #598).
+    queue (the transfer queue is #391); a load uploads all of an asset's parts at once.
 - **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders
   on a worker (`AssetDatabase::walk`, which stamps the files and touches no database), and once the walk is done
   `finishRescan` takes it into the database at the frame's safe point (`AssetDatabase::apply`: it writes the

@@ -69,9 +69,57 @@ public:
     ///        on any thread.
     [[nodiscard]] static auto prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>;
 
-    /// @brief Uploads the textures, meshes and materials of a prepared model: device work only, apart from what
-    ///        Desc::externalTexture does for an external image (Loader::load's default reads its file).
+    /// @brief Uploads the meshes, textures and materials of a prepared model (ModelUpload, whole): device work only,
+    ///        apart from what Desc::externalTexture does for an external image (Loader::load's default reads its file).
     /// @return The model. GPU uploads are queued; they complete with the next Device::flushUploads.
-    [[nodiscard]] static auto upload(const Desc& desc, const PreparedModel& model) -> std::expected<Model, Error>;
+    [[nodiscard]] static auto upload(const Desc& desc, PreparedModel model) -> std::expected<Model, Error>;
+};
+
+/// @brief The upload of a prepared model in parts, so a caller can spread it over frames (the asset library's upload
+///        budget). Each step uploads one part: the meshes first (one per primitive), then the images' textures one at
+///        a time, then the materials one at a time. Loader::upload runs it whole.
+class ModelUpload
+{
+public:
+    /// @brief The upload of 'model', which it keeps; nothing is uploaded before the first step or finish.
+    ModelUpload(const Loader::Desc& desc, PreparedModel model);
+
+    /// @brief Whether no part is left: every one is uploaded, or one failed (finish returns its failure).
+    [[nodiscard]] auto done() const noexcept -> bool;
+    /// @brief The name of the part the next step uploads (a mesh, an image or a material), for a log line; empty when
+    ///        done.
+    [[nodiscard]] auto nextPart() const -> std::string;
+    /// @brief Uploads the next part, if one is left. GPU uploads are queued; they complete with the next
+    ///        Device::flushUploads.
+    auto step() -> void;
+    /// @brief Uploads the parts left and assembles the model. Call it once.
+    /// @return The model, or the failure of the part that failed.
+    [[nodiscard]] auto finish() -> std::expected<Model, Error>;
+
+private:
+    // A primitive of a mesh of the ModelData: one mesh part
+    struct MeshPart
+    {
+        std::size_t mesh;
+        std::size_t primitive;
+    };
+
+    [[nodiscard]] auto partCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto meshName(const MeshPart& part) const -> std::string;
+    auto uploadMesh(const MeshPart& part) -> std::expected<void, Error>;
+    auto uploadTexture(std::size_t image) -> std::expected<void, Error>;
+    auto uploadMaterial(std::size_t material) -> std::expected<void, Error>;
+    auto materialFor(const ModelPrimitive& primitive) -> std::expected<std::shared_ptr<Material>, Error>;
+    auto assemble() -> std::expected<Model, Error>;
+
+    Loader::Desc m_desc;
+    PreparedModel m_prepared;
+    std::vector<MeshPart> m_meshParts;                              // In upload order
+    std::size_t m_next{ 0 };                                        // The next part: a mesh part, then an image, then a material
+    std::optional<Error> m_failure;                                 // The part that failed; no part is uploaded after it
+    std::vector<std::shared_ptr<Texture>> m_textures;               // Per ModelData image; null if left out
+    std::vector<std::vector<std::shared_ptr<StaticMesh>>> m_meshes; // Per ModelData mesh, one per primitive
+    std::vector<std::shared_ptr<Material>> m_materials;             // Per ModelData material
+    std::shared_ptr<Material> m_defaultMaterial;                    // For primitives without one
 };
 }

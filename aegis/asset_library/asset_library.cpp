@@ -35,9 +35,9 @@ public:
     using Prepared = std::expected<T, std::string>;
 
     // 'device' and 'bakeEnvironment' are null and empty for a library without a device; with 'jobs', requests load in
-    // the background
+    // the background, uploading 'uploadBudget' bytes per update at most
     Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
-        assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs) :
+        assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs, std::uint64_t uploadBudget) :
         m_device{ device },
         m_framesInFlight{ framesInFlight },
         m_defaults{ std::move(defaults) },
@@ -45,6 +45,7 @@ public:
         m_database{ std::move(database) },
         m_importCache{ std::move(importCache) },
         m_jobs{ jobs },
+        m_uploadBudget{ uploadBudget },
         m_cache{ jobs }
     {
     }
@@ -127,6 +128,22 @@ public:
     }
     [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return m_importCache; }
     [[nodiscard]] auto cache() -> AssetCache& { return m_cache; }
+
+    // Publishes the finished requests while the uploads this call queued stay under the budget. The first upload goes
+    // whatever its size, so a part larger than the budget still makes progress.
+    auto update() -> void
+    {
+        if (!m_device)
+        {
+            (void)m_cache.update();
+            return;
+        }
+        const auto start = m_device->queuedUploadBytes();
+        (void)m_cache.update([this, start] {
+            const auto queued = m_device->queuedUploadBytes() - start;
+            return queued == 0 || queued < m_uploadBudget;
+        });
+    }
 
     // Registers the asset loaders of the engine's asset types. Without a device, the GPU types' loads fail.
     [[nodiscard]] auto registerLoaders() -> std::expected<void, AssetLibraryError>
@@ -666,11 +683,12 @@ private:
                 auto model = std::make_shared<PreparedModelFile>(std::move(*prepared));
                 return AssetUpload<assets::Model>{
                     .request = [this, id, model] { return requestExternalImages(id, model->model.model); },
+                    .stage = [this, model] { return uploadModelPart(*model); },
                     .upload = [this, id, model, sidecar]() -> Loaded<assets::Model> {
                         const auto found = uploadEntry(id);
                         if (!found)
                             return std::unexpected{ found.error() };
-                        return uploadModel(*found, std::move(*model), std::move(*sidecar));
+                        return uploadModel(*found, *model, std::move(*sidecar));
                     },
                 };
             },
@@ -906,10 +924,11 @@ private:
     // A model file's import with the CPU work of its upload done, and what registerParts names its parts by.
     struct PreparedModelFile
     {
-        assets::PreparedModel model;
-        assets::SubAssetKeys keys;          // The keys so far: the embedded images' (imageKeys)
-        std::vector<std::string> imageKeys; // assets::embeddedImageKeys
-        detail::ModelShape shape;           // detail::modelShape of the import
+        assets::PreparedModel model;               // Moved into 'upload' once it begins
+        assets::SubAssetKeys keys;                 // The keys so far: the embedded images' (imageKeys)
+        std::vector<std::string> imageKeys;        // assets::embeddedImageKeys
+        detail::ModelShape shape;                  // detail::modelShape of the import
+        std::optional<assets::ModelUpload> upload; // Its GPU objects, part by part (modelUpload)
     };
 
     auto loadModel(AssetId id) -> Loaded<assets::Model>
@@ -928,7 +947,7 @@ private:
             return std::unexpected{ std::move(prepared.error()) };
         // External images are textures of their own, loaded and shared by their own IDs
         assets::resolveExternalImages(m_database, entry, prepared->model.model);
-        return uploadModel(entry, std::move(*prepared), std::move(sidecar));
+        return uploadModel(entry, *prepared, std::move(sidecar));
     }
 
     // The import of the model file 'entry' at 'path' from the import cache, with the keys and settings of its embedded
@@ -951,15 +970,40 @@ private:
         return PreparedModelFile{ .model = std::move(*model), .keys = std::move(keys), .imageKeys = std::move(*imageKeys), .shape = std::move(shape) };
     }
 
-    // Uploads a prepared model file, whose sidecar is 'sidecar' and whose external images are resolved
-    // (assets::resolveExternalImages), and registers its parts. A request published its external textures already.
-    auto uploadModel(const assets::AssetEntry& entry, PreparedModelFile prepared, ModelSidecar sidecar) -> Loaded<assets::Model>
+    // The upload of a prepared model file's GPU objects, begun on first use: its external images are resolved
+    // (assets::resolveExternalImages), and a request published their textures already.
+    auto modelUpload(PreparedModelFile& prepared) -> assets::ModelUpload&
     {
-        const auto externalTexture = [this](const assets::ModelImage& image) {
-            return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
-        };
-        auto model = assets::Loader::upload({ .device = *m_device, .defaults = m_defaults, .framesInFlight = m_framesInFlight, .externalTexture = externalTexture },
-            prepared.model);
+        if (!prepared.upload)
+        {
+            const auto externalTexture = [this](const assets::ModelImage& image) {
+                return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
+            };
+            prepared.upload.emplace(assets::Loader::Desc{ .device = *m_device, .defaults = m_defaults, .framesInFlight = m_framesInFlight, .externalTexture = externalTexture },
+                std::move(prepared.model));
+        }
+        return *prepared.upload;
+    }
+
+    // Uploads the next part of a requested model (AssetUpload::stage), logging one larger than the upload budget.
+    // @return Whether no part is left.
+    auto uploadModelPart(PreparedModelFile& prepared) -> bool
+    {
+        auto& upload = modelUpload(prepared);
+        if (upload.done())
+            return true;
+        const auto part = upload.nextPart();
+        const auto before = m_device->queuedUploadBytes();
+        upload.step();
+        if (const auto bytes = m_device->queuedUploadBytes() - before; bytes > m_uploadBudget)
+            log::info("The model part '{}' uploads {} bytes, more than the upload budget of {}: it goes whole, in one frame", part, bytes, m_uploadBudget);
+        return upload.done();
+    }
+
+    // Uploads what is left of a prepared model file, whose sidecar is 'sidecar' (modelUpload), and registers its parts.
+    auto uploadModel(const assets::AssetEntry& entry, PreparedModelFile& prepared, ModelSidecar sidecar) -> Loaded<assets::Model>
+    {
+        auto model = modelUpload(prepared).finish();
         if (!model)
             return std::unexpected{ assets::describe(model.error()) };
 
@@ -1264,7 +1308,8 @@ private:
     EnvironmentBaker m_bakeEnvironment; // Empty for a library without a device, or without a baker
     assets::AssetDatabase m_database;
     assets::ImportCache m_importCache;
-    core::JobSystem* m_jobs; // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
+    core::JobSystem* m_jobs;      // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
+    std::uint64_t m_uploadBudget; // Desc::uploadBudget
     // A rescan's walk (beginRescan): its job and the result the job writes, which finishRescan reads once it is done
     using WalkResult = std::expected<assets::AssetDatabase::Walk, assets::Error>;
     struct PendingWalk
@@ -1386,7 +1431,7 @@ auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, Asset
         return makeError(AssetLibraryErrorCode::CreateFailed, defaults.error(), "failed to create the default assets");
 
     auto impl = std::make_unique<Impl>(&desc.device, desc.framesInFlight, std::move(*defaults), desc.bakeEnvironment, std::move(*database),
-        openImportCache(desc.sources), desc.jobs);
+        openImportCache(desc.sources), desc.jobs, desc.uploadBudget);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
@@ -1398,7 +1443,7 @@ auto AssetLibrary::create(const Sources& sources, core::JobSystem* jobs) -> std:
     auto database = scanSources(sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), jobs);
+    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), jobs, 0);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
@@ -1436,6 +1481,11 @@ auto AssetLibrary::finishRescan() -> std::optional<std::expected<assets::SourceC
 auto AssetLibrary::reload(const assets::SourceChanges& changes) -> ReloadResult
 {
     return m_impl->reload(changes);
+}
+
+auto AssetLibrary::update() -> void
+{
+    m_impl->update();
 }
 
 auto AssetLibrary::takeReadied() -> ReloadResult

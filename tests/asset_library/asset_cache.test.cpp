@@ -615,6 +615,54 @@ auto registerBackgroundLoaders(AssetCache& cache) -> void
         },
     }));
 }
+
+// An asset whose upload goes in parts (a model's meshes, textures and materials): it records how many parts its stage
+// step uploaded and how many its upload did.
+struct Scroll
+{
+    static constexpr std::string_view assetType{ "Scroll" };
+
+    int staged{ 0 };
+    int uploaded{ 0 };
+};
+
+constexpr assets::AssetId scroll{ 0x4444 };
+constexpr int scrollParts{ 3 };
+
+auto registerScrollLoader(AssetCache& cache) -> void
+{
+    REQUIRE(cache.registerLoader<Scroll>({
+        .load = [](assets::AssetId) -> Loaded<Scroll> { return std::unexpected{ "requested only" }; },
+        .prepare = [](assets::AssetId) -> std::expected<AssetJob<Scroll>, std::string> {
+            return AssetJob<Scroll>{ .run = []() -> std::expected<AssetUpload<Scroll>, std::string> {
+                auto staged = std::make_shared<int>(0);
+                return AssetUpload<Scroll>{
+                    .stage = [staged] { return ++*staged == scrollParts; },
+                    .upload = [staged]() -> Loaded<Scroll> {
+                        return std::make_shared<Scroll>(Scroll{ .staged = *staged, .uploaded = scrollParts - *staged });
+                    },
+                };
+            } };
+        },
+    }));
+}
+
+// A budget of one upload or one part per update: update(budget()) asks it, and 'asked' counts how often.
+struct OnePartBudget
+{
+    int asked{ 0 };
+    bool given{ false };
+
+    auto budget() -> std::function<bool()>
+    {
+        asked = 0;
+        given = false;
+        return [this] {
+            ++asked;
+            return !std::exchange(given, true);
+        };
+    }
+};
 }
 
 TEST_SUITE("AssetCache::request")
@@ -675,6 +723,109 @@ TEST_SUITE("AssetCache::request")
         CHECK(cache.jobsInFlight() == 0);
         CHECK(cache.slotCount() == 0);
         CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("An update with a budget uploads an asset part by part and publishes it with its last part")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerScrollLoader(cache);
+        const auto requested = cache.request<Scroll>(scroll);
+
+        // The state after each update that uploaded a part (its job finished), and whether it readied the scroll
+        OnePartBudget onePart;
+        std::vector<assets::AssetState> states;
+        std::vector<bool> readied;
+        for (int update = 0; update < 10'000 && states.size() < scrollParts; ++update)
+        {
+            (void)cache.update(onePart.budget());
+            if (onePart.asked == 0)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                continue;
+            }
+            states.push_back(requested.state());
+            readied.push_back(!cache.takeReadied().empty());
+        }
+        CHECK(states == std::vector{ assets::AssetState::Pending, assets::AssetState::Pending, assets::AssetState::Ready });
+        CHECK(readied == std::vector{ false, false, true });
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK(requested->staged == scrollParts); // Every part in the stage step, none left for the upload
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A budget that runs out stops the update, and the next request waits for the next one")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+        constexpr assets::AssetId other{ 0x5555 };
+        const auto first = cache.request<Dialogue>(hello);
+        const auto second = cache.request<Dialogue>(other);
+
+        OnePartBudget onePart;
+        for (int update = 0; update < 10'000 && cache.jobsInFlight() != 0; ++update)
+        {
+            (void)cache.update(onePart.budget());
+            CHECK(cache.takeReadied().size() <= 1); // One upload per update
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK(first.state() == assets::AssetState::Ready);
+        CHECK(second.state() == assets::AssetState::Ready);
+    }
+
+    TEST_CASE("An update whose budget is spent still drops the loads nobody holds")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+        constexpr assets::AssetId other{ 0x5555 };
+        const auto held = cache.request<Dialogue>(hello);
+        (void)cache.request<Dialogue>(other); // Requested after 'hello', and let go at once
+
+        const auto spent = [] { return false; };
+        for (int update = 0; update < 10'000 && cache.find<Dialogue>(other); ++update)
+        {
+            (void)cache.update(spent);
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK_FALSE(cache.find<Dialogue>(other)); // Dropped behind a job the budget held back
+        CHECK(held.state() == assets::AssetState::Pending);
+        CHECK(cache.jobsInFlight() == 1);
+    }
+
+    TEST_CASE("waitForAll and a load ignore the budget and upload the parts left at once")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerScrollLoader(cache);
+
+        SUBCASE("waitForAll")
+        {
+            const auto requested = cache.request<Scroll>(scroll);
+            cache.waitForAll();
+            REQUIRE(requested.state() == assets::AssetState::Ready);
+            CHECK(requested->staged == 0);
+            CHECK(requested->uploaded == scrollParts);
+        }
+        SUBCASE("A load of a partly uploaded asset")
+        {
+            const auto requested = cache.request<Scroll>(scroll);
+            OnePartBudget onePart;
+            for (int update = 0; update < 10'000 && onePart.asked == 0; ++update)
+            {
+                (void)cache.update(onePart.budget());
+                if (onePart.asked == 0)
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+            }
+            CHECK(requested.state() == assets::AssetState::Pending);
+            const auto loaded = cache.load<Scroll>(scroll);
+            REQUIRE(loaded.state() == assets::AssetState::Ready);
+            CHECK(loaded.get() == requested.get());
+            CHECK(loaded->staged == 1);
+            CHECK(loaded->uploaded == scrollParts - 1);
+            CHECK(cache.jobsInFlight() == 0);
+        }
     }
 
     TEST_CASE("Without a job system a request is a load")

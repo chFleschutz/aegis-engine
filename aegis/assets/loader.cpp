@@ -20,179 +20,202 @@ auto textureData(const ModelImage& image, bool srgb, const ImportCache* importCa
         return std::unexpected{ std::move(loaded.error()) };
     return std::move(loaded->texture);
 }
+}
 
-/// @brief The GPU objects of one PreparedModel: textures, meshes and materials, indexed like its data.
-class ModelUpload
+ModelUpload::ModelUpload(const Loader::Desc& desc, PreparedModel model) :
+    m_desc{ desc },
+    m_prepared{ std::move(model) }
 {
-public:
-    ModelUpload(const Loader::Desc& desc, const PreparedModel& prepared) :
-        m_desc{ desc },
-        m_prepared{ prepared },
-        m_model{ prepared.model }
+    const auto& data = m_prepared.model;
+    for (std::size_t mesh = 0; mesh < data.meshes.size(); ++mesh)
     {
+        for (std::size_t primitive = 0; primitive < data.meshes[mesh].primitives.size(); ++primitive)
+            m_meshParts.push_back({ .mesh = mesh, .primitive = primitive });
     }
+    m_meshes.resize(data.meshes.size());
+    m_textures.reserve(data.images.size());
+    m_materials.reserve(data.materials.size());
+}
 
-    auto run() -> std::expected<Model, Error>
-    {
-        // Meshes before textures, as the loader always did: queuing the texture uploads first made the
-        // CPU-driven --mutate-scene run lose the device.
-        if (auto result = uploadMeshes(); !result)
-            return std::unexpected{ result.error() };
-        if (auto result = uploadTextures(); !result)
-            return std::unexpected{ result.error() };
-        if (auto result = uploadMaterials(); !result)
-            return std::unexpected{ result.error() };
-        return assemble();
-    }
+auto ModelUpload::done() const noexcept -> bool
+{
+    return m_failure.has_value() || m_next == partCount();
+}
 
-private:
-    auto uploadTextures() -> std::expected<void, Error>
+auto ModelUpload::nextPart() const -> std::string
+{
+    if (done())
+        return {};
+    if (m_next < m_meshParts.size())
+        return meshName(m_meshParts[m_next]);
+    const auto image = m_next - m_meshParts.size();
+    if (image < m_prepared.model.images.size())
+        return m_prepared.model.images[image].name;
+    return m_prepared.model.materials[image - m_prepared.model.images.size()].name;
+}
+
+auto ModelUpload::step() -> void
+{
+    if (done())
+        return;
+    // Meshes before textures, as the loader always did: queuing the texture uploads first made the
+    // CPU-driven --mutate-scene run lose the device.
+    const auto uploaded = [this] {
+        if (m_next < m_meshParts.size())
+            return uploadMesh(m_meshParts[m_next]);
+        const auto image = m_next - m_meshParts.size();
+        if (image < m_prepared.model.images.size())
+            return uploadTexture(image);
+        return uploadMaterial(image - m_prepared.model.images.size());
+    }();
+    if (!uploaded)
+        m_failure = uploaded.error();
+    ++m_next;
+}
+
+auto ModelUpload::finish() -> std::expected<Model, Error>
+{
+    while (!done())
+        step();
+    if (m_failure)
+        return std::unexpected{ *m_failure };
+    return assemble();
+}
+
+auto ModelUpload::partCount() const noexcept -> std::size_t
+{
+    return m_meshParts.size() + m_prepared.model.images.size() + m_prepared.model.materials.size();
+}
+
+auto ModelUpload::meshName(const MeshPart& part) const -> std::string
+{
+    const auto& mesh = m_prepared.model.meshes[part.mesh];
+    return m_prepared.model.rootMesh == part.mesh ? mesh.name : std::format("{}_{}", mesh.name, part.primitive);
+}
+
+auto ModelUpload::uploadMesh(const MeshPart& part) -> std::expected<void, Error>
+{
+    const auto& primitive = m_prepared.model.meshes[part.mesh].primitives[part.primitive];
+    auto staticMesh = StaticMesh::create(m_desc.device, primitive.mesh, meshName(part));
+    if (!staticMesh)
+        return std::unexpected{ staticMesh.error() };
+    m_meshes[part.mesh].push_back(std::move(*staticMesh));
+    return {};
+}
+
+auto ModelUpload::uploadTexture(std::size_t index) -> std::expected<void, Error>
+{
+    const auto& image = m_prepared.model.images[index];
+    if (!image.uri.empty())
     {
-        m_textures.reserve(m_model.images.size());
-        for (std::size_t i = 0; i < m_model.images.size(); ++i)
-        {
-            const auto& image = m_model.images[i];
-            if (!image.uri.empty())
-            {
-                m_textures.push_back(m_desc.externalTexture ? m_desc.externalTexture(image) : nullptr);
-                continue;
-            }
-            const auto* data = i < m_prepared.textures.size() && m_prepared.textures[i] ? &*m_prepared.textures[i] : nullptr;
-            if (!data)
-            {
-                m_textures.push_back(nullptr); // Left out by prepare, which logged it
-                continue;
-            }
-            auto texture = Texture::create(m_desc.device, *data, image.name, modelSamplerDesc(image.sampler));
-            if (!texture)
-                return std::unexpected{ texture.error() };
-            m_textures.push_back(std::move(*texture));
-        }
+        m_textures.push_back(m_desc.externalTexture ? m_desc.externalTexture(image) : nullptr);
         return {};
     }
-
-    auto uploadMeshes() -> std::expected<void, Error>
+    const auto& textures = m_prepared.textures;
+    const auto* data = index < textures.size() && textures[index] ? &*textures[index] : nullptr;
+    if (!data)
     {
-        m_meshes.resize(m_model.meshes.size());
-        for (std::size_t meshIndex = 0; meshIndex < m_model.meshes.size(); ++meshIndex)
-        {
-            const auto& mesh = m_model.meshes[meshIndex];
-            const bool isRootMesh = m_model.rootMesh == meshIndex;
-            for (std::size_t primitiveIndex = 0; primitiveIndex < mesh.primitives.size(); ++primitiveIndex)
-            {
-                const auto name = isRootMesh ? mesh.name : std::format("{}_{}", mesh.name, primitiveIndex);
-                auto staticMesh = StaticMesh::create(m_desc.device, mesh.primitives[primitiveIndex].mesh, name);
-                if (!staticMesh)
-                    return std::unexpected{ staticMesh.error() };
-                m_meshes[meshIndex].push_back(std::move(*staticMesh));
-            }
-        }
+        m_textures.push_back(nullptr); // Left out by prepare, which logged it
         return {};
     }
+    auto texture = Texture::create(m_desc.device, *data, image.name, modelSamplerDesc(image.sampler));
+    if (!texture)
+        return std::unexpected{ texture.error() };
+    m_textures.push_back(std::move(*texture));
+    return {};
+}
 
-    auto uploadMaterials() -> std::expected<void, Error>
+auto ModelUpload::uploadMaterial(std::size_t index) -> std::expected<void, Error>
+{
+    const auto& data = m_prepared.model.materials[index];
+    auto material = Material::create(m_desc.device, m_desc.defaults.pbrTemplate, m_desc.framesInFlight);
+    if (!material)
+        return std::unexpected{ material.error() };
+
+    auto& instance = **material;
+    struct Override
     {
-        m_materials.reserve(m_model.materials.size());
-        for (const auto& data : m_model.materials)
+        const char* name;
+        MaterialValue value;
+    };
+    std::vector<Override> overrides{
+        { pbr::albedo, math::Float3{ data.baseColor } },
+        { pbr::alpha, data.baseColor.w },
+        { pbr::alphaCutoff, data.alphaCutoff },
+        { pbr::metallic, data.metallic },
+        { pbr::roughness, data.roughness },
+        { pbr::emissive, data.emissive },
+    };
+    const auto addTexture = [&](const char* parameter, const std::optional<std::uint32_t>& image) {
+        if (image && m_textures[*image])
+            overrides.push_back(Override{ parameter, m_textures[*image] });
+    };
+    addTexture(pbr::albedoMap, data.baseColorImage);
+    addTexture(pbr::metalRoughnessMap, data.metalRoughnessImage);
+    addTexture(pbr::normalMap, data.normalImage);
+    addTexture(pbr::ambientOcclusionMap, data.occlusionImage);
+    addTexture(pbr::emissiveMap, data.emissiveImage);
+
+    for (auto& [name, value] : overrides)
+    {
+        if (auto set = instance.setParameter(name, std::move(value)); !set)
+            return std::unexpected{ set.error() };
+    }
+
+    const auto modes = modelMaterialModes(data);
+    instance.setAlphaMode(modes.alphaMode);
+    instance.setCullMode(modes.cullMode);
+
+    m_materials.emplace_back(std::move(*material));
+    return {};
+}
+
+auto ModelUpload::materialFor(const ModelPrimitive& primitive) -> std::expected<std::shared_ptr<Material>, Error>
+{
+    if (primitive.material)
+        return m_materials[*primitive.material];
+    // One default material per load, created when the first primitive needs it.
+    if (!m_defaultMaterial)
+    {
+        auto material = m_desc.defaults.createPbrMaterial(m_desc.device, m_desc.framesInFlight);
+        if (!material)
+            return std::unexpected{ material.error() };
+        m_defaultMaterial = std::move(*material);
+    }
+    return m_defaultMaterial;
+}
+
+auto ModelUpload::assemble() -> std::expected<Model, Error>
+{
+    const auto& data = m_prepared.model;
+    Model model{
+        .name = data.name,
+        .rootRotation = data.rootRotation,
+        .rootMesh = data.rootMesh,
+        .nodes = data.nodes,
+    };
+    for (std::size_t i = 0; i < data.images.size(); ++i)
+    {
+        if (data.images[i].uri.empty())
+            model.textures.push_back({ data.images[i].name, m_textures[i] });
+    }
+    for (std::size_t i = 0; i < data.materials.size(); ++i)
+        model.materials.push_back({ data.materials[i].name, m_materials[i] });
+    model.meshes.reserve(data.meshes.size());
+    for (std::size_t meshIndex = 0; meshIndex < data.meshes.size(); ++meshIndex)
+    {
+        const auto& primitives = data.meshes[meshIndex].primitives;
+        auto& mesh = model.meshes.emplace_back(ModelGpuMesh{ .name = data.meshes[meshIndex].name });
+        for (std::size_t i = 0; i < primitives.size(); ++i)
         {
-            auto material = Material::create(m_desc.device, m_desc.defaults.pbrTemplate, m_desc.framesInFlight);
+            auto material = materialFor(primitives[i]);
             if (!material)
                 return std::unexpected{ material.error() };
-
-            auto& instance = **material;
-            struct Override
-            {
-                const char* name;
-                MaterialValue value;
-            };
-            std::vector<Override> overrides{
-                { pbr::albedo, math::Float3{ data.baseColor } },
-                { pbr::alpha, data.baseColor.w },
-                { pbr::alphaCutoff, data.alphaCutoff },
-                { pbr::metallic, data.metallic },
-                { pbr::roughness, data.roughness },
-                { pbr::emissive, data.emissive },
-            };
-            const auto addTexture = [&](const char* parameter, const std::optional<std::uint32_t>& image) {
-                if (image && m_textures[*image])
-                    overrides.push_back(Override{ parameter, m_textures[*image] });
-            };
-            addTexture(pbr::albedoMap, data.baseColorImage);
-            addTexture(pbr::metalRoughnessMap, data.metalRoughnessImage);
-            addTexture(pbr::normalMap, data.normalImage);
-            addTexture(pbr::ambientOcclusionMap, data.occlusionImage);
-            addTexture(pbr::emissiveMap, data.emissiveImage);
-
-            for (auto& [name, value] : overrides)
-            {
-                if (auto set = instance.setParameter(name, std::move(value)); !set)
-                    return std::unexpected{ set.error() };
-            }
-
-            const auto modes = modelMaterialModes(data);
-            instance.setAlphaMode(modes.alphaMode);
-            instance.setCullMode(modes.cullMode);
-
-            m_materials.emplace_back(std::move(*material));
+            mesh.primitives.push_back({ .mesh = AssetRef<StaticMesh>::ready({}, m_meshes[meshIndex][i]),
+                .material = AssetRef<Material>::ready({}, std::move(*material)) });
         }
-        return {};
     }
-
-    auto materialFor(const ModelPrimitive& primitive) -> std::expected<std::shared_ptr<Material>, Error>
-    {
-        if (primitive.material)
-            return m_materials[*primitive.material];
-        // One default material per load, created when the first primitive needs it.
-        if (!m_defaultMaterial)
-        {
-            auto material = m_desc.defaults.createPbrMaterial(m_desc.device, m_desc.framesInFlight);
-            if (!material)
-                return std::unexpected{ material.error() };
-            m_defaultMaterial = std::move(*material);
-        }
-        return m_defaultMaterial;
-    }
-
-    auto assemble() -> std::expected<Model, Error>
-    {
-        Model model{
-            .name = m_model.name,
-            .rootRotation = m_model.rootRotation,
-            .rootMesh = m_model.rootMesh,
-            .nodes = m_model.nodes,
-        };
-        for (std::size_t i = 0; i < m_model.images.size(); ++i)
-        {
-            if (m_model.images[i].uri.empty())
-                model.textures.push_back({ m_model.images[i].name, m_textures[i] });
-        }
-        for (std::size_t i = 0; i < m_model.materials.size(); ++i)
-            model.materials.push_back({ m_model.materials[i].name, m_materials[i] });
-        model.meshes.reserve(m_model.meshes.size());
-        for (std::size_t meshIndex = 0; meshIndex < m_model.meshes.size(); ++meshIndex)
-        {
-            const auto& primitives = m_model.meshes[meshIndex].primitives;
-            auto& mesh = model.meshes.emplace_back(ModelGpuMesh{ .name = m_model.meshes[meshIndex].name });
-            for (std::size_t i = 0; i < primitives.size(); ++i)
-            {
-                auto material = materialFor(primitives[i]);
-                if (!material)
-                    return std::unexpected{ material.error() };
-                mesh.primitives.push_back({ .mesh = AssetRef<StaticMesh>::ready({}, m_meshes[meshIndex][i]),
-                    .material = AssetRef<Material>::ready({}, std::move(*material)) });
-            }
-        }
-        return model;
-    }
-
-    const Loader::Desc& m_desc;
-    const PreparedModel& m_prepared;
-    const ModelData& m_model;                                       // m_prepared's
-    std::vector<std::shared_ptr<Texture>> m_textures;               // Per ModelData image; null if left out
-    std::vector<std::vector<std::shared_ptr<StaticMesh>>> m_meshes; // Per ModelData mesh, one per primitive
-    std::vector<std::shared_ptr<Material>> m_materials;             // Per ModelData material
-    std::shared_ptr<Material> m_defaultMaterial;                    // For primitives without one
-};
+    return model;
 }
 
 auto modelMaterialModes(const ModelMaterial& material) noexcept -> ModelMaterialModes
@@ -242,7 +265,7 @@ auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::e
     if (!model)
         return std::unexpected{ std::move(model.error()) };
     if (desc.externalTexture)
-        return upload(desc, *model);
+        return upload(desc, std::move(*model));
 
     auto withFiles = desc;
     withFiles.externalTexture = [&desc, directory = path.parent_path()](const ModelImage& image) -> std::shared_ptr<Texture> {
@@ -255,7 +278,7 @@ auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::e
         }
         return std::move(*texture);
     };
-    return upload(withFiles, *model);
+    return upload(withFiles, std::move(*model));
 }
 
 auto Loader::prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>
@@ -282,8 +305,8 @@ auto Loader::prepare(ModelData model, const ImportCache* importCache) -> std::ex
     return prepared;
 }
 
-auto Loader::upload(const Desc& desc, const PreparedModel& model) -> std::expected<Model, Error>
+auto Loader::upload(const Desc& desc, PreparedModel model) -> std::expected<Model, Error>
 {
-    return ModelUpload{ desc, model }.run();
+    return ModelUpload{ desc, std::move(model) }.finish();
 }
 }
