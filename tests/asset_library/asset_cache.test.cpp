@@ -774,6 +774,26 @@ TEST_SUITE("AssetCache::request")
         CHECK(second.state() == assets::AssetState::Ready);
     }
 
+    TEST_CASE("An update whose budget is spent still drops the loads nobody holds")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+        constexpr assets::AssetId other{ 0x5555 };
+        const auto held = cache.request<Dialogue>(hello);
+        (void)cache.request<Dialogue>(other); // Requested after 'hello', and let go at once
+
+        const auto spent = [] { return false; };
+        for (int update = 0; update < 10'000 && cache.find<Dialogue>(other); ++update)
+        {
+            (void)cache.update(spent);
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK_FALSE(cache.find<Dialogue>(other)); // Dropped behind a job the budget held back
+        CHECK(held.state() == assets::AssetState::Pending);
+        CHECK(cache.jobsInFlight() == 1);
+    }
+
     TEST_CASE("waitForAll and a load ignore the budget and upload the parts left at once")
     {
         core::JobSystem jobs{ { .threads = 2 } };

@@ -272,8 +272,9 @@ public:
     ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied.
     ///
     ///        'withinBudget', if given, is asked before each upload and before each part of one (AssetUpload::stage):
-    ///        once it says no, the update stops, and the jobs left, a partly uploaded one included, go on in the next
-    ///        update. An upload whose last part is done publishes at once, so its slots leave Pending together.
+    ///        once it says no, the update uploads nothing more (it still drops), and the jobs left, a partly uploaded one
+    ///        included, go on in the next update. An upload whose last part is done publishes at once, so its slots
+    ///        leave Pending together.
     /// @return How many jobs it published or dropped.
     auto update(const std::function<bool()>& withinBudget = {}) -> std::size_t;
 

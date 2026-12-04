@@ -31,6 +31,7 @@ auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_
 {
     m_mainThread.assertSameThread();
     std::size_t handled = 0;
+    bool spent = false; // The budget ran out: the rest only drops what nobody wants, which uploads nothing
     // A copy: a publish may request more, or finish others (an upload that loads)
     const auto entries = m_inFlight;
     for (const auto& entry : entries)
@@ -43,6 +44,8 @@ auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_
             ++handled;
             continue;
         }
+        if (spent)
+            continue;
         requestWaits(*entry);
         if (waiting(*entry))
             continue;
@@ -50,12 +53,14 @@ auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_
         {
             // Part by part while the budget lasts; an upload without parts is one. What a part logs is about its asset.
             const log::SubjectScope subject{ log::Subject::asset(entry->asset.id.value) };
-            while (!entry->staged && !entry->finished)
+            while (!entry->staged && !entry->finished && !spent)
             {
-                if (!withinBudget())
-                    return handled;
-                entry->staged = entry->stage();
+                spent = !withinBudget();
+                if (!spent)
+                    entry->staged = entry->stage();
             }
+            if (spent)
+                continue;
         }
         if (!entry->finished)
             publish(entry);

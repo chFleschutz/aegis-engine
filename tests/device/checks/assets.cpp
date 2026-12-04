@@ -458,6 +458,8 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
             lastBatch = **flushed;
         const auto readied = budgeted->takeReadied().reloaded;
         const bool published = std::ranges::contains(readied, *spheresFile);
+        if (!published && spheres.state() != assets::AssetState::Pending)
+            return fail("A model under an upload budget must stay Pending until the update that publishes it");
         for (const auto& [id, state] : spheresParts)
         {
             if (!published && state() != assets::AssetState::Pending)
