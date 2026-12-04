@@ -27,6 +27,12 @@ auto wrongShape(std::string_view expected, const Node& node) -> std::unexpected<
     return makeError(ErrorCode::TypeMismatch, std::format("expected {}, got {}", expected, nodeKindName(node.kind)));
 }
 
+// An asset or entity reference: an ID, 0 for none, written as null.
+auto isReference(FieldKind kind) -> bool
+{
+    return kind == FieldKind::AssetRef || kind == FieldKind::EntityRef;
+}
+
 // JSON has no infinity or NaN; to_chars writes them as "inf" and "nan".
 auto finiteNumber(std::string text) -> std::expected<Node, Error>
 {
@@ -106,7 +112,7 @@ auto Node::rename(std::string_view from, std::string to) -> bool
 
 auto toNode(FieldKind kind, const Value& value, std::span<const EnumEntry> enumEntries) -> std::expected<Node, Error>
 {
-    if (kind == FieldKind::AssetRef)
+    if (isReference(kind))
     {
         if (auto* id = std::get_if<std::uint64_t>(&value); id && *id == 0)
             return Node{};
@@ -125,7 +131,8 @@ auto toNode(FieldKind kind, const Value& value, std::span<const EnumEntry> enumE
     case FieldKind::Double: return finiteNumber(std::move(*text));
     case FieldKind::String:
     case FieldKind::Enum:
-    case FieldKind::AssetRef: return Node::makeString(std::move(*text));
+    case FieldKind::AssetRef:
+    case FieldKind::EntityRef: return Node::makeString(std::move(*text));
     case FieldKind::Vec2:
     case FieldKind::Vec3:
     case FieldKind::Vec4:
@@ -179,12 +186,13 @@ auto fromNode(FieldKind kind, const Node& node, std::span<const EnumEntry> enumE
         return fromText(kind, text, enumEntries);
     }
 
-    if (kind == FieldKind::AssetRef && node.kind == Node::Kind::Null)
+    const std::string_view idName = kind == FieldKind::AssetRef ? "an asset ID" : "an entity ID";
+    if (isReference(kind) && node.kind == Node::Kind::Null)
         return Value{ std::uint64_t{ 0 } };
     if (node.kind != Node::Kind::String)
-        return wrongShape(kind == FieldKind::AssetRef ? "an asset ID or null" : "a string", node);
-    if (kind == FieldKind::AssetRef && node.text.empty())
-        return makeError(ErrorCode::ParseError, "an asset ID is 16 lowercase hex digits (null for none)");
+        return wrongShape(isReference(kind) ? std::format("{} or null", idName) : "a string", node);
+    if (isReference(kind) && node.text.empty())
+        return makeError(ErrorCode::ParseError, std::format("{} is 16 lowercase hex digits (null for none)", idName));
     return fromText(kind, node.text, enumEntries);
 }
 }

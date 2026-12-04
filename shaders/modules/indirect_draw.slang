@@ -56,6 +56,15 @@ namespace indirectDraw
     {
         public uint offset;
         public uint count;
+        public uint drawsGeometry; // 1 when the views' G-buffer and depth passes draw the batch, 0 for a blended one
+    }
+
+    /// A view's "CullCounts" (render_passes::CullCountsData): the instances of the batches its geometry pass draws
+    /// that culling found inside its frustum, and outside it.
+    public struct CullCounts
+    {
+        public uint drawn;
+        public uint culled;
     }
 
     /// VkDrawMeshTasksIndirectCommandEXT. Culling writes one per instance; it launches no task group for a culled one.

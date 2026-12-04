@@ -173,6 +173,10 @@ _Avoid_: froxel, light tile
 An entity's identity that a file can hold (`StableId`): a 64-bit value, unique within its world and never zero, that stays the same across saving and loading, undo and the play world's copy. Selection, commands and overrides name entities by it.
 _Avoid_: entity ID, GUID, UUID
 
+**Entity reference**:
+A field that names an entity by its stable ID (`EntityRef`), written in a scene file as that ID: it holds the ID alone, so a lookup finds the entity while it lives, and nothing while it is gone (undo can bring it back). It may name its own entity.
+_Avoid_: entity pointer, entity link, entity handle
+
 **Static entity**:
 An entity without a `DynamicTag`: frozen after `begin`, and part of the static set the renderer keeps.
 _Avoid_: fixed entity, immovable entity

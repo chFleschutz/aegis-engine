@@ -227,6 +227,23 @@ TEST_SUITE("editor::propertyRow")
         CHECK(mesh.field->assetType == "StaticMesh");
     }
 
+    TEST_CASE("gives an entity reference an entity slot")
+    {
+        struct Opener
+        {
+            aegis::EntityRef gate;
+        };
+        TypeRegistry types;
+        auto builder = types.component<Opener>("Opener");
+        REQUIRE(builder.has_value());
+        builder->field("gate", &Opener::gate);
+        REQUIRE(builder->status().has_value());
+        const auto gate = rowOf(builder->info(), "gate");
+        CHECK(gate.field->kind == aegis::reflect::FieldKind::EntityRef);
+        CHECK(gate.widget == PropertyWidget::EntitySlot);
+        CHECK(gate.components == 1);
+    }
+
     TEST_CASE("labels the built-in fields")
     {
         TypeRegistry types;

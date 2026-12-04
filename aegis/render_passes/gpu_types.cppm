@@ -125,11 +125,23 @@ struct InstanceData
 };
 
 /// @brief indirectDraw::DrawBatch: where a draw batch's instances live in the visibility and indirect
-///        command buffers.
+///        command buffers, and whether the views' geometry passes draw it.
 struct DrawBatchData
 {
     std::uint32_t offset;
     std::uint32_t count;
+    /// @brief 1 when the G-buffer and depth techniques draw the batch (drawsInGBuffer), else 0 (a blended batch, which
+    ///        ForwardPass draws): culling counts only the instances of a batch with 1 (CullCountsData).
+    std::uint32_t drawsGeometry;
+};
+
+/// @brief indirectDraw::CullCounts: "CullCounts", per view and frame in flight: the instances of the batches its
+///        geometry pass draws (DrawBatchData::drawsGeometry) that culling found inside the view's frustum, and outside
+///        it. Zeroed on the GPU before culling adds to it (gpu_driven/cull_counts_clear.slang).
+struct CullCountsData
+{
+    std::uint32_t drawn;
+    std::uint32_t culled;
 };
 
 /// @brief lighting::Light (modules/lighting.slang): a point or spot light in the frame's light buffer ("Lights"),
@@ -214,8 +226,15 @@ struct CullingConstants
     rhi::DeviceAddress drawBatches;
     rhi::DeviceAddress visibility;
     rhi::DeviceAddress commands;
+    rhi::DeviceAddress counts; // CullCountsData
     std::uint32_t staticCount;
     std::uint32_t dynamicCount;
+};
+
+/// @brief gpu_driven/cull_counts_clear.slang
+struct CullCountsClearConstants
+{
+    rhi::DeviceAddress counts; // CullCountsData
 };
 
 /// @brief gpu_driven/compaction.slang

@@ -22,6 +22,18 @@ struct StableId
     auto operator==(const StableId&) const -> bool = default;
 };
 
+/// @brief A field that names another entity (or its own) by its StableId, which a scene file keeps
+/// @note A field type, not a component. It holds the ID only: Registry::find looks the entity up each time, so the
+///       reference stays right across destroy and undo, the play world's copy and saving. A reference whose entity is
+///       gone is left alone (find gives a null Entity), so undoing the delete brings the entity back to it.
+struct EntityRef
+{
+    StableId id;
+
+    explicit operator bool() const { return id.value != 0; }
+    auto operator==(const EntityRef&) const -> bool = default;
+};
+
 /// @brief Stores the local transformation of the entity
 struct Transform
 {

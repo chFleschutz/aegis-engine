@@ -31,4 +31,5 @@ export import :shader;
 export import :shadows;
 export import :static_mesh_render_system;
 export import :ui_pass;
+export import :view_draw_counts;
 export import :view_plan;

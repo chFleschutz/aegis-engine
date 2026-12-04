@@ -31,9 +31,9 @@ struct EnumNames;
 // fromValue is the checked direction: it returns TypeMismatch for a Value of the wrong kind and
 // OutOfRange for one that does not fit (an int64 that overflows an int16, a non-enumerator).
 // Supported out of the box: bool, every integer type, float, double, std::string, math::Float2/3/4,
-// math::Quat and enums with EnumNames. A game adds a type (say an AssetId) by specializing this trait,
-// reusing one of the existing kinds. The primary template is undefined, so an unsupported member type
-// is a compile error at the `.field(...)` call.
+// math::Quat, enums with EnumNames, and asset and entity references (AssetFieldTraits, EntityFieldTraits).
+// A game adds a type (say an AssetId) by specializing this trait, reusing one of the existing kinds. The
+// primary template is undefined, so an unsupported member type is a compile error at the `.field(...)` call.
 template<class T>
 struct FieldConversion;
 
@@ -60,6 +60,19 @@ struct FieldConversion;
 // (FieldInfo::sourceType).
 template<class T>
 struct AssetFieldTraits;
+
+// Marks a type as a reference to an entity, so it is a field of kind EntityRef. Specialize it next to the type
+// (reflect knows no entities):
+//
+//     template <> struct aegis::reflect::EntityFieldTraits<EntityRef>
+//     {
+//         static auto id(const EntityRef& ref) -> std::uint64_t;   // the entity's StableId value, 0 for none
+//         static auto make(std::uint64_t id) -> EntityRef;
+//     };
+//
+// The serializer writes the ID as it writes an asset reference's.
+template<class T>
+struct EntityFieldTraits;
 
 // Whether the reference type T shares a slot: its AssetFieldTraits give the optional slot access.
 template<class T>
@@ -225,6 +238,25 @@ struct FieldConversion<T>
         requires requires { AssetFieldTraits<T>::sourceType(); }
     {
         return AssetFieldTraits<T>::sourceType();
+    }
+};
+
+// An entity reference travels as the entity's StableId value.
+template<class T>
+    requires requires(const T& ref, std::uint64_t id) {
+        { EntityFieldTraits<T>::id(ref) } -> std::convertible_to<std::uint64_t>;
+        { EntityFieldTraits<T>::make(id) } -> std::convertible_to<T>;
+    }
+struct FieldConversion<T>
+{
+    static constexpr FieldKind kind = FieldKind::EntityRef;
+    static auto toValue(const T& v) -> Value { return static_cast<std::uint64_t>(EntityFieldTraits<T>::id(v)); }
+    static auto fromValue(const Value& v) -> std::expected<T, Error>
+    {
+        auto id = detail::exactly<std::uint64_t>(v, kind);
+        if (!id)
+            return std::unexpected{ id.error() };
+        return EntityFieldTraits<T>::make(*id);
     }
 };
 }
