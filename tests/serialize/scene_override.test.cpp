@@ -36,19 +36,21 @@ auto registerTypes(TypeRegistry& types) -> void
     REQUIRE(aegis::serialize::registerComponents(types).has_value());
 }
 
-auto sceneText(std::uint64_t id, std::string_view entities) -> std::string
+constexpr std::string_view defaultTypes = R"("PointLight": 1, "SceneInstance": 1, "Transform": 1)";
+
+auto sceneText(std::uint64_t id, std::string_view entities, std::string_view types = defaultTypes) -> std::string
 {
     return std::format(R"({{
   "type": "Scene",
   "id": "{:016x}",
   "version": 1,
-  "types": {{ "PointLight": 1, "SceneInstance": 1, "Transform": 1 }},
+  "types": {{ {} }},
   "entities": [
 {}
   ]
 }}
 )",
-        id, entities);
+        id, types, entities);
 }
 
 // A lamp: an entity with a PointLight of 'intensity' and 'range'
@@ -73,9 +75,9 @@ public:
     {
     }
 
-    auto add(std::uint64_t id, std::string_view entities) -> const Scene&
+    auto add(std::uint64_t id, std::string_view entities, std::string_view types = defaultTypes) -> const Scene&
     {
-        auto scene = aegis::serialize::parseScene(sceneText(id, entities), m_types);
+        auto scene = aegis::serialize::parseScene(sceneText(id, entities, types), m_types);
         REQUIRE(scene.has_value());
         auto shared = std::make_shared<Scene>(std::move(*scene));
         m_refs.insert_or_assign(id, AssetRef<Scene>::ready(AssetId{ id }, shared));
@@ -126,6 +128,50 @@ public:
 
     std::vector<std::string> warnings;
 };
+
+// A component whose 'radius' (a name sorted before 'shape') only a round shape has, like a Collider's: switching the
+// shape resets it, and writing it to a square does nothing.
+enum class Form : std::uint8_t
+{
+    Square,
+    Round,
+};
+
+struct Shaped
+{
+    Form form{ Form::Square };
+    float roundRadius{ 0.5f };
+};
+}
+
+template<>
+struct aegis::reflect::EnumNames<Form>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, Form>>({ { "Square", Form::Square }, { "Round", Form::Round } });
+};
+
+namespace
+{
+auto registerShaped(TypeRegistry& types) -> void
+{
+    auto builder = aegis::world::registerComponent<Shaped>(types, "Shaped");
+    REQUIRE(builder.has_value());
+    builder
+        ->property(
+            "shape", [](const Shaped& shaped) { return shaped.form; },
+            [](Shaped& shaped, Form form) {
+                if (shaped.form != form)
+                    shaped = Shaped{ .form = form };
+            })
+        .property(
+            "radius", [](const Shaped& shaped) { return shaped.roundRadius; },
+            [](Shaped& shaped, float radius) {
+                if (shaped.form == Form::Round)
+                    shaped.roundRadius = radius;
+            })
+        .activeWhen("shape", Form::Round);
+    REQUIRE(builder->status().has_value());
+}
 }
 
 TEST_SUITE("serialize::scene overrides")
@@ -281,6 +327,29 @@ TEST_SUITE("serialize::scene overrides")
         Registry loaded;
         REQUIRE(aegis::serialize::instantiate(loaded, types, *read, scenes.prepare()).has_value());
         CHECK(lampIntensity(loaded, holderId, 2) == 250.0f);
+    }
+
+    TEST_CASE("applies a component's overrides in the order of its fields, and keeps them sorted by name")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        registerShaped(types);
+        constexpr std::string_view shapedTypes = R"("SceneInstance": 1, "Shaped": 1, "Transform": 1)";
+        Scenes scenes{ types };
+        scenes.add(propId, R"(    { "id": "0000000000000002", "name": "Ball", "components": { "Shaped": { "shape": "Square" } } },)", shapedTypes);
+        // Stored by name, 'radius' before 'shape': applied in that order, the new shape would drop the radius
+        const Scene& level = scenes.add(levelId, holderText(holderId, propId, R"({ "0000000000000002": { "Shaped": { "radius": 0.25, "shape": "Round" } } })"), shapedTypes);
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        const auto& shaped = registry.get<Shaped>(entity(registry, deriveEntityId(holderId, 2)));
+        CHECK(shaped.form == Form::Round);
+        CHECK(shaped.roundRadius == 0.25f);
+
+        const auto& overrides = registry.get<SceneInstance>(entity(registry, holderId)).overrides;
+        REQUIRE(overrides.size() == 2);
+        CHECK(overrides[0].field == "radius");
+        CHECK(overrides[1].field == "shape");
     }
 
     TEST_CASE("keeps an override that no longer applies, with a warning")
