@@ -128,7 +128,7 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 - **Frame timings: `--frame-times <csv>`, `tools/fly-camera.ps1`, `tools/frame-times.py`.** Any
   engine run, windowed or headless, writes one row per frame with the time of each phase of
   `Engine::run` (the columns: `Engine::FrameTimer`). The fly script starts or attaches to an editor,
-  flies its camera with posted messages and closes it; posted mouse moves don't turn the camera, since
+  flies its camera with posted messages and closes it. Posted mouse moves don't turn the camera, since
   GLFW follows each with a mouse-leave while the real cursor is off the window, so `-TakeMouse` keeps
   the window on top and rests the cursor over it. The Python script prints the median, the maximum,
   the frames over 4× the median and each slow frame's phase.

@@ -6,18 +6,21 @@
 .DESCRIPTION
     Windows only (Windows PowerShell 5.1 or later). Starts -Exe with -Arguments, or attaches to the running
     process -Name, waits until it has a window and -LoadSeconds more, then flies the editor camera for -Seconds:
-    the right mouse button held over the middle of the window (the editor's viewport), the mouse moving in a slow
-    figure eight, and W, D, S, A, E, Q held in turn for 1.5 s each. Then it closes the window (WM_CLOSE).
+    the right mouse button held over the middle of the window (the editor's viewport) and W, D, S, A, E, Q held in
+    turn for 1.5 s each. Then it closes the window (WM_CLOSE).
 
     The input is posted window messages, as aegis-test's input check posts them (tests/device/checks/input.cpp):
     the window needn't have the focus, and the real mouse and keyboard stay free. The camera then moves but doesn't
     turn: while the real cursor is off the window, GLFW follows each posted mouse move with a mouse-leave, so ImGui
-    sees no mouse movement. -TakeMouse turns it too: for the flight the window stays on top and the real cursor rests
-    over its middle, then both go back. Don't touch the mouse meanwhile.
+    sees no mouse movement (with the focus, ImGui reads the real cursor instead, and the camera turns towards it
+    once as the flight starts). -TakeMouse turns it too, with the mouse moving in a slow figure eight: for the
+    flight the window stays on top and the real cursor rests over its middle, then both go back. Don't touch the
+    mouse meanwhile.
 
     With -Shots, it saves the window at those times, in seconds after the flight starts, through
     tools/capture-window.ps1 -Name: <ShotPrefix>-<seconds>s.png, and one before the flight, <ShotPrefix>-start.png
-    (which also loads the capture code, so the timed shots don't hold up the flight).
+    (which also loads the capture code, so the timed shots don't hold up the flight). A shot holds up the window
+    for a few frames too: time a run without -Shots.
 
     A started process writes its stderr to <LogPrefix>.stderr.txt and its stdout to <LogPrefix>.stdout.txt. After
     WM_CLOSE it is killed if it is still open after 10 s (behind an unsaved-changes prompt). The script then prints
@@ -66,6 +69,12 @@ public static class AegisFly
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint MapVirtualKeyW(uint code, uint mapType);
+    // A move and a click at the same point, microseconds apart, so the window takes both in one pass of its events
+    public static void PostClick(IntPtr hwnd, uint down, IntPtr wParam, IntPtr point)
+    {
+        PostMessageW(hwnd, 0x0200, IntPtr.Zero, point);
+        PostMessageW(hwnd, down, wParam, point);
+    }
 }
 '@
 }
@@ -173,10 +182,10 @@ if ($TakeMouse) {
 
 Write-Output "Flying for $Seconds s in a $width x $height window$(if ($TakeMouse) { ', with the mouse' })"
 try {
-    # The editor starts flying on a right click over its viewport. Both in one frame: without -TakeMouse, the
-    # mouse-leave after the move takes the cursor off the window by the next frame.
-    Send-Message $WM_MOUSEMOVE 0 (Get-Point $centerX $centerY)
-    Send-Message $WM_RBUTTONDOWN $MK_RBUTTON (Get-Point $centerX $centerY)
+    # The editor starts flying on a right click over its viewport. The move and the click in one pass of the window's
+    # events: without -TakeMouse, the mouse-leave after the move takes the cursor off the window, and a click after
+    # it misses the viewport.
+    [AegisFly]::PostClick($hwnd, [uint32]$WM_RBUTTONDOWN, [IntPtr]$MK_RBUTTON, [IntPtr](Get-Point $centerX $centerY))
 
     $heldKey = $null
     $flight = [Diagnostics.Stopwatch]::StartNew()
@@ -188,10 +197,14 @@ try {
             Send-Key $WM_KEYDOWN $key
             $heldKey = $key
         }
-        $angle = 2.0 * [Math]::PI * $time / $figureSeconds
-        $x = [int]($centerX + $radius * [Math]::Sin($angle))
-        $y = [int]($centerY + $radius * [Math]::Sin(2.0 * $angle) / 2.0)
-        Send-Message $WM_MOUSEMOVE $MK_RBUTTON (Get-Point $x $y)
+        # Only over the window: otherwise each move ends in a mouse-leave, and with the focus ImGui then reads the
+        # real cursor, so the camera would turn in jumps between the two
+        if ($TakeMouse) {
+            $angle = 2.0 * [Math]::PI * $time / $figureSeconds
+            $x = [int]($centerX + $radius * [Math]::Sin($angle))
+            $y = [int]($centerY + $radius * [Math]::Sin(2.0 * $angle) / 2.0)
+            Send-Message $WM_MOUSEMOVE $MK_RBUTTON (Get-Point $x $y)
+        }
 
         if ($shotsLeft.Count -gt 0 -and $time -ge $shotsLeft.Peek()) {
             $shot = $shotsLeft.Dequeue()
