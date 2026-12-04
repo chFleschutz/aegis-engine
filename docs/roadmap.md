@@ -132,6 +132,10 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
   Most of it is `render_passes` and starts at once. Three items wait for areas others hold: the graph readback
   ([#630](https://github.com/chFleschutz/aegis-engine/issues/630), `rhi`) for M29's [#154](https://github.com/chFleschutz/aegis-engine/issues/154), and with it the GPU counts and occlusion culling;
   the cascades ([#435](https://github.com/chFleschutz/aegis-engine/issues/435), `app`) for M29; the Statistics panel ([#632](https://github.com/chFleschutz/aegis-engine/issues/632), `editor`) takes turns with M32. Then:
+  - [M33 Frame graph cleanup](https://github.com/chFleschutz/aegis-engine/milestone/34) (lighting without a sky,
+    barriers from what each pass really reads and leaves, stage masks on graph declarations, and samplers, material
+    upkeep and render systems in one place), in `render_graph` and `render_passes`: it waits for M31, and goes
+    before the next render features so each of them stays one small PR.
   - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19), once M29 frees `assets`).
 - **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M29 Background loading](https://github.com/chFleschutz/aegis-engine/milestone/30)
   (assets import on worker threads and publish at the safe point, so opening a scene keeps the frame loop running), in
