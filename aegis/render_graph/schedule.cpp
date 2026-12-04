@@ -211,7 +211,7 @@ auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const
     const auto lastInFrame = lastAccesses(passes, resources.size());
 
     // A buffer the CPU reads is made visible to the host after its last GPU access, which follows every pass
-    // writing it: the pass that reads it also writes it after its read.
+    // writing it: the pass declaring the HostRead may write the buffer too (its CPU reads at the start of execute).
     std::vector<bool> hostRead(resources.size(), false);
     for (const auto& accesses : passes)
     {

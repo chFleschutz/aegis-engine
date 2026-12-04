@@ -269,6 +269,8 @@ auto ResourcePool::resizeBuffer(ResourceId handle, std::size_t size) -> std::exp
 
     m_device.free(created->buffer);
     *created = *resized;
+    if (created->memory == rhi::MemoryUsage::CpuRead)
+        created->hostCopy.assign(created->size, std::byte{ 0 }); // What read returns until the next frame: the new buffer's zeros
     return {};
 }
 

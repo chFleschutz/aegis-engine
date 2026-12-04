@@ -321,9 +321,9 @@ TEST_SUITE("render_graph::planEndOfFrame")
             { .kind = ResourceKind::Buffer }, // Not read from the host
             { .kind = ResourceKind::Buffer }, // Read from the host, never accessed by the GPU
         };
-        // The pass reading buffer 0 writes it after the read; a later pass reads it on the GPU.
+        // The pass reading buffer 0 from the host also writes it; a later pass (declared earlier) reads it on the GPU.
         const std::vector<std::vector<Access>> passes{
-            { { 0, Usage::HostRead }, { 0, Usage::StorageWrite }, { 1, Usage::StorageWrite }, { 2, Usage::HostRead } },
+            { { 0, Usage::StorageWrite }, { 0, Usage::HostRead }, { 1, Usage::StorageWrite }, { 2, Usage::HostRead } },
             { { 0, Usage::IndirectRead } },
         };
         CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { 0, Usage::IndirectRead, Usage::HostRead } });
