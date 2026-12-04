@@ -339,8 +339,9 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # The gameplay scene (#466) with scripted input, for 6 s of simulation at frame times of 1/30, 1/60 and 1/144 s: the
     # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, which falls onto the floor
     # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
-    # sound, and the moving platform's child follows it in the same frame. Headless runs mix without an audio device, so
-    # this runs the same on every machine.
+    # sound, the moving platform's child follows it in the same frame, and the ball reaching the goal zone raises the gate
+    # through the zone's entity reference. Headless runs mix without an audio device, so this runs the same on every
+    # machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay)
 
     # The scene's reference images (see above).

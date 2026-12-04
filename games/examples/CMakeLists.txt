@@ -12,6 +12,7 @@ aegis_add_game(
         action_spawner.cpp
         oscillator.cpp
         contact_sound.cpp
+        contact_mover.cpp
         launcher.cpp
     PROJECT project
     SCENES scenes/smoke.scene
