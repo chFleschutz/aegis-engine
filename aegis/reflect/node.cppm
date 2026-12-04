@@ -83,7 +83,7 @@ struct Node
 //   Vec2/3/4                 an array of 2/3/4 numbers
 //   Quat                     an array of 4 numbers, [x, y, z, w]
 //   Enum                     the enumerator's name, a string
-//   AssetRef                 the ID as 16 lowercase hex digits, a string; null for none
+//   AssetRef, EntityRef      the ID as 16 lowercase hex digits, a string; null for none
 // `enumEntries` is only read for FieldKind::Enum.
 [[nodiscard]] auto toNode(FieldKind kind, const Value& value, std::span<const EnumEntry> enumEntries = {}) -> std::expected<Node, Error>;
 

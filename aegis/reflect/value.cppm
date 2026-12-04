@@ -18,8 +18,9 @@ enum class FieldKind
     Vec3,
     Vec4,
     Quat,
-    Enum,     // Carried as int64_t; the field's EnumEntry list names the valid values
-    AssetRef, // An asset reference, carried as the asset's uint64_t ID (0 for none); the text form is 16 hex digits
+    Enum,      // Carried as int64_t; the field's EnumEntry list names the valid values
+    AssetRef,  // An asset reference, carried as the asset's uint64_t ID (0 for none); the text form is 16 hex digits
+    EntityRef, // An entity reference, carried as the entity's uint64_t StableId value (0 for none); text as AssetRef's
 };
 
 [[nodiscard]] constexpr auto kindName(FieldKind kind) -> std::string_view
@@ -38,12 +39,13 @@ enum class FieldKind
     case FieldKind::Quat: return "Quat";
     case FieldKind::Enum: return "Enum";
     case FieldKind::AssetRef: return "AssetRef";
+    case FieldKind::EntityRef: return "EntityRef";
     }
     return "Unknown";
 }
 
-// A field's value, type-erased. Int and Enum fields both use the int64_t alternative, UInt and AssetRef
-// fields the uint64_t one.
+// A field's value, type-erased. Int and Enum fields both use the int64_t alternative, UInt, AssetRef
+// and EntityRef fields the uint64_t one.
 using Value = std::variant<bool, std::int64_t, std::uint64_t, float, double, std::string, math::Float2, math::Float3, math::Float4, math::Quat>;
 
 // One named enumerator of an enum field.
@@ -61,6 +63,7 @@ struct EnumEntry
 //   vecN   components separated by spaces: "1 2 3"
 //   quat   "x y z w" (components separated by spaces)
 //   enum   the enumerator's name
+//   ref    an asset or entity reference: the ID as 16 lowercase hex digits; the empty string for none
 // `enumEntries` is only read for FieldKind::Enum.
 [[nodiscard]] auto toText(FieldKind kind, const Value& value, std::span<const EnumEntry> enumEntries = {}) -> std::expected<std::string, Error>;
 [[nodiscard]] auto fromText(FieldKind kind, std::string_view text, std::span<const EnumEntry> enumEntries = {}) -> std::expected<Value, Error>;
