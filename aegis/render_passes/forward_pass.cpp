@@ -13,7 +13,9 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) },
     m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
     m_lighting{ declarations.addReference(names::lightingUniforms, render_graph::Usage::ShaderRead) },
-    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) }
+    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
+    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::Usage::ShaderRead) },
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::Usage::ShaderRead) }
 {
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
     if (shadow)

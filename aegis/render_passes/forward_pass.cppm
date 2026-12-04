@@ -12,8 +12,9 @@ export namespace aegis::render_passes
 /// @brief Draws lit surfaces into "SceneColor" after the sky, depth tested against "Depth" without writing it: whatever
 ///        its render systems draw with the forward technique (StaticMeshRenderSystem's blended draw batches, on both
 ///        geometry paths). They shade with the view's lighting block, which its LightingPass wrote this frame
-///        ("LightingUniforms", RenderContext::lighting), so the pass reads the lights and shadow maps that block names.
-///        Like the lighting pass, it draws nothing without a camera for its view or an environment in the scene.
+///        ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps
+///        that block names. Like the lighting pass, it draws nothing without a camera for its view or an environment in
+///        the scene.
 class ForwardPass : public render_graph::RenderPass
 {
 public:
@@ -49,6 +50,8 @@ private:
     render_graph::ResourceId m_cameraData;
     render_graph::ResourceId m_lighting;
     render_graph::ResourceId m_lights;
+    render_graph::ResourceId m_lightClusters;
+    render_graph::ResourceId m_lightIndices;
     std::vector<render_graph::ResourceId> m_shadowMaps; // The cascades' maps and the spot shadow atlas, as the view has them
     std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
 };

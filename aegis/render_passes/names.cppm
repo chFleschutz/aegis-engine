@@ -31,6 +31,10 @@ inline constexpr std::string_view cameraData{ "CameraData" };
 inline constexpr std::string_view lightingUniforms{ "LightingUniforms" };
 inline constexpr std::string_view lights{ "Lights" }; // The point and spot lights, LightData
 
+// A main view's light clusters, written on the GPU by its light culling pass
+inline constexpr std::string_view lightClusters{ "LightClusters" }; // LightClusterData per cluster
+inline constexpr std::string_view lightIndices{ "LightIndices" };   // Indices into "Lights", maxClusterLights per cluster
+
 // GPU-driven path
 inline constexpr std::string_view staticInstances{ "StaticInstances" };
 inline constexpr std::string_view dynamicInstances{ "DynamicInstances" };

@@ -33,9 +33,10 @@ private:
     std::uint32_t m_capacity{ initialCapacity };
 };
 
-/// @brief Deferred PBR lighting: G-buffer + the frame's lights ("Lights", LightUpdatePass) and environment, the
-///        directional light's shadow maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its
-///        PipelineLibrary's) -> "SceneColor" (RGBA16F).
+/// @brief Deferred PBR lighting: G-buffer + the frame's lights ("Lights", LightUpdatePass), the view's light clusters
+///        ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the directional light's shadow
+///        maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its PipelineLibrary's) ->
+///        "SceneColor" (RGBA16F).
 class LightingPass : public render_graph::RenderPass
 {
 public:
@@ -45,6 +46,8 @@ public:
     {
         float ambientOcclusionFactor{ 1.0f };
         LightingViewMode viewMode{ LightingViewMode::SceneColor };
+        /// @brief Shade each pixel with its cluster's lights (LightCullingPass); off, with every light.
+        bool clusteredLights{ true };
     };
 
     /// @brief The shadow views whose "Depth" shadow the directional light, one per cascade, and the atlas of the spot
@@ -86,6 +89,8 @@ private:
     render_graph::ResourceId m_sceneColor;
     render_graph::ResourceId m_uniforms;
     render_graph::ResourceId m_lights;
+    render_graph::ResourceId m_lightClusters;
+    render_graph::ResourceId m_lightIndices;
     std::optional<std::uint32_t> m_shadowView;
     std::array<render_graph::ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
     std::optional<render_graph::ResourceId> m_spotShadowAtlas;              // None without spot shadow views
@@ -93,6 +98,36 @@ private:
     std::optional<rhi::SamplerHandle> m_shadowSampler;
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::shared_ptr<assets::Texture> m_brdfLut; // The library's, not per environment
+};
+
+/// @brief Assigns the frame's point and spot lights ("Lights", LightUpdatePass) to the clusters of a main view on the
+///        GPU, each light to the clusters its sphere (position, range) touches: "LightClusters" (LightClusterData per
+///        cluster) and "LightIndices" (up to maxClusterLights indices into the light buffer per cluster, in its order).
+///        The clusters split the view's frustum into lightClusterTilesX x lightClusterTilesY screen tiles and
+///        lightClusterSlices depth slices (detail::clusterBounds). Records nothing while the lighting settings'
+///        clusteredLights is off, or without a camera or lights; the view's LightingPass then loops over every light.
+class LightCullingPass : public render_graph::RenderPass
+{
+public:
+    /// @param settings The view's lighting settings (RenderSettings::lighting), read while recording.
+    /// @param view The index of the view in FrameScene::views whose clusters it fills (its camera).
+    LightCullingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
+        const LightingPass::Settings& settings, std::uint32_t view = 0);
+
+    [[nodiscard]] auto name() const -> std::string_view override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
+
+private:
+    const FrameSceneSource& m_scene;
+    PipelineLibrary& m_pipelines;
+    const LightingPass::Settings& m_settings;
+    std::uint32_t m_view;
+    render_graph::ResourceId m_cameraData;
+    render_graph::ResourceId m_lights;
+    render_graph::ResourceId m_clusters;
+    render_graph::ResourceId m_indices;
+    const rhi::Pipeline* m_pipeline{ nullptr };
 };
 }
 
@@ -113,6 +148,14 @@ auto packSpotShadow(LightData& data, const FrameScene::SpotLight& light, const F
 ///        (a hard edge).
 [[nodiscard]] auto packLight(const FrameScene::SpotLight& light) -> LightData;
 
+/// @brief The light clusters for packLighting: the buffers LightCullingPass fills and the view's size in pixels.
+struct LightClusterInput
+{
+    rhi::DeviceAddress clusters; // "LightClusters"
+    rhi::DeviceAddress indices;  // "LightIndices"
+    math::Float2 extent;
+};
+
 /// @brief The shadow maps for packLighting: the shadow views they are the "Depth" of, and their descriptors.
 struct ShadowMapInput
 {
@@ -128,10 +171,17 @@ struct ShadowMapInput
 ///        is one and the view has a camera: the light's cascade count of them (shadowCascadeSplits), as far as their
 ///        views have cameras (orthographic ones, fitDirectionalShadow's). The spot lights are shadowed through
 ///        shadow->spotAtlas when there is one (their records carry their tiles). The ambient light reflects the scene
-///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's).
+///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's). The point and spot lights are shaded
+///        by cluster through 'clusters' when it is given and there are lights and a camera for the view, with the
+///        slices clusterDepthRange gives its projection; otherwise lighting::shade loops over all of them.
 [[nodiscard]] auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights,
     std::uint32_t lightCapacity, float ambientOcclusionFactor, LightingViewMode viewMode,
-    std::optional<ShadowMapInput> shadow = std::nullopt, rhi::TextureDescriptor brdfLut = {}) -> LightingUniforms;
+    std::optional<ShadowMapInput> shadow = std::nullopt, rhi::TextureDescriptor brdfLut = {},
+    std::optional<LightClusterInput> clusters = std::nullopt) -> LightingUniforms;
+
+/// @brief The lights a view shades with, which LightCullingPass assigns to its clusters: the scene's point and spot
+///        lights, as far as 'lightCapacity' records fit in the light buffer.
+[[nodiscard]] auto shadedLightCount(const FrameScene& scene, std::uint32_t lightCapacity) -> std::uint32_t;
 
 // The light clusters' math, mirrored by modules/lighting.slang (lighting::clusterSlice, clusterIndex, clusterBounds
 // and sphereTouchesBox), so tests can pin it. Change them together. A cluster's index is its tile's x, plus its tile's

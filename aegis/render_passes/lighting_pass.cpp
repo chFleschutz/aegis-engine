@@ -57,7 +57,9 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     },
     m_sceneColor{ declarations.addTexture(names::sceneColor, render_graph::Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT }) },
     m_uniforms{ declarations.addBuffer(names::lightingUniforms, render_graph::Usage::HostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
-    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) }
+    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
+    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::Usage::ShaderRead) },
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::Usage::ShaderRead) }
 {
     if (shadow)
     {
@@ -146,8 +148,18 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
         if (m_spotShadowAtlas)
             shadow->spotAtlas = rhi::TextureDescriptor{ *m_device->get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), sampler };
     }
-    const auto uniforms = detail::packLighting(scene, m_view, pool.bufferAddress(m_lights),
-        lightCapacity, m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor());
+    std::optional<detail::LightClusterInput> clusters;
+    if (m_settings.clusteredLights)
+    {
+        const auto extent = pool.extent(m_sceneColor);
+        clusters = detail::LightClusterInput{
+            .clusters = pool.bufferAddress(m_lightClusters),
+            .indices = pool.bufferAddress(m_lightIndices),
+            .extent = { static_cast<float>(extent.x), static_cast<float>(extent.y) },
+        };
+    }
+    const auto uniforms = detail::packLighting(scene, m_view, pool.bufferAddress(m_lights), lightCapacity,
+        m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor(), clusters);
     pool.write(m_uniforms, std::as_bytes(std::span{ &uniforms, 1 }));
 
     const LightingConstants constants{
@@ -174,6 +186,61 @@ auto LightingPass::settings() -> std::optional<render_graph::PassSettings>
     const auto* type = passSettingsTypes().find<Settings>();
     assert(type && "LightingPass::Settings is registered in passSettingsTypes");
     return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+}
+
+// Light culling --------------------------------------------------------------------------------------
+
+LightCullingPass::LightCullingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
+    PipelineLibrary& pipelines, const LightingPass::Settings& settings, std::uint32_t view) :
+    m_scene{ scene },
+    m_pipelines{ pipelines },
+    m_settings{ settings },
+    m_view{ view },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
+    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
+    m_clusters{ declarations.addBuffer(names::lightClusters, render_graph::Usage::StorageWrite, { .size = sizeof(LightClusterData) * lightClusterCount }) },
+    m_indices{ declarations.addBuffer(names::lightIndices, render_graph::Usage::StorageWrite,
+        { .size = sizeof(std::uint32_t) * lightClusterCount * maxClusterLights }) }
+{
+}
+
+auto LightCullingPass::name() const -> std::string_view
+{
+    return "Light Culling";
+}
+
+auto LightCullingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
+{
+    auto pipeline = m_pipelines.compute(pool.device(), "LightCulling", "light_culling.slang.spv");
+    if (!pipeline)
+        return std::unexpected{ pipeline.error() };
+    m_pipeline = *pipeline;
+    return {};
+}
+
+auto LightCullingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
+{
+    // The lighting pass shades by cluster in the same cases (detail::packLighting), so no cluster is read unwritten.
+    const auto& scene = m_scene.current();
+    const auto camera = scene.camera(m_view);
+    const auto lightCount = detail::shadedLightCount(scene, static_cast<std::uint32_t>(pool.bufferSize(m_lights) / sizeof(LightData)));
+    if (!m_settings.clusteredLights || !camera || lightCount == 0)
+        return;
+
+    const auto range = detail::clusterDepthRange(camera->projection);
+    const auto& cmd = frameInfo.cmd;
+    cmd.bindPipeline(*m_pipeline);
+    cmd.pushConstants(LightCullingConstants{
+        .inverseProjection = math::inverse(camera->projection),
+        .camera = pool.bufferAddress(m_cameraData),
+        .lights = pool.bufferAddress(m_lights),
+        .clusters = pool.bufferAddress(m_clusters),
+        .indices = pool.bufferAddress(m_indices),
+        .lightCount = lightCount,
+        .near = range.x,
+        .far = range.y,
+    });
+    cmd.dispatch(groupCount(lightClusterCount, lightCullingGroupSize));
 }
 
 namespace detail
@@ -239,7 +306,7 @@ auto packLights(const FrameScene& scene) -> std::vector<LightData>
 
 auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights, std::uint32_t lightCapacity,
     float ambientOcclusionFactor, LightingViewMode viewMode, std::optional<ShadowMapInput> shadow,
-    rhi::TextureDescriptor brdfLut) -> LightingUniforms
+    rhi::TextureDescriptor brdfLut, std::optional<LightClusterInput> clusters) -> LightingUniforms
 {
     const auto pointCount = std::min(static_cast<std::uint32_t>(scene.pointLights.size()), lightCapacity);
     const auto spotCount = std::min(static_cast<std::uint32_t>(scene.spotLights.size()), lightCapacity - pointCount);
@@ -254,7 +321,20 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
         .brdfLut = brdfLut,
     };
     if (const auto camera = scene.camera(view))
+    {
+        // The cascades split along the camera's axis, and the clusters slice along it.
         uniforms.cameraPosition = math::Float4{ camera->position, 1.0f };
+        uniforms.cameraForward = math::Float4{ -math::Float3{ camera->view.row(2) }, 0.0f };
+        if (clusters && pointCount + spotCount > 0)
+        {
+            const auto range = clusterDepthRange(camera->projection);
+            uniforms.lightClusters = clusters->clusters;
+            uniforms.lightIndices = clusters->indices;
+            uniforms.clusterExtent = clusters->extent;
+            uniforms.clusterNear = range.x;
+            uniforms.clusterFar = range.y;
+        }
+    }
     if (const auto& light = scene.ambientLight)
         uniforms.ambientColor = math::Float4{ light->color, light->intensity };
     if (const auto& light = scene.directionalLight)
@@ -264,8 +344,7 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
         const auto camera = scene.camera(view);
         if (shadow && camera)
         {
-            // The cascades split the main view's camera axis; the shadow views hold their fitted cameras.
-            uniforms.cameraForward = math::Float4{ -math::Float3{ camera->view.row(2) }, 0.0f };
+            // The shadow views hold the cascades' fitted cameras.
             uniforms.shadowBias = light->shadowBias;
             uniforms.shadowCascadeBlend = shadowCascadeBlend;
             const auto splits = shadowCascadeSplits(*light, camera->projection);
@@ -292,6 +371,11 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
         uniforms.spotShadows = 1;
     }
     return uniforms;
+}
+
+auto shadedLightCount(const FrameScene& scene, std::uint32_t lightCapacity) -> std::uint32_t
+{
+    return std::min(static_cast<std::uint32_t>(scene.pointLights.size() + scene.spotLights.size()), lightCapacity);
 }
 
 namespace

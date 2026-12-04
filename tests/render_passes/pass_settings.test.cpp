@@ -52,8 +52,13 @@ TEST_SUITE("render_passes::passSettingsTypes")
 
         REQUIRE(settings->type.setText(settings->object, "ambientOcclusionFactor", "0.25").has_value());
         REQUIRE(settings->type.setText(settings->object, "viewMode", "ShadowCascades").has_value());
+        CHECK(lighting.clusteredLights);
+        REQUIRE(settings->type.setText(settings->object, "clusteredLights", "false").has_value());
         CHECK(lighting.ambientOcclusionFactor == doctest::Approx(0.25f));
         CHECK(lighting.viewMode == LightingViewMode::ShadowCascades);
+        CHECK_FALSE(lighting.clusteredLights);
+        REQUIRE(settings->type.setText(settings->object, "viewMode", "LightClusters").has_value());
+        CHECK(lighting.viewMode == LightingViewMode::LightClusters);
         CHECK_FALSE(settings->type.setText(settings->object, "viewMode", "Wireframe").has_value());
     }
 

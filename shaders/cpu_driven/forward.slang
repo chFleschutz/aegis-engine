@@ -68,5 +68,6 @@ func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out float4 
     point.metallic = surface.metallic;
     point.emissive = surface.emissive;
     point.shadingModel = Surface.shadingModel();
-    color = float4(lighting::shade(push.lighting, point), saturate(surface.alpha));
+    let cluster = lighting::clusterIndex(push.lighting, input.position.xy, lighting::viewDepth(push.lighting, input.worldPosition));
+    color = float4(lighting::shade(push.lighting, point, cluster), saturate(surface.alpha));
 }

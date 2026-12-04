@@ -23,7 +23,8 @@ auto registerPassSettings() -> reflect::TypeRegistry
     {
         lighting->displayName("Lighting")
             .field("ambientOcclusionFactor", &LightingPass::Settings::ambientOcclusionFactor, { .min = 0.0, .max = 1.0, .step = 0.01 })
-            .field("viewMode", &LightingPass::Settings::viewMode);
+            .field("viewMode", &LightingPass::Settings::viewMode)
+            .field("clusteredLights", &LightingPass::Settings::clusteredLights);
         assert(lighting->status().has_value());
     }
     if (auto bloom = types.settings<BloomPass::Settings>("BloomSettings"))

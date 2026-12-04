@@ -71,6 +71,7 @@ enum class LightingViewMode : std::int32_t
     Metallic = 4,
     Emissive = 5,
     ShadowCascades = 6, // Each cascade of the directional light's shadow tinted, darker where shadowed
+    LightClusters = 7,  // Each pixel's cluster light count as a heat map: black for none, red for a full cluster
 };
 
 /// @brief indirect_draw.slang's GEOMETRY_* bits: GpuDrivenGeometryConstants::flags.
@@ -160,6 +161,15 @@ struct ShadowCascadeData
     float splitFar{ 0.0f };                                     // Meters along the main view's camera axis where the cascade ends
 };
 
+/// @brief lighting::LightCluster (modules/lighting.slang): an entry of "LightClusters", which LightCullingPass writes on
+///        the GPU, one per cluster of a main view (detail::clusterIndex). Its lights are 'count' indices into the light
+///        buffer, from 'offset' in "LightIndices", in the light buffer's order.
+struct LightClusterData
+{
+    std::uint32_t offset; // The cluster's index times maxClusterLights
+    std::uint32_t count;  // At most maxClusterLights
+};
+
 /// @brief lighting::Lighting (modules/lighting.slang), one per view and frame in flight.
 struct LightingUniforms
 {
@@ -183,6 +193,12 @@ struct LightingUniforms
     rhi::TextureDescriptor irradiance{};  // Cube, the scene environment's
     rhi::TextureDescriptor prefiltered{}; // Cube, the scene environment's
     rhi::TextureDescriptor brdfLut{};     // The lighting pass's
+    // The view's light clusters (LightCullingPass); a zero 'lightClusters': lighting::shade loops over every light
+    rhi::DeviceAddress lightClusters{ 0 }; // LightClusterData[lightClusterCount]
+    rhi::DeviceAddress lightIndices{ 0 };  // std::uint32_t[lightClusterCount * maxClusterLights]
+    math::Float2 clusterExtent{ 0.0f };    // The view's size in pixels, which its tiles divide
+    float clusterNear{ 0.0f };             // Meters along the camera's axis where the first slice starts (detail::clusterDepthRange)
+    float clusterFar{ 0.0f };              // Meters along the camera's axis the slices are spread to (detail::clusterDepthRange)
 };
 
 // Push constants --------------------------------------------------------------------------------------
@@ -249,6 +265,19 @@ struct ForwardConstants
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;
     rhi::DeviceAddress lighting; // LightingUniforms
+};
+
+/// @brief light_culling.slang
+struct LightCullingConstants
+{
+    math::Float4x4 inverseProjection = math::Float4x4::zero(); // The view camera's unjittered projection, inverted
+    rhi::DeviceAddress camera;                                 // CameraData, for its view matrix
+    rhi::DeviceAddress lights;                                 // "Lights": LightData[lightCount]
+    rhi::DeviceAddress clusters;                               // "LightClusters"
+    rhi::DeviceAddress indices;                                // "LightIndices"
+    std::uint32_t lightCount;
+    float near; // detail::clusterDepthRange
+    float far;
 };
 
 /// @brief lighting.slang
