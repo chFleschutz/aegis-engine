@@ -22,7 +22,14 @@ using aegis::world::Entity;
 using aegis::world::World;
 
 constexpr std::uint64_t prefabId = 0x00000000000000bb;
-constexpr std::uint64_t lampId = 0x00000000000000cc; // The prefab's one entity
+constexpr std::uint64_t lampId = 0x00000000000000cc; // The prefab's entities: the lamp names the gate
+constexpr std::uint64_t gateId = 0x00000000000000cd;
+
+// A game's component that names another entity
+struct Sensor
+{
+    aegis::EntityRef target;
+};
 
 // Instantiates the scenes it was given, by ID
 class SceneSpawner final : public aegis::scripting::Spawner
@@ -100,13 +107,14 @@ auto prefabText() -> std::string
   "type": "Scene",
   "id": "{:016x}",
   "version": 1,
-  "types": {{ "Transform": 1 }},
+  "types": {{ "Sensor": 1, "Transform": 1 }},
   "entities": [
-    {{ "id": "{:016x}", "name": "Lamp" }}
+    {{ "id": "{:016x}", "name": "Lamp", "components": {{ "Sensor": {{ "target": "{:016x}" }} }} }},
+    {{ "id": "{:016x}", "name": "Gate" }}
   ]
 }}
 )",
-        prefabId, lampId);
+        prefabId, lampId, gateId, gateId);
 }
 
 template<typename T>
@@ -123,6 +131,7 @@ struct Fixture
         REQUIRE(aegis::serialize::registerComponents(types).has_value());
         REQUIRE(aegis::scripting::registerScript<PrefabSpawner>(types, "PrefabSpawner")->field("prefab", &PrefabSpawner::prefab).status());
         REQUIRE(aegis::scripting::registerScript<Finder>(types, "Finder"));
+        REQUIRE(aegis::world::registerComponent<Sensor>(types, "Sensor")->field("target", &Sensor::target).status());
 
         auto parsed = aegis::serialize::parseScene(prefabText(), types);
         REQUIRE(parsed.has_value());
@@ -177,6 +186,20 @@ TEST_SUITE("scripting::ScriptContext spawning")
         CHECK(registry.get<aegis::Parent>(lamp).entity == holder);
 
         CHECK(scriptOf<Finder>(registry, f.finderEntity).found == std::vector<Entity>{ holder });
+    }
+
+    TEST_CASE("a spawned instance's entities name each other's copies")
+    {
+        Fixture f;
+        auto& registry = f.world.registry();
+        f.world.update(0.016f);
+        f.world.update(0.016f);
+        const auto holderId = scriptOf<PrefabSpawner>(registry, f.spawnerEntity).holder.value;
+        const auto lamp = registry.find(StableId{ aegis::serialize::deriveEntityId(holderId, lampId) });
+        REQUIRE(lamp);
+        const auto gate = aegis::serialize::deriveEntityId(holderId, gateId);
+        CHECK(registry.find(StableId{ gate }));
+        CHECK(registry.get<Sensor>(lamp).target == aegis::EntityRef{ StableId{ gate } });
     }
 
     TEST_CASE("destroying the holder destroys the instance")

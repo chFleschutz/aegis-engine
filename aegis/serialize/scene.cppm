@@ -202,22 +202,33 @@ using PrepareComponent = std::function<void(const reflect::TypeInfo& type, void*
 // The IDs a subtree's entities get when it is instantiated.
 enum class EntityIds
 {
-    Keep, // The saved ones: undo restores a destroyed subtree
-    New,  // New random ones, with the children lists remapped: a duplicate or a pasted copy
+    Keep,      // The saved ones: undo restores a destroyed subtree
+    New,       // New random ones: a duplicate
+    NewIfUsed, // The saved one where the registry has no entity with it, else a new random one: a pasted copy
 };
+
+// `subtrees` (each a scene with one root, from saveScene of an entity) with the IDs `ids` gives their entities in
+// `registry`, as one set: the children lists are remapped, and so is every value of an EntityRef field of their
+// components, scripts and overrides that names an entity of any of the subtrees, or a member of an instance one of
+// them holds (an entity of `registry` with an InstanceMember, nested instances followed through their holders),
+// which becomes the ID that member's copy gets (deriveEntityId of the holder's new ID). A value naming any other
+// entity stays as it is. EntityIds::Keep returns them unchanged.
+[[nodiscard]] auto renameSubtrees(std::span<const Scene> subtrees, const world::Registry& registry, EntityIds ids) -> std::vector<Scene>;
 
 // Creates `subtree`, a scene with one root (from saveScene of an entity), with its components, scripts, hierarchy
 // and the instances its entities hold, and makes its root the child of `parent` at `index` among its children
-// (the last one for an index past their end; a root entity for a null `parent`). Otherwise like the overloads
-// around it: on failure (with EntityIds::Keep, an ID the registry already uses) nothing is created. Returns the
-// root.
+// (the last one for an index past their end; a root entity for a null `parent`). Other than with EntityIds::Keep,
+// its IDs are those renameSubtrees gives it alone. Otherwise like the overloads around it: on failure (with
+// EntityIds::Keep, an ID the registry already uses) nothing is created. Returns the root.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const Scene& subtree, world::Entity parent,
     std::size_t index, EntityIds ids, const PrepareComponent& prepare = {}) -> std::expected<world::Entity, Error>;
 
 // Creates an instance of `scene` (a loaded reference): a new entity holds it, with the ID `holderId` (a random one
 // for 0), as a child of `parent` (a root entity for a null `parent`), and the scene's entities derive their IDs from
-// the holder's. Otherwise like the overload above (a `holderId` the registry already uses: DuplicateEntity). Returns
-// the holder.
+// the holder's. A value of an EntityRef field of the scene (its components, scripts, and the overrides of the
+// instances it holds) that names one of its entities, or a member of an instance it holds at any depth, is read as
+// the ID that entity gets in the world; any other value stays as it is. Otherwise like the overload above (a
+// `holderId` the registry already uses: DuplicateEntity). Returns the holder.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const assets::AssetRef<Scene>& scene,
     world::Entity parent, const PrepareComponent& prepare = {}, std::uint64_t holderId = 0) -> std::expected<world::Entity, Error>;
 }

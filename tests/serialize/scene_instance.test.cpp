@@ -4,6 +4,7 @@ import std;
 import aegis.assets.data;
 import aegis.core;
 import aegis.reflect;
+import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 
@@ -23,10 +24,30 @@ constexpr std::uint64_t levelId = 0x00000000000000aa;
 constexpr std::uint64_t propId = 0x00000000000000bb;
 constexpr std::uint64_t lampId = 0x00000000000000cc;
 
+// A game's component that names other entities
+struct Sensor
+{
+    aegis::EntityRef target;
+    aegis::EntityRef other;
+};
+
+// A game's script that names another entity
+class Opener : public aegis::scripting::Script
+{
+public:
+    aegis::EntityRef gate;
+};
+
 auto registerTypes(TypeRegistry& types) -> void
 {
     REQUIRE(aegis::world::registerComponents(types).has_value());
     REQUIRE(aegis::serialize::registerComponents(types).has_value());
+    auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+    REQUIRE(sensor.has_value());
+    REQUIRE(sensor->field("target", &Sensor::target).field("other", &Sensor::other).status().has_value());
+    auto opener = aegis::scripting::registerScript<Opener>(types, "Opener");
+    REQUIRE(opener.has_value());
+    REQUIRE(opener->field("gate", &Opener::gate).status().has_value());
 }
 
 // A scene file `id` with `entities` (the text of the entity list)
@@ -36,7 +57,7 @@ auto sceneText(std::uint64_t id, std::string_view entities) -> std::string
   "type": "Scene",
   "id": "{:016x}",
   "version": 1,
-  "types": {{ "SceneInstance": 1, "Sky": 1, "Transform": 1 }},
+  "types": {{ "Opener": 1, "SceneInstance": 1, "Sensor": 1, "Sky": 1, "Transform": 1 }},
   "entities": [
 {}
   ]
@@ -298,5 +319,89 @@ TEST_SUITE("serialize::scene instances")
         CHECK_FALSE(registry.has<aegis::Sky>(entity(registry, deriveEntityId(0x10, 1))));
         REQUIRE(warnings.size() == 1);
         CHECK(warnings.front().contains("Sky"));
+    }
+}
+
+TEST_SUITE("serialize::scene instance references")
+{
+    constexpr std::uint64_t innerId = 0x00000000000000dd;
+    constexpr std::uint64_t outsideId = 0x0000000000001234; // No entity of any scene
+
+    auto sensorOf(Registry & registry, std::uint64_t id) -> const Sensor&
+    {
+        return registry.get<Sensor>(entity(registry, id));
+    }
+
+    auto targetOf(Registry & registry, std::uint64_t id) -> std::uint64_t
+    {
+        return sensorOf(registry, id).target.id.value;
+    }
+
+    TEST_CASE("an instance's entities name each other's copies, and a value naming anything else stays")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, entityText(1, R"(, "components": { "Sensor": { "target": "0000000000000002", "other": "0000000000001234" } })") + "\n" + entityText(2, R"(, "scripts": [{ "Opener": { "gate": "0000000000000001" } }])"));
+
+        Registry registry;
+        for (const std::uint64_t holderId : { 0x10ULL, 0x20ULL })
+        {
+            REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(propId), Entity{}, scenes.prepare(), holderId).has_value());
+            CHECK(targetOf(registry, deriveEntityId(holderId, 1)) == deriveEntityId(holderId, 2));
+            CHECK(sensorOf(registry, deriveEntityId(holderId, 1)).other.id.value == outsideId);
+            const auto& scripts = registry.get<aegis::scripting::Scripts>(entity(registry, deriveEntityId(holderId, 2)));
+            CHECK(static_cast<Opener*>(scripts.entries[0].object)->gate.id.value == deriveEntityId(holderId, 1));
+        }
+    }
+
+    TEST_CASE("a nested instance's entities name each other's copies")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(innerId, entityText(1, R"(, "components": { "Sensor": { "target": "0000000000000002" } })") + "\n" + entityText(2));
+        scenes.add(propId, holderText(5, innerId));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(propId), Entity{}, scenes.prepare(), 0x10).has_value());
+        const std::uint64_t nestedHolder = deriveEntityId(0x10, 5);
+        CHECK(targetOf(registry, deriveEntityId(nestedHolder, 1)) == deriveEntityId(nestedHolder, 2));
+    }
+
+    TEST_CASE("a scene naming a member of a nested instance, instanced twice, names each instance's own member")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(innerId, entityText(1, R"(, "components": { "Sensor": {} })") + "\n" + entityText(2));
+        // The watcher names the nested member 2, and the nested holder's override has member 1 name the watcher
+        scenes.add(propId,
+            entityText(6, std::format(R"(, "components": {{ "Sensor": {{ "target": "{:016x}" }} }})", deriveEntityId(5, 2))) + "\n" + holderText(5, innerId, R"(, "overrides": { "0000000000000001": { "Sensor": { "target": "0000000000000006" } } })"));
+
+        Registry registry;
+        for (const std::uint64_t holderId : { 0x10ULL, 0x20ULL })
+        {
+            REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(propId), Entity{}, scenes.prepare(), holderId).has_value());
+            const std::uint64_t nestedHolder = deriveEntityId(holderId, 5);
+            CHECK(targetOf(registry, deriveEntityId(holderId, 6)) == deriveEntityId(nestedHolder, 2));
+            CHECK(targetOf(registry, deriveEntityId(nestedHolder, 1)) == deriveEntityId(holderId, 6));
+            // The nested holder's override is kept in the world's IDs, as an outermost holder's are
+            const auto* override = registry.get<SceneInstance>(entity(registry, nestedHolder)).findOverride(1, "Sensor", "target");
+            REQUIRE(override);
+            CHECK(override->value == aegis::reflect::Value{ deriveEntityId(holderId, 6) });
+        }
+    }
+
+    TEST_CASE("a world's root scene keeps its references as they are")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        const Scene& level = scenes.add(levelId, entityText(1, R"(, "components": { "Sensor": { "target": "0000000000000002" } })") + "\n" + entityText(2));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        CHECK(targetOf(registry, 1) == 2);
     }
 }

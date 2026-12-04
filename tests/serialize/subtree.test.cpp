@@ -39,6 +39,19 @@ public:
     float speed{ 1.0f };
 };
 
+// A game's component that names another entity
+struct Sensor
+{
+    aegis::EntityRef target;
+};
+
+// A game's script that names another entity
+class Opener : public aegis::scripting::Script
+{
+public:
+    aegis::EntityRef gate;
+};
+
 auto registerTypes(TypeRegistry& types) -> void
 {
     REQUIRE(aegis::world::registerComponents(types).has_value());
@@ -46,6 +59,12 @@ auto registerTypes(TypeRegistry& types) -> void
     auto spinner = aegis::scripting::registerScript<Spinner>(types, "Spinner");
     REQUIRE(spinner.has_value());
     REQUIRE(spinner->field("speed", &Spinner::speed).status().has_value());
+    auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+    REQUIRE(sensor.has_value());
+    REQUIRE(sensor->field("target", &Sensor::target).status().has_value());
+    auto opener = aegis::scripting::registerScript<Opener>(types, "Opener");
+    REQUIRE(opener.has_value());
+    REQUIRE(opener->field("gate", &Opener::gate).status().has_value());
 }
 
 auto entity(Registry& registry, std::uint64_t id) -> Entity
@@ -124,6 +143,40 @@ auto prepareWith(const AssetRef<Scene>& prop) -> aegis::serialize::PrepareCompon
         auto& instance = *static_cast<SceneInstance*>(component);
         if (instance.scene.id().value == propId)
             instance.scene = prop;
+    };
+}
+
+// The StableId the Sensor of the entity `id` names
+auto targetOf(Registry& registry, std::uint64_t id) -> std::uint64_t
+{
+    return registry.get<Sensor>(entity(registry, id)).target.id.value;
+}
+
+// The scene `id` (an asset, handed to the instances that name it by `prepare`)
+auto readyScene(const TypeRegistry& types, std::uint64_t id, std::string_view entities) -> AssetRef<Scene>
+{
+    auto scene = aegis::serialize::parseScene(std::format(R"({{
+  "type": "Scene", "id": "{:016x}", "version": 1, "types": {{ "SceneInstance": 1, "Sensor": 1, "Transform": 1 }},
+  "entities": [{}]
+}})",
+                                                  id, entities),
+        types);
+    REQUIRE(scene.has_value());
+    return AssetRef<Scene>::ready(AssetId{ id }, std::make_shared<Scene>(std::move(*scene)));
+}
+
+// Hands each of `scenes` to the instances that name it, as the asset library does
+auto prepareScenes(std::vector<AssetRef<Scene>> scenes) -> aegis::serialize::PrepareComponent
+{
+    return [scenes = std::move(scenes)](const aegis::reflect::TypeInfo& type, void* component) {
+        if (type.type != typeid(SceneInstance))
+            return;
+        auto& instance = *static_cast<SceneInstance*>(component);
+        for (const auto& scene : scenes)
+        {
+            if (instance.scene.id() == scene.id())
+                instance.scene = scene;
+        }
     };
 }
 }
@@ -370,5 +423,158 @@ TEST_SUITE("serialize::scene subtrees")
         REQUIRE_FALSE(restored.has_value());
         CHECK(restored.error().code == ErrorCode::InvalidData);
         CHECK(registry.entityCount() == 0);
+    }
+}
+
+TEST_SUITE("serialize::renameSubtrees")
+{
+    constexpr std::uint64_t sensorId = 0x51;
+    constexpr std::uint64_t gateId = 0x52;
+    constexpr std::uint64_t otherId = 0x53;
+
+    // A sensor and its gate, each its own root, naming each other and another entity: as two selected roots
+    auto buildPair(Registry & registry, const TypeRegistry& types) -> std::vector<Scene>
+    {
+        const Entity sensor = registry.createWithId(sensorId, "Sensor");
+        const Entity gate = registry.createWithId(gateId, "Gate");
+        registry.createWithId(otherId, "Other");
+        registry.add<Sensor>(sensor, aegis::EntityRef{ aegis::StableId{ gateId } });
+        registry.add<Sensor>(gate, aegis::EntityRef{ aegis::StableId{ otherId } });
+        auto opener = aegis::scripting::attachScript(registry, types, sensor, "Opener");
+        REQUIRE(opener.has_value());
+        static_cast<Opener*>(*opener)->gate = aegis::EntityRef{ aegis::StableId{ gateId } };
+        return { capture(registry, types, sensor), capture(registry, types, gate) };
+    }
+
+    // Instantiates `subtrees` as they are
+    auto place(Registry & registry, const TypeRegistry& types, std::span<const Scene> subtrees, const aegis::serialize::PrepareComponent& prepare = {})
+        -> std::vector<std::uint64_t>
+    {
+        std::vector<std::uint64_t> roots;
+        for (const Scene& subtree : subtrees)
+        {
+            auto root = aegis::serialize::instantiate(registry, types, subtree, Entity{}, 0, EntityIds::Keep, prepare);
+            REQUIRE(root.has_value());
+            roots.push_back(idOf(registry, *root));
+        }
+        return roots;
+    }
+
+    TEST_CASE("gives subtrees one set of new IDs, so the references between them name the copies")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        const auto subtrees = buildPair(registry, types);
+
+        const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::New);
+        const auto copies = place(registry, types, renamed);
+        CHECK(copies[0] != sensorId);
+        CHECK(copies[1] != gateId);
+        CHECK(targetOf(registry, copies[0]) == copies[1]);
+        CHECK(static_cast<Opener*>(registry.get<aegis::scripting::Scripts>(entity(registry, copies[0])).entries[0].object)->gate.id.value == copies[1]);
+        // A reference to an entity outside them stays
+        CHECK(targetOf(registry, copies[1]) == otherId);
+    }
+
+    TEST_CASE("a subtree renamed alone keeps naming the entities outside it")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        const auto subtrees = buildPair(registry, types);
+
+        const auto renamed = aegis::serialize::renameSubtrees(std::span{ subtrees }.first(1), registry, EntityIds::New);
+        const auto copies = place(registry, types, renamed);
+        CHECK(targetOf(registry, copies[0]) == gateId);
+    }
+
+    TEST_CASE("NewIfUsed keeps the IDs no entity has and renames the others")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        const auto subtrees = buildPair(registry, types);
+        registry.destroy(entity(registry, gateId));
+
+        const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::NewIfUsed);
+        const auto copies = place(registry, types, renamed);
+        CHECK(copies[0] != sensorId);
+        CHECK(copies[1] == gateId);
+        CHECK(targetOf(registry, copies[0]) == gateId);
+        CHECK(targetOf(registry, sensorId) == gateId);
+    }
+
+    TEST_CASE("Keep changes nothing")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry registry;
+        const auto subtrees = buildPair(registry, types);
+
+        const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::Keep);
+        REQUIRE(renamed.size() == 2);
+        CHECK(aegis::serialize::writeScene(renamed[0]) == aegis::serialize::writeScene(subtrees[0]));
+        CHECK(aegis::serialize::writeScene(renamed[1]) == aegis::serialize::writeScene(subtrees[1]));
+    }
+
+    TEST_CASE("a copied holder whose override names one of its members names its own member")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        // Two entities; the second names nothing in the scene
+        const auto pair = readyScene(types, 0xb1, R"({ "id": "0000000000000001", "name": "A", "components": { "Sensor": { "target": "0000000000000002" } } },
+            { "id": "0000000000000002", "name": "B", "components": { "Sensor": {} } })");
+        const auto prepare = prepareScenes({ pair });
+        Registry registry;
+        auto holder = aegis::serialize::instantiate(registry, types, pair, Entity{}, prepare);
+        REQUIRE(holder.has_value());
+        const std::uint64_t holderId = idOf(registry, *holder);
+        registry.get<SceneInstance>(*holder).setOverride({ .entity = 2, .component = "Sensor", .field = "target", .value = deriveEntityId(holderId, 1) });
+
+        const std::array subtrees{ capture(registry, types, *holder) };
+        const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::New);
+        const auto copies = place(registry, types, renamed, prepare);
+        const std::uint64_t copyId = copies[0];
+        CHECK(copyId != holderId);
+        CHECK(targetOf(registry, deriveEntityId(copyId, 2)) == deriveEntityId(copyId, 1));
+        CHECK(registry.get<SceneInstance>(entity(registry, copyId)).findOverride(2, "Sensor", "target")->value == aegis::reflect::Value{ deriveEntityId(copyId, 1) });
+        CHECK(targetOf(registry, deriveEntityId(copyId, 1)) == deriveEntityId(copyId, 2));
+        // The original is untouched
+        CHECK(registry.get<SceneInstance>(*holder).findOverride(2, "Sensor", "target")->value == aegis::reflect::Value{ deriveEntityId(holderId, 1) });
+    }
+
+    TEST_CASE("a reference to a member of a nested instance in a copied subtree names the copy's member")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const auto pair = readyScene(types, 0xb1, R"({ "id": "0000000000000001", "name": "A" })");
+        const auto outer = readyScene(types, 0xb2, R"({ "id": "0000000000000005", "name": "N", "components": { "SceneInstance": { "scene": "00000000000000b1" } } })");
+        const auto prepare = prepareScenes({ pair, outer });
+        Registry registry;
+        const Entity group = registry.createWithId(0x60, "Group");
+        auto holder = aegis::serialize::instantiate(registry, types, outer, group, prepare);
+        REQUIRE(holder.has_value());
+        const std::uint64_t holderId = idOf(registry, *holder);
+        const std::uint64_t memberId = deriveEntityId(deriveEntityId(holderId, 5), 1);
+        REQUIRE(registry.find(aegis::StableId{ memberId }));
+        const Entity watcher = registry.createWithId(0x61, "Watcher");
+        registry.add<Sensor>(watcher, aegis::EntityRef{ aegis::StableId{ memberId } });
+        REQUIRE(registry.addChild(group, watcher));
+
+        const std::array subtrees{ capture(registry, types, group) };
+        const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::New);
+        place(registry, types, renamed, prepare);
+        const auto copy = std::ranges::find(renamed[0].entities, std::string{ "Watcher" }, &aegis::serialize::SceneEntity::name);
+        REQUIRE(copy != renamed[0].entities.end());
+        const std::uint64_t target = targetOf(registry, copy->id);
+        CHECK(target != memberId);
+        // The copy's holder is the copied group's other child
+        const auto groupCopy = std::ranges::find(renamed[0].entities, std::string{ "Group" }, &aegis::serialize::SceneEntity::name);
+        REQUIRE(groupCopy != renamed[0].entities.end());
+        const auto holderCopy = std::ranges::find_if(groupCopy->children, [&](std::uint64_t child) { return child != copy->id; });
+        REQUIRE(holderCopy != groupCopy->children.end());
+        CHECK(target == deriveEntityId(deriveEntityId(*holderCopy, 5), 1));
+        CHECK(registry.find(aegis::StableId{ target }));
     }
 }
