@@ -459,6 +459,10 @@ slot; a **request** returns at once and the asset is **published** into its slot
     its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
     and names it, and the upload runs once those have published. A model's external textures are requested that way,
     so its upload keeps today's meshes-first order (`assets::Loader`) and finds its textures published.
+  - *Material files:* the job reads and parses the file, resolves its template and converts its values
+    (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
+    and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
+    never published with some of its textures missing.
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
@@ -466,7 +470,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
     then reloads. `waitForAssets()` runs `update()` until no job is in flight: `Engine::loadScene` calls it, so a
     headless run's frames and screenshots see every asset (opening a scene without waiting is #597).
-  - *What stays synchronous:* scene files and material files (#601), and a game's type whose loader has no `prepare`.
+  - *What stays synchronous:* scene files, material templates (engine content), and a game's type whose loader has no
+    `prepare`.
     A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene. Uploads run on the graphics
     queue (the transfer queue is #391), all of a request's at once (spreading them is #598).
 - **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders

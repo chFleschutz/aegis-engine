@@ -14,6 +14,7 @@ aegis_add_test(
         aegis-assets
         aegis-math
         aegis-reflect
+        aegis-rhi-types # rhi::CullMode of a prepared material file
         aegis-serialize
         aegis-world
 )

@@ -125,8 +125,9 @@ public:
     /// @brief Requests the asset 'id' names as a T (AssetCache::request): returns at once. A known ID gives its slot as
     ///        it is. With a job system, an unknown one comes back pending, its CPU work runs as a job, and update()
     ///        publishes it; a model's parts (meshes, materials, embedded textures) are reserved with it and published by
-    ///        its upload, and a part requests its model. Without a job system, or for a type without a prepare step
-    ///        (scene and material files, a game's type that has none), it is load.
+    ///        its upload, and a part requests its model. A material file's upload waits until the textures it names have
+    ///        published. Without a job system, or for a type without a prepare step (scene files, a game's type that has
+    ///        none), it is load.
     template<Asset T>
     [[nodiscard]] auto request(assets::AssetId id) -> assets::AssetRef<T>
     {

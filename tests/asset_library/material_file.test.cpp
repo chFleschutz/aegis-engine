@@ -5,6 +5,7 @@ import aegis.asset_library;
 import aegis.assets;
 import aegis.math;
 import aegis.reflect;
+import aegis.rhi.types;
 import aegis.serialize;
 
 namespace
@@ -143,5 +144,56 @@ TEST_SUITE("detail::materialFileValue")
             REQUIRE_FALSE(converted);
             CHECK(converted.error().starts_with(std::format("'{}': ", value.key)));
         }
+    }
+}
+
+TEST_SUITE("detail::prepareMaterialFile")
+{
+    TEST_CASE("converts every parameter and keeps a texture as the ID it names")
+    {
+        auto file = fileOf(R"("color": [0.25, 0.5, 0.75], "colorMap": "00000000000000dd", "cutoff": 0.25)");
+        file.alphaMode = assets::AlphaMode::Mask;
+        file.cullMode = rhi::CullMode::None;
+        const auto prepared = detail::prepareMaterialFile(file, unlitTemplate());
+        REQUIRE(prepared);
+        CHECK(prepared->materialTemplate == unlitTemplate());
+        CHECK(prepared->alphaMode == assets::AlphaMode::Mask);
+        CHECK(prepared->cullMode == rhi::CullMode::None);
+        REQUIRE(prepared->parameters.size() == 3);
+        for (const auto& parameter : prepared->parameters)
+        {
+            CAPTURE(parameter.key);
+            CHECK(parameter.line != 0);
+            if (parameter.key == "colorMap")
+                CHECK(std::get<AssetId>(parameter.value) == AssetId{ 0xdd });
+            else if (parameter.key == "cutoff")
+                CHECK(std::get<float>(std::get<assets::MaterialValue>(parameter.value)) == 0.25f);
+            else
+                CHECK(std::holds_alternative<math::Float3>(std::get<assets::MaterialValue>(parameter.value)));
+        }
+    }
+
+    TEST_CASE("textures lists each texture ID once, in the file's order")
+    {
+        detail::PreparedMaterialFile prepared{ .materialTemplate = unlitTemplate() };
+        for (const auto value : { detail::MaterialFileParameter{ AssetId{ 0xee } }, detail::MaterialFileParameter{ assets::MaterialValue{ 1.0f } },
+                 detail::MaterialFileParameter{ AssetId{ 0xdd } }, detail::MaterialFileParameter{ AssetId{ 0xee } } })
+            prepared.parameters.push_back({ .key = "any", .value = value });
+        CHECK(prepared.textures() == std::vector<AssetId>{ AssetId{ 0xee }, AssetId{ 0xdd } });
+    }
+
+    TEST_CASE("an unknown template is the template's error")
+    {
+        const auto prepared = detail::prepareMaterialFile(fileOf(R"("cutoff": 0.25)", AssetId{ 0xcc }), unlitTemplate());
+        REQUIRE_FALSE(prepared);
+        CHECK(prepared.error().contains(std::format("{}", AssetId{ 0xcc })));
+    }
+
+    TEST_CASE("a bad parameter fails the file, naming its line and key")
+    {
+        const auto file = fileOf(R"("cutoff": 0.25, "roughness": 0.5)");
+        const auto prepared = detail::prepareMaterialFile(file, unlitTemplate());
+        REQUIRE_FALSE(prepared);
+        CHECK(prepared.error() == std::format("line {}: the template has no parameter 'roughness'", file.parameters.items.at(1).line));
     }
 }
