@@ -118,6 +118,11 @@ TEST_SUITE("rhi::syncState")
     {
         CHECK(syncState(ResourceState::present) == SyncState{ ImageLayout::Present, PipelineStage::AllCommands, MemoryAccess::None });
     }
+
+    TEST_CASE("a host read is in the host stage and has no image layout")
+    {
+        CHECK(syncState(ResourceState::hostRead) == SyncState{ ImageLayout::Undefined, PipelineStage::Host, MemoryAccess::HostRead });
+    }
 }
 
 TEST_SUITE("rhi::ResourceState")

@@ -221,6 +221,7 @@ constexpr auto toVulkan(detail::PipelineStage stages) noexcept -> vk::PipelineSt
         std::pair{ Copy, Bit::eCopy },
         std::pair{ Blit, Bit::eBlit },
         std::pair{ AllTransfer, Bit::eAllTransfer },
+        std::pair{ Host, Bit::eHost },
     };
     vk::PipelineStageFlags2 result;
     for (const auto& [stage, bit] : table)
@@ -245,6 +246,7 @@ constexpr auto toVulkan(detail::MemoryAccess access) noexcept -> vk::AccessFlags
         std::pair{ IndirectCommandRead, Bit::eIndirectCommandRead },
         std::pair{ TransferRead, Bit::eTransferRead },
         std::pair{ TransferWrite, Bit::eTransferWrite },
+        std::pair{ HostRead, Bit::eHostRead },
     };
     vk::AccessFlags2 result;
     for (const auto& [kind, bit] : table)
