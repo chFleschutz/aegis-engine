@@ -531,6 +531,40 @@ TEST_SUITE("editor::duplicateEntities")
         CHECK(f.targetOf(copies->front()) == f.idOf(gate));
     }
 
+    TEST_CASE("a duplicated holder whose override names one of its members names its own member")
+    {
+        Fixture f;
+        REQUIRE(aegis::serialize::registerComponents(f.types).has_value());
+        // A scene of a lamp with a bulb, both with a Sensor, as the asset library would have loaded it
+        World source;
+        const auto lamp = source.registry().create("Lamp");
+        const auto bulb = source.registry().create("Bulb");
+        REQUIRE(source.registry().addChild(lamp, bulb).has_value());
+        source.registry().add<Sensor>(lamp);
+        source.registry().add<Sensor>(bulb);
+        const auto lampId = source.registry().get<StableId>(lamp).value;
+        const auto bulbId = source.registry().get<StableId>(bulb).value;
+        auto saved = aegis::serialize::saveScene(source.registry(), f.types, lamp, 0x5ce4e);
+        REQUIRE(saved.has_value());
+        const auto scene = aegis::assets::AssetRef<aegis::serialize::Scene>::ready(aegis::assets::AssetId{ 0x5ce4e }, std::make_shared<aegis::serialize::Scene>(std::move(*saved)));
+        const auto prepare = [&scene](const aegis::reflect::TypeInfo& type, void* component) {
+            if (type.type == typeid(aegis::serialize::SceneInstance))
+                static_cast<aegis::serialize::SceneInstance*>(component)->scene = scene;
+        };
+
+        auto holder = aegis::serialize::instantiate(f.registry(), f.types, scene, Entity{}, prepare);
+        REQUIRE(holder.has_value());
+        const auto holderId = f.idOf(*holder);
+        f.registry().get<aegis::serialize::SceneInstance>(*holder).setOverride({ .entity = lampId, .component = "Sensor", .field = "target", .value = aegis::serialize::deriveEntityId(holderId, bulbId) });
+
+        const std::array roots{ *holder };
+        const auto copies = duplicateEntities(EditWorld{ f.types, f.registry(), prepare }, f.history, roots);
+        REQUIRE(copies.has_value());
+        const auto copyId = f.idOf(copies->front());
+        CHECK(copyId != holderId);
+        CHECK(f.targetOf(f.find(aegis::serialize::deriveEntityId(copyId, lampId))) == aegis::serialize::deriveEntityId(copyId, bulbId));
+    }
+
     TEST_CASE("an entity of a scene instance among the roots copies nothing")
     {
         Fixture f;
