@@ -252,30 +252,61 @@ auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity ent
         SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(entity), .parent = idOf(registry, parentOf(registry, entity)), .index = indexOf(registry, entity), .destroy = true });
 }
 
-auto duplicateEntity(const EditWorld& world, UndoStack& history, world::Entity entity) -> std::expected<world::Entity, Error>
+auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots) -> std::expected<std::vector<world::Entity>, Error>
 {
     auto& registry = world.registry;
-    if (auto editable = checkEditable(registry, entity); !editable)
-        return std::unexpected{ editable.error() };
-    auto scene = snapshot(world, entity);
-    if (!scene)
-        return std::unexpected{ scene.error() };
-
-    const auto parent = parentOf(registry, entity);
-    const auto index = indexOf(registry, entity) + 1;
-    auto copy = serialize::instantiate(registry, world.types, *scene, parent, index, serialize::EntityIds::New, world.prepare);
-    if (!copy)
-        return makeError(copy.error(), "cannot copy the entities");
-
-    // Recorded with the copy's IDs, so redo restores the same ones
-    auto copyScene = snapshot(world, *copy);
-    if (!copyScene)
+    std::vector<serialize::Scene> scenes;
+    for (const auto root : roots)
     {
-        registry.destroySubtree(*copy);
-        return std::unexpected{ copyScene.error() };
+        if (auto editable = checkEditable(registry, root); !editable)
+            return std::unexpected{ std::move(editable.error()) };
+        auto scene = snapshot(world, root);
+        if (!scene)
+            return std::unexpected{ std::move(scene.error()) };
+        scenes.push_back(std::move(*scene));
     }
-    history.record(SubtreeEdit{ .subtree = std::move(*copyScene), .root = registry.get<StableId>(*copy), .parent = idOf(registry, parent), .index = index });
-    return *copy;
+    // One set of new IDs, so references between the subtrees name the copies
+    const auto renamed = serialize::renameSubtrees(scenes, registry, serialize::EntityIds::New);
+
+    // Every copy is created before any is recorded, so a failure leaves nothing behind
+    std::vector<world::Entity> copies;
+    std::vector<std::pair<world::Entity, std::size_t>> places; // Each copy's parent and index as it was created
+    const auto rollback = [&registry, &copies] {
+        for (const auto copy : copies)
+            registry.destroySubtree(copy);
+    };
+    for (std::size_t i = 0; i < roots.size(); ++i)
+    {
+        const auto parent = parentOf(registry, roots[i]);
+        const auto index = indexOf(registry, roots[i]) + 1;
+        auto copy = serialize::instantiate(registry, world.types, renamed[i], parent, index, serialize::EntityIds::Keep, world.prepare);
+        if (!copy)
+        {
+            rollback();
+            return makeError(copy.error(), "cannot copy the entities");
+        }
+        copies.push_back(*copy);
+        places.emplace_back(parent, index);
+    }
+
+    // Recorded with the copies' IDs, so redo restores the same ones
+    std::vector<SubtreeEdit> edits;
+    for (std::size_t i = 0; i < copies.size(); ++i)
+    {
+        auto scene = snapshot(world, copies[i]);
+        if (!scene)
+        {
+            rollback();
+            return std::unexpected{ std::move(scene.error()) };
+        }
+        edits.push_back(SubtreeEdit{ .subtree = std::move(*scene), .root = registry.get<StableId>(copies[i]), .parent = idOf(registry, places[i].first), .index = places[i].second });
+    }
+    const auto nameOf = [&registry](world::Entity entity) { return registry.has<Name>(entity) ? registry.get<Name>(entity).name : std::string{ "Entity" }; };
+    const std::string title = copies.size() == 1 ? std::format("Duplicate '{}'", nameOf(roots.front())) : std::format("Duplicate {} entities", copies.size());
+    const UndoGroup group{ history, title };
+    for (auto& edit : edits)
+        history.record(std::move(edit));
+    return copies;
 }
 
 auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots) -> std::expected<std::vector<serialize::Scene>, Error>
@@ -328,6 +359,9 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
     if (!transformType)
         return makeError(ErrorCode::UnknownType, "Transform is not registered");
 
+    // One set of IDs, so references between the subtrees name the copies; a cut entity pasted back keeps its own
+    const auto renamed = serialize::renameSubtrees(subtrees, registry, serialize::EntityIds::NewIfUsed);
+
     // Every copy is created before any is recorded, so a failure leaves nothing behind
     const auto parentGlobal = parent ? worldTransform(registry, parent) : GlobalTransform{};
     std::vector<world::Entity> copies;
@@ -335,9 +369,9 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
         for (const auto copy : copies)
             registry.destroySubtree(copy);
     };
-    for (std::size_t i = 0; i < subtrees.size(); ++i)
+    for (std::size_t i = 0; i < renamed.size(); ++i)
     {
-        auto copy = serialize::instantiate(registry, world.types, subtrees[i], parent, index + i, serialize::EntityIds::New, world.prepare);
+        auto copy = serialize::instantiate(registry, world.types, renamed[i], parent, index + i, serialize::EntityIds::Keep, world.prepare);
         if (!copy)
         {
             rollback();

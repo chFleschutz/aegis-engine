@@ -27,7 +27,7 @@ using aegis::editor::componentToText;
 using aegis::editor::createEntity;
 using aegis::editor::destroyEntity;
 using aegis::editor::detachScript;
-using aegis::editor::duplicateEntity;
+using aegis::editor::duplicateEntities;
 using aegis::editor::editField;
 using aegis::editor::EditSide;
 using aegis::editor::EditWorld;
@@ -58,6 +58,12 @@ struct Patrol : aegis::scripting::Script
 struct Wander : aegis::scripting::Script
 {
     float radius{ 5.0f };
+};
+
+// A game's component that names another entity
+struct Sensor
+{
+    aegis::EntityRef target;
 };
 
 // A component whose size fields depend on its shape, like a Collider's: switching the shape resets the sizes, and a
@@ -127,6 +133,9 @@ struct Fixture
         auto wander = aegis::scripting::registerScript<Wander>(types, "Wander");
         REQUIRE(wander.has_value());
         wander->field("radius", &Wander::radius);
+        auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+        REQUIRE(sensor.has_value());
+        sensor->field("target", &Sensor::target);
     }
 
     auto edits() -> EditWorld { return EditWorld{ types, registry() }; }
@@ -155,6 +164,17 @@ struct Fixture
         for (auto child = registry().get<Children>(parent).first; child; child = registry().get<Siblings>(child).next)
             ids.push_back(idOf(child));
         return ids;
+    }
+
+    // The StableId the entity's Sensor names.
+    auto targetOf(Entity entity) -> std::uint64_t { return registry().get<Sensor>(entity).target.id.value; }
+
+    // A new entity whose Sensor names 'target'.
+    auto sensor(std::string name, Entity target) -> Entity
+    {
+        const auto entity = registry().create(std::move(name));
+        registry().add<Sensor>(entity, aegis::EntityRef{ registry().get<StableId>(target) });
+        return entity;
     }
 
     auto parentOf(Entity entity) -> Entity { return registry().has<Parent>(entity) ? registry().get<Parent>(entity).entity : Entity{}; }
@@ -409,7 +429,7 @@ TEST_SUITE("editor::destroyEntity")
     }
 }
 
-TEST_SUITE("editor::duplicateEntity")
+TEST_SUITE("editor::duplicateEntities")
 {
     TEST_CASE("copies the subtree with new StableIds right after the original")
     {
@@ -424,15 +444,19 @@ TEST_SUITE("editor::duplicateEntity")
         REQUIRE(registry.addChild(lamp, bulb).has_value());
         registry.add<Health>(bulb).value = 3.0f;
 
-        const auto copy = duplicateEntity(f.edits(), f.history, lamp);
-        REQUIRE(copy.has_value());
-        const auto copyId = f.idOf(*copy);
+        const std::array roots{ lamp };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE(copies.has_value());
+        REQUIRE(copies->size() == 1);
+        const auto copy = copies->front();
+        const auto copyId = f.idOf(copy);
         CHECK(copyId != f.idOf(lamp));
         CHECK(f.childIds(holder) == std::vector{ f.idOf(lamp), copyId, f.idOf(last) });
-        const auto copyChildren = f.childIds(*copy);
+        const auto copyChildren = f.childIds(copy);
         REQUIRE(copyChildren.size() == 1);
         CHECK(copyChildren[0] != f.idOf(bulb));
         CHECK(registry.get<Health>(f.find(copyChildren[0])).value == 3.0f);
+        CHECK(f.history.nextUndoTitle() == "Duplicate 'Lamp'");
 
         CHECK(f.undo());
         CHECK_FALSE(f.find(copyId));
@@ -444,10 +468,170 @@ TEST_SUITE("editor::duplicateEntity")
         CHECK(f.find(copyChildren[0]));
         CHECK(f.childIds(holder) == std::vector{ f.idOf(lamp), copyId, f.idOf(last) });
     }
+
+    TEST_CASE("a pair under one root names the copies")
+    {
+        Fixture f;
+        const auto pair = f.registry().create("Pair");
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        REQUIRE(f.registry().addChild(pair, sensor).has_value());
+        REQUIRE(f.registry().addChild(pair, gate).has_value());
+
+        const std::array roots{ pair };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE(copies.has_value());
+        const auto children = f.childIds(copies->front());
+        REQUIRE(children.size() == 2);
+        CHECK(children[1] != f.idOf(gate));
+        CHECK(f.targetOf(f.find(children[0])) == children[1]);
+        CHECK(f.targetOf(sensor) == f.idOf(gate));
+    }
+
+    TEST_CASE("two selected roots that name each other are one undo entry whose copies name each other")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        f.registry().add<Sensor>(gate, aegis::EntityRef{ f.registry().get<StableId>(sensor) });
+
+        const std::array roots{ sensor, gate };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE(copies.has_value());
+        REQUIRE(copies->size() == 2);
+        const auto sensorCopy = f.idOf((*copies)[0]);
+        const auto gateCopy = f.idOf((*copies)[1]);
+        CHECK(sensorCopy != f.idOf(sensor));
+        CHECK(gateCopy != f.idOf(gate));
+        CHECK(f.targetOf((*copies)[0]) == gateCopy);
+        CHECK(f.targetOf((*copies)[1]) == sensorCopy);
+        CHECK(f.history.nextUndoTitle() == "Duplicate 2 entities");
+
+        CHECK(f.undo());
+        CHECK_FALSE(f.find(sensorCopy));
+        CHECK_FALSE(f.find(gateCopy));
+        CHECK_FALSE(f.history.canUndo());
+
+        CHECK(f.redo());
+        REQUIRE(f.find(sensorCopy));
+        REQUIRE(f.find(gateCopy));
+        CHECK(f.targetOf(f.find(sensorCopy)) == gateCopy);
+        CHECK(f.targetOf(f.find(gateCopy)) == sensorCopy);
+    }
+
+    TEST_CASE("a copy of the referencing entity alone names the original")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+
+        const std::array roots{ sensor };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE(copies.has_value());
+        CHECK(f.targetOf(copies->front()) == f.idOf(gate));
+    }
+
+    TEST_CASE("an entity of a scene instance among the roots copies nothing")
+    {
+        Fixture f;
+        const auto lamp = f.registry().create("Lamp");
+        const auto member = f.registry().create("Member");
+        f.registry().add<aegis::serialize::InstanceMember>(member);
+        const auto count = std::ranges::distance(f.registry().view<StableId>());
+
+        const std::array roots{ lamp, member };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE_FALSE(copies.has_value());
+        CHECK(copies.error().code == aegis::editor::ErrorCode::NotEditable);
+        CHECK(std::ranges::distance(f.registry().view<StableId>()) == count);
+        CHECK_FALSE(f.history.canUndo());
+    }
 }
 
 TEST_SUITE("editor::pasteSubtrees")
 {
+    TEST_CASE("Cut then Paste in the same world keeps the IDs and the references")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        const auto gateId = f.idOf(gate);
+        const auto sensorId = f.idOf(sensor);
+
+        const std::array roots{ sensor, gate };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+        REQUIRE(destroyEntity(f.edits(), f.history, sensor).has_value());
+        REQUIRE(destroyEntity(f.edits(), f.history, gate).has_value());
+
+        auto pasted = aegis::editor::pasteSubtrees(f.edits(), f.history, Entity{}, 0, *copied);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 2);
+        CHECK(f.idOf((*pasted)[0]) == sensorId);
+        CHECK(f.idOf((*pasted)[1]) == gateId);
+        CHECK(f.targetOf((*pasted)[0]) == gateId);
+    }
+
+    TEST_CASE("Copy, Delete and Paste keeps the ID of the deleted entity only")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        const auto gateId = f.idOf(gate);
+        const auto sensorId = f.idOf(sensor);
+
+        const std::array roots{ sensor, gate };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+        REQUIRE(destroyEntity(f.edits(), f.history, gate).has_value());
+
+        auto pasted = aegis::editor::pasteSubtrees(f.edits(), f.history, Entity{}, 0, *copied);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 2);
+        CHECK(f.idOf((*pasted)[0]) != sensorId);
+        CHECK(f.idOf((*pasted)[1]) == gateId);
+        // The original and the copy both name the pasted gate
+        CHECK(f.targetOf((*pasted)[0]) == gateId);
+        CHECK(f.targetOf(sensor) == gateId);
+    }
+
+    TEST_CASE("a paste into an empty world keeps the IDs and the references")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        const std::array roots{ sensor, gate };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+
+        // Through the clipboard's text, into another world
+        Fixture other;
+        auto read = aegis::serialize::parseSubtrees(aegis::serialize::writeSubtrees(*copied), other.types);
+        REQUIRE(read.has_value());
+        auto pasted = aegis::editor::pasteSubtrees(other.edits(), other.history, Entity{}, 0, *read);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 2);
+        CHECK(other.idOf((*pasted)[0]) == f.idOf(sensor));
+        CHECK(other.idOf((*pasted)[1]) == f.idOf(gate));
+        CHECK(other.targetOf((*pasted)[0]) == f.idOf(gate));
+    }
+
+    TEST_CASE("a pasted pair in the world it was copied from names the copies")
+    {
+        Fixture f;
+        const auto gate = f.registry().create("Gate");
+        const auto sensor = f.sensor("Sensor", gate);
+        const std::array roots{ sensor, gate };
+        auto copied = aegis::editor::copySubtrees(f.edits(), roots);
+        REQUIRE(copied.has_value());
+
+        auto pasted = aegis::editor::pasteSubtrees(f.edits(), f.history, Entity{}, 0, *copied);
+        REQUIRE(pasted.has_value());
+        REQUIRE(pasted->size() == 2);
+        CHECK(f.idOf((*pasted)[1]) != f.idOf(gate));
+        CHECK(f.targetOf((*pasted)[0]) == f.idOf((*pasted)[1]));
+    }
+
     TEST_CASE("pastes copies with new StableIds under the parent as one undo entry that undo removes")
     {
         Fixture f;
