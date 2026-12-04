@@ -25,6 +25,7 @@ public:
     {
         using Conversion = FieldConversion<Member>;
 
+        m_lastField = LastField::Failed;
         if (m_info->findField(name))
             return fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
         if (auto problem = metaProblem(Conversion::kind, meta); !problem.empty())
@@ -58,6 +59,7 @@ public:
             };
         }
         m_info->fields.push_back(std::move(info));
+        m_lastField = LastField::Added;
         return *this;
     }
 
@@ -73,6 +75,7 @@ public:
         static_assert(std::invocable<const Set&, T&, Member>, "the setter must take the owning type and the getter's value type");
         using Conversion = FieldConversion<Member>;
 
+        m_lastField = LastField::Failed;
         if (m_info->findField(name))
             return fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
         if (auto problem = metaProblem(Conversion::kind, meta); !problem.empty())
@@ -107,6 +110,42 @@ public:
             return {};
         };
         m_info->fields.push_back(std::move(info));
+        m_lastField = LastField::Added;
+        return *this;
+    }
+
+    // Makes the field registered just before active only while the Enum field `controller`, registered before it,
+    // holds one of `values` (FieldInfo::activeWhen): `.property("radius", ...).activeWhen("shape", ShapeType::Sphere,
+    // ShapeType::Capsule)`. Fails with InvalidMeta, adding nothing, when no field was registered yet, the field has a
+    // condition already, `controller` is no Enum field registered before it or a value is none of its enumerators.
+    // After a field or property call that failed it does nothing: the chain has failed already.
+    template<class E, class... Rest>
+        requires std::is_enum_v<E> && (std::same_as<Rest, E> && ...)
+    auto activeWhen(std::string_view controller, E value, Rest... rest) -> TypeBuilder&
+    {
+        if (m_lastField == LastField::Failed)
+            return *this;
+        if (m_lastField == LastField::None)
+            return fail(ErrorCode::InvalidMeta, std::format("type '{}': a condition on '{}' needs a field registered before it", m_info->name, controller));
+
+        FieldInfo& field = m_info->fields.back();
+        if (field.activeWhen)
+            return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}' already has a condition", field.name, m_info->name));
+        const auto earlier = std::span{ m_info->fields }.first(m_info->fields.size() - 1);
+        const auto found = std::ranges::find_if(earlier, [&](const FieldInfo& info) { return info.name == controller; });
+        if (found == earlier.end())
+            return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': no field '{}' is registered before it", field.name, m_info->name, controller));
+        if (found->kind != FieldKind::Enum)
+            return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': its controller '{}' is no Enum field", field.name, m_info->name, controller));
+
+        FieldCondition condition{ .field = found->name };
+        for (const auto number : { static_cast<std::int64_t>(std::to_underlying(value)), static_cast<std::int64_t>(std::to_underlying(rest))... })
+        {
+            if (!std::ranges::contains(found->enumEntries, number, &EnumEntry::value))
+                return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': {} is none of the enumerators of '{}'", field.name, m_info->name, number, controller));
+            condition.values.push_back(number);
+        }
+        field.activeWhen = std::move(condition);
         return *this;
     }
 
@@ -236,9 +275,18 @@ private:
         return *this;
     }
 
+    // What the last field or property call did, for activeWhen, which applies to the field it added
+    enum class LastField
+    {
+        None,   // No call yet
+        Added,  // The field is fields.back()
+        Failed, // It failed and added nothing
+    };
+
     TypeRegistry* m_registry;
     TypeInfo* m_info;
     std::expected<void, Error> m_status;
+    LastField m_lastField{ LastField::None };
 };
 
 // The set of registered components, scripts and settings, found by name or by C++ type. Names are unique
