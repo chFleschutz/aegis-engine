@@ -19,8 +19,7 @@
 
     With -Shots, it saves the window at those times, in seconds after the flight starts, through
     tools/capture-window.ps1 -Name: <ShotPrefix>-<seconds>s.png, and one before the flight, <ShotPrefix>-start.png
-    (which also loads the capture code, so the timed shots don't hold up the flight). A shot holds up the window
-    for a few frames too: time a run without -Shots.
+    (which also loads the capture code, so the timed shots don't hold up the flight).
 
     A started process writes its stderr to <LogPrefix>.stderr.txt and its stdout to <LogPrefix>.stdout.txt. After
     WM_CLOSE it is killed if it is still open after 10 s (behind an unsaved-changes prompt). The script then prints
