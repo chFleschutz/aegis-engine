@@ -387,12 +387,17 @@ auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
 
 void EditorShell::pollAssets(FrameContext& frame)
 {
+    // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
     const auto now = std::chrono::steady_clock::now();
-    if (!m_context.takeRescanRequest() && now < m_nextAssetPoll)
+    if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
+    {
+        m_nextAssetPoll = now + assetPollInterval;
+        frame.assets.beginRescan();
+    }
+    auto finished = frame.assets.finishRescan();
+    if (!finished)
         return;
-    m_nextAssetPoll = now + assetPollInterval;
-
-    auto changes = frame.assets.rescan();
+    auto& changes = *finished;
     if (!changes)
     {
         // A broken file stays broken until it is fixed: said once, not twice a second
