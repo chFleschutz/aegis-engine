@@ -692,6 +692,13 @@ auto Engine::run() -> int
         }
         m_worlds.sync(shown);
         const auto scene = frameScene(shown, instances, views);
+        // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
+        if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
+        {
+            log::fatal("{}", describe(followed.error()));
+            exitCode = exitFailure;
+            break;
+        }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
         // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
