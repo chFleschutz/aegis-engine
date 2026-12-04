@@ -3,9 +3,11 @@ module;
 
 export module aegis.render_passes:instance_transform;
 import std;
+import aegis.assets;
 import aegis.math;
 
-// How shaders, and InstanceStore, hold an instance's model matrix, and the transform both geometry paths draw it with.
+// How shaders, and InstanceStore, hold an instance's model matrix, the transform both geometry paths draw it with,
+// and the world-space bounding sphere the CPU-driven path culls it by.
 // InstanceFlags belongs to the CPU/GPU contract of gpu_types.cppm; it lives here because GpuTransform holds it.
 
 export namespace aegis::render_passes
@@ -66,5 +68,26 @@ struct GpuTransform
 [[nodiscard]] inline auto toGpuTransform(const math::Float4x4& model) -> GpuTransform
 {
     return toGpuTransform(toModelRows(model));
+}
+
+/// @brief The world-space bounding sphere of a mesh whose local sphere is 'local', drawn with the model matrix given
+///        by its top three rows (toModelRows): the centre moves with the matrix, and the radius grows by the longest
+///        column of its 3x3 part, so a scaled, rotated or mirrored instance's sphere still contains it.
+///        The C++ twin of BoundingSphere::transform (modules/common.slang).
+[[nodiscard]] inline auto worldBoundingSphere(const math::Float3x4& rows, const assets::BoundingSphere& local) -> assets::BoundingSphere
+{
+    const math::Float4 center{ local.center, 1.0f };
+    const math::Float3x3 linear{ rows };
+    const float scale = std::max({ math::length(linear.column(0)), math::length(linear.column(1)), math::length(linear.column(2)) });
+    return {
+        .center = { math::dot(rows.row(0), center), math::dot(rows.row(1), center), math::dot(rows.row(2), center) },
+        .radius = local.radius * scale,
+    };
+}
+
+/// @brief The world-space bounding sphere of 'local' drawn with 'model' (see the overload taking its rows).
+[[nodiscard]] inline auto worldBoundingSphere(const math::Float4x4& model, const assets::BoundingSphere& local) -> assets::BoundingSphere
+{
+    return worldBoundingSphere(toModelRows(model), local);
 }
 }

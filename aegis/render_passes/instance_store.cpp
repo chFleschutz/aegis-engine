@@ -14,6 +14,11 @@ auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 {
     dirty = dirty.merged({ position, position + 1 });
 }
+
+auto worldBounds(const Instance& instance) -> assets::BoundingSphere
+{
+    return detail::worldBoundingSphere(instance.model, instance.mesh ? instance.mesh->bounds() : assets::BoundingSphere{});
+}
 }
 
 auto InstanceStore::add(Instance instance, const assets::MaterialVariant& variant, bool dynamic)
@@ -38,14 +43,16 @@ auto InstanceStore::add(Instance instance, const assets::MaterialVariant& varian
     instance.previousModel = instance.model;
     joinBatch(id, instance, *batch);
     addMaterial(instance.material, variant);
-    insert(id, std::move(instance), dynamic);
+    const auto transform = detail::toGpuTransform(instance.model);
+    const auto bounds = worldBounds(instance);
+    insert(id, Entry{ .instance = std::move(instance), .transform = transform, .bounds = bounds }, dynamic);
     updateOffsets();
     return id;
 }
 
 auto InstanceStore::remove(InstanceId id) -> void
 {
-    const auto instance = extract(id);
+    const auto instance = extract(id).instance;
     leaveBatch(instance);
     removeMaterial(instance.material.get());
     m_locations[id.index].reset();
@@ -81,18 +88,24 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
         current.material = std::move(instance.material);
         markDirty(set(dynamic).dirty, position);
     }
+    bool boundsChanged{ false };
     if (instance.mesh != current.mesh)
     {
         current.mesh = std::move(instance.mesh);
         markDirty(set(dynamic).dirty, position);
+        boundsChanged = true;
     }
     if (!detail::sameModel(instance.model, current.model))
     {
         // previousModel stays the model of the frame's start until endFrame.
         current.model = instance.model;
+        set(dynamic).transforms[position] = detail::toGpuTransform(current.model);
         markDirty(set(dynamic).dirty, position);
         m_moved.push_back(id);
+        boundsChanged = true;
     }
+    if (boundsChanged)
+        set(dynamic).bounds[position] = worldBounds(current);
     return {};
 }
 
@@ -312,33 +325,43 @@ auto InstanceStore::removeMaterial(const assets::Material* material) -> void
     m_materials.pop_back();
 }
 
-auto InstanceStore::insert(InstanceId id, Instance instance, bool dynamic) -> void
+auto InstanceStore::insert(InstanceId id, Entry entry, bool dynamic) -> void
 {
     auto& target = set(dynamic);
     const auto position = static_cast<std::uint32_t>(target.instances.size());
-    target.instances.push_back(std::move(instance));
+    target.instances.push_back(std::move(entry.instance));
     target.ids.push_back(id);
+    target.transforms.push_back(entry.transform);
+    target.bounds.push_back(entry.bounds);
     markDirty(target.dirty, position);
     m_locations[id.index] = Location{ .dynamic = dynamic, .position = position };
 }
 
-auto InstanceStore::extract(InstanceId id) -> Instance
+auto InstanceStore::extract(InstanceId id) -> Entry
 {
     const auto [dynamic, position] = location(id);
     auto& source = set(dynamic);
-    auto instance = std::move(source.instances[position]);
+    Entry entry{
+        .instance = std::move(source.instances[position]),
+        .transform = source.transforms[position],
+        .bounds = source.bounds[position],
+    };
 
     const auto last = static_cast<std::uint32_t>(source.instances.size() - 1);
     if (position != last)
     {
         source.instances[position] = std::move(source.instances[last]);
         source.ids[position] = source.ids[last];
+        source.transforms[position] = source.transforms[last];
+        source.bounds[position] = source.bounds[last];
         m_locations[source.ids[position].index]->position = position;
         markDirty(source.dirty, position);
     }
     source.instances.pop_back();
     source.ids.pop_back();
-    return instance;
+    source.transforms.pop_back();
+    source.bounds.pop_back();
+    return entry;
 }
 
 auto InstanceStore::updateOffsets() -> void

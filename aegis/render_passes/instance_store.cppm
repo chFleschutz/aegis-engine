@@ -79,7 +79,9 @@ struct Instance
 ///        Instances are grouped into draw batches by material variant; a batch's id is freed with its last instance
 ///        and reused by the next new variant. Each array records the range of positions that changed since the last
 ///        endFrame(), so the GPU-driven path rewrites only those. Each instance keeps its model matrix of the last
-///        endFrame() too (Instance::previousModel), for motion vectors.
+///        endFrame() too (Instance::previousModel), for motion vectors. Parallel to each array the store keeps each
+///        instance's GPU transform and world-space bounding sphere, computed when its model or mesh changes, so the
+///        passes that draw it into every view compute neither.
 ///        A plain value, filled by the app from the world (aegis::InstanceBridge) and read by the passes
 ///        through FrameScene::instances.
 class InstanceStore
@@ -125,6 +127,13 @@ public:
 
     [[nodiscard]] auto staticInstances() const noexcept -> std::span<const Instance> { return m_static.instances; }
     [[nodiscard]] auto dynamicInstances() const noexcept -> std::span<const Instance> { return m_dynamic.instances; }
+    /// @brief Per position of staticInstances(): the instance's model as shaders read it (detail::toGpuTransform).
+    [[nodiscard]] auto staticTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_static.transforms; }
+    [[nodiscard]] auto dynamicTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_dynamic.transforms; }
+    /// @brief Per position of staticInstances(): the world-space bounding sphere of the instance's mesh
+    ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh.
+    [[nodiscard]] auto staticBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_static.bounds; }
+    [[nodiscard]] auto dynamicBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_dynamic.bounds; }
     /// @brief The positions of each set that changed since the last endFrame(), within its current size.
     [[nodiscard]] auto staticDirty() const noexcept -> DirtyRange { return m_static.dirty.clipped(staticInstanceCount()); }
     [[nodiscard]] auto dynamicDirty() const noexcept -> DirtyRange { return m_dynamic.dirty.clipped(dynamicInstanceCount()); }
@@ -159,8 +168,18 @@ private:
     struct Set
     {
         std::vector<Instance> instances;
-        std::vector<InstanceId> ids; // Per position: the id of the instance there
+        std::vector<InstanceId> ids;                  // Per position: the id of the instance there
+        std::vector<detail::GpuTransform> transforms; // Per position: the instance's
+        std::vector<assets::BoundingSphere> bounds;   // Per position: the instance's, in world space
         DirtyRange dirty;
+    };
+
+    // An instance with what the store computed from it, as it moves between positions.
+    struct Entry
+    {
+        Instance instance;
+        detail::GpuTransform transform;
+        assets::BoundingSphere bounds;
     };
 
     struct Location
@@ -189,10 +208,10 @@ private:
     /// @brief Moves every instance of 'material' to 'batch'.
     auto moveMaterial(const assets::Material* material, std::uint32_t batch) -> void;
     auto removeMaterial(const assets::Material* material) -> void;
-    /// @brief Appends 'instance' to a set, at the id's location.
-    auto insert(InstanceId id, Instance instance, bool dynamic) -> void;
+    /// @brief Appends 'entry' to a set, at the id's location.
+    auto insert(InstanceId id, Entry entry, bool dynamic) -> void;
     /// @brief Takes the instance out of its set, moving the set's last one into its position.
-    auto extract(InstanceId id) -> Instance;
+    auto extract(InstanceId id) -> Entry;
     auto updateOffsets() -> void;
 
     Set m_static;
