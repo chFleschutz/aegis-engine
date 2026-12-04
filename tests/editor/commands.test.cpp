@@ -60,6 +60,58 @@ struct Wander : aegis::scripting::Script
     float radius{ 5.0f };
 };
 
+// A component whose size fields depend on its shape, like a Collider's: switching the shape resets the sizes, and a
+// size the shape lacks ignores writes.
+enum class Form : std::uint8_t
+{
+    Square,
+    Round,
+};
+
+struct Shaped
+{
+    Form form{ Form::Square };
+    float side{ 1.0f };
+    float radius{ 0.5f };
+};
+}
+
+template<>
+struct aegis::reflect::EnumNames<Form>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, Form>>({ { "Square", Form::Square }, { "Round", Form::Round } });
+};
+
+namespace
+{
+auto registerShaped(TypeRegistry& types) -> void
+{
+    auto builder = aegis::world::registerComponent<Shaped>(types, "Shaped");
+    REQUIRE(builder.has_value());
+    builder
+        ->property(
+            "shape", [](const Shaped& shaped) { return shaped.form; },
+            [](Shaped& shaped, Form form) {
+                if (shaped.form != form)
+                    shaped = Shaped{ .form = form };
+            })
+        .property(
+            "side", [](const Shaped& shaped) { return shaped.side; },
+            [](Shaped& shaped, float side) {
+                if (shaped.form == Form::Square)
+                    shaped.side = side;
+            })
+        .activeWhen("shape", Form::Square)
+        .property(
+            "radius", [](const Shaped& shaped) { return shaped.radius; },
+            [](Shaped& shaped, float radius) {
+                if (shaped.form == Form::Round)
+                    shaped.radius = radius;
+            })
+        .activeWhen("shape", Form::Round);
+    REQUIRE(builder->status().has_value());
+}
+
 // A device-less world with the built-in and the game's types registered, and its undo history.
 struct Fixture
 {
@@ -917,6 +969,31 @@ TEST_SUITE("editor::editField")
         CHECK_FALSE(f.history.canUndo());
         CHECK(f.redo());
         CHECK(registry.get<Health>(entity).value == 13.0f);
+    }
+
+    TEST_CASE("undo of a field that decides about others brings back their values")
+    {
+        Fixture f;
+        registerShaped(f.types);
+        auto& registry = f.registry();
+        const auto entity = registry.create("Block");
+        registry.add<Shaped>(entity, Shaped{ .form = Form::Square, .side = 4.0f });
+        const auto& shaped = *f.types.find("Shaped");
+
+        REQUIRE(editField(f.edits(), f.history, entity, shaped, std::nullopt, "shape", aegis::reflect::Value{ std::int64_t{ 1 } }).has_value());
+        CHECK(registry.get<Shaped>(entity).form == Form::Round);
+        CHECK(registry.get<Shaped>(entity).radius == 0.5f);
+        REQUIRE(editField(f.edits(), f.history, entity, shaped, std::nullopt, "radius", aegis::reflect::Value{ 2.0f }).has_value());
+
+        CHECK(f.undo());
+        CHECK(registry.get<Shaped>(entity).radius == 0.5f);
+        CHECK(f.undo());
+        CHECK(registry.get<Shaped>(entity).form == Form::Square);
+        CHECK(registry.get<Shaped>(entity).side == 4.0f);
+        CHECK(f.redo());
+        CHECK(registry.get<Shaped>(entity).form == Form::Round);
+        CHECK(f.redo());
+        CHECK(registry.get<Shaped>(entity).radius == 2.0f);
     }
 
     TEST_CASE("an edit after the widget was released is an entry of its own")

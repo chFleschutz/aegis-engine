@@ -130,7 +130,8 @@ struct CharacterController
 ///        them and the editor shows them; CharacterController's desiredVelocity and grounded are not saved.
 /// @note Collider's shape is saved as the fields 'shape' (its ShapeType), 'halfExtents', 'radius', 'halfHeight' and
 ///       'mesh'. Each reads and writes the active shape; one the shape lacks reads as that shape's default and ignores
-///       writes. 'mesh' is an asset reference the asset library resolves (reflect::FieldInfo::assetSlot).
+///       writes. Each size is active only for the shapes that have it (reflect::FieldInfo::activeWhen), so a file holds
+///       only the shape's own. 'mesh' is an asset reference the asset library resolves (reflect::FieldInfo::assetSlot).
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }
 

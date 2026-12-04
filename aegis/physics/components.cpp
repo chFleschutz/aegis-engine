@@ -110,13 +110,18 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     auto collider = world::registerComponent<Collider>(types, "Collider");
     if (!collider)
         return std::unexpected{ collider.error() };
-    // 'shape' first: the scene loader sets the fields in this order, and the others write the shape it picks.
+    // 'shape' first: the scene loader sets the fields in this order, and the others write the shape it picks. Each size
+    // is active for the shapes that have it, so the inspector shows and a file holds only the shape's own.
     collider->category("Physics")
         .property("shape", shapeType, setShapeType)
-        .property("halfExtents", halfExtents, setHalfExtents, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Box only: half the size along each axis" })
-        .property("radius", radius, setRadius, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Sphere and capsule only" })
-        .property("halfHeight", halfHeight, setHalfHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Capsule only: half the length between its caps" })
-        .property("mesh", mesh, setMesh, { .tooltip = "Mesh and convex only: the model's mesh part it collides as" })
+        .property("halfExtents", halfExtents, setHalfExtents, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Half the size along each axis" })
+        .activeWhen("shape", ShapeType::Box)
+        .property("radius", radius, setRadius, { .min = 0.0, .step = 0.05, .unit = "m" })
+        .activeWhen("shape", ShapeType::Sphere, ShapeType::Capsule)
+        .property("halfHeight", halfHeight, setHalfHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "Half the length between its caps" })
+        .activeWhen("shape", ShapeType::Capsule)
+        .property("mesh", mesh, setMesh, { .tooltip = "The model's mesh part it collides as" })
+        .activeWhen("shape", ShapeType::Mesh, ShapeType::Convex)
         .field("offset", &Collider::offset, { .step = 0.05, .unit = "m", .tooltip = "The shape's center in the entity's space" })
         .field("sensor", &Collider::sensor, { .tooltip = "A trigger volume: reports what enters and leaves it, but nothing collides with it" })
         .field("layer", &Collider::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });

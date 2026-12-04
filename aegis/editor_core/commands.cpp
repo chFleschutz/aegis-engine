@@ -133,6 +133,13 @@ auto findObject(const EditWorld& world, world::Entity entity, const reflect::Typ
     return *scriptIndex < entries.size() && entries[*scriptIndex].name == type.name ? entries[*scriptIndex].object : nullptr;
 }
 
+// Whether another field of 'type' is active only for some values of 'field' (a Collider's shape, which decides about its
+// radius): an edit of it is recorded with every field, so undo brings back the values the fields had with the old one.
+auto controlsFields(const reflect::TypeInfo& type, const reflect::FieldInfo& field) -> bool
+{
+    return std::ranges::any_of(type.fields, [&](const reflect::FieldInfo& other) { return other.activeWhen && other.activeWhen->field == field.name; });
+}
+
 // Writes 'changes' (fields of the entity's component or script) as one edit that undo reverts whole.
 auto changeFields(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type, std::optional<std::size_t> scriptIndex, FieldValues changes) -> Result
 {
@@ -557,6 +564,8 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
         const FieldValues newValues{ { .field = info->name, .value = value } };
         return perform(world, history, overrideEdit(world.registry, entity, **target, type, oldValues, newValues), continuous);
     }
+    if (controlsFields(type, *info))
+        return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
     return perform(world, history,
         FieldEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .field = info->name, .scriptIndex = scriptIndex, .oldValue = info->getter(object), .newValue = value },
         continuous);

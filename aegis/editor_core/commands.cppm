@@ -128,7 +128,9 @@ auto pasteFields(const EditWorld& world, UndoStack& history, world::Entity entit
 
 /// @brief Sets 'field' of the entity's component 'type' (or, with 'scriptIndex', its script of that number and type)
 ///        to 'value', running world.prepare and the change hook (setField). With 'continuous' (the widget is still
-///        being dragged or typed in) the next edit of the same field extends this entry, until UndoStack::seal.
+///        being dragged or typed in) the next edit of the same field extends this entry, until UndoStack::seal. An edit
+///        of a field that decides whether others are active (reflect::FieldInfo::activeWhen names it) records every
+///        field, so undo brings back the others' values too (a Collider's sizes with its old shape).
 /// @return An error (nothing changed) for a missing component, an unknown field or a value the setter rejects
 auto editField(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type,
     std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, bool continuous = false)

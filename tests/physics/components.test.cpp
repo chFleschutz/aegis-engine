@@ -108,6 +108,91 @@ TEST_SUITE("physics::components")
         CHECK(sphere.layer.empty());
     }
 
+    TEST_CASE("saves only the fields of a Collider's shape")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        const assets::AssetId rock{ 0x0f1e2d3c4b5a6978 };
+        struct Expected
+        {
+            physics::ColliderShape shape;
+            std::vector<std::string_view> sizes;
+        };
+        const auto cases = std::to_array<Expected>({
+            { BoxShape{ .halfExtents = { 0.5f, 1.0f, 1.5f } }, { "halfExtents" } },
+            { SphereShape{ .radius = 2.0f }, { "radius" } },
+            { CapsuleShape{ .radius = 0.3f, .halfHeight = 0.9f }, { "radius", "halfHeight" } },
+            { MeshShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ rock } }, { "mesh" } },
+            { ConvexShape{ .mesh = assets::AssetRef<assets::CollisionMesh>{ rock } }, { "mesh" } },
+        });
+        for (const auto& expected : cases)
+        {
+            world::Registry registry;
+            registry.add<Collider>(registry.create("Shape"), Collider{ .shape = expected.shape });
+            auto scene = serialize::saveScene(registry, types, 0x5e3a91c4d07b2f68);
+            REQUIRE(scene.has_value());
+            REQUIRE(scene->entities.size() == 1);
+            const auto& components = scene->entities.front().components;
+            const auto collider = std::ranges::find(components, std::string_view{ "Collider" }, [](const serialize::SceneComponent& component) { return std::string_view{ component.type->name }; });
+            REQUIRE(collider != components.end());
+            CAPTURE(collider->fields.find("shape")->text);
+            for (const std::string_view size : { "halfExtents", "radius", "halfHeight", "mesh" })
+            {
+                CAPTURE(size);
+                CHECK((collider->fields.find(size) != nullptr) == std::ranges::contains(expected.sizes, size));
+            }
+            for (const std::string_view always : { "shape", "offset", "sensor", "layer" })
+                CHECK(collider->fields.find(always) != nullptr);
+        }
+    }
+
+    TEST_CASE("loads a Collider saved with the fields of every shape as the same component")
+    {
+        reflect::TypeRegistry types;
+        registerTypes(types);
+        // Written before the sizes had conditions: each shape with the sizes of the others as well, as the Goal Zone in
+        // gameplay.scene (a box) still is
+        const assets::AssetRef<assets::CollisionMesh> rock{ assets::AssetId{ 0x0f1e2d3c4b5a6978 } };
+        const auto shapes = std::to_array<physics::ColliderShape>({
+            BoxShape{ .halfExtents = { 2.0f, 1.0f, 2.0f } },
+            SphereShape{ .radius = 2.0f },
+            CapsuleShape{ .radius = 0.3f, .halfHeight = 0.9f },
+            MeshShape{ .mesh = rock },
+            ConvexShape{ .mesh = rock },
+        });
+        const auto others = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "halfExtents", "[3, 3, 3]" },
+            { "radius", "0.7" },
+            { "halfHeight", "0.6" },
+            { "mesh", "null" },
+        });
+        for (const auto& shape : shapes)
+        {
+            world::Registry original;
+            original.add<Collider>(original.create("Zone"), Collider{ .shape = shape, .sensor = true });
+            const std::string saved = saveText(original, types);
+            std::string text = saved;
+            const auto at = text.find(R"("shape": )");
+            REQUIRE(at != std::string::npos);
+            const auto lineEnd = text.find('\n', at);
+            CAPTURE(text.substr(at, lineEnd - at));
+            for (const auto& [field, value] : others)
+            {
+                if (!text.contains(std::format(R"("{}":)", field)))
+                    text.insert(lineEnd, std::format(R"( "{}": {},)", field, value));
+            }
+            for (const auto& [field, value] : others)
+                CHECK(text.contains(std::format(R"("{}":)", field)));
+
+            world::Registry loaded;
+            load(text, types, loaded);
+            const auto& collider = loaded.get<Collider>(named(loaded, "Zone"));
+            CHECK(collider.shape.index() == shape.index());
+            CHECK(collider.sensor);
+            CHECK(saveText(loaded, types) == saved);
+        }
+    }
+
     TEST_CASE("switches a Collider's shape through its shape field")
     {
         reflect::TypeRegistry types;

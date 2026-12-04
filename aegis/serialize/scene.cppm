@@ -225,6 +225,6 @@ enum class EntityIds
 // Module-internal: shared with :model.
 namespace aegis::serialize::detail
 {
-// The registered fields of `object`, an instance of `type`, as a scene component.
+// The registered fields of `object`, an instance of `type`, that are active (reflect::TypeInfo::isActive), as a scene component.
 [[nodiscard]] auto saveFields(const reflect::TypeInfo& type, const void* object) -> std::expected<SceneComponent, Error>;
 }

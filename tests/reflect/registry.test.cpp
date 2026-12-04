@@ -897,3 +897,122 @@ TEST_SUITE("reflect::FieldMeta")
         CHECK(status({ .min = 1.0, .max = 1.0, .step = 0.25 }).has_value());
     }
 }
+
+TEST_SUITE("reflect::conditions")
+{
+    TEST_CASE("a field without a condition is always active")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode).field("real", &Everything::real);
+        REQUIRE(builder->status().has_value());
+        const auto& info = *types.find<Everything>();
+        CHECK_FALSE(info.findField("real")->activeWhen.has_value());
+        Everything object;
+        CHECK(info.isActive(&object, *info.findField("real")));
+        CHECK(info.isActive(&object, *info.findField("mode")));
+    }
+
+    TEST_CASE("a field with a condition is active for its controller's values only")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode)
+            .field("plain", &Everything::plain)
+            .field("real", &Everything::real)
+            .activeWhen("mode", Mode::On)
+            .field("precise", &Everything::precise)
+            .activeWhen("plain", Low, High)
+            .field("text", &Everything::text);
+        REQUIRE(builder->status().has_value());
+        const auto& info = *types.find<Everything>();
+        const auto& real = *info.findField("real");
+        REQUIRE(real.activeWhen.has_value());
+        CHECK(real.activeWhen->field == "mode");
+        CHECK(real.activeWhen->values == std::vector<std::int64_t>{ 3 });
+        CHECK(info.findField("precise")->activeWhen->values == std::vector<std::int64_t>{ -1, 7 });
+        CHECK_FALSE(info.findField("text")->activeWhen.has_value());
+
+        Everything object{ .mode = Mode::Off };
+        CHECK_FALSE(info.isActive(&object, real));
+        object.mode = Mode::On;
+        CHECK(info.isActive(&object, real));
+        CHECK(info.isActive(&object, *info.findField("precise")));
+        CHECK(info.isActive(&object, *info.findField("text")));
+    }
+
+    TEST_CASE("rejects a condition before any field")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->activeWhen("mode", Mode::On).field("mode", &Everything::mode).field("real", &Everything::real);
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
+    }
+
+    TEST_CASE("rejects a controller that is not a field registered before")
+    {
+        auto status = [](bool later) {
+            TypeRegistry types;
+            auto builder = types.component<Everything>("Everything");
+            REQUIRE(builder.has_value());
+            builder->field("real", &Everything::real).activeWhen(later ? "mode" : "missing", Mode::On).field("mode", &Everything::mode);
+            CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
+            return builder->status();
+        };
+        CHECK(status(false).error().code == ErrorCode::InvalidMeta);
+        CHECK(status(true).error().code == ErrorCode::InvalidMeta);
+
+        // Nor the field itself
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode).activeWhen("mode", Mode::On);
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK_FALSE(types.find<Everything>()->findField("mode")->activeWhen.has_value());
+    }
+
+    TEST_CASE("rejects a controller that is not an Enum field")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("integer", &Everything::integer).field("real", &Everything::real).activeWhen("integer", Mode::On);
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
+    }
+
+    TEST_CASE("rejects a value that is none of the controller's enumerators, and a second condition")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode).field("real", &Everything::real).activeWhen("mode", Mode::On, Mode{ 1 });
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
+
+        TypeRegistry other;
+        auto twice = other.component<Everything>("Everything");
+        REQUIRE(twice.has_value());
+        twice->field("mode", &Everything::mode).field("real", &Everything::real).activeWhen("mode", Mode::On).activeWhen("mode", Mode::Off);
+        CHECK(twice->status().error().code == ErrorCode::InvalidMeta);
+        CHECK(other.find<Everything>()->findField("real")->activeWhen->values == std::vector<std::int64_t>{ 3 });
+    }
+
+    TEST_CASE("a condition after a failed field call does nothing and keeps the first error")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode)
+            .field("real", &Everything::real)
+            .field("real", &Everything::precise)
+            .activeWhen("mode", Mode::On);
+        CHECK(builder->status().error().code == ErrorCode::DuplicateName);
+        // The condition did not attach to the field before the failed call
+        CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
+    }
+}

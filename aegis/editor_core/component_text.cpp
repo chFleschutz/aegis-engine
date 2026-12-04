@@ -30,6 +30,8 @@ auto componentToText(const reflect::TypeInfo& type, const void* object) -> std::
     CopiedFields copied{ .component = type.name };
     for (const auto& field : type.fields)
     {
+        if (!type.isActive(object, field))
+            continue;
         auto text = reflect::toText(field.kind, field.getter(object), field.enumEntries);
         if (!text)
             return makeError(text.error(), std::format("cannot copy {}.{}", type.name, field.name));

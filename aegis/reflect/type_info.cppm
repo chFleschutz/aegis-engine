@@ -52,6 +52,14 @@ struct AssetSlotAccess
     std::function<void(void* object, std::shared_ptr<void> slot)> setSlot;
 };
 
+// When a field means something: for the values `values` of the Enum field `field` of the same type, its controller,
+// registered before it (a Collider's radius only for a sphere or a capsule shape). See TypeBuilder::activeWhen.
+struct FieldCondition
+{
+    std::string field;
+    std::vector<std::int64_t> values;
+};
+
 // One registered member: its name, kind, and type-erased accessors. The accessors take the address of
 // an instance of the owning type; passing an instance of another type is the caller's bug (look the
 // TypeInfo up with the same type or name you are holding the object for).
@@ -63,6 +71,9 @@ struct FieldInfo
     std::string assetType;              // Only for FieldKind::AssetRef: the asset type it accepts ("StaticMesh")
     std::string sourceType;             // Only for FieldKind::AssetRef: the type of the database entries it picks from (assetType unless it loads from another's)
     FieldMeta meta;
+    // When the field is active (TypeInfo::isActive); none for always. An inactive field is neither shown nor saved,
+    // but still read: its setter decides what a value written to it does. Unlike FieldMeta, it changes what a file holds.
+    std::optional<FieldCondition> activeWhen;
 
     std::function<Value(const void* object)> getter;
     std::function<std::expected<void, Error>(void* object, const Value& value)> setter;
@@ -157,6 +168,20 @@ struct TypeInfo
         if (auto alias = fieldAliases.find(fieldName); alias != fieldAliases.end())
             return findField(alias->second);
         return nullptr;
+    }
+
+    // Whether `field` (one of this type's fields) means something for `object`, an instance of this type: it has no
+    // condition, or its controller holds one of the condition's values.
+    [[nodiscard]] auto isActive(const void* object, const FieldInfo& field) const -> bool
+    {
+        if (!field.activeWhen)
+            return true;
+        const FieldInfo* controller = findField(field.activeWhen->field);
+        if (!controller)
+            return true;
+        const Value value = controller->getter(object);
+        const auto* number = std::get_if<std::int64_t>(&value);
+        return number && std::ranges::contains(field.activeWhen->values, *number);
     }
 
     // Brings `fields` (an object node of this type, saved at version `from`) up to the current version, one

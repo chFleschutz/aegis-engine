@@ -238,6 +238,8 @@ TEST_SUITE("serialize::scene")
         const std::string text = saveText(original, types);
         CHECK(text.find(R"("toneMapping": "Reinhard")") != std::string::npos);
         CHECK(text.find(R"("exposureMode": "Auto")") != std::string::npos);
+        // The manual exposure is inactive in Auto mode: not saved, so it loads as its default
+        CHECK(text.find(R"("exposure":)") == std::string::npos);
 
         auto scene = parse(text, types);
         REQUIRE(scene.has_value());
@@ -248,7 +250,7 @@ TEST_SUITE("serialize::scene")
         const auto& settings = loaded.get<aegis::PostProcess>(loadedCamera);
         CHECK(settings.toneMapping == aegis::ToneMapping::Reinhard);
         CHECK(settings.exposureMode == aegis::ExposureMode::Auto);
-        CHECK(settings.exposure == 2.5f);
+        CHECK(settings.exposure == aegis::PostProcess{}.exposure);
         CHECK(settings.exposureCompensation == -1.5f);
         CHECK(settings.minExposure == -4.0f);
         CHECK(settings.maxExposure == 6.0f);
