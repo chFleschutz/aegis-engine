@@ -149,6 +149,9 @@ struct CubeSpawner : scripting::Script
     }
 };
 
+// The frames whose pass timings verifyTimings averages: the last ones read back.
+constexpr std::size_t timingAverageFrames{ 100 };
+
 // --unlit: the unlit cube's colour. Pure channels survive tone mapping and gamma exactly where they are 0, so any
 // light on the cube shows as red (verifyUnlit).
 constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
@@ -338,6 +341,7 @@ public:
         buildUi(frame.frameGraph);
         if (m_options.view)
             showView(frame);
+        collectTimings(frame.frameGraph);
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
         ++m_frame;
@@ -864,14 +868,43 @@ private:
         ++m_result.viewShown;
     }
 
-    // The frame graph's own per-pass timestamps: one entry per pass, read back once complete.
+    // The frame graph's timings, once per frame: those of the frame it read back last (framesInFlight frames earlier),
+    // none before its first readback. Keeps the last timingAverageFrames of them.
+    void collectTimings(const render_graph::FrameGraph& frameGraph)
+    {
+        const auto timings = frameGraph.timings();
+        if (timings.empty())
+            return;
+        m_timings.emplace_back(timings.begin(), timings.end());
+        if (m_timings.size() > timingAverageFrames)
+            m_timings.pop_front();
+    }
+
+    // The frame graph's own per-pass timestamps: one entry per pass, read back once complete. Prints each pass's times
+    // in the last frame read back, and averaged over the frames collectTimings kept that ran a pass of its name.
     void verifyTimings(const render_graph::FrameGraph& frameGraph)
     {
         const auto timings = frameGraph.timings();
         if (timings.size() != frameGraph.passes().size())
             m_result.errors.push_back(std::format("Pass timings failed: {} timings for {} passes", timings.size(), frameGraph.passes().size()));
+        std::println("  Pass timings of the last frame read back (average of the last {} read back)", m_timings.size());
         for (const auto& [name, gpuMs, cpuMs] : timings)
-            std::println("  {:<20} GPU {:7.4f} ms  CPU {:7.4f} ms", name, gpuMs, cpuMs);
+        {
+            double gpuSum{ 0.0 };
+            double cpuSum{ 0.0 };
+            std::size_t count{ 0 };
+            for (const auto& frame : m_timings)
+            {
+                const auto pass = std::ranges::find(frame, name, &render_graph::PassTiming::name);
+                if (pass == frame.end())
+                    continue;
+                gpuSum += pass->gpuMs;
+                cpuSum += pass->cpuMs;
+                ++count;
+            }
+            const auto samples = static_cast<double>(std::max<std::size_t>(count, 1));
+            std::println("  {:<26} GPU {:7.4f} ms ({:7.4f})  CPU {:7.4f} ms ({:7.4f})", name, gpuMs, gpuSum / samples, cpuMs, cpuSum / samples);
+        }
     }
 
     // --spawn: a script spawns the engine's cube and destroys it again while frames are in flight. Called once per
@@ -1257,6 +1290,7 @@ private:
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
     world::World* m_second{ nullptr };                                     // --worlds: the second world, from the same scene file
+    std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
     struct
     {
