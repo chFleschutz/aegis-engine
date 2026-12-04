@@ -128,6 +128,58 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-lights
         ARGS --headless --scene-file scenes/stress/lights.scene --frames 120
     )
+    # Clustered light culling (#22) shades the stress scene as the loop over every light does, on both geometry paths:
+    # each pair renders it with the loop into a PNG in the build folder (the fixture's setup), then clustered against
+    # that PNG within 1/255. Headless runs are deterministic, so the two runs' last frames match.
+    foreach(path IN ITEMS cpu gpu-driven)
+        if(path STREQUAL "gpu-driven")
+            set(path_args --gpu-driven)
+            set(path_labels mesh-shaders)
+        else()
+            set(path_args)
+            set(path_labels)
+        endif()
+        set(loop_png ${CMAKE_CURRENT_BINARY_DIR}/lights-loop-${path}.png)
+        aegis_add_device_test(
+            aegis-test-scene-lights-loop-${path}
+            ARGS
+                --headless
+                --scene-file
+                scenes/stress/lights.scene
+                ${path_args}
+                --no-clustered-lights
+                --no-overlay
+                --frames
+                120
+                --screenshot
+                ${loop_png}
+            LABELS ${path_labels}
+        )
+        aegis_add_device_test(
+            aegis-test-scene-lights-clustered-${path}
+            ARGS
+                --headless
+                --scene-file
+                scenes/stress/lights.scene
+                ${path_args}
+                --no-overlay
+                --frames
+                120
+                --compare
+                ${loop_png}
+                --tolerance
+                1
+            LABELS ${path_labels}
+        )
+        set_tests_properties(
+            aegis-test-scene-lights-loop-${path}
+            PROPERTIES FIXTURES_SETUP lights-loop-${path}
+        )
+        set_tests_properties(
+            aegis-test-scene-lights-clustered-${path}
+            PROPERTIES FIXTURES_REQUIRED lights-loop-${path}
+        )
+    endforeach()
 
     # The scene changes while frames are in flight: a model loaded, one destroyed, materials edited, DynamicTag changed.
     aegis_add_device_test(

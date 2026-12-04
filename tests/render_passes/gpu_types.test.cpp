@@ -91,7 +91,29 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingUniforms, irradiance) == 448); // lighting::Environment
         CHECK(offsetof(LightingUniforms, prefiltered) == 456);
         CHECK(offsetof(LightingUniforms, brdfLut) == 464);
-        CHECK(sizeof(LightingUniforms) == 472);
+        CHECK(offsetof(LightingUniforms, lightClusters) == 472);
+        CHECK(offsetof(LightingUniforms, lightIndices) == 480);
+        CHECK(offsetof(LightingUniforms, clusterExtent) == 488);
+        CHECK(offsetof(LightingUniforms, clusterNear) == 496);
+        CHECK(offsetof(LightingUniforms, clusterFar) == 500);
+        CHECK(sizeof(LightingUniforms) == 504);
+    }
+
+    TEST_CASE("LightClusterData matches lighting::LightCluster")
+    {
+        CHECK(offsetof(LightClusterData, offset) == 0);
+        CHECK(offsetof(LightClusterData, count) == 4);
+        CHECK(sizeof(LightClusterData) == 8);
+    }
+
+    TEST_CASE("the light clusters' constants match modules/lighting.slang")
+    {
+        CHECK(lightClusterTilesX == 16);
+        CHECK(lightClusterTilesY == 9);
+        CHECK(lightClusterSlices == 24);
+        CHECK(lightClusterCount == 3456);
+        CHECK(maxClusterLights == 256);
+        CHECK(lightCullingGroupSize == 64);
     }
 
     TEST_CASE("ShadowCascadeData matches lighting::ShadowCascade")
@@ -128,12 +150,26 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(static_cast<int>(LightingViewMode::Metallic) == 4);
         CHECK(static_cast<int>(LightingViewMode::Emissive) == 5);
         CHECK(static_cast<int>(LightingViewMode::ShadowCascades) == 6);
+        CHECK(static_cast<int>(LightingViewMode::LightClusters) == 7);
         CHECK(static_cast<int>(ToneMapping::Reinhard) == 0);
         CHECK(static_cast<int>(ToneMapping::Aces) == 1);
         CHECK(sizeof(LightingViewMode) == 4);
         CHECK(sizeof(ToneMapping) == 4);
         CHECK(static_cast<std::uint32_t>(InstanceFlags::Mirrored) == 1); // indirect_draw.slang's INSTANCE_MIRRORED
         CHECK(sizeof(InstanceFlags) == 4);
+    }
+
+    TEST_CASE("LightCullingConstants matches light_culling.slang")
+    {
+        CHECK(offsetof(LightCullingConstants, inverseProjection) == 0);
+        CHECK(offsetof(LightCullingConstants, camera) == 64);
+        CHECK(offsetof(LightCullingConstants, lights) == 72);
+        CHECK(offsetof(LightCullingConstants, clusters) == 80);
+        CHECK(offsetof(LightCullingConstants, indices) == 88);
+        CHECK(offsetof(LightCullingConstants, lightCount) == 96);
+        CHECK(offsetof(LightCullingConstants, near) == 100);
+        CHECK(offsetof(LightCullingConstants, far) == 104);
+        CHECK(sizeof(LightCullingConstants) == 112); // The shader's block ends at 108; C++ pads to the pointers' alignment
     }
 
     TEST_CASE("CullingConstants matches culling.slang")
@@ -333,6 +369,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(GpuDrivenGeometryConstants) <= limit);
         CHECK(sizeof(StaticMeshConstants) <= limit);
         CHECK(sizeof(LightingConstants) <= limit);
+        CHECK(sizeof(LightCullingConstants) <= limit);
         CHECK(sizeof(SkyBoxConstants) <= limit);
         CHECK(sizeof(PostProcessConstants) <= limit);
         CHECK(sizeof(TemporalAaConstants) <= limit);

@@ -3,7 +3,7 @@ import modules.lighting;
 import modules.surface;
 
 // Deferred PBR lighting: reads the G-buffer, writes HDR scene color. The shading is lighting::shade
-// (modules/lighting.slang).
+// (modules/lighting.slang), with each pixel's light cluster.
 
 struct PushConstants
 {
@@ -32,6 +32,20 @@ func shadowCascadesView(float3 position, float3 normal) -> float3
     return tint * (0.25 + 0.75 * lighting::directionalShadow(push.uniforms, position, normalize(normal)));
 }
 
+// The LightClusters view: the lights of each pixel's cluster as a heat map, black for none, then blue, green and yellow
+// as they grow, and red for a full cluster, which may have left lights out. Unclustered, every pixel loops over all the
+// lights and leaves none out, so it shows their count without red.
+func lightClustersView(uint cluster) -> float3
+{
+    let count = lighting::clusterLightCount(push.uniforms, cluster);
+    if (count == 0)
+        return float3(0.0);
+    if (count >= lighting::MAX_CLUSTER_LIGHTS && push.uniforms->clustered)
+        return float3(1.0, 0.0, 0.0);
+    float t = min(float(count) / float(lighting::MAX_CLUSTER_LIGHTS), 1.0);
+    return t < 0.5 ? lerp(float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), t * 2.0) : lerp(float3(0.0, 1.0, 0.0), float3(1.0, 1.0, 0.0), t * 2.0 - 1.0);
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 func main(uint3 dispatchThreadID: SV_DispatchThreadID)
@@ -55,7 +69,8 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     point.emissive = bindless::storage2D(push.emissive)[pixel].xyz;
     point.shadingModel = arm.w > 0.5 ? ShadingModel::Unlit : ShadingModel::Lit; // ARM's w (modules/surface.slang)
 
-    float3 color = lighting::shade(push.uniforms, point);
+    let cluster = lighting::clusterIndex(push.uniforms, float2(pixel) + 0.5, lighting::viewDepth(push.uniforms, point.position));
+    float3 color = lighting::shade(push.uniforms, point, cluster);
     switch (push.uniforms->viewMode)
     {
     case 1: color = point.albedo; break;
@@ -64,6 +79,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     case 4: color = float3(point.metallic); break;
     case 5: color = point.emissive; break;
     case 6: color = shadowCascadesView(point.position, point.normal); break;
+    case 7: color = lightClustersView(cluster); break;
     default: break;
     }
     sceneColorMap[pixel] = float4(color, 1.0);

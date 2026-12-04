@@ -340,6 +340,48 @@ TEST_SUITE("render_passes::detail::packLighting")
         CHECK(somePoints.pointLightCount == 2);
         CHECK(somePoints.spotLightCount == 0);
     }
+
+    TEST_CASE("shades by cluster with the slices of the view's camera, given clusters, lights and a camera")
+    {
+        using aegis::render_passes::detail::LightClusterInput;
+        const InstanceStore instances;
+        const auto projection = math::perspective(math::radians(60.0f), 4.0f / 3.0f, 0.1f, 200.0f);
+        FrameScene scene{
+            .instances = instances,
+            .views = { { .name = "Main", .camera = FrameScene::Camera{ .view = math::Float4x4::identity(), .projection = projection } } },
+        };
+        scene.pointLights.resize(2);
+        const LightClusterInput clusters{ .clusters = 0x2000, .indices = 0x3000, .extent = { 800.0f, 600.0f } };
+
+        const auto clustered = packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters);
+        CHECK(clustered.lightClusters == 0x2000);
+        CHECK(clustered.lightIndices == 0x3000);
+        CHECK(clustered.clusterExtent.x == 800.0f);
+        CHECK(clustered.clusterExtent.y == 600.0f);
+        CHECK(clustered.clusterNear == doctest::Approx(0.1f));
+        CHECK(clustered.clusterFar == doctest::Approx(200.0f).epsilon(0.001));
+        // The slices run along the camera's axis, -z for an identity view, also without a shadow.
+        CHECK(equal(clustered.cameraForward, math::Float4{ 0.0f, 0.0f, -1.0f, 0.0f }));
+
+        // Not given (the setting is off), no lights or no camera: a loop over every light.
+        CHECK(packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor).lightClusters == 0);
+        CHECK(packLighting(scene, 1, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
+        CHECK(packLighting(scene, 0, 0x1000, 0, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
+        scene.pointLights.clear();
+        CHECK(packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
+    }
+
+    TEST_CASE("the lights a view shades with are the point and spot lights that fit in the buffer")
+    {
+        using aegis::render_passes::detail::shadedLightCount;
+        const InstanceStore instances;
+        FrameScene scene{ .instances = instances };
+        scene.pointLights.resize(3);
+        scene.spotLights.resize(4);
+        CHECK(shadedLightCount(scene, 16) == 7);
+        CHECK(shadedLightCount(scene, 5) == 5);
+        CHECK(shadedLightCount(scene, 0) == 0);
+    }
 }
 
 TEST_SUITE("render_passes::detail::packLights")

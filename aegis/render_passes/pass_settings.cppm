@@ -18,6 +18,7 @@ struct aegis::reflect::EnumNames<aegis::render_passes::LightingViewMode>
         { "Metallic", Mode::Metallic },
         { "Emissive", Mode::Emissive },
         { "ShadowCascades", Mode::ShadowCascades },
+        { "LightClusters", Mode::LightClusters },
     });
 };
 
