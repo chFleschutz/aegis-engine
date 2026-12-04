@@ -75,23 +75,22 @@ auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool
     const auto roots = selectedRoots(registry, editor.selection());
     if (roots.empty())
         return false;
-    auto& history = editor.undoStack();
-    std::optional<UndoGroup> group;
-    if (roots.size() > 1)
-        group.emplace(history, std::format("Duplicate {} entities", roots.size()));
-
-    std::vector<StableId> copies;
-    for (const auto root : roots)
+    auto copies = duplicateEntities(editWorld(editor, frame), editor.undoStack(), roots);
+    if (!copies)
     {
-        const log::SubjectScope subject{ subjectOf(registry, root) };
-        if (auto copy = duplicateEntity(editWorld(editor, frame), history, root))
-            copies.push_back(registry.get<StableId>(*copy));
+        if (roots.size() == 1)
+        {
+            const log::SubjectScope subject{ subjectOf(registry, roots.front()) };
+            log::warn("Cannot duplicate '{}': {}", nameOf(registry, roots.front()), describe(copies.error()));
+        }
         else
-            log::warn("Cannot duplicate '{}': {}", nameOf(registry, root), describe(copy.error()));
-    }
-    if (copies.empty())
+            log::warn("Cannot duplicate the selection: {}", describe(copies.error()));
         return false;
-    editor.selection().assign(copies);
+    }
+    std::vector<StableId> ids;
+    for (const auto copy : *copies)
+        ids.push_back(registry.get<StableId>(copy));
+    editor.selection().assign(ids);
     return true;
 }
 

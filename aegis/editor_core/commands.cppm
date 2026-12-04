@@ -57,10 +57,14 @@ using CreateInstance = std::function<std::expected<world::Entity, Error>(world::
 /// @brief Destroys 'entity' and its descendants; undo restores them with their StableIds.
 auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity entity) -> std::expected<void, Error>;
 
-/// @brief Copies 'entity' and its descendants with new StableIds, right after it among its siblings.
-/// @return The copy
-[[nodiscard]] auto duplicateEntity(const EditWorld& world, UndoStack& history, world::Entity entity)
-    -> std::expected<world::Entity, Error>;
+/// @brief Copies 'roots' (no one a descendant of another, as selectedRoots gives them) and their descendants with new
+///        StableIds, each right after its original among its siblings, as one undo entry ("Duplicate 2 entities").
+///        The copies get their IDs together (serialize::renameSubtrees), so a reference between two of the entities, or
+///        to a member of an instance one of them holds, names the copy.
+/// @return The copies' roots in the order of 'roots', or an error (and nothing changed) for an entity of a scene
+///         instance or a subtree that cannot be created
+[[nodiscard]] auto duplicateEntities(const EditWorld& world, UndoStack& history, std::span<const world::Entity> roots)
+    -> std::expected<std::vector<world::Entity>, Error>;
 
 /// @brief Captures 'roots' (no one a descendant of another, as selectedRoots gives them) with their descendants, for
 ///        the clipboard (serialize::writeSubtrees): each a subtree scene with the ID 0 whose root's Transform is the
@@ -70,10 +74,11 @@ auto destroyEntity(const EditWorld& world, UndoStack& history, world::Entity ent
 [[nodiscard]] auto copySubtrees(const EditWorld& world, std::span<const world::Entity> roots)
     -> std::expected<std::vector<serialize::Scene>, Error>;
 
-/// @brief Creates copies of 'subtrees' (from copySubtrees, read back from the clipboard) with new StableIds, as children
-///        of 'parent' from 'index' on, in order (root entities for a null 'parent'), as one undo entry ("Paste 3
-///        entities"). Each copy's root gets the local Transform that puts it at the world transform its subtree holds,
-///        below 'parent'.
+/// @brief Creates copies of 'subtrees' (from copySubtrees, read back from the clipboard) as children of 'parent' from
+///        'index' on, in order (root entities for a null 'parent'), as one undo entry ("Paste 3 entities"). An entity
+///        keeps its StableId if the world has no entity with it (Cut, then Paste) and gets a new one otherwise, with
+///        the references between the subtrees remapped to the copies (serialize::EntityIds::NewIfUsed). Each copy's
+///        root gets the local Transform that puts it at the world transform its subtree holds, below 'parent'.
 /// @return The copies' roots, or an error (and nothing changed) for a parent of a scene instance or a subtree that
 ///         cannot be created
 [[nodiscard]] auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity parent, std::size_t index,

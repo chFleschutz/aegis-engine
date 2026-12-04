@@ -310,6 +310,22 @@ namespace
 {
 using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const world::ComponentStorage*>>;
 
+// The entity IDs that the values of EntityRef fields are mapped to: a value it has becomes the ID it maps to, any
+// other stays as it is.
+using IdMap = std::unordered_map<std::uint64_t, std::uint64_t>;
+
+// `value`, a field's value of the kind `kind`, mapped through `ids` if it is an entity reference.
+void mapReference(reflect::FieldKind kind, reflect::Value& value, const IdMap* ids)
+{
+    if (!ids || kind != reflect::FieldKind::EntityRef)
+        return;
+    auto* id = std::get_if<std::uint64_t>(&value);
+    if (!id)
+        return;
+    if (const auto found = ids->find(*id); found != ids->end())
+        *id = found->second;
+}
+
 // A holder's overrides as the file groups them: by entity, then by component.
 auto saveOverrides(const reflect::TypeRegistry& types, std::span<const InstanceOverride> overrides) -> std::expected<std::vector<SceneOverrides>, Error>
 {
@@ -338,8 +354,9 @@ auto saveOverrides(const reflect::TypeRegistry& types, std::span<const InstanceO
     return saved;
 }
 
-// The overrides a scene file gives a holder, as its SceneInstance keeps them.
-auto loadOverrides(std::span<const SceneOverrides> saved) -> std::expected<std::vector<InstanceOverride>, Error>
+// The overrides a scene file gives a holder, as its SceneInstance keeps them; `ids` maps the values of their
+// EntityRef fields (a holder of a scene placed under another), or none.
+auto loadOverrides(std::span<const SceneOverrides> saved, const IdMap* ids) -> std::expected<std::vector<InstanceOverride>, Error>
 {
     std::vector<InstanceOverride> overrides;
     for (const SceneOverrides& entity : saved)
@@ -354,6 +371,7 @@ auto loadOverrides(std::span<const SceneOverrides> saved) -> std::expected<std::
                 auto value = reflect::fromNode(field->kind, node, field->enumEntries);
                 if (!value)
                     return makeError(ErrorCode::InvalidValue, value.error(), std::format("bad value for '{}.{}'", component.type->name, field->name), node.line);
+                mapReference(field->kind, *value, ids);
                 overrides.push_back({ .entity = entity.entity, .component = component.type->name, .field = field->name, .value = std::move(*value) });
             }
         }
@@ -444,41 +462,59 @@ auto findRoot(const Scene& scene) -> std::expected<std::uint64_t, Error>
     return *root;
 }
 
-// `scene` with a new random ID for every entity that `registry` does not use, the children lists remapped
-auto withNewIds(const Scene& scene, const world::Registry& registry) -> Scene
+// Rewrites the values of the EntityRef fields of `component` in their node form: `map` gives the ID each one
+// becomes. A value that does not read is left for loadFields to report.
+template<typename Map>
+void remapReferences(SceneComponent& component, const Map& map)
+{
+    for (const reflect::FieldInfo& field : component.type->fields)
+    {
+        if (field.kind != reflect::FieldKind::EntityRef)
+            continue;
+        Node* node = component.fields.find(field.name);
+        if (!node)
+            continue;
+        auto value = reflect::fromNode(field.kind, *node);
+        if (!value || std::get<std::uint64_t>(*value) == 0)
+            continue;
+        const std::uint64_t id = std::get<std::uint64_t>(*value);
+        const std::uint64_t mapped = map(id);
+        if (mapped == id)
+            continue;
+        auto written = reflect::toNode(field.kind, reflect::Value{ mapped });
+        if (!written)
+            continue;
+        written->line = node->line;
+        component.fields.set(field.name, std::move(*written));
+    }
+}
+
+// Whether a component, script or override of `scene` gives an EntityRef field a value.
+auto namesEntities(const Scene& scene) -> bool
+{
+    const auto names = [](const SceneComponent& component) {
+        return std::ranges::any_of(component.type->fields, [&](const reflect::FieldInfo& field) {
+            const Node* node = field.kind == reflect::FieldKind::EntityRef ? component.fields.find(field.name) : nullptr;
+            return node && !node->isNull();
+        });
+    };
+    return std::ranges::any_of(scene.entities, [&](const SceneEntity& entity) {
+        return std::ranges::any_of(entity.components, names) || std::ranges::any_of(entity.scripts, names) || std::ranges::any_of(entity.overrides, [&](const SceneOverrides& overrides) { return std::ranges::any_of(overrides.components, names); });
+    });
+}
+
+auto randomId() -> std::uint64_t
 {
     static thread_local std::mt19937_64 generator{ [] {
         std::random_device device;
         std::seed_seq seed{ device(), device(), device(), device() };
         return std::mt19937_64{ seed };
     }() };
-
-    std::unordered_map<std::uint64_t, std::uint64_t> newIds;
-    std::unordered_set<std::uint64_t> taken;
-    for (const SceneEntity& entity : scene.entities)
-    {
-        std::uint64_t id = 0;
-        while (id == 0 || taken.contains(id) || registry.find(StableId{ id }))
-            id = generator();
-        taken.insert(id);
-        newIds.emplace(entity.id, id);
-    }
-
-    Scene copy = scene;
-    for (SceneEntity& entity : copy.entities)
-    {
-        entity.id = newIds.at(entity.id);
-        for (std::uint64_t& child : entity.children)
-        {
-            if (auto it = newIds.find(child); it != newIds.end())
-                child = it->second;
-        }
-    }
-    std::ranges::sort(copy.entities, {}, &SceneEntity::id);
-    return copy;
+    return generator();
 }
 
-auto loadFields(const SceneComponent& component, void* object) -> std::expected<void, Error>
+// `ids` maps the values of its EntityRef fields (a scene placed under a holder), or none.
+auto loadFields(const SceneComponent& component, void* object, const IdMap* ids = nullptr) -> std::expected<void, Error>
 {
     for (const Node& saved : component.fields.items)
     {
@@ -488,6 +524,7 @@ auto loadFields(const SceneComponent& component, void* object) -> std::expected<
         auto value = reflect::fromNode(field->kind, saved, field->enumEntries);
         if (!value)
             return makeError(ErrorCode::InvalidValue, value.error(), std::format("bad value for '{}.{}'", component.type->name, field->name), saved.line);
+        mapReference(field->kind, *value, ids);
         if (auto set = field->setter(object, *value); !set)
             return makeError(ErrorCode::InvalidValue, set.error(), std::format("bad value for '{}.{}'", component.type->name, field->name), saved.line);
     }
@@ -549,6 +586,9 @@ private:
         // A copy: creating the scene's own holders adds SceneInstance components, which may move the holder's
         const std::vector<InstanceOverride> overrides = holder ? m_registry.get<SceneInstance>(holder).overrides : std::vector<InstanceOverride>{};
         std::vector<bool> applied(overrides.size(), false);
+        // The holder's overrides are written in its world and need no mapping; the scene's own values do
+        const std::optional<IdMap> referenceIds = holder && namesEntities(scene) ? std::optional{ worldIds(scene, holderId) } : std::nullopt;
+        const IdMap* ids = referenceIds ? &*referenceIds : nullptr;
 
         for (const SceneEntity& saved : scene.entities)
         {
@@ -561,7 +601,7 @@ private:
             if (holder)
                 m_registry.add<InstanceMember>(entity, InstanceMember{ .holder = holderId, .localId = saved.id });
 
-            if (auto added = addComponents(saved, entity, id, overrides, applied); !added)
+            if (auto added = addComponents(saved, entity, id, overrides, applied, ids); !added)
                 return std::unexpected{ std::move(added.error()) };
             if (m_registry.has<SceneInstance>(entity))
                 holders.emplace_back(entity, &saved);
@@ -626,9 +666,54 @@ private:
         return {};
     }
 
-    // `overrides` are the holder's (none for a world's root scene); those written are marked in `applied`.
-    auto addComponents(const SceneEntity& saved, world::Entity entity, std::uint64_t id, std::span<const InstanceOverride> overrides, std::vector<bool>& applied)
-        -> std::expected<void, Error>
+    // The world IDs of the entities that the EntityRef values of `scene`, placed under the holder `holderId`, may
+    // name: by their IDs in the scene's own ID space, those of its entities and of the members of the instances it
+    // holds, at any depth (deriveEntityId of the nested holder's local ID).
+    auto worldIds(const Scene& scene, std::uint64_t holderId) const -> IdMap
+    {
+        IdMap ids;
+        std::vector<std::uint64_t> chain{ scene.id };
+        collectWorldIds(scene, std::nullopt, holderId, ids, chain);
+        return ids;
+    }
+
+    // `localHolder` is the local ID of the holder of `scene` in the outermost scene (none for that scene),
+    // `worldHolder` its world ID. `chain` keeps a scene that holds itself from recursing (place reports it).
+    void collectWorldIds(const Scene& scene, std::optional<std::uint64_t> localHolder, std::uint64_t worldHolder, IdMap& ids,
+        std::vector<std::uint64_t>& chain) const
+    {
+        for (const SceneEntity& entity : scene.entities)
+        {
+            const std::uint64_t local = localHolder ? deriveEntityId(*localHolder, entity.id) : entity.id;
+            const std::uint64_t world = deriveEntityId(worldHolder, entity.id);
+            ids.emplace(local, world);
+            const assets::AssetRef<Scene> nested = heldScene(entity);
+            if (!nested || std::ranges::contains(chain, nested->id))
+                continue;
+            chain.push_back(nested->id);
+            collectWorldIds(*nested, local, world, ids, chain);
+            chain.pop_back();
+        }
+    }
+
+    // The scene the SceneInstance of `entity` names, loaded through `prepare` as placing it does; null for an entity
+    // without one, a scene that did not load, or no `prepare`.
+    auto heldScene(const SceneEntity& entity) const -> assets::AssetRef<Scene>
+    {
+        const auto component = std::ranges::find_if(entity.components, [](const SceneComponent& component) { return component.type->type == typeid(SceneInstance); });
+        if (component == entity.components.end() || !m_prepare)
+            return {};
+        SceneInstance instance;
+        if (!loadFields(*component, &instance))
+            return {};
+        m_prepare(*component->type, &instance);
+        return instance.scene;
+    }
+
+    // `overrides` are the holder's (none for a world's root scene); those written are marked in `applied`. `ids`
+    // maps the values of the entity's EntityRef fields, or none.
+    auto addComponents(const SceneEntity& saved, world::Entity entity, std::uint64_t id, std::span<const InstanceOverride> overrides, std::vector<bool>& applied,
+        const IdMap* ids) -> std::expected<void, Error>
     {
         for (const SceneComponent& component : saved.components)
         {
@@ -650,11 +735,11 @@ private:
             auto value = component.type->create();
             if (!value)
                 return makeError(ErrorCode::UnknownType, value.error(), std::format("cannot create '{}'", component.type->name), component.fields.line);
-            if (auto loaded = loadFields(component, value->get()); !loaded)
+            if (auto loaded = loadFields(component, value->get(), ids); !loaded)
                 return loaded;
             if (component.type->type == typeid(SceneInstance) && !saved.overrides.empty())
             {
-                auto loadedOverrides = loadOverrides(saved.overrides);
+                auto loadedOverrides = loadOverrides(saved.overrides, ids);
                 if (!loadedOverrides)
                     return std::unexpected{ std::move(loadedOverrides.error()) };
                 static_cast<SceneInstance*>(value->get())->overrides = std::move(*loadedOverrides);
@@ -698,7 +783,7 @@ private:
             if (!attached)
                 return makeError(ErrorCode::UnknownType, attached.error(), std::format("cannot attach the script '{}'", script.type->name), script.fields.line);
             void* object = m_registry.get<scripting::Scripts>(entity).entries.back().object;
-            if (auto loaded = loadFields(script, object); !loaded)
+            if (auto loaded = loadFields(script, object, ids); !loaded)
                 return loaded;
             if (m_prepare)
                 m_prepare(*script.type, object);
@@ -1054,6 +1139,79 @@ auto saveScene(world::Registry& registry, const reflect::TypeRegistry& types, wo
     return scene;
 }
 
+auto renameSubtrees(std::span<const Scene> subtrees, const world::Registry& registry, EntityIds ids) -> std::vector<Scene>
+{
+    std::vector<Scene> renamed{ subtrees.begin(), subtrees.end() };
+    if (ids == EntityIds::Keep)
+        return renamed;
+
+    // The kept IDs first, so no new one takes them
+    IdMap newIds;
+    std::unordered_set<std::uint64_t> taken;
+    if (ids == EntityIds::NewIfUsed)
+    {
+        for (const Scene& subtree : subtrees)
+        {
+            for (const SceneEntity& entity : subtree.entities)
+            {
+                if (!registry.find(StableId{ entity.id }) && taken.insert(entity.id).second)
+                    newIds.emplace(entity.id, entity.id);
+            }
+        }
+    }
+    for (const Scene& subtree : subtrees)
+    {
+        for (const SceneEntity& entity : subtree.entities)
+        {
+            if (newIds.contains(entity.id))
+                continue;
+            std::uint64_t id = 0;
+            while (id == 0 || taken.contains(id) || registry.find(StableId{ id }))
+                id = randomId();
+            taken.insert(id);
+            newIds.emplace(entity.id, id);
+        }
+    }
+
+    // The ID a reference's entity gets: its new one, or for a member of an instance held in the subtrees, the one its
+    // copy derives from its holder's (whose own may be that of a nested holder); the reference stays for any other
+    const auto newIdOf = [&](this const auto& self, std::uint64_t id) -> std::optional<std::uint64_t> {
+        if (const auto found = newIds.find(id); found != newIds.end())
+            return found->second;
+        const world::Entity entity = registry.find(StableId{ id });
+        if (!entity || !registry.has<InstanceMember>(entity))
+            return std::nullopt;
+        const InstanceMember& member = registry.get<InstanceMember>(entity);
+        const auto holder = self(member.holder);
+        return holder ? std::optional{ deriveEntityId(*holder, member.localId) } : std::nullopt;
+    };
+    const auto map = [&](std::uint64_t id) { return newIdOf(id).value_or(id); };
+
+    for (Scene& subtree : renamed)
+    {
+        for (SceneEntity& entity : subtree.entities)
+        {
+            entity.id = newIds.at(entity.id);
+            for (std::uint64_t& child : entity.children)
+            {
+                if (const auto found = newIds.find(child); found != newIds.end())
+                    child = found->second;
+            }
+            for (SceneComponent& component : entity.components)
+                remapReferences(component, map);
+            for (SceneComponent& script : entity.scripts)
+                remapReferences(script, map);
+            for (SceneOverrides& overrides : entity.overrides)
+            {
+                for (SceneComponent& component : overrides.components)
+                    remapReferences(component, map);
+            }
+        }
+        std::ranges::sort(subtree.entities, {}, &SceneEntity::id);
+    }
+    return renamed;
+}
+
 auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const Scene& scene, const PrepareComponent& prepare)
     -> std::expected<void, Error>
 {
@@ -1077,7 +1235,7 @@ auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, 
             std::format("{} belongs to a scene instance; it cannot get children of its own", formatId(registry.get<StableId>(parent).value)));
     }
 
-    const std::optional<Scene> renamed = ids == EntityIds::New ? std::optional{ withNewIds(subtree, registry) } : std::nullopt;
+    const std::optional<Scene> renamed = ids != EntityIds::Keep ? std::optional{ std::move(renameSubtrees(std::span{ &subtree, 1 }, registry, ids).front()) } : std::nullopt;
     const Scene& placed = renamed ? *renamed : subtree;
     auto rootId = findRoot(placed);
     if (!rootId)

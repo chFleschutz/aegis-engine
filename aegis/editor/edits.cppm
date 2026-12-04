@@ -23,8 +23,8 @@ namespace aegis::editor
 auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool;
 auto redoEdit(EditorContext& editor, FrameContext& frame) -> bool;
 
-/// @brief Duplicates the selected roots (selectedRoots) as one undo entry and selects the copies; false if nothing is
-///        selected or every copy failed (logged).
+/// @brief Duplicates the selected roots (selectedRoots, through duplicateEntities) as one undo entry and selects the
+///        copies; false if nothing is selected or the copy failed (logged, and nothing changed).
 auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool;
 
 /// @brief Destroys the selected roots (selectedRoots) and their descendants as one undo entry and clears the

@@ -198,6 +198,9 @@ private:
         bool sourceExists{ true };
         std::int64_t sourceModified{ 0 };
         std::uint64_t sourceSize{ 0 };
+        // A sidecar this scan wrote: its entries are new, whatever its stamp. One written within a tick of the clock
+        // after the one it replaces has the same time and size.
+        bool written{ false };
     };
 
     // What a scan may take from an earlier one instead of reading a file again: its stamp and entries, by root and path.

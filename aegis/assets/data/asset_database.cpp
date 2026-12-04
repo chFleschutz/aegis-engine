@@ -443,7 +443,8 @@ auto AssetDatabase::recordsOf(const Walk& walk) const -> std::expected<Records, 
         for (auto& sidecar : created)
         {
             const auto file = rootPath / std::filesystem::path{ sidecar };
-            records.files.push_back(AssetDatabase::record(root, std::move(sidecar), file));
+            auto& record = records.files.emplace_back(AssetDatabase::record(root, std::move(sidecar), file));
+            record.written = true;
         }
     }
     std::ranges::sort(records.files, {}, byRootAndPath);
@@ -454,7 +455,7 @@ auto AssetDatabase::take(Records records, const CachedFiles& index) -> std::expe
 {
     auto& [files, others] = records;
     const auto sameFile = [](const IndexedFile& a, const IndexedFile& b) {
-        return a.root == b.root && a.path == b.path && a.modified == b.modified && a.size == b.size && a.sourceExists == b.sourceExists &&
+        return !a.written && a.root == b.root && a.path == b.path && a.modified == b.modified && a.size == b.size && a.sourceExists == b.sourceExists &&
                a.sourceModified == b.sourceModified && a.sourceSize == b.sourceSize;
     };
     const auto sameOther = [](const OtherFile& a, const OtherFile& b) {
@@ -476,7 +477,7 @@ auto AssetDatabase::take(Records records, const CachedFiles& index) -> std::expe
     {
         while (earlier != m_files.end() && byRootAndPath(*earlier) < byRootAndPath(file))
             ++earlier;
-        if (earlier != m_files.end() && byRootAndPath(*earlier) == byRootAndPath(file) && earlier->modified == file.modified &&
+        if (!file.written && earlier != m_files.end() && byRootAndPath(*earlier) == byRootAndPath(file) && earlier->modified == file.modified &&
             earlier->size == file.size)
         {
             file.entries = earlier->entries;
@@ -486,7 +487,7 @@ auto AssetDatabase::take(Records records, const CachedFiles& index) -> std::expe
 
         std::vector<AssetEntry> entries;
         if (const auto cached = index.find({ file.root, file.path });
-            cached != index.end() && cached->second.modified == file.modified && cached->second.size == file.size)
+            !file.written && cached != index.end() && cached->second.modified == file.modified && cached->second.size == file.size)
         {
             entries = cached->second.entries;
         }
@@ -572,7 +573,7 @@ auto AssetDatabase::diff(std::span<const IndexedFile> before, std::span<const In
         old.emplace(std::pair{ file.root, sourceOf(file.path) }, &file);
 
     const auto differs = [](const IndexedFile& a, const IndexedFile& b) {
-        return a.modified != b.modified || a.size != b.size || a.sourceModified != b.sourceModified || a.sourceSize != b.sourceSize;
+        return b.written || a.modified != b.modified || a.size != b.size || a.sourceModified != b.sourceModified || a.sourceSize != b.sourceSize;
     };
 
     // Each with its file, whose main ID (the first of its entries) pairs a removed and an added source into a move
