@@ -72,6 +72,9 @@ struct Options
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
     bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
                                 // assets, and load the scene again at two thirds (see SceneShell::checkUnload)
+    // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
+    // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
+    bool resetDuringLoad{ false };
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
