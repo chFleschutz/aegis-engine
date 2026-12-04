@@ -66,6 +66,8 @@ struct Options
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
     bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
                                 // fills, frames later (see SceneShell::checkLateReady)
+    bool culling{ false };      // With --scene, CPU-driven: a cube added behind the main camera is culled from the main view's
+                                // G-buffer, not drawn (see SceneShell::checkCulling)
     bool cascades{ false };     // With --scene: remove the directional light, give it back with one cascade, then raise its
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
     bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's

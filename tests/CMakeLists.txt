@@ -151,6 +151,13 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A cube behind the main camera is culled from its G-buffer pass on the CPU-driven path (#517); the GPU-driven path
+    # culls on the GPU and counts nothing yet.
+    aegis_add_device_test(
+        aegis-test-scene-culling
+        ARGS --headless --scene --culling --frames 30
+    )
+
     # The shadow cascades follow the directional light's presence and count, in the same frame graph, on both paths,
     # while the UI shows a view: resizing them must leave its texture registered.
     aegis_add_device_test(
