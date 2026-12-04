@@ -125,6 +125,12 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   because a plain capture of a Vulkan window comes out black), closes it with `CloseMainWindow` and
   lists stderr's `[error]` lines. A planted file can stage what needs clicks: a copy of a scene in
   `<project>/.aegis/editor/autosave/<scene ID>.scene`, newer than the scene, shows the recovery bar.
+- **Frame timings need a control run.** Windowed runs on the owner's desktop pick up spikes from
+  other apps: in #560 a fly-through had 67 frames over 4× the median, only 2 of them on the cost being
+  measured; a control run with that cost switched off had 70, and a rerun had none. Log the suspected
+  cost per frame next to the frame interval, and before reporting a miss, make a control run and a
+  rerun. Temporary instrumentation writes to a fixed path: `std::getenv` is deprecated on Windows and
+  fails the build under `-Werror`.
 - **Look at the screenshot after any render change.** Exit 0 with an empty stderr does not catch
   wrong output.
 - **Check post-compaction summaries against the code.** After a context compaction, the summary

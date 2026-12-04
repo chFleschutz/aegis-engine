@@ -69,6 +69,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 - Follow the issue's **Hazards**. `needs-gpu` means a local run on a real GPU is part of the
   verification (reference images, a windowed run, Windows input: what CI's lavapipe job doesn't
   cover, `tests/README.md` "What CI covers"); without a GPU, the PR body says it was not run.
+  Windowed checks and their screenshots: `tools/capture-window.ps1`.
 
 ## 3. Set up
 - Branch: the issue's branch name, else `<kind>/<short-slug>` (kinds in AGENTS.md). In a fresh
@@ -83,6 +84,7 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
 ## 4. Implement and verify
 - Keep to the issue's scope and commit in reviewable steps. Add doctest cases for pure logic. File
   anything unrelated with `gh issue create` and link it in the PR body.
+- A doc the issue's **Design** line cites changes with the behaviour it describes, in the same PR.
 - **A `fix/` issue starts from a failing test:** write the doctest case or device check and watch it
   fail before the fix, then commit the two together so every commit stays green. If no test can
   reach the bug, the PR body says why. When the cause isn't known, or the test could hang the GPU,
