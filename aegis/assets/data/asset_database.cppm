@@ -100,6 +100,27 @@ public:
         bool createSidecars{ false };
     };
 
+    /// @brief What a walk of the roots takes (walkDesc): a copy, so it can run on another thread.
+    struct WalkDesc
+    {
+        std::vector<Root> roots;
+        std::uint64_t generation{ 0 }; // The database's when the walk was asked for (see generation)
+    };
+
+    /// @brief The regular files of the roots as a walk found them (walk), without the dot-files and dot-folders, for
+    ///        apply.
+    struct Walk
+    {
+        struct File
+        {
+            std::string path; // Relative to the root, with '/'
+            std::int64_t modified{ 0 };
+            std::uint64_t size{ 0 };
+        };
+        std::vector<std::vector<File>> roots; // Per root, sorted by path
+        std::uint64_t generation{ 0 };        // WalkDesc::generation
+    };
+
     /// @brief Extensions of native files, which carry their ID in a `{type, id, version}` header. A `.template`
     ///        names a material template (for now only the engine content's PBR template, built in code).
     static constexpr std::array nativeExtensions{ std::string_view{ ".scene" }, std::string_view{ ".material" }, std::string_view{ ".template" } };
@@ -132,6 +153,25 @@ public:
     ///        database keeps its entries. Files that are no asset source are compared by their stamps in memory only
     ///        (not in the index), so the first rescan after a start reports none changed while the program was off.
     [[nodiscard]] auto rescan() -> std::expected<SourceChanges, Error>;
+
+    /// @brief What walk needs for a rescan of this database (rescan is walkDesc, walk and apply on the calling thread).
+    [[nodiscard]] auto walkDesc() const -> WalkDesc { return { m_desc.roots, m_generation }; }
+
+    /// @brief The first half of a rescan: walks the roots and stamps their files. It reads no database and writes no
+    ///        file, so it may run on any thread.
+    /// @return ErrorCode::FileNotFound for a missing or unreadable root.
+    [[nodiscard]] static auto walk(const WalkDesc& desc) -> std::expected<Walk, Error>;
+
+    /// @brief The second half of a rescan: takes 'walk' into the database as rescan does (writing the sidecars a
+    ///        scan with createSidecars writes, reading the files whose stamps changed) and reports the changes. A walk
+    ///        whose generation is older than the database's (an addFile or addSubAssets since walkDesc, or another
+    ///        rescan) may miss the database's own writes and is dropped: none, and the database is unchanged.
+    /// @return The errors of scan; on failure the database keeps its entries.
+    [[nodiscard]] auto apply(Walk walk) -> std::expected<std::optional<SourceChanges>, Error>;
+
+    /// @brief Counts the changes to the database since it was scanned: each addFile, addSubAssets that added a part
+    ///        and rescan that changed it bumps it.
+    [[nodiscard]] auto generation() const noexcept -> std::uint64_t { return m_generation; }
 
     /// @brief The file of an entry on disk.
     [[nodiscard]] auto absolutePath(const AssetEntry& entry) const -> std::filesystem::path;
@@ -178,7 +218,18 @@ private:
         std::uint64_t size{ 0 };
     };
 
-    [[nodiscard]] static auto scanWith(ScanDesc desc, const CachedFiles& cached) -> std::expected<AssetDatabase, Error>;
+    // The files of a walk as the database records them, without their entries, both sorted by root and path.
+    struct Records
+    {
+        std::vector<IndexedFile> files;
+        std::vector<OtherFile> others;
+    };
+
+    // The records of 'walk': writes the missing sidecars (createSidecars) and rejects a case-only path clash.
+    [[nodiscard]] auto recordsOf(const Walk& walk) const -> std::expected<Records, Error>;
+    // Takes 'records' into the database: a file whose stamp is unchanged keeps its entries, one 'index' has with its
+    // stamp takes them from there, and the others are read. Returns the changes; on failure nothing changes.
+    [[nodiscard]] auto take(Records records, const CachedFiles& index) -> std::expected<SourceChanges, Error>;
     [[nodiscard]] static auto record(std::size_t root, std::string relative, const std::filesystem::path& file) -> IndexedFile;
     // The changes from 'before' to 'after' (both sorted by root and path).
     [[nodiscard]] static auto diff(std::span<const IndexedFile> before, std::span<const IndexedFile> after) -> SourceChanges;
@@ -192,6 +243,7 @@ private:
     std::vector<IndexedFile> m_files;  // Sorted by root and path
     std::vector<OtherFile> m_others;   // Sorted by root and path
     std::size_t m_filesRead{ 0 };
+    std::uint64_t m_generation{ 0 };
 };
 
 /// @brief The default importer of a foreign file by extension ("model", "texture", "environment" or "audio"), or an
