@@ -42,6 +42,25 @@ inline constexpr float middleGrey{ 0.18f };
 ///        against Ibl::prefilteredMipLevels).
 inline constexpr float maxReflectionLod{ 4.0f };
 
+// The light clusters of a main view (LightCullingPass): its frustum split into screen tiles and depth slices, each
+// cluster listing the point and spot lights that reach into it. CLUSTER_* in modules/lighting.slang.
+
+/// @brief CLUSTER_TILES_X: the screen tiles across the view.
+inline constexpr std::uint32_t lightClusterTilesX{ 16 };
+/// @brief CLUSTER_TILES_Y: the screen tiles down the view.
+inline constexpr std::uint32_t lightClusterTilesY{ 9 };
+/// @brief CLUSTER_SLICES: the depth slices, exponential from the camera's near plane to lightClusterFar.
+inline constexpr std::uint32_t lightClusterSlices{ 24 };
+/// @brief CLUSTER_COUNT: the clusters of a view, the entries of "LightClusters".
+inline constexpr std::uint32_t lightClusterCount{ lightClusterTilesX * lightClusterTilesY * lightClusterSlices };
+/// @brief MAX_CLUSTER_LIGHTS: the lights a cluster holds; past them, the later lights in the light buffer are left out.
+inline constexpr std::uint32_t maxClusterLights{ 256 };
+/// @brief The farthest the depth slices reach, in meters along the camera's axis: they end at the camera's far plane
+///        or here, whichever is nearer, and pixels past that use the last slice.
+inline constexpr float lightClusterFar{ 1000.0f };
+/// @brief Threads per workgroup of the light culling shader, a cluster each: [numthreads(64, 1, 1)] in light_culling.slang.
+inline constexpr std::uint32_t lightCullingGroupSize{ 64 };
+
 /// @brief lighting.slang's view modes (the 'viewMode' switch).
 enum class LightingViewMode : std::int32_t
 {

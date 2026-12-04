@@ -293,5 +293,92 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
     }
     return uniforms;
 }
+
+namespace
+{
+// The view-space point of the camera's frustum at the NDC position (x, y, depth).
+auto unproject(const math::Float4x4& inverseProjection, float x, float y, float depth) -> math::Float3
+{
+    const auto point = inverseProjection * math::Float4{ x, y, depth, 1.0f };
+    return math::Float3{ point } / point.w;
+}
+
+// Meters along the camera's axis where the depth slice 'slice' starts (lightClusterSlices: where the last one ends).
+auto sliceStart(std::uint32_t slice, float near, float far) -> float
+{
+    return near * std::pow(far / near, static_cast<float>(slice) / static_cast<float>(lightClusterSlices));
+}
+
+// The tile or slice 'value' falls into, of 'count' (value counted in them): the first before them, the last past them.
+auto bucket(float value, std::uint32_t count) -> std::uint32_t
+{
+    return static_cast<std::uint32_t>(std::clamp(value, 0.0f, static_cast<float>(count - 1)));
+}
+}
+
+auto clusterDepthRange(const math::Float4x4& projection) -> math::Float2
+{
+    const auto inverseProjection = math::inverse(projection);
+    const float near = std::max(-unproject(inverseProjection, 0.0f, 0.0f, 0.0f).z, 1e-4f);
+    const float farPlane = -unproject(inverseProjection, 0.0f, 0.0f, 1.0f).z;
+    const float far = std::max(std::min(farPlane, lightClusterFar), near * 1.001f);
+    return { near, far };
+}
+
+auto clusterSlice(float viewDepth, float near, float far) -> std::uint32_t
+{
+    // Not '<=': a NaN depth takes the first slice too.
+    if (!(viewDepth > near))
+        return 0;
+    const float fraction = std::log(viewDepth / near) / std::log(far / near);
+    return bucket(fraction * static_cast<float>(lightClusterSlices), lightClusterSlices);
+}
+
+auto clusterIndex(const math::Float2& pixel, const math::Float2& extent, float viewDepth, float near, float far) -> std::uint32_t
+{
+    const auto x = bucket(pixel.x * static_cast<float>(lightClusterTilesX) / extent.x, lightClusterTilesX);
+    const auto y = bucket(pixel.y * static_cast<float>(lightClusterTilesY) / extent.y, lightClusterTilesY);
+    return x + y * lightClusterTilesX + clusterSlice(viewDepth, near, far) * lightClusterTilesX * lightClusterTilesY;
+}
+
+auto clusterBounds(const math::Float4x4& inverseProjection, std::uint32_t cluster, float near, float far) -> ClusterBounds
+{
+    const auto x = cluster % lightClusterTilesX;
+    const auto y = cluster / lightClusterTilesX % lightClusterTilesY;
+    const auto slice = cluster / (lightClusterTilesX * lightClusterTilesY);
+    const float sliceNear = sliceStart(slice, near, far);
+    const float sliceFar = sliceStart(slice + 1, near, far);
+
+    // The tile's corners in normalized device coordinates, which run from -1 to 1 across the view, y down like pixels.
+    const auto ndc = [](std::uint32_t tile, std::uint32_t tiles) { return -1.0f + 2.0f * static_cast<float>(tile) / static_cast<float>(tiles); };
+    ClusterBounds bounds{ .min = math::Float3{ std::numeric_limits<float>::max() }, .max = math::Float3{ std::numeric_limits<float>::lowest() } };
+    for (const float cornerX : { ndc(x, lightClusterTilesX), ndc(x + 1, lightClusterTilesX) })
+    {
+        for (const float cornerY : { ndc(y, lightClusterTilesY), ndc(y + 1, lightClusterTilesY) })
+        {
+            // Along the edge through the corner from the near plane (depth 0) to the far plane (depth 1).
+            const auto nearPlane = unproject(inverseProjection, cornerX, cornerY, 0.0f);
+            const auto farPlane = unproject(inverseProjection, cornerX, cornerY, 1.0f);
+            const auto along = [&](float distance) {
+                return std::clamp((distance + nearPlane.z) / (nearPlane.z - farPlane.z), 0.0f, 1.0f);
+            };
+            const float from = slice == 0 ? 0.0f : along(sliceNear);
+            const float to = slice + 1 == lightClusterSlices ? 1.0f : along(sliceFar);
+            for (const float t : { from, to })
+            {
+                const auto point = nearPlane + (farPlane - nearPlane) * t;
+                bounds.min = math::min(bounds.min, point);
+                bounds.max = math::max(bounds.max, point);
+            }
+        }
+    }
+    return bounds;
+}
+
+auto sphereTouchesBox(const math::Float3& center, float radius, const ClusterBounds& box) -> bool
+{
+    const auto offset = center - math::clamp(center, box.min, box.max);
+    return math::dot(offset, offset) <= radius * radius;
+}
 }
 }

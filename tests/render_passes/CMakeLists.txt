@@ -9,6 +9,7 @@ aegis_add_test(
         gpu_driven.test.cpp
         gpu_types.test.cpp
         instance_store.test.cpp
+        light_clusters.test.cpp
         pass_settings.test.cpp
         pipeline_cache.test.cpp
         pipeline_library.test.cpp

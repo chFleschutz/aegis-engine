@@ -132,4 +132,40 @@ struct ShadowMapInput
 [[nodiscard]] auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights,
     std::uint32_t lightCapacity, float ambientOcclusionFactor, LightingViewMode viewMode,
     std::optional<ShadowMapInput> shadow = std::nullopt, rhi::TextureDescriptor brdfLut = {}) -> LightingUniforms;
+
+// The light clusters' math, mirrored by modules/lighting.slang (lighting::clusterSlice, clusterIndex, clusterBounds
+// and sphereTouchesBox), so tests can pin it. Change them together. A cluster's index is its tile's x, plus its tile's
+// y times lightClusterTilesX, plus its slice times the tiles of a slice.
+
+/// @brief A box in a camera's view space, between its least and its greatest corner.
+struct ClusterBounds
+{
+    math::Float3 min;
+    math::Float3 max;
+};
+
+/// @brief Where the depth slices of a camera with 'projection' start and end, in meters along its axis: its near plane
+///        (x) and its far plane (y), as far as lightClusterFar. Both come from the projection, as shadowCascadeSplits
+///        derives them.
+[[nodiscard]] auto clusterDepthRange(const math::Float4x4& projection) -> math::Float2;
+
+/// @brief The depth slice of a point 'viewDepth' meters along the camera's axis, with the slices exponential between
+///        'near' and 'far' (clusterDepthRange): each lightClusterSlices-th of the way in log(depth). Before 'near' it
+///        is the first, past 'far' the last.
+[[nodiscard]] auto clusterSlice(float viewDepth, float near, float far) -> std::uint32_t;
+
+/// @brief The cluster of the pixel at 'pixel' (its center, in pixels from the view's top left corner) of a view of
+///        'extent' pixels, 'viewDepth' meters along the camera's axis.
+[[nodiscard]] auto clusterIndex(const math::Float2& pixel, const math::Float2& extent, float viewDepth, float near, float far)
+    -> std::uint32_t;
+
+/// @brief The view-space box around the cluster 'cluster' of a camera whose inverse projection is
+///        'inverseProjection': the corners of its tile unprojected and carried along to its slice's depths. The first
+///        slice starts at the camera's near plane and the last ends at its far plane, so the boxes hold every point
+///        the camera sees, past 'far' too.
+[[nodiscard]] auto clusterBounds(const math::Float4x4& inverseProjection, std::uint32_t cluster, float near, float far)
+    -> ClusterBounds;
+
+/// @brief Whether a light's sphere ('center', 'radius': its position and range, in view space) touches 'box'.
+[[nodiscard]] auto sphereTouchesBox(const math::Float3& center, float radius, const ClusterBounds& box) -> bool;
 }
