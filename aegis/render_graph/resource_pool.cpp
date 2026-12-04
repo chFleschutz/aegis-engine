@@ -139,6 +139,14 @@ auto ResourcePool::beginFrame(std::uint32_t frameIndex) -> void
 {
     assert(frameIndex < m_framesInFlight && "Frame index out of range: it picks one of the frames in flight");
     m_frameIndex = frameIndex;
+    for (auto& created : m_created)
+    {
+        auto* buffer = std::get_if<CreatedBuffer>(&created);
+        if (!buffer || buffer->memory != rhi::MemoryUsage::CpuRead)
+            continue;
+        buffer->hostCopy.resize(buffer->size);
+        m_device.get(buffer->buffer).read(buffer->hostCopy.data(), buffer->size, buffer->stride * frameIndex);
+    }
 }
 
 auto ResourcePool::endFrame() -> void
@@ -230,6 +238,14 @@ auto ResourcePool::write(ResourceId handle, std::span<const std::byte> data, std
     buffer(handle).write(data.data(), data.size(), copyOffset + offset);
 }
 
+auto ResourcePool::read(ResourceId handle) const -> std::span<const std::byte>
+{
+    std::ignore = bufferOffset(handle); // Asserts outside a recorded frame
+    const auto* created = std::get_if<CreatedBuffer>(&m_created[actual(handle)]);
+    assert(created && created->memory == rhi::MemoryUsage::CpuRead && "Frame graph buffer is not declared with Usage::HostRead");
+    return created->hostCopy;
+}
+
 auto ResourcePool::bufferSize(ResourceId handle) const -> std::size_t
 {
     if (std::holds_alternative<ImportedBuffer>(m_created[actual(handle)]))
@@ -268,7 +284,14 @@ auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc,
     });
     if (!buffer)
         return makeError(ErrorCode::ResourceCreationFailed, std::format("Failed to create frame graph buffer '{}'", name), buffer.error());
-    return CreatedBuffer{ *buffer, stride, usage, memory, desc.size };
+    if (memory == rhi::MemoryUsage::CpuRead)
+    {
+        // Read from the host before the GPU first wrote it: zeros, not whatever the memory held.
+        const auto& created = m_device.get(*buffer);
+        const std::vector<std::byte> zeros(created.size());
+        created.write(zeros.data(), zeros.size());
+    }
+    return CreatedBuffer{ .buffer = *buffer, .stride = stride, .usage = usage, .memory = memory, .size = desc.size };
 }
 
 auto ResourcePool::textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> rhi::Texture::Desc
@@ -363,7 +386,9 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
         {
             auto buffer = createBuffer(entry.name, *desc,
                 rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | plan.bufferUsage[i],
-                plan.hostWritten[i] ? rhi::MemoryUsage::CpuWrite : rhi::MemoryUsage::GpuOnly);
+                plan.hostWritten[i] ? rhi::MemoryUsage::CpuWrite
+                : plan.hostRead[i]  ? rhi::MemoryUsage::CpuRead
+                                    : rhi::MemoryUsage::GpuOnly);
             if (!buffer)
                 return std::unexpected{ buffer.error() };
             m_created[i] = *buffer;

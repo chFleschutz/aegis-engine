@@ -22,6 +22,7 @@ constexpr auto allUsages = std::to_array({
     Usage::TransferSrc,
     Usage::TransferDst,
     Usage::HostWrite,
+    Usage::HostRead,
 });
 
 constexpr auto isImageUsage(Usage usage) -> bool

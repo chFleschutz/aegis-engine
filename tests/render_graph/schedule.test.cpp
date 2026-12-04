@@ -207,6 +207,15 @@ TEST_SUITE("render_graph::planTransitions")
         CHECK(transitions[1].empty());
     }
 
+    TEST_CASE("host reads are not GPU accesses: the next frame's first use syncs with the last GPU access")
+    {
+        const std::vector<std::vector<Access>> passes{
+            { { buffer, Usage::StorageWrite }, { buffer, Usage::HostRead } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[0] == std::vector<Transition>{ { .resource = buffer, .from = Usage::StorageWrite, .to = Usage::StorageWrite, .crossFrame = true } });
+    }
+
     TEST_CASE("a persistent texture's first use syncs with its last use of the previous frame")
     {
         const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .lifetime = Lifetime::Persistent } };
@@ -303,5 +312,20 @@ TEST_SUITE("render_graph::planEndOfFrame")
                                                        // Resource 1 is already ready for compute reads
                                                        { 2, Usage::StorageWrite, Usage::ShaderRead },
                                                    });
+    }
+
+    TEST_CASE("makes a buffer read from the host visible after its last GPU access")
+    {
+        const std::vector<PlannedResource> resources{
+            { .kind = ResourceKind::Buffer },
+            { .kind = ResourceKind::Buffer }, // Not read from the host
+            { .kind = ResourceKind::Buffer }, // Read from the host, never accessed by the GPU
+        };
+        // The pass reading buffer 0 writes it after the read; a later pass reads it on the GPU.
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::HostRead }, { 0, Usage::StorageWrite }, { 1, Usage::StorageWrite }, { 2, Usage::HostRead } },
+            { { 0, Usage::IndirectRead } },
+        };
+        CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { 0, Usage::IndirectRead, Usage::HostRead } });
     }
 }

@@ -272,6 +272,40 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         }
     }
 
+    // The CPU reads a buffer after the GPU wrote it: a per-frame buffer the graph creates, which the GPU accesses
+    // no more after the read and the CPU doesn't write.
+    std::vector<std::optional<std::uint32_t>> hostReadBy(count); // Per created entry: its first HostRead declaration
+    std::vector<std::optional<std::uint32_t>> hostWrittenBy(count);
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        const auto target = plan.target[i];
+        const auto usage = entries[i].usage;
+        if (usage == Usage::HostRead)
+        {
+            const auto* buffer = std::get_if<BufferDesc>(&entries[target].info);
+            if (!buffer || !buffer->perFrame)
+            {
+                return invalid(std::format("Pass '{}' reads '{}' from the host, which is not a per-frame buffer the graph creates",
+                    pass(i), entries[target].name));
+            }
+            hostReadBy[target] = hostReadBy[target].value_or(i);
+        }
+        else if (usage == Usage::HostWrite)
+        {
+            hostWrittenBy[target] = hostWrittenBy[target].value_or(i);
+        }
+        else if (const auto read = hostReadBy[target])
+        {
+            return invalid(std::format("Pass '{}' accesses buffer '{}' with Usage::{} after pass '{}' reads it from the host",
+                pass(i), entries[target].name, usageName(usage), pass(*read)));
+        }
+        if (hostReadBy[target] && hostWrittenBy[target])
+        {
+            return invalid(std::format("Buffer '{}' is both written from the host, by pass '{}', and read from it, by pass '{}'",
+                entries[target].name, pass(*hostWrittenBy[target]), pass(*hostReadBy[target])));
+        }
+    }
+
     // Order the passes by what they read and write. The previous frame's image is another one than this
     // frame's passes write: reading it orders nothing.
     std::vector<EntryDecl> entryDecls(count);
@@ -300,6 +334,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     plan.imageUsage.assign(count, rhi::ImageUsage::None);
     plan.bufferUsage.assign(count, rhi::BufferUsage::None);
     plan.hostWritten.assign(count, false);
+    plan.hostRead.assign(count, false);
     for (std::uint32_t i = 0; i < count; ++i)
     {
         const auto target = plan.target[i];
@@ -308,6 +343,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         else
             plan.bufferUsage[target] = plan.bufferUsage[target] | toBufferUsage(entries[i].usage);
         plan.hostWritten[target] = plan.hostWritten[target] || entries[i].usage == Usage::HostWrite;
+        plan.hostRead[target] = plan.hostRead[target] || entries[i].usage == Usage::HostRead;
     }
     for (std::uint32_t i = 0; i < count; ++i)
     {
@@ -330,7 +366,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
                 const auto target = plan.target[handle.index];
                 const bool previous = plan.previous[handle.index];
                 const auto usage = entries[handle.index].usage;
-                if (usage == Usage::HostWrite) // No GPU access: nothing to merge
+                if (usage == Usage::HostWrite || usage == Usage::HostRead) // No GPU access: nothing to merge
                 {
                     passAccesses.push_back({ target, usage, previous });
                     continue;
@@ -431,7 +467,7 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
         }
         else
         {
-            text += std::format("    {}: buffer{}\n", entry.name, plan.hostWritten[i] ? ", host written" : "");
+            text += std::format("    {}: buffer{}{}\n", entry.name, plan.hostWritten[i] ? ", host written" : "", plan.hostRead[i] ? ", host read" : "");
         }
     }
     return text;

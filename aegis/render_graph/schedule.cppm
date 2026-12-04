@@ -80,11 +80,16 @@ struct Transition
 ///   another stage or of another kind, since a barrier makes earlier writes visible to the access it names alone.
 ///   A pass accesses each image (or buffer) once: its barriers are all recorded together, before it runs.
 /// - HostWrite is no GPU access: the queue submission makes host writes visible.
+/// - HostRead is no GPU access either: its barrier, from the buffer's last GPU access in the frame, is recorded at
+///   the end of the frame (planEndOfFrame), after every pass, since the pass reading the buffer may write it too.
+///   The CPU reads it before the next submission of its frame slot, so it orders nothing for the next frame: the
+///   buffer's first access synchronizes with its last GPU access.
 [[nodiscard]] auto planTransitions(std::span<const std::vector<Access>> passes,
     std::span<const PlannedResource> resources) -> std::vector<std::vector<Transition>>;
 
-/// @brief The barriers recorded after the last pass: each imported resource the frame accessed is left ready
-///        for its 'after' access.
+/// @brief The barriers recorded after the last pass: each buffer declared with Usage::HostRead is made visible to
+///        the host after its last GPU access, and each imported resource the frame accessed is left ready for its
+///        'after' access.
 [[nodiscard]] auto planEndOfFrame(std::span<const std::vector<Access>> passes,
     std::span<const PlannedResource> resources) -> std::vector<Transition>;
 }
