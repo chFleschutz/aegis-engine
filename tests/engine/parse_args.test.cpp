@@ -55,10 +55,26 @@ TEST_SUITE("engine::parseArgs")
         CHECK(desc->shellOptions == expected);
     }
 
+    TEST_CASE("reads the frame-time log's path, windowed and headless")
+    {
+        const auto windowed = parse({ "--frame-times", "out.csv" });
+        REQUIRE(windowed.has_value());
+        CHECK(windowed->frameTimes == std::filesystem::path{ "out.csv" });
+        CHECK(windowed->shellOptions.empty());
+        const auto headless = parse({ "--headless", "--frame-times", "logs/frames.csv", "--frames", "600" });
+        REQUIRE(headless.has_value());
+        CHECK(headless->frameTimes == std::filesystem::path{ "logs/frames.csv" });
+        CHECK(headless->frames == 600);
+        CHECK(parse({})->frameTimes.empty());
+    }
+
     TEST_CASE("rejects an engine option without its value")
     {
         CHECK_FALSE(parse({ "--scene" }).has_value());
         CHECK_FALSE(parse({ "--frames" }).has_value());
+        const auto frameTimes = parse({ "--frame-times" });
+        REQUIRE_FALSE(frameTimes.has_value());
+        CHECK(frameTimes.error().code == aegis::EngineErrorCode::InvalidArguments);
     }
 
     TEST_CASE("rejects a token that is not an option")

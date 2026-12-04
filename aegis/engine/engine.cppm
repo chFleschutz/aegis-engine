@@ -57,6 +57,9 @@ struct AppDesc
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,
     ///        named after the view (`shot-Play.png` for `shot.png`).
     bool screenshotView{ false };
+    /// @brief Write one CSV row per rendered frame to this file, windowed and headless alike: the frame's interval and
+    ///        how long each of run()'s phases took (Engine::FrameTimer). Empty: no clock is read for it.
+    std::filesystem::path frameTimes;
     /// @brief GPU-driven rendering (mesh shaders) where the device supports it; false renders CPU-driven.
     bool gpuDriven{ true };
     /// @brief Keep the Vulkan pipeline cache in `paths::cache()/pipelines` across runs: read after the device is
@@ -107,8 +110,8 @@ inline constexpr int exitUsage{ 2 };
 
 [[nodiscard]] auto describe(const EngineError& error) -> std::string;
 
-/// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --width <n>, --height <n>, --project <dir>,
-///        --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
+/// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
+///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
 ///        without --frames stops after 600 frames.
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
@@ -588,11 +591,58 @@ private:
     /// @brief Reads 'image' back as RGBA8: the offscreen target, or a view's "Final" (RGBA16F, rounded). The device is idle.
     auto readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>;
 
+    /// @brief The frame-time log (AppDesc::frameTimes): run() marks when each phase of a frame ends, and the frame's row
+    ///        is written when the next one starts. Columns, in microseconds: interval_us from this frame's start to the
+    ///        next's; events_us the window's events and input, up to the shell; shell_us runShell; worlds_us the asset
+    ///        library's update and updateWorlds; flush_us Device::flushUploads; prepare_us FrameGraph::prepare and the
+    ///        frame scene before it; render_us the rest, recording, submit and the wait for the next frame.
+    struct FrameTimer
+    {
+        using Clock = std::chrono::steady_clock;
+
+        /// @brief The point each mark records: the frame's start, then the end of each phase but the last.
+        enum class Mark : std::uint8_t
+        {
+            Begin,
+            Events,
+            Shell,
+            Worlds,
+            Flush,
+            Prepare,
+            Count,
+        };
+
+        /// @brief Creates 'path' and writes the CSV header; EngineErrorCode::InvalidArguments if it can't be created.
+        [[nodiscard]] static auto open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>;
+
+        auto mark(Mark at) -> void { marks[std::to_underlying(at)] = Clock::now(); }
+        /// @brief A frame started at 'start': the last rendered frame's row, if any, ends there.
+        auto begin(Clock::time_point start) -> void;
+        /// @brief Frame 'index' rendered; its row waits for the next frame's start (begin) or finish.
+        auto rendered(std::uint32_t index) -> void;
+        /// @brief The run ended: writes the last frame's row, ending now, and the rows still in memory to the file. A
+        ///        failed write is logged.
+        auto finish() -> void;
+
+        // The rows not yet written: about 20,000 fit, so a frame writes to memory and the file is written rarely
+        static constexpr std::size_t ROWS_SIZE{ std::size_t{ 1 } << 20 };
+        static constexpr std::size_t MAX_ROW_SIZE{ 8 * 21 }; // Eight numbers and their separators
+        std::string rows;
+        std::ofstream file;
+        std::array<Clock::time_point, std::to_underlying(Mark::Count)> marks{};
+        std::uint32_t frame{ 0 };
+        bool pending{ false }; // A rendered frame waits for its row
+
+    private:
+        auto write(Clock::time_point end) -> void;
+    };
+
     /// @brief Longest frame time the scene and scripts see.
     static constexpr float MAX_FRAME_DELTA_SEC{ 0.1f };
 
     // Members are destroyed bottom up. A failed create() leaves the later services empty.
     AppDesc m_desc;
+    std::unique_ptr<FrameTimer> m_frameTimer; // AppDesc::frameTimes; null without it
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes
