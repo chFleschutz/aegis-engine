@@ -54,7 +54,10 @@ endif()
 # accumulate.slang reaches storage images through the engine's bindless module.
 aegis_add_shaders(
     test-shaders
-    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shader.slang ${CMAKE_CURRENT_SOURCE_DIR}/accumulate.slang
+    SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/shader.slang
+        ${CMAKE_CURRENT_SOURCE_DIR}/accumulate.slang
+        ${CMAKE_CURRENT_SOURCE_DIR}/readback.slang
     MODULES ${CMAKE_SOURCE_DIR}/shaders/modules/bindless.slang
     INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/shaders
 )
@@ -66,4 +69,5 @@ target_compile_definitions(
     PRIVATE
         AEGIS_TEST_SHADER_PATH="${SHADER_SPIRV}"
         AEGIS_TEST_ACCUMULATE_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/accumulate.slang.spv"
+        AEGIS_TEST_READBACK_SHADER_PATH="${CMAKE_CURRENT_BINARY_DIR}/readback.slang.spv"
 )
