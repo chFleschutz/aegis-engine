@@ -12,7 +12,7 @@ import aegis.core;
 // vulkan_conversions maps each value one to one onto its Vulkan flag.
 export namespace aegis::rhi::detail
 {
-/// @brief The image layout a state needs. IndirectRead is a buffer-only state and has none (Undefined).
+/// @brief The image layout a state needs. IndirectRead and HostRead are buffer-only states and have none (Undefined).
 enum class ImageLayout
 {
     Undefined,
@@ -41,6 +41,7 @@ enum class PipelineStage : std::uint32_t
     Copy                  = 1 << 10,
     Blit                  = 1 << 11,
     AllTransfer           = 1 << 12,
+    Host                  = 1 << 13,
 };
 // clang-format on
 
@@ -59,6 +60,7 @@ enum class MemoryAccess : std::uint32_t
     IndirectCommandRead         = 1 << 6,
     TransferRead                = 1 << 7,
     TransferWrite               = 1 << 8,
+    HostRead                    = 1 << 9,
 };
 // clang-format on
 
@@ -143,6 +145,9 @@ struct SyncState
         // All stages rather than none: the render-finished semaphore signal must cover the
         // transition, and it only covers work in its stage mask.
         return { ImageLayout::Present, PipelineStage::AllCommands, MemoryAccess::None };
+    case Access::HostRead:
+        // The host stage makes the GPU's writes visible to the host, which a wait on the queue alone does not.
+        return { ImageLayout::Undefined, PipelineStage::Host, MemoryAccess::HostRead };
     }
     std::unreachable();
 }

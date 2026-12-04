@@ -110,6 +110,12 @@ auto slot(std::uint32_t resource, bool previous) -> std::size_t
     return std::size_t{ resource } * 2 + (previous ? 1 : 0);
 }
 
+// Whether the access is the GPU's, rather than the CPU's through the buffer's mapping.
+auto isGpuAccess(Usage usage) -> bool
+{
+    return usage != Usage::HostWrite && usage != Usage::HostRead;
+}
+
 // The last GPU access of each image or buffer in the frame.
 auto lastAccesses(std::span<const std::vector<Access>> passes, std::size_t resourceCount) -> std::vector<std::optional<Usage>>
 {
@@ -118,7 +124,7 @@ auto lastAccesses(std::span<const std::vector<Access>> passes, std::size_t resou
     {
         for (const auto& access : accesses)
         {
-            if (access.usage != Usage::HostWrite)
+            if (isGpuAccess(access.usage))
                 last[slot(access.resource, access.previous)] = access.usage;
         }
     }
@@ -178,8 +184,8 @@ auto planTransitions(std::span<const std::vector<Access>> passes, std::span<cons
     {
         for (const auto& access : passes[p])
         {
-            if (access.usage == Usage::HostWrite)
-                continue;
+            if (!isGpuAccess(access.usage))
+                continue; // A host read's barrier is at the end of the frame
 
             auto& from = current[slot(access.resource, access.previous)];
             if (!from)
@@ -203,6 +209,21 @@ auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const
 {
     std::vector<Transition> transitions;
     const auto lastInFrame = lastAccesses(passes, resources.size());
+
+    // A buffer the CPU reads is made visible to the host after its last GPU access, which follows every pass
+    // writing it: the pass declaring the HostRead may write the buffer too (its CPU reads at the start of execute).
+    std::vector<bool> hostRead(resources.size(), false);
+    for (const auto& accesses : passes)
+    {
+        for (const auto& access : accesses)
+            hostRead[access.resource] = hostRead[access.resource] || access.usage == Usage::HostRead;
+    }
+    for (std::uint32_t resource = 0; resource < resources.size(); ++resource)
+    {
+        if (const auto last = lastInFrame[slot(resource, false)]; hostRead[resource] && last)
+            transitions.push_back({ .resource = resource, .from = last, .to = Usage::HostRead });
+    }
+
     for (std::uint32_t resource = 0; resource < resources.size(); ++resource)
     {
         const auto& info = resources[resource];

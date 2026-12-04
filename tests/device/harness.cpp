@@ -151,6 +151,8 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
         return std::unexpected{ result.error() };
     if (auto result = harness.verifyGraphHistory(); !result)
         return std::unexpected{ result.error() };
+    if (auto result = harness.verifyGraphReadback(); !result)
+        return std::unexpected{ result.error() };
     if (auto result = harness.verifyGraphRebuild(false); !result)
         return std::unexpected{ result.error() };
     if (auto result = harness.verifyPipelineSharing(false); !result)

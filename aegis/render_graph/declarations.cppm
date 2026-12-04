@@ -147,6 +147,8 @@ struct GraphPlan
     std::vector<rhi::BufferUsage> bufferUsage;
     /// @brief Per entry: some pass writes a created buffer from the CPU.
     std::vector<bool> hostWritten;
+    /// @brief Per entry: some pass reads a created buffer from the CPU (Usage::HostRead).
+    std::vector<bool> hostRead;
     /// @brief Per entry: the access is to the previous frame's image of a history pair.
     std::vector<bool> previous;
     /// @brief Per entry of 'order': the barriers recorded before the pass.
@@ -166,6 +168,9 @@ export namespace aegis::render_graph::detail
 ///         - a history reference names a texture that is no history pair, or writes,
 ///         - an access uses a Usage its resource's kind does not support (a buffer usage on a texture or the
 ///           reverse),
+///         - a Usage::HostRead declaration names a buffer that is not a per-frame one the graph creates, a buffer
+///           is declared with both HostRead and HostWrite, or a GPU access of a buffer is declared after its
+///           HostRead,
 ///         - one pass accesses a resource twice, in two usages one barrier can't prepare (its barriers are all
 ///           recorded before it runs; a storage read and write merge into the write), or
 ///         - the passes depend on each other in a cycle.

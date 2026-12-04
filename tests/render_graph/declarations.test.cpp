@@ -247,6 +247,74 @@ TEST_SUITE("render_graph::compilePlan")
         CHECK(plan->transitions[1] == std::vector<Transition>{ { 0, Usage::ColorAttachment, Usage::SampledFragment } });
     }
 
+    TEST_CASE("reads a per-frame buffer from the host after its last GPU access")
+    {
+        using aegis::render_graph::detail::Transition;
+
+        ResourceDeclarations declarations;
+        declarations.beginPass("Count");
+        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true }); // Entry 0
+        declarations.addReference("Counts", Usage::HostRead);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(plan->hostRead[0]);
+        CHECK_FALSE(plan->hostWritten[0]);
+        CHECK(plan->transitions[0] == std::vector<Transition>{ { .resource = 0, .from = Usage::StorageWrite, .to = Usage::StorageWrite, .crossFrame = true } });
+        CHECK(plan->endOfFrame == std::vector<Transition>{ { 0, Usage::StorageWrite, Usage::HostRead } });
+    }
+
+    TEST_CASE("rejects a host read of a buffer that is not per-frame, naming the pass and the buffer")
+    {
+        ResourceDeclarations created;
+        created.beginPass("Count");
+        created.addBuffer("Counts", Usage::StorageWrite, small);
+        created.addReference("Counts", Usage::HostRead);
+        const auto createdMessage = messageOf(compilePlan(created));
+        CHECK(createdMessage.contains("'Count'"));
+        CHECK(createdMessage.contains("'Counts'"));
+        CHECK(createdMessage.contains("per-frame"));
+
+        ResourceDeclarations imported;
+        imported.beginPass("Count");
+        imported.importBuffer("Counts", Usage::StorageWrite, {});
+        imported.addReference("Counts", Usage::HostRead);
+        const auto importedMessage = messageOf(compilePlan(imported));
+        CHECK(importedMessage.contains("'Counts'"));
+        CHECK(importedMessage.contains("per-frame"));
+    }
+
+    TEST_CASE("rejects a buffer both written and read from the host, naming both passes")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Upload");
+        declarations.addBuffer("Counts", Usage::HostWrite, { .size = 16, .perFrame = true });
+        declarations.beginPass("Count");
+        declarations.addReference("Counts", Usage::StorageWrite);
+        declarations.addReference("Counts", Usage::HostRead);
+
+        const auto message = messageOf(compilePlan(declarations));
+        CHECK(message.contains("'Counts'"));
+        CHECK(message.contains("'Upload'"));
+        CHECK(message.contains("'Count'"));
+    }
+
+    TEST_CASE("rejects a GPU access declared after a host read, naming both passes")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Count");
+        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true });
+        declarations.addReference("Counts", Usage::HostRead);
+        declarations.beginPass("Draw");
+        declarations.addReference("Counts", Usage::IndirectRead);
+
+        const auto message = messageOf(compilePlan(declarations));
+        CHECK(message.contains("'Counts'"));
+        CHECK(message.contains("'Count'"));
+        CHECK(message.contains("'Draw'"));
+        CHECK(message.contains("IndirectRead"));
+    }
+
     TEST_CASE("rejects a history reference to a texture that is no history pair")
     {
         ResourceDeclarations declarations;
@@ -538,5 +606,32 @@ TEST_SUITE("render_graph::describePlan")
               "    SceneColor: texture RGBA8_UNORM\n"
               "    Target: imported texture BGRA8_SRGB\n"
               "    Pixels: imported buffer\n");
+    }
+
+    TEST_CASE("the plan of a buffer read from the host matches its snapshot")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Cull");
+        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true });
+        declarations.beginPass("Draw");
+        declarations.addReference("Counts", Usage::IndirectRead);
+        declarations.beginPass("Statistics");
+        declarations.addReference("Counts", Usage::HostRead);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(describePlan(declarations, *plan) ==
+              "1. Cull\n"
+              "    create Counts StorageWrite\n"
+              "    barrier Counts: last frame's IndirectRead -> StorageWrite\n"
+              "2. Draw\n"
+              "    use    Counts IndirectRead\n"
+              "    barrier Counts: StorageWrite -> IndirectRead\n"
+              "3. Statistics\n"
+              "    use    Counts HostRead\n"
+              "end of frame\n"
+              "    barrier Counts: IndirectRead -> HostRead\n"
+              "resources\n"
+              "    Counts: buffer, host read\n");
     }
 }

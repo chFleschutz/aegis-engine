@@ -100,6 +100,7 @@ enum class Access
     CopySrc,
     CopyDst,
     Present,
+    HostRead, // Buffers only: read by the CPU through its mapping, after the GPU wrote it
 };
 
 /// @brief How a resource is used: an access kind and the shader stages that use it. Only ShaderRead,
@@ -120,6 +121,7 @@ struct ResourceState
     static const ResourceState copySrc;
     static const ResourceState copyDst;
     static const ResourceState present;
+    static const ResourceState hostRead;
 
     /// @brief A read-only depth attachment, also sampled by 'sampledBy' when it names any stages.
     [[nodiscard]] static constexpr auto depthRead(ShaderStage sampledBy = ShaderStage::None) noexcept -> ResourceState
@@ -152,6 +154,7 @@ inline constexpr ResourceState ResourceState::indirectRead{ .access = Access::In
 inline constexpr ResourceState ResourceState::copySrc{ .access = Access::CopySrc };
 inline constexpr ResourceState ResourceState::copyDst{ .access = Access::CopyDst };
 inline constexpr ResourceState ResourceState::present{ .access = Access::Present };
+inline constexpr ResourceState ResourceState::hostRead{ .access = Access::HostRead };
 
 enum class AttachmentLoadOp
 {

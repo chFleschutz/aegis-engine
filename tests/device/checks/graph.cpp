@@ -375,6 +375,121 @@ auto Harness::verifyGraphHistory() -> std::expected<void, std::string>
     return {};
 }
 
+// Writes the number of each frame it records (from 1) into a per-frame buffer, and first reads back what the GPU
+// wrote into the same frame slot when it last ran, framesInFlight frames earlier (0 before that).
+class ReadbackPass : public render_graph::RenderPass
+{
+public:
+    explicit ReadbackPass(render_graph::ResourceDeclarations& declarations) :
+        m_frameNumber{ declarations.addBuffer("FrameNumber", render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t), .perFrame = true }) },
+        m_readback{ declarations.addReference("FrameNumber", render_graph::Usage::HostRead) }
+    {
+    }
+
+    [[nodiscard]] auto name() const -> std::string_view override { return "Readback"; }
+
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override
+    {
+        auto shader = loadSPIRV(AEGIS_TEST_READBACK_SHADER_PATH);
+        if (!shader)
+            return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, shader.error());
+        auto pipeline = pool.device().createPipeline(rhi::Pipeline::ComputeDesc{
+            .name = "ReadbackPipeline",
+            .shader = {
+                .name = "ReadbackShader",
+                .stage = rhi::ShaderStage::Compute,
+                .code = *shader,
+                .entryPoint = "readbackMain",
+            },
+        });
+        if (!pipeline)
+            return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the readback pipeline", pipeline.error());
+        m_pipeline = std::move(*pipeline);
+        return {};
+    }
+
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override
+    {
+        // Before this frame's commands write the buffer: the renderer has waited for the slot.
+        const auto bytes = pool.read(m_readback);
+        std::uint32_t before{ 0 };
+        std::memcpy(&before, bytes.data(), sizeof(before));
+        m_reads.push_back(before);
+
+        // Matches ReadbackConstants in readback.slang.
+        struct ReadbackConstants
+        {
+            rhi::DeviceAddress output;
+            std::uint32_t frame;
+        };
+        frameInfo.cmd.bindPipeline(*m_pipeline);
+        frameInfo.cmd.pushConstants(ReadbackConstants{
+            .output = pool.bufferAddress(m_frameNumber),
+            .frame = static_cast<std::uint32_t>(m_reads.size()),
+        });
+        frameInfo.cmd.dispatch(1);
+    }
+
+    /// @brief Per frame recorded: the number it read back.
+    [[nodiscard]] auto reads() const noexcept -> const std::vector<std::uint32_t>& { return m_reads; }
+
+private:
+    render_graph::ResourceId m_frameNumber;
+    render_graph::ResourceId m_readback;
+    std::optional<rhi::Pipeline> m_pipeline;
+    std::vector<std::uint32_t> m_reads;
+};
+
+// A graph pass reads back what the GPU wrote, on a device with synchronization validation. The frames are recorded
+// as the engine records them, with frames in flight: FrameGraph::prepare, then Renderer::renderFrame, whose
+// beginFrame waits for the frame slot, with FrameGraph::execute inside it. Each frame reads the number the frame
+// framesInFlight earlier wrote into the slot: a read before that frame finished would see an older one.
+auto Harness::verifyGraphReadback() -> std::expected<void, std::string>
+{
+    constexpr std::uint32_t frames{ 8 };
+    constexpr std::uint32_t maxAttempts{ 4 * frames }; // An out-of-date swapchain skips a frame without recording it
+    constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
+
+    const auto liveBefore = m_device->liveResources();
+    std::vector<std::uint32_t> reads;
+    {
+        render_graph::GraphBuilder builder;
+        const auto& readback = builder.add<ReadbackPass>();
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), m_renderer->extent(), framesInFlight);
+        if (!created)
+            return std::unexpected{ std::format("Compiling the readback graph: {}", describe(created.error())) };
+        auto& graph = **created;
+
+        for (std::uint32_t attempt = 0; attempt < maxAttempts && readback.reads().size() < frames; ++attempt)
+        {
+            if (auto prepared = graph.prepare(); !prepared)
+                return std::unexpected{ std::format("Preparing the readback graph: {}", describe(prepared.error())) };
+            auto rendered = m_renderer->renderFrame([&](const renderer::Renderer::FrameInfo& frameInfo) {
+                // The graph declares no frame target: the renderer's stays as it is
+                graph.execute(frameInfo.cmd, frameInfo.frameIndex, {});
+            });
+            if (!rendered)
+                return std::unexpected{ std::format("Rendering a readback frame: {}", renderer::describe(rendered.error())) };
+        }
+        m_device->waitIdle();
+        reads = readback.reads();
+    }
+    if (m_device->liveResources() != liveBefore)
+        return std::unexpected{ "The readback graph leaked resources when destroyed" };
+    if (reads.size() < frames)
+        return std::unexpected{ std::format("The readback graph recorded {} of {} frames", reads.size(), frames) };
+
+    for (std::uint32_t frame = 0; frame < frames; ++frame)
+    {
+        // Frame numbers start at 1: the frame framesInFlight earlier wrote frame + 1 - framesInFlight.
+        const auto want = frame < framesInFlight ? 0 : frame + 1 - framesInFlight;
+        if (reads[frame] != want)
+            return std::unexpected{ std::format("Frame {} read back {}, want {} (the frame {} earlier)", frame + 1, reads[frame], want, framesInFlight) };
+    }
+    std::println("Graph readback verified: {} frames each read back the number written {} frames earlier", frames, framesInFlight);
+    return {};
+}
+
 // Builds, destroys and rebuilds the default graph: the graph and its passes free everything they
 // create, so the number of live device resources is the same each time. Then resizes a rebuilt graph.
 auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::string>

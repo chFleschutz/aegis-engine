@@ -20,6 +20,7 @@ enum class Usage
     TransferSrc,     // Image or buffer, copied or blitted from
     TransferDst,     // Image or buffer, copied, blitted or filled into
     HostWrite,       // Buffer, written by the CPU through its mapping; no GPU access
+    HostRead,        // Per-frame buffer, read by the CPU through its mapping after the GPU wrote it (ResourcePool::read)
 };
 
 /// @brief A resource declaration of one pass: an entry in the ResourcePool.
@@ -128,6 +129,7 @@ export namespace aegis::render_graph::detail
     case Usage::ShaderRead:
     case Usage::IndirectRead:
     case Usage::TransferSrc:
+    case Usage::HostRead:
         return false;
     }
     return false;
@@ -165,6 +167,7 @@ enum class LayoutClass
     case Usage::ShaderRead:
     case Usage::IndirectRead:
     case Usage::HostWrite:
+    case Usage::HostRead:
         return LayoutClass::None;
     }
     return LayoutClass::None;
@@ -186,6 +189,7 @@ enum class LayoutClass
     case Usage::TransferSrc: return rhi::ResourceState::copySrc;
     case Usage::TransferDst: return rhi::ResourceState::copyDst;
     case Usage::HostWrite: return rhi::ResourceState::unknown; // Never part of a barrier
+    case Usage::HostRead: return rhi::ResourceState::hostRead;
     }
     return rhi::ResourceState::unknown;
 }
@@ -205,7 +209,8 @@ enum class LayoutClass
     case Usage::TransferDst: return rhi::ImageUsage::TransferDst;
     case Usage::ShaderRead:
     case Usage::IndirectRead:
-    case Usage::HostWrite: return rhi::ImageUsage::None;
+    case Usage::HostWrite:
+    case Usage::HostRead: return rhi::ImageUsage::None;
     }
     return rhi::ImageUsage::None;
 }
@@ -225,7 +230,8 @@ enum class LayoutClass
     case Usage::StorageRead:
     case Usage::StorageWrite:
     case Usage::ShaderRead:
-    case Usage::HostWrite: return rhi::BufferUsage::None;
+    case Usage::HostWrite:
+    case Usage::HostRead: return rhi::BufferUsage::None;
     }
     return rhi::BufferUsage::None;
 }
@@ -250,6 +256,7 @@ export namespace aegis::render_graph::detail
     case Usage::TransferSrc: return "TransferSrc";
     case Usage::TransferDst: return "TransferDst";
     case Usage::HostWrite: return "HostWrite";
+    case Usage::HostRead: return "HostRead";
     }
     return "Unknown";
 }
@@ -272,6 +279,7 @@ export namespace aegis::render_graph::detail
     case Usage::ShaderRead:
     case Usage::IndirectRead:
     case Usage::HostWrite:
+    case Usage::HostRead:
         return false;
     }
     return false;
@@ -289,6 +297,7 @@ export namespace aegis::render_graph::detail
     case Usage::TransferSrc:
     case Usage::TransferDst:
     case Usage::HostWrite:
+    case Usage::HostRead:
         return true;
     case Usage::ColorAttachment:
     case Usage::DepthAttachment:

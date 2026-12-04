@@ -71,6 +71,11 @@ public:
     [[nodiscard]] auto bufferOffset(ResourceId handle) const -> std::size_t;
     /// @brief Writes into the recorded frame's copy of a buffer declared with Usage::HostWrite.
     auto write(ResourceId handle, std::span<const std::byte> data, std::size_t offset = 0) const -> void;
+    /// @brief The recorded frame's copy of a buffer declared with Usage::HostRead, as the GPU left it when this frame
+    ///        slot last ran (FrameGraph::execute's frame index, framesInFlight frames ago), or zeros before that.
+    ///        Read it in the pass's execute before the frame's commands write the buffer: the renderer has waited for
+    ///        the slot by then. The span stays valid until the next frame is recorded.
+    [[nodiscard]] auto read(ResourceId handle) const -> std::span<const std::byte>;
 
     /// @brief The size of one copy of the buffer (of one frame's copy, for a per-frame buffer).
     [[nodiscard]] auto bufferSize(ResourceId handle) const -> std::size_t;
@@ -106,7 +111,8 @@ private:
         std::size_t stride; // Distance between per-frame copies; 0 when not per-frame
         rhi::BufferUsage usage;
         rhi::MemoryUsage memory;
-        std::size_t size; // Of one copy
+        std::size_t size;                // Of one copy
+        std::vector<std::byte> hostCopy; // Read from the host: the recorded frame's copy, taken by beginFrame
     };
 
     [[nodiscard]] auto createBuffer(const std::string& name, const BufferDesc& desc, rhi::BufferUsage usage,
@@ -120,7 +126,8 @@ private:
     [[nodiscard]] auto resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>;
     /// @brief Recreates the textures without an extent of their own whose scope (none: unscoped) 'inScope' accepts.
     [[nodiscard]] auto recreateFollowing(const std::function<bool(std::optional<std::uint32_t>)>& inScope) -> std::expected<void, Error>;
-    /// @brief Before recording the frame of slot 'frameIndex': the per-frame buffer accessors pick its copy.
+    /// @brief Before recording the frame of slot 'frameIndex', once the renderer has waited for the slot: the per-frame
+    ///        buffer accessors pick its copy, and the buffers read from the host are read.
     auto beginFrame(std::uint32_t frameIndex) -> void;
     /// @brief After a frame was recorded: nothing is fresh any more, the history pairs swap, and no frame is recorded.
     auto endFrame() -> void;
