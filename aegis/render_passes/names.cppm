@@ -42,6 +42,7 @@ inline constexpr std::string_view drawBatches{ "DrawBatches" };
 inline constexpr std::string_view visibleInstances{ "VisibleInstances" };
 inline constexpr std::string_view indirectDrawCommands{ "IndirectDrawCommands" };
 inline constexpr std::string_view indirectDrawCounts{ "IndirectDrawCounts" };
+inline constexpr std::string_view cullCounts{ "CullCounts" }; // A view's instances culling found drawn and culled (CullCountsData)
 
 // Lit and post-processed images
 inline constexpr std::string_view sceneColor{ "SceneColor" };

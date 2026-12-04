@@ -6,6 +6,7 @@ import :instance_store;
 import :gpu_types;
 import :pipeline_cache;
 import :pipeline_library;
+import :static_mesh_render_system;
 import aegis.render_graph;
 import aegis.assets;
 import aegis.rhi;
@@ -86,6 +87,10 @@ private:
 ///        "VisibleInstances", with its "IndirectDrawCommands" entry, which launches nothing for a culled one. Both
 ///        buffers hold one entry per instance of the frame's InstanceStore, and grow with it; DrawCompactionPass then
 ///        packs them. Without a camera for its view it culls nothing, and the geometry pass draws nothing.
+///
+///        It also counts the instances of the batches the view's geometry pass draws (DrawBatchData::drawsGeometry) into
+///        its view's "CullCounts" (CullCountsData), a per-frame buffer it zeroes on the GPU at the start of every frame
+///        and reads back from the CPU (Usage::HostRead) when its frame slot comes round again.
 class CullingPass : public render_graph::RenderPass
 {
 public:
@@ -99,6 +104,11 @@ public:
     [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
+    /// @brief The instances drawn and culled as it read them back at the start of its last execute: those of the frame
+    ///        that ran in the same frame slot, framesInFlight frames earlier. None before that frame, or when the view
+    ///        had no camera in it. Blended instances (ForwardPass's) count as neither, as on the CPU-driven path.
+    [[nodiscard]] auto counts() const noexcept -> std::optional<DrawCounts> { return m_counts; }
+
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
@@ -109,9 +119,14 @@ private:
     render_graph::ResourceId m_drawBatchData;
     render_graph::ResourceId m_visibility;
     render_graph::ResourceId m_commands;
+    render_graph::ResourceId m_cullCounts;
+    render_graph::ResourceId m_cullCountsReadback; // The same buffer, read from the CPU
     std::uint32_t m_visibilityCapacity;
     std::uint32_t m_commandCapacity;
     const rhi::Pipeline* m_pipeline{ nullptr };
+    const rhi::Pipeline* m_clearPipeline{ nullptr };
+    std::vector<bool> m_hadCamera; // Per frame slot: the view had a camera when the slot last ran, so its counts hold
+    std::optional<DrawCounts> m_counts;
 };
 
 /// @brief Packs each draw batch's visible instances, which culling left at their slots in "VisibleInstances" and

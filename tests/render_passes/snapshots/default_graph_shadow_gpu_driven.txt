@@ -14,10 +14,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    SpotShadow0/CullCounts HostRead
     create SpotShadow0/VisibleInstances StorageWrite
     create SpotShadow0/IndirectDrawCommands StorageWrite
+    create SpotShadow0/CullCounts StorageWrite
     barrier SpotShadow0/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier SpotShadow0/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier SpotShadow0/CullCounts: last frame's StorageWrite -> StorageWrite
 6. SpotShadow0/Draw Compaction
     use    DrawBatches ShaderRead
     use    SpotShadow0/VisibleInstances StorageWrite
@@ -45,10 +48,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    SpotShadow1/CullCounts HostRead
     create SpotShadow1/VisibleInstances StorageWrite
     create SpotShadow1/IndirectDrawCommands StorageWrite
+    create SpotShadow1/CullCounts StorageWrite
     barrier SpotShadow1/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier SpotShadow1/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier SpotShadow1/CullCounts: last frame's StorageWrite -> StorageWrite
 10. SpotShadow1/Draw Compaction
     use    DrawBatches ShaderRead
     use    SpotShadow1/VisibleInstances StorageWrite
@@ -76,10 +82,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    SpotShadow2/CullCounts HostRead
     create SpotShadow2/VisibleInstances StorageWrite
     create SpotShadow2/IndirectDrawCommands StorageWrite
+    create SpotShadow2/CullCounts StorageWrite
     barrier SpotShadow2/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier SpotShadow2/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier SpotShadow2/CullCounts: last frame's StorageWrite -> StorageWrite
 14. SpotShadow2/Draw Compaction
     use    DrawBatches ShaderRead
     use    SpotShadow2/VisibleInstances StorageWrite
@@ -107,10 +116,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    SpotShadow3/CullCounts HostRead
     create SpotShadow3/VisibleInstances StorageWrite
     create SpotShadow3/IndirectDrawCommands StorageWrite
+    create SpotShadow3/CullCounts StorageWrite
     barrier SpotShadow3/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier SpotShadow3/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier SpotShadow3/CullCounts: last frame's StorageWrite -> StorageWrite
 18. SpotShadow3/Draw Compaction
     use    DrawBatches ShaderRead
     use    SpotShadow3/VisibleInstances StorageWrite
@@ -138,10 +150,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    Main/CullCounts HostRead
     create Main/VisibleInstances StorageWrite
     create Main/IndirectDrawCommands StorageWrite
+    create Main/CullCounts StorageWrite
     barrier Main/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Main/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier Main/CullCounts: last frame's StorageWrite -> StorageWrite
 22. Main/Draw Compaction
     use    DrawBatches ShaderRead
     use    Main/VisibleInstances StorageWrite
@@ -188,10 +203,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    MainShadow0/CullCounts HostRead
     create MainShadow0/VisibleInstances StorageWrite
     create MainShadow0/IndirectDrawCommands StorageWrite
+    create MainShadow0/CullCounts StorageWrite
     barrier MainShadow0/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier MainShadow0/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier MainShadow0/CullCounts: last frame's StorageWrite -> StorageWrite
 27. MainShadow0/Draw Compaction
     use    DrawBatches ShaderRead
     use    MainShadow0/VisibleInstances StorageWrite
@@ -219,10 +237,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    MainShadow1/CullCounts HostRead
     create MainShadow1/VisibleInstances StorageWrite
     create MainShadow1/IndirectDrawCommands StorageWrite
+    create MainShadow1/CullCounts StorageWrite
     barrier MainShadow1/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier MainShadow1/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier MainShadow1/CullCounts: last frame's StorageWrite -> StorageWrite
 31. MainShadow1/Draw Compaction
     use    DrawBatches ShaderRead
     use    MainShadow1/VisibleInstances StorageWrite
@@ -250,10 +271,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    MainShadow2/CullCounts HostRead
     create MainShadow2/VisibleInstances StorageWrite
     create MainShadow2/IndirectDrawCommands StorageWrite
+    create MainShadow2/CullCounts StorageWrite
     barrier MainShadow2/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier MainShadow2/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier MainShadow2/CullCounts: last frame's StorageWrite -> StorageWrite
 35. MainShadow2/Draw Compaction
     use    DrawBatches ShaderRead
     use    MainShadow2/VisibleInstances StorageWrite
@@ -281,10 +305,13 @@
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
+    use    MainShadow3/CullCounts HostRead
     create MainShadow3/VisibleInstances StorageWrite
     create MainShadow3/IndirectDrawCommands StorageWrite
+    create MainShadow3/CullCounts StorageWrite
     barrier MainShadow3/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier MainShadow3/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
+    barrier MainShadow3/CullCounts: last frame's StorageWrite -> StorageWrite
 39. MainShadow3/Draw Compaction
     use    DrawBatches ShaderRead
     use    MainShadow3/VisibleInstances StorageWrite
@@ -402,6 +429,15 @@
     barrier Main/Final: ColorAttachment -> TransferSrc
     barrier Target: ColorAttachment -> TransferDst
 end of frame
+    barrier SpotShadow0/CullCounts: StorageWrite -> HostRead
+    barrier SpotShadow1/CullCounts: StorageWrite -> HostRead
+    barrier SpotShadow2/CullCounts: StorageWrite -> HostRead
+    barrier SpotShadow3/CullCounts: StorageWrite -> HostRead
+    barrier Main/CullCounts: StorageWrite -> HostRead
+    barrier MainShadow0/CullCounts: StorageWrite -> HostRead
+    barrier MainShadow1/CullCounts: StorageWrite -> HostRead
+    barrier MainShadow2/CullCounts: StorageWrite -> HostRead
+    barrier MainShadow3/CullCounts: StorageWrite -> HostRead
     barrier Target: TransferDst -> ColorAttachment
 resources
     Lights: buffer, host written
@@ -412,22 +448,27 @@ resources
     SpotShadow0/CameraData: buffer, host written
     SpotShadow0/VisibleInstances: buffer
     SpotShadow0/IndirectDrawCommands: buffer
+    SpotShadow0/CullCounts: buffer, host read
     SpotShadow0/IndirectDrawCounts: buffer
     SpotShadow1/CameraData: buffer, host written
     SpotShadow1/VisibleInstances: buffer
     SpotShadow1/IndirectDrawCommands: buffer
+    SpotShadow1/CullCounts: buffer, host read
     SpotShadow1/IndirectDrawCounts: buffer
     SpotShadow2/CameraData: buffer, host written
     SpotShadow2/VisibleInstances: buffer
     SpotShadow2/IndirectDrawCommands: buffer
+    SpotShadow2/CullCounts: buffer, host read
     SpotShadow2/IndirectDrawCounts: buffer
     SpotShadow3/CameraData: buffer, host written
     SpotShadow3/VisibleInstances: buffer
     SpotShadow3/IndirectDrawCommands: buffer
+    SpotShadow3/CullCounts: buffer, host read
     SpotShadow3/IndirectDrawCounts: buffer
     Main/CameraData: buffer, host written
     Main/VisibleInstances: buffer
     Main/IndirectDrawCommands: buffer
+    Main/CullCounts: buffer, host read
     Main/IndirectDrawCounts: buffer
     Main/Position: texture RGBA16_SFLOAT
     Main/Normal: texture RGBA16_SFLOAT
@@ -448,21 +489,25 @@ resources
     MainShadow0/CameraData: buffer, host written
     MainShadow0/VisibleInstances: buffer
     MainShadow0/IndirectDrawCommands: buffer
+    MainShadow0/CullCounts: buffer, host read
     MainShadow0/IndirectDrawCounts: buffer
     MainShadow0/Depth: texture D32_SFLOAT
     MainShadow1/CameraData: buffer, host written
     MainShadow1/VisibleInstances: buffer
     MainShadow1/IndirectDrawCommands: buffer
+    MainShadow1/CullCounts: buffer, host read
     MainShadow1/IndirectDrawCounts: buffer
     MainShadow1/Depth: texture D32_SFLOAT
     MainShadow2/CameraData: buffer, host written
     MainShadow2/VisibleInstances: buffer
     MainShadow2/IndirectDrawCommands: buffer
+    MainShadow2/CullCounts: buffer, host read
     MainShadow2/IndirectDrawCounts: buffer
     MainShadow2/Depth: texture D32_SFLOAT
     MainShadow3/CameraData: buffer, host written
     MainShadow3/VisibleInstances: buffer
     MainShadow3/IndirectDrawCommands: buffer
+    MainShadow3/CullCounts: buffer, host read
     MainShadow3/IndirectDrawCounts: buffer
     MainShadow3/Depth: texture D32_SFLOAT
     Target: imported texture BGRA8_SRGB

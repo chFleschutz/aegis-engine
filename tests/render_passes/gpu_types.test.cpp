@@ -67,7 +67,15 @@ TEST_SUITE("render_passes::gpu_types")
     {
         CHECK(offsetof(DrawBatchData, offset) == 0);
         CHECK(offsetof(DrawBatchData, count) == 4);
-        CHECK(sizeof(DrawBatchData) == 8);
+        CHECK(offsetof(DrawBatchData, drawsGeometry) == 8);
+        CHECK(sizeof(DrawBatchData) == 12);
+    }
+
+    TEST_CASE("CullCountsData matches indirectDraw::CullCounts")
+    {
+        CHECK(offsetof(CullCountsData, drawn) == 0);
+        CHECK(offsetof(CullCountsData, culled) == 4);
+        CHECK(sizeof(CullCountsData) == 8);
     }
 
     TEST_CASE("LightingUniforms matches lighting::Lighting")
@@ -180,9 +188,16 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(CullingConstants, drawBatches) == 24);
         CHECK(offsetof(CullingConstants, visibility) == 32);
         CHECK(offsetof(CullingConstants, commands) == 40);
-        CHECK(offsetof(CullingConstants, staticCount) == 48);
-        CHECK(offsetof(CullingConstants, dynamicCount) == 52);
-        CHECK(sizeof(CullingConstants) == 56);
+        CHECK(offsetof(CullingConstants, counts) == 48);
+        CHECK(offsetof(CullingConstants, staticCount) == 56);
+        CHECK(offsetof(CullingConstants, dynamicCount) == 60);
+        CHECK(sizeof(CullingConstants) == 64);
+    }
+
+    TEST_CASE("CullCountsClearConstants matches cull_counts_clear.slang")
+    {
+        CHECK(offsetof(CullCountsClearConstants, counts) == 0);
+        CHECK(sizeof(CullCountsClearConstants) == 8);
     }
 
     TEST_CASE("CompactionConstants matches compaction.slang")

@@ -6,7 +6,9 @@ import modules.visibility;
 // Frustum-culls every instance and writes its ID and its indirect mesh-task command at its slot in its draw batch
 // (Instance::batchSlot); a culled instance's command launches no task group. The draw compaction pass
 // (compaction.slang) then packs each batch's visible instances in slot order, so the draws, and which of two surfaces
-// at the same depth ends up in the frame, do not depend on the order the invocations run in.
+// at the same depth ends up in the frame, do not depend on the order the invocations run in. Each instance of a batch
+// the view's geometry pass draws (DrawBatch::drawsGeometry) also adds to the view's drawn or culled count, which
+// cull_counts_clear.slang zeroed.
 
 struct PushConstants
 {
@@ -16,6 +18,7 @@ struct PushConstants
     indirectDraw::DrawBatch* drawBatches;
     uint* visibility;
     indirectDraw::DrawMeshTasksIndirectCommand* commands;
+    indirectDraw::CullCounts* counts;
     uint staticCount;
     uint dynamicCount;
 }
@@ -46,4 +49,12 @@ func main(uint3 dispatchThreadID : SV_DispatchThreadID)
     let slot = batch.offset + instance.batchSlot;
     push.visibility[slot] = instanceID;
     push.commands[slot] = indirectDraw::DrawMeshTasksIndirectCommand(groupCountX, 1, 1);
+
+    if (batch.drawsGeometry != 0)
+    {
+        if (visible)
+            InterlockedAdd(push.counts->drawn, 1);
+        else
+            InterlockedAdd(push.counts->culled, 1);
+    }
 }
