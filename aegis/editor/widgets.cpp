@@ -222,4 +222,14 @@ auto acceptAssetPayload(const std::function<bool(const AssetPayload& payload)>& 
     }
     return ImGui::AcceptDragDropPayload(assetPayloadType) ? std::optional{ payload } : std::nullopt;
 }
+
+auto acceptEntityPayload() -> std::optional<StableId>
+{
+    const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(entityPayloadType);
+    if (!payload || payload->DataSize != static_cast<int>(sizeof(StableId)))
+        return std::nullopt;
+    StableId id;
+    std::memcpy(&id, payload->Data, sizeof(id));
+    return id;
+}
 }

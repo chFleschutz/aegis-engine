@@ -56,9 +56,6 @@ auto holdsOnlyDefaults(world::World& scene, std::span<const HierarchyRow> rows) 
     });
 }
 
-// The drag and drop payload of a hierarchy row: the dragged entity's StableId.
-constexpr const char* entityPayload = "AEGIS_ENTITY";
-
 // Where a row was dropped on another: before or after it among its siblings, or into it as its last child.
 enum class DropZone
 {
@@ -209,8 +206,8 @@ private:
         ImGui::Dummy(ImVec2{ below.x, std::max(below.y, scrollPastShare * ImGui::GetWindowHeight()) });
         if (ImGui::BeginDragDropTarget())
         {
-            if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayload))
-                drop = Drop{ .entity = *static_cast<const StableId*>(payload->Data) };
+            if (const auto dropped = acceptEntityPayload())
+                drop = Drop{ .entity = *dropped };
             else if (const auto asset = acceptInstance())
                 drop = Drop{ .asset = asset };
             ImGui::EndDragDropTarget();
@@ -447,7 +444,7 @@ private:
         const auto id = registry.get<StableId>(entity);
         if (ImGui::BeginDragDropSource())
         {
-            ImGui::SetDragDropPayload(entityPayload, &id, sizeof(id));
+            ImGui::SetDragDropPayload(entityPayloadType, &id, sizeof(id));
             const auto count = editor.isSelected(entity) ? selectedRoots(registry, editor.selection()).size() : 1;
             if (count > 1)
                 ImGui::Text("%s and %zu more", nameOf(registry, entity), count - 1);
@@ -463,7 +460,7 @@ private:
         const float y = (ImGui::GetMousePos().y - min.y) / std::max(max.y - min.y, 1.0f);
         const DropZone zone = y < 0.25f ? DropZone::Before : (y > 0.75f ? DropZone::After : DropZone::Into);
         const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | (zone == DropZone::Into ? 0 : ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-        if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayload, flags))
+        if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayloadType, flags))
         {
             if (zone != DropZone::Into)
             {

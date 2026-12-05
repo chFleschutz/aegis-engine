@@ -8,7 +8,7 @@ import aegis.world;
 import :actions;
 
 // The widgets the panels and the bars share: the bars' buttons and tabular digits, hints, search fields, the icons of entities, components and assets, the Create menu,
-// the entity menu and the asset drop target.
+// the entity menu and the asset and entity drop targets.
 namespace aegis::editor
 {
 /// @brief Draws 'text' dimmed in the window's free space, centered line by line and wrapped inside a margin, for an empty panel. The
@@ -36,10 +36,12 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        values of the fields 'mixed' names (which differ between several edited objects, 'object' the reference) as mixed.
 ///        The rows of fields inactive on 'object' (reflect::TypeInfo::isActive) are not drawn, nor those 'inactive' names
 ///        (inactive on another of the edited objects, editor::inactiveFields).
+///        Entity slots name, pick and take dropped hierarchy rows of the entities of 'registry' (the edited world), and
+///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released = {}, std::span<const std::string> overridden = {}, std::span<const MixedField> mixed = {},
-    std::span<const std::string> inactive = {});
+    std::span<const std::string> inactive = {}, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {});
 
 /// @brief The widget of the property grid's row 'row' (of a field of 'type') showing 'value': for a grid of the panel's own
 ///        (the Material panel's). The new value when it was edited this frame; ImGui's last item is the widget.
@@ -63,6 +65,10 @@ void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext
 /// @brief The asset dragged onto the item of the open drag and drop target, once dropped, if 'accepts' takes it; one it
 ///        refuses shows a tooltip saying so while it hovers. Call between BeginDragDropTarget and EndDragDropTarget.
 [[nodiscard]] auto acceptAssetPayload(const std::function<bool(const AssetPayload& payload)>& accepts) -> std::optional<AssetPayload>;
+
+/// @brief The StableId of the hierarchy row dragged onto the item of the open drag and drop target (entityPayloadType),
+///        once dropped. Call between BeginDragDropTarget and EndDragDropTarget.
+[[nodiscard]] auto acceptEntityPayload() -> std::optional<StableId>;
 
 /// @brief A button in the menu bar, the status bar or a top bar: shorter than a frame by an inset above and below, its
 ///        label padded within. It aligns to the bar's text, which a bar puts its padding down (AlignTextToFramePadding),
