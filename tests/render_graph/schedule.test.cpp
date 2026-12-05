@@ -272,6 +272,38 @@ TEST_SUITE("render_graph::planTransitions")
         CHECK(transitions[3].empty());
     }
 
+    TEST_CASE("the first barrier of a history pair's image also waits for the other image's reads that skipped theirs")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .lifetime = Lifetime::History } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::SampledCompute, true }, { 0, Usage::ColorAttachment } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        REQUIRE(transitions[0].size() == 2);
+        CHECK(transitions[0][0] == Transition{ .resource = 0, .from = Usage::SampledFragment, .to = Usage::SampledCompute, .previous = true, .crossFrame = true, .alsoAfter = { Usage::SampledCompute } });
+        CHECK(transitions[0][1] == Transition{ .resource = 0, .from = Usage::SampledCompute, .to = Usage::ColorAttachment, .crossFrame = true });
+        CHECK(transitions[3].empty());
+    }
+
+    TEST_CASE("an imported resource's first read needs no barrier in the state it is imported in")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .imported = true, .before = Usage::SampledFragment } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::ColorAttachment } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        CHECK(transitions[0].empty());
+        CHECK(transitions[1] == std::vector<Transition>{ { 0, Usage::SampledFragment, Usage::SampledCompute } });
+        CHECK(transitions[2].empty());
+        CHECK(transitions[3] == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::ColorAttachment, .alsoAfter = { Usage::SampledCompute } } });
+    }
+
     TEST_CASE("a buffer's first use syncs with its last use of the previous frame")
     {
         const std::vector<std::vector<Access>> passes{

@@ -529,6 +529,41 @@ TEST_SUITE("render_graph::describePlan")
               "    SceneColor: texture RGBA8_UNORM\n");
     }
 
+    TEST_CASE("the plan names the reads a barrier also waits for")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Scene");
+        declarations.addTexture("SceneColor", Usage::ColorAttachment, color);
+        declarations.beginPass("Blur");
+        declarations.addReference("SceneColor", Usage::SampledFragment);
+        declarations.beginPass("Exposure");
+        declarations.addReference("SceneColor", Usage::SampledCompute);
+        declarations.beginPass("Composite");
+        declarations.addReference("SceneColor", Usage::SampledFragment);
+        declarations.beginPass("Overlay");
+        declarations.addReference("SceneColor", Usage::ColorAttachment);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(describePlan(declarations, *plan) ==
+              "1. Scene\n"
+              "    create SceneColor ColorAttachment\n"
+              "    barrier SceneColor: undefined -> ColorAttachment\n"
+              "2. Blur\n"
+              "    use    SceneColor SampledFragment\n"
+              "    barrier SceneColor: ColorAttachment -> SampledFragment\n"
+              "3. Exposure\n"
+              "    use    SceneColor SampledCompute\n"
+              "    barrier SceneColor: SampledFragment -> SampledCompute\n"
+              "4. Composite\n"
+              "    use    SceneColor SampledFragment\n"
+              "5. Overlay\n"
+              "    use    SceneColor ColorAttachment\n"
+              "    barrier SceneColor: SampledFragment -> ColorAttachment (also after SampledCompute)\n"
+              "resources\n"
+              "    SceneColor: texture RGBA8_UNORM\n");
+    }
+
     TEST_CASE("the plan of a history pair matches its snapshot")
     {
         ResourceDeclarations declarations;
