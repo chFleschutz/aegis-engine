@@ -29,6 +29,11 @@ struct FieldMeta
     std::string unit;
     bool readOnly{ false }; // Shown, never edited
     std::string tooltip;
+    // The sub-header an editor shows the field under ("Bloom"); empty for none. A group's fields are shown together, at
+    // its first field's place, whatever order they are registered in.
+    std::string group;
+    // Rarely tuned: an editor shows it on request, or while its value differs from the type's default.
+    bool advanced{ false };
 };
 
 // Editor metadata of a type. Serializers ignore it as well.
