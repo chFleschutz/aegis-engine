@@ -7,6 +7,7 @@ target_sources(
         main.cpp
         harness.cpp
         checks/assets.cpp
+        checks/depth_pyramid.cpp
         checks/gameplay.cpp
         checks/graph.cpp
         checks/hot_reload.cpp

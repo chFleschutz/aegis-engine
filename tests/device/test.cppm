@@ -167,6 +167,9 @@ public:
     // checks/motion_vectors.cpp
     auto verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::string>;
 
+    // checks/depth_pyramid.cpp
+    auto verifyDepthPyramid() -> std::expected<void, std::string>;
+
 private:
     // One pool per frame in flight, so a frame's timestamps are read only after the GPU finished it.
     struct FrameTimer
