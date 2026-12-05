@@ -59,24 +59,24 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         {
             builder->displayName("Post Process")
                 .category("Camera")
-                .field("toneMapping", &PostProcess::toneMapping, { .tooltip = "How HDR colors map to the screen" })
-                .field("exposureMode", &PostProcess::exposureMode, { .tooltip = "Manual: the exposure below. Auto: metered from the frame and adapted over time" })
-                .field("exposure", &PostProcess::exposure, { .widget = FieldWidget::Slider, .min = 0.1, .max = 10.0, .tooltip = "The multiplier of the frame's colors" })
+                .field("toneMapping", &PostProcess::toneMapping, { .tooltip = "How HDR colors map to the screen", .group = "Tone Mapping" })
+                .field("exposureMode", &PostProcess::exposureMode, { .tooltip = "Manual: the exposure below. Auto: metered from the frame and adapted over time", .group = "Exposure" })
+                .field("exposure", &PostProcess::exposure, { .widget = FieldWidget::Slider, .min = 0.1, .max = 10.0, .tooltip = "The multiplier of the frame's colors", .group = "Exposure" })
                 .activeWhen("exposureMode", ExposureMode::Manual)
-                .field("exposureCompensation", &PostProcess::exposureCompensation, { .widget = FieldWidget::Slider, .min = -5.0, .max = 5.0, .tooltip = "EV added to the metered exposure (positive: brighter)" })
+                .field("exposureCompensation", &PostProcess::exposureCompensation, { .widget = FieldWidget::Slider, .min = -5.0, .max = 5.0, .tooltip = "EV added to the metered exposure (positive: brighter)", .group = "Exposure" })
                 .activeWhen("exposureMode", ExposureMode::Auto)
-                .field("minExposure", &PostProcess::minExposure, { .widget = FieldWidget::Slider, .min = -16.0, .max = 16.0, .tooltip = "The darkest scene luminance metered, in EV (log2 of the luminance)" })
+                .field("minExposure", &PostProcess::minExposure, { .widget = FieldWidget::Slider, .min = -16.0, .max = 16.0, .tooltip = "The darkest scene luminance metered, in EV (log2 of the luminance)", .group = "Exposure", .advanced = true })
                 .activeWhen("exposureMode", ExposureMode::Auto)
-                .field("maxExposure", &PostProcess::maxExposure, { .widget = FieldWidget::Slider, .min = -16.0, .max = 16.0, .tooltip = "The brightest scene luminance metered, in EV (log2 of the luminance)" })
+                .field("maxExposure", &PostProcess::maxExposure, { .widget = FieldWidget::Slider, .min = -16.0, .max = 16.0, .tooltip = "The brightest scene luminance metered, in EV (log2 of the luminance)", .group = "Exposure", .advanced = true })
                 .activeWhen("exposureMode", ExposureMode::Auto)
-                .field("adaptationSpeedUp", &PostProcess::adaptationSpeedUp, { .min = 0.0, .step = 0.1, .tooltip = "Per second, how fast it adapts as the scene gets brighter" })
+                .field("adaptationSpeedUp", &PostProcess::adaptationSpeedUp, { .min = 0.0, .step = 0.1, .tooltip = "Per second, how fast it adapts as the scene gets brighter", .group = "Exposure", .advanced = true })
                 .activeWhen("exposureMode", ExposureMode::Auto)
-                .field("adaptationSpeedDown", &PostProcess::adaptationSpeedDown, { .min = 0.0, .step = 0.1, .tooltip = "Per second, how fast it adapts as the scene gets darker" })
+                .field("adaptationSpeedDown", &PostProcess::adaptationSpeedDown, { .min = 0.0, .step = 0.1, .tooltip = "Per second, how fast it adapts as the scene gets darker", .group = "Exposure", .advanced = true })
                 .activeWhen("exposureMode", ExposureMode::Auto)
-                .field("gamma", &PostProcess::gamma, { .widget = FieldWidget::Slider, .min = 1.0, .max = 5.0, .tooltip = "Not applied to a target that encodes sRGB itself" })
-                .field("bloomIntensity", &PostProcess::bloomIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0 })
-                .field("bloomThreshold", &PostProcess::bloomThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "The brightness bloom starts at" })
-                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)" });
+                .field("gamma", &PostProcess::gamma, { .widget = FieldWidget::Slider, .min = 1.0, .max = 5.0, .tooltip = "Not applied to a target that encodes sRGB itself", .group = "Tone Mapping" })
+                .field("bloomIntensity", &PostProcess::bloomIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .group = "Bloom" })
+                .field("bloomThreshold", &PostProcess::bloomThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "The brightness bloom starts at", .group = "Bloom" })
+                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)", .group = "Bloom", .advanced = true });
         }
         check(builder);
     }
