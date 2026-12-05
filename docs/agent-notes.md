@@ -25,6 +25,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   `'\\'` becomes an unterminated string). The `PreToolUse` hook `tools/check-heredoc.sh` refuses a
   heredoc command over 80 lines and a `\\` in a quoted heredoc. Its copy in the main checkout is the
   one that runs, so it is active once the main checkout has it.
+- **Python scripts write CRLF on Windows.** `Path.write_text` and `open(..., "w")` translate `\n`,
+  so a scripted edit turns the whole file CRLF. Write with `write_bytes(text.encode())` or
+  `newline="\n"`.
 - **clangd needs `--experimental-modules-support`.** The root `.clangd` points clangd at
   `build/windows-clang-debug`'s compile commands but strips the build's `-fmodule-file` and
   `-fmodule-output` flags, so clangd builds its own BMIs (the first file takes 40–90 s). A clangd
@@ -123,8 +126,14 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 - **Windowed runs: `tools/capture-window.ps1`.** It starts the exe (or attaches to a running one with
   `-Name`), captures the window with `PrintWindow(hwnd, hdc, 3)` (`PW_RENDERFULLCONTENT` is required,
   because a plain capture of a Vulkan window comes out black), closes it with `CloseMainWindow` and
-  lists stderr's `[error]` lines. A planted file can stage what needs clicks: a copy of a scene in
-  `<project>/.aegis/editor/autosave/<scene ID>.scene`, newer than the scene, shows the recovery bar.
+  lists stderr's `[error]` lines. Call it in-process (`& ./tools/capture-window.ps1`): `powershell
+  -File` joins `-Arguments` into one string. A planted file can stage what needs clicks: a copy of a
+  scene in `<project>/.aegis/editor/autosave/<scene ID>.scene`, newer than the scene, shows the
+  recovery bar. A component no sample scene has (the Inspector showing it, say) gets an untracked copy
+  of a scene in `games/examples/project/content/scenes/` with the component added to an entity, run
+  with `--scene` and `--editor-select <name>`, deleted afterwards. What only clicks reach (a toggle, a
+  scrolled panel) takes computer use: `request_access` names a built exe by its file name
+  (`Examples-Editor.exe`).
 - **Frame timings: `--frame-times <csv>`, `tools/fly-camera.ps1`, `tools/frame-times.py`.** Any
   engine run, windowed or headless, writes one row per frame with the time of each phase of
   `Engine::run` (the columns: `Engine::FrameTimer`). The fly script starts or attaches to an editor,
