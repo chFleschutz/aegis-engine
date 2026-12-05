@@ -50,14 +50,19 @@
     barrier Edit/Emissive: undefined -> ColorAttachment
     barrier Edit/MotionVectors: undefined -> ColorAttachment
     barrier Edit/Depth: undefined -> DepthAttachment
-7. Edit/Light Culling
+7. Edit/Depth Pyramid
+    use    Edit/Depth SampledCompute
+    create Edit/DepthPyramid StorageWrite
+    barrier Edit/Depth: DepthAttachment -> SampledCompute
+    barrier Edit/DepthPyramid: undefined -> StorageWrite
+8. Edit/Light Culling
     use    Edit/CameraData ShaderRead
     use    Lights ShaderRead
     create Edit/LightClusters StorageWrite
     create Edit/LightIndices StorageWrite
     barrier Edit/LightClusters: last frame's ShaderRead -> StorageWrite
     barrier Edit/LightIndices: last frame's ShaderRead -> StorageWrite
-8. Edit/Lighting
+9. Edit/Lighting
     use    Edit/Position StorageRead
     use    Edit/Normal StorageRead
     use    Edit/Albedo StorageRead
@@ -76,12 +81,12 @@
     barrier Edit/LightClusters: StorageWrite -> ShaderRead
     barrier Edit/LightIndices: StorageWrite -> ShaderRead
     barrier Edit/SceneColor: undefined -> StorageWrite
-9. Edit/Sky Box
+10. Edit/Sky Box
     use    Edit/Depth DepthRead
     use    Edit/SceneColor ColorAttachment
-    barrier Edit/Depth: DepthAttachment -> DepthRead
+    barrier Edit/Depth: SampledCompute -> DepthRead
     barrier Edit/SceneColor: StorageWrite -> ColorAttachment
-10. Edit/Forward
+11. Edit/Forward
     use    Edit/Depth DepthRead
     use    Edit/CameraData ShaderRead
     use    Edit/LightingUniforms ShaderRead
@@ -90,12 +95,12 @@
     use    Edit/LightIndices ShaderRead
     use    Edit/SceneColor ColorAttachment
     barrier Edit/SceneColor: ColorAttachment -> ColorAttachment
-11. Edit/Transparent
+12. Edit/Transparent
     use    Edit/Depth DepthRead
     use    Edit/CameraData ShaderRead
     use    Edit/SceneColor ColorAttachment
     barrier Edit/SceneColor: ColorAttachment -> ColorAttachment
-12. Edit/Temporal AA
+13. Edit/Temporal AA
     use    Edit/SceneColor StorageRead
     use    Edit/Depth SampledCompute
     use    Edit/MotionVectors SampledCompute
@@ -106,18 +111,18 @@
     barrier Edit/MotionVectors: ColorAttachment -> SampledCompute
     barrier Edit/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Edit/TemporalColor: last frame's SampledCompute -> StorageWrite
-13. Edit/Auto Exposure
+14. Edit/Auto Exposure
     use    Edit/TemporalColor StorageRead
     create Edit/ExposureHistogram StorageWrite
     create Edit/Exposure StorageWrite
     barrier Edit/TemporalColor: StorageWrite -> StorageRead
     barrier Edit/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Edit/Exposure: last frame's StorageRead -> StorageWrite
-14. Edit/Bloom
+15. Edit/Bloom
     use    Edit/TemporalColor StorageRead
     create Edit/Bloom StorageWrite
     barrier Edit/Bloom: undefined -> StorageWrite
-15. Edit/Post Processing
+16. Edit/Post Processing
     use    Edit/TemporalColor StorageRead
     use    Edit/Bloom StorageRead
     use    Edit/Exposure StorageRead
@@ -125,9 +130,9 @@
     barrier Edit/Bloom: StorageWrite -> StorageRead
     barrier Edit/Exposure: StorageWrite -> StorageRead
     barrier Edit/Final: undefined -> StorageWrite
-16. Play/Scene Update
+17. Play/Scene Update
     create Play/CameraData HostWrite
-17. Play/Culling
+18. Play/Culling
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -139,7 +144,7 @@
     barrier Play/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Play/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
     barrier Play/CullCounts: last frame's StorageWrite -> StorageWrite
-18. Play/Draw Compaction
+19. Play/Draw Compaction
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite
     use    Play/IndirectDrawCommands StorageWrite
@@ -147,7 +152,7 @@
     barrier Play/VisibleInstances: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCommands: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite
-19. Play/GPU Driven Geometry
+20. Play/GPU Driven Geometry
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -171,14 +176,19 @@
     barrier Play/Emissive: undefined -> ColorAttachment
     barrier Play/MotionVectors: undefined -> ColorAttachment
     barrier Play/Depth: undefined -> DepthAttachment
-20. Play/Light Culling
+21. Play/Depth Pyramid
+    use    Play/Depth SampledCompute
+    create Play/DepthPyramid StorageWrite
+    barrier Play/Depth: DepthAttachment -> SampledCompute
+    barrier Play/DepthPyramid: undefined -> StorageWrite
+22. Play/Light Culling
     use    Play/CameraData ShaderRead
     use    Lights ShaderRead
     create Play/LightClusters StorageWrite
     create Play/LightIndices StorageWrite
     barrier Play/LightClusters: last frame's ShaderRead -> StorageWrite
     barrier Play/LightIndices: last frame's ShaderRead -> StorageWrite
-21. Play/Lighting
+23. Play/Lighting
     use    Play/Position StorageRead
     use    Play/Normal StorageRead
     use    Play/Albedo StorageRead
@@ -197,12 +207,12 @@
     barrier Play/LightClusters: StorageWrite -> ShaderRead
     barrier Play/LightIndices: StorageWrite -> ShaderRead
     barrier Play/SceneColor: undefined -> StorageWrite
-22. Play/Sky Box
+24. Play/Sky Box
     use    Play/Depth DepthRead
     use    Play/SceneColor ColorAttachment
-    barrier Play/Depth: DepthAttachment -> DepthRead
+    barrier Play/Depth: SampledCompute -> DepthRead
     barrier Play/SceneColor: StorageWrite -> ColorAttachment
-23. Play/Forward
+25. Play/Forward
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/LightingUniforms ShaderRead
@@ -211,12 +221,12 @@
     use    Play/LightIndices ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-24. Play/Transparent
+26. Play/Transparent
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-25. Play/Temporal AA
+27. Play/Temporal AA
     use    Play/SceneColor StorageRead
     use    Play/Depth SampledCompute
     use    Play/MotionVectors SampledCompute
@@ -227,18 +237,18 @@
     barrier Play/MotionVectors: ColorAttachment -> SampledCompute
     barrier Play/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Play/TemporalColor: last frame's SampledCompute -> StorageWrite
-26. Play/Auto Exposure
+28. Play/Auto Exposure
     use    Play/TemporalColor StorageRead
     create Play/ExposureHistogram StorageWrite
     create Play/Exposure StorageWrite
     barrier Play/TemporalColor: StorageWrite -> StorageRead
     barrier Play/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Play/Exposure: last frame's StorageRead -> StorageWrite
-27. Play/Bloom
+29. Play/Bloom
     use    Play/TemporalColor StorageRead
     create Play/Bloom StorageWrite
     barrier Play/Bloom: undefined -> StorageWrite
-28. Play/Post Processing
+30. Play/Post Processing
     use    Play/TemporalColor StorageRead
     use    Play/Bloom StorageRead
     use    Play/Exposure StorageRead
@@ -246,7 +256,7 @@
     barrier Play/Bloom: StorageWrite -> StorageRead
     barrier Play/Exposure: StorageWrite -> StorageRead
     barrier Play/Final: undefined -> StorageWrite
-29. UI
+31. UI
     use    Edit/Final SampledFragment
     use    Play/Final SampledFragment
     import Target ColorAttachment
@@ -274,6 +284,7 @@ resources
     Edit/Emissive: texture RGBA8_UNORM
     Edit/MotionVectors: texture RG16_SFLOAT
     Edit/Depth: texture D32_SFLOAT
+    Edit/DepthPyramid: texture R32_SFLOAT
     Edit/LightClusters: buffer
     Edit/LightIndices: buffer
     Edit/SceneColor: texture RGBA16_SFLOAT
@@ -295,6 +306,7 @@ resources
     Play/Emissive: texture RGBA8_UNORM
     Play/MotionVectors: texture RG16_SFLOAT
     Play/Depth: texture D32_SFLOAT
+    Play/DepthPyramid: texture R32_SFLOAT
     Play/LightClusters: buffer
     Play/LightIndices: buffer
     Play/SceneColor: texture RGBA16_SFLOAT

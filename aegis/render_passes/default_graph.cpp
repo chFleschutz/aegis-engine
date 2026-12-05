@@ -40,7 +40,10 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     if (!desc.lights)
         graph.add<LightUpdatePass>(scene);
     if (desc.gpuDriven)
+    {
         addGpuDrivenPasses(graph, desc, view.index, Technique::GBuffer, std::nullopt);
+        graph.add<DepthPyramidPass>(desc.pipelines);
+    }
     else
     {
         graph.add<GeometryPass>(scene, desc.pipelines, Technique::GBuffer, view.index).addRenderSystem<StaticMeshRenderSystem>();

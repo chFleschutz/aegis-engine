@@ -237,6 +237,13 @@ struct CullCountsClearConstants
     rhi::DeviceAddress counts; // CullCountsData
 };
 
+/// @brief gpu_driven/depth_pyramid.slang
+struct DepthPyramidConstants
+{
+    rhi::StorageImageDescriptor output; // The mip it writes
+    rhi::SampledImageDescriptor input;  // The mip above, or "Depth" for mip 0
+};
+
 /// @brief gpu_driven/compaction.slang
 struct CompactionConstants
 {

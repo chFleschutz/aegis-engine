@@ -59,6 +59,15 @@ auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffe
     capacity = grown;
     return true;
 }
+
+auto depthPyramidExtents(rhi::Extent2D depth) -> std::vector<rhi::Extent2D>
+{
+    const auto half = [](rhi::Extent2D extent) { return rhi::Extent2D{ std::max(1u, extent.x / 2), std::max(1u, extent.y / 2) }; };
+    std::vector extents{ half(depth) };
+    while (extents.back() != rhi::Extent2D{ 1, 1 })
+        extents.push_back(half(extents.back()));
+    return extents;
+}
 }
 
 // Instance update ------------------------------------------------------------------------------------
@@ -440,5 +449,69 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
             sizeof(std::uint32_t) * batch.id, batch.instanceCount);
     }
     cmd.endRendering();
+}
+
+// Depth pyramid --------------------------------------------------------------------------------------
+
+DepthPyramidPass::DepthPyramidPass(render_graph::ResourceDeclarations& declarations, PipelineLibrary& pipelines) :
+    m_pipelines{ pipelines },
+    // Fetched texel by texel (Texture2D::Load): a depth format has no storage view.
+    m_depth{ declarations.addReference(names::depth, render_graph::Usage::SampledCompute) },
+    m_pyramid{ declarations.addTexture(names::depthPyramid, render_graph::Usage::StorageWrite,
+        {
+            .format = rhi::Format::R32_SFLOAT,
+            .outputScale = 0.5f,
+            .mipLevels = rhi::Image::fullMipChain,
+            .usage = rhi::ImageUsage::Sampled, // Each mip is read back for the next
+            .lifetime = render_graph::Lifetime::Frame,
+        }) }
+{
+}
+
+auto DepthPyramidPass::name() const -> std::string_view
+{
+    return "Depth Pyramid";
+}
+
+auto DepthPyramidPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
+{
+    auto pipeline = m_pipelines.compute(pool.device(), "DepthPyramid", "gpu_driven/depth_pyramid.slang.spv");
+    if (!pipeline)
+        return std::unexpected{ pipeline.error() };
+    m_pipeline = *pipeline;
+    return {};
+}
+
+auto DepthPyramidPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
+{
+    constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+    const auto& device = pool.device();
+    const auto view = [&](std::uint32_t mip) { return pool.mipView(m_pyramid, mip); };
+    const auto sampled = [&](rhi::ImageViewHandle handle) { return *device.get(handle).sampledDescriptor(); };
+
+    const auto extents = detail::depthPyramidExtents(pool.extent(m_depth));
+    // The image may have fewer mips than declared (the chain clamps to its extent).
+    const auto mipCount = device.get(pool.texture(m_pyramid).image).mipLevels();
+    assert(extents.front() == pool.extent(m_pyramid) && mipCount <= extents.size() &&
+           "DepthPyramid's mips are the extents depthPyramidExtents gives for Depth");
+
+    // The graph left every mip in computeStorage. Each mip is read (sampled) once the next one is written from it.
+    const auto& cmd = frameInfo.cmd;
+    cmd.bindPipeline(*m_pipeline);
+    for (std::uint32_t mip = 0; mip < mipCount; ++mip)
+    {
+        if (mip > 0)
+            cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);
+        cmd.pushConstants(DepthPyramidConstants{
+            .output = *device.get(view(mip)).storageDescriptor(),
+            .input = mip == 0 ? sampled(pool.texture(m_depth).view) : sampled(view(mip - 1)),
+        });
+        cmd.dispatch(groupCount(extents[mip].x, computeGroupSize), groupCount(extents[mip].y, computeGroupSize));
+    }
+
+    // Every mip into computeRead, then the whole image back to the computeStorage the graph expects after a
+    // StorageWrite, so its barrier to the next access covers every mip.
+    cmd.transitionImageLayout(view(mipCount - 1), computeStorage, computeRead);
+    cmd.transitionImageLayout(pool.texture(m_pyramid).image, computeRead, computeStorage);
 }
 }

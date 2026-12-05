@@ -167,6 +167,8 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
             return std::unexpected{ result.error() };
         if (auto result = harness.verifyMotionVectors(true); !result)
             return std::unexpected{ result.error() };
+        if (auto result = harness.verifyDepthPyramid(); !result)
+            return std::unexpected{ result.error() };
     }
     if (options.noSamples)
     {
