@@ -663,6 +663,84 @@ struct OnePartBudget
         };
     }
 };
+
+// Loads that set the order of waitForAll's steps: a loose knot, whose job waits for a go, and two tied knots whose
+// uploads wait for each other's pages, so that an update publishes neither.
+struct Knot
+{
+    static constexpr std::string_view assetType{ "Knot" };
+};
+
+constexpr assets::AssetId looseKnot{ 0x6666 };
+constexpr assets::AssetId leftKnot{ 0x6667 };
+constexpr assets::AssetId rightKnot{ 0x6668 };
+constexpr assets::AssetId leftPage{ 0x6669 };
+constexpr assets::AssetId rightPage{ 0x666a };
+
+// Longer than a job's end takes to reach its handle's done(), with room to spare. Too short only makes the test miss
+// the moment it sets up and pass without looking at it, never fail.
+constexpr auto jobSettles = std::chrono::milliseconds{ 20 };
+
+struct KnotTiming
+{
+    std::binary_semaphore go{ 0 };       // Lets the loose knot's job finish
+    std::atomic<bool> looseRan{ false }; // The loose knot's job is returning
+    std::atomic<int> tiedRan{ 0 };       // The tied knots' jobs that are returning
+    int uploads{ 0 };
+};
+
+// Registers the knots' loaders: the right knot's request step, the last one an update runs, lets the loose knot's
+// job finish and waits until it did.
+auto registerKnotLoaders(AssetCache& cache, KnotTiming& timing) -> void
+{
+    REQUIRE(cache.registerLoader<Page>({
+        .load = [](assets::AssetId) -> Loaded<Page> { return std::unexpected{ "a page loads with its knot" }; },
+        .fallback = [](assets::AssetId) { return std::make_shared<Page>(Page{ .text = "blank" }); },
+    }));
+    REQUIRE(cache.registerLoader<Knot>({
+        .load = [](assets::AssetId) -> Loaded<Knot> { return std::unexpected{ "requested only" }; },
+        .prepare = [&cache, &timing](assets::AssetId id) -> std::expected<AssetJob<Knot>, std::string> {
+            const auto upload = [&timing]() -> Loaded<Knot> {
+                ++timing.uploads;
+                return std::make_shared<Knot>();
+            };
+            if (id == looseKnot)
+            {
+                return AssetJob<Knot>{ .run = [&timing, upload]() -> std::expected<AssetUpload<Knot>, std::string> {
+                    // A bounded wait: a test that never gives the go is slow, not stuck
+                    (void)timing.go.try_acquire_for(std::chrono::seconds{ 5 });
+                    timing.looseRan = true;
+                    return AssetUpload<Knot>{ .upload = upload };
+                } };
+            }
+            const bool right = id == rightKnot;
+            const auto own = right ? rightPage : leftPage;
+            const auto other = right ? leftPage : rightPage;
+            (void)cache.reserve<Page>(own);
+            return AssetJob<Knot>{
+                .run = [&cache, &timing, right, own, other, upload]() -> std::expected<AssetUpload<Knot>, std::string> {
+                    ++timing.tiedRan;
+                    return AssetUpload<Knot>{
+                        .request = [&timing, right, other] {
+                            if (right)
+                            {
+                                timing.go.release();
+                                while (!timing.looseRan)
+                                    std::this_thread::yield();
+                                std::this_thread::sleep_for(jobSettles);
+                            }
+                            return std::vector{ TypedAssetId::of<Page>(other) }; },
+                        .upload = [&cache, own, upload]() -> Loaded<Knot> {
+                            (void)cache.fill<Page>(own, std::make_shared<Page>(Page{ .text = "tied" }));
+                            return upload();
+                        },
+                    };
+                },
+                .fills = { TypedAssetId::of<Page>(own) },
+            };
+        },
+    }));
+}
 }
 
 TEST_SUITE("AssetCache::request")
@@ -723,6 +801,32 @@ TEST_SUITE("AssetCache::request")
         CHECK(cache.jobsInFlight() == 0);
         CHECK(cache.slotCount() == 0);
         CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("waitForAll drops a load nobody holds whose job finishes while an update runs")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        KnotTiming timing;
+        AssetCache cache{ &jobs };
+        registerKnotLoaders(cache, timing);
+
+        (void)cache.request<Knot>(looseKnot); // Let go at once; its job waits for the go
+        const auto left = cache.request<Knot>(leftKnot);
+        const auto right = cache.request<Knot>(rightKnot);
+        // The tied knots' jobs are done: waitForAll's first update runs their request steps
+        for (int wait = 0; wait < 10'000 && timing.tiedRan < 2; ++wait)
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        REQUIRE(timing.tiedRan == 2);
+        std::this_thread::sleep_for(jobSettles);
+
+        // The update skips the loose knot's running job, then its last request step lets that job finish: every job is
+        // done, yet the loose knot was never asked whether anyone wants it
+        cache.waitForAll();
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK_FALSE(cache.find<Knot>(looseKnot));
+        CHECK(timing.uploads == 2);
+        CHECK(left.state() == assets::AssetState::Ready);
+        CHECK(right.state() == assets::AssetState::Ready);
     }
 
     TEST_CASE("An update with a budget uploads an asset part by part and publishes it with its last part")

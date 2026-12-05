@@ -72,17 +72,24 @@ auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_
 auto AssetCache::waitForAll() -> void
 {
     m_mainThread.assertSameThread();
+    const auto runningJob = [this] {
+        return std::ranges::find_if(m_inFlight, [](const auto& entry) { return !entry->job.done(); });
+    };
     while (!m_inFlight.empty())
     {
+        // Looked at before the update: a job that finishes while it runs was skipped, and the next update handles it
+        const bool running = runningJob() != m_inFlight.end();
         if (update() != 0)
             continue;
-        // Nothing could publish: wait for the oldest job still running, or, if every job finished (an upload waits for
-        // one that waits too), publish the oldest out of order
-        const auto running = std::ranges::find_if(m_inFlight, [](const auto& entry) { return !entry->job.done(); });
-        if (running != m_inFlight.end())
+        // Nothing could publish: wait for the oldest job still running, or, if every job had finished (an upload waits
+        // for one that waits too), publish the oldest out of order
+        if (running)
         {
-            const auto job = (*running)->job;
-            core::wait(m_jobs, job);
+            if (const auto entry = runningJob(); entry != m_inFlight.end())
+            {
+                const auto job = (*entry)->job;
+                core::wait(m_jobs, job);
+            }
         }
         else
         {
