@@ -21,3 +21,4 @@ issues and commits still resolve through the last column.
 | [0013](0013-own-generic-row-major-math-library.md) | An own generic, row-major math library replaces glm | Accepted | |
 | [0014](0014-main-thread-owns-the-device.md) | Threads: the main thread owns the device, asset slots and profiler; workers produce CPU data | Accepted | |
 | [0015](0015-resource-state-is-access-and-stages.md) | A resource state is one access kind and a set of shader stages | Accepted | |
+| [0016](0016-own-retained-ui-for-games-and-editor.md) | An own retained UI library serves games and, later, the editor | Accepted | |

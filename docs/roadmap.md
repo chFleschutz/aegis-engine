@@ -147,7 +147,18 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
 - **No area** (tests, CI, build): [M30 CI speed and coverage](https://github.com/chFleschutz/aegis-engine/milestone/31)
   (a PR's Build workflow under 12 minutes, the launcher's physics and audio checked, the link rule checked in the
   `Format` job). It holds no `area/*` label, so it runs beside all of the above.
-- The vertical slice needs the targets of both, and background loading; plan it once they are done.
+- **UI area** (`ui`, with `app`; `world`, `assets` and `editor` at its edges): [M35 Game UI](https://github.com/chFleschutz/aegis-engine/milestone/36)
+  (the engine's own retained UI, [`0016-own-retained-ui-for-games-and-editor.md`](adr/0016-own-retained-ui-for-games-and-editor.md):
+  controls, UI documents, themes, SDF text and a canvas pass, shown by a `UiCanvas` and connected to scripts; a HUD and a
+  pause menu in the gameplay scene). Its `ui` items start at once. The canvas issue waits for M29 (`assets`), the time
+  scale for M32 (`world`), and the editor issue for M32 (`editor`). Then, in order, the targets that move the editor onto it:
+  - the UI document editor: WYSIWYG editing of `.ui` and `.theme` files in the editor (a canvas, the control tree, the
+    inspector, anchor handles, undo), with UI documents placed inside others and their overrides;
+  - UI for tools: scrolling, text input, virtualized lists and trees, popups, menus and tooltips, focus navigation with a
+    gamepad, and a declarative API that reconciles a subtree from data. It ends with one editor panel rebuilt in
+    `aegis.ui` beside the ImGui ones: the checkpoint that decides whether the editor moves;
+  - the editor off ImGui: the remaining panels one by one, then docking and the gizmo, then ImGui deleted.
+- The vertical slice needs the targets of both, background loading and Game UI; plan it once they are done.
 
 **[M8. Verification tiers](https://github.com/chFleschutz/aegis-engine/milestone/8?closed=1)** (P9, done) added local reference-image comparison and the CI
 format check. The missing-include scanner (8.2) was dropped: since PR #91, `import std` gives both

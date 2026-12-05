@@ -193,6 +193,10 @@ _Avoid_: tick, physics frame
 A world's `Time`, which its update writes and its systems, scripts and the renderer read (`World::time`, `Registry::time`): the frame delta, the fixed step, `alpha`, the elapsed time and the frame and step counts. The world's `FrameClock` only hands out the frame deltas.
 _Avoid_: game time, scene time
 
+**Time scale**:
+The factor a world's frame deltas and fixed steps run at: 0 pauses its simulation, while its scripts keep running and canvases and menus go by the unscaled delta.
+_Avoid_: time dilation, pause flag
+
 **Event**:
 A plain struct that the systems and scripts of one world send each other through its `Events` (`Registry::events`, `ScriptContext::emit`): emitted during an update, read by every reader during the next one, then dropped. Events are not saved, so a type needs no registration.
 _Avoid_: message, signal (entt's signals are component observers)
@@ -394,6 +398,56 @@ _Avoid_: modification, property override
 **Unpack**:
 Turning a scene instance's entities into plain entities of the scene that holds it, dropping the link and its overrides.
 _Avoid_: break prefab, make local
+
+### UI
+
+**Control**:
+One element of the engine's own retained UI (`aegis.ui`): a typed object with a rectangle, a name and ordered child controls, such as a `Label`, a `Button` or a container.
+_Avoid_: widget (the editor's ImGui helpers), element, node (`reflect::Node`)
+
+**Control tree**:
+The controls a UI document produced for one canvas, alive while the canvas shows it. Changing a control changes the tree, never the document.
+_Avoid_: UI tree, node tree, DOM
+
+**UI document**:
+An asset (`.ui`, asset type `"UiDocument"`) that holds a saved control tree: its controls, their fields and their children.
+_Avoid_: UI layout, UI scene, form
+
+**Canvas**:
+The component (`UiCanvas`) that shows a UI document on a view, with its sort order and scale mode: each canvas has a control tree of its own.
+_Avoid_: UI host, UI layer, screen
+
+**Canvas pass**:
+The frame-graph pass that draws the canvases onto a view's "Final", after post-processing.
+_Avoid_: UI pass (ImGui's)
+
+**Control ID**:
+A control's identity within its UI document (`ControlId`): a 64-bit value that the file holds and that survives renames and moves. The editor's selection, undo and overrides name controls by it.
+_Avoid_: node ID, stable ID (an entity's)
+
+**Control path**:
+The names of a control and of its ancestors below the document's root, joined by `/`, as scripts look it up: `"Hud/Score"`.
+_Avoid_: node path, selector
+
+**Container**:
+A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `Center`), in place of their anchors and offsets.
+_Avoid_: layout group, panel
+
+**Theme**:
+An asset of style properties (colors, fonts, sizes, style boxes) per control type and state, which a control looks up through its ancestors to the default theme.
+_Avoid_: stylesheet, skin
+
+**Theme variation**:
+A named variant of a control type in a theme (`DangerButton` for a `Button`), which a control picks by name and which falls back to its base type.
+_Avoid_: style class
+
+**Style box**:
+How a theme draws a control's background: a flat fill with corner radius, border and shadow, or a nine-slice texture.
+_Avoid_: background, frame
+
+**Scale mode**:
+How a canvas turns UI units into pixels: by a reference resolution (a game's HUD keeps its proportions at any window size) or by the display's DPI scale (the editor's panels).
+_Avoid_: scale policy, stretch mode
 
 ### Tests
 
