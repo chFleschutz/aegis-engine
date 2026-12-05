@@ -830,8 +830,10 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     }
 
     // A block of rows per group, under its sub-header (none for a group whose rows are all hidden: it has none here),
-    // each block a table of its own, the label column the same width in all of them
+    // each block a table of its own, the label column the same width in all of them. A group's table is named by the
+    // group, so rows hidden or shown before it don't rename it.
     bool tableOpen = false;
+    int ungroupedBlocks = 0;
     for (std::size_t i = 0; i < rows.size(); ++i)
     {
         const auto& row = rows[i];
@@ -849,7 +851,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
             {
                 ImGui::Separator(); // The ungrouped rows after a group don't belong to it
             }
-            const std::string tableId = std::format("##fields{}", i);
+            const std::string tableId = row.group.empty() ? std::format("##fields{}", ungroupedBlocks++) : std::format("##group {}", row.group);
             tableOpen = ImGui::BeginTable(tableId.c_str(), 2, ImGuiTableFlags_SizingStretchProp);
             if (tableOpen)
             {
