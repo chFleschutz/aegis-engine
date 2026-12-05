@@ -162,6 +162,13 @@ public:
         return m_registry.view<Components...>(exclusion);
     }
 
+    /// @brief The entities that have all of Components..., which it reads as const
+    template<typename... Components>
+    auto view() const
+    {
+        return std::as_const(m_registry).template view<const Components...>();
+    }
+
     /// @brief Makes the entity the last child of parent, detaching it from its previous parent
     /// @return An error (and changes nothing) if either entity is null or destroyed, or parent is the entity
     ///         itself or one of its descendants
