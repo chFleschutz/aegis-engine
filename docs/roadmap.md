@@ -136,11 +136,7 @@ run in parallel (rules in the [`plan-milestone` skill](../.claude/skills/plan-mi
     barriers from what each pass really reads and leaves, stage masks on graph declarations, and samplers, material
     upkeep and render systems in one place), in `render_graph` and `render_passes`: it waits for M31, and goes
     before the next render features so each of them stays one small PR.
-  - [M34 Lighting quality](https://github.com/chFleschutz/aegis-engine/milestone/35) (positions reconstructed from
-    depth, vertex tangents with a MikkTSpace fallback, screen-space ambient occlusion, point-light shadows, and the
-    cascades in one array texture), in `render_passes` and `render_graph`, with the tangent import
-    ([#19](https://github.com/chFleschutz/aegis-engine/issues/19)) in `assets`: it waits for M33, and #19 for M29 to
-    free `assets`.
+  - the rest of Render features above: vertex tangents ([#19](https://github.com/chFleschutz/aegis-engine/issues/19), once M29 frees `assets`).
 - **Content areas** (`assets`, `world`, `app`, `editor`, `platform`, `math`, `physics`, `audio`): [M29 Background loading](https://github.com/chFleschutz/aegis-engine/milestone/30)
   (assets import on worker threads and publish at the safe point, so opening a scene keeps the frame loop running), in
   `assets` and `app`, with its device-lost fix ([#154](https://github.com/chFleschutz/aegis-engine/issues/154)) in `rhi` too. Beside it, in `world` and `editor`:
