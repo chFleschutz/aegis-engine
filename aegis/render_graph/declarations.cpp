@@ -411,9 +411,14 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
 {
     const auto entries = declarations.entries();
     const auto describeBarrier = [&](const Transition& transition) {
-        return std::format("    barrier {}{}: {}{} -> {}\n", entries[transition.resource].name,
+        std::string alsoAfter;
+        for (const auto read : transition.alsoAfter)
+            alsoAfter += std::format("{}{}", alsoAfter.empty() ? " (also after " : ", ", usageName(read));
+        if (!alsoAfter.empty())
+            alsoAfter += ")";
+        return std::format("    barrier {}{}: {}{} -> {}{}\n", entries[transition.resource].name,
             transition.previous ? " (previous frame)" : "", transition.crossFrame ? "last frame's " : "",
-            transition.from ? usageName(*transition.from) : "undefined", usageName(transition.to));
+            transition.from ? usageName(*transition.from) : "undefined", usageName(transition.to), alsoAfter);
     };
 
     std::string text;

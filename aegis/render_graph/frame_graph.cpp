@@ -200,13 +200,20 @@ auto FrameGraph::recordTransitions(const rhi::CommandBuffer& cmd,
     for (const auto& transition : transitions)
     {
         const auto toState = detail::toResourceState(transition.to);
-        if (m_kinds[transition.resource] != detail::ResourceKind::Image)
+        const bool isImage = m_kinds[transition.resource] == detail::ResourceKind::Image;
+        // A fresh image was never accessed in a previous frame: its contents are undefined.
+        const bool undefined = !transition.from || (isImage && transition.crossFrame && m_pool.isFreshAt(transition.resource));
+        // Reads that skipped their barrier, in other states than 'from': the barrier waits for them too.
+        if (!undefined)
+        {
+            for (const auto read : transition.alsoAfter)
+                memory.push_back({ .before = detail::toResourceState(read), .after = toState });
+        }
+        if (!isImage)
         {
             memory.push_back({ .before = detail::toResourceState(*transition.from), .after = toState });
             continue;
         }
-        // A fresh image was never accessed in a previous frame: its contents are undefined.
-        const bool undefined = !transition.from || (transition.crossFrame && m_pool.isFreshAt(transition.resource));
         const auto fromState = undefined ? rhi::ResourceState::unknown : detail::toResourceState(*transition.from);
         // An imported image bound by its view alone (a swapchain image) has no image handle.
         const auto& texture = m_pool.textureAt(transition.resource, transition.previous);

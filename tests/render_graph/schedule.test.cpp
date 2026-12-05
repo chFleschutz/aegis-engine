@@ -171,6 +171,139 @@ TEST_SUITE("render_graph::planTransitions")
         CHECK(transitions[3][0] == Transition{ image, Usage::SampledCompute, Usage::StorageRead });
     }
 
+    TEST_CASE("a read in a state an earlier barrier since the write made visible needs no barrier")
+    {
+        // The barrier before the first fragment read made the write visible to fragment shaders.
+        const std::vector<std::vector<Access>> passes{
+            { { image, Usage::ColorAttachment } },
+            { { image, Usage::SampledFragment } },
+            { { image, Usage::SampledCompute } },
+            { { image, Usage::SampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[2] == std::vector<Transition>{ { image, Usage::SampledFragment, Usage::SampledCompute } });
+        CHECK(transitions[3].empty());
+    }
+
+    TEST_CASE("a barrier after a read that skipped its own also waits for the reads since the last barrier")
+    {
+        // The write follows a fragment read, but the compute read before it was not followed by a barrier.
+        const std::vector<std::vector<Access>> passes{
+            { { image, Usage::ColorAttachment } },
+            { { image, Usage::SampledFragment } },
+            { { image, Usage::SampledCompute } },
+            { { image, Usage::SampledFragment } },
+            { { image, Usage::ColorAttachment } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[3].empty());
+        CHECK(transitions[4] == std::vector<Transition>{ { .resource = image, .from = Usage::SampledFragment, .to = Usage::ColorAttachment, .alsoAfter = { Usage::SampledCompute } } });
+    }
+
+    TEST_CASE("a write makes earlier reads' states visible no longer")
+    {
+        // A buffer, which has no layout to change.
+        const std::vector<std::vector<Access>> passes{
+            { { buffer, Usage::StorageWrite } },
+            { { buffer, Usage::IndirectRead } },
+            { { buffer, Usage::StorageWrite } },
+            { { buffer, Usage::ShaderRead } },
+            { { buffer, Usage::IndirectRead } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[4] == std::vector<Transition>{ { buffer, Usage::ShaderRead, Usage::IndirectRead } });
+    }
+
+    TEST_CASE("a layout change makes earlier reads' states visible no longer")
+    {
+        // The transitions to the general layout and back write the image, visible to the compute read alone.
+        const std::vector<std::vector<Access>> passes{
+            { { image, Usage::ColorAttachment } },
+            { { image, Usage::SampledFragment } },
+            { { image, Usage::StorageRead } },
+            { { image, Usage::SampledCompute } },
+            { { image, Usage::SampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[3] == std::vector<Transition>{ { image, Usage::StorageRead, Usage::SampledCompute } });
+        CHECK(transitions[4] == std::vector<Transition>{ { image, Usage::SampledCompute, Usage::SampledFragment } });
+    }
+
+    TEST_CASE("a buffer's first read needs no barrier when the previous frame made its state visible")
+    {
+        // The previous frame's write was made visible to indirect reads; the write then waits for both frames' reads.
+        const std::vector<std::vector<Access>> passes{
+            { { buffer, Usage::IndirectRead } },
+            { { buffer, Usage::StorageWrite } },
+            { { buffer, Usage::IndirectRead } },
+            { { buffer, Usage::ShaderRead } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[0].empty());
+        CHECK(transitions[1] == std::vector<Transition>{ { .resource = buffer, .from = Usage::IndirectRead, .to = Usage::StorageWrite, .alsoAfter = { Usage::ShaderRead } } });
+        CHECK(transitions[2] == std::vector<Transition>{ { buffer, Usage::StorageWrite, Usage::IndirectRead } });
+        CHECK(transitions[3] == std::vector<Transition>{ { buffer, Usage::IndirectRead, Usage::ShaderRead } });
+    }
+
+    TEST_CASE("a buffer only read, in several ways, needs no barrier")
+    {
+        // Nothing on the GPU writes it: the host's writes are visible to every read.
+        const std::vector<std::vector<Access>> passes{
+            { { buffer, Usage::HostWrite } },
+            { { buffer, Usage::ShaderRead } },
+            { { buffer, Usage::IndirectRead } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[1].empty());
+        CHECK(transitions[2].empty());
+    }
+
+    TEST_CASE("a persistent texture's first barrier also waits for the previous frame's reads that skipped theirs")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .lifetime = Lifetime::Persistent } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::StorageWrite } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        CHECK(transitions[0] == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledCompute, .to = Usage::StorageWrite, .crossFrame = true, .alsoAfter = { Usage::SampledFragment } } });
+        CHECK(transitions[3].empty());
+    }
+
+    TEST_CASE("the first barrier of a history pair's image also waits for the other image's reads that skipped theirs")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .lifetime = Lifetime::History } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::SampledCompute, true }, { 0, Usage::ColorAttachment } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        REQUIRE(transitions[0].size() == 2);
+        CHECK(transitions[0][0] == Transition{ .resource = 0, .from = Usage::SampledFragment, .to = Usage::SampledCompute, .previous = true, .crossFrame = true, .alsoAfter = { Usage::SampledCompute } });
+        CHECK(transitions[0][1] == Transition{ .resource = 0, .from = Usage::SampledCompute, .to = Usage::ColorAttachment, .crossFrame = true });
+        CHECK(transitions[3].empty());
+    }
+
+    TEST_CASE("an imported resource's first read needs no barrier in the state it is imported in")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .imported = true, .before = Usage::SampledFragment } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::ColorAttachment } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        CHECK(transitions[0].empty());
+        CHECK(transitions[1] == std::vector<Transition>{ { 0, Usage::SampledFragment, Usage::SampledCompute } });
+        CHECK(transitions[2].empty());
+        CHECK(transitions[3] == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::ColorAttachment, .alsoAfter = { Usage::SampledCompute } } });
+    }
+
     TEST_CASE("a buffer's first use syncs with its last use of the previous frame")
     {
         const std::vector<std::vector<Access>> passes{
@@ -312,6 +445,30 @@ TEST_SUITE("render_graph::planEndOfFrame")
                                                        // Resource 1 is already ready for compute reads
                                                        { 2, Usage::StorageWrite, Usage::ShaderRead },
                                                    });
+    }
+
+    TEST_CASE("the barrier leaving an imported resource ready also waits for the reads that skipped theirs")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .imported = true, .after = Usage::ColorAttachment } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::ColorAttachment } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+        };
+        CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::ColorAttachment, .alsoAfter = { Usage::SampledCompute } } });
+    }
+
+    TEST_CASE("an imported resource already in its 'after' state still waits for the reads that skipped their barrier")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .imported = true, .after = Usage::SampledFragment } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::ColorAttachment } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+        };
+        CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::SampledFragment, .alsoAfter = { Usage::SampledCompute } } });
     }
 
     TEST_CASE("makes a buffer read from the host visible after its last GPU access")
