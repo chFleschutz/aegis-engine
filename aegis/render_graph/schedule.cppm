@@ -63,6 +63,9 @@ struct Transition
     /// @brief 'from' is an access of the previous frame. A fresh image has none: the graph then transitions it
     ///        from undefined instead.
     bool crossFrame{ false };
+    /// @brief Other reads the barrier also waits for: reads since the last barrier, in other states than 'from',
+    ///        that needed no barrier of their own. Usually empty.
+    std::vector<Usage> alsoAfter;
 
     auto operator==(const Transition&) const -> bool = default;
 };
@@ -76,9 +79,15 @@ struct Transition
 ///   frame's image synchronizes with the last access of the current one, and the first access of the current
 ///   image with the last access of the previous frame's (from undefined when no pass reads that).
 /// - An imported resource's first access follows its 'before' access.
-/// - Later accesses get a barrier when either side writes or the state changes: another layout, or a read by
-///   another stage or of another kind, since a barrier makes earlier writes visible to the access it names alone.
+/// - Later accesses get a barrier when they write, or when they read in a state no barrier since the last write
+///   made the data visible to: a barrier makes earlier writes visible to the access it names alone, so a read by
+///   another stage or of another kind gets one of its own, the first time. A barrier that changes the layout writes
+///   the image, so it counts as a write for the reads after it. A barrier comes from the previous access and also
+///   waits for the reads since the last barrier that skipped theirs ('alsoAfter').
 ///   A pass accesses each image (or buffer) once: its barriers are all recorded together, before it runs.
+/// - The first access of a buffer, or of an imported resource with a 'before' access, follows the same rule: a buffer
+///   from the state the same frame plan leaves it in, an imported resource from 'before'. Persistent textures and
+///   history pairs always get a barrier on their first access, since their image may be fresh.
 /// - HostWrite is no GPU access: the queue submission makes host writes visible.
 /// - HostRead is no GPU access either: its barrier, from the buffer's last GPU access in the frame, is recorded at
 ///   the end of the frame (planEndOfFrame), after every pass, since the pass reading the buffer may write it too.
@@ -89,7 +98,8 @@ struct Transition
 
 /// @brief The barriers recorded after the last pass: each buffer declared with Usage::HostRead is made visible to
 ///        the host after its last GPU access, and each imported resource the frame accessed is left ready for its
-///        'after' access.
+///        'after' access. Like the frame's barriers, they also wait for the reads since the last barrier
+///        ('alsoAfter').
 [[nodiscard]] auto planEndOfFrame(std::span<const std::vector<Access>> passes,
     std::span<const PlannedResource> resources) -> std::vector<Transition>;
 }

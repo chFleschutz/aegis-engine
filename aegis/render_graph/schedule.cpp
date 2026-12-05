@@ -131,55 +131,146 @@ auto lastAccesses(std::span<const std::vector<Access>> passes, std::size_t resou
     return last;
 }
 
-// Only two reads in the same state share a barrier. A barrier makes earlier writes visible to the access it names
-// alone, so a read by another stage or of another kind (which may also need another layout) gets one of its own.
-auto needsBarrier(Usage from, Usage to) -> bool
+// What the planner knows of one image or buffer between two accesses. Usages are kept one per state.
+struct SlotState
 {
-    return isWrite(from) || isWrite(to) || toResourceState(from) != toResourceState(to);
-}
+    std::optional<Usage> last; // The last GPU access
+    // The reads the last write was made visible to, by the barriers since it. A barrier makes earlier writes visible
+    // to the access it names alone. Every state here has the current layout: a layout change resets the set.
+    std::vector<Usage> visible;
+    // The reads since the last barrier, which the next barrier waits for: a read that needed no barrier of its own
+    // is not covered by a barrier that comes from another state.
+    std::vector<Usage> readsSinceBarrier;
+};
+
+auto containsState(std::span<const Usage> usages, Usage usage) -> bool
+{
+    return std::ranges::any_of(usages, [&](Usage other) { return toResourceState(other) == toResourceState(usage); });
 }
 
-auto planTransitions(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources)
-    -> std::vector<std::vector<Transition>>
+auto addState(std::vector<Usage>& usages, Usage usage) -> void
 {
-    std::vector<std::vector<Transition>> transitions(passes.size());
-    const auto lastInFrame = lastAccesses(passes, resources.size());
+    if (!containsState(usages, usage))
+        usages.push_back(usage);
+}
+
+// The reads since the last barrier that a barrier from 'state.last' does not wait for already.
+auto alsoAfter(const SlotState& state) -> std::vector<Usage>
+{
+    std::vector<Usage> others;
+    if (!state.last)
+        return others;
+    for (const auto read : state.readsSinceBarrier)
+    {
+        if (toResourceState(read) != toResourceState(*state.last))
+            others.push_back(read);
+    }
+    return others;
+}
+
+// A read needs no barrier when a barrier since the last write made it visible to the read's state, which then also
+// has the current layout.
+auto needsBarrier(const SlotState& state, Usage usage) -> bool
+{
+    return isWrite(usage) || !containsState(state.visible, usage);
+}
+
+// Records an access that got a barrier. 'relayout': the barrier may change the image's layout, which writes the
+// image and makes that visible to 'usage' alone.
+auto afterBarrier(SlotState& state, Usage usage, bool relayout) -> void
+{
+    state.last = usage;
+    if (isWrite(usage))
+    {
+        state.visible.clear();
+        state.readsSinceBarrier.clear();
+        return;
+    }
+    if (relayout)
+        state.visible.clear();
+    addState(state.visible, usage);
+    state.readsSinceBarrier = { usage };
+}
+
+auto afterSkippedBarrier(SlotState& state, Usage usage) -> void
+{
+    state.last = usage;
+    addState(state.readsSinceBarrier, usage);
+}
+
+// The barrier from 'state' to 'access', if it needs one, and the state after it. 'state.last' is set.
+auto step(SlotState& state, const Access& access, bool isImage, bool crossFrame) -> std::optional<Transition>
+{
+    if (!needsBarrier(state, access.usage))
+    {
+        afterSkippedBarrier(state, access.usage);
+        return std::nullopt;
+    }
+    Transition transition{ .resource = access.resource, .from = state.last, .to = access.usage, .previous = access.previous, .crossFrame = crossFrame, .alsoAfter = alsoAfter(state) };
+    afterBarrier(state, access.usage, isImage && layoutClass(*state.last) != layoutClass(access.usage));
+    return transition;
+}
+
+// A barrier that is always planned, since the image may come from undefined, and the state after it.
+auto alwaysBarrier(SlotState& state, const SlotState& before, const Access& access, bool crossFrame) -> Transition
+{
+    Transition transition{ .resource = access.resource, .from = before.last, .to = access.usage, .previous = access.previous, .crossFrame = crossFrame, .alsoAfter = alsoAfter(before) };
+    afterBarrier(state, access.usage, true);
+    return transition;
+}
+
+struct FramePlan
+{
+    std::vector<std::vector<Transition>> transitions;
+    std::vector<SlotState> end; // Each image's or buffer's state after the frame's last pass
+};
+
+// Plans one frame whose previous frame ended in 'previousEnd'.
+auto planFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources,
+    std::span<const SlotState> previousEnd) -> FramePlan
+{
+    FramePlan plan{ .transitions = std::vector<std::vector<Transition>>(passes.size()), .end = std::vector<SlotState>(resources.size() * 2) };
 
     // The barrier before the first access of the frame, if it needs one.
-    const auto first = [&](const Access& access) -> std::optional<Transition> {
+    const auto first = [&](SlotState& state, const Access& access) -> std::optional<Transition> {
         const auto& [resource, usage, previous] = access;
         const auto& info = resources[resource];
         const bool isImage = info.kind == ResourceKind::Image;
         if (info.imported)
         {
-            if (info.before ? !needsBarrier(*info.before, usage) : !isImage)
-                return std::nullopt;
-            return Transition{ .resource = resource, .from = info.before, .to = usage };
+            if (info.before)
+            {
+                state.last = info.before;
+                if (!isWrite(*info.before))
+                    state.visible = state.readsSinceBarrier = { *info.before };
+                return step(state, access, isImage, false);
+            }
+            if (isImage)
+                return alwaysBarrier(state, {}, access, false);
+            afterBarrier(state, usage, false); // Nothing precedes the frame
+            return std::nullopt;
         }
         if (!isImage)
         {
-            const auto last = *lastInFrame[slot(resource, false)];
-            if (!needsBarrier(last, usage))
-                return std::nullopt;
-            return Transition{ .resource = resource, .from = last, .to = usage, .crossFrame = true };
+            state = previousEnd[slot(resource, false)];
+            return step(state, access, false, true);
         }
         switch (info.lifetime)
         {
         case Lifetime::Frame:
             break;
         case Lifetime::Persistent:
-            // Always planned, also between two reads in one layout: a fresh image comes from undefined.
-            return Transition{ .resource = resource, .from = lastInFrame[slot(resource, false)], .to = usage, .crossFrame = true };
+            // Always planned, also for a read already visible: a fresh image comes from undefined.
+            return alwaysBarrier(state, previousEnd[slot(resource, false)], access, true);
         case Lifetime::History:
             // The images swap: this one was the other of the pair a frame ago.
-            if (const auto last = lastInFrame[slot(resource, !previous)])
-                return Transition{ .resource = resource, .from = last, .to = usage, .previous = previous, .crossFrame = true };
+            if (const auto& other = previousEnd[slot(resource, !previous)]; other.last)
+                return alwaysBarrier(state, other, access, true);
             break;
         }
-        return Transition{ .resource = resource, .from = std::nullopt, .to = usage, .previous = previous };
+        return alwaysBarrier(state, {}, access, false);
     };
 
-    std::vector<std::optional<Usage>> current(resources.size() * 2);
     for (std::size_t p = 0; p < passes.size(); ++p)
     {
         for (const auto& access : passes[p])
@@ -187,28 +278,42 @@ auto planTransitions(std::span<const std::vector<Access>> passes, std::span<cons
             if (!isGpuAccess(access.usage))
                 continue; // A host read's barrier is at the end of the frame
 
-            auto& from = current[slot(access.resource, access.previous)];
-            if (!from)
-            {
-                if (const auto transition = first(access))
-                    transitions[p].push_back(*transition);
-            }
-            else if (needsBarrier(*from, access.usage))
-            {
-                transitions[p].push_back({ .resource = access.resource, .from = from, .to = access.usage, .previous = access.previous });
-            }
-            from = access.usage;
+            auto& state = plan.end[slot(access.resource, access.previous)];
+            const auto transition = state.last
+                                        ? step(state, access, resources[access.resource].kind == ResourceKind::Image, false)
+                                        : first(state, access);
+            if (transition)
+                plan.transitions[p].push_back(*transition);
         }
     }
+    return plan;
+}
 
-    return transitions;
+// Plans a frame that follows a frame like it. The first round starts with no read visible, so every first access of
+// a buffer gets a barrier; its end state is the same as the second round's, since frames are alike from the last
+// barrier of each buffer on (a buffer only read gets none in the second round).
+auto planSteadyFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources) -> FramePlan
+{
+    const auto lastInFrame = lastAccesses(passes, resources.size());
+    std::vector<SlotState> unknownEnd(lastInFrame.size());
+    for (std::size_t s = 0; s < lastInFrame.size(); ++s)
+        unknownEnd[s].last = lastInFrame[s];
+    const auto firstRound = planFrame(passes, resources, unknownEnd);
+    return planFrame(passes, resources, firstRound.end);
+}
+}
+
+auto planTransitions(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources)
+    -> std::vector<std::vector<Transition>>
+{
+    return planSteadyFrame(passes, resources).transitions;
 }
 
 auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources)
     -> std::vector<Transition>
 {
     std::vector<Transition> transitions;
-    const auto lastInFrame = lastAccesses(passes, resources.size());
+    const auto end = planSteadyFrame(passes, resources).end;
 
     // A buffer the CPU reads is made visible to the host after its last GPU access, which follows every pass
     // writing it: the pass declaring the HostRead may write the buffer too (its CPU reads at the start of execute).
@@ -220,18 +325,19 @@ auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const
     }
     for (std::uint32_t resource = 0; resource < resources.size(); ++resource)
     {
-        if (const auto last = lastInFrame[slot(resource, false)]; hostRead[resource] && last)
-            transitions.push_back({ .resource = resource, .from = last, .to = Usage::HostRead });
+        if (const auto& state = end[slot(resource, false)]; hostRead[resource] && state.last)
+            transitions.push_back({ .resource = resource, .from = state.last, .to = Usage::HostRead, .alsoAfter = alsoAfter(state) });
     }
 
     for (std::uint32_t resource = 0; resource < resources.size(); ++resource)
     {
         const auto& info = resources[resource];
-        const auto last = lastInFrame[slot(resource, false)];
-        if (!info.imported || !info.after || !last)
+        const auto& state = end[slot(resource, false)];
+        if (!info.imported || !info.after || !state.last)
             continue;
-        if (needsBarrier(*last, *info.after))
-            transitions.push_back({ .resource = resource, .from = last, .to = *info.after });
+        const auto last = *state.last;
+        if (isWrite(last) || isWrite(*info.after) || toResourceState(last) != toResourceState(*info.after))
+            transitions.push_back({ .resource = resource, .from = last, .to = *info.after, .alsoAfter = alsoAfter(state) });
     }
     return transitions;
 }
