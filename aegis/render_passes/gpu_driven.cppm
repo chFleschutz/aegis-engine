@@ -30,6 +30,11 @@ export namespace aegis::render_passes::detail
 /// @return Whether the buffer grew, or the pool's error with the sizes; the old buffer and 'capacity' stay then.
 [[nodiscard]] auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
     std::size_t entrySize) -> std::expected<bool, render_graph::Error>;
+
+/// @brief The extent of each mip of the depth pyramid of a "Depth" of 'depth' texels, mip 0 first: half of it, rounded
+///        down and at least one texel (as an outputScale of 0.5), then halved the same way down to 1x1, as the mips of
+///        an image with a full chain. The texels an odd extent leaves over fold into the edge texels of the next mip.
+[[nodiscard]] auto depthPyramidExtents(rhi::Extent2D depth) -> std::vector<rhi::Extent2D>;
 }
 
 export namespace aegis::render_passes
@@ -200,5 +205,27 @@ private:
     std::vector<rhi::Pipeline::ColorAttachment> m_colorAttachments;
     rhi::Format m_depthAttachment{ rhi::Format::Unknown };
     PipelineCache<> m_pipelines;
+};
+
+/// @brief Reduces a main view's "Depth" into its depth pyramid "DepthPyramid" (R32F, a frame texture of half the view's
+///        extent with a full mip chain, detail::depthPyramidExtents), which occlusion culling tests bounds against. Each
+///        texel holds the largest depth (the farthest: depth is 0 near) of the texels it covers in the level below,
+///        "Depth" for mip 0; an odd last row or column folds into the edge texels, so no texel is left out. One dispatch
+///        per mip; it moves each mip between storage write and shader read itself and ends with the whole image in the
+///        storage-write state it declares, so the graph's barrier to the next access covers every mip.
+class DepthPyramidPass : public render_graph::RenderPass
+{
+public:
+    DepthPyramidPass(render_graph::ResourceDeclarations& declarations, PipelineLibrary& pipelines);
+
+    [[nodiscard]] auto name() const -> std::string_view override;
+    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
+
+private:
+    PipelineLibrary& m_pipelines;
+    render_graph::ResourceId m_depth;
+    render_graph::ResourceId m_pyramid;
+    const rhi::Pipeline* m_pipeline{ nullptr };
 };
 }

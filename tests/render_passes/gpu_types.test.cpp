@@ -200,6 +200,13 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(CullCountsClearConstants) == 8);
     }
 
+    TEST_CASE("DepthPyramidConstants matches depth_pyramid.slang")
+    {
+        CHECK(offsetof(DepthPyramidConstants, output) == 0);
+        CHECK(offsetof(DepthPyramidConstants, input) == 4);
+        CHECK(sizeof(DepthPyramidConstants) == 8);
+    }
+
     TEST_CASE("CompactionConstants matches compaction.slang")
     {
         CHECK(offsetof(CompactionConstants, drawBatches) == 0);
