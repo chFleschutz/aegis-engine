@@ -11,7 +11,11 @@
     A started process writes its stderr to <Png>.stderr.txt and its stdout to <Png>.stdout.txt. It is closed
     afterwards (CloseMainWindow, then killed if it is still open after 10 s, behind an unsaved-changes prompt for
     one) unless -KeepOpen. The script then prints the [error] lines of its stderr (validation errors among them)
-    and exits 1 if there are any. An attached process is left running.
+    and exits 1 if there are any. An attached process is left running. A started process that exits before it
+    opens a window fails the script with its exit code and the end of its stderr.
+
+    Run it in the calling PowerShell (& ./tools/capture-window.ps1 ...): `powershell -File` passes -Arguments to the
+    script as one comma-joined string. An argument with a space ('Main Camera') is quoted for the process.
 
     Look at the PNG with an image viewer or your file-reading tool. Paths are relative to the current location.
 
@@ -62,8 +66,12 @@ if ($started) {
         RedirectStandardError  = $stderr
         RedirectStandardOutput = "$output.stdout.txt"
     }
-    if ($Arguments.Count -gt 0) { $options.ArgumentList = $Arguments }
+    # Start-Process joins the arguments with spaces and quotes none of them
+    if ($Arguments.Count -gt 0) {
+        $options.ArgumentList = @($Arguments | ForEach-Object { if ($_ -match '\s' -and $_ -notmatch '^".*"$') { "`"$_`"" } else { $_ } })
+    }
     $process = Start-Process @options
+    $null = $process.Handle # Keeps the handle open, so ExitCode is still there once the process has exited
 }
 else {
     $process = Get-Process -Name $Name | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
@@ -71,11 +79,15 @@ else {
 }
 
 $waited = [Diagnostics.Stopwatch]::StartNew()
-while ($process.MainWindowHandle -eq [IntPtr]::Zero) {
-    if ($process.HasExited) { throw "The process exited (code $($process.ExitCode)) before it opened a window; see $stderr" }
+# An exited process has no window handle at all (null, not zero), so its exit is checked first
+while (-not $process.HasExited -and $process.MainWindowHandle -eq [IntPtr]::Zero) {
     if ($waited.Elapsed.TotalSeconds -gt 60) { throw 'No window after 60 s' }
     Start-Sleep -Milliseconds 250
     $process.Refresh()
+}
+if ($process.HasExited) {
+    $tail = if (Test-Path $stderr) { (Get-Content $stderr -Tail 10) -join "`n" } else { '' }
+    throw "The process exited (code $($process.ExitCode)) before it opened a window. The end of $($stderr):`n$tail"
 }
 Start-Sleep -Seconds $Seconds
 

@@ -99,7 +99,11 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   `ctest --preset <preset> -LE device`. To check several commits at once before the first push:
   `git fetch origin` then
   `git rebase --exec "cmake --build --preset <preset> && ctest --preset <preset> -LE device" origin/main`
-  (it stops at the first failing commit; never on a PR under review).
+  (it stops at the first failing commit; never on a PR under review). Keep ctest's own exit status:
+  send its output to a file, not into `| tail`.
+- **A test fails that the branch doesn't touch:** check `main`'s last runs
+  (`gh run list --branch main --limit 3`). Red there too: file an issue, leave those tests out with
+  `ctest -E "<words>"`, and name them in the PR body's **Real GPU** line.
 - Device code changed: run the full `ctest --preset <preset> -LE flaky` before pushing, and look at the
   `--screenshot` output after render changes.
 - `tools/format.sh`, then don't push a red tree: report failures with their output.
