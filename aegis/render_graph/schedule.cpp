@@ -290,8 +290,8 @@ auto planFrame(std::span<const std::vector<Access>> passes, std::span<const Plan
 }
 
 // Plans a frame that follows a frame like it. The first round starts with no read visible, so every first access of
-// a buffer gets a barrier; its end state is the same as the second round's, since frames are alike from the last
-// barrier of each buffer on (a buffer only read gets none in the second round).
+// a buffer gets a barrier. Its end state is the second round's where the buffer is written, since frames are alike
+// from the write on; a buffer only read ends it with every read state visible, so the second round plans it none.
 auto planSteadyFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources) -> FramePlan
 {
     const auto lastInFrame = lastAccesses(passes, resources.size());
@@ -335,9 +335,12 @@ auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const
         const auto& state = end[slot(resource, false)];
         if (!info.imported || !info.after || !state.last)
             continue;
+        // Also planned when reads that skipped their barrier are not covered yet: what follows the frame waits
+        // for the 'after' access alone.
         const auto last = *state.last;
-        if (isWrite(last) || isWrite(*info.after) || toResourceState(last) != toResourceState(*info.after))
-            transitions.push_back({ .resource = resource, .from = last, .to = *info.after, .alsoAfter = alsoAfter(state) });
+        auto others = alsoAfter(state);
+        if (isWrite(last) || isWrite(*info.after) || toResourceState(last) != toResourceState(*info.after) || !others.empty())
+            transitions.push_back({ .resource = resource, .from = last, .to = *info.after, .alsoAfter = std::move(others) });
     }
     return transitions;
 }

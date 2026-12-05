@@ -99,7 +99,7 @@ struct Transition
 /// @brief The barriers recorded after the last pass: each buffer declared with Usage::HostRead is made visible to
 ///        the host after its last GPU access, and each imported resource the frame accessed is left ready for its
 ///        'after' access. Like the frame's barriers, they also wait for the reads since the last barrier
-///        ('alsoAfter').
+///        ('alsoAfter'); an imported resource also gets one, from and to the same state, when such reads are left.
 [[nodiscard]] auto planEndOfFrame(std::span<const std::vector<Access>> passes,
     std::span<const PlannedResource> resources) -> std::vector<Transition>;
 }

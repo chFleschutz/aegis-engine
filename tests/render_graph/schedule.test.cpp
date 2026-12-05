@@ -427,6 +427,18 @@ TEST_SUITE("render_graph::planEndOfFrame")
         CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::ColorAttachment, .alsoAfter = { Usage::SampledCompute } } });
     }
 
+    TEST_CASE("an imported resource already in its 'after' state still waits for the reads that skipped their barrier")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .imported = true, .after = Usage::SampledFragment } };
+        const std::vector<std::vector<Access>> passes{
+            { { 0, Usage::ColorAttachment } },
+            { { 0, Usage::SampledFragment } },
+            { { 0, Usage::SampledCompute } },
+            { { 0, Usage::SampledFragment } },
+        };
+        CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { .resource = 0, .from = Usage::SampledFragment, .to = Usage::SampledFragment, .alsoAfter = { Usage::SampledCompute } } });
+    }
+
     TEST_CASE("makes a buffer read from the host visible after its last GPU access")
     {
         const std::vector<PlannedResource> resources{
