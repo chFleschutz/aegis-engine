@@ -16,7 +16,8 @@ namespace aegis::editor
 {
 namespace
 {
-// Counts of the world's entities and components, and of the instances the renderer draws.
+// Counts of the world's entities and components, of the instances the renderer draws, and of those each view drew and
+// culled.
 class StatisticsPanel final : public Panel
 {
 public:
@@ -43,6 +44,34 @@ public:
         ImGui::Text("Total Instances: %d", static_cast<int>(summary.instances));
         ImGui::Text(" - Static Instances: %d", static_cast<int>(instances.staticInstanceCount()));
         ImGui::Text(" - Dynamic Instances: %d", static_cast<int>(instances.dynamicInstanceCount()));
+        drawViews(frame);
+    }
+
+private:
+    // Each view's drawn and culled instances, "–" for a view without a camera this frame.
+    static void drawViews(const FrameContext& frame)
+    {
+        const auto views = viewCounts(frame);
+        if (views.empty())
+            return;
+        ImGui::Separator();
+        if (!ImGui::BeginTable("##views", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+            return;
+        ImGui::TableSetupColumn("View", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Drawn");
+        ImGui::TableSetupColumn("Culled");
+        ImGui::TableHeadersRow();
+        for (const auto& [view, counts] : views)
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(view.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(counts ? std::format("{}", counts->drawn).c_str() : "–");
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(counts ? std::format("{}", counts->culled).c_str() : "–");
+        }
+        ImGui::EndTable();
     }
 };
 }

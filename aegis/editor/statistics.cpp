@@ -3,6 +3,7 @@ import std;
 import aegis.core;
 import aegis.math;
 import aegis.render_graph;
+import aegis.render_passes;
 import aegis.world;
 import :statistics;
 
@@ -18,6 +19,19 @@ auto statisticsSummary(const EditorContext& editor, const FrameContext& frame) -
         .drawBatches = frame.instances(*world).batchCount(),
         .instances = frame.instances(*world).instanceCount(),
     };
+}
+
+auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDrawCounts>
+{
+    return render_passes::viewDrawCounts(frame.frameGraph, frame.presentation.viewPlan());
+}
+
+auto mainViewCounts(const FrameContext& frame) -> std::optional<render_passes::DrawCounts>
+{
+    // A plan always has a main view and lists the main views first
+    const auto views = viewCounts(frame);
+    const auto main = std::ranges::find(views, frame.presentation.viewPlan().views().front().name, &render_passes::ViewDrawCounts::view);
+    return main != views.end() ? main->counts : std::nullopt;
 }
 
 void StatisticsCheck::onFrame(const EditorContext& editor, FrameContext& frame)

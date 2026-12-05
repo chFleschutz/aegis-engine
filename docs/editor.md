@@ -201,7 +201,8 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   while one is hovered, as in Blender), and a click views the pivot from that side, at the same
   distance (the clicked end then points at the viewer; from straight above or below the heading stays). While the
   toggle (kept in the preferences) is on, the stats overlay below the gizmo shows the Statistics panel's summary:
-  entities, draw batches and instances. Every overlay is an ImGui item, so a click on one neither picks nor
+  entities, draw batches and instances, and the main view's drawn instances of its drawn and culled ones ("–" when
+  it had no camera; the panel lists every view's). Every overlay is an ImGui item, so a click on one neither picks nor
   starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Gizmos:** ImGuizmo, drawn into the viewport window's draw list and clipped to the image rect. It has
   translate, rotate and scale, a local/world toggle, and per-mode snap values from the editor

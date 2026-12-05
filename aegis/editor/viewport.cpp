@@ -648,10 +648,13 @@ void Viewport::drawStatsOverlay(const EditorContext& editor, const FrameContext&
     // On the icons' backdrop
     const ImGuiStyle& style = ImGui::GetStyle();
     const auto summary = statisticsSummary(editor, frame);
+    const auto drawn = mainViewCounts(frame);
     const std::array rows{
         std::pair{ "Entities", std::format("{}", summary.entities) },
         std::pair{ "Draw batches", std::format("{}", summary.drawBatches) },
         std::pair{ "Instances", std::format("{}", summary.instances) },
+        // The main view's drawn instances of its drawn and culled ones
+        std::pair{ "Drawn", drawn ? std::format("{} / {}", drawn->drawn, drawn->drawn + drawn->culled) : std::string{ "–" } },
     };
     float labelWidth = 0.0f;
     float valueWidth = 0.0f;
