@@ -747,6 +747,9 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
     return std::nullopt;
 }
 
+// The types whose advanced rows the property grid shows, by name: kept for the session, not saved.
+std::set<std::string, std::less<>> s_advancedShown;
+
 // The label column's share of a section's width: at least, and at most for a long label.
 constexpr float labelMinShare{ 0.3f };
 constexpr float labelMaxShare{ 0.4f };
@@ -800,22 +803,65 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select)
 {
     // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
-    auto rows = propertyRows(type);
+    auto rows = drawOrder(propertyRows(type));
     std::erase_if(rows, [&](const PropertyRow& row) { return !type.isActive(object, *row.field) || std::ranges::contains(inactive, row.field->name); });
     // The values take most of the width (three axes share a row): the labels get what their widest needs, at least
-    // labelMinShare of the width so the sections line up, and at most labelMaxShare
+    // labelMinShare of the width so the sections line up, and at most labelMaxShare. Hidden advanced rows count too, so
+    // the Advanced toggle doesn't move the values.
     float widest = 0.0f;
     for (const auto& row : rows)
         widest = std::max(widest, ImGui::CalcTextSize(row.label.c_str()).x);
     const float width = ImGui::GetContentRegionAvail().x;
     const float labelWidth = std::clamp(widest + 2.0f * ImGui::GetStyle().CellPadding.x, labelMinShare * width, labelMaxShare * width);
-    if (rows.empty() || !ImGui::BeginTable("##fields", 2, ImGuiTableFlags_SizingStretchProp))
-        return;
-    ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
-    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
-    for (const auto& row : rows)
+    // Advanced rows only on request, except one whose value differs from the default on any edited object: on the
+    // reference, or mixed (the values differ among themselves, so not all are the default). A type that cannot be
+    // created hides none.
+    const bool hasAdvanced = std::ranges::any_of(type.fields, [](const reflect::FieldInfo& field) { return field.meta.advanced; });
+    bool showAdvanced = s_advancedShown.contains(type.name);
+    if (hasAdvanced && !showAdvanced)
     {
+        const auto defaults = type.create();
+        std::erase_if(rows, [&](const PropertyRow& row) {
+            if (!row.advanced || !defaults || std::ranges::contains(mixed, row.field->name, &MixedField::field))
+                return false;
+            return differingElements(row.field->getter(object), row.field->getter(defaults->get())) == 0;
+        });
+    }
+
+    // A block of rows per group, under its sub-header (none for a group whose rows are all hidden: it has none here),
+    // each block a table of its own, the label column the same width in all of them. A group's table is named by the
+    // group, so rows hidden or shown before it don't rename it.
+    bool tableOpen = false;
+    int ungroupedBlocks = 0;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        const auto& row = rows[i];
+        if (i == 0 || row.group != rows[i - 1].group)
+        {
+            if (tableOpen)
+                ImGui::EndTable();
+            if (!row.group.empty())
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
+                ImGui::SeparatorText(row.group.c_str());
+                ImGui::PopStyleColor();
+            }
+            else if (i > 0)
+            {
+                ImGui::Separator(); // The ungrouped rows after a group don't belong to it
+            }
+            const std::string tableId = row.group.empty() ? std::format("##fields{}", ungroupedBlocks++) : std::format("##group {}", row.group);
+            tableOpen = ImGui::BeginTable(tableId.c_str(), 2, ImGuiTableFlags_SizingStretchProp);
+            if (tableOpen)
+            {
+                ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+                ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+            }
+        }
+        if (!tableOpen)
+            continue;
+
         ImGui::PushID(row.field->name.c_str());
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -851,7 +897,25 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
             released();
         ImGui::PopID();
     }
-    ImGui::EndTable();
+    if (tableOpen)
+        ImGui::EndTable();
+
+    // One toggle per type, for every object of it the grid draws
+    if (hasAdvanced)
+    {
+        ImGui::PushID(type.name.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
+        if (ImGui::Checkbox("Advanced", &showAdvanced))
+        {
+            if (showAdvanced)
+                s_advancedShown.insert(type.name);
+            else
+                s_advancedShown.erase(type.name);
+        }
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("Shows the rarely tuned fields; one changed from its default shows either way");
+        ImGui::PopID();
+    }
 }
 
 namespace
