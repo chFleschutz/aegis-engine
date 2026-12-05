@@ -15,6 +15,36 @@ namespace
 constexpr std::uint32_t initialCapacity = InstanceUpdatePass::initialStaticCapacity + InstanceUpdatePass::initialDynamicCapacity;
 constexpr std::size_t indirectCommandSize{ 3 * sizeof(std::uint32_t) }; // VkDrawMeshTasksIndirectCommandEXT
 constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+
+// A pass of phase None or First creates its view's culling buffers; the phase-2 pass references them.
+auto createsBuffers(OcclusionPhase phase) -> bool
+{
+    return phase != OcclusionPhase::Second;
+}
+
+auto declareBuffer(render_graph::ResourceDeclarations& declarations, OcclusionPhase phase, std::string_view name, render_graph::Usage usage,
+    const render_graph::BufferDesc& desc) -> render_graph::ResourceId
+{
+    return createsBuffers(phase) ? declarations.addBuffer(name, usage, desc) : declarations.addReference(name, usage);
+}
+
+// The pass's name, with the phase of its view's culling it belongs to.
+auto phaseName(OcclusionPhase phase, std::string_view none, std::string_view first, std::string_view second) -> std::string_view
+{
+    switch (phase)
+    {
+    case OcclusionPhase::None: return none;
+    case OcclusionPhase::First: return first;
+    case OcclusionPhase::Second: return second;
+    }
+    return none;
+}
+
+auto sampledDescriptor(const render_graph::ResourcePool& pool, render_graph::ResourceId texture) -> rhi::SampledImageDescriptor
+{
+    return *pool.device().get(pool.texture(texture).view).sampledDescriptor();
+}
 
 auto gpuKey(Technique technique, const assets::MaterialVariant& variant) -> PipelineKey
 {
@@ -67,6 +97,50 @@ auto depthPyramidExtents(rhi::Extent2D depth) -> std::vector<rhi::Extent2D>
     while (extents.back() != rhi::Extent2D{ 1, 1 })
         extents.push_back(half(extents.back()));
     return extents;
+}
+
+auto projectSphere(const math::Float3& center, float radius, const math::Float4x4& viewProjection) -> std::optional<ScreenBounds>
+{
+    ScreenBounds bounds{ .uvMin = math::Float2{ 1.0f }, .uvMax = math::Float2{ 0.0f }, .nearestDepth = 1.0f };
+    for (std::uint32_t corner = 0; corner < 8; ++corner)
+    {
+        const math::Float3 offset{ (corner & 1) != 0 ? 1.0f : -1.0f, (corner & 2) != 0 ? 1.0f : -1.0f, (corner & 4) != 0 ? 1.0f : -1.0f };
+        const auto point = center + offset * radius;
+        const auto clip = viewProjection * math::Float4{ point.x, point.y, point.z, 1.0f };
+        if (clip.w <= 0.0f || clip.z < 0.0f)
+            return std::nullopt;
+        // Normalized device coordinates and uv both have y down (math::perspective flips it).
+        const math::Float2 uv{ clip.x / clip.w * 0.5f + 0.5f, clip.y / clip.w * 0.5f + 0.5f };
+        bounds.uvMin = math::min(bounds.uvMin, uv);
+        bounds.uvMax = math::max(bounds.uvMax, uv);
+        bounds.nearestDepth = std::min(bounds.nearestDepth, clip.z / clip.w);
+    }
+    return bounds;
+}
+
+auto pyramidTexels(const ScreenBounds& bounds, rhi::Extent2D depth) -> std::optional<PyramidTexels>
+{
+    const math::Float2 size{ static_cast<float>(depth.x), static_cast<float>(depth.y) };
+    const auto lastPixel = size - math::Float2{ 1.0f };
+    const auto pixelMin = math::clamp(bounds.uvMin * size - math::Float2{ 1.0f }, math::Float2{ 0.0f }, lastPixel);
+    const auto pixelMax = math::clamp(bounds.uvMax * size + math::Float2{ 1.0f }, math::Float2{ 0.0f }, lastPixel);
+    const float span = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y);
+
+    // A range no longer than a texel covers at most two texels.
+    std::uint32_t mip{ 0 };
+    while (static_cast<float>(2u << mip) < span)
+        ++mip;
+    const auto extents = depthPyramidExtents(depth);
+    if (mip >= extents.size())
+        return std::nullopt;
+
+    const auto texel = [&](float pixel, std::uint32_t extent) { return std::min(static_cast<std::uint32_t>(pixel) >> (mip + 1), extent - 1); };
+    const auto extent = extents[mip];
+    return PyramidTexels{
+        .mip = mip,
+        .first = { texel(pixelMin.x, extent.x), texel(pixelMin.y, extent.y) },
+        .last = { texel(pixelMax.x, extent.x), texel(pixelMax.y, extent.y) },
+    };
 }
 }
 
@@ -167,27 +241,45 @@ auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_
 // Culling --------------------------------------------------------------------------------------------
 
 CullingPass::CullingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-    std::uint32_t view) :
+    std::uint32_t view, OcclusionPhase phase, Settings* settings) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
+    m_phase{ phase },
+    m_settings{ settings },
     m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
     m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
     m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
     m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
-    m_visibility{ declarations.addBuffer(names::visibleInstances, render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
-    m_commands{ declarations.addBuffer(names::indirectDrawCommands, render_graph::Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
-    m_cullCounts{ declarations.addBuffer(names::cullCounts, render_graph::Usage::StorageWrite, { .size = sizeof(CullCountsData), .perFrame = true }) },
-    // Declared after the GPU access: the graph makes the buffer visible to the host at the end of the frame.
-    m_cullCountsReadback{ declarations.addReference(names::cullCounts, render_graph::Usage::HostRead) },
+    m_visibility{ declareBuffer(declarations, phase, names::visibleInstances, render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
+    m_commands{ declareBuffer(declarations, phase, names::indirectDrawCommands, render_graph::Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
+    m_cullCounts{ declareBuffer(declarations, phase, names::cullCounts, render_graph::Usage::StorageWrite, { .size = sizeof(CullCountsData), .perFrame = true }) },
+    // Declared after the GPU access, by the pass that counts: the graph makes the buffer visible to the host at the end
+    // of the frame.
+    m_cullCountsReadback{ phase != OcclusionPhase::First ? declarations.addReference(names::cullCounts, render_graph::Usage::HostRead) : render_graph::ResourceId{} },
+    // Phase 1 fills it with zeros (a transfer) when it holds garbage, then reads it; phase 2 reads and writes it.
+    m_visibleLastFrame{ phase == OcclusionPhase::First    ? declarations.addBuffer(names::visibleLastFrame, render_graph::Usage::TransferDst, { .size = sizeof(std::uint32_t) * initialCapacity })
+                        : phase == OcclusionPhase::Second ? declarations.addReference(names::visibleLastFrame, render_graph::Usage::StorageWrite)
+                                                          : render_graph::ResourceId{} },
+    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::Usage::SampledCompute) : render_graph::ResourceId{} },
     m_visibilityCapacity{ initialCapacity },
-    m_commandCapacity{ initialCapacity }
+    m_commandCapacity{ initialCapacity },
+    m_visibleLastFrameCapacity{ initialCapacity }
 {
 }
 
 auto CullingPass::name() const -> std::string_view
 {
-    return "Culling";
+    return phaseName(m_phase, "Culling", "Culling Phase 1", "Culling Phase 2");
+}
+
+auto CullingPass::settings() -> std::optional<render_graph::PassSettings>
+{
+    if (!m_settings)
+        return std::nullopt;
+    const auto* type = passSettingsTypes().find<Settings>();
+    assert(type && "CullingPass::Settings is registered in passSettingsTypes");
+    return render_graph::PassSettings{ .type = *type, .object = m_settings };
 }
 
 auto CullingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
@@ -202,51 +294,83 @@ auto CullingPass::createResources(render_graph::ResourcePool& pool) -> std::expe
     m_clearPipeline = *clear;
     m_hadCamera.assign(pool.framesInFlight(), false);
     m_counts.reset();
+    m_fillVisibleLastFrame = true;
     return {};
 }
 
 auto CullingPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
+    // The phase-2 pass uses the buffers its view's phase-1 pass grows.
+    if (!createsBuffers(m_phase))
+        return {};
     // Culling writes each instance at its batch's offset plus its slot, so both buffers need an entry per instance in
-    // the store.
+    // the store; "VisibleLastFrame" one per instance ID.
     const auto registered = m_scene.current().instances.instanceCount();
     if (auto grown = detail::growBuffer(pool, m_visibility, m_visibilityCapacity, registered, sizeof(std::uint32_t)); !grown)
         return std::unexpected{ std::move(grown.error()) };
     if (auto grown = detail::growBuffer(pool, m_commands, m_commandCapacity, registered, indirectCommandSize); !grown)
         return std::unexpected{ std::move(grown.error()) };
+    if (m_phase == OcclusionPhase::First)
+    {
+        auto grown = detail::growBuffer(pool, m_visibleLastFrame, m_visibleLastFrameCapacity, registered, sizeof(std::uint32_t));
+        if (!grown)
+            return std::unexpected{ std::move(grown.error()) };
+        // A grown buffer does not keep its contents.
+        m_fillVisibleLastFrame = m_fillVisibleLastFrame || *grown;
+    }
     return {};
 }
 
 auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // The counts of the frame that last ran in this slot, which the renderer has waited for, before this frame's
-    // commands zero them.
-    const auto slot = frameInfo.frameIndex;
-    m_counts.reset();
-    if (m_hadCamera[slot])
-    {
-        CullCountsData read{};
-        std::memcpy(&read, pool.read(m_cullCountsReadback).data(), sizeof(read));
-        m_counts = DrawCounts{ .drawn = read.drawn, .culled = read.culled };
-    }
-    const bool hasCamera{ m_scene.current().camera(m_view).has_value() };
-    m_hadCamera[slot] = hasCamera;
-
-    // Zeroed every frame, also when nothing is culled: an empty store then reads back as nothing drawn.
+    const auto camera = m_scene.current().camera(m_view);
     const auto& cmd = frameInfo.cmd;
     const auto counts = pool.bufferAddress(m_cullCounts);
-    cmd.bindPipeline(*m_clearPipeline);
-    cmd.pushConstants(CullCountsClearConstants{ .counts = counts });
-    cmd.dispatch(1);
+    m_counts.reset();
+    if (m_phase != OcclusionPhase::First)
+    {
+        // The counts of the frame that last ran in this slot, which the renderer has waited for, before this frame's
+        // commands zero them.
+        const auto slot = frameInfo.frameIndex;
+        if (m_hadCamera[slot])
+        {
+            CullCountsData read{};
+            std::memcpy(&read, pool.read(m_cullCountsReadback).data(), sizeof(read));
+            m_counts = DrawCounts{ .drawn = read.drawn, .culled = read.culled, .occluded = read.occluded };
+        }
+        m_hadCamera[slot] = camera.has_value();
+    }
+    if (createsBuffers(m_phase))
+    {
+        // Zeroed every frame, also when nothing is culled: an empty store then reads back as nothing drawn.
+        cmd.bindPipeline(*m_clearPipeline);
+        cmd.pushConstants(CullCountsClearConstants{ .counts = counts });
+        cmd.dispatch(1);
+    }
 
     // The InstanceUpdatePass's prepare grew the instance buffers to the store, so they hold all its instances.
     const auto& store = m_scene.current().instances;
     const auto instanceCount = store.instanceCount();
-    if (instanceCount == 0 || !hasCamera)
+    if (instanceCount == 0 || !camera)
         return;
 
+    if (m_phase == OcclusionPhase::First)
+    {
+        // Zeros make phase 1 draw nothing and phase 2 test everything: for a buffer that holds garbage, and on a cut,
+        // after which last frame's visibility says nothing about this one.
+        if (m_fillVisibleLastFrame || camera->cut)
+        {
+            cmd.fillBuffer(pool.buffer(m_visibleLastFrame), 0, 0, pool.bufferSize(m_visibleLastFrame));
+            m_fillVisibleLastFrame = false;
+        }
+        // The graph synchronized the buffer for the transfer it is declared with; culling reads it.
+        cmd.memoryBarrier(rhi::ResourceState::copyDst, computeRead);
+    }
     // The graph synchronized the counts for compute storage before the pass; culling adds to what the clear wrote.
-    cmd.memoryBarrier(computeStorage, computeStorage);
+    if (createsBuffers(m_phase))
+        cmd.memoryBarrier(computeStorage, computeStorage);
+
+    const bool second = m_phase == OcclusionPhase::Second;
     cmd.bindPipeline(*m_pipeline);
     cmd.pushConstants(CullingConstants{
         .camera = pool.bufferAddress(m_cameraData),
@@ -256,8 +380,14 @@ auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .visibility = pool.bufferAddress(m_visibility),
         .commands = pool.bufferAddress(m_commands),
         .counts = counts,
+        .visibleLastFrame = m_phase != OcclusionPhase::None ? pool.bufferAddress(m_visibleLastFrame) : rhi::DeviceAddress{ 0 },
         .staticCount = store.staticInstanceCount(),
         .dynamicCount = store.dynamicInstanceCount(),
+        .phase = m_phase,
+        .occlusion = second && occlusion() ? 1u : 0u,
+        .pyramid = second ? sampledDescriptor(pool, m_pyramid) : rhi::SampledImageDescriptor{},
+        // "Depth" follows the scope, which the pyramid reduces.
+        .depthSize = math::Uint2{ frameInfo.extent.x, frameInfo.extent.y },
     });
     cmd.dispatch(groupCount(instanceCount, cullingGroupSize));
 }
@@ -265,21 +395,22 @@ auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::
 // Draw compaction ------------------------------------------------------------------------------------
 
 DrawCompactionPass::DrawCompactionPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
-    PipelineLibrary& pipelines, std::uint32_t view) :
+    PipelineLibrary& pipelines, std::uint32_t view, OcclusionPhase phase) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
+    m_phase{ phase },
     m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
     m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::StorageWrite) },
     m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::StorageWrite) },
-    m_counts{ declarations.addBuffer(names::indirectDrawCounts, render_graph::Usage::StorageWrite,
+    m_counts{ declareBuffer(declarations, phase, names::indirectDrawCounts, render_graph::Usage::StorageWrite,
         { .size = sizeof(std::uint32_t) * InstanceStore::maxDrawBatches }) }
 {
 }
 
 auto DrawCompactionPass::name() const -> std::string_view
 {
-    return "Draw Compaction";
+    return phaseName(m_phase, "Draw Compaction", "Draw Compaction Phase 1", "Draw Compaction Phase 2");
 }
 
 auto DrawCompactionPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
@@ -312,28 +443,50 @@ auto DrawCompactionPass::execute(render_graph::ResourcePool& pool, const render_
 
 // GPU-driven geometry --------------------------------------------------------------------------------
 
+namespace
+{
+// The G-buffer a GPU-driven geometry pass draws into: its own, or with phase 2 the one phase 1 created.
+auto gpuDrivenGBuffer(render_graph::ResourceDeclarations& declarations, Technique technique, OcclusionPhase phase) -> std::vector<render_graph::ResourceId>
+{
+    if (technique != Technique::GBuffer)
+        return {};
+    if (phase == OcclusionPhase::Second)
+        return std::ranges::to<std::vector>(GeometryPass::referenceGBuffer(declarations));
+    return std::ranges::to<std::vector>(GeometryPass::declareGBuffer(declarations));
+}
+}
+
 GpuDrivenGeometryPass::GpuDrivenGeometryPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
-    PipelineLibrary& pipelines, Technique technique, std::uint32_t view, std::optional<DepthTile> tile) :
+    PipelineLibrary& pipelines, Technique technique, std::uint32_t view, std::optional<DepthTile> tile, OcclusionPhase phase,
+    const CullingPass::Settings* occlusion) :
     m_scene{ scene },
     m_pipelineLibrary{ pipelines },
     m_technique{ technique },
     m_view{ view },
-    m_gBuffer{ technique == Technique::GBuffer ? std::ranges::to<std::vector>(GeometryPass::declareGBuffer(declarations)) : std::vector<render_graph::ResourceId>{} },
+    m_phase{ phase },
+    m_occlusion{ occlusion },
+    m_gBuffer{ gpuDrivenGBuffer(declarations, technique, phase) },
     m_tile{ std::move(tile) },
-    m_depth{ GeometryPass::declareDepth(declarations, m_tile) },
+    m_depth{ phase == OcclusionPhase::Second ? declarations.addReference(names::depth, render_graph::Usage::DepthAttachment)
+                                             : GeometryPass::declareDepth(declarations, m_tile) },
     m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
     m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
     m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
     m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::ShaderRead) },
     m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::IndirectRead) },
     m_counts{ declarations.addReference(names::indirectDrawCounts, render_graph::Usage::IndirectRead) },
+    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::Usage::SampledTask) : render_graph::ResourceId{} },
     m_pipelines{ [this](const PipelineKey& key) { return findPipeline(key); } }
 {
+    assert((phase == OcclusionPhase::None || (technique == Technique::GBuffer && !m_tile)) &&
+           "Only a main view's G-buffer pass culls in two phases");
 }
 
 auto GpuDrivenGeometryPass::name() const -> std::string_view
 {
-    return m_technique == Technique::Depth ? "GPU Driven Depth" : "GPU Driven Geometry";
+    if (m_technique == Technique::Depth)
+        return "GPU Driven Depth";
+    return phaseName(m_phase, "GPU Driven Geometry", "GPU Driven Geometry Phase 1", "GPU Driven Geometry Phase 2");
 }
 
 auto GpuDrivenGeometryPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
@@ -390,26 +543,50 @@ auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::e
 
 auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
+    // Phase 2 draws on top of phase 1's targets; without a camera there is nothing to add.
+    const bool second = m_phase == OcclusionPhase::Second;
+    const bool hasCamera = m_scene.current().camera(m_view).has_value();
+    if (second && !hasCamera)
+        return;
+
     std::vector<rhi::Attachment> colorAttachments;
     for (const auto texture : m_gBuffer)
-        colorAttachments.push_back(rhi::Attachment::color(pool.texture(texture).view, rhi::ClearColor{}));
+    {
+        const auto view = pool.texture(texture).view;
+        colorAttachments.push_back(second ? rhi::Attachment::colorLoad(view) : rhi::Attachment::color(view, rhi::ClearColor{}));
+    }
+    const auto depthView = pool.texture(m_depth).view;
+    // No factory makes a loaded depth attachment that is written.
+    const auto depthAttachment = second ? rhi::Attachment{
+        .imageView = depthView,
+        .loadOp = rhi::AttachmentLoadOp::Load,
+        .storeOp = rhi::AttachmentStoreOp::Store,
+        .state = rhi::ResourceState::depthWrite,
+    }
+                                        : rhi::Attachment::depth(depthView, rhi::ClearDepthStencil{ 1.0f, 0 });
 
     const auto& cmd = frameInfo.cmd;
     const auto area = GeometryPass::depthArea(m_tile, pool.extent(m_depth));
     cmd.beginRendering({
         .colorAttachments = colorAttachments,
-        .depthAttachment = rhi::Attachment::depth(pool.texture(m_depth).view, rhi::ClearDepthStencil{ 1.0f, 0 }),
+        .depthAttachment = depthAttachment,
         .area = area,
     });
     cmd.setViewport(area);
     cmd.setScissor(area);
     // Without a camera (a shadow view without a directional light, or past its cascade count) the targets stay
     // cleared.
-    if (!m_scene.current().camera(m_view))
+    if (!hasCamera)
     {
         cmd.endRendering();
         return;
     }
+
+    // Phase 2 culls the meshlets of what it draws against the depth pyramid too, while occlusion is on.
+    const bool occlusion = second && (!m_occlusion || m_occlusion->occlusion);
+    const auto occlusionFlags = occlusion ? GeometryFlags::Occlusion : GeometryFlags::None;
+    const auto pyramid = second ? sampledDescriptor(pool, m_pyramid) : rhi::SampledImageDescriptor{};
+    const auto depthExtent = pool.extent(m_depth);
 
     const auto& commands = pool.buffer(m_commands);
     const auto& counts = pool.buffer(m_counts);
@@ -443,7 +620,9 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
             .batchSize = batch.instanceCount,
             .staticCount = store.staticInstanceCount(),
             .dynamicCount = store.dynamicInstanceCount(),
-            .flags = geometryFlags(pipelineState(key)),
+            .flags = geometryFlags(pipelineState(key)) | occlusionFlags,
+            .pyramid = pyramid,
+            .depthSize = math::Uint2{ depthExtent.x, depthExtent.y },
         });
         cmd.drawMeshTasksIndirectCount(commands, indirectCommandSize * batch.firstInstance, counts,
             sizeof(std::uint32_t) * batch.id, batch.instanceCount);
@@ -484,7 +663,6 @@ auto DepthPyramidPass::createResources(render_graph::ResourcePool& pool) -> std:
 
 auto DepthPyramidPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
     const auto& device = pool.device();
     const auto view = [&](std::uint32_t mip) { return pool.mipView(m_pyramid, mip); };
     const auto sampled = [&](rhi::ImageViewHandle handle) { return *device.get(handle).sampledDescriptor(); };

@@ -75,7 +75,8 @@ TEST_SUITE("render_passes::gpu_types")
     {
         CHECK(offsetof(CullCountsData, drawn) == 0);
         CHECK(offsetof(CullCountsData, culled) == 4);
-        CHECK(sizeof(CullCountsData) == 8);
+        CHECK(offsetof(CullCountsData, occluded) == 8);
+        CHECK(sizeof(CullCountsData) == 12);
     }
 
     TEST_CASE("LightingUniforms matches lighting::Lighting")
@@ -165,6 +166,13 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(ToneMapping) == 4);
         CHECK(static_cast<std::uint32_t>(InstanceFlags::Mirrored) == 1); // indirect_draw.slang's INSTANCE_MIRRORED
         CHECK(sizeof(InstanceFlags) == 4);
+        // indirect_draw.slang's GEOMETRY_* and CULL_PHASE_*
+        CHECK(static_cast<std::uint32_t>(GeometryFlags::CullBackFacing) == 1);
+        CHECK(static_cast<std::uint32_t>(GeometryFlags::Occlusion) == 2);
+        CHECK(static_cast<std::uint32_t>(OcclusionPhase::None) == 0);
+        CHECK(static_cast<std::uint32_t>(OcclusionPhase::First) == 1);
+        CHECK(static_cast<std::uint32_t>(OcclusionPhase::Second) == 2);
+        CHECK(sizeof(OcclusionPhase) == 4);
     }
 
     TEST_CASE("LightCullingConstants matches light_culling.slang")
@@ -189,9 +197,14 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(CullingConstants, visibility) == 32);
         CHECK(offsetof(CullingConstants, commands) == 40);
         CHECK(offsetof(CullingConstants, counts) == 48);
-        CHECK(offsetof(CullingConstants, staticCount) == 56);
-        CHECK(offsetof(CullingConstants, dynamicCount) == 60);
-        CHECK(sizeof(CullingConstants) == 64);
+        CHECK(offsetof(CullingConstants, visibleLastFrame) == 56);
+        CHECK(offsetof(CullingConstants, staticCount) == 64);
+        CHECK(offsetof(CullingConstants, dynamicCount) == 68);
+        CHECK(offsetof(CullingConstants, phase) == 72);
+        CHECK(offsetof(CullingConstants, occlusion) == 76);
+        CHECK(offsetof(CullingConstants, pyramid) == 80);
+        CHECK(offsetof(CullingConstants, depthSize) == 84);
+        CHECK(sizeof(CullingConstants) == 96); // The shader's 92, rounded up to the pointers' alignment
     }
 
     TEST_CASE("CullCountsClearConstants matches cull_counts_clear.slang")
@@ -227,7 +240,9 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(GpuDrivenGeometryConstants, staticCount) == 40);
         CHECK(offsetof(GpuDrivenGeometryConstants, dynamicCount) == 44);
         CHECK(offsetof(GpuDrivenGeometryConstants, flags) == 48);
-        CHECK(sizeof(GpuDrivenGeometryConstants) == 56); // The shader's 52, rounded up to the pointers' alignment
+        CHECK(offsetof(GpuDrivenGeometryConstants, pyramid) == 52);
+        CHECK(offsetof(GpuDrivenGeometryConstants, depthSize) == 56);
+        CHECK(sizeof(GpuDrivenGeometryConstants) == 64);
     }
 
     TEST_CASE("only a batch whose pipeline culls back faces culls its meshlets facing away")

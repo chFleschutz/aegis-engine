@@ -6,19 +6,20 @@
     create DrawBatches HostWrite
 3. Edit/Scene Update
     create Edit/CameraData HostWrite
-4. Edit/Culling
+4. Edit/Culling Phase 1
     use    Edit/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
-    use    Edit/CullCounts HostRead
     create Edit/VisibleInstances StorageWrite
     create Edit/IndirectDrawCommands StorageWrite
     create Edit/CullCounts StorageWrite
+    create Edit/VisibleLastFrame TransferDst
     barrier Edit/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Edit/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
     barrier Edit/CullCounts: last frame's StorageWrite -> StorageWrite
-5. Edit/Draw Compaction
+    barrier Edit/VisibleLastFrame: last frame's StorageWrite -> TransferDst
+5. Edit/Draw Compaction Phase 1
     use    DrawBatches ShaderRead
     use    Edit/VisibleInstances StorageWrite
     use    Edit/IndirectDrawCommands StorageWrite
@@ -26,7 +27,7 @@
     barrier Edit/VisibleInstances: StorageWrite -> StorageWrite
     barrier Edit/IndirectDrawCommands: StorageWrite -> StorageWrite
     barrier Edit/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite
-6. Edit/GPU Driven Geometry
+6. Edit/GPU Driven Geometry Phase 1
     use    Edit/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -55,14 +56,64 @@
     create Edit/DepthPyramid StorageWrite
     barrier Edit/Depth: DepthAttachment -> SampledCompute
     barrier Edit/DepthPyramid: undefined -> StorageWrite
-8. Edit/Light Culling
+8. Edit/Culling Phase 2
+    use    Edit/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    Edit/CullCounts HostRead
+    use    Edit/DepthPyramid SampledCompute
+    use    Edit/VisibleInstances StorageWrite
+    use    Edit/IndirectDrawCommands StorageWrite
+    use    Edit/CullCounts StorageWrite
+    use    Edit/VisibleLastFrame StorageWrite
+    barrier Edit/DepthPyramid: StorageWrite -> SampledCompute
+    barrier Edit/VisibleInstances: ShaderRead -> StorageWrite
+    barrier Edit/IndirectDrawCommands: IndirectRead -> StorageWrite
+    barrier Edit/CullCounts: StorageWrite -> StorageWrite
+    barrier Edit/VisibleLastFrame: TransferDst -> StorageWrite
+9. Edit/Draw Compaction Phase 2
+    use    DrawBatches ShaderRead
+    use    Edit/VisibleInstances StorageWrite
+    use    Edit/IndirectDrawCommands StorageWrite
+    use    Edit/IndirectDrawCounts StorageWrite
+    barrier Edit/VisibleInstances: StorageWrite -> StorageWrite
+    barrier Edit/IndirectDrawCommands: StorageWrite -> StorageWrite
+    barrier Edit/IndirectDrawCounts: IndirectRead -> StorageWrite
+10. Edit/GPU Driven Geometry Phase 2
+    use    Edit/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    Edit/VisibleInstances ShaderRead
+    use    Edit/IndirectDrawCommands IndirectRead
+    use    Edit/IndirectDrawCounts IndirectRead
+    use    Edit/DepthPyramid SampledTask
+    use    Edit/Position ColorAttachment
+    use    Edit/Normal ColorAttachment
+    use    Edit/Albedo ColorAttachment
+    use    Edit/ARM ColorAttachment
+    use    Edit/Emissive ColorAttachment
+    use    Edit/MotionVectors ColorAttachment
+    use    Edit/Depth DepthAttachment
+    barrier Edit/VisibleInstances: StorageWrite -> ShaderRead
+    barrier Edit/IndirectDrawCommands: StorageWrite -> IndirectRead
+    barrier Edit/IndirectDrawCounts: StorageWrite -> IndirectRead
+    barrier Edit/DepthPyramid: SampledCompute -> SampledTask
+    barrier Edit/Position: ColorAttachment -> ColorAttachment
+    barrier Edit/Normal: ColorAttachment -> ColorAttachment
+    barrier Edit/Albedo: ColorAttachment -> ColorAttachment
+    barrier Edit/ARM: ColorAttachment -> ColorAttachment
+    barrier Edit/Emissive: ColorAttachment -> ColorAttachment
+    barrier Edit/MotionVectors: ColorAttachment -> ColorAttachment
+    barrier Edit/Depth: SampledCompute -> DepthAttachment
+11. Edit/Light Culling
     use    Edit/CameraData ShaderRead
     use    Lights ShaderRead
     create Edit/LightClusters StorageWrite
     create Edit/LightIndices StorageWrite
     barrier Edit/LightClusters: last frame's ShaderRead -> StorageWrite
     barrier Edit/LightIndices: last frame's ShaderRead -> StorageWrite
-9. Edit/Lighting
+12. Edit/Lighting
     use    Edit/Position StorageRead
     use    Edit/Normal StorageRead
     use    Edit/Albedo StorageRead
@@ -81,12 +132,12 @@
     barrier Edit/LightClusters: StorageWrite -> ShaderRead
     barrier Edit/LightIndices: StorageWrite -> ShaderRead
     barrier Edit/SceneColor: undefined -> StorageWrite
-10. Edit/Sky Box
+13. Edit/Sky Box
     use    Edit/Depth DepthRead
     use    Edit/SceneColor ColorAttachment
-    barrier Edit/Depth: SampledCompute -> DepthRead
+    barrier Edit/Depth: DepthAttachment -> DepthRead
     barrier Edit/SceneColor: StorageWrite -> ColorAttachment
-11. Edit/Forward
+14. Edit/Forward
     use    Edit/Depth DepthRead
     use    Edit/CameraData ShaderRead
     use    Edit/LightingUniforms ShaderRead
@@ -95,12 +146,12 @@
     use    Edit/LightIndices ShaderRead
     use    Edit/SceneColor ColorAttachment
     barrier Edit/SceneColor: ColorAttachment -> ColorAttachment
-12. Edit/Transparent
+15. Edit/Transparent
     use    Edit/Depth DepthRead
     use    Edit/CameraData ShaderRead
     use    Edit/SceneColor ColorAttachment
     barrier Edit/SceneColor: ColorAttachment -> ColorAttachment
-13. Edit/Temporal AA
+16. Edit/Temporal AA
     use    Edit/SceneColor StorageRead
     use    Edit/Depth SampledCompute
     use    Edit/MotionVectors SampledCompute
@@ -111,18 +162,18 @@
     barrier Edit/MotionVectors: ColorAttachment -> SampledCompute
     barrier Edit/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Edit/TemporalColor: last frame's SampledCompute -> StorageWrite
-14. Edit/Auto Exposure
+17. Edit/Auto Exposure
     use    Edit/TemporalColor StorageRead
     create Edit/ExposureHistogram StorageWrite
     create Edit/Exposure StorageWrite
     barrier Edit/TemporalColor: StorageWrite -> StorageRead
     barrier Edit/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Edit/Exposure: last frame's StorageRead -> StorageWrite
-15. Edit/Bloom
+18. Edit/Bloom
     use    Edit/TemporalColor StorageRead
     create Edit/Bloom StorageWrite
     barrier Edit/Bloom: undefined -> StorageWrite
-16. Edit/Post Processing
+19. Edit/Post Processing
     use    Edit/TemporalColor StorageRead
     use    Edit/Bloom StorageRead
     use    Edit/Exposure StorageRead
@@ -130,21 +181,22 @@
     barrier Edit/Bloom: StorageWrite -> StorageRead
     barrier Edit/Exposure: StorageWrite -> StorageRead
     barrier Edit/Final: undefined -> StorageWrite
-17. Play/Scene Update
+20. Play/Scene Update
     create Play/CameraData HostWrite
-18. Play/Culling
+21. Play/Culling Phase 1
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
-    use    Play/CullCounts HostRead
     create Play/VisibleInstances StorageWrite
     create Play/IndirectDrawCommands StorageWrite
     create Play/CullCounts StorageWrite
+    create Play/VisibleLastFrame TransferDst
     barrier Play/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Play/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
     barrier Play/CullCounts: last frame's StorageWrite -> StorageWrite
-19. Play/Draw Compaction
+    barrier Play/VisibleLastFrame: last frame's StorageWrite -> TransferDst
+22. Play/Draw Compaction Phase 1
     use    DrawBatches ShaderRead
     use    Play/VisibleInstances StorageWrite
     use    Play/IndirectDrawCommands StorageWrite
@@ -152,7 +204,7 @@
     barrier Play/VisibleInstances: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCommands: StorageWrite -> StorageWrite
     barrier Play/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite
-20. Play/GPU Driven Geometry
+23. Play/GPU Driven Geometry Phase 1
     use    Play/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -176,19 +228,69 @@
     barrier Play/Emissive: undefined -> ColorAttachment
     barrier Play/MotionVectors: undefined -> ColorAttachment
     barrier Play/Depth: undefined -> DepthAttachment
-21. Play/Depth Pyramid
+24. Play/Depth Pyramid
     use    Play/Depth SampledCompute
     create Play/DepthPyramid StorageWrite
     barrier Play/Depth: DepthAttachment -> SampledCompute
     barrier Play/DepthPyramid: undefined -> StorageWrite
-22. Play/Light Culling
+25. Play/Culling Phase 2
+    use    Play/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    Play/CullCounts HostRead
+    use    Play/DepthPyramid SampledCompute
+    use    Play/VisibleInstances StorageWrite
+    use    Play/IndirectDrawCommands StorageWrite
+    use    Play/CullCounts StorageWrite
+    use    Play/VisibleLastFrame StorageWrite
+    barrier Play/DepthPyramid: StorageWrite -> SampledCompute
+    barrier Play/VisibleInstances: ShaderRead -> StorageWrite
+    barrier Play/IndirectDrawCommands: IndirectRead -> StorageWrite
+    barrier Play/CullCounts: StorageWrite -> StorageWrite
+    barrier Play/VisibleLastFrame: TransferDst -> StorageWrite
+26. Play/Draw Compaction Phase 2
+    use    DrawBatches ShaderRead
+    use    Play/VisibleInstances StorageWrite
+    use    Play/IndirectDrawCommands StorageWrite
+    use    Play/IndirectDrawCounts StorageWrite
+    barrier Play/VisibleInstances: StorageWrite -> StorageWrite
+    barrier Play/IndirectDrawCommands: StorageWrite -> StorageWrite
+    barrier Play/IndirectDrawCounts: IndirectRead -> StorageWrite
+27. Play/GPU Driven Geometry Phase 2
+    use    Play/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    Play/VisibleInstances ShaderRead
+    use    Play/IndirectDrawCommands IndirectRead
+    use    Play/IndirectDrawCounts IndirectRead
+    use    Play/DepthPyramid SampledTask
+    use    Play/Position ColorAttachment
+    use    Play/Normal ColorAttachment
+    use    Play/Albedo ColorAttachment
+    use    Play/ARM ColorAttachment
+    use    Play/Emissive ColorAttachment
+    use    Play/MotionVectors ColorAttachment
+    use    Play/Depth DepthAttachment
+    barrier Play/VisibleInstances: StorageWrite -> ShaderRead
+    barrier Play/IndirectDrawCommands: StorageWrite -> IndirectRead
+    barrier Play/IndirectDrawCounts: StorageWrite -> IndirectRead
+    barrier Play/DepthPyramid: SampledCompute -> SampledTask
+    barrier Play/Position: ColorAttachment -> ColorAttachment
+    barrier Play/Normal: ColorAttachment -> ColorAttachment
+    barrier Play/Albedo: ColorAttachment -> ColorAttachment
+    barrier Play/ARM: ColorAttachment -> ColorAttachment
+    barrier Play/Emissive: ColorAttachment -> ColorAttachment
+    barrier Play/MotionVectors: ColorAttachment -> ColorAttachment
+    barrier Play/Depth: SampledCompute -> DepthAttachment
+28. Play/Light Culling
     use    Play/CameraData ShaderRead
     use    Lights ShaderRead
     create Play/LightClusters StorageWrite
     create Play/LightIndices StorageWrite
     barrier Play/LightClusters: last frame's ShaderRead -> StorageWrite
     barrier Play/LightIndices: last frame's ShaderRead -> StorageWrite
-23. Play/Lighting
+29. Play/Lighting
     use    Play/Position StorageRead
     use    Play/Normal StorageRead
     use    Play/Albedo StorageRead
@@ -207,12 +309,12 @@
     barrier Play/LightClusters: StorageWrite -> ShaderRead
     barrier Play/LightIndices: StorageWrite -> ShaderRead
     barrier Play/SceneColor: undefined -> StorageWrite
-24. Play/Sky Box
+30. Play/Sky Box
     use    Play/Depth DepthRead
     use    Play/SceneColor ColorAttachment
-    barrier Play/Depth: SampledCompute -> DepthRead
+    barrier Play/Depth: DepthAttachment -> DepthRead
     barrier Play/SceneColor: StorageWrite -> ColorAttachment
-25. Play/Forward
+31. Play/Forward
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/LightingUniforms ShaderRead
@@ -221,12 +323,12 @@
     use    Play/LightIndices ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-26. Play/Transparent
+32. Play/Transparent
     use    Play/Depth DepthRead
     use    Play/CameraData ShaderRead
     use    Play/SceneColor ColorAttachment
     barrier Play/SceneColor: ColorAttachment -> ColorAttachment
-27. Play/Temporal AA
+33. Play/Temporal AA
     use    Play/SceneColor StorageRead
     use    Play/Depth SampledCompute
     use    Play/MotionVectors SampledCompute
@@ -237,18 +339,18 @@
     barrier Play/MotionVectors: ColorAttachment -> SampledCompute
     barrier Play/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Play/TemporalColor: last frame's SampledCompute -> StorageWrite
-28. Play/Auto Exposure
+34. Play/Auto Exposure
     use    Play/TemporalColor StorageRead
     create Play/ExposureHistogram StorageWrite
     create Play/Exposure StorageWrite
     barrier Play/TemporalColor: StorageWrite -> StorageRead
     barrier Play/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Play/Exposure: last frame's StorageRead -> StorageWrite
-29. Play/Bloom
+35. Play/Bloom
     use    Play/TemporalColor StorageRead
     create Play/Bloom StorageWrite
     barrier Play/Bloom: undefined -> StorageWrite
-30. Play/Post Processing
+36. Play/Post Processing
     use    Play/TemporalColor StorageRead
     use    Play/Bloom StorageRead
     use    Play/Exposure StorageRead
@@ -256,7 +358,7 @@
     barrier Play/Bloom: StorageWrite -> StorageRead
     barrier Play/Exposure: StorageWrite -> StorageRead
     barrier Play/Final: undefined -> StorageWrite
-31. UI
+37. UI
     use    Edit/Final SampledFragment
     use    Play/Final SampledFragment
     import Target ColorAttachment
@@ -276,6 +378,7 @@ resources
     Edit/VisibleInstances: buffer
     Edit/IndirectDrawCommands: buffer
     Edit/CullCounts: buffer, host read
+    Edit/VisibleLastFrame: buffer
     Edit/IndirectDrawCounts: buffer
     Edit/Position: texture RGBA16_SFLOAT
     Edit/Normal: texture RGBA16_SFLOAT
@@ -298,6 +401,7 @@ resources
     Play/VisibleInstances: buffer
     Play/IndirectDrawCommands: buffer
     Play/CullCounts: buffer, host read
+    Play/VisibleLastFrame: buffer
     Play/IndirectDrawCounts: buffer
     Play/Position: texture RGBA16_SFLOAT
     Play/Normal: texture RGBA16_SFLOAT
