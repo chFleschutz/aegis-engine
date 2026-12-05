@@ -165,7 +165,7 @@ auto run(int argc, char** argv) -> int
     }
     // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) renders them from its first frame
     if (engine.headless())
-        engine.assets().waitForAssets();
+        engine.waitForAssets();
     return engine.run();
 }
 }
