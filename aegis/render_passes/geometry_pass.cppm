@@ -39,6 +39,8 @@ public:
         rhi::Format::RGBA8_UNORM,   // Emissive
         rhi::Format::RG16_SFLOAT,   // Motion vectors: screen uv moved since the last frame
     };
+    /// @brief The G-buffer textures' names, in the order of gBufferFormats.
+    static constexpr std::array gBufferNames{ names::position, names::normal, names::albedo, names::arm, names::emissive, names::motionVectors };
     /// @brief Instances "PreviousModels" holds before it first grows.
     static constexpr std::uint32_t initialPreviousModelCapacity{ 4096 };
     static constexpr auto depthFormat = rhi::Format::D32_SFLOAT;
@@ -52,6 +54,9 @@ public:
     /// @brief Declares the G-buffer textures, in the order of gBufferFormats. The GPU-driven geometry pass fills the
     ///        same targets, so both declare them here.
     static auto declareGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>;
+    /// @brief Declares color attachment accesses to the G-buffer textures another pass of the scope declared
+    ///        (declareGBuffer), in the order of gBufferFormats: a second pass drawing into them.
+    static auto referenceGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>;
     /// @brief Declares the depth texture, in depthFormat; with a tile, the access to the texture it is a tile of.
     static auto declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile = std::nullopt) -> render_graph::ResourceId;
     /// @brief The rendering area of a depth target: the tile, or all of 'extent'.

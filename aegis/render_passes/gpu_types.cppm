@@ -79,8 +79,19 @@ enum class GeometryFlags : std::uint32_t
 {
     None = 0,
     CullBackFacing = 1 << 0, // The task stage culls the meshlets whose normal cone faces away from the camera
+    Occlusion = 1 << 1,      // The task stage culls the meshlets the depth pyramid hides (phase 2's, occlusion on)
 };
 AEGIS_FLAGS(GeometryFlags)
+
+/// @brief indirect_draw.slang's CULL_PHASE_*: which step of a view's culling a GPU-driven pass belongs to. A main view
+///        culls in two (two-phase occlusion culling); a shadow view in one.
+enum class OcclusionPhase : std::uint32_t
+{
+    None = 0,   // Frustum culling only, in one step: a shadow view's
+    First = 1,  // Draws the instances visible last frame that are inside the frustum now, clearing the G-buffer
+    Second = 2, // Tests the frustum-visible instances against the depth pyramid built from phase 1's depth, draws those
+                // that pass and phase 1 didn't draw, loading the G-buffer, and records what is visible for next frame
+};
 
 /// @brief The GEOMETRY_* bits of a draw batch drawn with a pipeline of 'state'. Its meshlets facing away from the
 ///        camera are culled only if the pipeline culls back faces: one that culls nothing (a double-sided material)
@@ -136,12 +147,14 @@ struct DrawBatchData
 };
 
 /// @brief indirectDraw::CullCounts: "CullCounts", per view and frame in flight: the instances of the batches its
-///        geometry pass draws (DrawBatchData::drawsGeometry) that culling found inside the view's frustum, and outside
-///        it. Zeroed on the GPU before culling adds to it (gpu_driven/cull_counts_clear.slang).
+///        geometry passes draw (DrawBatchData::drawsGeometry) that they drew, that culling found outside the view's
+///        frustum, and that phase 2 found hidden behind others (and phase 1 didn't draw). Zeroed on the GPU before
+///        culling adds to it (gpu_driven/cull_counts_clear.slang).
 struct CullCountsData
 {
     std::uint32_t drawn;
     std::uint32_t culled;
+    std::uint32_t occluded;
 };
 
 /// @brief lighting::Light (modules/lighting.slang): a point or spot light in the frame's light buffer ("Lights"),
@@ -226,9 +239,14 @@ struct CullingConstants
     rhi::DeviceAddress drawBatches;
     rhi::DeviceAddress visibility;
     rhi::DeviceAddress commands;
-    rhi::DeviceAddress counts; // CullCountsData
+    rhi::DeviceAddress counts;           // CullCountsData
+    rhi::DeviceAddress visibleLastFrame; // "VisibleLastFrame": one std::uint32_t per instance ID; phases 1 and 2 only
     std::uint32_t staticCount;
     std::uint32_t dynamicCount;
+    OcclusionPhase phase;
+    std::uint32_t occlusion;             // Phase 2: 1 to test against 'pyramid', 0 for frustum culling only
+    rhi::SampledImageDescriptor pyramid; // Phase 2: the view's "DepthPyramid"
+    math::Uint2 depthSize;               // Phase 2: the extent of the view's "Depth", which the pyramid reduces
 };
 
 /// @brief gpu_driven/cull_counts_clear.slang
@@ -265,6 +283,8 @@ struct GpuDrivenGeometryConstants
     std::uint32_t staticCount;
     std::uint32_t dynamicCount;
     GeometryFlags flags;
+    rhi::SampledImageDescriptor pyramid; // With GeometryFlags::Occlusion: the view's "DepthPyramid"
+    math::Uint2 depthSize;               // With GeometryFlags::Occlusion: the extent of the view's "Depth"
 };
 
 /// @brief cpu_driven/geometry.slang

@@ -204,14 +204,14 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     )
 
     # A cube behind the main camera is counted culled in the main view, and --blend's blended cubes in neither count, on
-    # both geometry paths (#517, #631).
+    # both geometry paths (#517, #631); on the GPU-driven path a cube behind a box is counted occluded (#519).
     aegis_add_device_test(
         aegis-test-scene-culling
         ARGS --headless --scene --culling --blend --frames 30
     )
     aegis_add_device_test(
         aegis-test-scene-gpu-driven-culling
-        ARGS --headless --gpu-driven --culling --blend --frames 30
+        ARGS --headless --gpu-driven --culling --blend --frames 50
         LABELS mesh-shaders
     )
 

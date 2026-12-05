@@ -34,6 +34,11 @@ auto registerPassSettings() -> reflect::TypeRegistry
             .field("upsampleScale", &BloomPass::Settings::upsampleScale, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 2.0 });
         assert(bloom->status().has_value());
     }
+    if (auto culling = types.settings<CullingPass::Settings>("CullingSettings"))
+    {
+        culling->displayName("Culling").field("occlusion", &CullingPass::Settings::occlusion);
+        assert(culling->status().has_value());
+    }
     return types;
 }
 }

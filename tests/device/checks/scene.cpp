@@ -67,9 +67,10 @@ auto hasGeometryPipeline(const render_graph::FrameGraph& frameGraph, const asset
     using render_passes::Technique;
     for (const auto* pass : frameGraph.passes())
     {
-        // A shadow view's geometry pass draws depth only.
+        // A shadow view's geometry pass draws depth only. A main view's two passes prepare the same pipelines; the
+        // first creates the G-buffer.
         const auto* gpuDriven = dynamic_cast<const render_passes::GpuDrivenGeometryPass*>(pass);
-        if (gpuDriven && gpuDriven->technique() == Technique::GBuffer)
+        if (gpuDriven && gpuDriven->technique() == Technique::GBuffer && gpuDriven->phase() != render_passes::OcclusionPhase::Second)
             return gpuDriven->pipelines().contains({ .technique = Technique::GBuffer, .variant = variant, .path = GeometryPath::GpuDriven });
         const auto* geometry = dynamic_cast<const render_passes::GeometryPass*>(pass);
         if (geometry && geometry->technique() == Technique::GBuffer)
@@ -121,7 +122,7 @@ auto planViewCounts(const FrameContext& frame) -> std::expected<std::vector<rend
     return views;
 }
 
-// --culling: each view's counts as "<view> <drawn>/<culled>", or "<view> none" for one without a camera.
+// --culling: each view's counts as "<view> <drawn>/<culled>/<occluded>", or "<view> none" for one without a camera.
 auto describeCounts(std::span<const render_passes::ViewDrawCounts> views) -> std::string
 {
     std::string text;
@@ -129,9 +130,24 @@ auto describeCounts(std::span<const render_passes::ViewDrawCounts> views) -> std
     {
         if (!text.empty())
             text += ", ";
-        text += counts ? std::format("{} {}/{}", view, counts->drawn, counts->culled) : std::format("{} none", view);
+        text += counts ? std::format("{} {}/{}/{}", view, counts->drawn, counts->culled, counts->occluded) : std::format("{} none", view);
     }
     return text;
+}
+
+// --culling: whether 'frameGraph' culls a view in two phases (the GPU-driven path's main views), so it counts occlusion.
+auto cullsOcclusion(const render_graph::FrameGraph& frameGraph) -> bool
+{
+    return std::ranges::any_of(frameGraph.passes(), [](const render_graph::RenderPass* pass) {
+        const auto* culling = dynamic_cast<const render_passes::CullingPass*>(pass);
+        return culling && culling->phase() == render_passes::OcclusionPhase::Second;
+    });
+}
+
+// The counts as "<drawn> drawn, <culled> culled, <occluded> occluded".
+auto describe(const render_passes::DrawCounts& counts) -> std::string
+{
+    return std::format("{} drawn, {} culled, {} occluded", counts.drawn, counts.culled, counts.occluded);
 }
 
 // 'root' and its descendants.
@@ -337,6 +353,8 @@ public:
         {
             if (auto checked = checkCulling(frame); !checked)
                 m_result.errors.push_back(std::format("Culling check failed: {}", checked.error()));
+            if (auto checked = checkOcclusion(frame); !checked)
+                m_result.errors.push_back(std::format("Occlusion culling check failed: {}", checked.error()));
         }
         // --views compares frames rendered apart: the world stands still once it is set up.
         if (!m_options.views || m_frame < viewsFreezeFrame)
@@ -1093,7 +1111,7 @@ private:
 
         if (m_frame == storeFrame && staticCount != m_cullingStaticBefore + m_cullingAdded)
             return std::unexpected{ std::format("{} static instances with the cube, expected {} + {}", staticCount, m_cullingStaticBefore, m_cullingAdded) };
-        if (counts->drawn == m_cullingBefore.drawn && counts->culled == m_cullingBefore.culled)
+        if (counts->drawn == m_cullingBefore.drawn && counts->culled == m_cullingBefore.culled && counts->occluded == m_cullingBefore.occluded)
         {
             if (m_frame == deadline)
             {
@@ -1103,10 +1121,10 @@ private:
             return {};
         }
         m_cullingVerified = true;
-        if (counts->culled != m_cullingBefore.culled + m_cullingAdded || counts->drawn != m_cullingBefore.drawn)
+        if (counts->culled != m_cullingBefore.culled + m_cullingAdded || counts->drawn != m_cullingBefore.drawn || counts->occluded != m_cullingBefore.occluded)
         {
-            return std::unexpected{ std::format("the main view drew {} and culled {} with the cube behind the camera, {} and {} before: expected {} more culled and the same drawn",
-                counts->drawn, counts->culled, m_cullingBefore.drawn, m_cullingBefore.culled, m_cullingAdded) };
+            return std::unexpected{ std::format("the main view counts {} with the cube behind the camera, {} before: expected {} more culled and the rest the same",
+                describe(*counts), describe(m_cullingBefore), m_cullingAdded) };
         }
         // Every instance of a batch the G-buffer pass draws counts once; a blended one (--blend's) in neither count.
         std::uint32_t geometryInstances{ 0 };
@@ -1118,13 +1136,102 @@ private:
             else if (render_passes::drawsForward(batch))
                 blendedInstances += batch.instanceCount;
         }
-        if (counts->drawn + counts->culled != geometryInstances)
+        if (counts->drawn + counts->culled + counts->occluded != geometryInstances)
         {
-            return std::unexpected{ std::format("the main view counts {} drawn and {} culled, but the batches its G-buffer pass draws hold {} instances ({} blended ones count in neither)",
-                counts->drawn, counts->culled, geometryInstances, blendedInstances) };
+            return std::unexpected{ std::format("the main view counts {}, but the batches its G-buffer pass draws hold {} instances ({} blended ones count in none)",
+                describe(*counts), geometryInstances, blendedInstances) };
         }
-        std::println("Culling verified: a cube behind the main camera is culled from the main view, {} drawn, {} -> {} culled ({} blended instances in neither), counted by frame {}, {} after it was added. Per view, drawn/culled: {}",
+        std::println("Culling verified: a cube behind the main camera is culled from the main view, {} drawn, {} -> {} culled ({} blended instances in neither), counted by frame {}, {} after it was added. Per view, drawn/culled/occluded: {}",
             counts->drawn, m_cullingBefore.culled, counts->culled, blendedInstances, m_frame, m_frame - addFrame, describeCounts(*views));
+        return {};
+    }
+
+    // --culling on the GPU-driven path, before the update, once checkCulling is done: frame occluderFrame adds a large
+    // opaque box (the engine's cube, scaled) 6 m in front of the main camera, and frame hiddenFrame, once the counts have
+    // settled with it, a second cube 20 m in front, behind the box. Two-phase occlusion culling must then count the
+    // second cube's instances occluded and leave the rest of the main view's counts as they were with the box alone.
+    // The counts lag by the frames in flight, and the cube may first be drawn by phase 1 from a stale "VisibleLastFrame"
+    // entry, so the check waits for the counts it expects until the deadline.
+    auto checkOcclusion(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t occluderFrame{ 20 };
+        constexpr std::uint32_t hiddenFrame{ occluderFrame + 8 };
+        constexpr std::uint32_t deadline{ hiddenFrame + 16 };
+        if (m_occlusionVerified || !cullsOcclusion(frame.frameGraph))
+            return {};
+        if (m_options.frames != 0 && m_frame + 1 == m_options.frames && m_frame < deadline)
+            return std::unexpected{ std::format("it needs {} frames, the run has {}", deadline + 1, m_options.frames) };
+        if (m_frame < occluderFrame || m_frame > deadline)
+            return {};
+        if (!m_cullingVerified)
+            return std::unexpected{ "the cube behind the camera was not counted culled first" };
+        if (m_frame != occluderFrame && m_frame < hiddenFrame)
+            return {};
+
+        auto& registry = frame.world.registry();
+        const auto camera = frame.world.mainCamera();
+        if (!camera)
+            return std::unexpected{ std::format("{} has no main camera", m_options.sceneFile) };
+        const auto& view = registry.get<GlobalTransform>(camera);
+        // The engine's cube, 1 m across, at 'distance' in front of the main camera, scaled by 'scale', as a static entity.
+        const auto addCube = [&](float distance, float scale) -> std::expected<std::uint32_t, std::string> {
+            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            if (!cube)
+                return std::unexpected{ describe(cube.error()) };
+            auto& transform = registry.get<Transform>(*cube);
+            transform.location = view.location() + view.forward() * distance;
+            transform.scale = math::Float3{ scale };
+            std::uint32_t renderers{ 0 };
+            for (const auto entity : subtree(registry, *cube))
+            {
+                if (registry.has<MeshRenderer>(entity))
+                    ++renderers;
+                registry.markStaticDirty(entity);
+            }
+            if (renderers == 0)
+                return std::unexpected{ "the engine's cube has no mesh renderer" };
+            return renderers;
+        };
+
+        if (m_frame == occluderFrame)
+        {
+            // 4 m across, from 4 m to 8 m: it covers the middle of the view, the second cube's footprint in the depth
+            // pyramid included.
+            if (auto added = addCube(6.0f, 4.0f); !added)
+                return std::unexpected{ added.error() };
+            return {};
+        }
+
+        const auto views = planViewCounts(frame);
+        if (!views)
+            return std::unexpected{ views.error() };
+        const auto& counts = views->front().counts;
+        if (!counts)
+            return std::unexpected{ std::format("the main view has no counts in frame {}, although it has a camera", m_frame) };
+        if (m_frame == hiddenFrame)
+        {
+            m_occluderCounts = *counts;
+            auto added = addCube(20.0f, 1.0f);
+            if (!added)
+                return std::unexpected{ added.error() };
+            m_hiddenAdded = *added;
+            return {};
+        }
+
+        const bool expected = counts->occluded == m_occluderCounts.occluded + m_hiddenAdded && counts->drawn == m_occluderCounts.drawn &&
+                              counts->culled == m_occluderCounts.culled;
+        if (!expected)
+        {
+            if (m_frame == deadline)
+            {
+                return std::unexpected{ std::format("the main view counts {} {} frames after a cube was added behind the box, {} with the box alone: expected {} more occluded and the rest the same",
+                    describe(*counts), deadline - hiddenFrame, describe(m_occluderCounts), m_hiddenAdded) };
+            }
+            return {};
+        }
+        m_occlusionVerified = true;
+        std::println("Occlusion culling verified: a cube behind a box in front of the main camera is counted occluded, {} with the box alone -> {}, by frame {}, {} after it was added",
+            describe(m_occluderCounts), describe(*counts), m_frame, m_frame - hiddenFrame);
         return {};
     }
 
@@ -1565,6 +1672,9 @@ private:
     std::size_t m_cullingStaticBefore{ 0 };                                // --culling: the static instances before the cube
     std::uint32_t m_cullingAdded{ 0 };                                     // --culling: the cube's mesh renderers
     bool m_cullingVerified{ false };                                       // --culling: the counts followed the cube
+    render_passes::DrawCounts m_occluderCounts;                            // --culling: the main view's counts with the box alone
+    std::uint32_t m_hiddenAdded{ 0 };                                      // --culling: the hidden cube's mesh renderers
+    bool m_occlusionVerified{ false };                                     // --culling: the hidden cube was counted occluded
     world::Entity m_spawner;                                               // --spawn: the entity with CubeSpawner
     std::uint32_t m_spawnBaseline{ 0 };                                    // --spawn: drawable static entities before the spawn
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
