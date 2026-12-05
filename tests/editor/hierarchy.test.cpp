@@ -576,3 +576,72 @@ TEST_SUITE("editor::ancestorIds")
         CHECK(rowIndex(rows, idOf(tree.registry, tree.c)) == 2);
     }
 }
+
+TEST_SUITE("editor::entityRefLabel")
+{
+    TEST_CASE("names the entity, None for 0 and Missing for an ID no entity has")
+    {
+        Registry registry;
+        const auto gate = registry.create("Gate");
+        const auto id = idOf(registry, gate).value;
+        CHECK(aegis::editor::entityRefLabel(registry, 0).text == "None");
+        CHECK_FALSE(aegis::editor::entityRefLabel(registry, 0).missing);
+        CHECK(aegis::editor::entityRefLabel(registry, id).text == "Gate");
+        CHECK_FALSE(aegis::editor::entityRefLabel(registry, id).missing);
+
+        registry.destroy(gate);
+        const auto missing = aegis::editor::entityRefLabel(registry, id);
+        CHECK(missing.text == "Missing");
+        CHECK(missing.missing);
+    }
+
+    TEST_CASE("an entity with an empty name is an Entity")
+    {
+        Registry registry;
+        const auto entity = registry.create();
+        CHECK(aegis::editor::entityRefLabel(registry, idOf(registry, entity).value).text == "Entity");
+    }
+}
+
+TEST_SUITE("editor::entityChoices")
+{
+    TEST_CASE("lists the entities whose name holds the filter by name, ignoring case")
+    {
+        Registry registry;
+        registry.create("gate");
+        registry.create("Ball");
+        registry.create("Goal Zone");
+        const auto names = [](const std::vector<aegis::editor::EntityChoice>& choices) {
+            std::vector<std::string> result;
+            for (const auto& choice : choices)
+                result.push_back(choice.name);
+            return result;
+        };
+        CHECK(names(aegis::editor::entityChoices(registry, "")) == Lines{ "Ball", "gate", "Goal Zone" });
+        CHECK(names(aegis::editor::entityChoices(registry, "GA")) == Lines{ "gate" });
+        CHECK(aegis::editor::entityChoices(registry, "door").empty());
+    }
+
+    TEST_CASE("entities of one name carry their parent path, the others none")
+    {
+        Registry registry;
+        const auto left = registry.create("Left");
+        const auto right = registry.create("Right");
+        const auto leftGate = registry.create("Gate");
+        const auto rightGate = registry.create("Gate");
+        REQUIRE(registry.setParent(leftGate, left).has_value());
+        REQUIRE(registry.setParent(rightGate, right).has_value());
+        REQUIRE(registry.setParent(right, left).has_value());
+
+        const auto choices = aegis::editor::entityChoices(registry, "");
+        REQUIRE(choices.size() == 4);
+        CHECK(choices[0].name == "Gate");
+        CHECK(choices[0].id == idOf(registry, leftGate));
+        CHECK(choices[0].path == "Left");
+        CHECK(choices[1].id == idOf(registry, rightGate));
+        CHECK(choices[1].path == "Left / Right");
+        CHECK(choices[2].name == "Left");
+        CHECK(choices[2].path.empty());
+        CHECK(choices[2].kind == EntityKind::Group);
+    }
+}

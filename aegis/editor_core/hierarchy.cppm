@@ -34,7 +34,36 @@ enum class EntityKind
 /// @brief The kind of 'entity': the first of Camera, DirectionalLight, PointLight, SpotLight, AmbientLight, Sky, Mesh (a
 ///        MeshRenderer) and SceneInstance it has a component for; else Scripted with scripts, Group with children,
 ///        else Empty.
-[[nodiscard]] auto entityKind(world::Registry& registry, world::Entity entity) -> EntityKind;
+[[nodiscard]] auto entityKind(const world::Registry& registry, world::Entity entity) -> EntityKind;
+
+/// @brief The ImGui drag and drop type of a hierarchy row; its payload is the row's StableId.
+inline constexpr const char* entityPayloadType = "AEGIS_ENTITY";
+
+/// @brief What an entity slot shows for the StableId value 'id': "None" for 0, the entity's name ("Entity" for one
+///        with an empty name), or "Missing" when no entity of the registry has that ID (missing is then true).
+struct EntityRefLabel
+{
+    std::string text;
+    bool missing{ false };
+};
+
+[[nodiscard]] auto entityRefLabel(const world::Registry& registry, std::uint64_t id) -> EntityRefLabel;
+
+/// @brief The names of the ancestors of 'entity', its root first, joined by " / "; empty for a root.
+[[nodiscard]] auto parentPath(const world::Registry& registry, world::Entity entity) -> std::string;
+
+/// @brief An entity an entity slot's picker lists.
+struct EntityChoice
+{
+    StableId id;
+    std::string name; ///< As entityRefLabel names it
+    EntityKind kind{ EntityKind::Empty };
+    std::string path; ///< Its parentPath when another listed entity has the same name, else empty
+};
+
+/// @brief The entities of 'registry' whose name holds 'filter' (ignoring case), by name (ignoring case), those of one
+///        name by their parent path: what an entity slot's picker lists.
+[[nodiscard]] auto entityChoices(const world::Registry& registry, std::string_view filter) -> std::vector<EntityChoice>;
 
 /// @brief The root entities in the order they were created: the order the hierarchy lists them in (roots have no
 ///        stored order).

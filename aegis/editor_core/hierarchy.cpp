@@ -47,7 +47,7 @@ auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>
     return roots;
 }
 
-auto entityKind(world::Registry& registry, world::Entity entity) -> EntityKind
+auto entityKind(const world::Registry& registry, world::Entity entity) -> EntityKind
 {
     if (registry.has<Camera>(entity))
         return EntityKind::Camera;
@@ -70,6 +70,71 @@ auto entityKind(world::Registry& registry, world::Entity entity) -> EntityKind
     if (registry.has<Children>(entity) && registry.get<Children>(entity).count > 0)
         return EntityKind::Group;
     return EntityKind::Empty;
+}
+
+namespace
+{
+// The name an entity slot gives 'entity'.
+auto slotName(const world::Registry& registry, world::Entity entity) -> std::string
+{
+    return registry.has<Name>(entity) && !registry.get<Name>(entity).name.empty() ? registry.get<Name>(entity).name : std::string{ "Entity" };
+}
+
+// 'text' in lower case, for sorting by name.
+auto lowered(std::string_view text) -> std::string
+{
+    std::string result{ text };
+    std::ranges::transform(result, result.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    return result;
+}
+}
+
+auto entityRefLabel(const world::Registry& registry, std::uint64_t id) -> EntityRefLabel
+{
+    if (id == 0)
+        return EntityRefLabel{ .text = "None" };
+    const auto entity = registry.find(StableId{ id });
+    if (!entity)
+        return EntityRefLabel{ .text = "Missing", .missing = true };
+    return EntityRefLabel{ .text = slotName(registry, entity) };
+}
+
+auto parentPath(const world::Registry& registry, world::Entity entity) -> std::string
+{
+    std::vector<std::string> names;
+    for (auto node = registry.get<Parent>(entity).entity; node; node = registry.get<Parent>(node).entity)
+        names.push_back(slotName(registry, node));
+    std::string path;
+    for (const auto& name : names | std::views::reverse)
+        path += path.empty() ? name : std::format(" / {}", name);
+    return path;
+}
+
+auto entityChoices(const world::Registry& registry, std::string_view filter) -> std::vector<EntityChoice>
+{
+    std::vector<EntityChoice> choices;
+    for (const auto handle : registry.view<StableId>())
+    {
+        const world::Entity entity{ handle };
+        auto name = slotName(registry, entity);
+        if (core::containsIgnoringCase(name, filter))
+            choices.push_back({ .id = registry.get<StableId>(entity), .name = std::move(name), .kind = entityKind(registry, entity) });
+    }
+    std::ranges::sort(choices, {}, [](const EntityChoice& choice) { return std::pair{ lowered(choice.name), choice.name }; });
+
+    // Of the entities of one name, each gets its path, and they are ordered by it
+    for (auto first = choices.begin(); first != choices.end();)
+    {
+        const auto last = std::find_if(first, choices.end(), [&](const EntityChoice& choice) { return choice.name != first->name; });
+        if (last - first > 1)
+        {
+            for (auto& choice : std::ranges::subrange(first, last))
+                choice.path = parentPath(registry, registry.find(choice.id));
+            std::ranges::sort(first, last, {}, [](const EntityChoice& choice) { return std::pair{ lowered(choice.path), choice.id.value }; });
+        }
+        first = last;
+    }
+    return choices;
 }
 
 auto hierarchyRows(world::Registry& registry, const NodeOpen& isOpen, std::string_view filter) -> std::vector<HierarchyRow>

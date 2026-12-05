@@ -56,9 +56,6 @@ auto holdsOnlyDefaults(world::World& scene, std::span<const HierarchyRow> rows) 
     });
 }
 
-// The drag and drop payload of a hierarchy row: the dragged entity's StableId.
-constexpr const char* entityPayload = "AEGIS_ENTITY";
-
 // Where a row was dropped on another: before or after it among its siblings, or into it as its last child.
 enum class DropZone
 {
@@ -197,7 +194,7 @@ private:
         }
         ImGui::PopStyleVar(2);
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-            m_narrowOnRelease.reset(); // Released over no row, or the row is gone
+            m_selectOnRelease.reset(); // Released over no row, or the row is gone
         if (filtered && rows.empty())
             drawCenteredHint("No matching entities");
         else if (!filtered && holdsOnlyDefaults(*editor.world(), rows))
@@ -209,8 +206,8 @@ private:
         ImGui::Dummy(ImVec2{ below.x, std::max(below.y, scrollPastShare * ImGui::GetWindowHeight()) });
         if (ImGui::BeginDragDropTarget())
         {
-            if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayload))
-                drop = Drop{ .entity = *static_cast<const StableId*>(payload->Data) };
+            if (const auto dropped = acceptEntityPayload())
+                drop = Drop{ .entity = *dropped };
             else if (const auto asset = acceptInstance())
                 drop = Drop{ .asset = asset };
             ImGui::EndDragDropTarget();
@@ -405,9 +402,10 @@ private:
     }
 
     // The clicks on the row just drawn, the row of 'id': a click selects it alone, Ctrl+click adds or removes it,
-    // Shift+click selects the rows from the active one to it. A click on one of several selected rows selects it alone
-    // only when the button is released without a drag, so a drag moves them all. A right click on a selected row keeps
-    // the selection (its menu acts on all of it) and makes the row the active one.
+    // Shift+click selects the rows from the active one to it. A click selects only when the button is released without a
+    // drag: a drag of one of several selected rows moves them all, and a drag of another row onto the Inspector's entity
+    // slot leaves the entity it shows selected. A right click on a selected row keeps the selection (its menu acts on all
+    // of it) and makes the row the active one.
     void select(Selection& selection, std::span<const HierarchyRow> rows, StableId id)
     {
         const ImGuiIO& io = ImGui::GetIO();
@@ -418,16 +416,14 @@ private:
                 selection.toggle(id);
             else if (io.KeyShift)
                 selection.assign(rangeSelection(rows, selection.active().value_or(id), id));
-            else if (selection.contains(id) && selection.ids().size() > 1)
-                m_narrowOnRelease = id;
-            else
-                selection.select(id);
+            else if (!selection.contains(id) || selection.ids().size() > 1)
+                m_selectOnRelease = id;
         }
-        if (m_narrowOnRelease == id && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+        if (m_selectOnRelease == id && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
         {
             if (ImGui::IsItemHovered() && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
                 selection.select(id);
-            m_narrowOnRelease.reset();
+            m_selectOnRelease.reset();
         }
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
         {
@@ -447,7 +443,7 @@ private:
         const auto id = registry.get<StableId>(entity);
         if (ImGui::BeginDragDropSource())
         {
-            ImGui::SetDragDropPayload(entityPayload, &id, sizeof(id));
+            ImGui::SetDragDropPayload(entityPayloadType, &id, sizeof(id));
             const auto count = editor.isSelected(entity) ? selectedRoots(registry, editor.selection()).size() : 1;
             if (count > 1)
                 ImGui::Text("%s and %zu more", nameOf(registry, entity), count - 1);
@@ -463,7 +459,7 @@ private:
         const float y = (ImGui::GetMousePos().y - min.y) / std::max(max.y - min.y, 1.0f);
         const DropZone zone = y < 0.25f ? DropZone::Before : (y > 0.75f ? DropZone::After : DropZone::Into);
         const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | (zone == DropZone::Into ? 0 : ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-        if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayload, flags))
+        if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayloadType, flags))
         {
             if (zone != DropZone::Into)
             {
@@ -489,7 +485,7 @@ private:
     std::optional<StableId> m_followed;                      // The active entity the rows last showed, see followSelection
     std::optional<StableId> m_scrollTo;                      // The row to scroll to this frame
     std::optional<StableId> m_menuRow;                       // The row the open context menu is for
-    std::optional<StableId> m_narrowOnRelease;               // One of several selected rows, pressed: selected alone if released without a drag
+    std::optional<StableId> m_selectOnRelease;               // The row pressed: selected alone if released without a drag
     bool m_rowClicked{ false };                              // A row took this frame's left click
 };
 }

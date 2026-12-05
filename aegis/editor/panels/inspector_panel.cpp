@@ -540,23 +540,188 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
     return edited;
 }
 
-// The entity an entity slot names, read-only: "None", or its ID in hex (the slot has no registry to name it by).
-// A 'mixed' slot shows "Mixed".
-auto drawEntitySlot(const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
+// The entity in an entity slot by its icon and name, "None" muted and "Missing" in the warning color, drawn on the line
+// from 'left' to 'right' whose text starts at 'top'.
+void drawEntityLabel(ImDrawList* drawList, float left, float right, float top, const SlotAsset& entity)
 {
-    const auto id = as<std::uint64_t>(value);
+    const ImU32 muted = theme::packed(theme::mutedText(false));
+    const ImU32 warning = theme::packed(theme::warning);
+    const ImU32 iconColor = entity.missing ? warning : entity.id == 0 ? muted
+                                                                      : entity.iconColor;
+    const ImU32 nameColor = entity.missing ? warning : entity.id == 0 ? muted
+                                                                      : ImGui::GetColorU32(ImGuiCol_Text);
+    drawList->AddText(ImVec2{ left, top }, iconColor, entity.icon);
+    const float nameX = left + ImGui::CalcTextSize(entity.icon).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    const ImVec4 clip{ nameX, top, right, top + ImGui::GetFontSize() };
+    drawList->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2{ nameX, top }, nameColor, entity.name.c_str(), nullptr, 0.0f, &clip);
+}
+
+// The entity with the StableId value 'id' as an entity slot shows it: its kind's icon, its name and its parent path as its
+// location; the warning icon for an ID no entity of 'registry' has.
+auto slotEntity(const world::Registry& registry, std::uint64_t id) -> SlotAsset
+{
+    auto label = entityRefLabel(registry, id);
+    if (id == 0)
+        return SlotAsset{ .name = std::move(label.text) };
+    if (label.missing)
+        return SlotAsset{ .id = id, .icon = theme::icons::warning, .name = std::move(label.text), .missing = true };
+    const auto entity = registry.find(StableId{ id });
+    const auto kind = entityKind(registry, entity);
+    return SlotAsset{ .id = id, .icon = entityIcon(kind), .iconColor = entityIconColor(kind), .name = std::move(label.text), .location = parentPath(registry, entity) };
+}
+
+// The entities an entity slot's picker lists, and the search they were listed for.
+struct EntityPickerList
+{
+    std::string filter;
+    std::vector<SlotAsset> entities;
+};
+
+// An entity slot without a registry to name its entity by, read-only: "None", or the ID in hex. A 'mixed' slot shows
+// "Mixed".
+void drawEntityId(std::uint64_t id, bool mixed)
+{
     const std::string shown = mixed ? std::string{ mixedText } : id == 0 ? std::string{ "None" }
                                                                          : std::format("{:016x}", id);
     ImGui::BeginDisabled();
     if (ImGui::BeginCombo("##value", shown.c_str(), ImGuiComboFlags_NoArrowButton))
         ImGui::EndCombo();
     ImGui::EndDisabled();
-    return std::nullopt;
+}
+
+// The entity an entity slot names by its kind's icon and its name, "None", or "Missing" for an ID no entity of 'registry'
+// (the edited world) has; and a picker of None and the registry's entities: a search above the list as in an asset slot's
+// picker, the list by name, entities of one name with their parent path in a tooltip. An 'editable' slot takes a dropped
+// hierarchy row; one that isn't is disabled, but its button still works. The button at its right calls 'select' with the
+// entity named. A 'mixed' slot shows "Mixed" and its button is disabled. Without a registry the slot shows the ID, read-only.
+auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, const world::Registry* registry,
+    const std::function<void(world::Entity)>& select) -> std::optional<reflect::Value>
+{
+    const auto current = as<std::uint64_t>(value);
+    if (!registry)
+    {
+        drawEntityId(current, mixed);
+        return std::nullopt;
+    }
+
+    static std::string s_filter;
+    static EntityPickerList s_list;
+    const SlotAsset shown = mixed ? SlotAsset{ .name = mixedText } : slotEntity(*registry, current);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float fontSize = ImGui::GetFontSize();
+    const float side = ImGui::GetFrameHeight();
+
+    // The slot and its button are one item for the caller; only the slot is disabled when it isn't editable
+    ImGui::BeginGroup();
+    ImGui::BeginDisabled(!editable);
+    ImDrawList* slotDrawList = ImGui::GetWindowDrawList();
+    const ImVec2 slotMin = ImGui::GetCursorScreenPos();
+    const float slotWidth = std::max(ImGui::CalcItemWidth() - side - style.ItemInnerSpacing.x, side);
+    ImGui::SetNextItemWidth(slotWidth);
+    ImGui::SetNextWindowSizeConstraints(ImVec2{ std::max(slotWidth, pickerMinWidth * fontSize), 0.0f }, ImVec2{ FLT_MAX, FLT_MAX });
+    const bool open = ImGui::BeginCombo("##value", "", ImGuiComboFlags_NoArrowButton);
+    slotDrawList->PushClipRect(slotMin, ImVec2{ slotMin.x + slotWidth, slotMin.y + side }, true);
+    drawEntityLabel(slotDrawList, slotMin.x + style.FramePadding.x, slotMin.x + slotWidth - style.FramePadding.x, slotMin.y + style.FramePadding.y, shown);
+    slotDrawList->PopClipRect();
+
+    std::optional<reflect::Value> edited;
+    if (!open && editable && ImGui::BeginDragDropTarget())
+    {
+        if (const auto dropped = acceptEntityPayload())
+            edited = reflect::Value{ dropped->value };
+        ImGui::EndDragDropTarget();
+    }
+    if (open)
+    {
+        const bool appearing = ImGui::IsWindowAppearing();
+        if (appearing)
+        {
+            s_filter.clear();
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool entered = searchField("##filter", "Search", s_filter, ImGuiInputTextFlags_EnterReturnsTrue);
+
+        // Listed again only when the picker opens or the search changed: a played world can hold many entities
+        if (appearing || s_list.filter != s_filter)
+        {
+            s_list = EntityPickerList{ .filter = s_filter };
+            for (auto& choice : entityChoices(*registry, s_filter))
+                s_list.entities.push_back(SlotAsset{ .id = choice.id.value, .icon = entityIcon(choice.kind), .iconColor = entityIconColor(choice.kind), .name = std::move(choice.name), .location = std::move(choice.path) });
+        }
+        if (entered && !s_filter.empty() && !s_list.entities.empty())
+        {
+            edited = reflect::Value{ s_list.entities.front().id };
+            ImGui::CloseCurrentPopup();
+        }
+
+        // None comes first while there is no search
+        const float scale = theme::scale();
+        const float rowHeight = std::round(fontSize + 2.0f * pickerRowPadding * scale);
+        const float rowGap = std::round(pickerRowGap * scale);
+        const int noneRows = s_filter.empty() ? 1 : 0;
+        const int count = static_cast<int>(s_list.entities.size()) + noneRows;
+        const float listHeight = static_cast<float>(std::clamp(count, 1, pickerRows)) * (rowHeight + rowGap) - rowGap;
+        if (ImGui::BeginChild("##entities", ImVec2{ 0.0f, listHeight }, ImGuiChildFlags_NavFlattened))
+        {
+            if (count == 0)
+                ImGui::TextDisabled("No entity matches the search");
+
+            static const SlotAsset none{ .name = "None" };
+            const auto found = std::ranges::find(s_list.entities, current, &SlotAsset::id);
+            const int currentIndex = current == 0 ? 0 : found != s_list.entities.end() ? static_cast<int>(found - s_list.entities.begin()) + noneRows
+                                                                                       : -1;
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ style.ItemSpacing.x, rowGap });
+            ImGuiListClipper clipper; // Only the rows in view are drawn
+            clipper.Begin(count, rowHeight + rowGap);
+            if (appearing && currentIndex >= 0)
+                clipper.IncludeItemByIndex(currentIndex);
+            while (clipper.Step())
+            {
+                for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
+                {
+                    const SlotAsset& entity = index < noneRows ? none : s_list.entities[static_cast<std::size_t>(index - noneRows)];
+                    ImGui::PushID(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(entity.id)));
+                    if (pickerRow(entity, entity.id == current, rowHeight))
+                        edited = reflect::Value{ entity.id };
+                    if (appearing && index == currentIndex)
+                        ImGui::SetScrollHereY(0.5f);
+                    ImGui::PopID();
+                }
+            }
+            ImGui::PopStyleVar();
+        }
+        ImGui::EndChild();
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    const std::string id = std::format("ID {:016x}", current);
+    if (mixed)
+        ImGui::SetItemTooltip("Different entities");
+    else if (current == 0)
+        ImGui::SetItemTooltip("No entity");
+    else if (shown.missing)
+        ImGui::SetItemTooltip("No entity has the %s", id.c_str());
+    else if (shown.location.empty())
+        ImGui::SetItemTooltip("%s", id.c_str());
+    else
+        ImGui::SetItemTooltip("%s\n%s", shown.location.c_str(), id.c_str());
+
+    // The button selects the entity named and frames it
+    ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+    const auto target = mixed || current == 0 ? world::Entity{} : registry->find(StableId{ current });
+    ImGui::BeginDisabled(!target || !select);
+    if (ImGui::Button(theme::icons::focus, ImVec2{ side, side }))
+        select(target);
+    ImGui::SetItemTooltip("Select and frame it");
+    ImGui::EndDisabled();
+    ImGui::EndGroup();
+    return edited;
 }
 
 // The row's widget for 'value', showing the 'mixed' elements as mixed; the new value when it was edited this frame.
 auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable,
-    MixedElements mixed = 0) -> std::optional<reflect::Value>
+    MixedElements mixed = 0, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {}) -> std::optional<reflect::Value>
 {
     switch (row.widget)
     {
@@ -577,7 +742,7 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
     case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
     case PropertyWidget::Text: return drawText(value, mixed != 0);
     case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0);
-    case PropertyWidget::EntitySlot: return drawEntitySlot(value, mixed != 0);
+    case PropertyWidget::EntitySlot: return drawEntitySlot(value, editable, mixed != 0, registry, select);
     }
     return std::nullopt;
 }
@@ -614,7 +779,12 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
     };
-    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive);
+    // An entity slot's button selects the entity it names and frames it, as Focus does
+    const auto select = [&editor](world::Entity entity) {
+        editor.select(entity);
+        editor.requestFocus();
+    };
+    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select);
 }
 }
 
@@ -627,7 +797,7 @@ auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, co
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
-    std::span<const std::string> inactive)
+    std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select)
 {
     // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
     auto rows = propertyRows(type);
@@ -667,10 +837,11 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
 
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::BeginDisabled(readOnly || row.readOnly);
+        // An entity slot disables only its own field: its button still selects what a read-only reference names
+        ImGui::BeginDisabled((readOnly || row.readOnly) && row.widget != PropertyWidget::EntitySlot);
         const auto current = row.field->getter(object);
         const auto mix = std::ranges::find(mixed, row.field->name, &MixedField::field);
-        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 });
+        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 }, registry, select);
         const bool active = ImGui::IsItemActive();
         const bool deactivated = ImGui::IsItemDeactivated();
         ImGui::EndDisabled();

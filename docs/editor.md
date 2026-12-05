@@ -24,9 +24,9 @@ the issues cite and links them, and doesn't repeat their content lists.
 
 The code is the reference for the current state; this section only says which plan items are done.
 
-- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]), asset hot reload ([#143]) and copy and paste of entities between scenes ([#583]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), log lines linked to their subject (UX-9, [#315]) and context menus on asset rows, the viewport and console lines (UX-7, [#313]).
+- **Done:** every editor step, E1 to E9: E1 ([#83]: R3, R4, R8; the action registry, theme, fonts and Reset Layout came with E8), E2 ([#200]), E3 ([#133]), E4 ([#165] fields, [#201] structure), E5 ([#166]), E6 ([#202]), E7 ([#203]), E8 ([#204]) and E9 ([#205]). Every runtime prerequisite, R1 to R14: R1 and R2 ([#191]), R5 ([#192]), R6 ([#193]), R7 ([#194]), R9 ([#195]), R10 ([#196]), R11 ([#197]), R12 ([#198]), R13 ([#199]), R14 ([#132]). From the nice-to-have list: native material files ([#141]), prefab overrides and unpacking ([#142]), asset hot reload ([#143]) and copy and paste of entities between scenes ([#583]). From the UX review ([`plans/editor-principles-review.md`](plans/editor-principles-review.md)): UX-1 to UX-5, UX-8 and UX-10 ([#307] to [#312]), log lines linked to their subject (UX-9, [#315]), context menus on asset rows, the viewport and console lines (UX-7, [#313]) and entity reference fields (UX-13, [#637] to [#639]).
 - **Open,** in the [M28 milestone][m28]: the command palette (UX-6, [#314]) and multi-edit (UX-12, [#582]).
-- **Not planned yet:** the rest of the nice-to-have list below and of the UX review (UX-11, UX-13 to UX-17); each gets an issue once it is planned.
+- **Not planned yet:** the rest of the nice-to-have list below and of the UX review (UX-11 and UX-14 to UX-17); each gets an issue once it is planned.
 
 The editor started from about 900 lines of legacy code attached as a `core::Layer`, with its UI built
 inside the render graph, selection by `world::Entity` and hand-written type lists. E1 replaced the
@@ -731,6 +731,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#315]: https://github.com/chFleschutz/aegis-engine/issues/315
 [#582]: https://github.com/chFleschutz/aegis-engine/issues/582
 [#583]: https://github.com/chFleschutz/aegis-engine/issues/583
+[#637]: https://github.com/chFleschutz/aegis-engine/issues/637
+[#639]: https://github.com/chFleschutz/aegis-engine/issues/639
 [#225]: https://github.com/chFleschutz/aegis-engine/issues/225
 [#245]: https://github.com/chFleschutz/aegis-engine/issues/245
 [#275]: https://github.com/chFleschutz/aegis-engine/issues/275

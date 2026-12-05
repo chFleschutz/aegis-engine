@@ -1232,6 +1232,30 @@ TEST_SUITE("editor::editField")
         CHECK(registry.get<Health>(entity).value == 10.0f);
     }
 
+    TEST_CASE("an entity reference set on two entities is one entry that undo and redo replay")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto gate = registry.create("Gate");
+        const auto door = registry.create("Door");
+        const auto left = f.sensor("Left", gate);
+        const auto right = f.sensor("Right", gate);
+        const std::array entities{ left, right };
+        const auto doorId = f.idOf(door);
+
+        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }).has_value());
+        CHECK(f.targetOf(left) == doorId);
+        CHECK(f.targetOf(right) == doorId);
+
+        CHECK(f.undo());
+        CHECK(f.targetOf(left) == f.idOf(gate));
+        CHECK(f.targetOf(right) == f.idOf(gate));
+        CHECK_FALSE(f.history.canUndo());
+        CHECK(f.redo());
+        CHECK(f.targetOf(left) == doorId);
+        CHECK(f.targetOf(right) == doorId);
+    }
+
     TEST_CASE("sets a field of a script by its index")
     {
         Fixture f;
