@@ -592,8 +592,8 @@ void drawEntityId(std::uint64_t id, bool mixed)
 // The entity an entity slot names by its kind's icon and its name, "None", or "Missing" for an ID no entity of 'registry'
 // (the edited world) has; and a picker of None and the registry's entities: a search above the list as in an asset slot's
 // picker, the list by name, entities of one name with their parent path in a tooltip. An 'editable' slot takes a dropped
-// hierarchy row. The button at its right calls 'select' with the entity named. A 'mixed' slot shows "Mixed" and its
-// button is disabled. Without a registry the slot shows the ID, read-only.
+// hierarchy row; one that isn't is disabled, but its button still works. The button at its right calls 'select' with the
+// entity named. A 'mixed' slot shows "Mixed" and its button is disabled. Without a registry the slot shows the ID, read-only.
 auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, const world::Registry* registry,
     const std::function<void(world::Entity)>& select) -> std::optional<reflect::Value>
 {
@@ -611,8 +611,9 @@ auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, cons
     const float fontSize = ImGui::GetFontSize();
     const float side = ImGui::GetFrameHeight();
 
-    // The slot and its button are one item for the caller
+    // The slot and its button are one item for the caller; only the slot is disabled when it isn't editable
     ImGui::BeginGroup();
+    ImGui::BeginDisabled(!editable);
     ImDrawList* slotDrawList = ImGui::GetWindowDrawList();
     const ImVec2 slotMin = ImGui::GetCursorScreenPos();
     const float slotWidth = std::max(ImGui::CalcItemWidth() - side - style.ItemInnerSpacing.x, side);
@@ -693,6 +694,7 @@ auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, cons
         ImGui::EndChild();
         ImGui::EndCombo();
     }
+    ImGui::EndDisabled();
     const std::string id = std::format("ID {:016x}", current);
     if (mixed)
         ImGui::SetItemTooltip("Different entities");
@@ -835,7 +837,8 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
 
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::BeginDisabled(readOnly || row.readOnly);
+        // An entity slot disables only its own field: its button still selects what a read-only reference names
+        ImGui::BeginDisabled((readOnly || row.readOnly) && row.widget != PropertyWidget::EntitySlot);
         const auto current = row.field->getter(object);
         const auto mix = std::ranges::find(mixed, row.field->name, &MixedField::field);
         const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 }, registry, select);
