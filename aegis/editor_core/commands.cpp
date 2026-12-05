@@ -713,7 +713,8 @@ auto overriddenFields(world::Registry& registry, world::Entity entity, std::stri
 
 auto canUnpack(world::Registry& registry, world::Entity entity) -> bool
 {
-    return registry.valid(entity) && registry.has<serialize::SceneInstance>(entity) && !registry.has<serialize::InstanceMember>(entity);
+    return registry.valid(entity) && registry.has<serialize::SceneInstance>(entity) && !registry.has<serialize::InstanceMember>(entity) &&
+           !registry.has<serialize::PendingInstance>(entity);
 }
 
 auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type) -> std::expected<void, Error>
@@ -758,6 +759,8 @@ auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity ho
         return makeError(ErrorCode::MissingComponent, "the entity holds no scene instance");
     if (registry.has<serialize::InstanceMember>(holder))
         return makeError(ErrorCode::NotEditable, "the instance is part of another scene instance; unpack that one first");
+    if (registry.has<serialize::PendingInstance>(holder))
+        return makeError(ErrorCode::NotEditable, "the instance's scene is still loading; it has no entities to unpack yet");
 
     const auto holderId = registry.get<StableId>(holder);
     UnpackEdit edit{ .holder = holderId, .instance = registry.get<serialize::SceneInstance>(holder) };

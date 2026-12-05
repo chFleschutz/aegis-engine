@@ -132,8 +132,8 @@ public:
     ///        it is. With a job system, an unknown one comes back pending, its CPU work runs as a job, and update()
     ///        publishes it; a model's parts (meshes, materials, embedded textures) are reserved with it and published by
     ///        its upload, and a part requests its model. A material file's upload waits until the textures it names have
-    ///        published. Without a job system, or for a type without a prepare step (scene files, a game's type that has
-    ///        none), it is load.
+    ///        published, a model file's scene until its model has. Without a job system, or for a type without a prepare
+    ///        step (scene files, a game's type that has none), it is load.
     template<Asset T>
     [[nodiscard]] auto request(assets::AssetId id) -> assets::AssetRef<T>
     {
@@ -203,7 +203,9 @@ public:
     ///        hold. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
     ///        resolve); waitForAssets() then waits for them. A Sky without an environment gets
     ///        defaultEnvironment(); a mesh renderer without a mesh or material is not drawn. The scenes its
-    ///        SceneInstance components name are instantiated under their holders (see the overload below).
+    ///        SceneInstance components name are instantiated under their holders (see the overload below); a model
+    ///        file's is requested, and its holder gets its entities once it has published. A model file as 'scene'
+    ///        itself loads at once.
     /// @return Why the scene could not be read or instantiated (the file and line); 'world' is then unchanged.
     ///         NotFound or WrongType if 'scene' names no scene file, ReadFailed if it cannot be read or parsed,
     ///         InstantiateFailed if its entities cannot be created.
@@ -218,7 +220,10 @@ public:
     ///
     ///        A model file's main asset is the scene of its nodes (serialize::modelScene): its entities' local IDs
     ///        are kept in its sidecar next to its parts' IDs, so they survive reimports. A model that fails to
-    ///        load is replaced by the default cube.
+    ///        load is replaced by the default cube. With a job system, a model file's scene is requested: until its
+    ///        model has published, the holder has none of its entities (serialize::PendingInstance), and the engine
+    ///        creates them at the safe point (serialize::placePendingInstances). A model loaded first (loadModel)
+    ///        gives the entities at once.
     /// @return The holder, or why the scene could not be read or instantiated; 'world' is then unchanged.
     ///        A 'holderId' already in use fails with InstantiateFailed.
     [[nodiscard]] auto instantiateScene(world::World& world, const reflect::TypeRegistry& types, assets::AssetId scene, world::Entity parent,

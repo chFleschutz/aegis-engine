@@ -32,7 +32,8 @@ enum class EntityAccess
 /// @brief The fields of the component 'type' of 'entity' that its holder overrides; none unless it is Overridable.
 [[nodiscard]] auto overriddenFields(world::Registry& registry, world::Entity entity, std::string_view type) -> std::vector<std::string>;
 
-/// @brief Whether 'entity' holds a scene instance that unpackInstance takes: one that is not part of another instance.
+/// @brief Whether 'entity' holds a scene instance that unpackInstance takes: one that is not part of another instance and
+///        whose scene is not still loading (serialize::PendingInstance).
 [[nodiscard]] auto canUnpack(world::Registry& registry, world::Entity entity) -> bool;
 
 /// @brief Creates an entity named 'name', the last child of 'parent' (a root entity for a null one), with a default
@@ -209,7 +210,7 @@ auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity e
 /// @brief Unpacks the scene instance 'holder' holds: the entities of its scene become plain entities of the world
 ///        with the IDs and values they have (the overrides are written to them already), and the holder loses its
 ///        SceneInstance. The instances those entities hold stay instances. Undo links them again.
-/// @return An error (nothing changed) for an entity that holds no instance or is part of one (canUnpack)
+/// @return An error (nothing changed) for an entity that holds no instance, is part of one or waits for its scene (canUnpack)
 auto unpackInstance(const EditWorld& world, UndoStack& history, world::Entity holder) -> std::expected<void, Error>;
 
 /// @brief Attaches a new script of type 'type' to 'entity', after its other scripts.

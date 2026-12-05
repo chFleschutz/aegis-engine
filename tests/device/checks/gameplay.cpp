@@ -431,7 +431,7 @@ auto runOnce([[maybe_unused]] const Options& options, int rate, [[maybe_unused]]
         run.errors.push_back(describe(loaded.error()));
         return run;
     }
-    (*engine)->assets().waitForAssets();
+    (*engine)->waitForAssets();
     if ((*engine)->run() != exitSuccess)
         run.errors.push_back("the engine's run failed (see the log)");
     run.soundsStarted = (*engine)->audio().stats().started;
