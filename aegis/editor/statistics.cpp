@@ -29,9 +29,8 @@ auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDra
 auto mainViewCounts(const FrameContext& frame) -> std::optional<render_passes::DrawCounts>
 {
     // A plan always has a main view and lists the main views first
-    const auto& plan = frame.presentation.viewPlan();
-    const auto views = render_passes::viewDrawCounts(frame.frameGraph, plan);
-    const auto main = std::ranges::find(views, plan.views().front().name, &render_passes::ViewDrawCounts::view);
+    const auto views = viewCounts(frame);
+    const auto main = std::ranges::find(views, frame.presentation.viewPlan().views().front().name, &render_passes::ViewDrawCounts::view);
     return main != views.end() ? main->counts : std::nullopt;
 }
 
