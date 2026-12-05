@@ -57,7 +57,7 @@ paragraph under "Decouple the editor from the renderer" should say so. Its cost 
 | 3 | Direct manipulation | Gizmo (move, rotate, scale, local/world, snap), drag to reorder and reparent, assets onto the viewport, the hierarchy and asset slots, hierarchy rows onto entity slots, drag-scrubbing on every number. Missing: multi-selection; exact picking (a ray against bounding spheres, so a large mesh's sphere takes clicks meant for what is inside it) | UX-4 first. UX-17 for exact picking |
 | 4 | Navigation and discoverability | One `ActionRegistry` feeds menus, tooltips and shortcuts; search in the hierarchy, assets, Add menu and asset picker; context menus on hierarchy rows and component headers. Missing: a palette; context menus on asset rows, the viewport and console lines; custom shortcuts; inspector search | UX-6, UX-7. Custom shortcuts: defer (one user, and chords are already data in the registry, so a bindings file later costs little). Inspector search: defer with UX-14, components are short |
 | 5 | Immediate feedback | Selected rows, kind icons, live drags, `*` in the title and the menu bar, play tint, frame and label, warning and error counts with icons. Missing: a selected mesh shows only the gizmo, and nothing in Select mode (Q); nothing shows hover; Ctrl-inverted snapping is invisible; log lines are plain text | UX-8 now, UX-17 later; UX-9 |
-| 6 | Progressive disclosure | Collapsible sections, ⋮ menus for Reset, Copy, Paste and Remove, the ID in a tooltip. `FieldMeta` has no group or "advanced" flag. No multi-edit | UX-14 with the first large component; UX-12 after UX-4 |
+| 6 | Progressive disclosure | Collapsible sections, ⋮ menus for Reset, Copy, Paste and Remove, the ID in a tooltip, field groups and advanced fields ([#641]). No multi-edit | UX-12 after UX-4 |
 | 7 | Crash safety | Missing (see the summary) | UX-3, first: cheap, and in-process play raises the stakes |
 | 8 | Reflection-driven inspectors | Done ([#133]): `property_model` maps `FieldKind` plus `FieldMeta` (widget hint, limits, step, read-only, tooltip) and `TypeMeta` (name, category, required) to rows; the Add menu comes from the registry. Hand-written still: the Renderer panel's `RenderPass::drawUI()` and Preferences | [#256] makes post-processing settings scene data, which the inspector then draws; retire `drawUI` there. Custom drawers: none needed yet. Shared widgets: UX-15 |
 
@@ -222,9 +222,8 @@ subtree remaps references inside it to the copies. [#258] (scripts' lookup) need
 and editor.
 
 ### UX-14: Field groups and advanced fields (with [#256])
-**Change:** `FieldMeta` gains a group (a sub-header inside a component's section) and an "advanced" flag (shown
-behind the section's toggle), and the inspector a field search once sections get long. Post-processing settings
-([#256]) are the first component with enough fields to need it. **Size:** S.
+**Change:** groups and advanced fields in the property grid: [#641]. The inspector's field search waits until
+sections get long. **Size:** S.
 
 ### UX-15: Shared widgets (with the second user)
 **Change:** move the value widgets (axis strips, sRGB color, angle, rotation, asset slot) from `inspector_panel.cpp`
@@ -291,3 +290,4 @@ item is in progress.
 [#274]: https://github.com/chFleschutz/aegis-engine/issues/274
 [#280]: https://github.com/chFleschutz/aegis-engine/issues/280
 [#283]: https://github.com/chFleschutz/aegis-engine/issues/283
+[#641]: https://github.com/chFleschutz/aegis-engine/issues/641
