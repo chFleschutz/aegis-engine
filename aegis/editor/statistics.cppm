@@ -2,6 +2,7 @@ module aegis.editor:statistics;
 import std;
 import aegis.editor.core;
 import aegis.engine;
+import aegis.render_passes;
 
 // The numbers the Statistics panel and the viewport's stats overlay show, and the check that they describe the world
 // the panels show.
@@ -17,6 +18,14 @@ struct StatisticsSummary
 
 /// @brief The summary of the world the panels show and of its instances; zeros without a world.
 [[nodiscard]] auto statisticsSummary(const EditorContext& editor, const FrameContext& frame) -> StatisticsSummary;
+
+/// @brief The instances each view of the frame graph 'frame' holds drew and culled (render_passes::viewDrawCounts), in
+///        the view plan's order: the main views, their cascades, then the spot shadow views. During play they are the
+///        play world's, as the summary is.
+[[nodiscard]] auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDrawCounts>;
+
+/// @brief The main view's entry of viewCounts (the plan's first view, the viewport's); none when it had no camera.
+[[nodiscard]] auto mainViewCounts(const FrameContext& frame) -> std::optional<render_passes::DrawCounts>;
 
 /// @brief --editor-check-stats: proves that during play the statistics describe the play world, not the edit world.
 ///        In the first frame of play it adds an instance that draws nothing to the play world (a copy of a mesh at scale
