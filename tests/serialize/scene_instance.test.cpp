@@ -98,6 +98,30 @@ public:
 
     auto ref(std::uint64_t id) const -> AssetRef<Scene> { return m_refs.at(id); }
 
+    // A scene still loading, as a request in the background gives it: its slot is pending until publish
+    auto addPending(std::uint64_t id) -> void
+    {
+        m_refs.insert_or_assign(id, AssetRef<Scene>{ AssetId{ id }, std::make_shared<aegis::assets::AssetSlot<Scene>>() });
+    }
+
+    // Puts the scene file `id` with `entities` into its pending slot, ready
+    auto publish(std::uint64_t id, std::string_view entities) -> void
+    {
+        auto scene = aegis::serialize::parseScene(sceneText(id, entities), m_types);
+        REQUIRE(scene.has_value());
+        auto& slot = *m_refs.at(id).slot();
+        slot.value = std::make_shared<Scene>(std::move(*scene));
+        slot.state = aegis::assets::AssetState::Ready;
+    }
+
+    // Fails the pending slot of `id`, with no fallback
+    auto fail(std::uint64_t id) -> void
+    {
+        auto& slot = *m_refs.at(id).slot();
+        slot.state = aegis::assets::AssetState::Failed;
+        slot.message = "broken";
+    }
+
     auto prepare() const -> aegis::serialize::PrepareComponent
     {
         return [this](const aegis::reflect::TypeInfo& type, void* component) {
@@ -403,5 +427,151 @@ TEST_SUITE("serialize::scene instance references")
         Registry registry;
         REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
         CHECK(targetOf(registry, 1) == 2);
+    }
+}
+
+TEST_SUITE("serialize::pending scene instances")
+{
+    // The warnings logged while it lives
+    class Warnings
+    {
+    public:
+        Warnings()
+        {
+            aegis::log::setSink([this](const aegis::log::Message& message) {
+                if (message.level == aegis::log::Level::Warn)
+                    m_texts.emplace_back(message.text);
+            });
+        }
+        ~Warnings() { aegis::log::setSink({}); }
+        Warnings(const Warnings&) = delete;
+        auto operator=(const Warnings&) -> Warnings& = delete;
+
+        [[nodiscard]] auto texts() const -> const std::vector<std::string>& { return m_texts; }
+
+    private:
+        std::vector<std::string> m_texts;
+    };
+
+    auto childCount(Registry & registry, Entity parent) -> std::size_t
+    {
+        std::size_t count = 0;
+        for (Entity child = registry.get<aegis::Children>(parent).first; child; child = registry.get<aegis::Siblings>(child).next)
+            ++count;
+        return count;
+    }
+
+    TEST_CASE("a holder whose scene is pending is marked and gets its entities once the scene is ready")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+        const Scene& level = scenes.add(levelId,
+            entityText(0x01) + "\n" + holderText(0x10, propId, R"(, "overrides": { "0000000000000002": { "Transform": { "location": [0, 0, 7] } } })"));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        const Entity holder = entity(registry, 0x10);
+        CHECK(registry.has<aegis::serialize::PendingInstance>(holder));
+        CHECK(registry.entityCount() == 2);
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 0); // Still pending
+        CHECK(registry.has<aegis::serialize::PendingInstance>(holder));
+
+        scenes.publish(propId, entityText(1, R"(, "children": ["0000000000000002"])") + "\n" + entityText(2));
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 1);
+        CHECK_FALSE(registry.has<aegis::serialize::PendingInstance>(holder));
+        const Entity root = entity(registry, deriveEntityId(0x10, 1));
+        const Entity child = entity(registry, deriveEntityId(0x10, 2));
+        CHECK(registry.get<aegis::Parent>(root).entity == holder);
+        CHECK(registry.get<aegis::Parent>(child).entity == root);
+        CHECK(registry.get<aegis::serialize::InstanceMember>(child).holder == 0x10);
+        CHECK(registry.get<aegis::Transform>(child).location.z == doctest::Approx(7.0f)); // The holder's override
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 0);
+        CHECK(registry.entityCount() == 4);
+    }
+
+    TEST_CASE("an instance of a pending scene gives a marked holder with no entities")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+
+        Registry registry;
+        const Entity parent = registry.create("Parent");
+        auto holder = aegis::serialize::instantiate(registry, types, scenes.ref(propId), parent, scenes.prepare(), 0x40);
+        REQUIRE(holder.has_value());
+        CHECK(registry.get<aegis::StableId>(*holder).value == 0x40);
+        CHECK(registry.get<aegis::Parent>(*holder).entity == parent);
+        CHECK(registry.has<aegis::serialize::PendingInstance>(*holder));
+        CHECK(childCount(registry, *holder) == 0);
+
+        scenes.publish(propId, entityText(1));
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 1);
+        CHECK(registry.get<aegis::Parent>(entity(registry, deriveEntityId(0x40, 1))).entity == *holder);
+    }
+
+    TEST_CASE("saving leaves the mark out, and a copy made while the scene is pending is marked again")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+        const Scene& level = scenes.add(levelId, holderText(0x10, propId));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        const Scene saved = roundTrip(registry, types, levelId);
+        REQUIRE(saved.entities.size() == 1);
+
+        Registry copy;
+        REQUIRE(aegis::serialize::instantiate(copy, types, saved, scenes.prepare()).has_value());
+        CHECK(copy.has<aegis::serialize::PendingInstance>(entity(copy, 0x10)));
+        scenes.publish(propId, entityText(1));
+        CHECK(aegis::serialize::placePendingInstances(copy, types, scenes.prepare()) == 1);
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 1);
+        CHECK(ids(copy) == ids(registry));
+    }
+
+    TEST_CASE("a scene that failed leaves its holder empty and unmarked, with a warning")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+        const Scene& level = scenes.add(levelId, holderText(0x10, propId));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        scenes.fail(propId);
+        const Warnings warnings;
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 0);
+        CHECK_FALSE(registry.has<aegis::serialize::PendingInstance>(entity(registry, 0x10)));
+        CHECK(registry.entityCount() == 1);
+        REQUIRE(warnings.texts().size() == 1);
+        CHECK(warnings.texts().front().contains("broken"));
+    }
+
+    TEST_CASE("entities that cannot be created leave their holder empty, with a warning")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+        const Scene& level = scenes.add(levelId, holderText(0x10, propId));
+
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        REQUIRE(registry.createWithId(deriveEntityId(0x10, 2), "Taken")); // The second member's ID
+        scenes.publish(propId, entityText(1) + "\n" + entityText(2));
+        const Warnings warnings;
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 0);
+        const Entity holder = entity(registry, 0x10);
+        CHECK_FALSE(registry.has<aegis::serialize::PendingInstance>(holder));
+        CHECK(childCount(registry, holder) == 0);
+        CHECK(registry.entityCount() == 2); // The holder and the taken one: the first member was rolled back
+        REQUIRE(warnings.texts().size() == 1);
+        CHECK(warnings.texts().front().contains("already has an entity"));
     }
 }

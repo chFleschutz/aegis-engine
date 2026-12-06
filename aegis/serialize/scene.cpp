@@ -646,6 +646,12 @@ private:
         {
             // A copy: placing the instance adds SceneInstance components, which may move this one
             const assets::AssetRef<Scene> instance = m_registry.get<SceneInstance>(entity).scene;
+            if (instance.slot() && instance.state() == assets::AssetState::Pending)
+            {
+                // Requested in the background: placePendingInstances creates its entities once it has published
+                m_registry.add<PendingInstance>(entity);
+                continue;
+            }
             if (!instance)
             {
                 const auto& slot = instance.slot();
@@ -1257,7 +1263,8 @@ auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, 
 auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const assets::AssetRef<Scene>& scene,
     world::Entity parent, const PrepareComponent& prepare, std::uint64_t holderId) -> std::expected<world::Entity, Error>
 {
-    if (!scene)
+    const bool pending = scene.slot() && scene.state() == assets::AssetState::Pending;
+    if (!scene && !pending)
         return makeError(ErrorCode::MissingScene, std::format("the scene {} is not loaded", formatId(scene.id().value)));
 
     const world::Entity holder = registry.createWithId(holderId != 0 ? holderId : registry.unusedId());
@@ -1266,6 +1273,11 @@ auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, 
     registry.add<SceneInstance>(holder, SceneInstance{ scene });
     if (parent)
         std::ignore = registry.addChild(parent, holder);
+    if (pending)
+    {
+        registry.add<PendingInstance>(holder);
+        return holder;
+    }
 
     Instantiator instantiator{ registry, types, prepare };
     if (auto placed = instantiator.place(*scene, holder); !placed)
@@ -1275,5 +1287,45 @@ auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, 
         return std::unexpected{ std::move(placed.error()) };
     }
     return holder;
+}
+
+auto placePendingInstances(world::Registry& registry, const reflect::TypeRegistry& types, const PrepareComponent& prepare) -> std::size_t
+{
+    // Collected first: placing adds and removes components, and may mark the holders it creates
+    std::vector<world::Entity> ready;
+    for (const auto handle : registry.view<PendingInstance>())
+    {
+        const world::Entity holder{ handle };
+        if (!registry.has<SceneInstance>(holder) || registry.get<SceneInstance>(holder).scene.state() != assets::AssetState::Pending)
+            ready.push_back(holder);
+    }
+
+    std::size_t placed = 0;
+    for (const world::Entity holder : ready)
+    {
+        registry.remove<PendingInstance>(holder);
+        if (!registry.has<SceneInstance>(holder))
+            continue; // Unpacked meanwhile: nothing to place
+        // A copy: placing the instance adds SceneInstance components, which may move this one
+        const assets::AssetRef<Scene> scene = registry.get<SceneInstance>(holder).scene;
+        const std::uint64_t holderId = registry.get<StableId>(holder).value;
+        if (!scene)
+        {
+            const auto& slot = scene.slot();
+            log::warn("The scene {} of entity {} did not load{}{}; the instance stays empty", formatId(scene.id().value), formatId(holderId),
+                slot && !slot->message.empty() ? ": " : "", slot ? slot->message : std::string{});
+            continue;
+        }
+        Instantiator instantiator{ registry, types, prepare };
+        if (auto created = instantiator.place(*scene, holder); !created)
+        {
+            instantiator.rollback();
+            log::warn("Cannot create the entities of scene {} on entity {}; the instance stays empty: {}", formatId(scene.id().value), formatId(holderId),
+                describe(created.error()));
+            continue;
+        }
+        ++placed;
+    }
+    return placed;
 }
 }

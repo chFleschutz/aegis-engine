@@ -399,6 +399,30 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
     return {};
 }
 
+void Engine::waitForAssets()
+{
+    // The entities placed for a pending instance may request assets of their own: those are waited for too
+    do
+    {
+        m_assets->waitForAssets();
+        takePublishedAssets();
+    } while (m_assets->jobsInFlight() != 0);
+}
+
+void Engine::takePublishedAssets()
+{
+    if (m_assets->takeReadied().resync)
+    {
+        for (auto* each : m_worlds.all())
+            each->registry().invalidateStatic();
+    }
+    // A model file's scene publishes after its model: the holders that waited for it get their entities, whose meshes
+    // and materials are ready
+    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
+    for (auto* each : m_worlds.all())
+        (void)serialize::placePendingInstances(each->registry(), m_types, prepare);
+}
+
 void Engine::newScene()
 {
     resetWorld();
@@ -735,11 +759,7 @@ auto Engine::run() -> int
         // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
         // static set.
         m_assets->update();
-        if (m_assets->takeReadied().resync)
-        {
-            for (auto* each : m_worlds.all())
-                each->registry().invalidateStatic();
-        }
+        takePublishedAssets();
         // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
         // derive from them (camera matrices included). In edit mode only the derived ones run.
         updateWorlds(currentFrameBegin);

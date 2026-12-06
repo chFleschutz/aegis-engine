@@ -14,6 +14,7 @@ import aegis.render_graph;
 import aegis.render_passes;
 import aegis.rhi;
 import aegis.scripting;
+import aegis.serialize;
 import aegis.world;
 
 namespace aegis::test
@@ -612,7 +613,7 @@ private:
         auto& unlit = *unlitCreated;
         if (auto set = unlit->setParameter("color", unlitColor); !set)
             return std::unexpected{ assets::describe(set.error()) };
-        auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+        auto cube = instantiateLoaded(frame.world, assets::engine::cube);
         if (!cube)
             return std::unexpected{ describe(cube.error()) };
         auto& transform = registry.get<Transform>(*cube);
@@ -736,7 +737,7 @@ private:
             }
             material->setAlphaMode(assets::AlphaMode::Blend);
 
-            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -800,7 +801,7 @@ private:
 
         for (const auto& [material, side] : { std::pair{ unlit, 1.0f }, std::pair{ pbr, -1.0f } })
         {
-            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             auto& transform = registry.get<Transform>(*cube);
@@ -872,16 +873,25 @@ private:
         return {};
     }
 
-    // An instance of the model file 'path' (in the sample project) in the scene, as a root entity.
+    // An instance of the model file 'path' (in the sample project) in the scene, as a root entity, with its entities.
     auto instantiateModel(world::World& world, std::string_view path) -> std::expected<world::Entity, std::string>
     {
         const auto id = m_engine->assets().find(path);
         if (!id)
             return std::unexpected{ std::format("'{}' is not in the sample project", path) };
-        auto holder = m_engine->assets().instantiateScene(world, m_engine->types(), *id, {});
+        auto holder = instantiateLoaded(world, *id);
         if (!holder)
             return std::unexpected{ describe(holder.error()) };
         return *holder;
+    }
+
+    // An instance of the model file 'model' as a root entity, with its entities at once: the model is loaded first, so
+    // its scene loads at once instead of in the background (serialize::PendingInstance), and the checks can edit them
+    // in the frame they add it.
+    auto instantiateLoaded(world::World& world, assets::AssetId model) -> std::expected<world::Entity, AssetLibraryError>
+    {
+        (void)m_engine->assets().loadModel(model);
+        return m_engine->assets().instantiateScene(world, m_engine->types(), model, {});
     }
 
     // The UI pass's input: one window, so a screenshot shows ImGui drawn over the scene.
@@ -969,6 +979,8 @@ private:
         if (m_frame == attachFrame)
         {
             m_spawnBaseline = drawableStatic(registry);
+            // Loaded now, so the script's spawn has the cube's entities at once
+            (void)frame.assets.loadModel(assets::engine::cube);
             m_spawner = registry.create("Spawner");
             if (auto attached = scripting::attachScript(registry, frame.types, m_spawner, "CubeSpawner"); !attached)
                 return std::unexpected{ std::format("attaching CubeSpawner: {}", reflect::describe(attached.error())) };
@@ -1075,7 +1087,7 @@ private:
             m_cullingBefore = *counts;
             m_cullingStaticBefore = staticCount;
             const auto& view = registry.get<GlobalTransform>(camera);
-            auto cube = frame.assets.instantiateScene(frame.world, frame.types, assets::engine::cube, {});
+            auto cube = instantiateLoaded(frame.world, assets::engine::cube);
             if (!cube)
                 return std::unexpected{ describe(cube.error()) };
             registry.get<Transform>(*cube).location = view.location() - view.forward() * 5.0f;
@@ -1417,7 +1429,7 @@ private:
                 return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
             if (auto loaded = m_engine->loadScene(*scene); !loaded)
                 return std::unexpected{ std::format("loading the scene again: {}", describe(loaded.error())) };
-            m_engine->assets().waitForAssets();
+            m_engine->waitForAssets();
             const auto slots = m_engine->assets().slotCount();
             if (slots != m_loadedSlots)
                 return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
@@ -1432,7 +1444,8 @@ private:
     // and the library holds as many slots as before the scene loaded. That frame loads the scene again without
     // waiting, resets it at once and loads it once more: each request finds its load still running and takes its slot
     // over, starting no new job. Frames render while they publish, until resetWaitFrame waits for them: no slot may
-    // stay pending.
+    // stay pending. The helmet's model loads among them: its holder has no entities until the model has published
+    // (serialize::PendingInstance), and has them after the wait.
     // Validation (the run's exit code) covers the uploads that finish after a reset. Called once per frame at the safe
     // point, before the engine publishes the finished requests.
     auto checkResetDuringLoad() -> std::expected<void, std::string>
@@ -1454,6 +1467,8 @@ private:
             m_resetInFlight = assets.jobsInFlight();
             if (m_resetInFlight == 0)
                 return std::unexpected{ "no request was in flight at the first frame: the scene's assets published before the reset" };
+            if (auto waiting = checkHelmetWaits(true); !waiting)
+                return waiting;
             m_engine->newScene();
             m_helmet = {};
         }
@@ -1474,15 +1489,44 @@ private:
             if (const auto inFlight = assets.jobsInFlight(); inFlight != m_takeOverInFlight)
                 return std::unexpected{ std::format("{} requests in flight after a reset and a load, {} before: the running loads were not taken over",
                     inFlight, m_takeOverInFlight) };
+            if (auto waiting = checkHelmetWaits(true); !waiting)
+                return waiting;
         }
         else if (m_frame == resetWaitFrame)
         {
-            assets.waitForAssets();
+            m_engine->waitForAssets();
             if (const auto pending = assets.pendingCount(); pending != 0 || assets.jobsInFlight() != 0)
                 return std::unexpected{ std::format("{} asset slots still pending and {} requests in flight after waitForAssets", pending, assets.jobsInFlight()) };
+            if (auto placed = checkHelmetWaits(false); !placed)
+                return placed;
             std::println("Reset during load verified: {} requests dropped by a reset, {} taken over by a load after another; none pending after the wait",
                 m_resetInFlight, m_takeOverInFlight);
         }
+        return {};
+    }
+
+    // --reset-during-load: whether the holder of the helmet's model instance still waits for its model ('waits'): it
+    // is marked (serialize::PendingInstance) and has no entities; or it has them.
+    auto checkHelmetWaits(bool waits) const -> std::expected<void, std::string>
+    {
+        auto& registry = m_world->registry();
+        world::Entity holder;
+        for (auto&& [entity, name] : registry.view<Name>().each())
+        {
+            if (name.name == "DamagedHelmet")
+                holder = world::Entity{ entity };
+        }
+        if (!holder || !registry.has<serialize::SceneInstance>(holder))
+            return std::unexpected{ std::format("{} has no DamagedHelmet holding a scene instance", m_options.sceneFile) };
+        const bool marked = registry.has<serialize::PendingInstance>(holder);
+        const bool members = static_cast<bool>(registry.get<Children>(holder).first);
+        if (waits && (!marked || members))
+            return std::unexpected{ "the helmet's instance did not wait for its model: its entities exist before the model published" };
+        // Its scene's request is one of the requests in flight that the reset drops or the load takes over
+        if (waits && registry.get<serialize::SceneInstance>(holder).scene.state() != assets::AssetState::Pending)
+            return std::unexpected{ "the helmet's instance is marked, but its scene is not pending" };
+        if (!waits && (marked || !members))
+            return std::unexpected{ "the helmet's instance has no entities after waitForAssets" };
         return {};
     }
 
@@ -1735,7 +1779,7 @@ auto runScene(const Options& options) -> int
     // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load resets
     // the world while they load
     if (!options.resetDuringLoad)
-        (*engine)->assets().waitForAssets();
+        (*engine)->waitForAssets();
 
     auto exitCode = (*engine)->run();
     engine->reset(); // The shell has finished with the result
