@@ -320,6 +320,24 @@ TEST_SUITE("render_passes::detail::packLighting")
         CHECK(uniforms.brdfLut.sampler.index == 3);
     }
 
+    TEST_CASE("a scene without an environment gets the black cube for its maps")
+    {
+        const InstanceStore instances;
+        FrameScene scene{ .instances = instances };
+        const aegis::rhi::TextureDescriptor blackCube{ { 7 }, { 8 } };
+        const auto none = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, { { 6 }, { 3 } }, blackCube);
+        CHECK(none.irradiance.image.index == 7);
+        CHECK(none.irradiance.sampler.index == 8);
+        CHECK(none.prefiltered.image.index == 7);
+        CHECK(none.prefiltered.sampler.index == 8);
+        CHECK(none.brdfLut.image.index == 6);
+
+        scene.environment.irradiance = aegis::rhi::TextureDescriptor{ { 4 }, { 1 } };
+        const auto half = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, blackCube);
+        CHECK(half.irradiance.image.index == 4);
+        CHECK(half.prefiltered.image.index == 7);
+    }
+
     TEST_CASE("points at the light buffer and counts the lights that fit, point lights first")
     {
         const InstanceStore instances;
@@ -353,7 +371,7 @@ TEST_SUITE("render_passes::detail::packLighting")
         scene.pointLights.resize(2);
         const LightClusterInput clusters{ .clusters = 0x2000, .indices = 0x3000, .extent = { 800.0f, 600.0f } };
 
-        const auto clustered = packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters);
+        const auto clustered = packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, {}, clusters);
         CHECK(clustered.lightClusters == 0x2000);
         CHECK(clustered.lightIndices == 0x3000);
         CHECK(clustered.clusterExtent.x == 800.0f);
@@ -365,10 +383,10 @@ TEST_SUITE("render_passes::detail::packLighting")
 
         // Not given (the setting is off), no lights or no camera: a loop over every light.
         CHECK(packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor).lightClusters == 0);
-        CHECK(packLighting(scene, 1, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
-        CHECK(packLighting(scene, 0, 0x1000, 0, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
+        CHECK(packLighting(scene, 1, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, {}, clusters).lightClusters == 0);
+        CHECK(packLighting(scene, 0, 0x1000, 0, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, {}, clusters).lightClusters == 0);
         scene.pointLights.clear();
-        CHECK(packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, clusters).lightClusters == 0);
+        CHECK(packLighting(scene, 0, 0x1000, 16, 1.0f, LightingViewMode::SceneColor, std::nullopt, {}, {}, clusters).lightClusters == 0);
     }
 
     TEST_CASE("the lights a view shades with are the point and spot lights that fit in the buffer")

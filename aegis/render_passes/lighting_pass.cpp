@@ -4,7 +4,6 @@ module;
 module aegis.render_passes;
 import std;
 import aegis.assets;
-import aegis.core;
 import aegis.rhi;
 import aegis.math;
 
@@ -94,6 +93,11 @@ auto LightingPass::createResources(render_graph::ResourcePool& pool) -> std::exp
         return std::unexpected{ brdfLut.error() };
     m_brdfLut = std::move(*brdfLut);
 
+    auto blackCube = m_pipelines.blackCube(pool.device());
+    if (!blackCube)
+        return std::unexpected{ blackCube.error() };
+    m_blackCube = std::move(*blackCube);
+
     if (m_shadowView)
     {
         // A fetch compares the point's depth with the four nearest texels and blends the results: bilinear PCF. A point
@@ -113,26 +117,9 @@ auto LightingPass::createResources(render_graph::ResourcePool& pool) -> std::exp
     return {};
 }
 
-auto LightingPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
-{
-    const auto& environment = m_scene.current().environment;
-    if (!environment.irradiance || !environment.prefiltered)
-    {
-        static bool reported{ false };
-        if (!std::exchange(reported, true))
-            log::warn("Lighting: the scene has no aegis::Sky with an environment; skipping lighting");
-    }
-    return {};
-}
-
 auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& scene = m_scene.current();
-    const auto& environment = scene.environment;
-    // Without one, prepare warned.
-    if (!environment.irradiance || !environment.prefiltered)
-        return;
-
     // The light update pass grew the buffer for this frame's lights.
     const auto lightCapacity = static_cast<std::uint32_t>(pool.bufferSize(m_lights) / sizeof(LightData));
     std::optional<detail::ShadowMapInput> shadow;
@@ -159,7 +146,7 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
         };
     }
     const auto uniforms = detail::packLighting(scene, m_view, pool.bufferAddress(m_lights), lightCapacity,
-        m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor(), clusters);
+        m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor(), m_blackCube->descriptor(), clusters);
     pool.write(m_uniforms, std::as_bytes(std::span{ &uniforms, 1 }));
 
     const LightingConstants constants{
@@ -306,7 +293,7 @@ auto packLights(const FrameScene& scene) -> std::vector<LightData>
 
 auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights, std::uint32_t lightCapacity,
     float ambientOcclusionFactor, LightingViewMode viewMode, std::optional<ShadowMapInput> shadow,
-    rhi::TextureDescriptor brdfLut, std::optional<LightClusterInput> clusters) -> LightingUniforms
+    rhi::TextureDescriptor brdfLut, rhi::TextureDescriptor blackCube, std::optional<LightClusterInput> clusters) -> LightingUniforms
 {
     const auto pointCount = std::min(static_cast<std::uint32_t>(scene.pointLights.size()), lightCapacity);
     const auto spotCount = std::min(static_cast<std::uint32_t>(scene.spotLights.size()), lightCapacity - pointCount);
@@ -316,8 +303,8 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
         .spotLightCount = spotCount,
         .ambientOcclusionFactor = ambientOcclusionFactor,
         .viewMode = viewMode,
-        .irradiance = scene.environment.irradiance.value_or(rhi::TextureDescriptor{}),
-        .prefiltered = scene.environment.prefiltered.value_or(rhi::TextureDescriptor{}),
+        .irradiance = scene.environment.irradiance.value_or(blackCube),
+        .prefiltered = scene.environment.prefiltered.value_or(blackCube),
         .brdfLut = brdfLut,
     };
     if (const auto camera = scene.camera(view))

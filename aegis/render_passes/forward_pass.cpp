@@ -55,10 +55,9 @@ auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // Without an environment the lighting pass wrote no lighting block to shade with (its prepare warned).
     const auto& scene = m_scene.current();
     const auto camera = scene.camera(m_view);
-    if (!camera || !scene.environment.irradiance || !scene.environment.prefiltered)
+    if (!camera)
         return;
 
     const auto& cmd = frameInfo.cmd;

@@ -13,8 +13,7 @@ export namespace aegis::render_passes
 ///        its render systems draw with the forward technique (StaticMeshRenderSystem's blended draw batches, on both
 ///        geometry paths). They shade with the view's lighting block, which its LightingPass wrote this frame
 ///        ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps
-///        that block names. Like the lighting pass, it draws nothing without a camera for its view or an environment in
-///        the scene.
+///        that block names. It draws nothing without a camera for its view.
 class ForwardPass : public render_graph::RenderPass
 {
 public:
