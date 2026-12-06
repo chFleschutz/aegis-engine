@@ -289,6 +289,14 @@ private:
                 return std::unexpected{ read.error() };
         }
 
+        // TANGENT is optional; MeshPreprocessor generates tangents without it (and ignores it without NORMAL).
+        if (const auto* tangent = primitive.findAttribute("TANGENT"); tangent != primitive.attributes.end())
+        {
+            const auto toVec4 = [](fastgltf::math::fvec4 v) { return math::Float4{ v.x(), v.y(), v.z(), v.w() }; };
+            if (auto read = readAccessor<fastgltf::math::fvec4>(tangent->accessorIndex, name, "TANGENT", input.tangents, toVec4); !read)
+                return std::unexpected{ read.error() };
+        }
+
         if (const auto* uv = primitive.findAttribute("TEXCOORD_0"); uv != primitive.attributes.end())
         {
             const auto toVec2 = [](fastgltf::math::fvec2 v) { return math::Float2{ v.x(), v.y() }; };

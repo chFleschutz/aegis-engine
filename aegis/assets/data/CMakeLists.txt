@@ -11,7 +11,7 @@ target_link_libraries(
         # AssetRef is a reflected field kind
         aegis-reflect
         aegis-rhi-types
-    PRIVATE fastgltf glaze::glaze ktx meshoptimizer stb tinyobjloader xxhash
+    PRIVATE fastgltf glaze::glaze ktx meshoptimizer mikktspace stb tinyobjloader xxhash
 )
 
 target_sources(

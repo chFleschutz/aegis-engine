@@ -26,7 +26,11 @@ public:
         std::vector<math::Float3> normals;   // Optional, one per position; missing normals are generated flat (per triangle)
         std::vector<math::Float2> uvs;       // Optional; missing entries become (0, 0)
         std::vector<math::Float3> colors;    // Optional; missing entries become white
-        std::vector<std::uint32_t> indices;  // Optional; empty means the vertices in order
+        /// Optional, one per position: xyz the tangent, w the bitangent sign (±1), as glTF's TANGENT. Missing tangents
+        /// are generated: MikkTSpace ones from the uvs, or without uvs any unit tangent perpendicular to the normal.
+        /// Ignored when normals are missing (glTF's rule: they belong to the authored normals).
+        std::vector<math::Float4> tangents;
+        std::vector<std::uint32_t> indices; // Optional; empty means the vertices in order
         Topology topology{ Topology::TriangleList };
 
         float overdrawThreshold{ 1.05f };
@@ -37,9 +41,9 @@ public:
         float coneWeight{ 0.0f };
     };
 
-    /// @brief Deduplicates vertices, optimizes for vertex cache / overdraw / fetch, computes bounds,
-    ///        and builds meshlets.
-    /// @return ErrorCode::InvalidData for missing positions, a normal count that is neither 0 nor the position count, an out-of-range
+    /// @brief Gives every vertex a normal and a tangent, deduplicates vertices, optimizes for vertex cache / overdraw /
+    ///        fetch, computes bounds, and builds meshlets.
+    /// @return ErrorCode::InvalidData for missing positions, a normal or tangent count that is neither 0 nor the position count, an out-of-range
     ///         index, a vertex or index count that is not a whole number of triangles (a list
     ///         count not a multiple of 3, a strip or fan with fewer than 3), or meshlet limits the
     ///         mesh shader cannot hold.

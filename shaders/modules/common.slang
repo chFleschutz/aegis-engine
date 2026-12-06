@@ -45,6 +45,7 @@ namespace common
         public float3 normal;
         public float2 uv;
         public float3 color;
+        public float4 tangent; // xyz the tangent, w the bitangent sign (±1): bitangent = cross(normal, tangent.xyz) * w
     }
 
     /// assets::BoundingSphere
