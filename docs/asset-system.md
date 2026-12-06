@@ -469,8 +469,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Upload budget (#598):* one `update()` uploads up to `AssetLibrary::Desc::uploadBudget` bytes (default 64 MB,
     the staging ring's size). It counts the staging bytes it queued (`rhi::Device::queuedUploadBytes`), not time, so
     the result is the same on every machine. Once the budget is reached it stops, and the jobs left go on in the next
-    update. A model uploads one part per `AssetUpload::stage` call (`assets::ModelUpload`: its meshes, then its
-    textures, then its materials, one at a time). It resumes where it stopped and publishes once its last part is done,
+    update. A model uploads one part per `AssetUpload::stage` call (`assets::ModelUpload`: its textures, then its
+    meshes, then its materials, one at a time). It resumes where it stopped and publishes once its last part is done,
     so its slots leave Pending together. The first upload of an update goes whatever its size: a part larger than the
     budget uploads whole, and is logged at info. `load` and `waitForAssets()` ignore the budget.
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
