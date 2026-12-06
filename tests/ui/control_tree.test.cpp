@@ -267,3 +267,93 @@ TEST_SUITE("ui::ControlTree::moveControl")
         CHECK(parent.parent() == &tree.root());
     }
 }
+
+TEST_SUITE("ui::ControlTree lookup")
+{
+    // Root > Hud (a Row) > Score, Lives; Root > Menu; Root > (no name) > Score
+    struct Hud
+    {
+        ControlTree tree;
+        Control* hud{ nullptr };
+        Control* score{ nullptr };
+        Control* lives{ nullptr };
+        Control* menu{ nullptr };
+    };
+
+    auto makeHud() -> Hud
+    {
+        Hud result;
+        result.tree.root().setName("Root");
+        auto& hud = result.tree.root().emplaceChild<Row>();
+        hud.setName("Hud");
+        auto& score = hud.emplaceChild<Control>();
+        score.setName("Score");
+        score.setId(ControlId{ 3 });
+        auto& lives = hud.emplaceChild<Control>();
+        lives.setName("Lives");
+        lives.setId(ControlId{ 4 });
+        auto& menu = result.tree.root().emplaceChild<Control>();
+        menu.setName("Menu");
+        // Made in code without a name: an empty name in a path must not reach it
+        result.tree.root().emplaceChild<Control>().emplaceChild<Control>().setName("Score");
+        result.hud = &hud;
+        result.score = &score;
+        result.lives = &lives;
+        result.menu = &menu;
+        return result;
+    }
+
+    TEST_CASE("finds a control by its path below the root")
+    {
+        const Hud hud = makeHud();
+        CHECK(hud.tree.find("Hud") == hud.hud);
+        CHECK(hud.tree.find("Hud/Score") == hud.score);
+        CHECK(hud.tree.find("Hud/Lives") == hud.lives);
+        CHECK(hud.tree.find("Menu") == hud.menu);
+        CHECK(hud.tree.find("") == &hud.tree.root());
+    }
+
+    TEST_CASE("finds nothing for a missing name, the root's name or an empty name in the path")
+    {
+        const Hud hud = makeHud();
+        CHECK(hud.tree.find("Hud/Ammo") == nullptr);
+        CHECK(hud.tree.find("Score") == nullptr);
+        CHECK(hud.tree.find("Root/Hud") == nullptr);
+        CHECK(hud.tree.find("Hud//Score") == nullptr);
+        CHECK(hud.tree.find("/Hud") == nullptr);
+        CHECK(hud.tree.find("/Score") == nullptr);
+        CHECK(hud.tree.find("Hud/") == nullptr);
+    }
+
+    TEST_CASE("finds a control by its control ID")
+    {
+        Hud hud = makeHud();
+        hud.tree.root().setId(ControlId{ 1 });
+        CHECK(hud.tree.find(ControlId{ 1 }) == &hud.tree.root());
+        CHECK(hud.tree.find(ControlId{ 3 }) == hud.score);
+        CHECK(hud.tree.find(ControlId{ 4 }) == hud.lives);
+        CHECK(hud.tree.find(ControlId{ 99 }) == nullptr);
+        CHECK(hud.tree.find(ControlId{}) == nullptr); // The Hud and the Menu have none
+    }
+
+    TEST_CASE("finds a control of a type and nothing of another")
+    {
+        const Hud hud = makeHud();
+        CHECK(hud.tree.find<Row>("Hud") == hud.hud);
+        CHECK(hud.tree.find<Control>("Hud") == hud.hud);
+        CHECK(hud.tree.find<Column>("Hud") == nullptr);
+        CHECK(hud.tree.find<Row>("Hud/Score") == nullptr);
+        CHECK(hud.tree.find<Row>("Ammo") == nullptr);
+    }
+
+    TEST_CASE("takes a root of another type")
+    {
+        auto margin = std::make_unique<Margin>();
+        margin->setMargins({ 10.0f, 10.0f, 10.0f, 10.0f });
+        ControlTree tree{ std::move(margin), ScaleSettings{ .mode = ScaleMode::Dpi } };
+        auto& child = tree.root().emplaceChild<Control>();
+        tree.layout({ 200.0f, 100.0f });
+        CHECK(tree.find<Margin>("") == &tree.root());
+        checkRect(child, 10.0f, 10.0f, 180.0f, 80.0f);
+    }
+}
