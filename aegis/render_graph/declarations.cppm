@@ -19,7 +19,7 @@ struct ResourceDescription
 
     std::string_view name;
     Kind kind;
-    Usage usage;
+    Access access;
     std::optional<rhi::Format> format; // Textures only
 };
 
@@ -31,7 +31,7 @@ struct ResourceDescription
 ///        in the order the passes declared them. Needs no device, so a graph can be declared and planned
 ///        without one. Passes declare in their constructor; the declarations stay unchanged once compiled.
 ///
-/// A pass's reads and writes follow from its declarations: an access is a write when its Usage writes
+/// A pass's reads and writes follow from its declarations: an access is a write when its kind writes
 /// (detail::isWrite) or when it creates the resource.
 ///
 /// Passes declared inside a scope (beginScope) form a subgraph of their own, such as one view's scene passes: the
@@ -62,7 +62,7 @@ public:
     struct Entry
     {
         std::string name;
-        Usage usage;
+        Access access;
         Info info;
         std::uint32_t pass; // The pass that made the declaration
         /// @brief The scope the pass was declared in. A created resource's name already includes it; a reference
@@ -89,25 +89,25 @@ public:
 
     /// @brief Declares a texture the current pass creates. Names are unique among created resources (a scoped
     ///        resource's is its scoped name).
-    auto addTexture(std::string_view name, Usage usage, const TextureDesc& desc) -> ResourceId;
+    auto addTexture(std::string_view name, Access access, const TextureDesc& desc) -> ResourceId;
     /// @brief Declares a buffer the current pass creates. Names are unique among created resources.
-    auto addBuffer(std::string_view name, Usage usage, const BufferDesc& desc) -> ResourceId;
+    auto addBuffer(std::string_view name, Access access, const BufferDesc& desc) -> ResourceId;
     /// @brief Declares a texture owned outside the graph, which the current pass accesses. The owner binds the
     ///        image with FrameGraph::bind; other passes reach it with addReference.
-    auto importTexture(std::string_view name, Usage usage, const ImportedTextureDesc& desc) -> ResourceId;
+    auto importTexture(std::string_view name, Access access, const ImportedTextureDesc& desc) -> ResourceId;
     /// @brief Declares a buffer owned outside the graph, which the current pass accesses. The owner binds the
     ///        buffer with FrameGraph::bind; other passes reach it with addReference.
-    auto importBuffer(std::string_view name, Usage usage, const ImportedBufferDesc& desc) -> ResourceId;
+    auto importBuffer(std::string_view name, Access access, const ImportedBufferDesc& desc) -> ResourceId;
     /// @brief Declares an access of the current pass to a resource another pass creates or imports, found by
     ///        name at compile time. A name with a '/' is a full name (scopedName) and finds that resource as
     ///        written, from any scope or none (so a scoped resource whose own name has a '/' is reached only by
     ///        its full name). Any other name, inside a scope, finds the scope's resource of that name if there
     ///        is one, else the unscoped one.
-    auto addReference(std::string_view name, Usage usage) -> ResourceId;
+    auto addReference(std::string_view name, Access access) -> ResourceId;
     /// @brief Declares a read of the previous frame's image of the history pair 'name' (a texture created with
     ///        Lifetime::History). The returned id is that image in the ResourcePool, a different one each
     ///        frame. It orders the pass against no other: the pass creating the pair may read it too.
-    auto addHistoryReference(std::string_view name, Usage usage) -> ResourceId;
+    auto addHistoryReference(std::string_view name, Access access) -> ResourceId;
 
     [[nodiscard]] auto entries() const noexcept -> std::span<const Entry> { return m_entries; }
     [[nodiscard]] auto passCount() const noexcept -> std::uint32_t { return static_cast<std::uint32_t>(m_passNames.size()); }
@@ -128,7 +128,7 @@ public:
     [[nodiscard]] auto find(std::string_view name) const -> std::optional<ResourceId>;
 
 private:
-    auto add(std::string_view name, Usage usage, Info info) -> ResourceId;
+    auto add(std::string_view name, Access access, Info info) -> ResourceId;
 
     std::vector<Entry> m_entries;
     std::vector<std::string> m_passNames;
@@ -151,7 +151,7 @@ struct GraphPlan
     std::vector<rhi::BufferUsage> bufferUsage;
     /// @brief Per entry: some pass writes a created buffer from the CPU.
     std::vector<bool> hostWritten;
-    /// @brief Per entry: some pass reads a created buffer from the CPU (Usage::HostRead).
+    /// @brief Per entry: some pass reads a created buffer from the CPU (access::hostRead).
     std::vector<bool> hostRead;
     /// @brief Per entry: the access is to the previous frame's image of a history pair.
     std::vector<bool> previous;
@@ -170,13 +170,13 @@ export namespace aegis::render_graph::detail
 ///         - two resources have the same name,
 ///         - a reference names nothing (in its scope or outside any),
 ///         - a history reference names a texture that is no history pair, or writes,
-///         - an access uses a Usage its resource's kind does not support (a buffer usage on a texture or the
-///           reverse),
-///         - a Usage::HostRead declaration names a buffer that is not a per-frame one the graph creates, a buffer
+///         - an access is of a kind its resource does not support (a buffer usage on a texture or the reverse),
+///         - an access::hostRead declaration names a buffer that is not a per-frame one the graph creates, a buffer
 ///           is declared with both HostRead and HostWrite, or a GPU access of a buffer is declared after its
 ///           HostRead,
-///         - one pass accesses a resource twice, in two usages one barrier can't prepare (its barriers are all
-///           recorded before it runs; a storage read and write merge into the write), or
+///         - one pass accesses a resource twice, in two accesses one barrier can't prepare (its barriers are all
+///           recorded before it runs; two accesses of one kind merge, joining their stages, and a storage read and
+///           write merge into the write), or
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
 

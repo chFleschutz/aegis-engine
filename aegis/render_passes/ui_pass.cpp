@@ -15,12 +15,12 @@ UiPass::UiPass(render_graph::ResourceDeclarations& declarations, Desc desc) :
     // Onto the frame's target the reads only order the scene passes first and ready each "Final" to be shown.
     for (const auto& final : desc.finals)
     {
-        m_finals.push_back(declarations.addReference(final, desc.targetFormat ? render_graph::Usage::SampledFragment : render_graph::Usage::ColorAttachment));
+        m_finals.push_back(declarations.addReference(final, desc.targetFormat ? render_graph::access::sampledFragment : render_graph::access::colorAttachment));
         if (!desc.targetFormat)
             break; // Drawn over: only the first
     }
     if (desc.targetFormat)
-        m_target = render_graph::declareFrameTarget(declarations, render_graph::Usage::ColorAttachment, *desc.targetFormat);
+        m_target = render_graph::declareFrameTarget(declarations, render_graph::access::colorAttachment, *desc.targetFormat);
 }
 
 auto UiPass::name() const -> std::string_view

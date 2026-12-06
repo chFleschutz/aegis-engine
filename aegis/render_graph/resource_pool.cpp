@@ -242,7 +242,7 @@ auto ResourcePool::read(ResourceId handle) const -> std::span<const std::byte>
 {
     std::ignore = bufferOffset(handle); // Asserts outside a recorded frame
     const auto* created = std::get_if<CreatedBuffer>(&m_created[actual(handle)]);
-    assert(created && created->memory == rhi::MemoryUsage::CpuRead && "Frame graph buffer is not declared with Usage::HostRead");
+    assert(created && created->memory == rhi::MemoryUsage::CpuRead && "Frame graph buffer is not declared with access::hostRead");
     return created->hostCopy;
 }
 

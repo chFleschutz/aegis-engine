@@ -15,9 +15,9 @@ public:
     static constexpr rhi::Extent2D fixedExtent{ 128, 64 };
 
     explicit OutputProbePass(render_graph::ResourceDeclarations& declarations) :
-        m_texture{ declarations.addTexture("ProbeOutput", render_graph::Usage::ColorAttachment,
+        m_texture{ declarations.addTexture("ProbeOutput", render_graph::access::colorAttachment,
             { .format = rhi::Format::RGBA8_UNORM, .outputScale = 0.5f, .mipLevels = rhi::Image::fullMipChain, .usage = rhi::ImageUsage::Sampled }) },
-        m_fixed{ declarations.addTexture("ProbeFixed", render_graph::Usage::ColorAttachment,
+        m_fixed{ declarations.addTexture("ProbeFixed", render_graph::access::colorAttachment,
             { .format = rhi::Format::RGBA8_UNORM, .extent = fixedExtent }) }
     {
     }
@@ -144,10 +144,10 @@ public:
     static constexpr rhi::Extent2D totalExtent{ 16, 16 };
 
     explicit AccumulatePass(render_graph::ResourceDeclarations& declarations) :
-        m_history{ declarations.addTexture("History", render_graph::Usage::StorageWrite,
+        m_history{ declarations.addTexture("History", render_graph::access::storageWriteCompute,
             { .format = rhi::Format::RGBA16_SFLOAT, .lifetime = render_graph::Lifetime::History }) },
-        m_previous{ declarations.addHistoryReference("History", render_graph::Usage::StorageRead) },
-        m_total{ declarations.addTexture("Total", render_graph::Usage::StorageWrite,
+        m_previous{ declarations.addHistoryReference("History", render_graph::access::storageReadCompute) },
+        m_total{ declarations.addTexture("Total", render_graph::access::storageWriteCompute,
             { .format = rhi::Format::RGBA16_SFLOAT, .extent = totalExtent, .usage = rhi::ImageUsage::TransferSrc, .lifetime = render_graph::Lifetime::Persistent }) }
     {
     }
@@ -217,9 +217,9 @@ class ExportPass : public render_graph::RenderPass
 {
 public:
     explicit ExportPass(render_graph::ResourceDeclarations& declarations) :
-        m_source{ declarations.addReference("History", render_graph::Usage::TransferSrc) },
-        m_export{ declarations.importTexture("Export", render_graph::Usage::TransferDst,
-            { .format = rhi::Format::RGBA16_SFLOAT, .after = render_graph::Usage::TransferSrc }) }
+        m_source{ declarations.addReference("History", render_graph::access::transferSrc) },
+        m_export{ declarations.importTexture("Export", render_graph::access::transferDst,
+            { .format = rhi::Format::RGBA16_SFLOAT, .after = render_graph::access::transferSrc }) }
     {
     }
 
@@ -381,8 +381,8 @@ class ReadbackPass : public render_graph::RenderPass
 {
 public:
     explicit ReadbackPass(render_graph::ResourceDeclarations& declarations) :
-        m_frameNumber{ declarations.addBuffer("FrameNumber", render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t), .perFrame = true }) },
-        m_readback{ declarations.addReference("FrameNumber", render_graph::Usage::HostRead) }
+        m_frameNumber{ declarations.addBuffer("FrameNumber", render_graph::access::storageWriteCompute, { .size = sizeof(std::uint32_t), .perFrame = true }) },
+        m_readback{ declarations.addReference("FrameNumber", render_graph::access::hostRead) }
     {
     }
 

@@ -39,15 +39,15 @@ struct PlannedResource
     ResourceKind kind;
     Lifetime lifetime{ Lifetime::Frame }; // Of an image the graph creates
     bool imported{ false };
-    std::optional<Usage> before; // Imported: its last access when the frame starts
-    std::optional<Usage> after;  // Imported: the access it is left ready for
+    std::optional<Access> before; // Imported: its last access when the frame starts
+    std::optional<Access> after;  // Imported: the access it is left ready for
 };
 
 /// @brief One access of a resource by a pass, in the order the pass performs them.
-struct Access
+struct PassAccess
 {
     std::uint32_t resource; // A created entry (references already resolved)
-    Usage usage;
+    Access access;
     bool previous{ false }; // Of a history pair: the previous frame's image, not the current one
 };
 
@@ -56,8 +56,8 @@ struct Access
 struct Transition
 {
     std::uint32_t resource;
-    std::optional<Usage> from;
-    Usage to;
+    std::optional<Access> from;
+    Access to;
     /// @brief The barrier is for the previous frame's image of a history pair.
     bool previous{ false };
     /// @brief 'from' is an access of the previous frame. A fresh image has none: the graph then transitions it
@@ -65,7 +65,7 @@ struct Transition
     bool crossFrame{ false };
     /// @brief Other reads the barrier also waits for: reads since the last barrier, in other states than 'from',
     ///        that needed no barrier of their own. Usually empty.
-    std::vector<Usage> alsoAfter;
+    std::vector<Access> alsoAfter;
 
     auto operator==(const Transition&) const -> bool = default;
 };
@@ -93,13 +93,13 @@ struct Transition
 ///   the end of the frame (planEndOfFrame), after every pass, since the pass reading the buffer may write it too.
 ///   The CPU reads it before the next submission of its frame slot, so it orders nothing for the next frame: the
 ///   buffer's first access synchronizes with its last GPU access.
-[[nodiscard]] auto planTransitions(std::span<const std::vector<Access>> passes,
+[[nodiscard]] auto planTransitions(std::span<const std::vector<PassAccess>> passes,
     std::span<const PlannedResource> resources) -> std::vector<std::vector<Transition>>;
 
-/// @brief The barriers recorded after the last pass: each buffer declared with Usage::HostRead is made visible to
+/// @brief The barriers recorded after the last pass: each buffer declared with access::hostRead is made visible to
 ///        the host after its last GPU access, and each imported resource the frame accessed is left ready for its
 ///        'after' access. Like the frame's barriers, they also wait for the reads since the last barrier
 ///        ('alsoAfter'); an imported resource also gets one, from and to the same state, when such reads are left.
-[[nodiscard]] auto planEndOfFrame(std::span<const std::vector<Access>> passes,
+[[nodiscard]] auto planEndOfFrame(std::span<const std::vector<PassAccess>> passes,
     std::span<const PlannedResource> resources) -> std::vector<Transition>;
 }

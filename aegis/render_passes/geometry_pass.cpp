@@ -10,7 +10,7 @@ namespace aegis::render_passes
 auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
 {
     graph.addPass("Spot Shadow Atlas", [](render_graph::ResourceDeclarations& declarations) {
-        const auto atlas = declarations.addTexture(names::spotShadowAtlas, render_graph::Usage::DepthAttachment,
+        const auto atlas = declarations.addTexture(names::spotShadowAtlas, render_graph::access::depthAttachment,
             { .format = GeometryPass::depthFormat, .extent = spotShadowAtlasExtent });
         return [atlas](render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) {
             // Each spot shadow view clears its own tile too; this clears the tiles no view draws, and gives the atlas
@@ -36,18 +36,18 @@ GeometryPass::GeometryPass(render_graph::ResourceDeclarations& declarations, con
     if (technique == Technique::GBuffer)
     {
         m_gBuffer = std::ranges::to<std::vector>(declareGBuffer(declarations));
-        m_previousModels = declarations.addBuffer(names::previousModels, render_graph::Usage::HostWrite,
+        m_previousModels = declarations.addBuffer(names::previousModels, render_graph::access::hostWrite,
             { .size = sizeof(math::Float3x4) * initialPreviousModelCapacity, .perFrame = true });
     }
     m_depth = declareDepth(declarations, m_tile);
-    m_cameraData = declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead);
+    m_cameraData = declarations.addReference(names::cameraData, render_graph::access::shaderRead);
 }
 
 auto GeometryPass::declareGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>
 {
     std::array<render_graph::ResourceId, gBufferFormats.size()> textures;
     for (std::size_t i = 0; i < textures.size(); ++i)
-        textures[i] = declarations.addTexture(gBufferNames[i], render_graph::Usage::ColorAttachment, { .format = gBufferFormats[i] });
+        textures[i] = declarations.addTexture(gBufferNames[i], render_graph::access::colorAttachment, { .format = gBufferFormats[i] });
     return textures;
 }
 
@@ -55,15 +55,15 @@ auto GeometryPass::referenceGBuffer(render_graph::ResourceDeclarations& declarat
 {
     std::array<render_graph::ResourceId, gBufferFormats.size()> textures;
     for (std::size_t i = 0; i < textures.size(); ++i)
-        textures[i] = declarations.addReference(gBufferNames[i], render_graph::Usage::ColorAttachment);
+        textures[i] = declarations.addReference(gBufferNames[i], render_graph::access::colorAttachment);
     return textures;
 }
 
 auto GeometryPass::declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile) -> render_graph::ResourceId
 {
     if (tile)
-        return declarations.addReference(tile->texture, render_graph::Usage::DepthAttachment);
-    return declarations.addTexture(names::depth, render_graph::Usage::DepthAttachment, { .format = depthFormat });
+        return declarations.addReference(tile->texture, render_graph::access::depthAttachment);
+    return declarations.addTexture(names::depth, render_graph::access::depthAttachment, { .format = depthFormat });
 }
 
 auto GeometryPass::depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D

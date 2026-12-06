@@ -11,14 +11,14 @@ import aegis.rhi;
 export namespace aegis::render_graph
 {
 /// @brief The name of the imported texture behind the renderer's target for the frame (swapchain image or offscreen
-///        target): FrameGraph::execute binds it every frame. It arrives in Usage::ColorAttachment and the graph leaves
+///        target): FrameGraph::execute binds it every frame. It arrives in access::colorAttachment and the graph leaves
 ///        it so (renderer::Renderer's contract). Passes declare it with declareFrameTarget.
 inline constexpr std::string_view frameTarget{ "Target" };
 
 /// @brief Declares the current pass's access to the frame's target (frameTarget) of format 'format' (the renderer's,
 ///        renderer::Renderer::targetFormat()): imports it if no pass declared before has, else references it. Declare
 ///        it outside any scope.
-auto declareFrameTarget(ResourceDeclarations& declarations, Usage usage, rhi::Format format) -> ResourceId;
+auto declareFrameTarget(ResourceDeclarations& declarations, Access targetAccess, rhi::Format format) -> ResourceId;
 
 /// @brief How long one pass took: on the GPU, and recording it on the CPU.
 struct PassTiming
@@ -89,7 +89,7 @@ public:
     ///         prepared then, and the frame must not be executed.
     [[nodiscard]] auto prepare() -> std::expected<void, Error>;
 
-    /// @brief Binds 'target' (the renderer's target for this frame, in Usage::ColorAttachment) to frameTarget if a
+    /// @brief Binds 'target' (the renderer's target for this frame, in access::colorAttachment) to frameTarget if a
     ///        pass declared it, then records every pass, in order, into 'cmd' for the frame slot 'frameIndex', then the
     ///        barriers that leave imported resources as declared. Each pass gets its scope's extent (FrameInfo), and
     ///        the pool's per-frame buffers pick the slot's copy while it records. Afterwards persistent textures and

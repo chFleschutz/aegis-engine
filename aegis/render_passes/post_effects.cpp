@@ -23,13 +23,13 @@ TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations,
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::StorageRead) },
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::storageReadCompute) },
     // Depth and motion are fetched texel by texel (Texture2D::Load): a depth format has no storage view.
-    m_depth{ declarations.addReference(names::depth, render_graph::Usage::SampledCompute) },
-    m_motion{ declarations.addReference(names::motionVectors, render_graph::Usage::SampledCompute) },
-    m_temporalColor{ declarations.addTexture(names::temporalColor, render_graph::Usage::StorageWrite,
+    m_depth{ declarations.addReference(names::depth, render_graph::access::sampledCompute) },
+    m_motion{ declarations.addReference(names::motionVectors, render_graph::access::sampledCompute) },
+    m_temporalColor{ declarations.addTexture(names::temporalColor, render_graph::access::storageWriteCompute,
         { .format = rhi::Format::RGBA16_SFLOAT, .lifetime = render_graph::Lifetime::History }) },
-    m_history{ declarations.addHistoryReference(names::temporalColor, render_graph::Usage::SampledCompute) }
+    m_history{ declarations.addHistoryReference(names::temporalColor, render_graph::access::sampledCompute) }
 {
 }
 
@@ -101,10 +101,10 @@ AutoExposurePass::AutoExposurePass(render_graph::ResourceDeclarations& declarati
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
-    m_histogram{ declarations.addBuffer(names::exposureHistogram, render_graph::Usage::StorageWrite,
+    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
+    m_histogram{ declarations.addBuffer(names::exposureHistogram, render_graph::access::storageWriteCompute,
         { .size = sizeof(std::uint32_t) * exposureHistogramBins }) },
-    m_exposure{ declarations.addTexture(names::exposure, render_graph::Usage::StorageWrite,
+    m_exposure{ declarations.addTexture(names::exposure, render_graph::access::storageWriteCompute,
         { .format = rhi::Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = render_graph::Lifetime::Persistent }) }
 {
 }
@@ -183,8 +183,8 @@ BloomPass::BloomPass(render_graph::ResourceDeclarations& declarations, const Fra
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
-    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
-    m_bloom{ declarations.addTexture(names::bloom, render_graph::Usage::StorageWrite,
+    m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
+    m_bloom{ declarations.addTexture(names::bloom, render_graph::access::storageWriteCompute,
         { .format = rhi::Format::RGBA16_SFLOAT, .mipLevels = mipLevels, .usage = rhi::ImageUsage::Sampled }) }
 {
 }
@@ -302,9 +302,9 @@ TransparentPass::TransparentPass(render_graph::ResourceDeclarations& declaration
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::colorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::access::depthRead) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) }
 {
 }
 

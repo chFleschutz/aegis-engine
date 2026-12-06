@@ -14,7 +14,7 @@ namespace aegis::render_passes
 
 LightUpdatePass::LightUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
     m_scene{ scene },
-    m_lights{ declarations.addBuffer(names::lights, render_graph::Usage::HostWrite, { .size = sizeof(LightData) * initialCapacity, .perFrame = true }) }
+    m_lights{ declarations.addBuffer(names::lights, render_graph::access::hostWrite, { .size = sizeof(LightData) * initialCapacity, .perFrame = true }) }
 {
 }
 
@@ -49,25 +49,25 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     m_settings{ settings },
     m_view{ view },
     m_gBuffer{
-        declarations.addReference(names::position, render_graph::Usage::StorageRead),
-        declarations.addReference(names::normal, render_graph::Usage::StorageRead),
-        declarations.addReference(names::albedo, render_graph::Usage::StorageRead),
-        declarations.addReference(names::arm, render_graph::Usage::StorageRead),
-        declarations.addReference(names::emissive, render_graph::Usage::StorageRead),
+        declarations.addReference(names::position, render_graph::access::storageReadCompute),
+        declarations.addReference(names::normal, render_graph::access::storageReadCompute),
+        declarations.addReference(names::albedo, render_graph::access::storageReadCompute),
+        declarations.addReference(names::arm, render_graph::access::storageReadCompute),
+        declarations.addReference(names::emissive, render_graph::access::storageReadCompute),
     },
-    m_sceneColor{ declarations.addTexture(names::sceneColor, render_graph::Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT }) },
-    m_uniforms{ declarations.addBuffer(names::lightingUniforms, render_graph::Usage::HostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
-    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
-    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::Usage::ShaderRead) },
-    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::Usage::ShaderRead) }
+    m_sceneColor{ declarations.addTexture(names::sceneColor, render_graph::access::storageWriteCompute, { .format = rhi::Format::RGBA16_SFLOAT }) },
+    m_uniforms{ declarations.addBuffer(names::lightingUniforms, render_graph::access::hostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
+    m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
+    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::access::shaderRead) },
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) }
 {
     if (shadow)
     {
         m_shadowView = shadow->view;
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], render_graph::Usage::SampledCompute);
+            m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], render_graph::access::sampledCompute);
         if (shadow->spotAtlas)
-            m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::Usage::SampledCompute);
+            m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledCompute);
     }
 }
 
@@ -196,10 +196,10 @@ LightCullingPass::LightCullingPass(render_graph::ResourceDeclarations& declarati
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
-    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
-    m_clusters{ declarations.addBuffer(names::lightClusters, render_graph::Usage::StorageWrite, { .size = sizeof(LightClusterData) * lightClusterCount }) },
-    m_indices{ declarations.addBuffer(names::lightIndices, render_graph::Usage::StorageWrite,
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
+    m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
+    m_clusters{ declarations.addBuffer(names::lightClusters, render_graph::access::storageWriteCompute, { .size = sizeof(LightClusterData) * lightClusterCount }) },
+    m_indices{ declarations.addBuffer(names::lightIndices, render_graph::access::storageWriteCompute,
         { .size = sizeof(std::uint32_t) * lightClusterCount * maxClusterLights }) }
 {
 }

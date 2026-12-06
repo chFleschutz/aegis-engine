@@ -1,21 +1,22 @@
+module;
+#include <cassert>
+
 export module aegis.render_graph:resource;
 import std;
 import aegis.rhi;
 
 export namespace aegis::render_graph
 {
-/// @brief How a pass accesses a graph resource. Determines the barriers between passes and, merged
-///        over all accesses, the usage flags the resource is created with.
+/// @brief The kind of a pass's access to a graph resource. Sampled, StorageRead, StorageWrite and DepthRead name the
+///        shader stages that access the resource in an Access; the other kinds take none.
 enum class Usage
 {
     ColorAttachment, // Image, written as a color attachment
     DepthAttachment, // Image, depth tested and written
-    DepthRead,       // Image, depth tested only (read-only attachment)
-    SampledFragment, // Image, sampled in a fragment shader
-    SampledCompute,  // Image, sampled in a compute shader
-    SampledTask,     // Image, sampled in a task shader; only on a device with mesh shaders
-    StorageRead,     // Image or buffer, read as storage by a compute shader
-    StorageWrite,    // Image or buffer, written as storage by a compute shader
+    DepthRead,       // Image, depth tested only (read-only attachment); with stages, also sampled by those stages
+    Sampled,         // Image, sampled by the stages
+    StorageRead,     // Image or buffer, read as storage by the stages
+    StorageWrite,    // Image or buffer, written (and read) as storage by the stages
     ShaderRead,      // Buffer, read through its device address by any shader stage
     IndirectRead,    // Buffer, read as indirect draw arguments
     TransferSrc,     // Image or buffer, copied or blitted from
@@ -23,6 +24,61 @@ enum class Usage
     HostWrite,       // Buffer, written by the CPU through its mapping; no GPU access
     HostRead,        // Per-frame buffer, read by the CPU through its mapping after the GPU wrote it (ResourcePool::read)
 };
+}
+
+export namespace aegis::render_graph::detail
+{
+/// @brief Whether an access of this kind names shader stages (Access::stages).
+[[nodiscard]] constexpr auto takesStages(Usage usage) noexcept -> bool
+{
+    return usage == Usage::Sampled || usage == Usage::StorageRead || usage == Usage::StorageWrite || usage == Usage::DepthRead;
+}
+}
+
+export namespace aegis::render_graph
+{
+/// @brief How a pass accesses a graph resource: the kind and the shader stages that access it. Determines the
+///        barriers between passes and, merged over all accesses, the usage flags the resource is created with.
+///        The constants in render_graph::access name the common ones.
+struct Access
+{
+    Usage usage;
+    /// @brief Sampled, StorageRead and StorageWrite: the stages accessing the resource, at least one. DepthRead: the
+    ///        stages that also sample the depth image, or none for a plain read-only attachment. Other kinds: none.
+    rhi::ShaderStage stages;
+
+    constexpr Access(Usage kind, rhi::ShaderStage shaderStages) noexcept :
+        usage{ kind },
+        stages{ shaderStages }
+    {
+        assert((detail::takesStages(kind) || shaderStages == rhi::ShaderStage::None) && "This frame graph access kind takes no shader stages");
+        assert((kind == Usage::DepthRead || !detail::takesStages(kind) || shaderStages != rhi::ShaderStage::None) && "This frame graph access kind needs shader stages");
+    }
+
+    auto operator==(const Access&) const -> bool = default;
+};
+
+/// @brief The accesses passes commonly declare. A pass needing another combination of stages writes the Access,
+///        e.g. Access{ Usage::Sampled, rhi::ShaderStage::Fragment | rhi::ShaderStage::Compute }.
+namespace access
+{
+inline constexpr Access colorAttachment{ Usage::ColorAttachment, rhi::ShaderStage::None };
+inline constexpr Access depthAttachment{ Usage::DepthAttachment, rhi::ShaderStage::None };
+/// @brief A read-only depth attachment no shader samples.
+inline constexpr Access depthRead{ Usage::DepthRead, rhi::ShaderStage::None };
+inline constexpr Access sampledFragment{ Usage::Sampled, rhi::ShaderStage::Fragment };
+inline constexpr Access sampledCompute{ Usage::Sampled, rhi::ShaderStage::Compute };
+/// @brief Only on a device with mesh shaders.
+inline constexpr Access sampledTask{ Usage::Sampled, rhi::ShaderStage::Task };
+inline constexpr Access storageReadCompute{ Usage::StorageRead, rhi::ShaderStage::Compute };
+inline constexpr Access storageWriteCompute{ Usage::StorageWrite, rhi::ShaderStage::Compute };
+inline constexpr Access shaderRead{ Usage::ShaderRead, rhi::ShaderStage::None };
+inline constexpr Access indirectRead{ Usage::IndirectRead, rhi::ShaderStage::None };
+inline constexpr Access transferSrc{ Usage::TransferSrc, rhi::ShaderStage::None };
+inline constexpr Access transferDst{ Usage::TransferDst, rhi::ShaderStage::None };
+inline constexpr Access hostWrite{ Usage::HostWrite, rhi::ShaderStage::None };
+inline constexpr Access hostRead{ Usage::HostRead, rhi::ShaderStage::None };
+}
 
 /// @brief A resource declaration of one pass: an entry in the ResourcePool.
 struct ResourceId
@@ -78,18 +134,18 @@ struct ImportedTextureDesc
 {
     rhi::Format format;
     /// @brief How the image was last accessed when the frame starts; none: its contents are discarded.
-    std::optional<Usage> before;
+    std::optional<Access> before;
     /// @brief The access the graph leaves the image ready for when the frame ends.
-    Usage after;
+    Access after;
 };
 
 /// @brief An imported buffer: a buffer owned outside the graph, bound with FrameGraph::bind before a frame.
 struct ImportedBufferDesc
 {
     /// @brief How the buffer was last accessed when the frame starts; none: nothing to wait for.
-    std::optional<Usage> before;
+    std::optional<Access> before;
     /// @brief The access that follows the frame; none: nothing the frame's writes must be visible to.
-    std::optional<Usage> after;
+    std::optional<Access> after;
 };
 }
 
@@ -124,9 +180,7 @@ export namespace aegis::render_graph::detail
     case Usage::HostWrite:
         return true;
     case Usage::DepthRead:
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask:
+    case Usage::Sampled:
     case Usage::StorageRead:
     case Usage::ShaderRead:
     case Usage::IndirectRead:
@@ -156,9 +210,7 @@ enum class LayoutClass
     case Usage::DepthAttachment:
         return LayoutClass::Attachment;
     case Usage::DepthRead:
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask:
+    case Usage::Sampled:
         return LayoutClass::ReadOnly;
     case Usage::StorageRead:
     case Usage::StorageWrite:
@@ -176,18 +228,16 @@ enum class LayoutClass
     return LayoutClass::None;
 }
 
-[[nodiscard]] constexpr auto toResourceState(Usage usage) noexcept -> rhi::ResourceState
+[[nodiscard]] constexpr auto toResourceState(Access access) noexcept -> rhi::ResourceState
 {
-    switch (usage)
+    switch (access.usage)
     {
     case Usage::ColorAttachment: return rhi::ResourceState::colorAttachment;
     case Usage::DepthAttachment: return rhi::ResourceState::depthWrite;
-    case Usage::DepthRead: return rhi::ResourceState::depthRead();
-    case Usage::SampledFragment: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
-    case Usage::SampledCompute: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
-    case Usage::SampledTask: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Task);
-    case Usage::StorageRead: return rhi::ResourceState::storageRead(rhi::ShaderStage::Compute);
-    case Usage::StorageWrite: return rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+    case Usage::DepthRead: return rhi::ResourceState::depthRead(access.stages);
+    case Usage::Sampled: return rhi::ResourceState::shaderRead(access.stages);
+    case Usage::StorageRead: return rhi::ResourceState::storageRead(access.stages);
+    case Usage::StorageWrite: return rhi::ResourceState::storageWrite(access.stages);
     case Usage::ShaderRead: return rhi::ResourceState::shaderRead(rhi::ShaderStage::All);
     case Usage::IndirectRead: return rhi::ResourceState::indirectRead;
     case Usage::TransferSrc: return rhi::ResourceState::copySrc;
@@ -205,9 +255,7 @@ enum class LayoutClass
     case Usage::ColorAttachment: return rhi::ImageUsage::ColorAttachment;
     case Usage::DepthAttachment:
     case Usage::DepthRead: return rhi::ImageUsage::DepthStencilAttachment;
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask: return rhi::ImageUsage::Sampled;
+    case Usage::Sampled: return rhi::ImageUsage::Sampled;
     case Usage::StorageRead:
     case Usage::StorageWrite: return rhi::ImageUsage::Storage;
     case Usage::TransferSrc: return rhi::ImageUsage::TransferSrc;
@@ -230,9 +278,7 @@ enum class LayoutClass
     case Usage::ColorAttachment:
     case Usage::DepthAttachment:
     case Usage::DepthRead:
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask:
+    case Usage::Sampled:
     case Usage::StorageRead:
     case Usage::StorageWrite:
     case Usage::ShaderRead:
@@ -245,7 +291,7 @@ enum class LayoutClass
 
 export namespace aegis::render_graph::detail
 {
-/// @brief The enumerator's name, e.g. "ColorAttachment", for tools, logs and plan snapshots.
+/// @brief The enumerator's name, e.g. "ColorAttachment".
 [[nodiscard]] constexpr auto usageName(Usage usage) noexcept -> std::string_view
 {
     switch (usage)
@@ -253,9 +299,7 @@ export namespace aegis::render_graph::detail
     case Usage::ColorAttachment: return "ColorAttachment";
     case Usage::DepthAttachment: return "DepthAttachment";
     case Usage::DepthRead: return "DepthRead";
-    case Usage::SampledFragment: return "SampledFragment";
-    case Usage::SampledCompute: return "SampledCompute";
-    case Usage::SampledTask: return "SampledTask";
+    case Usage::Sampled: return "Sampled";
     case Usage::StorageRead: return "StorageRead";
     case Usage::StorageWrite: return "StorageWrite";
     case Usage::ShaderRead: return "ShaderRead";
@@ -268,6 +312,34 @@ export namespace aegis::render_graph::detail
     return "Unknown";
 }
 
+/// @brief The access's kind with its stages, e.g. "Sampled(Fragment|Compute)" or "ColorAttachment", for tools, logs
+///        and plan snapshots.
+[[nodiscard]] constexpr auto usageName(Access access) -> std::string
+{
+    std::string name{ usageName(access.usage) };
+    if (access.stages == rhi::ShaderStage::None)
+        return name;
+    if (access.stages == rhi::ShaderStage::All)
+        return name + "(All)";
+    constexpr std::array<std::pair<rhi::ShaderStage, std::string_view>, 5> stageNames{ {
+        { rhi::ShaderStage::Vertex, "Vertex" },
+        { rhi::ShaderStage::Fragment, "Fragment" },
+        { rhi::ShaderStage::Compute, "Compute" },
+        { rhi::ShaderStage::Task, "Task" },
+        { rhi::ShaderStage::Mesh, "Mesh" },
+    } };
+    char separator = '(';
+    for (const auto& [stage, stageName] : stageNames)
+    {
+        if ((access.stages & stage) == rhi::ShaderStage::None)
+            continue;
+        name += separator;
+        name += stageName;
+        separator = '|';
+    }
+    return name + ")";
+}
+
 /// @brief Whether an image can be accessed this way (false for the buffer-only usages).
 [[nodiscard]] constexpr auto supportsImage(Usage usage) noexcept -> bool
 {
@@ -276,9 +348,7 @@ export namespace aegis::render_graph::detail
     case Usage::ColorAttachment:
     case Usage::DepthAttachment:
     case Usage::DepthRead:
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask:
+    case Usage::Sampled:
     case Usage::StorageRead:
     case Usage::StorageWrite:
     case Usage::TransferSrc:
@@ -310,9 +380,7 @@ export namespace aegis::render_graph::detail
     case Usage::ColorAttachment:
     case Usage::DepthAttachment:
     case Usage::DepthRead:
-    case Usage::SampledFragment:
-    case Usage::SampledCompute:
-    case Usage::SampledTask:
+    case Usage::Sampled:
         return false;
     }
     return false;

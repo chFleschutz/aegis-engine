@@ -26,7 +26,7 @@ class OverlayPass final : public RenderPass
 public:
     OverlayPass(ResourceDeclarations& declarations, std::string_view name) :
         m_name{ name },
-        m_final{ declarations.addReference(names::finalImage, Usage::StorageWrite) }
+        m_final{ declarations.addReference(names::finalImage, access::storageWriteCompute) }
     {
     }
 
@@ -43,7 +43,7 @@ class FinalPass final : public RenderPass
 {
 public:
     explicit FinalPass(ResourceDeclarations& declarations) :
-        m_final{ declarations.addTexture(names::finalImage, Usage::StorageWrite, { .format = aegis::rhi::Format::RGBA16_SFLOAT, .usage = aegis::rhi::ImageUsage::TransferSrc }) }
+        m_final{ declarations.addTexture(names::finalImage, access::storageWriteCompute, { .format = aegis::rhi::Format::RGBA16_SFLOAT, .usage = aegis::rhi::ImageUsage::TransferSrc }) }
     {
     }
 

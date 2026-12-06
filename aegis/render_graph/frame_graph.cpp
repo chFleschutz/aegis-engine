@@ -7,12 +7,12 @@ import aegis.rhi;
 
 namespace aegis::render_graph
 {
-auto declareFrameTarget(ResourceDeclarations& declarations, Usage usage, rhi::Format format) -> ResourceId
+auto declareFrameTarget(ResourceDeclarations& declarations, Access targetAccess, rhi::Format format) -> ResourceId
 {
     if (declarations.find(frameTarget))
-        return declarations.addReference(frameTarget, usage);
-    return declarations.importTexture(frameTarget, usage,
-        { .format = format, .before = Usage::ColorAttachment, .after = Usage::ColorAttachment });
+        return declarations.addReference(frameTarget, targetAccess);
+    return declarations.importTexture(frameTarget, targetAccess,
+        { .format = format, .before = access::colorAttachment, .after = access::colorAttachment });
 }
 
 FrameGraph::FrameGraph(rhi::Device& device, ResourceDeclarations&& declarations,

@@ -141,7 +141,7 @@ private:
 ///
 ///        The pass that creates "CullCounts" (CullCountsData), a per-frame buffer, zeroes it on the GPU at the start of
 ///        every frame; the pass of phase None or Second counts into it the instances of the batches the view's geometry
-///        passes draw (DrawBatchData::drawsGeometry), and reads it back from the CPU (Usage::HostRead) when its frame
+///        passes draw (DrawBatchData::drawsGeometry), and reads it back from the CPU (access::hostRead) when its frame
 ///        slot comes round again.
 class CullingPass : public render_graph::RenderPass
 {
