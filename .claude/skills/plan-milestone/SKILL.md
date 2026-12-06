@@ -19,11 +19,11 @@ stages, worked in parallel where their areas don't overlap. Pick the branch by `
 
 - Any number of milestones may be open beside `Backlog`, which never closes. A milestone has no stage
   or slot: it is open until its "done when" is met. Titles are `M<n>: <name>`, each `n` one past the
-  highest ever used; the numbers are IDs, and the working order lives in the roadmap.
+  highest ever used; the numbers are IDs, not the working order.
 - **Areas decide what runs in parallel.** A milestone's areas are the `area/*` labels of its issues.
   Milestones whose areas don't overlap are worked at the same time. A milestone may be planned on
   areas an open milestone still works; its items then wait for those areas (AGENTS.md: never two
-  items with the same `area/*` label in parallel), and the roadmap puts it after that milestone.
+  items with the same `area/*` label in parallel), and its description names the milestones it waits for.
 - A milestone's description gives its target, a checkable "done when" (a result, not its list of
   issues) and what is out of scope. Its issues have full bodies; a milestone that waits on another
   one's areas may keep outline bodies, each written out against the code
@@ -34,17 +34,14 @@ stages, worked in parallel where their areas don't overlap. Pick the branch by `
   milestone whose target it serves, or to `Backlog`. `Backlog` bugs may be worked at any time without
   joining a milestone.
 - Once "done when" is met the milestone closes, even with issues left, which move to another open
-  milestone or `Backlog`, and the roadmap drops it (a docs-only commit).
-- The roadmap, `docs/roadmap.md`, holds the open milestones and the targets not yet planned, in
-  working order: each one's goal and what it waits for. Feature PRs don't edit it. The decisions are
-  ADRs in `docs/adr/`.
+  milestone or `Backlog`.
+- The decisions are ADRs in `docs/adr/`.
 
 ## 1. Gather context
 
 Every branch starts here. Read the open milestones with their descriptions
 (`gh api repos/{owner}/{repo}/milestones --jq '.[] | "\(.number) \(.title)\n\(.description)"'`), their
-issues and the `Backlog` (`gh issue list --milestone "<title>" --json number,title,labels`), and the
-roadmap (`docs/roadmap.md`). For a target or a plan, also read what it leans on:
+issues and the `Backlog` (`gh issue list --milestone "<title>" --json number,title,labels`). For a target or a plan, also read what it leans on:
 the design docs and ADRs it cites, `GLOSSARY.md` for names, and enough of the code to know what
 exists. Branches that draft issues read [`ISSUE-FORMAT.md`](ISSUE-FORMAT.md).
 
@@ -52,24 +49,22 @@ Done when you can say, for each piece of the subject, what exists today and what
 
 ## Suggest targets
 
-Collect candidate targets from the roadmap's unplanned targets, clusters of `Backlog` issues that
+Collect candidate targets from clusters of `Backlog` issues that
 share an area or a chain of blockers, open `needs-design` issues, and what the open milestones unblock
 once they close. Propose two to four. For each: the target in one line, the result its "done when"
 would check, its areas and the open milestones that share them, why now (what it unblocks or fixes),
 the `Backlog` issues it would take in, and a size in issues. Recommend one, preferring areas no open
 milestone holds.
 
-Done when every unplanned roadmap target and every `Backlog` cluster of three or more issues appears,
+Done when every `Backlog` cluster of three or more issues appears,
 as a proposal or in one "passed over" line with its reason. When the owner picks one, continue with
 [Plan the target](#plan-the-target).
 
 ## Plan the target
 
 1. **Check the areas.** Name the areas its issues will carry and the open milestones that share them.
-   With none, it can start once created. With some, it waits for them: ask the owner whether to create
-   it now (its issues may stay outlines) or keep it as a roadmap paragraph for later; for the
-   paragraph, draft step 2's description only and, after the owner's OK, add it to the roadmap at the
-   place they choose, as a docs-only commit on `main`.
+   With none, it can start once created. With some, it waits for them: its issues may stay outlines,
+   and its description names the milestones it waits for.
 2. **Draft the milestone.** Title `M<n>: <name>`, numbered by the [milestone rules](#milestone-rules). Description:
 
    ```md
@@ -79,19 +74,20 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
    - <a result someone can check: a scene that renders, an editor flow, a test or reference image>
 
    **Out of scope:** <the neighbouring work this leaves out>
+
+   **Waits for:** <the open milestones holding its areas; drop the line if none>
    ```
 
    "Done when" describes the result, never the list of issues.
 3. **Draft the issues** (see [Drafting issues](#drafting-issues)): full bodies, or outline bodies
    when the milestone waits on another one's areas. A `Backlog` issue that is part of the target moves
    in rather than being duplicated. Aim for five to ten. A target that needs more is two targets: plan
-   the first, and offer the second as a roadmap paragraph.
+   the first, and propose the second as its own milestone.
 4. **Show and wait.** Present the milestone draft and a numbered list: for each issue its **title**,
    **blocked by**, what it delivers, size and labels, and whether it is new or moved from `Backlog`. Ask
    whether "done when" is the right bar, whether the granularity is right and whether each blocker
    really gates its issue. Change the drafts until the owner approves them. Create nothing before that OK.
-5. **Create** the milestone, then the issues and their relations ([commands](ISSUE-FORMAT.md#commands)),
-   and add the milestone to the roadmap in its place (a docs-only commit on `main`).
+5. **Create** the milestone, then the issues and their relations ([commands](ISSUE-FORMAT.md#commands)).
 
 ## Issues
 

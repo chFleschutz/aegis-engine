@@ -241,7 +241,7 @@ concepts in depth.
 - [docs/asset-system.md](docs/asset-system.md) - assets, IDs, the import cache and scene files
 - [docs/editor.md](docs/editor.md) - the editor's architecture and plan
 - [docs/adr/](docs/adr/README.md) - architecture decision records
-- [docs/roadmap.md](docs/roadmap.md) - milestones and their order; the work items are [GitHub issues](https://github.com/chFleschutz/aegis-engine/issues)
+- [Milestones](https://github.com/chFleschutz/aegis-engine/milestones) - planned work, as [GitHub issues](https://github.com/chFleschutz/aegis-engine/issues) grouped by goal
 - [tests/README.md](tests/README.md) - unit and device tests
 - [AGENTS.md](AGENTS.md) - code style, build details and the contribution workflow
 
