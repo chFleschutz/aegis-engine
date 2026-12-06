@@ -42,6 +42,7 @@ add_subdirectory(renderer)
 add_subdirectory(rhi)
 add_subdirectory(scripting)
 add_subdirectory(serialize)
+add_subdirectory(ui)
 add_subdirectory(world)
 
 # aegis_add_device_test(<name> ARGS <aegis-test args> ... [LABELS <label> ...])
