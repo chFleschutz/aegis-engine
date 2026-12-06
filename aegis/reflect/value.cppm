@@ -58,7 +58,7 @@ struct EnumEntry
 // Text form of a value, the format a serializer or an editor's text box exchanges:
 //   bool   true | false
 //   ints   decimal
-//   floats shortest text that parses back to the same number
+//   floats shortest text that parses back to the same number; fromText refuses nan and inf (OutOfRange)
 //   string the string itself (escaping is the file format's job)
 //   vecN   components separated by spaces: "1 2 3"
 //   quat   "x y z w" (components separated by spaces)
