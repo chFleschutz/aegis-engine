@@ -36,7 +36,8 @@ private:
 /// @brief Deferred PBR lighting: G-buffer + the frame's lights ("Lights", LightUpdatePass), the view's light clusters
 ///        ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the directional light's shadow
 ///        maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its PipelineLibrary's) ->
-///        "SceneColor" (RGBA16F).
+///        "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the library's black cube
+///        stands in for its maps), and its direct lights still light it.
 class LightingPass : public render_graph::RenderPass
 {
 public:
@@ -76,8 +77,6 @@ public:
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
-    /// @brief Warns once when the frame's scene has no environment to light with: execute then records nothing.
-    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
     [[nodiscard]] auto settings() -> std::optional<render_graph::PassSettings> override;
 
@@ -98,7 +97,8 @@ private:
     rhi::Device* m_device{ nullptr };
     std::optional<rhi::SamplerHandle> m_shadowSampler;
     const rhi::Pipeline* m_pipeline{ nullptr };
-    std::shared_ptr<assets::Texture> m_brdfLut; // The library's, not per environment
+    std::shared_ptr<assets::Texture> m_brdfLut;   // The library's, not per environment
+    std::shared_ptr<assets::Texture> m_blackCube; // The library's: the maps of a scene without an environment
 };
 
 /// @brief Assigns the frame's point and spot lights ("Lights", LightUpdatePass) to the clusters of a main view on the
@@ -172,13 +172,14 @@ struct ShadowMapInput
 ///        is one and the view has a camera: the light's cascade count of them (shadowCascadeSplits), as far as their
 ///        views have cameras (orthographic ones, fitDirectionalShadow's). The spot lights are shadowed through
 ///        shadow->spotAtlas when there is one (their records carry their tiles). The ambient light reflects the scene
-///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's). The point and spot lights are shaded
+///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's); a map the environment lacks is
+///        'blackCube' (PipelineLibrary::blackCube), so the scene gets no image-based light. The point and spot lights are shaded
 ///        by cluster through 'clusters' when it is given and there are lights and a camera for the view, with the
 ///        slices clusterDepthRange gives its projection; otherwise lighting::shade loops over all of them.
 [[nodiscard]] auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights,
     std::uint32_t lightCapacity, float ambientOcclusionFactor, LightingViewMode viewMode,
     std::optional<ShadowMapInput> shadow = std::nullopt, rhi::TextureDescriptor brdfLut = {},
-    std::optional<LightClusterInput> clusters = std::nullopt) -> LightingUniforms;
+    rhi::TextureDescriptor blackCube = {}, std::optional<LightClusterInput> clusters = std::nullopt) -> LightingUniforms;
 
 /// @brief The lights a view shades with, which LightCullingPass assigns to its clusters: the scene's point and spot
 ///        lights, as far as 'lightCapacity' records fit in the light buffer.

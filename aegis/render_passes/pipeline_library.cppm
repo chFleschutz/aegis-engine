@@ -8,7 +8,7 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief The passes' pipelines and the BRDF lookup table, shared by every pass instance of every frame graph: one
+/// @brief The passes' pipelines, the BRDF lookup table and the black cube, shared by every pass instance of every frame graph: one
 ///        pipeline per key, created the first time a pass asks for it and kept until the library goes. The engine owns
 ///        one that outlives its frame graphs (DefaultPassesDesc::pipelines), so a view's passes reuse another view's
 ///        pipelines and a rebuilt graph creates none. Passes keep a reference.
@@ -47,6 +47,10 @@ public:
     /// @brief The BRDF lookup table if brdfLut computed it, else null. Computes nothing.
     [[nodiscard]] auto computedBrdfLut() const noexcept -> const std::shared_ptr<assets::Texture>& { return m_brdfLut; }
 
+    /// @brief A 1x1 black cube map, created on the first call; later calls return the same texture. The lighting pass
+    ///        samples it for the irradiance and prefiltered maps of a scene without an environment (detail::packLighting).
+    [[nodiscard]] auto blackCube(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>;
+
     /// @brief The compute and graphics pipelines it holds (not its Ibl's). Pipelines are never removed, so an unchanged
     ///        size means no lookup created one.
     [[nodiscard]] auto size() const noexcept -> std::size_t { return m_pipelines.size(); }
@@ -58,6 +62,7 @@ private:
     std::unordered_map<std::string, rhi::Pipeline> m_pipelines; // By key; nodes keep their address
     std::optional<Ibl> m_ibl;
     std::shared_ptr<assets::Texture> m_brdfLut;
+    std::shared_ptr<assets::Texture> m_blackCube;
 };
 }
 

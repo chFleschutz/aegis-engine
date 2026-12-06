@@ -4,6 +4,7 @@ module;
 module aegis.render_passes;
 import std;
 import aegis.assets;
+import aegis.math;
 import aegis.rhi;
 
 namespace aegis::render_passes
@@ -73,6 +74,21 @@ auto PipelineLibrary::brdfLut(rhi::Device& device) -> std::expected<std::shared_
         return std::unexpected{ std::move(lut.error()) };
     m_brdfLut = std::move(*lut);
     return m_brdfLut;
+}
+
+auto PipelineLibrary::blackCube(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
+{
+    bind(device);
+    if (m_blackCube)
+        return m_blackCube;
+
+    auto cube = assets::Texture::solidColorCube(device, math::Float4{ 0.0f }, "BlackCube");
+    if (!cube)
+        return std::unexpected{ render_graph::Error{ .code = render_graph::ErrorCode::ResourceCreationFailed,
+            .message = std::format("Failed to create the black cube: {}", cube.error().message),
+            .rhi = cube.error().rhi } };
+    m_blackCube = std::move(*cube);
+    return m_blackCube;
 }
 }
 
