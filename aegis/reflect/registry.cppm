@@ -25,23 +25,11 @@ public:
     {
         using Conversion = FieldConversion<Member>;
 
-        m_lastField = LastField::Failed;
-        if (m_info->findField(name))
-            return fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
-        if (auto problem = metaProblem(Conversion::kind, meta); !problem.empty())
-            return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': {}", name, m_info->name, problem));
-
-        FieldInfo info{ .name = std::string{ name }, .kind = Conversion::kind, .meta = std::move(meta) };
-        if constexpr (requires { Conversion::enumEntries(); })
-            info.enumEntries = Conversion::enumEntries();
-        if constexpr (requires { Conversion::assetType(); })
-            info.assetType = std::string{ Conversion::assetType() };
-        if constexpr (requires { Conversion::sourceType(); })
-            info.sourceType = std::string{ Conversion::sourceType() };
-        else
-            info.sourceType = info.assetType;
-        info.getter = [member](const void* object) -> Value { return Conversion::toValue(static_cast<const T*>(object)->*member); };
-        info.setter = [member](void* object, const Value& value) -> std::expected<void, Error> {
+        auto info = startField<Member>(name, std::move(meta));
+        if (!info)
+            return *this;
+        info->getter = [member](const void* object) -> Value { return Conversion::toValue(static_cast<const T*>(object)->*member); };
+        info->setter = [member](void* object, const Value& value) -> std::expected<void, Error> {
             auto converted = Conversion::fromValue(value);
             if (!converted)
                 return std::unexpected{ converted.error() };
@@ -51,16 +39,14 @@ public:
         if constexpr (SlotAssetRef<Member>)
         {
             using Traits = AssetFieldTraits<Member>;
-            info.assetSlot = AssetSlotAccess{
+            info->assetSlot = AssetSlotAccess{
                 .hasSlot = [member](const void* object) { return Traits::slot(static_cast<const T*>(object)->*member) != nullptr; },
                 .setSlot = [member](void* object, std::shared_ptr<void> slot) {
                     auto& ref = static_cast<T*>(object)->*member;
                     ref = Traits::make(Traits::id(ref), std::move(slot)); },
             };
         }
-        m_info->fields.push_back(std::move(info));
-        m_lastField = LastField::Added;
-        return *this;
+        return addField(std::move(*info));
     }
 
     // Registers a field T reaches through accessors instead of a data member: `get(const T&)` returns the value,
@@ -75,25 +61,13 @@ public:
         static_assert(std::invocable<const Set&, T&, Member>, "the setter must take the owning type and the getter's value type");
         using Conversion = FieldConversion<Member>;
 
-        m_lastField = LastField::Failed;
-        if (m_info->findField(name))
-            return fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
-        if (auto problem = metaProblem(Conversion::kind, meta); !problem.empty())
-            return fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': {}", name, m_info->name, problem));
-
-        FieldInfo info{ .name = std::string{ name }, .kind = Conversion::kind, .meta = std::move(meta) };
-        if constexpr (requires { Conversion::enumEntries(); })
-            info.enumEntries = Conversion::enumEntries();
-        if constexpr (requires { Conversion::assetType(); })
-            info.assetType = std::string{ Conversion::assetType() };
-        if constexpr (requires { Conversion::sourceType(); })
-            info.sourceType = std::string{ Conversion::sourceType() };
-        else
-            info.sourceType = info.assetType;
+        auto info = startField<Member>(name, std::move(meta));
+        if (!info)
+            return *this;
         if constexpr (SlotAssetRef<Member>)
         {
             using Traits = AssetFieldTraits<Member>;
-            info.assetSlot = AssetSlotAccess{
+            info->assetSlot = AssetSlotAccess{
                 .hasSlot = [get](const void* object) { return Traits::slot(get(*static_cast<const T*>(object))) != nullptr; },
                 .setSlot = [get, set](void* object, std::shared_ptr<void> slot) {
                     auto& owner = *static_cast<T*>(object);
@@ -101,17 +75,15 @@ public:
                     set(owner, Traits::make(Traits::id(ref), std::move(slot))); },
             };
         }
-        info.getter = [get = std::move(get)](const void* object) -> Value { return Conversion::toValue(get(*static_cast<const T*>(object))); };
-        info.setter = [set = std::move(set)](void* object, const Value& value) -> std::expected<void, Error> {
+        info->getter = [get = std::move(get)](const void* object) -> Value { return Conversion::toValue(get(*static_cast<const T*>(object))); };
+        info->setter = [set = std::move(set)](void* object, const Value& value) -> std::expected<void, Error> {
             auto converted = Conversion::fromValue(value);
             if (!converted)
                 return std::unexpected{ converted.error() };
             set(*static_cast<T*>(object), std::move(*converted));
             return {};
         };
-        m_info->fields.push_back(std::move(info));
-        m_lastField = LastField::Added;
-        return *this;
+        return addField(std::move(*info));
     }
 
     // Makes the field registered just before active only while the Enum field `controller`, registered before it,
@@ -237,6 +209,46 @@ private:
         m_registry(registry),
         m_info(info)
     {
+    }
+
+    // Starts the field `name` of member type Member for field() and property(): checks the name and `meta`, and fills
+    // in what Member's FieldConversion gives (the kind, enum entries, asset types). None if a check failed, which the
+    // status records; the caller adds the accessors, then addField.
+    template<class Member>
+    auto startField(std::string_view name, FieldMeta meta) -> std::optional<FieldInfo>
+    {
+        using Conversion = FieldConversion<Member>;
+
+        m_lastField = LastField::Failed;
+        if (m_info->findField(name))
+        {
+            fail(ErrorCode::DuplicateName, std::format("type '{}' already has a field '{}'", m_info->name, name));
+            return std::nullopt;
+        }
+        if (auto problem = metaProblem(Conversion::kind, meta); !problem.empty())
+        {
+            fail(ErrorCode::InvalidMeta, std::format("field '{}' of type '{}': {}", name, m_info->name, problem));
+            return std::nullopt;
+        }
+
+        FieldInfo info{ .name = std::string{ name }, .kind = Conversion::kind, .meta = std::move(meta) };
+        if constexpr (requires { Conversion::enumEntries(); })
+            info.enumEntries = Conversion::enumEntries();
+        if constexpr (requires { Conversion::assetType(); })
+            info.assetType = std::string{ Conversion::assetType() };
+        if constexpr (requires { Conversion::sourceType(); })
+            info.sourceType = std::string{ Conversion::sourceType() };
+        else
+            info.sourceType = info.assetType;
+        return info;
+    }
+
+    // Adds a field startField began, now with its accessors.
+    auto addField(FieldInfo info) -> TypeBuilder&
+    {
+        m_info->fields.push_back(std::move(info));
+        m_lastField = LastField::Added;
+        return *this;
     }
 
     // Why `meta` does not fit a field of `kind`, or empty if it does.
