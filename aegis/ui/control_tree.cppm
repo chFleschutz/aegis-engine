@@ -54,7 +54,7 @@ public:
 
     // Lays the whole tree out for a target of `targetSize` pixels on a display of content scale `contentScale`, in
     // two passes: minimum sizes bottom-up, then rectangles top-down. A target with a side at or below zero (a
-    // minimized window) changes nothing, keeping the last rectangles.
+    // minimized window) or an invisible root changes nothing, keeping the last rectangles and scale.
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
 
     // Moves `control` with its subtree from its parent to `newParent`, before the child at `index` there (counted

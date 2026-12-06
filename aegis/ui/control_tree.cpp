@@ -40,11 +40,9 @@ auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float c
 
 void ControlTree::layout(math::Float2 targetSize, float contentScale)
 {
-    if (targetSize.x <= 0.0f || targetSize.y <= 0.0f)
+    if (targetSize.x <= 0.0f || targetSize.y <= 0.0f || !m_root.visible())
         return;
     m_scale = scaleFactor(m_settings, targetSize, contentScale);
-    if (!m_root.visible())
-        return;
     m_root.updateMinimumSizes();
     m_root.m_rect = Rect{ .position = {}, .size = targetSize };
     m_root.layoutChildren(m_scale);
