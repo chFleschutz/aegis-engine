@@ -15,4 +15,5 @@ func main()
 {
     push.counts->drawn = 0;
     push.counts->culled = 0;
+    push.counts->occluded = 0;
 }

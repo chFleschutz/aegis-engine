@@ -40,7 +40,7 @@ target_link_libraries(
         aegis-renderer
         aegis-rhi
         aegis-scripting # --spawn's script
-        aegis-serialize # --material-file's edited copy of the file
+        aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
         aegis-world
         imgui
         stb # stb_image_write for --screenshot

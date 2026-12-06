@@ -45,14 +45,18 @@ GeometryPass::GeometryPass(render_graph::ResourceDeclarations& declarations, con
 
 auto GeometryPass::declareGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>
 {
-    return {
-        declarations.addTexture(names::position, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[0] }),
-        declarations.addTexture(names::normal, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[1] }),
-        declarations.addTexture(names::albedo, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[2] }),
-        declarations.addTexture(names::arm, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[3] }),
-        declarations.addTexture(names::emissive, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[4] }),
-        declarations.addTexture(names::motionVectors, render_graph::Usage::ColorAttachment, { .format = gBufferFormats[5] }),
-    };
+    std::array<render_graph::ResourceId, gBufferFormats.size()> textures;
+    for (std::size_t i = 0; i < textures.size(); ++i)
+        textures[i] = declarations.addTexture(gBufferNames[i], render_graph::Usage::ColorAttachment, { .format = gBufferFormats[i] });
+    return textures;
+}
+
+auto GeometryPass::referenceGBuffer(render_graph::ResourceDeclarations& declarations) -> std::array<render_graph::ResourceId, gBufferFormats.size()>
+{
+    std::array<render_graph::ResourceId, gBufferFormats.size()> textures;
+    for (std::size_t i = 0; i < textures.size(); ++i)
+        textures[i] = declarations.addReference(gBufferNames[i], render_graph::Usage::ColorAttachment);
+    return textures;
 }
 
 auto GeometryPass::declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile) -> render_graph::ResourceId

@@ -15,6 +15,7 @@ constexpr auto allUsages = std::to_array({
     Usage::DepthRead,
     Usage::SampledFragment,
     Usage::SampledCompute,
+    Usage::SampledTask,
     Usage::StorageRead,
     Usage::StorageWrite,
     Usage::ShaderRead,

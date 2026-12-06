@@ -67,7 +67,8 @@ public:
 
     /// @brief Instantiates the scene or model asset 'scene' at the start of the next update: a new entity holds the
     ///        instance, as a child of 'parent' (a root entity for a null 'parent'), with 'transform' as its local
-    ///        transform
+    ///        transform. A model file whose model has not published yet gives a holder without the model's entities:
+    ///        they arrive at the frame's safe point once it has (serialize::PendingInstance).
     /// @return The StableId the holder will have (find() it from the next update on, or send it in an event), or a
     ///         null StableId if the world cannot spawn (no World or no Spawner in the registry's context, or a
     ///         'parent' that is not alive)
