@@ -320,6 +320,14 @@ TEST_SUITE("reflect::TypeRegistry")
         CHECK(types.find<Derived>()->as<Base>(&value) == nullptr);
     }
 
+    TEST_CASE("converts an instance to its own type without a registered base")
+    {
+        TypeRegistry types;
+        REQUIRE(types.component<Derived>("Derived"));
+        Derived value;
+        CHECK(types.find<Derived>()->as<Derived>(&value) == &value);
+    }
+
     TEST_CASE("describes an error")
     {
         TypeRegistry types;
