@@ -1,0 +1,426 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.math;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.ui;
+
+namespace
+{
+using aegis::reflect::Node;
+using aegis::reflect::TypeRegistry;
+using aegis::serialize::ErrorCode;
+using aegis::serialize::UiDocument;
+using aegis::ui::AnchorPreset;
+using aegis::ui::Center;
+using aegis::ui::Column;
+using aegis::ui::Control;
+using aegis::ui::ControlId;
+using aegis::ui::ControlTree;
+using aegis::ui::Margin;
+using aegis::ui::registerControl;
+using aegis::ui::registerControls;
+using aegis::ui::Row;
+using aegis::ui::Sides;
+using aegis::ui::SizeAlign;
+using aegis::ui::SizeFlags;
+
+// A game's own control
+class HealthBar : public Control
+{
+public:
+    float fraction{ 1.0f };
+};
+
+class NotDefaultConstructible : public Control
+{
+public:
+    explicit NotDefaultConstructible(int) {}
+};
+
+// A control type that is never registered
+class Unregistered : public Control
+{
+};
+
+// A type registered as something other than a control
+struct Plain
+{
+    int value{ 0 };
+};
+
+void registerTypes(TypeRegistry& types)
+{
+    REQUIRE(registerControls(types).has_value());
+    auto bar = registerControl<HealthBar>(types, "HealthBar");
+    REQUIRE(bar.has_value());
+    REQUIRE(bar->field("fraction", &HealthBar::fraction).status().has_value());
+    REQUIRE(registerControl<NotDefaultConstructible>(types, "NotDefaultConstructible").has_value());
+    auto plain = types.component<Plain>("Plain");
+    REQUIRE(plain.has_value());
+    REQUIRE(plain->field("value", &Plain::value).status().has_value());
+}
+
+auto readFile(const std::filesystem::path& path) -> std::string
+{
+    std::ifstream file{ path, std::ios::binary };
+    REQUIRE(file.good());
+    return std::string{ std::istreambuf_iterator<char>{ file }, {} };
+}
+
+// The golden file without carriage returns, which a Windows checkout may add
+auto golden() -> std::string
+{
+    std::string text = readFile(std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "hud.ui");
+    std::erase(text, '\r');
+    return text;
+}
+
+// A UI document whose root (line 7) has `children` (their text, from line 9 on); `types` is the header's table (line
+// 5) and `rootFields` the root's "fields" text.
+auto documentText(std::string_view children, std::string_view types = R"("Control": 1, "HealthBar": 1, "Row": 1)", std::string_view rootFields = "{}")
+    -> std::string
+{
+    return std::format(R"({{
+  "type": "UiDocument",
+  "id": "00000000000000aa",
+  "version": 1,
+  "types": {{ {} }},
+  "root": {{
+    "id": "0000000000000001", "name": "Root", "type": "Control", "fields": {},
+    "children": [
+{}
+    ]
+  }}
+}}
+)",
+        types, rootFields, children);
+}
+
+// A control on one line, for documentText
+auto controlText(std::string_view id, std::string_view name, std::string_view type = "Control", std::string_view extra = "") -> std::string
+{
+    return std::format(R"(      {{ "id": "{}", "name": "{}", "type": "{}"{} }})", id, name, type, extra);
+}
+
+auto parse(std::string_view text, const TypeRegistry& types) -> std::expected<UiDocument, aegis::serialize::Error>
+{
+    auto document = aegis::serialize::parseUiDocument(text, types);
+    if (!document)
+        MESSAGE(aegis::serialize::describe(document.error()));
+    return document;
+}
+}
+
+TEST_SUITE("serialize::ui_document")
+{
+    TEST_CASE("round-trips a document with nested containers to identical bytes")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const std::string text = golden();
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+    }
+
+    TEST_CASE("instantiates a document into a control tree")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(golden(), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+
+        CHECK(tree->root().name() == "Root");
+        CHECK(tree->root().id() == ControlId{ 0x0a3e5c7b9d1f2468 });
+        auto* hud = tree->find<Margin>("Hud");
+        REQUIRE(hud != nullptr);
+        CHECK(hud->margins() == Sides{ 16.0f, 16.0f, 16.0f, 16.0f });
+        CHECK(hud->anchors() == Sides{ 0.0f, 0.0f, 1.0f, 0.0f });
+        auto* bar = tree->find<Row>("Hud/Bar");
+        REQUIRE(bar != nullptr);
+        CHECK(bar->separation() == 8.0f);
+        auto* score = tree->find<HealthBar>("Hud/Bar/Score");
+        REQUIRE(score != nullptr);
+        CHECK(score->fraction == 0.5f);
+        CHECK(score->horizontalSizeFlags() == SizeFlags{ .align = SizeAlign::Fill, .expand = true });
+        auto* lives = tree->find("Hud/Bar/Lives");
+        REQUIRE(lives != nullptr);
+        CHECK(lives->customMinimumSize() == aegis::math::Float2{ 32.0f, 32.0f });
+        CHECK(lives->horizontalSizeFlags().align == SizeAlign::End);
+        auto* menu = tree->find<Center>("Menu");
+        REQUIRE(menu != nullptr);
+        CHECK_FALSE(menu->visible());
+        CHECK(tree->find<Column>("Menu/Panel") != nullptr);
+        CHECK(tree->find(ControlId{ 0x5e7a9c1b3d5f7092 }) == score);
+
+        // The order of the children is the file's
+        REQUIRE(bar->children().size() == 2);
+        CHECK(bar->children()[0].get() == score);
+        CHECK(bar->children()[1].get() == lives);
+    }
+
+    TEST_CASE("saves an instantiated tree as the same file")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const std::string text = golden();
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        auto saved = aegis::serialize::saveUiDocument(*tree, types, document->id);
+        REQUIRE(saved.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*saved) == text);
+    }
+
+    TEST_CASE("saves a tree built in code and reads it back")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree{ std::make_unique<Row>() };
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& bar = tree.root().emplaceChild<HealthBar>();
+        bar.setName("Bar");
+        bar.setId(ControlId{ 2 });
+        bar.fraction = 0.75f;
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("types": {
+    "HealthBar": 1,
+    "Row": 1
+  })"));
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        CHECK(dynamic_cast<Row*>(&loaded->root()) != nullptr);
+        auto* loadedBar = loaded->find<HealthBar>("Bar");
+        REQUIRE(loadedBar != nullptr);
+        CHECK(loadedBar->fraction == 0.75f);
+        CHECK(loadedBar->id() == ControlId{ 2 });
+    }
+
+    TEST_CASE("reads a document that leaves out fields and children")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(documentText(controlText("0000000000000002", "Bar", "HealthBar")), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        auto* bar = tree->find<HealthBar>("Bar");
+        REQUIRE(bar != nullptr);
+        CHECK(bar->fraction == 1.0f);
+        CHECK(bar->children().empty());
+    }
+}
+
+TEST_SUITE("serialize::ui_document versions")
+{
+    TEST_CASE("upgrades a control type at an older version through its migration")
+    {
+        // HealthBar version 1 saved "percent" from 0 to 100; version 2 holds "fraction" from 0 to 1
+        TypeRegistry types;
+        REQUIRE(registerControls(types).has_value());
+        auto bar = registerControl<HealthBar>(types, "HealthBar");
+        REQUIRE(bar.has_value());
+        bar->field("fraction", &HealthBar::fraction).version(2).migration(1, [](Node& fields) -> std::expected<void, aegis::reflect::Error> {
+            if (const Node* percent = fields.find("percent"); percent && percent->number())
+            {
+                const double fraction = *percent->number() / 100.0;
+                fields.remove("percent");
+                fields.set("fraction", Node::makeNumber(fraction));
+            }
+            return {};
+        });
+        REQUIRE(bar->status().has_value());
+
+        auto document = parse(documentText(controlText("0000000000000002", "Bar", "HealthBar", R"(, "fields": { "percent": 25 })"), R"("Control": 1, "HealthBar": 1)"), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        auto* loaded = tree->find<HealthBar>("Bar");
+        REQUIRE(loaded != nullptr);
+        CHECK(loaded->fraction == 0.25f);
+
+        const std::string saved = aegis::serialize::writeUiDocument(*document);
+        CHECK(saved.contains(R"("HealthBar": 2)"));
+        CHECK(saved.contains(R"("fraction": 0.25)"));
+        CHECK_FALSE(saved.contains("percent"));
+    }
+
+    TEST_CASE("reads earlier type and field names and writes the current ones")
+    {
+        TypeRegistry types;
+        REQUIRE(registerControls(types).has_value());
+        auto bar = registerControl<HealthBar>(types, "HealthBar");
+        REQUIRE(bar.has_value());
+        REQUIRE(bar->field("fraction", &HealthBar::fraction).alias("LifeBar").fieldAlias("amount", "fraction").status().has_value());
+
+        auto document = parse(documentText(controlText("0000000000000002", "Bar", "LifeBar", R"(, "fields": { "amount": 0.5 })"), R"("Control": 1, "LifeBar": 1)"), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        auto* loaded = tree->find<HealthBar>("Bar");
+        REQUIRE(loaded != nullptr);
+        CHECK(loaded->fraction == 0.5f);
+
+        const std::string saved = aegis::serialize::writeUiDocument(*document);
+        CHECK(saved.contains(R"("type": "HealthBar")"));
+        CHECK(saved.contains(R"("fraction": 0.5)"));
+        CHECK_FALSE(saved.contains("LifeBar"));
+        CHECK_FALSE(saved.contains("amount"));
+    }
+}
+
+TEST_SUITE("serialize::ui_document errors")
+{
+    struct Case
+    {
+        std::string_view name;
+        std::string children;
+        ErrorCode code;
+        std::uint32_t line;
+        std::string types{ R"("Control": 1, "HealthBar": 1, "Plain": 1, "Row": 1)" };
+    };
+
+    TEST_CASE("fails with the line of the problem")
+    {
+        // documentText puts the header's types on line 5, the root on line 7 and its children from line 9 on
+        const auto cases = std::to_array<Case>({
+            { "an unknown control key", controlText("0000000000000002", "A", "Control", R"(, "parent": "0000000000000001")"), ErrorCode::InvalidData, 9 },
+            { "an unknown control type", controlText("0000000000000002", "A", "Label"), ErrorCode::UnknownType, 9 },
+            { "a type that is not a control", controlText("0000000000000002", "A", "Plain"), ErrorCode::InvalidData, 9 },
+            { "a control type missing from the types table", controlText("0000000000000002", "A", "Column"), ErrorCode::InvalidData, 9 },
+            { "an unknown field", controlText("0000000000000002", "A", "Control", R"(, "fields": { "color": 1 })"), ErrorCode::UnknownField, 9 },
+            { "a field of the wrong kind", controlText("0000000000000002", "A", "HealthBar", R"(, "fields": { "fraction": "full" })"), ErrorCode::InvalidValue, 9 },
+            { "an enum value that is no enumerator", controlText("0000000000000002", "A", "Control", R"(, "fields": { "horizontalAlign": "Middle" })"), ErrorCode::InvalidValue, 9 },
+            { "fields that are not an object", controlText("0000000000000002", "A", "Control", R"(, "fields": [])"), ErrorCode::InvalidData, 9 },
+            { "a missing name", R"(      { "id": "0000000000000002", "type": "Control" })", ErrorCode::InvalidData, 9 },
+            { "a missing type", R"(      { "id": "0000000000000002", "name": "A" })", ErrorCode::InvalidData, 9 },
+            { "a zero control ID", controlText("0000000000000000", "A"), ErrorCode::InvalidData, 9 },
+            { "a bad control ID", controlText("00000000000000XY", "A"), ErrorCode::InvalidData, 9 },
+            { "a control ID used twice", controlText("0000000000000002", "A") + ",\n" + controlText("0000000000000002", "B"), ErrorCode::DuplicateControl, 10 },
+            { "the root's control ID used again", controlText("0000000000000001", "A"), ErrorCode::DuplicateControl, 9 },
+            { "an empty name", controlText("0000000000000002", ""), ErrorCode::InvalidData, 9 },
+            { "a name with a slash", controlText("0000000000000002", "Hud/Score"), ErrorCode::InvalidData, 9 },
+            { "two siblings with one name", controlText("0000000000000002", "A") + ",\n" + controlText("0000000000000003", "A"), ErrorCode::DuplicateControl, 10 },
+            { "an unknown type in the types table", controlText("0000000000000002", "A"), ErrorCode::UnknownType, 5, R"("Control": 1, "Label": 1)" },
+            { "a type version newer than the engine", controlText("0000000000000002", "A"), ErrorCode::UnsupportedVersion, 7, R"("Control": 2)" },
+        });
+
+        TypeRegistry types;
+        registerTypes(types);
+        for (const auto& c : cases)
+        {
+            CAPTURE(c.name);
+            auto document = aegis::serialize::parseUiDocument(documentText(c.children, c.types), types);
+            REQUIRE_FALSE(document.has_value());
+            CAPTURE(aegis::serialize::describe(document.error()));
+            CHECK(document.error().code == c.code);
+            CHECK(document.error().line == c.line);
+        }
+    }
+
+    TEST_CASE("names the line in the description")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = aegis::serialize::parseUiDocument(documentText(controlText("0000000000000002", "A", "Label")), types);
+        REQUIRE_FALSE(document.has_value());
+        CHECK(aegis::serialize::describe(document.error()).starts_with("line 9: UnknownType"));
+    }
+
+    TEST_CASE("allows one name in different parents")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const std::string children = controlText("0000000000000002", "Label", "Control", R"(, "children": [{ "id": "0000000000000004", "name": "Label", "type": "Control" }])") + ",\n" + controlText("0000000000000003", "Other", "Control", R"(, "children": [{ "id": "0000000000000005", "name": "Label", "type": "Control" }])");
+        auto document = parse(documentText(children), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        CHECK(tree->find("Label/Label") != nullptr);
+        CHECK(tree->find("Other/Label") != nullptr);
+    }
+
+    TEST_CASE("rejects another file type and a newer layout version")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        std::string scene = documentText(controlText("0000000000000002", "A"));
+        scene.replace(scene.find("UiDocument"), 10, "Scene");
+        auto wrongType = aegis::serialize::parseUiDocument(scene, types);
+        REQUIRE_FALSE(wrongType.has_value());
+        CHECK(wrongType.error().code == ErrorCode::WrongType);
+        CHECK(wrongType.error().line == 2);
+
+        std::string newer = documentText(controlText("0000000000000002", "A"));
+        newer.replace(newer.find(R"("version": 1)"), 12, R"("version": 2)");
+        auto unsupported = aegis::serialize::parseUiDocument(newer, types);
+        REQUIRE_FALSE(unsupported.has_value());
+        CHECK(unsupported.error().code == ErrorCode::UnsupportedVersion);
+        CHECK(unsupported.error().line == 4);
+    }
+
+    TEST_CASE("fails to instantiate a control type that cannot be created")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(documentText(controlText("0000000000000002", "A", "NotDefaultConstructible"), R"("Control": 1, "NotDefaultConstructible": 1)"), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE_FALSE(tree.has_value());
+        CHECK(tree.error().code == ErrorCode::UnknownType);
+        CHECK(tree.error().line == 9);
+    }
+
+    TEST_CASE("refuses to save a tree that would not read back")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+
+        // Each tree: a root "Root" with ID 1 and two children, A (ID 2) and B (ID 3), then one change
+        struct SaveCase
+        {
+            std::string_view name;
+            std::function<void(ControlTree&)> change;
+            ErrorCode code;
+        };
+        const auto cases = std::to_array<SaveCase>({
+            { "a zero control ID", [](ControlTree& tree) { tree.root().children()[1]->setId(ControlId{}); }, ErrorCode::InvalidData },
+            { "a control ID used twice", [](ControlTree& tree) { tree.root().children()[1]->setId(ControlId{ 2 }); }, ErrorCode::DuplicateControl },
+            { "two siblings with one name", [](ControlTree& tree) { tree.root().children()[1]->setName("A"); }, ErrorCode::DuplicateControl },
+            { "an empty name", [](ControlTree& tree) { tree.root().setName(""); }, ErrorCode::InvalidData },
+            { "a name with a slash", [](ControlTree& tree) { tree.root().children()[0]->setName("A/B"); }, ErrorCode::InvalidData },
+            { "an unregistered control type", [](ControlTree& tree) { tree.root().children()[0]->emplaceChild<Unregistered>().setId(ControlId{ 4 }); }, ErrorCode::UnknownType },
+        });
+        for (const auto& c : cases)
+        {
+            CAPTURE(c.name);
+            ControlTree tree;
+            tree.root().setName("Root");
+            tree.root().setId(ControlId{ 1 });
+            auto& a = tree.root().emplaceChild<Control>();
+            a.setName("A");
+            a.setId(ControlId{ 2 });
+            auto& b = tree.root().emplaceChild<Control>();
+            b.setName("B");
+            b.setId(ControlId{ 3 });
+            REQUIRE(aegis::serialize::saveUiDocument(tree, types, 0xaa).has_value());
+
+            c.change(tree);
+            auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
+            REQUIRE_FALSE(saved.has_value());
+            CAPTURE(aegis::serialize::describe(saved.error()));
+            CHECK(saved.error().code == c.code);
+        }
+    }
+}

@@ -1,12 +1,12 @@
-# Native files (scenes, materials) through the type registry.
+# Native files (scenes, materials, UI documents) through the type registry.
 add_library(aegis-serialize STATIC)
 
-# PUBLIC: the module interfaces import aegis.world, aegis.assets.data (AssetRef), aegis.rhi.types (CullMode) and
-# aegis.reflect. PRIVATE: glaze and xxHash stay in .cpp files, only the implementation attaches scripts and logs, and
+# PUBLIC: the module interfaces import aegis.world, aegis.ui, aegis.assets.data (AssetRef), aegis.rhi.types (CullMode)
+# and aegis.reflect. PRIVATE: glaze and xxHash stay in .cpp files, only the implementation attaches scripts and logs, and
 # material_template.cpp imports aegis.math.
 target_link_libraries(
     aegis-serialize
-    PUBLIC aegis-assets-data aegis-reflect aegis-rhi-types aegis-world
+    PUBLIC aegis-assets-data aegis-reflect aegis-rhi-types aegis-ui aegis-world
     PRIVATE aegis-core aegis-math aegis-scripting glaze::glaze xxhash
 )
 
@@ -24,6 +24,7 @@ target_sources(
                 migration.cppm
                 model.cppm
                 scene.cppm
+                ui_document.cppm
     PRIVATE
         document.cpp
         error.cpp
@@ -33,4 +34,5 @@ target_sources(
         migration.cpp
         model.cpp
         scene.cpp
+        ui_document.cpp
 )

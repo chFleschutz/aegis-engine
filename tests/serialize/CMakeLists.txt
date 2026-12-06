@@ -11,9 +11,11 @@ aegis_add_test(
         scene_override.test.cpp
         script_spawn.test.cpp
         subtree.test.cpp
+        ui_document.test.cpp
     LIBS
         aegis-serialize
         aegis-scripting
+        aegis-ui
         aegis-world
         aegis-reflect
         aegis-assets-data
@@ -25,7 +27,7 @@ aegis_add_test(
 # Scene and material files and their tests build without the GPU stack (#347): the configure fails if this links it again.
 aegis_forbid_links(aegis-tests-serialize FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
 
-# scene.test.cpp and material.test.cpp read the golden files.
+# scene.test.cpp, material.test.cpp and ui_document.test.cpp read the golden files.
 target_compile_definitions(
     aegis-tests-serialize
     PRIVATE AEGIS_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
