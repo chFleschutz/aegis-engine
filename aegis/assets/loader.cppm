@@ -76,8 +76,8 @@ public:
 };
 
 /// @brief The upload of a prepared model in parts, so a caller can spread it over frames (the asset library's upload
-///        budget). Each step uploads one part: the meshes first (one per primitive), then the images' textures one at
-///        a time, then the materials one at a time. Loader::upload runs it whole.
+///        budget). Each step uploads one part: the images' textures first, one at a time, then the meshes (one per
+///        primitive), then the materials one at a time. Loader::upload runs it whole.
 class ModelUpload
 {
 public:
@@ -115,7 +115,7 @@ private:
     Loader::Desc m_desc;
     PreparedModel m_prepared;
     std::vector<MeshPart> m_meshParts;                              // In upload order
-    std::size_t m_next{ 0 };                                        // The next part: a mesh part, then an image, then a material
+    std::size_t m_next{ 0 };                                        // The next part: an image, then a mesh part, then a material
     std::optional<Error> m_failure;                                 // The part that failed; no part is uploaded after it
     std::vector<std::shared_ptr<Texture>> m_textures;               // Per ModelData image; null if left out
     std::vector<std::vector<std::shared_ptr<StaticMesh>>> m_meshes; // Per ModelData mesh, one per primitive

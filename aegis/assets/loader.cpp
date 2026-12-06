@@ -46,27 +46,27 @@ auto ModelUpload::nextPart() const -> std::string
 {
     if (done())
         return {};
-    if (m_next < m_meshParts.size())
-        return meshName(m_meshParts[m_next]);
-    const auto image = m_next - m_meshParts.size();
-    if (image < m_prepared.model.images.size())
-        return m_prepared.model.images[image].name;
-    return m_prepared.model.materials[image - m_prepared.model.images.size()].name;
+    const auto& images = m_prepared.model.images;
+    if (m_next < images.size())
+        return images[m_next].name;
+    const auto part = m_next - images.size();
+    if (part < m_meshParts.size())
+        return meshName(m_meshParts[part]);
+    return m_prepared.model.materials[part - m_meshParts.size()].name;
 }
 
 auto ModelUpload::step() -> void
 {
     if (done())
         return;
-    // Meshes before textures, as the loader always did: queuing the texture uploads first made the
-    // CPU-driven --mutate-scene run lose the device.
     const auto uploaded = [this] {
-        if (m_next < m_meshParts.size())
-            return uploadMesh(m_meshParts[m_next]);
-        const auto image = m_next - m_meshParts.size();
-        if (image < m_prepared.model.images.size())
-            return uploadTexture(image);
-        return uploadMaterial(image - m_prepared.model.images.size());
+        const auto images = m_prepared.model.images.size();
+        if (m_next < images)
+            return uploadTexture(m_next);
+        const auto part = m_next - images;
+        if (part < m_meshParts.size())
+            return uploadMesh(m_meshParts[part]);
+        return uploadMaterial(part - m_meshParts.size());
     }();
     if (!uploaded)
         m_failure = uploaded.error();
