@@ -23,7 +23,8 @@ struct ResourceDescription
     std::optional<rhi::Format> format; // Textures only
 };
 
-/// @brief The name a resource 'name' created in the scope 'scope' has in the graph: "<scope>/<name>".
+/// @brief The name a resource 'name' created in the scope 'scope' has in the graph: "<scope>/<name>", its full name.
+///        Any pass reaches the resource by it (ResourceDeclarations::addReference), inside another scope too.
 [[nodiscard]] auto scopedName(std::string_view scope, std::string_view name) -> std::string;
 
 /// @brief What the passes declare: the resources they create and every access they make, each stated once,
@@ -36,7 +37,8 @@ struct ResourceDescription
 /// Passes declared inside a scope (beginScope) form a subgraph of their own, such as one view's scene passes: the
 /// resources they create are named "<scope>/<name>" (scopedName), and their references find a resource of their
 /// scope first, then one created outside any scope. So the same passes can be added once per scope, each scope
-/// with its own resources, and still share the unscoped ones.
+/// with its own resources, and still share the unscoped ones. A reference by full name ("<scope>/<name>") reaches
+/// any scope's resource, such as a view's lighting reading a shadow view's depth.
 class ResourceDeclarations
 {
 public:
@@ -97,8 +99,10 @@ public:
     ///        buffer with FrameGraph::bind; other passes reach it with addReference.
     auto importBuffer(std::string_view name, Usage usage, const ImportedBufferDesc& desc) -> ResourceId;
     /// @brief Declares an access of the current pass to a resource another pass creates or imports, found by
-    ///        name at compile time: inside a scope, the scope's resource of that name if there is one, else the
-    ///        unscoped one.
+    ///        name at compile time. A name with a '/' is a full name (scopedName) and finds that resource as
+    ///        written, from any scope or none (so a scoped resource whose own name has a '/' is reached only by
+    ///        its full name). Any other name, inside a scope, finds the scope's resource of that name if there
+    ///        is one, else the unscoped one.
     auto addReference(std::string_view name, Usage usage) -> ResourceId;
     /// @brief Declares a read of the previous frame's image of the history pair 'name' (a texture created with
     ///        Lifetime::History). The returned id is that image in the ResourcePool, a different one each

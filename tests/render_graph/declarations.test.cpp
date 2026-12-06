@@ -462,6 +462,46 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
         CHECK(plan->order.size() == 5);
     }
 
+    TEST_CASE("a reference by full name finds that resource as written, from any scope or none")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Shared");
+        declarations.addBuffer("Shared", Usage::HostWrite, small);
+        declareView(declarations, "Shadow");
+        declarations.beginScope("Main");
+        declarations.beginPass("Decoy");
+        declarations.addTexture("Shadow/Image", Usage::ColorAttachment, color); // "Main/Shadow/Image", which a full name skips
+        declarations.beginPass("Lighting");
+        declarations.addReference("Shadow/Image", Usage::SampledFragment);
+        declarations.addReference("Main/Shadow/Image", Usage::SampledFragment); // Its own scope's, in full
+        declarations.endScope();
+        declarations.beginPass("Present");
+        declarations.addReference("Shadow/Image", Usage::SampledFragment);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
+        const auto entries = declarations.entries();
+        REQUIRE(entries[4].name == "Main/Shadow/Image");
+        CHECK(entries[plan->target[5]].name == "Shadow/Image");
+        CHECK(plan->target[5] == 1);
+        CHECK(plan->target[6] == 4);
+        CHECK(plan->target[7] == 1);
+    }
+
+    TEST_CASE("a reference by a full name no pass creates fails")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Shared");
+        declarations.addBuffer("Shared", Usage::HostWrite, small);
+        declareView(declarations, "Main");
+        declarations.beginScope("Play");
+        declarations.beginPass("Lighting");
+        declarations.addReference("Shadow/Image", Usage::SampledFragment);
+        declarations.endScope();
+
+        CHECK(messageOf(compilePlan(declarations)).contains("'Shadow/Image' is referenced by pass 'Play/Lighting' but never created"));
+    }
+
     TEST_CASE("a scoped reference to a resource no pass creates fails")
     {
         ResourceDeclarations declarations;
