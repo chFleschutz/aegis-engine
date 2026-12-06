@@ -185,7 +185,7 @@ BloomPass::BloomPass(render_graph::ResourceDeclarations& declarations, const Fra
     m_settings{ settings },
     m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
     m_bloom{ declarations.addTexture(names::bloom, render_graph::access::storageWriteCompute,
-        { .format = rhi::Format::RGBA16_SFLOAT, .mipLevels = mipLevels, .usage = rhi::ImageUsage::Sampled }) }
+        { .format = rhi::Format::RGBA16_SFLOAT, .mipLevels = mipLevels }, render_graph::access::sampledCompute) }
 {
 }
 
@@ -283,9 +283,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
         dispatchMip(mip - 1);
         cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);
     }
-
-    // Leave the state the graph expects after a StorageWrite.
-    cmd.transitionImageLayout(pool.texture(m_bloom).image, computeRead, computeStorage);
+    // Every mip is left in computeRead, the access "Bloom" is declared to be left as.
 }
 
 auto BloomPass::settings() -> std::optional<render_graph::PassSettings>

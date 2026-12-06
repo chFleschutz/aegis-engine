@@ -171,14 +171,14 @@
     barrier Edit/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
 18. Edit/Bloom
     use    Edit/TemporalColor StorageRead(Compute)
-    create Edit/Bloom StorageWrite(Compute)
+    create Edit/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Edit/Bloom: undefined -> StorageWrite(Compute)
 19. Edit/Post Processing
     use    Edit/TemporalColor StorageRead(Compute)
     use    Edit/Bloom StorageRead(Compute)
     use    Edit/Exposure StorageRead(Compute)
     create Edit/Final StorageWrite(Compute)
-    barrier Edit/Bloom: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Edit/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Edit/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Edit/Final: undefined -> StorageWrite(Compute)
 20. Play/Scene Update
@@ -348,14 +348,14 @@
     barrier Play/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
 35. Play/Bloom
     use    Play/TemporalColor StorageRead(Compute)
-    create Play/Bloom StorageWrite(Compute)
+    create Play/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Play/Bloom: undefined -> StorageWrite(Compute)
 36. Play/Post Processing
     use    Play/TemporalColor StorageRead(Compute)
     use    Play/Bloom StorageRead(Compute)
     use    Play/Exposure StorageRead(Compute)
     create Play/Final StorageWrite(Compute)
-    barrier Play/Bloom: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Play/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Play/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Play/Final: undefined -> StorageWrite(Compute)
 37. UI
