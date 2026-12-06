@@ -18,7 +18,7 @@ struct ControlId
     friend constexpr auto operator<=>(ControlId, ControlId) = default;
 };
 
-// A rectangle with its origin at the top left and y down: a control's rectangle in pixels.
+// A rectangle with its origin at the top left and y down: a control's rectangle in pixels, or a glyph's in UI units.
 struct Rect
 {
     math::Float2 position;

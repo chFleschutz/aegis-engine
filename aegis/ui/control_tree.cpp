@@ -4,7 +4,9 @@ module;
 
 module aegis.ui;
 import std;
+import aegis.core;
 import aegis.math;
+import aegis.paths;
 
 namespace aegis::ui
 {
@@ -20,6 +22,34 @@ auto isWithin(const Control& control, const Control& ancestor) -> bool
     }
     return false;
 }
+
+// The engine content's Inter, or null after logging why it can't be read
+auto loadDefaultFont() -> std::shared_ptr<Font>
+{
+    const std::filesystem::path path = paths::content() / "fonts/Inter-Regular.ttf";
+    std::ifstream file{ path, std::ios::binary };
+    if (!file)
+    {
+        log::warn("ui: the default font {} can't be opened, so text shows nothing", path.string());
+        return nullptr;
+    }
+    std::vector<std::byte> bytes;
+    for (auto it = std::istreambuf_iterator<char>{ file }; it != std::istreambuf_iterator<char>{}; ++it)
+        bytes.push_back(static_cast<std::byte>(*it));
+    auto font = Font::create(std::move(bytes));
+    if (!font)
+    {
+        log::warn("ui: the default font {} can't be read, so text shows nothing: {}", path.string(), describe(font.error()));
+        return nullptr;
+    }
+    return *std::move(font);
+}
+}
+
+auto ControlTree::defaultFont() -> const std::shared_ptr<Font>&
+{
+    static const std::shared_ptr<Font> font = loadDefaultFont();
+    return font;
 }
 
 auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float

@@ -109,7 +109,7 @@ TEST_SUITE("ui::registerControls")
     {
         TypeRegistry types;
         REQUIRE(registerControls(types).has_value());
-        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center" })
+        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center", "Label" })
         {
             CAPTURE(name);
             const reflect::TypeInfo* info = types.find(name);
@@ -133,6 +133,18 @@ TEST_SUITE("ui::registerControls")
         REQUIRE(margin.has_value());
         REQUIRE(types.find("Margin")->setText(margin->get(), "marginBottom", "12").has_value());
         CHECK(dynamic_cast<Margin*>(margin->get())->margins().bottom == doctest::Approx(12.0f));
+
+        auto label = createControl(types, "Label");
+        REQUIRE(label.has_value());
+        const reflect::TypeInfo* labelInfo = types.find("Label");
+        REQUIRE(labelInfo->setText(label->get(), "text", "Game over").has_value());
+        REQUIRE(labelInfo->setText(label->get(), "horizontalTextAlign", "Center").has_value());
+        REQUIRE(labelInfo->setText(label->get(), "ellipsis", "true").has_value());
+        const auto* text = dynamic_cast<Label*>(label->get());
+        REQUIRE(text != nullptr);
+        CHECK(text->text() == "Game over");
+        CHECK(text->horizontalTextAlign() == HorizontalAlign::Center);
+        CHECK(text->ellipsis());
     }
 
     TEST_CASE("controls created by name build a tree that lays out")
