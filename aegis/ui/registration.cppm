@@ -1,0 +1,129 @@
+export module aegis.ui:registration;
+import std;
+import aegis.math;
+import aegis.reflect;
+import :control;
+import :error;
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::SizeAlign>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::SizeAlign>>({
+        { "Fill", aegis::ui::SizeAlign::Fill },
+        { "Start", aegis::ui::SizeAlign::Start },
+        { "Center", aegis::ui::SizeAlign::Center },
+        { "End", aegis::ui::SizeAlign::End },
+    });
+};
+
+export namespace aegis::ui
+{
+// Creates a control of a registered type; registerControl attaches it to the type's TypeInfo. (TypeInfo::construct
+// makes a shared_ptr, and a control tree owns its controls through unique_ptr.)
+struct ControlFactory
+{
+    std::function<std::unique_ptr<Control>()> create;
+};
+
+namespace detail
+{
+// Registers the four edges of a Sides that `get(const T&)` returns and `set(T&, Sides)` stores, as the float fields
+// `<prefix>Left`, `<prefix>Top`, `<prefix>Right` and `<prefix>Bottom`.
+template<class T, class Get, class Set>
+void addSideFields(reflect::TypeBuilder<T>& builder, std::string_view prefix, Get get, Set set, const reflect::FieldMeta& meta)
+{
+    constexpr std::array sides{
+        std::pair{ "Left", &Sides::left },
+        std::pair{ "Top", &Sides::top },
+        std::pair{ "Right", &Sides::right },
+        std::pair{ "Bottom", &Sides::bottom },
+    };
+    for (const auto& [edge, member] : sides)
+    {
+        builder.property(
+            std::format("{}{}", prefix, edge),
+            [get, member](const T& object) -> float { return get(object).*member; },
+            [get, set, member](T& object, float value) {
+                Sides edges = get(object);
+                edges.*member = value;
+                set(object, edges);
+            },
+            meta);
+    }
+}
+
+// Registers Control's own fields on a control type's builder: its visibility, anchors, offsets, custom minimum size,
+// size flags and stretch ratio. The name and the control ID are the control's identity, not fields.
+template<std::derived_from<Control> T>
+void addControlFields(reflect::TypeBuilder<T>& builder)
+{
+    builder.property(
+        "visible",
+        [](const T& control) { return control.visible(); },
+        [](T& control, bool visible) { control.setVisible(visible); });
+    addSideFields(
+        builder, "anchor",
+        [](const T& control) { return control.anchors(); },
+        [](T& control, const Sides& anchors) { control.setAnchors(anchors); },
+        { .step = 0.01, .tooltip = "Where the edge sits as a fraction of the parent's rectangle", .group = "Layout" });
+    addSideFields(
+        builder, "offset",
+        [](const T& control) { return control.offsets(); },
+        [](T& control, const Sides& offsets) { control.setOffsets(offsets); },
+        { .step = 1.0, .tooltip = "What is added to the anchored edge, in UI units", .group = "Layout" });
+    builder.property(
+        "customMinimumSize",
+        [](const T& control) { return control.customMinimumSize(); },
+        [](T& control, math::Float2 size) { control.setCustomMinimumSize(size); },
+        { .min = 0.0, .step = 1.0, .group = "Layout" });
+    builder.property(
+        "horizontalAlign",
+        [](const T& control) { return control.horizontalSizeFlags().align; },
+        [](T& control, SizeAlign align) { control.setHorizontalSizeFlags({ .align = align, .expand = control.horizontalSizeFlags().expand }); },
+        { .tooltip = "How a container places it horizontally", .group = "Container sizing" });
+    builder.property(
+        "horizontalExpand",
+        [](const T& control) { return control.horizontalSizeFlags().expand; },
+        [](T& control, bool expand) { control.setHorizontalSizeFlags({ .align = control.horizontalSizeFlags().align, .expand = expand }); },
+        { .tooltip = "Takes a share of the width a container has left", .group = "Container sizing" });
+    builder.property(
+        "verticalAlign",
+        [](const T& control) { return control.verticalSizeFlags().align; },
+        [](T& control, SizeAlign align) { control.setVerticalSizeFlags({ .align = align, .expand = control.verticalSizeFlags().expand }); },
+        { .tooltip = "How a container places it vertically", .group = "Container sizing" });
+    builder.property(
+        "verticalExpand",
+        [](const T& control) { return control.verticalSizeFlags().expand; },
+        [](T& control, bool expand) { control.setVerticalSizeFlags({ .align = control.verticalSizeFlags().align, .expand = expand }); },
+        { .tooltip = "Takes a share of the height a container has left", .group = "Container sizing" });
+    builder.property(
+        "stretchRatio",
+        [](const T& control) { return control.stretchRatio(); },
+        [](T& control, float ratio) { control.setStretchRatio(ratio); },
+        { .min = 0.0, .step = 0.1, .tooltip = "Its share of the space left against its siblings that expand too", .group = "Container sizing" });
+}
+}
+
+// Registers `T` as a control named `name`: in reflect::TypeCategory::Control, with Control recorded as its base
+// (TypeInfo::as<Control>), a ControlFactory attached when T is default constructible, and Control's own fields
+// first. Chain T's own fields on the builder it returns, as with scripting::registerScript.
+template<std::derived_from<Control> T>
+[[nodiscard]] auto registerControl(reflect::TypeRegistry& types, std::string_view name) -> std::expected<reflect::TypeBuilder<T>, reflect::Error>
+{
+    auto builder = types.control<T>(name);
+    if (!builder)
+        return builder;
+    builder->template base<Control>();
+    if constexpr (std::default_initializable<T>)
+        builder->attach(ControlFactory{ .create = [] { return std::unique_ptr<Control>{ std::make_unique<T>() }; } });
+    detail::addControlFields(*builder);
+    return builder;
+}
+
+// Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin and Center.
+auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
+
+// Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when
+// it is not a control and NotConstructible when it has no ControlFactory.
+[[nodiscard]] auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>;
+}
