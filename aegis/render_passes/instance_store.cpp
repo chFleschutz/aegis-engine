@@ -109,6 +109,12 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
     return {};
 }
 
+auto InstanceStore::updateMaterials(std::uint32_t frameIndex) -> void
+{
+    for (const auto& material : m_materials)
+        material->update(frameIndex);
+}
+
 auto InstanceStore::syncVariants() -> std::expected<void, render_graph::Error>
 {
     std::expected<void, render_graph::Error> result;

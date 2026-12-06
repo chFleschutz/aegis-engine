@@ -56,8 +56,6 @@ auto StaticMeshRenderSystem::prepare(const FrameScene& frameScene) -> std::expec
 auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
 {
     const auto& instances = context.frameScene.instances;
-    for (const auto& material : instances.materials())
-        material->update(context.frameIndex);
 
     // Per draw batch, its pipelines (normal, mirrored); null for a batch this system skips or that was not prepared.
     const auto find = [&](const assets::MaterialVariant& variant, bool mirrored) -> const rhi::Pipeline* {

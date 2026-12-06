@@ -161,8 +161,12 @@ public:
     [[nodiscard]] auto staticInstanceCount() const noexcept -> std::uint32_t { return static_cast<std::uint32_t>(m_static.instances.size()); }
     [[nodiscard]] auto dynamicInstanceCount() const noexcept -> std::uint32_t { return static_cast<std::uint32_t>(m_dynamic.instances.size()); }
 
-    /// @brief The distinct materials of the instances, each once, for the passes to update per frame.
+    /// @brief The distinct materials of the instances, each once.
     [[nodiscard]] auto materials() const noexcept -> std::span<const std::shared_ptr<assets::Material>> { return m_materials; }
+    /// @brief Updates the parameter block of frame slot 'frameIndex' of each of materials() (Material::update), so
+    ///        edits to a material reach the GPU through a block no frame in flight reads any more. Call once per frame,
+    ///        before recording a graph that draws the instances.
+    auto updateMaterials(std::uint32_t frameIndex) -> void;
 
 private:
     struct Set

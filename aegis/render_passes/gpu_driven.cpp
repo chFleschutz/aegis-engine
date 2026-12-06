@@ -220,11 +220,6 @@ auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer&
 auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& store = m_scene.current().instances;
-    // Edits to a material reach the GPU through its block for this frame, which no frame in flight reads
-    // any more.
-    for (const auto& material : store.materials())
-        material->update(frameInfo.frameIndex);
-
     write(pool, m_static, store.staticInstances(), store.staticTransforms(), store.staticDirty(), frameInfo.frameIndex);
     write(pool, m_dynamic, store.dynamicInstances(), store.dynamicTransforms(), store.dynamicDirty(), frameInfo.frameIndex);
 

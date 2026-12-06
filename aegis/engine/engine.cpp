@@ -810,6 +810,7 @@ auto Engine::run() -> int
             timer->mark(FrameTimer::Mark::Prepare);
         auto rendered = renderer.renderFrame([this, &frameGraph, &instances](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
+            instances.updateMaterials(frame.frameIndex);
             frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
             // Recorded: the next frame needs only what changes after this one.
             instances.endFrame();
