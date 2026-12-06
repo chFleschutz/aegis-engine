@@ -55,7 +55,8 @@ public:
     struct ShadowMaps
     {
         std::uint32_t view; // The index in FrameScene::views of the first; the others follow it (their cameras)
-        /// @brief Each cascade's "Depth" by scoped name, "<view>Shadow<cascade>/Depth" (scopedName).
+        /// @brief Each cascade's "Depth" by full name, "<view>Shadow<cascade>/Depth" (scopedName), as addReference finds
+        ///        it from the view's scope.
         std::array<std::string, maxShadowCascades> maps;
         /// @brief "SpotShadowAtlas", whose tiles the light records name; none: the spot lights are unshadowed.
         std::optional<std::string> spotAtlas;

@@ -223,12 +223,14 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     {
         if (!isReference(i))
             continue;
-        // A scoped pass's reference finds its scope's resource first, then an unscoped one.
+        // A name with a '/' is a full name (scope names have none) and resolves as written. A scoped pass's other
+        // references find its scope's resource first, then an unscoped one.
+        const auto& name = entries[i].name;
         auto creator = creators.end();
-        if (const auto scope = entries[i].scope)
-            creator = creators.find(scopedName(scopes[*scope].name, entries[i].name));
+        if (const auto scope = entries[i].scope; scope && !name.contains('/'))
+            creator = creators.find(scopedName(scopes[*scope].name, name));
         if (creator == creators.end())
-            creator = creators.find(entries[i].name);
+            creator = creators.find(name);
         if (creator == creators.end())
         {
             return invalid(std::format("Frame graph resource '{}' is referenced by pass '{}' but never created",

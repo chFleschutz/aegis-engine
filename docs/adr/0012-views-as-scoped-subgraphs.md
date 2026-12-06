@@ -9,8 +9,9 @@ culling runs once per view, with that view's camera. The graph is rebuilt when t
 resized per scope when a view's extent changes; a camera change needs neither.
 
 Why: the planner keeps ordering and synchronizing every pass, so the barriers between views stay automatic and the
-plan snapshots show them, and passes stay unaware of views (a scoped reference finds its scope's resource first).
-The cost is a pass instance (and its pipelines) per view, and a sweep over the instances per view.
+plan snapshots show them, and passes stay unaware of views (a scoped reference finds its scope's resource first, and
+reaches another scope's by its full name, "MainShadow0/Depth"). The cost is a pass instance (and its pipelines) per
+view, and a sweep over the instances per view.
 
 **Considered options**
 - *Passes loop over views:* one pass records every view. Fewer passes, but each pass keeps per-view state and the
