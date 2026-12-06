@@ -255,7 +255,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         }
         if (isWrite(entries[i].access.usage))
         {
-            return invalid(std::format("Pass '{}' accesses the previous frame's '{}' with Usage::{}, which writes it",
+            return invalid(std::format("Pass '{}' accesses the previous frame's '{}' with {}, which writes it",
                 pass(i), entries[i].name, usageName(entries[i].access)));
         }
         plan.previous[i] = true;
@@ -270,7 +270,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         plan.kinds[i] = isBuffer ? ResourceKind::Buffer : ResourceKind::Image;
         if (isBuffer ? !supportsBuffer(entries[i].access.usage) : !supportsImage(entries[i].access.usage))
         {
-            return invalid(std::format("Pass '{}' accesses {} '{}' with Usage::{}, which only {} support", pass(i),
+            return invalid(std::format("Pass '{}' accesses {} '{}' with {}, which only {} support", pass(i),
                 isBuffer ? "buffer" : "texture", entries[i].name, usageName(entries[i].access), isBuffer ? "textures" : "buffers"));
         }
     }
@@ -299,7 +299,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         }
         else if (const auto read = hostReadBy[target])
         {
-            return invalid(std::format("Pass '{}' accesses buffer '{}' with Usage::{} after pass '{}' reads it from the host",
+            return invalid(std::format("Pass '{}' accesses buffer '{}' with {} after pass '{}' reads it from the host",
                 pass(i), entries[target].name, usageName(access), pass(*read)));
         }
         if (hostReadBy[target] && hostWrittenBy[target])
