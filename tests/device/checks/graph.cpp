@@ -496,11 +496,14 @@ auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::str
 {
     // The graphs never record a frame, so nothing is ever bound to it.
     const render_passes::FrameSceneSource scene;
-    // Outlives the graphs, as the engine's does. Its BRDF LUT is computed before counting: it stays after the graphs.
+    // Outlives the graphs, as the engine's does. Its BRDF LUT and black cube are made before counting: they stay after
+    // the graphs.
     render_passes::PipelineLibrary pipelines;
     render_passes::RenderSettings settings;
     if (auto lut = pipelines.brdfLut(*m_device); !lut)
         return std::unexpected{ std::format("Computing the BRDF LUT: {}", describe(lut.error())) };
+    if (auto cube = pipelines.blackCube(*m_device); !cube)
+        return std::unexpected{ std::format("Creating the black cube: {}", describe(cube.error())) };
     const auto build = [&](std::unique_ptr<render_graph::FrameGraph>& graph) -> std::expected<void, std::string> {
         render_graph::GraphBuilder builder;
         render_passes::addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = m_renderer->targetFormat() });
