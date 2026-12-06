@@ -12,16 +12,10 @@ import aegis.world;
 
 namespace aegis::serialize
 {
-namespace
+namespace detail
 {
 using reflect::Node;
-using namespace detail;
 
-constexpr std::string_view sceneType{ "Scene" };
-constexpr std::string_view subtreesType{ "Subtrees" };
-
-// Brings a saved component or script up to its type's current version and checks every field: that the type
-// has it (under its name or an alias), that it is set once, and that its value has the field's kind.
 auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved) -> std::expected<SceneComponent, Error>
 {
     if (auto checked = expectKind(saved, Node::Kind::Object, std::format("'{}'", type.name)); !checked)
@@ -51,6 +45,15 @@ auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const N
     }
     return component;
 }
+}
+
+namespace
+{
+using reflect::Node;
+using namespace detail;
+
+constexpr std::string_view sceneType{ "Scene" };
+constexpr std::string_view subtreesType{ "Subtrees" };
 
 // The type a component or script key names, with the version the header gives it.
 auto resolveType(const reflect::TypeRegistry& types, const std::map<const reflect::TypeInfo*, std::uint32_t>& versions,
@@ -273,8 +276,10 @@ auto checkHierarchy(const std::vector<SceneEntity>& entities, const std::vector<
     }
     return {};
 }
+}
 
-// The fields of `component` in its type's registration order.
+namespace detail
+{
 auto orderedFields(const SceneComponent& component) -> Node
 {
     Node fields = Node::makeObject();
@@ -285,10 +290,7 @@ auto orderedFields(const SceneComponent& component) -> Node
     }
     return fields;
 }
-}
 
-namespace detail
-{
 auto saveFields(const reflect::TypeInfo& type, const void* object) -> std::expected<SceneComponent, Error>
 {
     SceneComponent component{ .type = &type, .fields = Node::makeObject() };
