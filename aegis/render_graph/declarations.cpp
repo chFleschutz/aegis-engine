@@ -355,7 +355,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
 
     // A pass's barriers are all recorded together before it runs, so it accesses each image or buffer once: a storage
     // read and write of one resource merge into the write, which includes the read; other pairs can't be one state.
-    std::vector<std::vector<Access>> accesses;
+    std::vector<std::vector<PassAccess>> accesses;
     accesses.reserve(plan.order.size());
     for (const auto p : plan.order)
     {

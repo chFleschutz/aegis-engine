@@ -117,7 +117,7 @@ auto isGpuAccess(Usage usage) -> bool
 }
 
 // The last GPU access of each image or buffer in the frame.
-auto lastAccesses(std::span<const std::vector<Access>> passes, std::size_t resourceCount) -> std::vector<std::optional<Usage>>
+auto lastAccesses(std::span<const std::vector<PassAccess>> passes, std::size_t resourceCount) -> std::vector<std::optional<Usage>>
 {
     std::vector<std::optional<Usage>> last(resourceCount * 2);
     for (const auto& accesses : passes)
@@ -199,7 +199,7 @@ auto afterSkippedBarrier(SlotState& state, Usage usage) -> void
 }
 
 // The barrier from 'state' to 'access', if it needs one, and the state after it. 'state.last' is set.
-auto step(SlotState& state, const Access& access, bool isImage, bool crossFrame) -> std::optional<Transition>
+auto step(SlotState& state, const PassAccess& access, bool isImage, bool crossFrame) -> std::optional<Transition>
 {
     if (!needsBarrier(state, access.usage))
     {
@@ -212,7 +212,7 @@ auto step(SlotState& state, const Access& access, bool isImage, bool crossFrame)
 }
 
 // A barrier that is always planned, since the image may come from undefined, and the state after it.
-auto alwaysBarrier(SlotState& state, const SlotState& before, const Access& access, bool crossFrame) -> Transition
+auto alwaysBarrier(SlotState& state, const SlotState& before, const PassAccess& access, bool crossFrame) -> Transition
 {
     Transition transition{ .resource = access.resource, .from = before.last, .to = access.usage, .previous = access.previous, .crossFrame = crossFrame, .alsoAfter = alsoAfter(before) };
     afterBarrier(state, access.usage, true);
@@ -226,13 +226,13 @@ struct FramePlan
 };
 
 // Plans one frame whose previous frame ended in 'previousEnd'.
-auto planFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources,
+auto planFrame(std::span<const std::vector<PassAccess>> passes, std::span<const PlannedResource> resources,
     std::span<const SlotState> previousEnd) -> FramePlan
 {
     FramePlan plan{ .transitions = std::vector<std::vector<Transition>>(passes.size()), .end = std::vector<SlotState>(resources.size() * 2) };
 
     // The barrier before the first access of the frame, if it needs one.
-    const auto first = [&](SlotState& state, const Access& access) -> std::optional<Transition> {
+    const auto first = [&](SlotState& state, const PassAccess& access) -> std::optional<Transition> {
         const auto& [resource, usage, previous] = access;
         const auto& info = resources[resource];
         const bool isImage = info.kind == ResourceKind::Image;
@@ -292,7 +292,7 @@ auto planFrame(std::span<const std::vector<Access>> passes, std::span<const Plan
 // Plans a frame that follows a frame like it. The first round starts with no read visible, so every first access of
 // a buffer gets a barrier. Its end state is the second round's where the buffer is written, since frames are alike
 // from the write on; a buffer only read ends it with every read state visible, so the second round plans it none.
-auto planSteadyFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources) -> FramePlan
+auto planSteadyFrame(std::span<const std::vector<PassAccess>> passes, std::span<const PlannedResource> resources) -> FramePlan
 {
     const auto lastInFrame = lastAccesses(passes, resources.size());
     std::vector<SlotState> unknownEnd(lastInFrame.size());
@@ -303,13 +303,13 @@ auto planSteadyFrame(std::span<const std::vector<Access>> passes, std::span<cons
 }
 }
 
-auto planTransitions(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources)
+auto planTransitions(std::span<const std::vector<PassAccess>> passes, std::span<const PlannedResource> resources)
     -> std::vector<std::vector<Transition>>
 {
     return planSteadyFrame(passes, resources).transitions;
 }
 
-auto planEndOfFrame(std::span<const std::vector<Access>> passes, std::span<const PlannedResource> resources)
+auto planEndOfFrame(std::span<const std::vector<PassAccess>> passes, std::span<const PlannedResource> resources)
     -> std::vector<Transition>
 {
     std::vector<Transition> transitions;

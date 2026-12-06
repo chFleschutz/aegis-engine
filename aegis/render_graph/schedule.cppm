@@ -44,7 +44,7 @@ struct PlannedResource
 };
 
 /// @brief One access of a resource by a pass, in the order the pass performs them.
-struct Access
+struct PassAccess
 {
     std::uint32_t resource; // A created entry (references already resolved)
     Usage usage;
@@ -93,13 +93,13 @@ struct Transition
 ///   the end of the frame (planEndOfFrame), after every pass, since the pass reading the buffer may write it too.
 ///   The CPU reads it before the next submission of its frame slot, so it orders nothing for the next frame: the
 ///   buffer's first access synchronizes with its last GPU access.
-[[nodiscard]] auto planTransitions(std::span<const std::vector<Access>> passes,
+[[nodiscard]] auto planTransitions(std::span<const std::vector<PassAccess>> passes,
     std::span<const PlannedResource> resources) -> std::vector<std::vector<Transition>>;
 
 /// @brief The barriers recorded after the last pass: each buffer declared with Usage::HostRead is made visible to
 ///        the host after its last GPU access, and each imported resource the frame accessed is left ready for its
 ///        'after' access. Like the frame's barriers, they also wait for the reads since the last barrier
 ///        ('alsoAfter'); an imported resource also gets one, from and to the same state, when such reads are left.
-[[nodiscard]] auto planEndOfFrame(std::span<const std::vector<Access>> passes,
+[[nodiscard]] auto planEndOfFrame(std::span<const std::vector<PassAccess>> passes,
     std::span<const PlannedResource> resources) -> std::vector<Transition>;
 }
