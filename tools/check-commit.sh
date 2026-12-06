@@ -7,7 +7,8 @@
 #     or --body-file names. The agent's own system prompt asks for these lines, so a rule in
 #     AGENTS.md alone loses to it now and then.
 #   - a `git commit` while tools/format.sh --check reports unformatted files. Skipped when the
-#     commit goes to another repository (git -C) or clang-format or gersemi is missing.
+#     commit goes to another repository (git -C), clang-format or gersemi is missing, or the command
+#     runs tools/format.sh first and stages its result (`tools/format.sh && git add -A && git commit`).
 #
 # Exit 2 refuses the call and passes stderr to the agent; exit 0 lets it run.
 #
@@ -84,7 +85,19 @@ if [[ -n "$attribution" ]]; then
     exit 2
 fi
 
-if grep -qE "$git_commit" <<<"$command" && ! grep -qE "${sep}git[[:space:]]+-C[[:space:]]" <<<"$command"; then
+# Whether the command formats before it commits: tools/format.sh runs before the commit and its result is staged (a
+# git add after it, or commit -a). The hook runs before the command, so the check would see the files unformatted.
+formats_first() {
+    [[ $command =~ ^(.*)$git_commit ]] || return 1
+    local before=${BASH_REMATCH[1]} commit=${command:${#BASH_REMATCH[1]}}
+    [[ $before == *tools/format.sh* ]] || return 1
+    local after_format=${before#*tools/format.sh}
+    [[ $after_format =~ ^[[:space:]]+--check ]] && return 1
+    grep -qE "${sep}git[[:space:]]+add([[:space:]]|\$)" <<<"$after_format" ||
+        grep -qE "^[^;&|]*[[:space:]](-[b-zA-Z]*a[a-zA-Z]*|--all)([[:space:]]|\$)" <<<"$commit"
+}
+
+if grep -qE "$git_commit" <<<"$command" && ! grep -qE "${sep}git[[:space:]]+-C[[:space:]]" <<<"$command" && ! formats_first; then
     root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
     [[ -f "$root/tools/format.sh" ]] || exit 0
     status=0
@@ -92,7 +105,7 @@ if grep -qE "$git_commit" <<<"$command" && ! grep -qE "${sep}git[[:space:]]+-C[[
     # Exit 1 without the "Not formatted" list is a missing or wrong tool version: let the commit run.
     if [[ $status -ne 0 ]] && grep -q '^Not formatted:' <<<"$output"; then
         printf '%s\n' "$output" >&2
-        echo "Run tools/format.sh (Bash tool), add the changes and commit again." >&2
+        echo "Run tools/format.sh (Bash tool), add the changes and commit again (or run all three in one command: this check runs before it)." >&2
         exit 2
     fi
 fi
