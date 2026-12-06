@@ -35,7 +35,7 @@ export namespace aegis::assets
 {
 /// @brief The version of the model importer, part of every model's cache key: bump it when importing the same file
 ///        gives other data (a new vertex attribute, other meshlet limits), so every entry is made again.
-inline constexpr std::uint32_t modelImporterVersion{ 2 };
+inline constexpr std::uint32_t modelImporterVersion{ 3 };
 
 /// @brief The version of the texture importer, part of every texture's cache key: bump it when the same image gives
 ///        other data (other mips, another format), so every texture entry is made again.

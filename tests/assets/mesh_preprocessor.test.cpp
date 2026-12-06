@@ -179,6 +179,124 @@ TEST_SUITE("assets::MeshPreprocessor")
             CHECK(math::length(vertex.normal) == doctest::Approx(1.0f));
     }
 
+    TEST_CASE("keeps authored tangents")
+    {
+        auto input = quad();
+        input.tangents.assign(input.positions.size(), math::Float4{ 0, 1, 0, -1 });
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        CHECK(mesh->vertices.size() == 4);
+        for (const auto& vertex : mesh->vertices)
+        {
+            CHECK(vertex.tangent.x == 0.0f);
+            CHECK(vertex.tangent.y == 1.0f);
+            CHECK(vertex.tangent.z == 0.0f);
+            CHECK(vertex.tangent.w == -1.0f);
+        }
+    }
+
+    TEST_CASE("generates MikkTSpace tangents from the uvs")
+    {
+        // An indexed quad facing +Z, its uv origin at the top left (v runs down the image, opposite to y), as glTF's.
+        // The tangent follows u; the bitangent cross(normal, tangent) * w follows the image's up, which is +y here.
+        MeshPreprocessor::Input input;
+        input.positions = { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 } };
+        input.normals.assign(4, math::Float3{ 0, 0, 1 });
+        input.indices = { 0, 1, 2, 0, 2, 3 };
+
+        SUBCASE("u along +x: the tangent is +x with w = 1")
+        {
+            input.uvs = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+            auto mesh = MeshPreprocessor::process(input);
+            REQUIRE(mesh.has_value());
+            CHECK(mesh->vertices.size() == 4); // The unindexed corners weld again
+            for (const auto& vertex : mesh->vertices)
+            {
+                CHECK(vertex.tangent.x == doctest::Approx(1.0f));
+                CHECK(vertex.tangent.y == doctest::Approx(0.0f));
+                CHECK(vertex.tangent.z == doctest::Approx(0.0f));
+                CHECK(vertex.tangent.w == 1.0f);
+            }
+        }
+
+        SUBCASE("u mirrored along -x: the tangent is -x with w = -1")
+        {
+            input.uvs = { { 1, 1 }, { 0, 1 }, { 0, 0 }, { 1, 0 } };
+            auto mesh = MeshPreprocessor::process(input);
+            REQUIRE(mesh.has_value());
+            CHECK(mesh->vertices.size() == 4);
+            for (const auto& vertex : mesh->vertices)
+            {
+                CHECK(vertex.tangent.x == doctest::Approx(-1.0f));
+                CHECK(vertex.tangent.y == doctest::Approx(0.0f));
+                CHECK(vertex.tangent.z == doctest::Approx(0.0f));
+                CHECK(vertex.tangent.w == -1.0f);
+            }
+        }
+    }
+
+    TEST_CASE("a vertex in triangles of opposite handedness splits")
+    {
+        // The second triangle's v runs up instead of down: its bitangent sign is the first's opposite, so the two
+        // shared vertices get two tangents each.
+        MeshPreprocessor::Input input;
+        input.positions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 } };
+        input.normals.assign(4, math::Float3{ 0, 0, 1 });
+        input.uvs = { { 0, 1 }, { 1, 1 }, { 0, 0 }, { 1, 2 } };
+        input.indices = { 0, 1, 2, 1, 3, 2 };
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        CHECK(mesh->vertices.size() == 6);
+        const auto mirrored = std::ranges::count_if(mesh->vertices, [](const auto& vertex) { return vertex.tangent.w < 0.0f; });
+        CHECK(mirrored == 3);
+    }
+
+    TEST_CASE("a mesh without uvs gets unit tangents perpendicular to its normals")
+    {
+        // One triangle per normal: tilted, along each axis both ways, and a zero normal (counts as +Z).
+        const std::vector<math::Float3> normals{
+            math::normalize(math::Float3{ 1, 2, 3 }),
+            { 0, 0, 1 },
+            { 0, 0, -1 },
+            { 1, 0, 0 },
+            { 0, -1, 0 },
+            math::normalize(math::Float3{ -0.3f, 0.1f, -0.9f }),
+            { 0, 0, 0 },
+        };
+        MeshPreprocessor::Input input;
+        for (std::size_t i = 0; i < normals.size(); ++i)
+        {
+            const auto offset = static_cast<float>(i);
+            input.positions.insert(input.positions.end(), { { offset, 0, 0 }, { offset + 1, 0, 0 }, { offset, 1, 0 } });
+            input.normals.insert(input.normals.end(), 3, normals[i]);
+        }
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        for (const auto& vertex : mesh->vertices)
+        {
+            const auto tangent = vertex.tangent.xyz();
+            CHECK(math::length(tangent) == doctest::Approx(1.0f));
+            CHECK(math::dot(tangent, vertex.normal) == doctest::Approx(0.0f));
+            CHECK(vertex.tangent.w == 1.0f);
+        }
+    }
+
+    TEST_CASE("authored tangents are ignored without normals")
+    {
+        // glTF: tangents belong to the authored normals; flat normals get generated tangents.
+        MeshPreprocessor::Input input;
+        input.positions = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+        input.tangents.assign(3, math::Float4{ 0, 0, 1, 1 });
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        for (const auto& vertex : mesh->vertices)
+            CHECK(math::dot(vertex.tangent.xyz(), vertex.normal) == doctest::Approx(0.0f));
+    }
+
     TEST_CASE("rejects meshlet limits the mesh shader cannot hold")
     {
         // The mesh shader declares at most 64 vertices and 126 primitives per meshlet; a larger meshlet
@@ -227,6 +345,15 @@ TEST_SUITE("assets::MeshPreprocessor")
         {
             auto input = quad();
             input.normals.pop_back();
+            auto result = MeshPreprocessor::process(input);
+            REQUIRE(!result.has_value());
+            CHECK(result.error().code == ErrorCode::InvalidData);
+        }
+
+        SUBCASE("a tangent count that does not match the positions")
+        {
+            auto input = quad();
+            input.tangents.assign(input.positions.size() - 1, math::Float4{ 1, 0, 0, 1 });
             auto result = MeshPreprocessor::process(input);
             REQUIRE(!result.has_value());
             CHECK(result.error().code == ErrorCode::InvalidData);

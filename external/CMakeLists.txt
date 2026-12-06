@@ -114,6 +114,14 @@ add_subdirectory(glaze)
 add_library(xxhash STATIC glue/xxhash_impl.c)
 target_include_directories(xxhash SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/xxhash)
 
+# MikkTSpace: tangents for meshes without authored ones (MeshPreprocessor). Include mikktspace.h only in .cpp files.
+add_library(mikktspace STATIC mikktspace/mikktspace.c)
+target_include_directories(mikktspace SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/mikktspace)
+# Upstream code: no warnings of ours.
+set_target_properties(mikktspace PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+target_compile_options(mikktspace PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
+target_link_libraries(mikktspace PRIVATE $<$<PLATFORM_ID:Linux>:m>)
+
 # miniaudio: aegis.audio's device, mixing and decoding (WAV, and Ogg Vorbis through stb_vorbis). Its implementation
 # is compiled once here, without MP3 and FLAC; include miniaudio.h only in .cpp files of aegis.audio.
 add_library(miniaudio STATIC glue/miniaudio_impl.c)

@@ -24,6 +24,7 @@ struct Vertex
     math::Float3 normal;
     math::Float2 uv;
     math::Float3 color;
+    math::Float4 tangent; // xyz the tangent, w the bitangent sign (±1): bitangent = cross(normal, tangent.xyz) * w, as in glTF
 };
 
 /// @brief common::BoundingSphere

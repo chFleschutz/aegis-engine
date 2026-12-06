@@ -41,7 +41,8 @@ TEST_SUITE("assets::gpu_types")
         CHECK(offsetof(Vertex, normal) == 12);
         CHECK(offsetof(Vertex, uv) == 24);
         CHECK(offsetof(Vertex, color) == 32);
-        CHECK(sizeof(Vertex) == 44);
+        CHECK(offsetof(Vertex, tangent) == 44);
+        CHECK(sizeof(Vertex) == 60);
     }
 
     TEST_CASE("BoundingSphere matches common::BoundingSphere")

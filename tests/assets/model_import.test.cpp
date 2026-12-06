@@ -34,7 +34,7 @@ auto base64(std::span<const std::uint8_t> bytes) -> std::string
 }
 
 // The fixture's geometry buffer: a quad (0,0,0) (1,0,0) (0,1,0) (1,1,0) seen from +Z, laid out as
-//   0: positions    1: normals    2: uvs    3: VEC4 colors    4: list indices    5: strip indices
+//   0: positions    1: normals    2: uvs    3: VEC4 colors    4: list indices    5: strip indices    6: tangents
 // with matching bufferViews and accessors (see document()).
 auto geometryBuffer() -> std::vector<std::uint8_t>
 {
@@ -71,12 +71,19 @@ auto geometryBuffer() -> std::vector<std::uint8_t>
         put(index);
     for (const std::uint16_t index : { 0, 1, 2, 3 })
         put(index);
+    for (int i = 0; i < 4; ++i)
+    {
+        put(0.0f);
+        put(1.0f);
+        put(0.0f);
+        put(-1.0f); // Bitangent sign
+    }
     return bytes;
 }
 
 // A glTF document with the geometry buffer as a data URI and accessors:
 //   0 POSITION  1 NORMAL  2 TEXCOORD_0  3 COLOR_0 (VEC4)  4 list indices (6)  5 strip indices (4)
-//   6 COLOR_0 as VEC3 (the positions reinterpreted)
+//   6 COLOR_0 as VEC3 (the positions reinterpreted)    7 TANGENT (0, 1, 0, -1)
 // 'body' adds meshes, nodes, scenes, materials and so on.
 auto document(std::string_view body) -> std::vector<std::byte>
 {
@@ -90,7 +97,8 @@ auto document(std::string_view body) -> std::vector<std::byte>
     {{ "buffer": 0, "byteOffset": 96, "byteLength": 32 }},
     {{ "buffer": 0, "byteOffset": 128, "byteLength": 64 }},
     {{ "buffer": 0, "byteOffset": 192, "byteLength": 12 }},
-    {{ "buffer": 0, "byteOffset": 204, "byteLength": 8 }}
+    {{ "buffer": 0, "byteOffset": 204, "byteLength": 8 }},
+    {{ "buffer": 0, "byteOffset": 212, "byteLength": 64 }}
   ],
   "accessors": [
     {{ "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] }},
@@ -99,7 +107,8 @@ auto document(std::string_view body) -> std::vector<std::byte>
     {{ "bufferView": 3, "componentType": 5126, "count": 4, "type": "VEC4" }},
     {{ "bufferView": 4, "componentType": 5123, "count": 6, "type": "SCALAR" }},
     {{ "bufferView": 5, "componentType": 5123, "count": 4, "type": "SCALAR" }},
-    {{ "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3" }}
+    {{ "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3" }},
+    {{ "bufferView": 6, "componentType": 5126, "count": 4, "type": "VEC4" }}
   ],
   {}
 }})json",
@@ -283,6 +292,43 @@ TEST_SUITE("assets::importGltf")
             // The quad's uv v runs opposite to y: (0, 1) at the origin.
             CHECK(vertex.uv.y == doctest::Approx(1.0f - vertex.position.y));
             CHECK(vertex.uv.x == doctest::Approx(vertex.position.x));
+        }
+    }
+
+    TEST_CASE("reads TANGENT, and it survives the import cache's mesh blob")
+    {
+        const auto model = assets::importGltf(singleMesh(
+            R"json("attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "TANGENT": 7 }, "indices": 4)json"));
+        REQUIRE(model.has_value());
+        const auto& mesh = model->meshes[0].primitives[0].mesh;
+        const auto cached = assets::readMeshBlob(assets::writeMeshBlob(mesh, 1));
+        REQUIRE(cached.has_value());
+        REQUIRE(cached->vertices.size() == 4);
+        for (const auto* vertices : { &mesh.vertices, &cached->vertices })
+        {
+            for (const auto& vertex : *vertices)
+            {
+                CHECK(vertex.tangent.x == 0.0f);
+                CHECK(vertex.tangent.y == 1.0f);
+                CHECK(vertex.tangent.z == 0.0f);
+                CHECK(vertex.tangent.w == -1.0f);
+            }
+        }
+    }
+
+    TEST_CASE("generates MikkTSpace tangents for a primitive without TANGENT")
+    {
+        // The quad's u runs along +x and its v down the image along -y: tangent +x, and w = 1 makes the bitangent
+        // cross(normal, tangent) = +y, up the image.
+        const auto model = assets::importGltf(singleMesh(
+            R"json("attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 }, "indices": 4)json"));
+        REQUIRE(model.has_value());
+        for (const auto& vertex : model->meshes[0].primitives[0].mesh.vertices)
+        {
+            CHECK(vertex.tangent.x == doctest::Approx(1.0f));
+            CHECK(vertex.tangent.y == doctest::Approx(0.0f));
+            CHECK(vertex.tangent.z == doctest::Approx(0.0f));
+            CHECK(vertex.tangent.w == 1.0f);
         }
     }
 

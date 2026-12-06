@@ -15,7 +15,7 @@ inline constexpr std::array<char, 4> meshBlobMagic{ 'A', 'E', 'G', 'M' };
 /// @brief MeshBlobHeader::type of a StaticMesh.
 inline constexpr std::uint32_t meshBlobTypeStaticMesh{ 1 };
 /// @brief Bumped on every change to the layout or to Vertex / Meshlet; a blob of another version is not read.
-inline constexpr std::uint32_t meshBlobVersion{ 1 };
+inline constexpr std::uint32_t meshBlobVersion{ 2 };
 /// @brief Every array starts at a multiple of this from the blob's start.
 inline constexpr std::size_t meshBlobAlignment{ 16 };
 

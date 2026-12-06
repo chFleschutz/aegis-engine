@@ -53,3 +53,6 @@
 [submodule "external/enkits"]
 	path = external/enkits
 	url = https://github.com/dougbinks/enkiTS.git
+[submodule "external/mikktspace"]
+	path = external/mikktspace
+	url = https://github.com/mmikk/MikkTSpace.git
