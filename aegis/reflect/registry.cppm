@@ -9,7 +9,7 @@ export namespace aegis::reflect
 {
 class TypeRegistry;
 
-// Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings;
+// Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings / control;
 // every call returns the builder, so fields chain. An error (a duplicate name) does not stop the
 // chain: the first one is kept and reported by status(), and the offending call changes nothing.
 template<class T>
@@ -289,7 +289,7 @@ private:
     LastField m_lastField{ LastField::None };
 };
 
-// The set of registered components, scripts and settings, found by name or by C++ type. Names are unique
+// The set of registered components, scripts, settings and controls, found by name or by C++ type. Names are unique
 // across all categories, and a C++ type registers once. Registration is expected at startup (the
 // registry is not synchronized); after that it is read-only. TypeInfo pointers stay valid until the
 // registry is destroyed.
@@ -315,6 +315,13 @@ public:
     [[nodiscard]] auto settings(std::string_view name) -> std::expected<TypeBuilder<T>, Error>
     {
         return add<T>(name, TypeCategory::Settings);
+    }
+
+    // Registers `T` as a UI control named `name` (aegis.ui registers its controls through ui::registerControl).
+    template<class T>
+    [[nodiscard]] auto control(std::string_view name) -> std::expected<TypeBuilder<T>, Error>
+    {
+        return add<T>(name, TypeCategory::Control);
     }
 
     [[nodiscard]] auto find(std::string_view name) const -> const TypeInfo*
