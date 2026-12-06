@@ -56,4 +56,33 @@ public:
 
     virtual auto render(const RenderContext& context) -> void = 0;
 };
+
+/// @brief The render systems of a graphics pass, in the order they were added: they take their pipelines for the
+///        pass's attachments, prepare and render in that order.
+class RenderSystems
+{
+public:
+    template<typename T, typename... Args>
+        requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
+    auto add(Args&&... args) -> T&
+    {
+        auto system = std::make_unique<T>(std::forward<Args>(args)...);
+        auto& ref = *system;
+        m_systems.push_back(std::move(system));
+        return ref;
+    }
+
+    /// @brief RenderSystem::createResources of each system; stops at the first error.
+    [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
+        -> std::expected<void, render_graph::Error>;
+    /// @brief RenderSystem::prepare of each system; stops at the first error.
+    [[nodiscard]] auto prepare(const FrameScene& frameScene) -> std::expected<void, render_graph::Error>;
+    /// @brief RenderSystem::render of each system.
+    auto render(const RenderContext& context) -> void;
+
+    [[nodiscard]] auto systems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_systems; }
+
+private:
+    std::vector<std::unique_ptr<RenderSystem>> m_systems;
+};
 }

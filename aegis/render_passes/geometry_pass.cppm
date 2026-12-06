@@ -66,14 +66,11 @@ public:
         requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
     auto addRenderSystem(Args&&... args) -> T&
     {
-        auto system = std::make_unique<T>(std::forward<Args>(args)...);
-        auto& ref = *system;
-        m_renderSystems.push_back(std::move(system));
-        return ref;
+        return m_renderSystems.add<T>(std::forward<Args>(args)...);
     }
 
     [[nodiscard]] auto technique() const noexcept -> Technique { return m_technique; }
-    [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems; }
+    [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems.systems(); }
     /// @brief Whether its last execute found a camera for its view. Without one it returns before its render systems
     ///        render, so their counts (StaticMeshRenderSystem::counts) are still an earlier frame's.
     [[nodiscard]] auto hadCamera() const noexcept -> bool { return m_hadCamera; }
@@ -95,7 +92,7 @@ private:
     std::optional<render_graph::ResourceId> m_previousModels; // The G-buffer technique's
     std::uint32_t m_previousModelCapacity{ initialPreviousModelCapacity };
     std::vector<math::Float3x4> m_previousModelRows; // This frame's "PreviousModels", kept to reuse its memory
-    std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
+    RenderSystems m_renderSystems;
     bool m_hadCamera{ false };
 };
 

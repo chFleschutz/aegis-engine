@@ -35,22 +35,12 @@ auto ForwardPass::name() const -> std::string_view
 auto ForwardPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
 {
     const std::array colorAttachments{ rhi::Pipeline::ColorAttachment{ .format = pool.format(m_sceneColor) } };
-    for (const auto& system : m_renderSystems)
-    {
-        if (auto created = system->createResources(m_pipelines, pool.device(), { colorAttachments, pool.format(m_depth) }); !created)
-            return created;
-    }
-    return {};
+    return m_renderSystems.createResources(m_pipelines, pool.device(), { colorAttachments, pool.format(m_depth) });
 }
 
 auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
 {
-    for (const auto& system : m_renderSystems)
-    {
-        if (auto prepared = system->prepare(m_scene.current()); !prepared)
-            return prepared;
-    }
-    return {};
+    return m_renderSystems.prepare(m_scene.current());
 }
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
@@ -78,8 +68,7 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .view = camera->view,
         .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
     };
-    for (const auto& system : m_renderSystems)
-        system->render(context);
+    m_renderSystems.render(context);
 
     cmd.endRendering();
 }
