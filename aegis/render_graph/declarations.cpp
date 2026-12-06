@@ -50,7 +50,7 @@ auto ResourceDeclarations::findScope(std::string_view name) const -> std::option
     return static_cast<std::uint32_t>(found - m_scopes.begin());
 }
 
-auto ResourceDeclarations::add(std::string_view name, Access access, Info info) -> ResourceId
+auto ResourceDeclarations::add(std::string_view name, Access access, Info info, std::optional<Access> leftAs) -> ResourceId
 {
     assert(!m_passNames.empty() && "Declare resources after beginPass");
     // A reference keeps its name, resolved at compile time; what a scoped pass creates gets the scope's name.
@@ -60,15 +60,17 @@ auto ResourceDeclarations::add(std::string_view name, Access access, Info info) 
         .name = scoped ? scopedName(m_scopes[*scope].name, name) : std::string{ name },
         .access = access,
         .info = std::move(info),
+        .leftAs = leftAs,
         .pass = passCount() - 1,
         .scope = scope,
     });
     return { static_cast<std::uint32_t>(m_entries.size() - 1) };
 }
 
-auto ResourceDeclarations::addTexture(std::string_view name, Access access, const TextureDesc& desc) -> ResourceId
+auto ResourceDeclarations::addTexture(std::string_view name, Access access, const TextureDesc& desc, std::optional<Access> leftAs)
+    -> ResourceId
 {
-    return add(name, access, desc);
+    return add(name, access, desc, leftAs);
 }
 
 auto ResourceDeclarations::addBuffer(std::string_view name, Access access, const BufferDesc& desc) -> ResourceId
@@ -86,9 +88,9 @@ auto ResourceDeclarations::importBuffer(std::string_view name, Access access, co
     return add(name, access, desc);
 }
 
-auto ResourceDeclarations::addReference(std::string_view name, Access access) -> ResourceId
+auto ResourceDeclarations::addReference(std::string_view name, Access access, std::optional<Access> leftAs) -> ResourceId
 {
-    return add(name, access, Reference{});
+    return add(name, access, Reference{}, leftAs);
 }
 
 auto ResourceDeclarations::addHistoryReference(std::string_view name, Access access) -> ResourceId
@@ -273,6 +275,12 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
             return invalid(std::format("Pass '{}' accesses {} '{}' with {}, which only {} support", pass(i),
                 isBuffer ? "buffer" : "texture", entries[i].name, usageName(entries[i].access), isBuffer ? "textures" : "buffers"));
         }
+        // Only a texture has a layout to leave in another state; a buffer's next barrier starts from its declared access.
+        if (const auto leftAs = entries[i].leftAs; leftAs && (isBuffer || !supportsImage(leftAs->usage)))
+        {
+            return invalid(std::format("Pass '{}' leaves {} '{}' as {}, which only a texture can be left as, with a texture usage",
+                pass(i), isBuffer ? "buffer" : "texture", entries[i].name, usageName(*leftAs)));
+        }
     }
 
     // The CPU reads a buffer after the GPU wrote it: a per-frame buffer the graph creates, which the GPU accesses
@@ -342,7 +350,11 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     {
         const auto target = plan.target[i];
         if (plan.kinds[i] == ResourceKind::Image)
+        {
             plan.imageUsage[target] = plan.imageUsage[target] | toImageUsage(entries[i].access.usage);
+            if (const auto leftAs = entries[i].leftAs)
+                plan.imageUsage[target] = plan.imageUsage[target] | toImageUsage(leftAs->usage);
+        }
         else
             plan.bufferUsage[target] = plan.bufferUsage[target] | toBufferUsage(entries[i].access.usage);
         plan.hostWritten[target] = plan.hostWritten[target] || entries[i].access.usage == Usage::HostWrite;
@@ -370,6 +382,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
                 const auto target = plan.target[handle.index];
                 const bool previous = plan.previous[handle.index];
                 const auto declared = entries[handle.index].access;
+                const auto leftAs = entries[handle.index].leftAs;
                 if (declared.usage == Usage::HostWrite || declared.usage == Usage::HostRead) // No GPU access: nothing to merge
                 {
                     passAccesses.push_back({ target, declared, previous });
@@ -379,13 +392,19 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
                 const auto [found, inserted] = accessed.try_emplace(std::pair{ target, previous }, passAccesses.size());
                 if (inserted)
                 {
-                    passAccesses.push_back({ target, declared, previous });
+                    passAccesses.push_back({ target, declared, previous, leftAs });
                     continue;
                 }
                 auto& access = passAccesses[found->second];
+                if (access.leftAs && leftAs && *access.leftAs != *leftAs)
+                {
+                    return invalid(std::format("Pass '{}' leaves texture '{}' as both {} and {}",
+                        passLabel(declarations, p), entries[target].name, usageName(*access.leftAs), usageName(*leftAs)));
+                }
                 if (const auto merged = mergedUsage(access.access, declared))
                 {
                     access.access = *merged;
+                    access.leftAs = access.leftAs ? access.leftAs : leftAs;
                     continue;
                 }
                 return invalid(std::format("Pass '{}' accesses {} '{}' as both {} and {}, which one barrier can't prepare",
@@ -437,10 +456,11 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
                 const auto& entry = entries[handle.index];
                 const bool imports = std::holds_alternative<ImportedTextureDesc>(entry.info) || std::holds_alternative<ImportedBufferDesc>(entry.info);
                 const bool references = std::holds_alternative<ResourceDeclarations::Reference>(entry.info);
-                text += std::format("    {} {} {}{}\n", imports ? "import" : references ? "use   "
-                                                                                        : "create",
+                text += std::format("    {} {} {}{}{}\n", imports ? "import" : references ? "use   "
+                                                                                          : "create",
                     entries[plan.target[handle.index]].name, // A reference by the name it resolved to
-                    usageName(entry.access), plan.previous[handle.index] ? " (previous frame)" : "");
+                    usageName(entry.access), plan.previous[handle.index] ? " (previous frame)" : "",
+                    entry.leftAs ? std::format(", left as {}", usageName(*entry.leftAs)) : std::string{});
             }
         }
         for (const auto& transition : plan.transitions[i])

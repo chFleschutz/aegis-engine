@@ -125,7 +125,7 @@ auto lastAccesses(std::span<const std::vector<PassAccess>> passes, std::size_t r
         for (const auto& access : accesses)
         {
             if (isGpuAccess(access.access))
-                last[slot(access.resource, access.previous)] = access.access;
+                last[slot(access.resource, access.previous)] = access.leftAs.value_or(access.access);
         }
     }
     return last;
@@ -233,7 +233,7 @@ auto planFrame(std::span<const std::vector<PassAccess>> passes, std::span<const 
 
     // The barrier before the first access of the frame, if it needs one.
     const auto first = [&](SlotState& state, const PassAccess& access) -> std::optional<Transition> {
-        const auto& [resource, declared, previous] = access;
+        const auto& [resource, declared, previous, leftAs] = access;
         const auto& info = resources[resource];
         const bool isImage = info.kind == ResourceKind::Image;
         if (info.imported)
@@ -284,6 +284,9 @@ auto planFrame(std::span<const std::vector<PassAccess>> passes, std::span<const 
                                         : first(state, access);
             if (transition)
                 plan.transitions[p].push_back(*transition);
+            // The pass's own barriers moved the texture on, and made what it wrote visible to that access.
+            if (access.leftAs)
+                afterBarrier(state, *access.leftAs, true);
         }
     }
     return plan;

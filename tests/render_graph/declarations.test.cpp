@@ -230,6 +230,53 @@ TEST_SUITE("render_graph::compilePlan")
         CHECK_FALSE(plan->hostWritten[0]);
     }
 
+    TEST_CASE("rejects a buffer left in another access and a texture left in a buffer usage")
+    {
+        ResourceDeclarations onBuffer;
+        onBuffer.beginPass("Producer");
+        onBuffer.addBuffer("Data", access::storageWriteCompute, small);
+        onBuffer.beginPass("Writer");
+        onBuffer.addReference("Data", access::storageWriteCompute, access::shaderRead);
+        const auto bufferMessage = messageOf(compilePlan(onBuffer));
+        CHECK(bufferMessage.contains("'Writer'"));
+        CHECK(bufferMessage.contains("'Data'"));
+        CHECK(bufferMessage.contains("ShaderRead"));
+
+        ResourceDeclarations onTexture;
+        onTexture.beginPass("Producer");
+        onTexture.addTexture("Image", access::storageWriteCompute, color, access::indirectRead);
+        const auto textureMessage = messageOf(compilePlan(onTexture));
+        CHECK(textureMessage.contains("'Producer'"));
+        CHECK(textureMessage.contains("'Image'"));
+        CHECK(textureMessage.contains("IndirectRead"));
+    }
+
+    TEST_CASE("rejects a pass leaving one texture in two accesses")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Producer");
+        declarations.addTexture("Image", access::storageWriteCompute, color, access::sampledCompute);
+        declarations.addReference("Image", access::storageReadCompute, access::sampledFragment);
+        const auto message = messageOf(compilePlan(declarations));
+        CHECK(message.contains("'Producer'"));
+        CHECK(message.contains("'Image'"));
+    }
+
+    TEST_CASE("a texture left in another access gets that access's usage flags")
+    {
+        using aegis::core::hasFlag;
+        using aegis::rhi::ImageUsage;
+
+        ResourceDeclarations declarations;
+        declarations.beginPass("Producer");
+        declarations.addTexture("Image", access::storageWriteCompute, color, access::sampledCompute);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::Storage));
+        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::Sampled));
+    }
+
     TEST_CASE("plans the barriers between the passes from the declared usages")
     {
         using aegis::render_graph::detail::Transition;
@@ -567,6 +614,27 @@ TEST_SUITE("render_graph::describePlan")
               "resources\n"
               "    Luminance: texture R32_SFLOAT, persistent\n"
               "    SceneColor: texture RGBA8_UNORM\n");
+    }
+
+    TEST_CASE("the plan names the access a pass leaves a texture in, and the next barrier starts from it")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Bloom");
+        declarations.addTexture("Bloom", access::storageWriteCompute, color, access::sampledCompute);
+        declarations.beginPass("Post");
+        declarations.addReference("Bloom", access::storageReadCompute);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(describePlan(declarations, *plan) ==
+              "1. Bloom\n"
+              "    create Bloom StorageWrite(Compute), left as Sampled(Compute)\n"
+              "    barrier Bloom: undefined -> StorageWrite(Compute)\n"
+              "2. Post\n"
+              "    use    Bloom StorageRead(Compute)\n"
+              "    barrier Bloom: Sampled(Compute) -> StorageRead(Compute)\n"
+              "resources\n"
+              "    Bloom: texture RGBA8_UNORM\n");
     }
 
     TEST_CASE("the plan names the reads a barrier also waits for")

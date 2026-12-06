@@ -64,6 +64,9 @@ public:
         std::string name;
         Access access;
         Info info;
+        /// @brief Of a texture: the access the pass leaves it in, when the pass moves it on from 'access' with barriers of
+        ///        its own. None: the pass leaves it as declared.
+        std::optional<Access> leftAs;
         std::uint32_t pass; // The pass that made the declaration
         /// @brief The scope the pass was declared in. A created resource's name already includes it; a reference
         ///        keeps the name it was declared with and is resolved in this scope first.
@@ -89,7 +92,10 @@ public:
 
     /// @brief Declares a texture the current pass creates. Names are unique among created resources (a scoped
     ///        resource's is its scoped name).
-    auto addTexture(std::string_view name, Access access, const TextureDesc& desc) -> ResourceId;
+    /// @param leftAs The access the pass leaves the texture in, when its own barriers move it on from 'access' (one that
+    ///        walks the mips, say): the next barrier starts from it. Its barriers before the pass still go to 'access'.
+    auto addTexture(std::string_view name, Access access, const TextureDesc& desc, std::optional<Access> leftAs = std::nullopt)
+        -> ResourceId;
     /// @brief Declares a buffer the current pass creates. Names are unique among created resources.
     auto addBuffer(std::string_view name, Access access, const BufferDesc& desc) -> ResourceId;
     /// @brief Declares a texture owned outside the graph, which the current pass accesses. The owner binds the
@@ -103,7 +109,8 @@ public:
     ///        written, from any scope or none (so a scoped resource whose own name has a '/' is reached only by
     ///        its full name). Any other name, inside a scope, finds the scope's resource of that name if there
     ///        is one, else the unscoped one.
-    auto addReference(std::string_view name, Access access) -> ResourceId;
+    /// @param leftAs For a texture, as addTexture's.
+    auto addReference(std::string_view name, Access access, std::optional<Access> leftAs = std::nullopt) -> ResourceId;
     /// @brief Declares a read of the previous frame's image of the history pair 'name' (a texture created with
     ///        Lifetime::History). The returned id is that image in the ResourcePool, a different one each
     ///        frame. It orders the pass against no other: the pass creating the pair may read it too.
@@ -128,7 +135,7 @@ public:
     [[nodiscard]] auto find(std::string_view name) const -> std::optional<ResourceId>;
 
 private:
-    auto add(std::string_view name, Access access, Info info) -> ResourceId;
+    auto add(std::string_view name, Access access, Info info, std::optional<Access> leftAs = std::nullopt) -> ResourceId;
 
     std::vector<Entry> m_entries;
     std::vector<std::string> m_passNames;
@@ -171,12 +178,13 @@ export namespace aegis::render_graph::detail
 ///         - a reference names nothing (in its scope or outside any),
 ///         - a history reference names a texture that is no history pair, or writes,
 ///         - an access is of a kind its resource does not support (a buffer usage on a texture or the reverse),
+///         - a buffer is declared with a 'leftAs' access, or a texture with one that is no texture usage,
 ///         - an access::hostRead declaration names a buffer that is not a per-frame one the graph creates, a buffer
 ///           is declared with both HostRead and HostWrite, or a GPU access of a buffer is declared after its
 ///           HostRead,
 ///         - one pass accesses a resource twice, in two accesses one barrier can't prepare (its barriers are all
 ///           recorded before it runs; two accesses of one kind merge, joining their stages, and a storage read and
-///           write merge into the write), or
+///           write merge into the write; their 'leftAs', if both have one, must be the same), or
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
 

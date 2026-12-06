@@ -425,6 +425,41 @@ TEST_SUITE("render_graph::planTransitions")
         const auto transitions = planTransitions(passes, resources);
         CHECK(transitions[0] == std::vector<Transition>{ { 0, access::transferDst, access::shaderRead } });
     }
+
+    TEST_CASE("the barrier after a pass that leaves a texture in another access starts from that access")
+    {
+        const std::vector<std::vector<PassAccess>> passes{
+            { { .resource = image, .access = access::storageWriteCompute, .leftAs = access::sampledCompute } },
+            { { image, access::storageReadCompute } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        // The pass's own barrier still goes to the access it declared.
+        CHECK(transitions[0] == std::vector<Transition>{ { image, std::nullopt, access::storageWriteCompute } });
+        CHECK(transitions[1] == std::vector<Transition>{ { image, access::sampledCompute, access::storageReadCompute } });
+    }
+
+    TEST_CASE("a read in the access a pass leaves a texture in needs no barrier, a read by another stage does")
+    {
+        const std::vector<std::vector<PassAccess>> passes{
+            { { .resource = image, .access = access::storageWriteCompute, .leftAs = access::sampledCompute } },
+            { { image, access::sampledCompute } },
+            { { image, access::sampledFragment } },
+        };
+        const auto transitions = planTransitions(passes, kinds);
+        CHECK(transitions[1].empty());
+        CHECK(transitions[2] == std::vector<Transition>{ { image, access::sampledCompute, access::sampledFragment } });
+    }
+
+    TEST_CASE("a persistent texture's first barrier starts from the access the frame's last pass left it in")
+    {
+        const std::vector<PlannedResource> resources{ { .kind = ResourceKind::Image, .lifetime = Lifetime::Persistent } };
+        const std::vector<std::vector<PassAccess>> passes{
+            { { 0, access::sampledFragment } },
+            { { .resource = 0, .access = access::storageWriteCompute, .leftAs = access::sampledCompute } },
+        };
+        const auto transitions = planTransitions(passes, resources);
+        CHECK(transitions[0] == std::vector<Transition>{ { .resource = 0, .from = access::sampledCompute, .to = access::sampledFragment, .crossFrame = true } });
+    }
 }
 
 TEST_SUITE("render_graph::planEndOfFrame")
@@ -486,5 +521,18 @@ TEST_SUITE("render_graph::planEndOfFrame")
             { { 0, access::indirectRead } },
         };
         CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { 0, access::indirectRead, access::hostRead } });
+    }
+
+    TEST_CASE("the end-of-frame barrier starts from the access the last pass left an imported texture in")
+    {
+        const std::vector<PlannedResource> resources{
+            { .kind = ResourceKind::Image, .imported = true, .after = access::storageReadCompute },
+            { .kind = ResourceKind::Image, .imported = true, .after = access::sampledCompute }, // Left as it is needed
+        };
+        const std::vector<std::vector<PassAccess>> passes{
+            { { .resource = 0, .access = access::transferDst, .leftAs = access::sampledCompute },
+                { .resource = 1, .access = access::transferDst, .leftAs = access::sampledCompute } },
+        };
+        CHECK(planEndOfFrame(passes, resources) == std::vector<Transition>{ { 0, access::sampledCompute, access::storageReadCompute } });
     }
 }
