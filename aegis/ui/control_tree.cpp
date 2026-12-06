@@ -49,14 +49,19 @@ ControlTree::ControlTree(std::unique_ptr<Control> root, const ScaleSettings& set
     assert(m_root && !m_root->parent() && "a control tree needs a root without a parent");
 }
 
-auto ControlTree::find(ControlId id) const -> Control*
+auto ControlTree::find(ControlId id) -> Control*
+{
+    return const_cast<Control*>(std::as_const(*this).find(id));
+}
+
+auto ControlTree::find(ControlId id) const -> const Control*
 {
     if (!id.isValid())
         return nullptr;
-    std::vector<Control*> pending{ m_root.get() };
+    std::vector<const Control*> pending{ m_root.get() };
     while (!pending.empty())
     {
-        Control* control = pending.back();
+        const Control* control = pending.back();
         pending.pop_back();
         if (control->id() == id)
             return control;
@@ -67,9 +72,14 @@ auto ControlTree::find(ControlId id) const -> Control*
     return nullptr;
 }
 
-auto ControlTree::find(std::string_view path) const -> Control*
+auto ControlTree::find(std::string_view path) -> Control*
 {
-    Control* current = m_root.get();
+    return const_cast<Control*>(std::as_const(*this).find(path));
+}
+
+auto ControlTree::find(std::string_view path) const -> const Control*
+{
+    const Control* current = m_root.get();
     if (path.empty())
         return current;
     for (const auto part : std::views::split(path, '/'))

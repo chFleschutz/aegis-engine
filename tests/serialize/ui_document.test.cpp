@@ -288,7 +288,7 @@ TEST_SUITE("serialize::ui_document errors")
         std::string children;
         ErrorCode code;
         std::uint32_t line;
-        std::string types{ R"("Control": 1, "HealthBar": 1, "Plain": 1, "Row": 1)" };
+        std::string types{ R"("Control": 1, "HealthBar": 1, "Row": 1)" };
     };
 
     TEST_CASE("fails with the line of the problem")
@@ -298,6 +298,7 @@ TEST_SUITE("serialize::ui_document errors")
             { "an unknown control key", controlText("0000000000000002", "A", "Control", R"(, "parent": "0000000000000001")"), ErrorCode::InvalidData, 9 },
             { "an unknown control type", controlText("0000000000000002", "A", "Label"), ErrorCode::UnknownType, 9 },
             { "a type that is not a control", controlText("0000000000000002", "A", "Plain"), ErrorCode::InvalidData, 9 },
+            { "a type in the types table that is not a control", controlText("0000000000000002", "A"), ErrorCode::InvalidData, 5, R"("Control": 1, "Plain": 1)" },
             { "a control type missing from the types table", controlText("0000000000000002", "A", "Column"), ErrorCode::InvalidData, 9 },
             { "an unknown field", controlText("0000000000000002", "A", "Control", R"(, "fields": { "color": 1 })"), ErrorCode::UnknownField, 9 },
             { "a field of the wrong kind", controlText("0000000000000002", "A", "HealthBar", R"(, "fields": { "fraction": "full" })"), ErrorCode::InvalidValue, 9 },

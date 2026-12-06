@@ -194,6 +194,8 @@ auto parseUiDocument(std::string_view text, const reflect::TypeRegistry& types) 
         const reflect::TypeInfo* info = types.find(entry.key);
         if (!info)
             return makeError(ErrorCode::UnknownType, std::format("no control type named '{}' is registered", entry.key), entry.line);
+        if (info->category != reflect::TypeCategory::Control)
+            return makeError(ErrorCode::InvalidData, std::format("'{}' is registered, but not as a control", entry.key), entry.line);
         auto typeVersion = parseVersion(entry, std::format("the version of '{}'", entry.key));
         if (!typeVersion)
             return std::unexpected{ typeVersion.error() };

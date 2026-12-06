@@ -54,19 +54,26 @@ public:
 
     // The control with the control ID `id`, the root's included; null for none or an invalid ID. With an ID used twice
     // (controls created in code), the first in depth-first order.
-    [[nodiscard]] auto find(ControlId id) const -> Control*;
+    [[nodiscard]] auto find(ControlId id) -> Control*;
+    [[nodiscard]] auto find(ControlId id) const -> const Control*;
 
     // The control at the control path `path`: the names of the controls from one of the root's children down, joined
     // by '/' ("Hud/Score"), without the root's own name. An empty path is the root. Null when a name is missing, or for
     // an empty name in the path ("Hud//Score"). With a name used twice among siblings (controls created in code), the
     // first.
-    [[nodiscard]] auto find(std::string_view path) const -> Control*;
+    [[nodiscard]] auto find(std::string_view path) -> Control*;
+    [[nodiscard]] auto find(std::string_view path) const -> const Control*;
 
     // The control at `path` if it is a T (or derived from one); null for none or another type.
     template<std::derived_from<Control> T>
-    [[nodiscard]] auto find(std::string_view path) const -> T*
+    [[nodiscard]] auto find(std::string_view path) -> T*
     {
         return dynamic_cast<T*>(find(path));
+    }
+    template<std::derived_from<Control> T>
+    [[nodiscard]] auto find(std::string_view path) const -> const T*
+    {
+        return dynamic_cast<const T*>(find(path));
     }
 
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
