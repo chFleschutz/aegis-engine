@@ -183,6 +183,7 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing the frame: {}", describe(prepared.error())) };
+            store.updateMaterials(0);
             // The graph declares no frame target: nothing to bind
             if (auto ran = submitAndWait("DepthPyramidFrame", [&](const auto& cmd) { graph.execute(cmd, 0, {}); }); !ran)
                 return ran;

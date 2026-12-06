@@ -141,6 +141,7 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing frame {}: {}", frame, describe(prepared.error())) };
+            store.updateMaterials(frame % framesInFlight);
             auto ran = submitAndWait("MotionVectorFrame", [&](const auto& cmd) {
                 // The graph declares no frame target: nothing to bind
                 graph.execute(cmd, frame % framesInFlight, {});
