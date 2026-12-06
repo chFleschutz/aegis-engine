@@ -1,5 +1,6 @@
 module indirect_draw;
 
+import modules.bindless;
 import modules.common;
 import modules.surface;
 
@@ -15,6 +16,12 @@ namespace indirectDraw
 
     /// GeometryConstants::flags bits (render_passes::GeometryFlags).
     public static const uint GEOMETRY_CULL_BACK_FACING = 1 << 0; // The batch culls back faces, so its meshlets facing away go too
+    public static const uint GEOMETRY_OCCLUSION = 1 << 1;        // Phase 2 with occlusion on: meshlets the depth pyramid hides go too
+
+    /// Which step of a view's culling a pass is (render_passes::OcclusionPhase).
+    public static const uint CULL_PHASE_NONE = 0;   // Frustum culling only, in one step (a shadow view's)
+    public static const uint CULL_PHASE_FIRST = 1;  // Draws what was visible last frame and is inside the frustum now
+    public static const uint CULL_PHASE_SECOND = 2; // Tests the rest against the depth pyramid and records the visibility
 
     public struct Instance
     {
@@ -59,12 +66,13 @@ namespace indirectDraw
         public uint drawsGeometry; // 1 when the views' G-buffer and depth passes draw the batch, 0 for a blended one
     }
 
-    /// A view's "CullCounts" (render_passes::CullCountsData): the instances of the batches its geometry pass draws
-    /// that culling found inside its frustum, and outside it.
+    /// A view's "CullCounts" (render_passes::CullCountsData): the instances of the batches its geometry passes draw
+    /// that they drew, that culling found outside its frustum, and that phase 2 found hidden (and phase 1 didn't draw).
     public struct CullCounts
     {
         public uint drawn;
         public uint culled;
+        public uint occluded;
     }
 
     /// VkDrawMeshTasksIndirectCommandEXT. Culling writes one per instance; it launches no task group for a culled one.
@@ -88,12 +96,20 @@ namespace indirectDraw
         public uint staticCount;
         public uint dynamicCount;
         public uint flags; // GEOMETRY_* bits
+        public bindless::SampledImageDescriptor pyramid; // With GEOMETRY_OCCLUSION: the view's "DepthPyramid"
+        public uint2 depthSize;                          // With GEOMETRY_OCCLUSION: the extent of the view's "Depth"
 
         /// Whether the task stage culls the meshlets whose normal cone faces away from the camera. A batch that
         /// culls nothing (a double-sided material) draws their back faces.
         public property bool cullsBackFacing
         {
             get { return (flags & GEOMETRY_CULL_BACK_FACING) != 0; }
+        }
+
+        /// Whether the task stage culls the meshlets the depth pyramid hides (occlusion::occluded).
+        public property bool testsOcclusion
+        {
+            get { return (flags & GEOMETRY_OCCLUSION) != 0; }
         }
 
         public func getInstance(uint id) -> Instance

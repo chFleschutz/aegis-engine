@@ -5,14 +5,28 @@ namespace aegis::render_passes
 namespace
 {
 // A view's GPU-driven passes: an instance update of its own unless addSharedPasses added the one all views share
-// (which creates the unscoped "StaticInstances"), then culling, draw compaction and geometry.
+// (which creates the unscoped "StaticInstances"), then culling, draw compaction and geometry. A main view (the G-buffer
+// technique) culls in two phases around its depth pyramid; a shadow view in one, by frustum only.
 auto addGpuDrivenPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, std::uint32_t view, Technique technique, std::optional<DepthTile> tile) -> void
 {
     if (!graph.declarations().find(names::staticInstances))
         graph.add<InstanceUpdatePass>(desc.scene);
-    graph.add<CullingPass>(desc.scene, desc.pipelines, view);
-    graph.add<DrawCompactionPass>(desc.scene, desc.pipelines, view);
-    graph.add<GpuDrivenGeometryPass>(desc.scene, desc.pipelines, technique, view, std::move(tile));
+    if (technique != Technique::GBuffer)
+    {
+        graph.add<CullingPass>(desc.scene, desc.pipelines, view);
+        graph.add<DrawCompactionPass>(desc.scene, desc.pipelines, view);
+        graph.add<GpuDrivenGeometryPass>(desc.scene, desc.pipelines, technique, view, std::move(tile));
+        return;
+    }
+
+    auto& settings = desc.settings.culling;
+    graph.add<CullingPass>(desc.scene, desc.pipelines, view, OcclusionPhase::First);
+    graph.add<DrawCompactionPass>(desc.scene, desc.pipelines, view, OcclusionPhase::First);
+    graph.add<GpuDrivenGeometryPass>(desc.scene, desc.pipelines, technique, view, std::nullopt, OcclusionPhase::First);
+    graph.add<DepthPyramidPass>(desc.pipelines);
+    graph.add<CullingPass>(desc.scene, desc.pipelines, view, OcclusionPhase::Second, &settings);
+    graph.add<DrawCompactionPass>(desc.scene, desc.pipelines, view, OcclusionPhase::Second);
+    graph.add<GpuDrivenGeometryPass>(desc.scene, desc.pipelines, technique, view, std::nullopt, OcclusionPhase::Second, &settings);
 }
 }
 
@@ -40,10 +54,7 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     if (!desc.lights)
         graph.add<LightUpdatePass>(scene);
     if (desc.gpuDriven)
-    {
         addGpuDrivenPasses(graph, desc, view.index, Technique::GBuffer, std::nullopt);
-        graph.add<DepthPyramidPass>(desc.pipelines);
-    }
     else
     {
         graph.add<GeometryPass>(scene, desc.pipelines, Technique::GBuffer, view.index).addRenderSystem<StaticMeshRenderSystem>();

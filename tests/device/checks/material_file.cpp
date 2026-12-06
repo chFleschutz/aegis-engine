@@ -182,7 +182,7 @@ auto render(const Options& options, const std::filesystem::path& project, const 
             return std::unexpected{ std::format("'{}' is not in the temporary project", sceneFile) };
         if (auto loaded = (*engine)->loadScene(*scene); !loaded)
             return std::unexpected{ describe(loaded.error()) };
-        (*engine)->assets().waitForAssets();
+        (*engine)->waitForAssets();
         if (prepare)
         {
             if (auto prepared = prepare((*engine)->assets()); !prepared)

@@ -42,8 +42,9 @@ inline constexpr std::string_view drawBatches{ "DrawBatches" };
 inline constexpr std::string_view visibleInstances{ "VisibleInstances" };
 inline constexpr std::string_view indirectDrawCommands{ "IndirectDrawCommands" };
 inline constexpr std::string_view indirectDrawCounts{ "IndirectDrawCounts" };
-inline constexpr std::string_view cullCounts{ "CullCounts" };     // A view's instances culling found drawn and culled (CullCountsData)
-inline constexpr std::string_view depthPyramid{ "DepthPyramid" }; // A main view's "Depth" reduced to the farthest depth per mip
+inline constexpr std::string_view cullCounts{ "CullCounts" };             // A view's instances drawn, culled and occluded (CullCountsData)
+inline constexpr std::string_view depthPyramid{ "DepthPyramid" };         // A main view's "Depth" reduced to the farthest depth per mip
+inline constexpr std::string_view visibleLastFrame{ "VisibleLastFrame" }; // A main view's: 1 per instance ID phase 2 found visible
 
 // Lit and post-processed images
 inline constexpr std::string_view sceneColor{ "SceneColor" };

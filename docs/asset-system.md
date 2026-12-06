@@ -476,15 +476,27 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
+  - *Model scenes (#650):* a model file's scene (a `SceneInstance` of a `.gltf`, `.glb` or `.obj`) is requested too.
+    Its job does nothing; its upload's `request` step requests the model, and its upload builds the scene from the
+    published model (`serialize::modelScene`), so the scene publishes right after the model's last part. Meanwhile its
+    holder exists without the instance's entities: `serialize::instantiate` marks a holder whose scene is pending with
+    `serialize::PendingInstance` (not registered, so never saved), and at the safe point, after `takeReadied`, the
+    engine creates the entities of the marked holders whose scenes have published, in every world
+    (`serialize::placePendingInstances`): the same derived IDs and overrides as at once. Members are never saved or
+    recorded, so the editor's selection, undo and dirty state don't notice; Unpack refuses a holder that still waits.
+    A model whose scene is already loaded, or whose model has published, instantiates at once: code that edits an
+    instance's entities in the frame it adds it loads the model first (`loadModel(id)`, as `aegis-test`'s checks do). An `EntityRef` of a
+    prefab that names a member of a model instance it holds stays unmapped while that model is pending (it finds
+    nothing).
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
     then reloads. `waitForAssets()` runs `update()` until no job is in flight. `Engine::loadScene` returns once the
     entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, the editor's
-    open action, `aegis-test`) calls `waitForAssets()` after it, so its frames and screenshots see every asset.
-  - *What stays synchronous:* scene files, material templates (engine content), and a game's type whose loader has no
-    `prepare`.
-    A model instantiated as a scene (a `SceneInstance` of a `.gltf`) loads with its scene (#650). Uploads run on the graphics
-    queue (the transfer queue is #391); a load uploads all of an asset's parts at once.
+    open action, `aegis-test`) calls `Engine::waitForAssets()` after it, which also does the safe point's work (the
+    static sets, the pending instances' entities), so its frames and screenshots see every asset and entity.
+  - *What stays synchronous:* scene files, material templates (engine content), a game's type whose loader has no
+    `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the
+    graphics queue (the transfer queue is #391); a load uploads all of an asset's parts at once.
 - **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders
   on a worker (`AssetDatabase::walk`, which stamps the files and touches no database), and once the walk is done
   `finishRescan` takes it into the database at the frame's safe point (`AssetDatabase::apply`: it writes the

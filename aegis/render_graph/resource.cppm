@@ -13,6 +13,7 @@ enum class Usage
     DepthRead,       // Image, depth tested only (read-only attachment)
     SampledFragment, // Image, sampled in a fragment shader
     SampledCompute,  // Image, sampled in a compute shader
+    SampledTask,     // Image, sampled in a task shader; only on a device with mesh shaders
     StorageRead,     // Image or buffer, read as storage by a compute shader
     StorageWrite,    // Image or buffer, written as storage by a compute shader
     ShaderRead,      // Buffer, read through its device address by any shader stage
@@ -125,6 +126,7 @@ export namespace aegis::render_graph::detail
     case Usage::DepthRead:
     case Usage::SampledFragment:
     case Usage::SampledCompute:
+    case Usage::SampledTask:
     case Usage::StorageRead:
     case Usage::ShaderRead:
     case Usage::IndirectRead:
@@ -156,6 +158,7 @@ enum class LayoutClass
     case Usage::DepthRead:
     case Usage::SampledFragment:
     case Usage::SampledCompute:
+    case Usage::SampledTask:
         return LayoutClass::ReadOnly;
     case Usage::StorageRead:
     case Usage::StorageWrite:
@@ -182,6 +185,7 @@ enum class LayoutClass
     case Usage::DepthRead: return rhi::ResourceState::depthRead();
     case Usage::SampledFragment: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
     case Usage::SampledCompute: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+    case Usage::SampledTask: return rhi::ResourceState::shaderRead(rhi::ShaderStage::Task);
     case Usage::StorageRead: return rhi::ResourceState::storageRead(rhi::ShaderStage::Compute);
     case Usage::StorageWrite: return rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
     case Usage::ShaderRead: return rhi::ResourceState::shaderRead(rhi::ShaderStage::All);
@@ -202,7 +206,8 @@ enum class LayoutClass
     case Usage::DepthAttachment:
     case Usage::DepthRead: return rhi::ImageUsage::DepthStencilAttachment;
     case Usage::SampledFragment:
-    case Usage::SampledCompute: return rhi::ImageUsage::Sampled;
+    case Usage::SampledCompute:
+    case Usage::SampledTask: return rhi::ImageUsage::Sampled;
     case Usage::StorageRead:
     case Usage::StorageWrite: return rhi::ImageUsage::Storage;
     case Usage::TransferSrc: return rhi::ImageUsage::TransferSrc;
@@ -227,6 +232,7 @@ enum class LayoutClass
     case Usage::DepthRead:
     case Usage::SampledFragment:
     case Usage::SampledCompute:
+    case Usage::SampledTask:
     case Usage::StorageRead:
     case Usage::StorageWrite:
     case Usage::ShaderRead:
@@ -249,6 +255,7 @@ export namespace aegis::render_graph::detail
     case Usage::DepthRead: return "DepthRead";
     case Usage::SampledFragment: return "SampledFragment";
     case Usage::SampledCompute: return "SampledCompute";
+    case Usage::SampledTask: return "SampledTask";
     case Usage::StorageRead: return "StorageRead";
     case Usage::StorageWrite: return "StorageWrite";
     case Usage::ShaderRead: return "ShaderRead";
@@ -271,6 +278,7 @@ export namespace aegis::render_graph::detail
     case Usage::DepthRead:
     case Usage::SampledFragment:
     case Usage::SampledCompute:
+    case Usage::SampledTask:
     case Usage::StorageRead:
     case Usage::StorageWrite:
     case Usage::TransferSrc:
@@ -304,6 +312,7 @@ export namespace aegis::render_graph::detail
     case Usage::DepthRead:
     case Usage::SampledFragment:
     case Usage::SampledCompute:
+    case Usage::SampledTask:
         return false;
     }
     return false;

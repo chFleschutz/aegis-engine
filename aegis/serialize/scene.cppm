@@ -127,6 +127,13 @@ struct InstanceMember
     std::uint64_t localId{ 0 };
 };
 
+// A holder whose scene was still pending when it was instantiated (a model file's scene, requested in the background):
+// it has none of the instance's entities yet, and placePendingInstances creates them once the scene has published. Not
+// registered, so saving leaves it out; instantiating the saved holder again marks it again while the scene is pending.
+struct PendingInstance
+{
+};
+
 // Registers SceneInstance with world::registerComponent, so scene files can hold instances.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
@@ -193,9 +200,10 @@ using PrepareComponent = std::function<void(const reflect::TypeInfo& type, void*
 // overrides are written to its components before `prepare`; one whose entity or component is gone from the
 // instance's scene, or whose value the field's setter refuses, is skipped with a warning and kept on the holder
 // (parseScene already checked its type, field and kind). A singleton
-// component (the sky, the main camera) the world already has is dropped with a warning. On failure (an ID the
+// component (the sky, the main camera) the world already has is dropped with a warning. A holder whose scene is still
+// pending gets PendingInstance instead of the instance's entities (see placePendingInstances). On failure (an ID the
 // registry already uses, a value that does not fit its field, a type that cannot be created, an instance whose
-// scene did not load, a scene that holds itself through its instances) nothing is created.
+// scene failed to load, a scene that holds itself through its instances) nothing is created.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const Scene& scene,
     const PrepareComponent& prepare = {}) -> std::expected<void, Error>;
 
@@ -223,14 +231,24 @@ enum class EntityIds
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const Scene& subtree, world::Entity parent,
     std::size_t index, EntityIds ids, const PrepareComponent& prepare = {}) -> std::expected<world::Entity, Error>;
 
-// Creates an instance of `scene` (a loaded reference): a new entity holds it, with the ID `holderId` (a random one
-// for 0), as a child of `parent` (a root entity for a null `parent`), and the scene's entities derive their IDs from
-// the holder's. A value of an EntityRef field of the scene (its components, scripts, and the overrides of the
+// Creates an instance of `scene` (a loaded or pending reference): a new entity holds it, with the ID `holderId` (a
+// random one for 0), as a child of `parent` (a root entity for a null `parent`), and the scene's entities derive their
+// IDs from the holder's. A value of an EntityRef field of the scene (its components, scripts, and the overrides of the
 // instances it holds) that names one of its entities, or a member of an instance it holds at any depth, is read as
-// the ID that entity gets in the world; any other value stays as it is. Otherwise like the overload above (a
-// `holderId` the registry already uses: DuplicateEntity). Returns the holder.
+// the ID that entity gets in the world; any other value stays as it is (one naming a member of a nested instance whose
+// scene is pending too). A pending `scene` gives a holder with PendingInstance and no entities yet. Otherwise like the
+// overload above (a `holderId` the registry already uses: DuplicateEntity; a failed `scene`: MissingScene). Returns
+// the holder.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const assets::AssetRef<Scene>& scene,
     world::Entity parent, const PrepareComponent& prepare = {}, std::uint64_t holderId = 0) -> std::expected<world::Entity, Error>;
+
+// Creates the entities of the instances whose holders have PendingInstance and whose scenes are no longer pending, as
+// instantiating them would have (derived IDs, overrides, the instances they hold, `prepare`), and takes the mark off.
+// A holder whose scene failed with no fallback, or whose entities cannot be created (an ID the registry already uses),
+// is logged and keeps no entity of it. The engine calls it for each world at the frame's safe point, after the asset
+// library published.
+// @return How many holders got their entities.
+auto placePendingInstances(world::Registry& registry, const reflect::TypeRegistry& types, const PrepareComponent& prepare = {}) -> std::size_t;
 }
 
 // Module-internal: shared with :model.
