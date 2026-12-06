@@ -219,6 +219,10 @@ TEST_SUITE("ui::TextLayout")
         const TextLayout narrow = TextLayout::create(*font, { .text = "unbreakable", .fontSize = fontSize, .box = { 10.0f, 0.0f }, .wrap = true });
         CHECK(narrow.lineCount == 1);
         CHECK(narrow.size.x > 10.0f);
+
+        // Spaces before the first word don't break the line before it
+        const TextLayout indented = TextLayout::create(*font, { .text = "  unbreakable", .fontSize = fontSize, .box = { 10.0f, 0.0f }, .wrap = true });
+        CHECK(indented.lineCount == 1);
     }
 
     TEST_CASE("ends a line wider than the box with an ellipsis")

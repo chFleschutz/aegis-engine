@@ -36,15 +36,18 @@ void wrapParagraph(Font& font, std::u32string_view paragraph, float fontSize, fl
         // The last space after the line's first codepoint: where it breaks. Spaces themselves never break a line, they
         // hang past its end.
         std::optional<std::size_t> breakAt;
+        bool hasWord = false;
         std::size_t end = start;
         for (; end < paragraph.size(); ++end)
         {
             if (paragraph[end] == U' ')
             {
-                if (end > start)
+                // Spaces before the line's first word indent it and never break it
+                if (hasWord)
                     breakAt = end;
                 continue;
             }
+            hasWord = true;
             if (breakAt && measure(font, paragraph.substr(start, end - start + 1), fontSize) > width)
                 break;
         }
