@@ -1,0 +1,185 @@
+{
+  "type": "UiDocument",
+  "id": "4f1a9c0e7b2d5836",
+  "version": 1,
+  "types": {
+    "Center": 1,
+    "Column": 1,
+    "Control": 1,
+    "HealthBar": 1,
+    "Margin": 1,
+    "Row": 1
+  },
+  "root": {
+    "id": "0a3e5c7b9d1f2468",
+    "name": "Root",
+    "type": "Control",
+    "fields": {
+      "visible": true,
+      "anchorLeft": 0,
+      "anchorTop": 0,
+      "anchorRight": 1,
+      "anchorBottom": 1,
+      "offsetLeft": 0,
+      "offsetTop": 0,
+      "offsetRight": 0,
+      "offsetBottom": 0,
+      "customMinimumSize": [0, 0],
+      "horizontalAlign": "Fill",
+      "horizontalExpand": false,
+      "verticalAlign": "Fill",
+      "verticalExpand": false,
+      "stretchRatio": 1
+    },
+    "children": [
+      {
+        "id": "6b8d0f2a4c6e8a1c",
+        "name": "Hud",
+        "type": "Margin",
+        "fields": {
+          "visible": true,
+          "anchorLeft": 0,
+          "anchorTop": 0,
+          "anchorRight": 1,
+          "anchorBottom": 0,
+          "offsetLeft": 0,
+          "offsetTop": 0,
+          "offsetRight": 0,
+          "offsetBottom": 96,
+          "customMinimumSize": [0, 0],
+          "horizontalAlign": "Fill",
+          "horizontalExpand": false,
+          "verticalAlign": "Fill",
+          "verticalExpand": false,
+          "stretchRatio": 1,
+          "marginLeft": 16,
+          "marginTop": 16,
+          "marginRight": 16,
+          "marginBottom": 16
+        },
+        "children": [
+          {
+            "id": "2c4e6a8b0d1f3e57",
+            "name": "Bar",
+            "type": "Row",
+            "fields": {
+              "visible": true,
+              "anchorLeft": 0,
+              "anchorTop": 0,
+              "anchorRight": 0,
+              "anchorBottom": 0,
+              "offsetLeft": 0,
+              "offsetTop": 0,
+              "offsetRight": 0,
+              "offsetBottom": 0,
+              "customMinimumSize": [0, 0],
+              "horizontalAlign": "Fill",
+              "horizontalExpand": false,
+              "verticalAlign": "Fill",
+              "verticalExpand": false,
+              "stretchRatio": 1,
+              "separation": 8
+            },
+            "children": [
+              {
+                "id": "5e7a9c1b3d5f7092",
+                "name": "Score",
+                "type": "HealthBar",
+                "fields": {
+                  "visible": true,
+                  "anchorLeft": 0,
+                  "anchorTop": 0,
+                  "anchorRight": 0,
+                  "anchorBottom": 0,
+                  "offsetLeft": 0,
+                  "offsetTop": 0,
+                  "offsetRight": 0,
+                  "offsetBottom": 0,
+                  "customMinimumSize": [0, 0],
+                  "horizontalAlign": "Fill",
+                  "horizontalExpand": true,
+                  "verticalAlign": "Fill",
+                  "verticalExpand": false,
+                  "stretchRatio": 1,
+                  "fraction": 0.5
+                },
+                "children": []
+              },
+              {
+                "id": "7d9f1b3c5e7a9c24",
+                "name": "Lives",
+                "type": "Control",
+                "fields": {
+                  "visible": true,
+                  "anchorLeft": 0,
+                  "anchorTop": 0,
+                  "anchorRight": 0,
+                  "anchorBottom": 0,
+                  "offsetLeft": 0,
+                  "offsetTop": 0,
+                  "offsetRight": 0,
+                  "offsetBottom": 0,
+                  "customMinimumSize": [32, 32],
+                  "horizontalAlign": "End",
+                  "horizontalExpand": false,
+                  "verticalAlign": "Fill",
+                  "verticalExpand": false,
+                  "stretchRatio": 1
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "1f3b5d7e9a2c4e68",
+        "name": "Menu",
+        "type": "Center",
+        "fields": {
+          "visible": false,
+          "anchorLeft": 0,
+          "anchorTop": 0,
+          "anchorRight": 1,
+          "anchorBottom": 1,
+          "offsetLeft": 0,
+          "offsetTop": 0,
+          "offsetRight": 0,
+          "offsetBottom": 0,
+          "customMinimumSize": [0, 0],
+          "horizontalAlign": "Fill",
+          "horizontalExpand": false,
+          "verticalAlign": "Fill",
+          "verticalExpand": false,
+          "stretchRatio": 1
+        },
+        "children": [
+          {
+            "id": "3a5c7e9f1b3d5f80",
+            "name": "Panel",
+            "type": "Column",
+            "fields": {
+              "visible": true,
+              "anchorLeft": 0,
+              "anchorTop": 0,
+              "anchorRight": 0,
+              "anchorBottom": 0,
+              "offsetLeft": 0,
+              "offsetTop": 0,
+              "offsetRight": 0,
+              "offsetBottom": 0,
+              "customMinimumSize": [480, 320],
+              "horizontalAlign": "Fill",
+              "horizontalExpand": false,
+              "verticalAlign": "Fill",
+              "verticalExpand": false,
+              "stretchRatio": 1,
+              "separation": 4
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 module aegis.ui;
 import std;
 import aegis.math;
@@ -38,19 +42,73 @@ auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float c
     return 1.0f;
 }
 
+ControlTree::ControlTree(std::unique_ptr<Control> root, const ScaleSettings& settings) :
+    m_root(std::move(root)),
+    m_settings(settings)
+{
+    assert(m_root && !m_root->parent() && "a control tree needs a root without a parent");
+}
+
+auto ControlTree::find(ControlId id) -> Control*
+{
+    return const_cast<Control*>(std::as_const(*this).find(id));
+}
+
+auto ControlTree::find(ControlId id) const -> const Control*
+{
+    if (!id.isValid())
+        return nullptr;
+    std::vector<const Control*> pending{ m_root.get() };
+    while (!pending.empty())
+    {
+        const Control* control = pending.back();
+        pending.pop_back();
+        if (control->id() == id)
+            return control;
+        const auto children = control->children();
+        for (auto child = children.rbegin(); child != children.rend(); ++child)
+            pending.push_back(child->get());
+    }
+    return nullptr;
+}
+
+auto ControlTree::find(std::string_view path) -> Control*
+{
+    return const_cast<Control*>(std::as_const(*this).find(path));
+}
+
+auto ControlTree::find(std::string_view path) const -> const Control*
+{
+    const Control* current = m_root.get();
+    if (path.empty())
+        return current;
+    for (const auto part : std::views::split(path, '/'))
+    {
+        const std::string_view name{ part.begin(), part.end() };
+        if (name.empty())
+            return nullptr;
+        const auto children = current->children();
+        const auto child = std::ranges::find_if(children, [name](const std::unique_ptr<Control>& c) { return c->name() == name; });
+        if (child == children.end())
+            return nullptr;
+        current = child->get();
+    }
+    return current;
+}
+
 void ControlTree::layout(math::Float2 targetSize, float contentScale)
 {
-    if (targetSize.x <= 0.0f || targetSize.y <= 0.0f || !m_root.visible())
+    if (targetSize.x <= 0.0f || targetSize.y <= 0.0f || !m_root->visible())
         return;
     m_scale = scaleFactor(m_settings, targetSize, contentScale);
-    m_root.updateMinimumSizes();
-    m_root.m_rect = Rect{ .position = {}, .size = targetSize };
-    m_root.layoutChildren(m_scale);
+    m_root->updateMinimumSizes();
+    m_root->m_rect = Rect{ .position = {}, .size = targetSize };
+    m_root->layoutChildren(m_scale);
 }
 
 auto ControlTree::contains(const Control& control) const -> bool
 {
-    return isWithin(control, m_root);
+    return isWithin(control, *m_root);
 }
 
 auto ControlTree::moveControl(Control& control, Control& newParent, std::optional<std::size_t> index) -> std::expected<void, Error>
@@ -59,7 +117,7 @@ auto ControlTree::moveControl(Control& control, Control& newParent, std::optiona
         return makeError(ErrorCode::NotInTree, std::format("control '{}' is not in this tree", control.name()));
     if (!contains(newParent))
         return makeError(ErrorCode::NotInTree, std::format("the new parent '{}' is not in this tree", newParent.name()));
-    if (&control == &m_root)
+    if (&control == m_root.get())
         return makeError(ErrorCode::InvalidMove, "the root control has no parent to move from");
     if (isWithin(newParent, control))
         return makeError(ErrorCode::InvalidMove, std::format("control '{}' cannot move into itself or its subtree", control.name()));

@@ -17,6 +17,7 @@ enum class ErrorCode
     MissingEntity,      // A child ID that no entity has
     Cycle,              // An entity among its own descendants, or a scene among its own instances
     MissingScene,       // A scene instance whose scene did not load
+    DuplicateControl,   // A control ID used twice in a UI document, or a name twice among sibling controls
 };
 
 struct Error

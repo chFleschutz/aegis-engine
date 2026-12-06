@@ -33,18 +33,48 @@ struct ScaleSettings
 [[nodiscard]] auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float;
 
 // Owns a root control and the tree below it, and lays them out. The root takes the whole target; its children are
-// placed by its anchors-and-offsets layout or, below a container, by the container.
+// placed by its anchors-and-offsets layout or, below a container, by the container. The root is a plain Control
+// unless the tree is given one of another type (a UI document's root, say).
 class ControlTree
 {
 public:
-    ControlTree() = default;
-    explicit ControlTree(const ScaleSettings& settings) :
-        m_settings(settings)
+    ControlTree() :
+        ControlTree(ScaleSettings{})
     {
     }
+    explicit ControlTree(const ScaleSettings& settings) :
+        ControlTree(std::make_unique<Control>(), settings)
+    {
+    }
+    // Takes `root`, which must not be null and must have no parent, as the root control.
+    explicit ControlTree(std::unique_ptr<Control> root, const ScaleSettings& settings = {});
 
-    [[nodiscard]] auto root() -> Control& { return m_root; }
-    [[nodiscard]] auto root() const -> const Control& { return m_root; }
+    [[nodiscard]] auto root() -> Control& { return *m_root; }
+    [[nodiscard]] auto root() const -> const Control& { return *m_root; }
+
+    // The control with the control ID `id`, the root's included; null for none or an invalid ID. With an ID used twice
+    // (controls created in code), the first in depth-first order.
+    [[nodiscard]] auto find(ControlId id) -> Control*;
+    [[nodiscard]] auto find(ControlId id) const -> const Control*;
+
+    // The control at the control path `path`: the names of the controls from one of the root's children down, joined
+    // by '/' ("Hud/Score"), without the root's own name. An empty path is the root. Null when a name is missing, or for
+    // an empty name in the path ("Hud//Score"). With a name used twice among siblings (controls created in code), the
+    // first.
+    [[nodiscard]] auto find(std::string_view path) -> Control*;
+    [[nodiscard]] auto find(std::string_view path) const -> const Control*;
+
+    // The control at `path` if it is a T (or derived from one); null for none or another type.
+    template<std::derived_from<Control> T>
+    [[nodiscard]] auto find(std::string_view path) -> T*
+    {
+        return dynamic_cast<T*>(find(path));
+    }
+    template<std::derived_from<Control> T>
+    [[nodiscard]] auto find(std::string_view path) const -> const T*
+    {
+        return dynamic_cast<const T*>(find(path));
+    }
 
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
     void setScaleSettings(const ScaleSettings& settings) { m_settings = settings; }
@@ -66,7 +96,7 @@ private:
     // Whether `control` is the root or below it
     [[nodiscard]] auto contains(const Control& control) const -> bool;
 
-    Control m_root;
+    std::unique_ptr<Control> m_root;
     ScaleSettings m_settings;
     float m_scale{ 1.0f };
 };
