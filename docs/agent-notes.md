@@ -147,6 +147,12 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   cost per frame next to the frame interval, and before reporting a miss, make a control run and a
   rerun. Instrumentation finer than the phases writes to a fixed path: `std::getenv` is deprecated on
   Windows and fails the build under `-Werror`.
+- **Importer changes need a fresh import cache between runs.** A cache key holds the importer's version,
+  not its code: after one device run of an importer change, every later run on that branch reads the
+  meshes the first run cached, even after a fix or a plant. Run device tests of importer work with
+  `AEGIS_CACHE_DIR` pointing at a new empty folder each time, or delete both `build/<preset>/.aegis` and
+  the game project's own `<project>/.aegis` (the samples': `games/examples/project/.aegis`). In #19
+  this made a fixed change still fail its reference images and an experiment look like a failure.
 - **Look at the screenshot after any render change.** Exit 0 with an empty stderr does not catch
   wrong output.
 - **Check post-compaction summaries against the code.** After a context compaction, the summary
