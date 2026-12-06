@@ -6,19 +6,20 @@
     create DrawBatches HostWrite
 3. Main/Scene Update
     create Main/CameraData HostWrite
-4. Main/Culling
+4. Main/Culling Phase 1
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
     use    DrawBatches ShaderRead
-    use    Main/CullCounts HostRead
     create Main/VisibleInstances StorageWrite
     create Main/IndirectDrawCommands StorageWrite
     create Main/CullCounts StorageWrite
+    create Main/VisibleLastFrame TransferDst
     barrier Main/VisibleInstances: last frame's ShaderRead -> StorageWrite
     barrier Main/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite
     barrier Main/CullCounts: last frame's StorageWrite -> StorageWrite
-5. Main/Draw Compaction
+    barrier Main/VisibleLastFrame: last frame's StorageWrite -> TransferDst
+5. Main/Draw Compaction Phase 1
     use    DrawBatches ShaderRead
     use    Main/VisibleInstances StorageWrite
     use    Main/IndirectDrawCommands StorageWrite
@@ -26,7 +27,7 @@
     barrier Main/VisibleInstances: StorageWrite -> StorageWrite
     barrier Main/IndirectDrawCommands: StorageWrite -> StorageWrite
     barrier Main/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite
-6. Main/GPU Driven Geometry
+6. Main/GPU Driven Geometry Phase 1
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -55,14 +56,64 @@
     create Main/DepthPyramid StorageWrite
     barrier Main/Depth: DepthAttachment -> SampledCompute
     barrier Main/DepthPyramid: undefined -> StorageWrite
-8. Main/Light Culling
+8. Main/Culling Phase 2
+    use    Main/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    Main/CullCounts HostRead
+    use    Main/DepthPyramid SampledCompute
+    use    Main/VisibleInstances StorageWrite
+    use    Main/IndirectDrawCommands StorageWrite
+    use    Main/CullCounts StorageWrite
+    use    Main/VisibleLastFrame StorageWrite
+    barrier Main/DepthPyramid: StorageWrite -> SampledCompute
+    barrier Main/VisibleInstances: ShaderRead -> StorageWrite
+    barrier Main/IndirectDrawCommands: IndirectRead -> StorageWrite
+    barrier Main/CullCounts: StorageWrite -> StorageWrite
+    barrier Main/VisibleLastFrame: TransferDst -> StorageWrite
+9. Main/Draw Compaction Phase 2
+    use    DrawBatches ShaderRead
+    use    Main/VisibleInstances StorageWrite
+    use    Main/IndirectDrawCommands StorageWrite
+    use    Main/IndirectDrawCounts StorageWrite
+    barrier Main/VisibleInstances: StorageWrite -> StorageWrite
+    barrier Main/IndirectDrawCommands: StorageWrite -> StorageWrite
+    barrier Main/IndirectDrawCounts: IndirectRead -> StorageWrite
+10. Main/GPU Driven Geometry Phase 2
+    use    Main/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    Main/VisibleInstances ShaderRead
+    use    Main/IndirectDrawCommands IndirectRead
+    use    Main/IndirectDrawCounts IndirectRead
+    use    Main/DepthPyramid SampledTask
+    use    Main/Position ColorAttachment
+    use    Main/Normal ColorAttachment
+    use    Main/Albedo ColorAttachment
+    use    Main/ARM ColorAttachment
+    use    Main/Emissive ColorAttachment
+    use    Main/MotionVectors ColorAttachment
+    use    Main/Depth DepthAttachment
+    barrier Main/VisibleInstances: StorageWrite -> ShaderRead
+    barrier Main/IndirectDrawCommands: StorageWrite -> IndirectRead
+    barrier Main/IndirectDrawCounts: StorageWrite -> IndirectRead
+    barrier Main/DepthPyramid: SampledCompute -> SampledTask
+    barrier Main/Position: ColorAttachment -> ColorAttachment
+    barrier Main/Normal: ColorAttachment -> ColorAttachment
+    barrier Main/Albedo: ColorAttachment -> ColorAttachment
+    barrier Main/ARM: ColorAttachment -> ColorAttachment
+    barrier Main/Emissive: ColorAttachment -> ColorAttachment
+    barrier Main/MotionVectors: ColorAttachment -> ColorAttachment
+    barrier Main/Depth: SampledCompute -> DepthAttachment
+11. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
     create Main/LightClusters StorageWrite
     create Main/LightIndices StorageWrite
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite
-9. Main/Lighting
+12. Main/Lighting
     use    Main/Position StorageRead
     use    Main/Normal StorageRead
     use    Main/Albedo StorageRead
@@ -81,12 +132,12 @@
     barrier Main/LightClusters: StorageWrite -> ShaderRead
     barrier Main/LightIndices: StorageWrite -> ShaderRead
     barrier Main/SceneColor: undefined -> StorageWrite
-10. Main/Sky Box
+13. Main/Sky Box
     use    Main/Depth DepthRead
     use    Main/SceneColor ColorAttachment
-    barrier Main/Depth: SampledCompute -> DepthRead
+    barrier Main/Depth: DepthAttachment -> DepthRead
     barrier Main/SceneColor: StorageWrite -> ColorAttachment
-11. Main/Forward
+14. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
@@ -95,12 +146,12 @@
     use    Main/LightIndices ShaderRead
     use    Main/SceneColor ColorAttachment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-12. Main/Transparent
+15. Main/Transparent
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/SceneColor ColorAttachment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-13. Main/Temporal AA
+16. Main/Temporal AA
     use    Main/SceneColor StorageRead
     use    Main/Depth SampledCompute
     use    Main/MotionVectors SampledCompute
@@ -110,18 +161,18 @@
     barrier Main/MotionVectors: ColorAttachment -> SampledCompute
     barrier Main/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
     barrier Main/TemporalColor: last frame's SampledCompute -> StorageWrite
-14. Main/Auto Exposure
+17. Main/Auto Exposure
     use    Main/TemporalColor StorageRead
     create Main/ExposureHistogram StorageWrite
     create Main/Exposure StorageWrite
     barrier Main/TemporalColor: StorageWrite -> StorageRead
     barrier Main/ExposureHistogram: last frame's StorageWrite -> StorageWrite
     barrier Main/Exposure: last frame's StorageRead -> StorageWrite
-15. Main/Bloom
+18. Main/Bloom
     use    Main/TemporalColor StorageRead
     create Main/Bloom StorageWrite
     barrier Main/Bloom: undefined -> StorageWrite
-16. Main/Post Processing
+19. Main/Post Processing
     use    Main/TemporalColor StorageRead
     use    Main/Bloom StorageRead
     use    Main/Exposure StorageRead
@@ -129,10 +180,10 @@
     barrier Main/Bloom: StorageWrite -> StorageRead
     barrier Main/Exposure: StorageWrite -> StorageRead
     barrier Main/Final: undefined -> StorageWrite
-17. UI
+20. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite -> ColorAttachment
-18. Present
+21. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -149,6 +200,7 @@ resources
     Main/VisibleInstances: buffer
     Main/IndirectDrawCommands: buffer
     Main/CullCounts: buffer, host read
+    Main/VisibleLastFrame: buffer
     Main/IndirectDrawCounts: buffer
     Main/Position: texture RGBA16_SFLOAT
     Main/Normal: texture RGBA16_SFLOAT

@@ -17,6 +17,7 @@ auto cpuCounts(const GeometryPass& geometry) -> std::optional<DrawCounts>
         {
             sum.drawn += meshes->counts().drawn;
             sum.culled += meshes->counts().culled;
+            sum.occluded += meshes->counts().occluded;
         }
     }
     return sum;
@@ -36,7 +37,8 @@ auto viewDrawCounts(const render_graph::FrameGraph& frameGraph, const ViewPlan& 
             if (description.scope != view.name)
                 continue;
             // Only a G-buffer or depth geometry pass makes the view one that draws geometry.
-            if (const auto* culling = dynamic_cast<const CullingPass*>(description.pass))
+            // A main view's phase-2 pass counts both phases' instances.
+            if (const auto* culling = dynamic_cast<const CullingPass*>(description.pass); culling && culling->phase() != OcclusionPhase::First)
                 counts = culling->counts();
             else if (const auto* gpuGeometry = dynamic_cast<const GpuDrivenGeometryPass*>(description.pass);
                 gpuGeometry && gpuGeometry->technique() != Technique::Forward)

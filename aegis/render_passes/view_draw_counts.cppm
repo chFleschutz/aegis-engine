@@ -6,7 +6,7 @@ import aegis.render_graph;
 
 export namespace aegis::render_passes
 {
-/// @brief A view's instances drawn and culled (viewDrawCounts).
+/// @brief A view's instances drawn, culled and occluded (viewDrawCounts).
 struct ViewDrawCounts
 {
     /// @brief The view's name (ViewPlan::View::name), which is its frame graph scope's.
@@ -20,7 +20,8 @@ struct ViewDrawCounts
 ///        the spot shadow views), matched to the passes by PassDescription::scope. Only the batches the geometry pass
 ///        draws count: blended instances, which ForwardPass draws, count as neither.
 ///
-///        On the GPU-driven path the counts are the scope's CullingPass's (CullingPass::counts), which lag the
+///        On the GPU-driven path the counts are the scope's counting CullingPass's (CullingPass::counts: a main view's
+///        phase-2 pass, a shadow view's only one), drawn, frustum-culled and occluded, which lag the
 ///        recorded frame by framesInFlight frames. On the CPU-driven path they are the StaticMeshRenderSystems' of the
 ///        scope's GeometryPass, summed, of the last recorded frame, and none when that frame found no camera for the
 ///        view (GeometryPass::hadCamera).
