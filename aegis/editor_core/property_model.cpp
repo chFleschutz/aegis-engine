@@ -115,6 +115,8 @@ auto propertyRow(const reflect::FieldInfo& field) -> PropertyRow
         .max = field.meta.max,
         .unit = field.meta.unit,
         .readOnly = field.meta.readOnly,
+        .group = field.meta.group,
+        .advanced = field.meta.advanced,
     };
     if (row.widget == PropertyWidget::Angle || row.widget == PropertyWidget::Rotation)
         row.unit = DEGREES;
@@ -138,5 +140,33 @@ auto propertyRows(const reflect::TypeInfo& type) -> std::vector<PropertyRow>
     for (const auto& field : type.fields)
         rows.push_back(propertyRow(field));
     return rows;
+}
+
+auto drawOrder(std::vector<PropertyRow> rows) -> std::vector<PropertyRow>
+{
+    std::vector<PropertyRow> ordered;
+    ordered.reserve(rows.size());
+    std::vector<bool> taken(rows.size(), false);
+    for (std::size_t i = 0; i < rows.size(); ++i)
+    {
+        if (taken[i])
+            continue;
+        if (rows[i].group.empty())
+        {
+            ordered.push_back(std::move(rows[i]));
+            continue;
+        }
+        // The group's later rows join its first one here
+        const std::string group = rows[i].group;
+        for (std::size_t j = i; j < rows.size(); ++j)
+        {
+            if (!taken[j] && rows[j].group == group)
+            {
+                taken[j] = true;
+                ordered.push_back(std::move(rows[j]));
+            }
+        }
+    }
+    return ordered;
 }
 }

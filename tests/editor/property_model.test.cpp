@@ -257,3 +257,62 @@ TEST_SUITE("editor::propertyRow")
         CHECK(rows[2].step == doctest::Approx(0.01));
     }
 }
+
+TEST_SUITE("editor::drawOrder")
+{
+    TEST_CASE("gathers each group at its first row and keeps ungrouped rows in place")
+    {
+        struct Mixed
+        {
+            float a{ 0.0f };
+            float b{ 0.0f };
+            float c{ 0.0f };
+            float d{ 0.0f };
+            float e{ 0.0f };
+            float f{ 0.0f };
+        };
+        TypeRegistry types;
+        auto builder = types.component<Mixed>("Mixed");
+        REQUIRE(builder.has_value());
+        builder->field("a", &Mixed::a)
+            .field("b", &Mixed::b, { .group = "X" })
+            .field("c", &Mixed::c)
+            .field("d", &Mixed::d, { .group = "Y" })
+            .field("e", &Mixed::e, { .group = "X" })
+            .field("f", &Mixed::f, { .group = "Y", .advanced = true });
+        REQUIRE(builder->status().has_value());
+
+        const auto rows = aegis::editor::drawOrder(propertyRows(builder->info()));
+        const auto names = rows | std::views::transform([](const PropertyRow& row) { return row.field->name; }) | std::ranges::to<std::vector>();
+        CHECK(names == std::vector<std::string>{ "a", "b", "e", "c", "d", "f" });
+        CHECK(rows[1].group == "X");
+        CHECK(rows[0].group.empty());
+        CHECK(rows[5].advanced);
+        CHECK_FALSE(rows[4].advanced);
+    }
+
+    TEST_CASE("leaves rows without groups in registration order")
+    {
+        TypeRegistry types;
+        const auto rows = propertyRows(everything(types));
+        const auto ordered = aegis::editor::drawOrder(rows);
+        REQUIRE(ordered.size() == rows.size());
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            CHECK(ordered[i].field == rows[i].field);
+    }
+
+    TEST_CASE("draws the post process settings in three groups with the rarely tuned ones advanced")
+    {
+        TypeRegistry types;
+        REQUIRE(aegis::world::registerComponents(types).has_value());
+        const auto rows = aegis::editor::drawOrder(propertyRows(*types.find<aegis::PostProcess>()));
+        const auto names = rows | std::views::transform([](const PropertyRow& row) { return row.field->name; }) | std::ranges::to<std::vector>();
+        CHECK(names == std::vector<std::string>{ "toneMapping", "gamma", "exposureMode", "exposure", "exposureCompensation", "minExposure",
+                           "maxExposure", "adaptationSpeedUp", "adaptationSpeedDown", "bloomIntensity", "bloomThreshold", "bloomSoftThreshold" });
+        const auto groups = rows | std::views::transform(&PropertyRow::group) | std::ranges::to<std::vector>();
+        CHECK(groups == std::vector<std::string>{ "Tone Mapping", "Tone Mapping", "Exposure", "Exposure", "Exposure", "Exposure", "Exposure",
+                            "Exposure", "Exposure", "Bloom", "Bloom", "Bloom" });
+        const auto advanced = rows | std::views::filter(&PropertyRow::advanced) | std::views::transform([](const PropertyRow& row) { return row.field->name; }) | std::ranges::to<std::vector>();
+        CHECK(advanced == std::vector<std::string>{ "minExposure", "maxExposure", "adaptationSpeedUp", "adaptationSpeedDown", "bloomSoftThreshold" });
+    }
+}

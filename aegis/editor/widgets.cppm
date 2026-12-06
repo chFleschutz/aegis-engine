@@ -36,6 +36,9 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        values of the fields 'mixed' names (which differ between several edited objects, 'object' the reference) as mixed.
 ///        The rows of fields inactive on 'object' (reflect::TypeInfo::isActive) are not drawn, nor those 'inactive' names
 ///        (inactive on another of the edited objects, editor::inactiveFields).
+///        A group's rows are drawn together under its sub-header (drawOrder). Advanced rows are hidden behind the
+///        "Advanced" toggle at the end, one per type for the session, except those whose value differs from the type's
+///        default on 'object' or is mixed.
 ///        Entity slots name, pick and take dropped hierarchy rows of the entities of 'registry' (the edited world), and
 ///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
