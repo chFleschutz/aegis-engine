@@ -320,6 +320,14 @@ TEST_SUITE("reflect::TypeRegistry")
         CHECK(types.find<Derived>()->as<Base>(&value) == nullptr);
     }
 
+    TEST_CASE("converts an instance to its own type without a registered base")
+    {
+        TypeRegistry types;
+        REQUIRE(types.component<Derived>("Derived"));
+        Derived value;
+        CHECK(types.find<Derived>()->as<Derived>(&value) == &value);
+    }
+
     TEST_CASE("describes an error")
     {
         TypeRegistry types;
@@ -592,6 +600,22 @@ TEST_SUITE("reflect::text")
         CHECK(info->setText(&object, "small", "200").error().code == ErrorCode::OutOfRange);
         CHECK(info->setText(&object, "unsignedSmall", "-1").error().code == ErrorCode::ParseError);
         CHECK(info->setText(&object, "big", "99999999999999999999").error().code == ErrorCode::OutOfRange);
+    }
+
+    TEST_CASE("rejects text of a number no file can hold")
+    {
+        TypeRegistry types;
+        registerEverything(types);
+        Everything object;
+        const TypeInfo* info = types.find<Everything>();
+        for (const std::string_view text : { "nan", "inf", "-inf", "infinity" })
+        {
+            CAPTURE(text);
+            CHECK(info->setText(&object, "real", text).error().code == ErrorCode::OutOfRange);
+        }
+        CHECK(info->setText(&object, "v3", "1 nan 3").error().code == ErrorCode::OutOfRange);
+        CHECK(fromText(FieldKind::Double, "inf").error().code == ErrorCode::OutOfRange);
+        CHECK(fromText(FieldKind::Quat, "0 0 0 nan").error().code == ErrorCode::OutOfRange);
     }
 }
 

@@ -20,7 +20,8 @@ struct FieldMeta
 {
     FieldWidget widget{ FieldWidget::Default };
     // Limits and drag step of a number or of each vector component, in the field's own unit. Only for Int,
-    // UInt, Float, Double and Vec2/3/4 fields.
+    // UInt, Float, Double and Vec2/3/4 fields. They only guide the editor's widgets: the setter does not check them,
+    // so a file or a script can still store a value outside them.
     std::optional<double> min;
     std::optional<double> max;
     std::optional<double> step;
@@ -98,8 +99,8 @@ enum class TypeCategory
 // Upgrades a type's saved fields (an object node, as read from a file) by one version, from n to n + 1.
 using Migration = std::function<std::expected<void, Error>(Node& fields)>;
 
-// The description of one registered type. Immutable once registered, and its address is stable for
-// the registry's lifetime.
+// The description of one registered type. Its address is stable for the registry's lifetime. Only its TypeBuilder
+// changes it, during registration; after that the registry hands it out as const, so it is immutable in use.
 struct TypeInfo
 {
     std::string name;
@@ -133,10 +134,13 @@ struct TypeInfo
     // with TypeBuilder::base. The conversion is a real upcast, so it is right for any inheritance layout.
     std::map<std::type_index, std::function<void*(void*)>> upcasts;
 
-    // `object` points to an instance of this type. Null if B was not registered as a base.
+    // `object` points to an instance of this type. `object` itself if B is this type; null if B is neither this type
+    // nor registered as a base.
     template<class B>
     [[nodiscard]] auto as(void* object) const -> B*
     {
+        if (type == std::type_index{ typeid(B) })
+            return static_cast<B*>(object);
         auto it = upcasts.find(std::type_index{ typeid(B) });
         return it == upcasts.end() ? nullptr : static_cast<B*>(it->second(object));
     }

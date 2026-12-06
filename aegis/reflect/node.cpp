@@ -1,5 +1,6 @@
 module aegis.reflect;
 import std;
+import aegis.math;
 
 namespace aegis::reflect
 {
@@ -39,6 +40,44 @@ auto finiteNumber(std::string text) -> std::expected<Node, Error>
     if (text.contains("inf") || text.contains("nan"))
         return makeError(ErrorCode::OutOfRange, std::format("{} is not a finite number", text));
     return Node::makeNumber(std::move(text));
+}
+
+// A vector's or quaternion's components in file order (a quaternion's x y z w); none for a Value of another kind.
+auto components(FieldKind kind, const Value& value) -> std::optional<std::array<float, 4>>
+{
+    switch (kind)
+    {
+    case FieldKind::Vec2:
+        if (const auto* v = std::get_if<math::Float2>(&value))
+            return std::array{ v->x, v->y, 0.0f, 0.0f };
+        break;
+    case FieldKind::Vec3:
+        if (const auto* v = std::get_if<math::Float3>(&value))
+            return std::array{ v->x, v->y, v->z, 0.0f };
+        break;
+    case FieldKind::Vec4:
+        if (const auto* v = std::get_if<math::Float4>(&value))
+            return std::array{ v->x, v->y, v->z, v->w };
+        break;
+    case FieldKind::Quat:
+        if (const auto* v = std::get_if<math::Quat>(&value))
+            return std::array{ v->x, v->y, v->z, v->w };
+        break;
+    default: break;
+    }
+    return std::nullopt;
+}
+
+// The reverse: the Value of kind `kind` (a vector or a quaternion) with the components `c`, in file order.
+auto fromComponents(FieldKind kind, const std::array<float, 4>& c) -> Value
+{
+    switch (kind)
+    {
+    case FieldKind::Vec2: return math::Float2{ c[0], c[1] };
+    case FieldKind::Vec3: return math::Float3{ c[0], c[1], c[2] };
+    case FieldKind::Vec4: return math::Float4{ c[0], c[1], c[2], c[3] };
+    default: return math::Quat::fromXyzw(c[0], c[1], c[2], c[3]);
+    }
 }
 }
 
@@ -118,6 +157,23 @@ auto toNode(FieldKind kind, const Value& value, std::span<const EnumEntry> enumE
             return Node{};
     }
 
+    // A vector or a quaternion: an array of its components, each written as a Float field's value.
+    if (const std::size_t count = componentCount(kind); count > 0)
+    {
+        const auto values = components(kind, value);
+        if (!values)
+            return makeError(ErrorCode::TypeMismatch, std::format("the value is not a {}", kindName(kind)));
+        Node array = Node::makeArray();
+        for (const float component : std::span{ *values }.first(count))
+        {
+            auto number = toNode(FieldKind::Float, Value{ component });
+            if (!number)
+                return number;
+            array.push(std::move(*number));
+        }
+        return array;
+    }
+
     auto text = toText(kind, value, enumEntries);
     if (!text)
         return std::unexpected{ text.error() };
@@ -136,19 +192,7 @@ auto toNode(FieldKind kind, const Value& value, std::span<const EnumEntry> enumE
     case FieldKind::Vec2:
     case FieldKind::Vec3:
     case FieldKind::Vec4:
-    case FieldKind::Quat:
-    {
-        // The text form is the components separated by spaces, in file order (a quaternion's is x y z w).
-        Node array = Node::makeArray();
-        for (auto component : std::views::split(std::string_view{ *text }, ' '))
-        {
-            auto number = finiteNumber(std::string{ std::string_view{ component } });
-            if (!number)
-                return std::unexpected{ number.error() };
-            array.push(std::move(*number));
-        }
-        return array;
-    }
+    case FieldKind::Quat: break; // Written above
     }
     return makeError(ErrorCode::TypeMismatch, "unknown field kind");
 }
@@ -174,16 +218,18 @@ auto fromNode(FieldKind kind, const Node& node, std::span<const EnumEntry> enumE
         const auto expected = std::format("an array of {} numbers", count);
         if (node.kind != Node::Kind::Array || node.items.size() != count)
             return wrongShape(expected, node);
-        std::string text;
-        for (const Node& item : node.items)
+        std::array<float, 4> values{};
+        for (std::size_t i = 0; i < count; ++i)
         {
+            const Node& item = node.items[i];
             if (item.kind != Node::Kind::Number)
                 return wrongShape(expected, item);
-            if (!text.empty())
-                text += ' ';
-            text += item.text;
+            auto component = fromText(FieldKind::Float, item.text);
+            if (!component)
+                return component;
+            values[i] = std::get<float>(*component);
         }
-        return fromText(kind, text, enumEntries);
+        return fromComponents(kind, values);
     }
 
     const std::string_view idName = kind == FieldKind::AssetRef ? "an asset ID" : "an entity ID";

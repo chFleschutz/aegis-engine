@@ -28,6 +28,12 @@ auto numberFromText(std::string_view text) -> std::expected<T, Error>
         return makeError(ErrorCode::OutOfRange, std::format("'{}' is out of range", text));
     if (result.ec != std::errc{} || result.ptr != text.data() + text.size())
         return makeError(ErrorCode::ParseError, std::format("'{}' is not a number", text));
+    // from_chars reads "nan" and "inf", which no file can hold: toNode would refuse to save them.
+    if constexpr (std::floating_point<T>)
+    {
+        if (!std::isfinite(number))
+            return makeError(ErrorCode::OutOfRange, std::format("'{}' is not a finite number", text));
+    }
     return number;
 }
 
