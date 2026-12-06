@@ -100,8 +100,9 @@ public:
     auto importBuffer(std::string_view name, Usage usage, const ImportedBufferDesc& desc) -> ResourceId;
     /// @brief Declares an access of the current pass to a resource another pass creates or imports, found by
     ///        name at compile time. A name with a '/' is a full name (scopedName) and finds that resource as
-    ///        written, from any scope or none. Any other name, inside a scope, finds the scope's resource of that
-    ///        name if there is one, else the unscoped one.
+    ///        written, from any scope or none (so a scoped resource whose own name has a '/' is reached only by
+    ///        its full name). Any other name, inside a scope, finds the scope's resource of that name if there
+    ///        is one, else the unscoped one.
     auto addReference(std::string_view name, Usage usage) -> ResourceId;
     /// @brief Declares a read of the previous frame's image of the history pair 'name' (a texture created with
     ///        Lifetime::History). The returned id is that image in the ResourcePool, a different one each
