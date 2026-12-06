@@ -155,14 +155,14 @@
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
 28. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
-    create Main/Bloom StorageWrite(Compute)
+    create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
 29. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
     create Main/Final StorageWrite(Compute)
-    barrier Main/Bloom: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
 30. UI

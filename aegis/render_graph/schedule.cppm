@@ -49,6 +49,9 @@ struct PassAccess
     std::uint32_t resource; // A created entry (references already resolved)
     Access access;
     bool previous{ false }; // Of a history pair: the previous frame's image, not the current one
+    /// @brief Of a texture: the access the pass leaves it in when that differs from 'access', after barriers of its
+    ///        own inside its recording. The next barrier starts from it; the pass's own barrier still goes to 'access'.
+    std::optional<Access> leftAs;
 };
 
 /// @brief A barrier a pass records before executing. 'from' is nullopt when the image's previous contents are
@@ -85,6 +88,9 @@ struct Transition
 ///   the image, so it counts as a write for the reads after it. A barrier comes from the previous access and also
 ///   waits for the reads since the last barrier that skipped theirs ('alsoAfter').
 ///   A pass accesses each image (or buffer) once: its barriers are all recorded together, before it runs.
+/// - A texture a pass leaves in another access ('leftAs') is, after the pass, as if a barrier had moved it there: the
+///   next barrier, the next frame's first and the end-of-frame barrier start from 'leftAs', and the data is visible to
+///   it alone.
 /// - The first access of a buffer, or of an imported resource with a 'before' access, follows the same rule: a buffer
 ///   from the state the same frame plan leaves it in, an imported resource from 'before'. Persistent textures and
 ///   history pairs always get a barrier on their first access, since their image may be fresh.
