@@ -640,6 +640,7 @@ linked `PRIVATE`, all usable without exceptions:
 | Compression | zstd (also libktx's supercompression) |
 | Textures | KTX-Software (libktx: KTX2 reading and writing); a BC7 / ASTC encoder later (#269) |
 | Mesh compression | meshoptimizer (already a dependency) |
+| Tangents | MikkTSpace (meshes without authored tangents) |
 | File watching | none: the editor polls the stamps the scan reads (#143), which is portable and cheap at a project's size |
 | Decoding | stb_image, fastgltf, tinyobjloader (kept; importers only, so they leave shipped games) |
 | Audio | miniaudio (device, mixing, WAV), with stb_vorbis for Ogg Vorbis; in `aegis.audio`, which also decodes clips at load |

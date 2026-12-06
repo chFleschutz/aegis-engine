@@ -256,6 +256,7 @@ concepts in depth.
 - [imgui](https://github.com/ocornut/imgui) and [imguizmo](https://github.com/CedricGuillemet/ImGuizmo) - editor UI and gizmos
 - [fastgltf](https://github.com/spnda/fastgltf) and [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) - glTF and OBJ loading
 - [meshoptimizer](https://github.com/zeux/meshoptimizer) - meshlet generation
+- [MikkTSpace](https://github.com/mmikk/MikkTSpace) - tangents for meshes without authored ones
 - [KTX-Software](https://github.com/KhronosGroup/KTX-Software) - KTX2 textures
 - [stb](https://github.com/nothings/stb) - image loading
 - [glaze](https://github.com/stephenberry/glaze) - JSON for scene files and sidecars
