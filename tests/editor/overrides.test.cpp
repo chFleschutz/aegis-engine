@@ -375,6 +375,19 @@ TEST_SUITE("editor::unpackInstance")
         CHECK(aegis::editor::unpackInstance(f.edits(), f.history, plain).error().code == ErrorCode::MissingComponent);
         CHECK_FALSE(f.history.canUndo());
     }
+
+    TEST_CASE("refuses an instance whose scene is still loading")
+    {
+        Fixture f;
+        const AssetRef<Scene> loading{ AssetId{ 0xee }, std::make_shared<aegis::assets::AssetSlot<Scene>>() };
+        const auto holder = aegis::serialize::instantiate(f.registry(), f.types, loading, Entity{});
+        REQUIRE(holder.has_value());
+        REQUIRE(f.registry().has<aegis::serialize::PendingInstance>(*holder));
+        CHECK_FALSE(aegis::editor::canUnpack(f.registry(), *holder));
+        CHECK(aegis::editor::unpackInstance(f.edits(), f.history, *holder).error().code == ErrorCode::NotEditable);
+        CHECK(f.registry().has<SceneInstance>(*holder));
+        CHECK_FALSE(f.history.canUndo());
+    }
 }
 
 TEST_SUITE("editor::instantiateEntity cycles")

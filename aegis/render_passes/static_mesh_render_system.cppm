@@ -18,7 +18,8 @@ export namespace aegis::render_passes
 struct DrawCounts
 {
     std::uint32_t drawn{ 0 };
-    std::uint32_t culled{ 0 };
+    std::uint32_t culled{ 0 };   // Outside the view's frustum
+    std::uint32_t occluded{ 0 }; // Inside it but hidden behind others (two-phase occlusion culling); 0 on the CPU-driven path
 };
 
 /// @brief Draws every instance of the frame's InstanceStore whose draw batch its technique draws (drawsBatch: for the

@@ -480,11 +480,18 @@ public:
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
     ///        and scripts the file gives them. Register the game's types first (types()). It returns once the entities
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
-    ///        and until then their users skip them. A headless run calls assets().waitForAssets() after it, so its
-    ///        frames see every asset. The world begins with its next update.
+    ///        and until then their users skip them. An instance of a model file holds no entities until its model has
+    ///        published (serialize::PendingInstance). A headless run calls waitForAssets() after it, so its frames
+    ///        see every asset and entity. The world begins with its next update.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError>;
+
+    /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
+    ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
+    ///        pending get their entities (serialize::placePendingInstances). What a headless run calls after loading
+    ///        its scene, so its first frame sees the whole scene.
+    void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
     ///        more (AssetLibrary::collect): what only the old scene used. It begins with its next update.
@@ -587,6 +594,10 @@ private:
     void setUpWorld(world::World& world);
     /// @brief Empties the main world and sets it up again, ready for a scene's entities.
     void resetWorld();
+    /// @brief Takes the assets that published since the last call (AssetLibrary::takeReadied): the worlds read their
+    ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
+    ///        their entities.
+    void takePublishedAssets();
     auto saveScreenshot() -> std::expected<void, std::string>;
     /// @brief Reads 'image' back as RGBA8: the offscreen target, or a view's "Final" (RGBA16F, rounded). The device is idle.
     auto readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>;
