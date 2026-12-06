@@ -9,7 +9,7 @@ SceneUpdatePass::SceneUpdatePass(render_graph::ResourceDeclarations& declaration
     m_scene{ scene },
     m_view{ view },
     m_temporalAa{ temporalAa },
-    m_cameraData{ declarations.addBuffer(names::cameraData, render_graph::Usage::HostWrite, { .size = sizeof(CameraData), .perFrame = true }) }
+    m_cameraData{ declarations.addBuffer(names::cameraData, render_graph::access::hostWrite, { .size = sizeof(CameraData), .perFrame = true }) }
 {
 }
 

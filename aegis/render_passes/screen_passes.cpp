@@ -13,8 +13,8 @@ SkyBoxPass::SkyBoxPass(render_graph::ResourceDeclarations& declarations, const F
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::colorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::access::depthRead) }
 {
 }
 
@@ -70,12 +70,12 @@ PostProcessingPass::PostProcessingPass(render_graph::ResourceDeclarations& decla
     PipelineLibrary& pipelines, Desc desc) :
     m_scene{ scene },
     m_pipelines{ pipelines },
-    m_color{ declarations.addReference(names::temporalColor, render_graph::Usage::StorageRead) },
-    m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, render_graph::Usage::StorageRead) } : std::nullopt },
-    m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, render_graph::Usage::StorageRead) } : std::nullopt },
+    m_color{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
+    m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, render_graph::access::storageReadCompute) } : std::nullopt },
+    m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, render_graph::access::storageReadCompute) } : std::nullopt },
     // 16-bit: the image may stay linear until the blit onto an sRGB target encodes it (see execute). As a
     // view's target it is also copied out, for a screenshot.
-    m_final{ declarations.addTexture(names::finalImage, render_graph::Usage::StorageWrite, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
+    m_final{ declarations.addTexture(names::finalImage, render_graph::access::storageWriteCompute, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
     m_targetEncodes{ desc.targetEncodes }
 {
 }
@@ -121,8 +121,8 @@ auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_
 // Present -------------------------------------------------------------------------------------------
 
 PresentPass::PresentPass(render_graph::ResourceDeclarations& declarations, rhi::Format targetFormat, std::string_view source) :
-    m_source{ declarations.addReference(source, render_graph::Usage::TransferSrc) },
-    m_target{ render_graph::declareFrameTarget(declarations, render_graph::Usage::TransferDst, targetFormat) }
+    m_source{ declarations.addReference(source, render_graph::access::transferSrc) },
+    m_target{ render_graph::declareFrameTarget(declarations, render_graph::access::transferDst, targetFormat) }
 {
 }
 

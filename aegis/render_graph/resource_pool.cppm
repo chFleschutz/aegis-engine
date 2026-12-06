@@ -69,9 +69,9 @@ public:
     [[nodiscard]] auto bufferAddress(ResourceId handle) const -> rhi::DeviceAddress;
     /// @brief The byte offset of the recorded frame's copy (0 for a buffer that is not per-frame).
     [[nodiscard]] auto bufferOffset(ResourceId handle) const -> std::size_t;
-    /// @brief Writes into the recorded frame's copy of a buffer declared with Usage::HostWrite.
+    /// @brief Writes into the recorded frame's copy of a buffer declared with access::hostWrite.
     auto write(ResourceId handle, std::span<const std::byte> data, std::size_t offset = 0) const -> void;
-    /// @brief The recorded frame's copy of a buffer declared with Usage::HostRead, as the GPU left it when this frame
+    /// @brief The recorded frame's copy of a buffer declared with access::hostRead, as the GPU left it when this frame
     ///        slot last ran (FrameGraph::execute's frame index, framesInFlight frames ago), or zeros before that.
     ///        Read it in the pass's execute before the frame's commands write the buffer: the renderer has waited for
     ///        the slot by then. The span stays valid until the next frame is recorded.

@@ -28,12 +28,12 @@ TEST_SUITE("render_graph::ResourceDeclarations")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        const auto image = declarations.addTexture("Image", Usage::ColorAttachment, color);
-        const auto uniforms = declarations.addBuffer("Uniforms", Usage::HostWrite, small);
+        const auto image = declarations.addTexture("Image", access::colorAttachment, color);
+        const auto uniforms = declarations.addBuffer("Uniforms", access::hostWrite, small);
         declarations.beginPass("Consumer");
-        const auto sampled = declarations.addReference("Image", Usage::SampledFragment);
-        const auto written = declarations.addReference("Uniforms", Usage::StorageWrite);
-        const auto read = declarations.addReference("Uniforms", Usage::ShaderRead);
+        const auto sampled = declarations.addReference("Image", access::sampledFragment);
+        const auto written = declarations.addReference("Uniforms", access::storageWriteCompute);
+        const auto read = declarations.addReference("Uniforms", access::shaderRead);
 
         CHECK(declarations.passCount() == 2);
         CHECK(declarations.passName(1) == "Consumer");
@@ -47,9 +47,9 @@ TEST_SUITE("render_graph::ResourceDeclarations")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Consumer");
-        declarations.addReference("Image", Usage::SampledFragment);
+        declarations.addReference("Image", access::sampledFragment);
         declarations.beginPass("Producer");
-        const auto image = declarations.addTexture("Image", Usage::ColorAttachment, color);
+        const auto image = declarations.addTexture("Image", access::colorAttachment, color);
 
         CHECK(declarations.find("Image") == image);
         CHECK_FALSE(declarations.find("Missing").has_value());
@@ -59,7 +59,7 @@ TEST_SUITE("render_graph::ResourceDeclarations")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        const auto image = declarations.addTexture("Image", Usage::SampledFragment, color);
+        const auto image = declarations.addTexture("Image", access::sampledFragment, color);
 
         CHECK(declarations.reads(0).empty());
         CHECK(declarations.writes(0) == std::vector{ image });
@@ -74,9 +74,9 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("First");
-        declarations.addTexture("Shared", Usage::ColorAttachment, color);
+        declarations.addTexture("Shared", access::colorAttachment, color);
         declarations.beginPass("Second");
-        declarations.addTexture("Shared", Usage::ColorAttachment, color);
+        declarations.addTexture("Shared", access::colorAttachment, color);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Shared'"));
@@ -88,7 +88,7 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Reader");
-        declarations.addReference("Missing", Usage::SampledFragment);
+        declarations.addReference("Missing", access::sampledFragment);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Missing'"));
@@ -99,10 +99,10 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Reader");
-        declarations.addReference("Image", Usage::SampledFragment); // Entry 0, declared before its creator
+        declarations.addReference("Image", access::sampledFragment); // Entry 0, declared before its creator
         declarations.beginPass("Producer");
-        declarations.addTexture("Other", Usage::ColorAttachment, color);
-        declarations.addTexture("Image", Usage::ColorAttachment, color); // Entry 2
+        declarations.addTexture("Other", access::colorAttachment, color);
+        declarations.addTexture("Image", access::colorAttachment, color); // Entry 2
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -114,9 +114,9 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations onTexture;
         onTexture.beginPass("Producer");
-        onTexture.addTexture("Image", Usage::ColorAttachment, color);
+        onTexture.addTexture("Image", access::colorAttachment, color);
         onTexture.beginPass("Reader");
-        onTexture.addReference("Image", Usage::ShaderRead);
+        onTexture.addReference("Image", access::shaderRead);
         const auto textureMessage = messageOf(compilePlan(onTexture));
         CHECK(textureMessage.contains("'Reader'"));
         CHECK(textureMessage.contains("'Image'"));
@@ -124,9 +124,9 @@ TEST_SUITE("render_graph::compilePlan")
 
         ResourceDeclarations onBuffer;
         onBuffer.beginPass("Producer");
-        onBuffer.addBuffer("Data", Usage::StorageWrite, small);
+        onBuffer.addBuffer("Data", access::storageWriteCompute, small);
         onBuffer.beginPass("Writer");
-        onBuffer.addReference("Data", Usage::ColorAttachment);
+        onBuffer.addReference("Data", access::colorAttachment);
         const auto bufferMessage = messageOf(compilePlan(onBuffer));
         CHECK(bufferMessage.contains("'Writer'"));
         CHECK(bufferMessage.contains("'Data'"));
@@ -137,10 +137,10 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, color);
+        declarations.addTexture("Image", access::colorAttachment, color);
         declarations.beginPass("Blur");
-        declarations.addReference("Image", Usage::SampledCompute);
-        declarations.addReference("Image", Usage::StorageWrite);
+        declarations.addReference("Image", access::sampledCompute);
+        declarations.addReference("Image", access::storageWriteCompute);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Blur'"));
@@ -151,40 +151,40 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::StorageWrite, color);
+        declarations.addTexture("Image", access::storageWriteCompute, color);
         declarations.beginPass("InPlace");
-        declarations.addReference("Image", Usage::StorageRead);
-        declarations.addReference("Image", Usage::StorageWrite);
+        declarations.addReference("Image", access::storageReadCompute);
+        declarations.addReference("Image", access::storageWriteCompute);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
-        CHECK(plan->transitions[1] == std::vector<detail::Transition>{ { 0, Usage::StorageWrite, Usage::StorageWrite } });
+        CHECK(plan->transitions[1] == std::vector<detail::Transition>{ { 0, access::storageWriteCompute, access::storageWriteCompute } });
     }
 
     TEST_CASE("rejects a pass reading one resource in two ways")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Depth", Usage::DepthAttachment, { .format = Format::D32_SFLOAT });
+        declarations.addTexture("Depth", access::depthAttachment, { .format = Format::D32_SFLOAT });
         declarations.beginPass("Fog");
-        declarations.addReference("Depth", Usage::DepthRead);
-        declarations.addReference("Depth", Usage::SampledFragment);
+        declarations.addReference("Depth", access::depthRead);
+        declarations.addReference("Depth", access::sampledFragment);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Fog'"));
         CHECK(message.contains("DepthRead"));
-        CHECK(message.contains("SampledFragment"));
+        CHECK(message.contains("Sampled(Fragment)"));
     }
 
     TEST_CASE("reports a dependency cycle")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("A");
-        declarations.addTexture("FromA", Usage::ColorAttachment, color);
-        declarations.addReference("FromB", Usage::SampledFragment);
+        declarations.addTexture("FromA", access::colorAttachment, color);
+        declarations.addReference("FromB", access::sampledFragment);
         declarations.beginPass("B");
-        declarations.addTexture("FromB", Usage::ColorAttachment, color);
-        declarations.addReference("FromA", Usage::SampledFragment);
+        declarations.addTexture("FromB", access::colorAttachment, color);
+        declarations.addReference("FromA", access::sampledFragment);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("cycle"));
@@ -194,11 +194,11 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer"); // 0
-        declarations.addTexture("Image", Usage::StorageWrite, color);
+        declarations.addTexture("Image", access::storageWriteCompute, color);
         declarations.beginPass("Reader"); // 1, declared before the overwriter
-        declarations.addReference("Image", Usage::SampledCompute);
+        declarations.addReference("Image", access::sampledCompute);
         declarations.beginPass("Overwriter"); // 2
-        declarations.addReference("Image", Usage::StorageWrite);
+        declarations.addReference("Image", access::storageWriteCompute);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -213,11 +213,11 @@ TEST_SUITE("render_graph::compilePlan")
 
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .usage = ImageUsage::TransferSrc }); // Entry 0
-        declarations.addBuffer("Uniforms", Usage::HostWrite, small);                                                                   // Entry 1
+        declarations.addTexture("Image", access::colorAttachment, { .format = Format::RGBA8_UNORM, .usage = ImageUsage::TransferSrc }); // Entry 0
+        declarations.addBuffer("Uniforms", access::hostWrite, small);                                                                   // Entry 1
         declarations.beginPass("Consumer");
-        declarations.addReference("Image", Usage::SampledFragment); // Entry 2
-        declarations.addReference("Uniforms", Usage::IndirectRead); // Entry 3
+        declarations.addReference("Image", access::sampledFragment); // Entry 2
+        declarations.addReference("Uniforms", access::indirectRead); // Entry 3
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -236,15 +236,15 @@ TEST_SUITE("render_graph::compilePlan")
 
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, color);
+        declarations.addTexture("Image", access::colorAttachment, color);
         declarations.beginPass("Reader");
-        declarations.addReference("Image", Usage::SampledFragment);
+        declarations.addReference("Image", access::sampledFragment);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
         REQUIRE(plan->transitions.size() == 2);
-        CHECK(plan->transitions[0] == std::vector<Transition>{ { 0, std::nullopt, Usage::ColorAttachment } });
-        CHECK(plan->transitions[1] == std::vector<Transition>{ { 0, Usage::ColorAttachment, Usage::SampledFragment } });
+        CHECK(plan->transitions[0] == std::vector<Transition>{ { 0, std::nullopt, access::colorAttachment } });
+        CHECK(plan->transitions[1] == std::vector<Transition>{ { 0, access::colorAttachment, access::sampledFragment } });
     }
 
     TEST_CASE("reads a per-frame buffer from the host after its last GPU access")
@@ -253,23 +253,23 @@ TEST_SUITE("render_graph::compilePlan")
 
         ResourceDeclarations declarations;
         declarations.beginPass("Count");
-        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true }); // Entry 0
-        declarations.addReference("Counts", Usage::HostRead);
+        declarations.addBuffer("Counts", access::storageWriteCompute, { .size = 16, .perFrame = true }); // Entry 0
+        declarations.addReference("Counts", access::hostRead);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
         CHECK(plan->hostRead[0]);
         CHECK_FALSE(plan->hostWritten[0]);
-        CHECK(plan->transitions[0] == std::vector<Transition>{ { .resource = 0, .from = Usage::StorageWrite, .to = Usage::StorageWrite, .crossFrame = true } });
-        CHECK(plan->endOfFrame == std::vector<Transition>{ { 0, Usage::StorageWrite, Usage::HostRead } });
+        CHECK(plan->transitions[0] == std::vector<Transition>{ { .resource = 0, .from = access::storageWriteCompute, .to = access::storageWriteCompute, .crossFrame = true } });
+        CHECK(plan->endOfFrame == std::vector<Transition>{ { 0, access::storageWriteCompute, access::hostRead } });
     }
 
     TEST_CASE("rejects a host read of a buffer that is not per-frame, naming the pass and the buffer")
     {
         ResourceDeclarations created;
         created.beginPass("Count");
-        created.addBuffer("Counts", Usage::StorageWrite, small);
-        created.addReference("Counts", Usage::HostRead);
+        created.addBuffer("Counts", access::storageWriteCompute, small);
+        created.addReference("Counts", access::hostRead);
         const auto createdMessage = messageOf(compilePlan(created));
         CHECK(createdMessage.contains("'Count'"));
         CHECK(createdMessage.contains("'Counts'"));
@@ -277,8 +277,8 @@ TEST_SUITE("render_graph::compilePlan")
 
         ResourceDeclarations imported;
         imported.beginPass("Count");
-        imported.importBuffer("Counts", Usage::StorageWrite, {});
-        imported.addReference("Counts", Usage::HostRead);
+        imported.importBuffer("Counts", access::storageWriteCompute, {});
+        imported.addReference("Counts", access::hostRead);
         const auto importedMessage = messageOf(compilePlan(imported));
         CHECK(importedMessage.contains("'Counts'"));
         CHECK(importedMessage.contains("per-frame"));
@@ -288,10 +288,10 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Upload");
-        declarations.addBuffer("Counts", Usage::HostWrite, { .size = 16, .perFrame = true });
+        declarations.addBuffer("Counts", access::hostWrite, { .size = 16, .perFrame = true });
         declarations.beginPass("Count");
-        declarations.addReference("Counts", Usage::StorageWrite);
-        declarations.addReference("Counts", Usage::HostRead);
+        declarations.addReference("Counts", access::storageWriteCompute);
+        declarations.addReference("Counts", access::hostRead);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Counts'"));
@@ -303,10 +303,10 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Count");
-        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true });
-        declarations.addReference("Counts", Usage::HostRead);
+        declarations.addBuffer("Counts", access::storageWriteCompute, { .size = 16, .perFrame = true });
+        declarations.addReference("Counts", access::hostRead);
         declarations.beginPass("Draw");
-        declarations.addReference("Counts", Usage::IndirectRead);
+        declarations.addReference("Counts", access::indirectRead);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Counts'"));
@@ -319,9 +319,9 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::Persistent });
+        declarations.addTexture("Image", access::colorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::Persistent });
         declarations.beginPass("Reader");
-        declarations.addHistoryReference("Image", Usage::SampledFragment);
+        declarations.addHistoryReference("Image", access::sampledFragment);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Reader'"));
@@ -333,8 +333,8 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
-        declarations.addHistoryReference("Image", Usage::StorageWrite);
+        declarations.addTexture("Image", access::colorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
+        declarations.addHistoryReference("Image", access::storageWriteCompute);
 
         const auto message = messageOf(compilePlan(declarations));
         CHECK(message.contains("'Producer'"));
@@ -349,9 +349,9 @@ TEST_SUITE("render_graph::compilePlan")
         // The reader is added first and reads the previous frame's image: it stays first.
         ResourceDeclarations declarations;
         declarations.beginPass("Reader");
-        declarations.addHistoryReference("Image", Usage::SampledFragment);
+        declarations.addHistoryReference("Image", access::sampledFragment);
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
+        declarations.addTexture("Image", access::colorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -365,8 +365,8 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Accumulate");
-        declarations.addTexture("Image", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
-        declarations.addHistoryReference("Image", Usage::SampledFragment);
+        declarations.addTexture("Image", access::colorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
+        declarations.addHistoryReference("Image", access::sampledFragment);
 
         CHECK(compilePlan(declarations).has_value());
     }
@@ -375,10 +375,10 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Importer");
-        declarations.importTexture("Target", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .after = Usage::ColorAttachment });
-        declarations.importBuffer("Lights", Usage::ShaderRead, {});
+        declarations.importTexture("Target", access::colorAttachment, { .format = Format::RGBA8_UNORM, .after = access::colorAttachment });
+        declarations.importBuffer("Lights", access::shaderRead, {});
         declarations.beginPass("Reader");
-        declarations.addReference("Target", Usage::SampledFragment);
+        declarations.addReference("Target", access::sampledFragment);
 
         CHECK(declarations.find("Target") == ResourceId{ 0 });
         const auto plan = compilePlan(declarations);
@@ -387,7 +387,7 @@ TEST_SUITE("render_graph::compilePlan")
         CHECK(plan->kinds[1] == aegis::render_graph::detail::ResourceKind::Buffer);
 
         declarations.beginPass("Wrong");
-        declarations.addReference("Lights", Usage::SampledFragment);
+        declarations.addReference("Lights", access::sampledFragment);
         CHECK(messageOf(compilePlan(declarations)).contains("'Lights'"));
     }
 
@@ -395,17 +395,17 @@ TEST_SUITE("render_graph::compilePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Present");
-        const auto imported = declareFrameTarget(declarations, Usage::TransferDst, Format::BGRA8_SRGB);
+        const auto imported = declareFrameTarget(declarations, access::transferDst, Format::BGRA8_SRGB);
         declarations.beginPass("UI");
-        const auto drawn = declareFrameTarget(declarations, Usage::ColorAttachment, Format::BGRA8_SRGB);
+        const auto drawn = declareFrameTarget(declarations, access::colorAttachment, Format::BGRA8_SRGB);
 
         CHECK(declarations.find(frameTarget) == imported);
         const auto entries = declarations.entries();
         const auto* desc = std::get_if<ImportedTextureDesc>(&entries[imported.index].info);
         REQUIRE(desc != nullptr);
         CHECK(desc->format == Format::BGRA8_SRGB);
-        CHECK(desc->before == Usage::ColorAttachment); // The renderer's contract, both ways
-        CHECK(desc->after == Usage::ColorAttachment);
+        CHECK(desc->before == access::colorAttachment); // The renderer's contract, both ways
+        CHECK(desc->after == access::colorAttachment);
         CHECK(std::holds_alternative<ResourceDeclarations::Reference>(entries[drawn.index].info));
         CHECK(compilePlan(declarations).has_value());
     }
@@ -420,10 +420,10 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
     {
         declarations.beginScope(scope);
         declarations.beginPass("Producer");
-        declarations.addTexture("Image", Usage::ColorAttachment, color);
+        declarations.addTexture("Image", access::colorAttachment, color);
         declarations.beginPass("Consumer");
-        declarations.addReference("Image", Usage::SampledFragment);
-        declarations.addReference("Shared", Usage::ShaderRead);
+        declarations.addReference("Image", access::sampledFragment);
+        declarations.addReference("Shared", access::shaderRead);
         declarations.endScope();
     }
 
@@ -431,7 +431,7 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Shared");
-        declarations.addBuffer("Shared", Usage::HostWrite, small);
+        declarations.addBuffer("Shared", access::hostWrite, small);
         declareView(declarations, "Main");
 
         CHECK(declarations.passName(0) == "Shared");
@@ -446,8 +446,8 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Shared");
-        declarations.addBuffer("Shared", Usage::HostWrite, small);
-        declarations.addTexture("Image", Usage::ColorAttachment, color); // Unscoped: no scope's pass finds it
+        declarations.addBuffer("Shared", access::hostWrite, small);
+        declarations.addTexture("Image", access::colorAttachment, color); // Unscoped: no scope's pass finds it
         declareView(declarations, "Main");
         declareView(declarations, "Play");
 
@@ -466,17 +466,17 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Shared");
-        declarations.addBuffer("Shared", Usage::HostWrite, small);
+        declarations.addBuffer("Shared", access::hostWrite, small);
         declareView(declarations, "Shadow");
         declarations.beginScope("Main");
         declarations.beginPass("Decoy");
-        declarations.addTexture("Shadow/Image", Usage::ColorAttachment, color); // "Main/Shadow/Image", which a full name skips
+        declarations.addTexture("Shadow/Image", access::colorAttachment, color); // "Main/Shadow/Image", which a full name skips
         declarations.beginPass("Lighting");
-        declarations.addReference("Shadow/Image", Usage::SampledFragment);
-        declarations.addReference("Main/Shadow/Image", Usage::SampledFragment); // Its own scope's, in full
+        declarations.addReference("Shadow/Image", access::sampledFragment);
+        declarations.addReference("Main/Shadow/Image", access::sampledFragment); // Its own scope's, in full
         declarations.endScope();
         declarations.beginPass("Present");
-        declarations.addReference("Shadow/Image", Usage::SampledFragment);
+        declarations.addReference("Shadow/Image", access::sampledFragment);
 
         const auto plan = compilePlan(declarations);
         REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
@@ -492,11 +492,11 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Shared");
-        declarations.addBuffer("Shared", Usage::HostWrite, small);
+        declarations.addBuffer("Shared", access::hostWrite, small);
         declareView(declarations, "Main");
         declarations.beginScope("Play");
         declarations.beginPass("Lighting");
-        declarations.addReference("Shadow/Image", Usage::SampledFragment);
+        declarations.addReference("Shadow/Image", access::sampledFragment);
         declarations.endScope();
 
         CHECK(messageOf(compilePlan(declarations)).contains("'Shadow/Image' is referenced by pass 'Play/Lighting' but never created"));
@@ -519,7 +519,7 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
         declarations.beginPass("Inside");
         declarations.endScope();
         declarations.beginPass("Outside");
-        declarations.addTexture("Image", Usage::ColorAttachment, color);
+        declarations.addTexture("Image", access::colorAttachment, color);
 
         REQUIRE(declarations.scopes().size() == 2);
         CHECK_FALSE(declarations.scopes()[0].extent.has_value());
@@ -540,13 +540,13 @@ TEST_SUITE("render_graph::describePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Exposure");
-        declarations.addReference("SceneColor", Usage::SampledCompute);
-        declarations.addTexture("Luminance", Usage::StorageWrite, { .format = Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = Lifetime::Persistent });
+        declarations.addReference("SceneColor", access::sampledCompute);
+        declarations.addTexture("Luminance", access::storageWriteCompute, { .format = Format::R32_SFLOAT, .extent = { 1, 1 }, .lifetime = Lifetime::Persistent });
         declarations.beginPass("Scene");
-        declarations.addTexture("SceneColor", Usage::ColorAttachment, color);
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
         declarations.beginPass("Tonemap");
-        declarations.addReference("Luminance", Usage::SampledFragment);
-        declarations.addReference("SceneColor", Usage::ColorAttachment);
+        declarations.addReference("Luminance", access::sampledFragment);
+        declarations.addReference("SceneColor", access::colorAttachment);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -555,15 +555,15 @@ TEST_SUITE("render_graph::describePlan")
               "    create SceneColor ColorAttachment\n"
               "    barrier SceneColor: undefined -> ColorAttachment\n"
               "2. Exposure\n"
-              "    use    SceneColor SampledCompute\n"
-              "    create Luminance StorageWrite\n"
-              "    barrier SceneColor: ColorAttachment -> SampledCompute\n"
-              "    barrier Luminance: last frame's SampledFragment -> StorageWrite\n"
+              "    use    SceneColor Sampled(Compute)\n"
+              "    create Luminance StorageWrite(Compute)\n"
+              "    barrier SceneColor: ColorAttachment -> Sampled(Compute)\n"
+              "    barrier Luminance: last frame's Sampled(Fragment) -> StorageWrite(Compute)\n"
               "3. Tonemap\n"
-              "    use    Luminance SampledFragment\n"
+              "    use    Luminance Sampled(Fragment)\n"
               "    use    SceneColor ColorAttachment\n"
-              "    barrier Luminance: StorageWrite -> SampledFragment\n"
-              "    barrier SceneColor: SampledCompute -> ColorAttachment\n"
+              "    barrier Luminance: StorageWrite(Compute) -> Sampled(Fragment)\n"
+              "    barrier SceneColor: Sampled(Compute) -> ColorAttachment\n"
               "resources\n"
               "    Luminance: texture R32_SFLOAT, persistent\n"
               "    SceneColor: texture RGBA8_UNORM\n");
@@ -573,15 +573,15 @@ TEST_SUITE("render_graph::describePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Scene");
-        declarations.addTexture("SceneColor", Usage::ColorAttachment, color);
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
         declarations.beginPass("Blur");
-        declarations.addReference("SceneColor", Usage::SampledFragment);
+        declarations.addReference("SceneColor", access::sampledFragment);
         declarations.beginPass("Exposure");
-        declarations.addReference("SceneColor", Usage::SampledCompute);
+        declarations.addReference("SceneColor", access::sampledCompute);
         declarations.beginPass("Composite");
-        declarations.addReference("SceneColor", Usage::SampledFragment);
+        declarations.addReference("SceneColor", access::sampledFragment);
         declarations.beginPass("Overlay");
-        declarations.addReference("SceneColor", Usage::ColorAttachment);
+        declarations.addReference("SceneColor", access::colorAttachment);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -590,31 +590,80 @@ TEST_SUITE("render_graph::describePlan")
               "    create SceneColor ColorAttachment\n"
               "    barrier SceneColor: undefined -> ColorAttachment\n"
               "2. Blur\n"
-              "    use    SceneColor SampledFragment\n"
-              "    barrier SceneColor: ColorAttachment -> SampledFragment\n"
+              "    use    SceneColor Sampled(Fragment)\n"
+              "    barrier SceneColor: ColorAttachment -> Sampled(Fragment)\n"
               "3. Exposure\n"
-              "    use    SceneColor SampledCompute\n"
-              "    barrier SceneColor: SampledFragment -> SampledCompute\n"
+              "    use    SceneColor Sampled(Compute)\n"
+              "    barrier SceneColor: Sampled(Fragment) -> Sampled(Compute)\n"
               "4. Composite\n"
-              "    use    SceneColor SampledFragment\n"
+              "    use    SceneColor Sampled(Fragment)\n"
               "5. Overlay\n"
               "    use    SceneColor ColorAttachment\n"
-              "    barrier SceneColor: SampledFragment -> ColorAttachment (also after SampledCompute)\n"
+              "    barrier SceneColor: Sampled(Fragment) -> ColorAttachment (also after Sampled(Compute))\n"
               "resources\n"
               "    SceneColor: texture RGBA8_UNORM\n");
+    }
+
+    TEST_CASE("a pass declares a texture read by two stages in one access")
+    {
+        using aegis::rhi::ShaderStage;
+        ResourceDeclarations declarations;
+        declarations.beginPass("Scene");
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
+        declarations.beginPass("Composite");
+        declarations.addReference("SceneColor", Access{ Usage::Sampled, ShaderStage::Fragment | ShaderStage::Compute });
+        declarations.beginPass("Overlay");
+        declarations.addReference("SceneColor", access::colorAttachment);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(describePlan(declarations, *plan) ==
+              "1. Scene\n"
+              "    create SceneColor ColorAttachment\n"
+              "    barrier SceneColor: undefined -> ColorAttachment\n"
+              "2. Composite\n"
+              "    use    SceneColor Sampled(Fragment|Compute)\n"
+              "    barrier SceneColor: ColorAttachment -> Sampled(Fragment|Compute)\n"
+              "3. Overlay\n"
+              "    use    SceneColor ColorAttachment\n"
+              "    barrier SceneColor: Sampled(Fragment|Compute) -> ColorAttachment\n"
+              "resources\n"
+              "    SceneColor: texture RGBA8_UNORM\n");
+    }
+
+    TEST_CASE("one pass's accesses of one kind merge into one barrier with the stages of both")
+    {
+        using aegis::rhi::ShaderStage;
+        ResourceDeclarations declarations;
+        declarations.beginPass("Scene");
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
+        declarations.addBuffer("Counts", access::storageWriteCompute, small);
+        declarations.beginPass("Shade");
+        declarations.addReference("SceneColor", access::sampledFragment);
+        declarations.addReference("SceneColor", access::sampledCompute);
+        declarations.addReference("Counts", Access{ Usage::StorageRead, ShaderStage::Fragment });
+        declarations.addReference("Counts", access::storageWriteCompute);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        REQUIRE(plan->order == std::vector<std::uint32_t>{ 0, 1 });
+        const auto& shade = plan->transitions[1];
+        REQUIRE(shade.size() == 2);
+        CHECK(shade[0].to == Access{ Usage::Sampled, ShaderStage::Fragment | ShaderStage::Compute });
+        CHECK(shade[1].to == Access{ Usage::StorageWrite, ShaderStage::Fragment | ShaderStage::Compute });
     }
 
     TEST_CASE("the plan of a history pair matches its snapshot")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Scene");
-        declarations.addTexture("SceneColor", Usage::ColorAttachment, color);
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
         declarations.beginPass("Resolve");
-        declarations.addReference("SceneColor", Usage::SampledFragment);
-        declarations.addHistoryReference("Resolved", Usage::SampledFragment);
-        declarations.addTexture("Resolved", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
+        declarations.addReference("SceneColor", access::sampledFragment);
+        declarations.addHistoryReference("Resolved", access::sampledFragment);
+        declarations.addTexture("Resolved", access::colorAttachment, { .format = Format::RGBA8_UNORM, .lifetime = Lifetime::History });
         declarations.beginPass("Present");
-        declarations.addReference("Resolved", Usage::TransferSrc);
+        declarations.addReference("Resolved", access::transferSrc);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -623,12 +672,12 @@ TEST_SUITE("render_graph::describePlan")
               "    create SceneColor ColorAttachment\n"
               "    barrier SceneColor: undefined -> ColorAttachment\n"
               "2. Resolve\n"
-              "    use    SceneColor SampledFragment\n"
-              "    use    Resolved SampledFragment (previous frame)\n"
+              "    use    SceneColor Sampled(Fragment)\n"
+              "    use    Resolved Sampled(Fragment) (previous frame)\n"
               "    create Resolved ColorAttachment\n"
-              "    barrier SceneColor: ColorAttachment -> SampledFragment\n"
-              "    barrier Resolved (previous frame): last frame's TransferSrc -> SampledFragment\n"
-              "    barrier Resolved: last frame's SampledFragment -> ColorAttachment\n"
+              "    barrier SceneColor: ColorAttachment -> Sampled(Fragment)\n"
+              "    barrier Resolved (previous frame): last frame's TransferSrc -> Sampled(Fragment)\n"
+              "    barrier Resolved: last frame's Sampled(Fragment) -> ColorAttachment\n"
               "3. Present\n"
               "    use    Resolved TransferSrc\n"
               "    barrier Resolved: ColorAttachment -> TransferSrc\n"
@@ -641,17 +690,17 @@ TEST_SUITE("render_graph::describePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Scene");
-        declarations.importBuffer("Lights", Usage::ShaderRead, { .before = Usage::TransferDst });
-        declarations.addTexture("SceneColor", Usage::ColorAttachment, color);
+        declarations.importBuffer("Lights", access::shaderRead, { .before = access::transferDst });
+        declarations.addTexture("SceneColor", access::colorAttachment, color);
         declarations.beginPass("Present");
-        declarations.addReference("SceneColor", Usage::TransferSrc);
-        declarations.importTexture("Target", Usage::TransferDst,
-            { .format = Format::BGRA8_SRGB, .before = Usage::ColorAttachment, .after = Usage::ColorAttachment });
+        declarations.addReference("SceneColor", access::transferSrc);
+        declarations.importTexture("Target", access::transferDst,
+            { .format = Format::BGRA8_SRGB, .before = access::colorAttachment, .after = access::colorAttachment });
         declarations.beginPass("UI");
-        declarations.addReference("Target", Usage::ColorAttachment);
+        declarations.addReference("Target", access::colorAttachment);
         declarations.beginPass("Capture");
-        declarations.addReference("Target", Usage::TransferSrc);
-        declarations.importBuffer("Pixels", Usage::TransferDst, { .after = Usage::TransferSrc });
+        declarations.addReference("Target", access::transferSrc);
+        declarations.importBuffer("Pixels", access::transferDst, { .after = access::transferSrc });
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
@@ -687,21 +736,21 @@ TEST_SUITE("render_graph::describePlan")
     {
         ResourceDeclarations declarations;
         declarations.beginPass("Cull");
-        declarations.addBuffer("Counts", Usage::StorageWrite, { .size = 16, .perFrame = true });
+        declarations.addBuffer("Counts", access::storageWriteCompute, { .size = 16, .perFrame = true });
         declarations.beginPass("Draw");
-        declarations.addReference("Counts", Usage::IndirectRead);
+        declarations.addReference("Counts", access::indirectRead);
         declarations.beginPass("Statistics");
-        declarations.addReference("Counts", Usage::HostRead);
+        declarations.addReference("Counts", access::hostRead);
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
         CHECK(describePlan(declarations, *plan) ==
               "1. Cull\n"
-              "    create Counts StorageWrite\n"
-              "    barrier Counts: last frame's IndirectRead -> StorageWrite\n"
+              "    create Counts StorageWrite(Compute)\n"
+              "    barrier Counts: last frame's IndirectRead -> StorageWrite(Compute)\n"
               "2. Draw\n"
               "    use    Counts IndirectRead\n"
-              "    barrier Counts: StorageWrite -> IndirectRead\n"
+              "    barrier Counts: StorageWrite(Compute) -> IndirectRead\n"
               "3. Statistics\n"
               "    use    Counts HostRead\n"
               "end of frame\n"

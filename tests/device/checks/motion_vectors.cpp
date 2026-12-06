@@ -19,7 +19,7 @@ class MotionReadbackPass : public render_graph::RenderPass
 {
 public:
     MotionReadbackPass(render_graph::ResourceDeclarations& declarations, rhi::BufferHandle readback) :
-        m_motion{ declarations.addReference(render_passes::names::motionVectors, render_graph::Usage::TransferSrc) },
+        m_motion{ declarations.addReference(render_passes::names::motionVectors, render_graph::access::transferSrc) },
         m_readback{ readback }
     {
     }

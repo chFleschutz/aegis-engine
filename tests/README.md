@@ -61,7 +61,7 @@ wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks
 engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
 `assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (as `checks/assets.cpp` does
 with a samples model). A graph texture reads back through a pass that references it with
-`Usage::TransferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
+`access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs
 passes. The world is z-up, so a camera looking along z has no view matrix (`math::viewMatrix`
 asserts); look along y.

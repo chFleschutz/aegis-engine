@@ -19,8 +19,8 @@ class DepthPyramidReadbackPass : public render_graph::RenderPass
 {
 public:
     DepthPyramidReadbackPass(render_graph::ResourceDeclarations& declarations, rhi::BufferHandle depth, rhi::BufferHandle pyramid) :
-        m_depth{ declarations.addReference(render_passes::names::depth, render_graph::Usage::TransferSrc) },
-        m_pyramid{ declarations.addReference(render_passes::names::depthPyramid, render_graph::Usage::TransferSrc) },
+        m_depth{ declarations.addReference(render_passes::names::depth, render_graph::access::transferSrc) },
+        m_pyramid{ declarations.addReference(render_passes::names::depthPyramid, render_graph::access::transferSrc) },
         m_depthReadback{ depth },
         m_pyramidReadback{ pyramid }
     {

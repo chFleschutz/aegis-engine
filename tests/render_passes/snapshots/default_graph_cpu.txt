@@ -22,34 +22,34 @@
 4. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
-    create Main/LightClusters StorageWrite
-    create Main/LightIndices StorageWrite
-    barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite
-    barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite
+    create Main/LightClusters StorageWrite(Compute)
+    create Main/LightIndices StorageWrite(Compute)
+    barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
+    barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
 5. Main/Lighting
-    use    Main/Position StorageRead
-    use    Main/Normal StorageRead
-    use    Main/Albedo StorageRead
-    use    Main/ARM StorageRead
-    use    Main/Emissive StorageRead
+    use    Main/Position StorageRead(Compute)
+    use    Main/Normal StorageRead(Compute)
+    use    Main/Albedo StorageRead(Compute)
+    use    Main/ARM StorageRead(Compute)
+    use    Main/Emissive StorageRead(Compute)
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
-    create Main/SceneColor StorageWrite
+    create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
-    barrier Main/Position: ColorAttachment -> StorageRead
-    barrier Main/Normal: ColorAttachment -> StorageRead
-    barrier Main/Albedo: ColorAttachment -> StorageRead
-    barrier Main/ARM: ColorAttachment -> StorageRead
-    barrier Main/Emissive: ColorAttachment -> StorageRead
-    barrier Main/LightClusters: StorageWrite -> ShaderRead
-    barrier Main/LightIndices: StorageWrite -> ShaderRead
-    barrier Main/SceneColor: undefined -> StorageWrite
+    barrier Main/Position: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Albedo: ColorAttachment -> StorageRead(Compute)
+    barrier Main/ARM: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Emissive: ColorAttachment -> StorageRead(Compute)
+    barrier Main/LightClusters: StorageWrite(Compute) -> ShaderRead
+    barrier Main/LightIndices: StorageWrite(Compute) -> ShaderRead
+    barrier Main/SceneColor: undefined -> StorageWrite(Compute)
 6. Main/Sky Box
     use    Main/Depth DepthRead
     use    Main/SceneColor ColorAttachment
     barrier Main/Depth: DepthAttachment -> DepthRead
-    barrier Main/SceneColor: StorageWrite -> ColorAttachment
+    barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
 7. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
@@ -65,38 +65,38 @@
     use    Main/SceneColor ColorAttachment
     barrier Main/SceneColor: ColorAttachment -> ColorAttachment
 9. Main/Temporal AA
-    use    Main/SceneColor StorageRead
-    use    Main/Depth SampledCompute
-    use    Main/MotionVectors SampledCompute
-    use    Main/TemporalColor SampledCompute (previous frame)
-    create Main/TemporalColor StorageWrite
-    barrier Main/SceneColor: ColorAttachment -> StorageRead
-    barrier Main/Depth: DepthRead -> SampledCompute
-    barrier Main/MotionVectors: ColorAttachment -> SampledCompute
-    barrier Main/TemporalColor (previous frame): last frame's StorageRead -> SampledCompute
-    barrier Main/TemporalColor: last frame's SampledCompute -> StorageWrite
+    use    Main/SceneColor StorageRead(Compute)
+    use    Main/Depth Sampled(Compute)
+    use    Main/MotionVectors Sampled(Compute)
+    use    Main/TemporalColor Sampled(Compute) (previous frame)
+    create Main/TemporalColor StorageWrite(Compute)
+    barrier Main/SceneColor: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Depth: DepthRead -> Sampled(Compute)
+    barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
+    barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
+    barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
 10. Main/Auto Exposure
-    use    Main/TemporalColor StorageRead
-    create Main/ExposureHistogram StorageWrite
-    create Main/Exposure StorageWrite
-    barrier Main/TemporalColor: StorageWrite -> StorageRead
-    barrier Main/ExposureHistogram: last frame's StorageWrite -> StorageWrite
-    barrier Main/Exposure: last frame's StorageRead -> StorageWrite
+    use    Main/TemporalColor StorageRead(Compute)
+    create Main/ExposureHistogram StorageWrite(Compute)
+    create Main/Exposure StorageWrite(Compute)
+    barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
 11. Main/Bloom
-    use    Main/TemporalColor StorageRead
-    create Main/Bloom StorageWrite
-    barrier Main/Bloom: undefined -> StorageWrite
+    use    Main/TemporalColor StorageRead(Compute)
+    create Main/Bloom StorageWrite(Compute)
+    barrier Main/Bloom: undefined -> StorageWrite(Compute)
 12. Main/Post Processing
-    use    Main/TemporalColor StorageRead
-    use    Main/Bloom StorageRead
-    use    Main/Exposure StorageRead
-    create Main/Final StorageWrite
-    barrier Main/Bloom: StorageWrite -> StorageRead
-    barrier Main/Exposure: StorageWrite -> StorageRead
-    barrier Main/Final: undefined -> StorageWrite
+    use    Main/TemporalColor StorageRead(Compute)
+    use    Main/Bloom StorageRead(Compute)
+    use    Main/Exposure StorageRead(Compute)
+    create Main/Final StorageWrite(Compute)
+    barrier Main/Bloom: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
+    barrier Main/Final: undefined -> StorageWrite(Compute)
 13. UI
     use    Main/Final ColorAttachment
-    barrier Main/Final: StorageWrite -> ColorAttachment
+    barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
 14. Present
     use    Main/Final TransferSrc
     import Target TransferDst

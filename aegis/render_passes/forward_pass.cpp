@@ -9,21 +9,21 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::Usage::ColorAttachment) },
-    m_depth{ declarations.addReference(names::depth, render_graph::Usage::DepthRead) },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
-    m_lighting{ declarations.addReference(names::lightingUniforms, render_graph::Usage::ShaderRead) },
-    m_lights{ declarations.addReference(names::lights, render_graph::Usage::ShaderRead) },
-    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::Usage::ShaderRead) },
-    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::Usage::ShaderRead) }
+    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::colorAttachment) },
+    m_depth{ declarations.addReference(names::depth, render_graph::access::depthRead) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
+    m_lighting{ declarations.addReference(names::lightingUniforms, render_graph::access::shaderRead) },
+    m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
+    m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::access::shaderRead) },
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) }
 {
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
     if (shadow)
     {
         for (const auto& map : shadow->maps)
-            m_shadowMaps.push_back(declarations.addReference(map, render_graph::Usage::SampledFragment));
+            m_shadowMaps.push_back(declarations.addReference(map, render_graph::access::sampledFragment));
         if (shadow->spotAtlas)
-            m_shadowMaps.push_back(declarations.addReference(*shadow->spotAtlas, render_graph::Usage::SampledFragment));
+            m_shadowMaps.push_back(declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledFragment));
     }
 }
 

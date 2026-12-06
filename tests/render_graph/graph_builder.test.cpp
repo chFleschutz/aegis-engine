@@ -14,7 +14,7 @@ class ScenePass final : public RenderPass
 {
 public:
     explicit ScenePass(ResourceDeclarations& declarations) :
-        m_color{ declarations.addTexture("SceneColor", Usage::ColorAttachment, { .format = Format::RGBA8_UNORM }) }
+        m_color{ declarations.addTexture("SceneColor", access::colorAttachment, { .format = Format::RGBA8_UNORM }) }
     {
     }
 
@@ -29,8 +29,8 @@ private:
 auto addCopyPass(GraphBuilder& graph) -> CallbackPass&
 {
     return graph.addPass("Copy", [](ResourceDeclarations& declarations) {
-        const auto source = declarations.addReference("SceneColor", Usage::TransferSrc);
-        const auto copy = declarations.addTexture("Copy", Usage::TransferDst, { .format = Format::RGBA8_UNORM });
+        const auto source = declarations.addReference("SceneColor", access::transferSrc);
+        const auto copy = declarations.addTexture("Copy", access::transferDst, { .format = Format::RGBA8_UNORM });
         return [source, copy](ResourcePool& /*pool*/, const FrameInfo& /*frameInfo*/) {
             static_cast<void>(source);
             static_cast<void>(copy);

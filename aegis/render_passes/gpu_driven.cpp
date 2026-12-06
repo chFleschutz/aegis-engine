@@ -23,10 +23,10 @@ auto createsBuffers(OcclusionPhase phase) -> bool
     return phase != OcclusionPhase::Second;
 }
 
-auto declareBuffer(render_graph::ResourceDeclarations& declarations, OcclusionPhase phase, std::string_view name, render_graph::Usage usage,
+auto declareBuffer(render_graph::ResourceDeclarations& declarations, OcclusionPhase phase, std::string_view name, render_graph::Access access,
     const render_graph::BufferDesc& desc) -> render_graph::ResourceId
 {
-    return createsBuffers(phase) ? declarations.addBuffer(name, usage, desc) : declarations.addReference(name, usage);
+    return createsBuffers(phase) ? declarations.addBuffer(name, access, desc) : declarations.addReference(name, access);
 }
 
 // The pass's name, with the phase of its view's culling it belongs to.
@@ -149,16 +149,16 @@ auto pyramidTexels(const ScreenBounds& bounds, rhi::Extent2D depth) -> std::opti
 InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene) :
     m_scene{ scene },
     m_static{
-        .buffer = declarations.addBuffer(names::staticInstances, render_graph::Usage::HostWrite,
+        .buffer = declarations.addBuffer(names::staticInstances, render_graph::access::hostWrite,
             { .size = sizeof(InstanceData) * initialStaticCapacity, .perFrame = true }),
         .capacity = initialStaticCapacity,
     },
     m_dynamic{
-        .buffer = declarations.addBuffer(names::dynamicInstances, render_graph::Usage::HostWrite,
+        .buffer = declarations.addBuffer(names::dynamicInstances, render_graph::access::hostWrite,
             { .size = sizeof(InstanceData) * initialDynamicCapacity, .perFrame = true }),
         .capacity = initialDynamicCapacity,
     },
-    m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::Usage::HostWrite,
+    m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::access::hostWrite,
         { .size = sizeof(DrawBatchData) * InstanceStore::maxDrawBatches, .perFrame = true }) }
 {
 }
@@ -247,21 +247,21 @@ CullingPass::CullingPass(render_graph::ResourceDeclarations& declarations, const
     m_view{ view },
     m_phase{ phase },
     m_settings{ settings },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
-    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
-    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
-    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
-    m_visibility{ declareBuffer(declarations, phase, names::visibleInstances, render_graph::Usage::StorageWrite, { .size = sizeof(std::uint32_t) * initialCapacity }) },
-    m_commands{ declareBuffer(declarations, phase, names::indirectDrawCommands, render_graph::Usage::StorageWrite, { .size = indirectCommandSize * initialCapacity }) },
-    m_cullCounts{ declareBuffer(declarations, phase, names::cullCounts, render_graph::Usage::StorageWrite, { .size = sizeof(CullCountsData), .perFrame = true }) },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
+    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::access::shaderRead) },
+    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::access::shaderRead) },
+    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::access::shaderRead) },
+    m_visibility{ declareBuffer(declarations, phase, names::visibleInstances, render_graph::access::storageWriteCompute, { .size = sizeof(std::uint32_t) * initialCapacity }) },
+    m_commands{ declareBuffer(declarations, phase, names::indirectDrawCommands, render_graph::access::storageWriteCompute, { .size = indirectCommandSize * initialCapacity }) },
+    m_cullCounts{ declareBuffer(declarations, phase, names::cullCounts, render_graph::access::storageWriteCompute, { .size = sizeof(CullCountsData), .perFrame = true }) },
     // Declared after the GPU access, by the pass that counts: the graph makes the buffer visible to the host at the end
     // of the frame.
-    m_cullCountsReadback{ phase != OcclusionPhase::First ? declarations.addReference(names::cullCounts, render_graph::Usage::HostRead) : render_graph::ResourceId{} },
+    m_cullCountsReadback{ phase != OcclusionPhase::First ? declarations.addReference(names::cullCounts, render_graph::access::hostRead) : render_graph::ResourceId{} },
     // Phase 1 fills it with zeros (a transfer) when it holds garbage, then reads it; phase 2 reads and writes it.
-    m_visibleLastFrame{ phase == OcclusionPhase::First    ? declarations.addBuffer(names::visibleLastFrame, render_graph::Usage::TransferDst, { .size = sizeof(std::uint32_t) * initialCapacity })
-                        : phase == OcclusionPhase::Second ? declarations.addReference(names::visibleLastFrame, render_graph::Usage::StorageWrite)
+    m_visibleLastFrame{ phase == OcclusionPhase::First    ? declarations.addBuffer(names::visibleLastFrame, render_graph::access::transferDst, { .size = sizeof(std::uint32_t) * initialCapacity })
+                        : phase == OcclusionPhase::Second ? declarations.addReference(names::visibleLastFrame, render_graph::access::storageWriteCompute)
                                                           : render_graph::ResourceId{} },
-    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::Usage::SampledCompute) : render_graph::ResourceId{} },
+    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::access::sampledCompute) : render_graph::ResourceId{} },
     m_visibilityCapacity{ initialCapacity },
     m_commandCapacity{ initialCapacity },
     m_visibleLastFrameCapacity{ initialCapacity }
@@ -400,10 +400,10 @@ DrawCompactionPass::DrawCompactionPass(render_graph::ResourceDeclarations& decla
     m_pipelines{ pipelines },
     m_view{ view },
     m_phase{ phase },
-    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::Usage::ShaderRead) },
-    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::StorageWrite) },
-    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::StorageWrite) },
-    m_counts{ declareBuffer(declarations, phase, names::indirectDrawCounts, render_graph::Usage::StorageWrite,
+    m_drawBatchData{ declarations.addReference(names::drawBatches, render_graph::access::shaderRead) },
+    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::access::storageWriteCompute) },
+    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::access::storageWriteCompute) },
+    m_counts{ declareBuffer(declarations, phase, names::indirectDrawCounts, render_graph::access::storageWriteCompute,
         { .size = sizeof(std::uint32_t) * InstanceStore::maxDrawBatches }) }
 {
 }
@@ -467,15 +467,15 @@ GpuDrivenGeometryPass::GpuDrivenGeometryPass(render_graph::ResourceDeclarations&
     m_occlusion{ occlusion },
     m_gBuffer{ gpuDrivenGBuffer(declarations, technique, phase) },
     m_tile{ std::move(tile) },
-    m_depth{ phase == OcclusionPhase::Second ? declarations.addReference(names::depth, render_graph::Usage::DepthAttachment)
+    m_depth{ phase == OcclusionPhase::Second ? declarations.addReference(names::depth, render_graph::access::depthAttachment)
                                              : GeometryPass::declareDepth(declarations, m_tile) },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::Usage::ShaderRead) },
-    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::Usage::ShaderRead) },
-    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::Usage::ShaderRead) },
-    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::Usage::ShaderRead) },
-    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::Usage::IndirectRead) },
-    m_counts{ declarations.addReference(names::indirectDrawCounts, render_graph::Usage::IndirectRead) },
-    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::Usage::SampledTask) : render_graph::ResourceId{} },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
+    m_staticInstances{ declarations.addReference(names::staticInstances, render_graph::access::shaderRead) },
+    m_dynamicInstances{ declarations.addReference(names::dynamicInstances, render_graph::access::shaderRead) },
+    m_visibility{ declarations.addReference(names::visibleInstances, render_graph::access::shaderRead) },
+    m_commands{ declarations.addReference(names::indirectDrawCommands, render_graph::access::indirectRead) },
+    m_counts{ declarations.addReference(names::indirectDrawCounts, render_graph::access::indirectRead) },
+    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::access::sampledTask) : render_graph::ResourceId{} },
     m_pipelines{ [this](const PipelineKey& key) { return findPipeline(key); } }
 {
     assert((phase == OcclusionPhase::None || (technique == Technique::GBuffer && !m_tile)) &&
@@ -635,8 +635,8 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
 DepthPyramidPass::DepthPyramidPass(render_graph::ResourceDeclarations& declarations, PipelineLibrary& pipelines) :
     m_pipelines{ pipelines },
     // Fetched texel by texel (Texture2D::Load): a depth format has no storage view.
-    m_depth{ declarations.addReference(names::depth, render_graph::Usage::SampledCompute) },
-    m_pyramid{ declarations.addTexture(names::depthPyramid, render_graph::Usage::StorageWrite,
+    m_depth{ declarations.addReference(names::depth, render_graph::access::sampledCompute) },
+    m_pyramid{ declarations.addTexture(names::depthPyramid, render_graph::access::storageWriteCompute,
         {
             .format = rhi::Format::R32_SFLOAT,
             .outputScale = 0.5f,
