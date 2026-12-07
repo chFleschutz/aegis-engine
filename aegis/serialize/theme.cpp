@@ -204,20 +204,23 @@ auto readProperties(const Node& node, std::string_view what) -> std::expected<ui
     return properties;
 }
 
-// Fails with Cycle when following the bases from an entry comes back to one met before; `lines` holds where each
-// entry's "base" is.
+// Fails with Cycle when following the bases from an entry comes back to one met before, at the "base" that closes the
+// loop (its entry is in the loop); `lines` holds where each entry's "base" is.
 auto checkBases(const ui::Theme& theme, const std::map<std::string, std::uint32_t, std::less<>>& lines) -> std::expected<void, Error>
 {
     for (const auto& [name, entry] : theme.entries)
     {
         std::set<std::string_view> seen{ name };
-        for (const ui::ThemeEntry* current = &entry; current && !current->base.empty(); current = theme.find(current->base))
+        std::string_view currentName = name;
+        for (const ui::ThemeEntry* current = &entry; current && !current->base.empty(); current = theme.find(currentName))
         {
             if (!seen.insert(current->base).second)
             {
-                const auto line = lines.find(name);
-                return makeError(ErrorCode::Cycle, std::format("the bases of '{}' come back to '{}'", name, current->base), line == lines.end() ? 0 : line->second);
+                const auto line = lines.find(currentName);
+                return makeError(ErrorCode::Cycle, std::format("the theme variation '{}' falls back to '{}', which comes back to it", currentName, current->base),
+                    line == lines.end() ? 0 : line->second);
             }
+            currentName = current->base;
         }
     }
     return {};

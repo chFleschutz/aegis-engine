@@ -173,13 +173,25 @@ TEST_SUITE("serialize::theme errors")
     "C": { "base": "A" })"));
         REQUIRE_FALSE(file.has_value());
         CHECK(file.error().code == ErrorCode::Cycle);
-        CHECK(file.error().line == 6);
+        // C's base closes the loop
+        CHECK(file.error().line == 8);
 
         auto self = parseTheme(themeText(R"(    "Label": {},
     "Loop": { "base": "Loop" })"));
         REQUIRE_FALSE(self.has_value());
         CHECK(self.error().code == ErrorCode::Cycle);
         CHECK(self.error().line == 7);
+    }
+
+    TEST_CASE("names the line of a base in the loop, not of an entry leading into it")
+    {
+        // A falls back into the loop B -> C -> B, which C's base (line 8) closes
+        auto file = parseTheme(themeText(R"(    "A": { "base": "B" },
+    "B": { "base": "C" },
+    "C": { "base": "B" })"));
+        REQUIRE_FALSE(file.has_value());
+        CHECK(file.error().code == ErrorCode::Cycle);
+        CHECK(file.error().line == 8);
     }
 
     TEST_CASE("accepts a base that names an entry the theme does not have")
