@@ -46,6 +46,8 @@ public:
     // draws. It is laid out again only after the text, a field or that size changed. Empty without a font.
     [[nodiscard]] auto textLayout() const -> const TextLayout&;
 
+    [[nodiscard]] auto themeType() const -> std::string_view override { return "Label"; }
+
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
     void placeChildren(float scale) override;

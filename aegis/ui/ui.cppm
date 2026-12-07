@@ -8,6 +8,7 @@
 //   :control_tree  ControlTree: owns the root control and lays the tree out in pixels by a scale mode.
 //   :font          Font and GlyphAtlas: a TrueType font's metrics and its signed-distance glyphs.
 //   :text_layout   TextLayout: UTF-8 text laid out into glyph quads, wrapped, aligned and cut.
+//   :theme         Theme, StyleBox and ControlState: how controls look, per control type and state.
 //   :label         Label: a control that shows text.
 //   :registration  registerControl, registerControls and createControl: controls in the type registry.
 export module aegis.ui;
@@ -21,3 +22,4 @@ export import :geometry;
 export import :label;
 export import :registration;
 export import :text_layout;
+export import :theme;

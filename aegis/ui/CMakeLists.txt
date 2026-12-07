@@ -27,6 +27,7 @@ target_sources(
                 label.cppm
                 registration.cppm
                 text_layout.cppm
+                theme.cppm
     PRIVATE
         containers.cpp
         control.cpp
@@ -36,4 +37,5 @@ target_sources(
         label.cpp
         registration.cpp
         text_layout.cpp
+        theme.cpp
 )

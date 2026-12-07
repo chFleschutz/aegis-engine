@@ -52,6 +52,12 @@ auto ControlTree::defaultFont() -> const std::shared_ptr<Font>&
     return font;
 }
 
+auto ControlTree::defaultTheme() -> const Theme&
+{
+    static const Theme theme = makeDefaultTheme();
+    return theme;
+}
+
 auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float
 {
     switch (settings.mode)

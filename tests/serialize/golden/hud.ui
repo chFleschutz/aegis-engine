@@ -29,7 +29,10 @@
       "horizontalExpand": false,
       "verticalAlign": "Fill",
       "verticalExpand": false,
-      "stretchRatio": 1
+      "stretchRatio": 1,
+      "clipChildren": false,
+      "theme": null,
+      "themeVariation": ""
     },
     "children": [
       {
@@ -52,6 +55,9 @@
           "verticalAlign": "Fill",
           "verticalExpand": false,
           "stretchRatio": 1,
+          "clipChildren": false,
+          "theme": null,
+          "themeVariation": "",
           "marginLeft": 16,
           "marginTop": 16,
           "marginRight": 16,
@@ -78,6 +84,9 @@
               "verticalAlign": "Fill",
               "verticalExpand": false,
               "stretchRatio": 1,
+              "clipChildren": false,
+              "theme": null,
+              "themeVariation": "",
               "separation": 8
             },
             "children": [
@@ -101,6 +110,9 @@
                   "verticalAlign": "Fill",
                   "verticalExpand": false,
                   "stretchRatio": 1,
+                  "clipChildren": false,
+                  "theme": null,
+                  "themeVariation": "",
                   "fraction": 0.5
                 },
                 "children": []
@@ -124,7 +136,10 @@
                   "horizontalExpand": false,
                   "verticalAlign": "Fill",
                   "verticalExpand": false,
-                  "stretchRatio": 1
+                  "stretchRatio": 1,
+                  "clipChildren": false,
+                  "theme": null,
+                  "themeVariation": ""
                 },
                 "children": []
               }
@@ -151,7 +166,10 @@
           "horizontalExpand": false,
           "verticalAlign": "Fill",
           "verticalExpand": false,
-          "stretchRatio": 1
+          "stretchRatio": 1,
+          "clipChildren": false,
+          "theme": null,
+          "themeVariation": ""
         },
         "children": [
           {
@@ -174,6 +192,9 @@
               "verticalAlign": "Fill",
               "verticalExpand": false,
               "stretchRatio": 1,
+              "clipChildren": false,
+              "theme": null,
+              "themeVariation": "",
               "separation": 4
             },
             "children": []

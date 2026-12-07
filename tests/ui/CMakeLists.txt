@@ -1,8 +1,14 @@
 aegis_add_test(
     ui
-    SOURCES control_tree.test.cpp containers.test.cpp registration.test.cpp text.test.cpp
+    SOURCES
+        control_tree.test.cpp
+        containers.test.cpp
+        registration.test.cpp
+        text.test.cpp
+        theme.test.cpp
     LIBS
         aegis-ui
+        aegis-assets-data # AssetRef
         aegis-math
         aegis-paths # The engine content's fonts
         aegis-reflect

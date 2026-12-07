@@ -4,6 +4,7 @@ import aegis.math;
 import :control;
 import :error;
 import :font;
+import :theme;
 
 export namespace aegis::ui
 {
@@ -80,10 +81,14 @@ public:
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
     void setScaleSettings(const ScaleSettings& settings) { m_settings = settings; }
 
-    // The font controls use until themes arrive: the engine content's Inter (fonts/Inter-Regular.ttf), read through
+    // The default theme's font: the engine content's Inter (fonts/Inter-Regular.ttf), read through
     // aegis.paths the first time it is asked for and shared by every tree. Null, with a warning logged once, when it
     // can't be read. Only the main thread uses it, as its atlas grows when text asks for a new glyph.
     [[nodiscard]] static auto defaultFont() -> const std::shared_ptr<Font>&;
+
+    // The theme every control falls back to after its own overrides and its ancestors' themes: makeDefaultTheme(),
+    // built the first time it is asked for and shared by every tree. Only the main thread uses it.
+    [[nodiscard]] static auto defaultTheme() -> const Theme&;
 
     // The pixels per UI unit of the last layout; 1 before the first.
     [[nodiscard]] auto scale() const -> float { return m_scale; }

@@ -1,11 +1,13 @@
 export module aegis.ui:registration;
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import :control;
 import :geometry;
 import :error;
 import :text_layout;
+import :theme;
 
 export template<>
 struct aegis::reflect::EnumNames<aegis::ui::SizeAlign>
@@ -123,6 +125,21 @@ void addControlFields(reflect::TypeBuilder<T>& builder)
         [](const T& control) { return control.stretchRatio(); },
         [](T& control, float ratio) { control.setStretchRatio(ratio); },
         { .min = 0.0, .step = 0.1, .tooltip = "Its share of the space left against its siblings that expand too", .group = "Container sizing" });
+    builder.property(
+        "clipChildren",
+        [](const T& control) { return control.clipChildren(); },
+        [](T& control, bool clip) { control.setClipChildren(clip); },
+        { .tooltip = "Cuts its drawing and its children's to its rectangle" });
+    builder.property(
+        "theme",
+        [](const T& control) -> const assets::AssetRef<Theme>& { return control.theme(); },
+        [](T& control, assets::AssetRef<Theme> theme) { control.setTheme(std::move(theme)); },
+        { .tooltip = "The theme it and its children look their style up in before the default theme", .group = "Theme" });
+    builder.property(
+        "themeVariation",
+        [](const T& control) -> const std::string& { return control.themeVariation(); },
+        [](T& control, std::string variation) { control.setThemeVariation(std::move(variation)); },
+        { .tooltip = "The theme variation it is styled as, before its control type", .group = "Theme" });
 }
 }
 
