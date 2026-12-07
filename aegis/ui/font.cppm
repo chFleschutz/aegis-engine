@@ -92,6 +92,8 @@ struct Glyph
 class Font
 {
 public:
+    static constexpr std::string_view assetType{ "Font" }; // For the editor (reflect::FieldInfo::assetType)
+
     // Reads the font in `ttf`, which it keeps, and renders Latin-1 into its atlas. Fails with InvalidFont when `ttf` is
     // not a TrueType or OpenType font.
     [[nodiscard]] static auto create(std::vector<std::byte> ttf, const FontSettings& settings = {}) -> std::expected<std::shared_ptr<Font>, Error>;

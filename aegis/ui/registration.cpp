@@ -1,5 +1,7 @@
 module aegis.ui;
 import std;
+import aegis.assets.data;
+import aegis.math;
 import aegis.reflect;
 
 namespace aegis::ui
@@ -64,13 +66,37 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     if (label)
     {
         label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it shows; a line break starts a new line" });
-        label->property("fontSize", [](const Label& l) { return l.fontSize(); }, [](Label& l, float value) { l.setFontSize(value); }, { .min = 1.0, .step = 1.0, .tooltip = "The em size, in UI units" });
+        label->property("fontSize", [](const Label& l) { return l.fontSize(); }, [](Label& l, float value) { l.setFontSize(value); }, { .min = 0.0, .step = 1.0, .tooltip = "The em size, in UI units; 0 takes the theme's" });
         label->property("horizontalTextAlign", [](const Label& l) { return l.horizontalTextAlign(); }, [](Label& l, HorizontalAlign value) { l.setHorizontalTextAlign(value); }, { .tooltip = "Where each line sits across the label", .group = "Text" });
         label->property("verticalTextAlign", [](const Label& l) { return l.verticalTextAlign(); }, [](Label& l, VerticalAlign value) { l.setVerticalTextAlign(value); }, { .tooltip = "Where the lines sit down the label", .group = "Text" });
         label->property("wrap", [](const Label& l) { return l.wrap(); }, [](Label& l, bool value) { l.setWrap(value); }, { .tooltip = "Breaks lines at spaces to the label's width", .group = "Text" });
         label->property("ellipsis", [](const Label& l) { return l.ellipsis(); }, [](Label& l, bool value) { l.setEllipsis(value); }, { .tooltip = "Ends text that overflows the label with an ellipsis", .group = "Text" });
     }
-    return finished(label);
+    if (auto done = finished(label); !done)
+        return done;
+
+    if (auto done = finished(registerControl<Box>(types, "Box")); !done)
+        return done;
+
+    auto textureRect = registerControl<TextureRect>(types, "TextureRect");
+    if (textureRect)
+    {
+        textureRect->property("texture", [](const TextureRect& t) -> const assets::AssetRef<assets::Texture>& { return t.texture(); }, [](TextureRect& t, assets::AssetRef<assets::Texture> value) { t.setTexture(std::move(value)); }, { .tooltip = "The texture it shows" });
+        textureRect->property("stretch", [](const TextureRect& t) { return t.stretch(); }, [](TextureRect& t, TextureStretch value) { t.setStretch(value); }, { .tooltip = "How the texture fits the rectangle" });
+        textureRect->property("tint", [](const TextureRect& t) -> const math::Float4& { return t.tint(); }, [](TextureRect& t, math::Float4 value) { t.setTint(value); }, { .widget = reflect::FieldWidget::Color, .tooltip = "Multiplies the texture's color" });
+    }
+    if (auto done = finished(textureRect); !done)
+        return done;
+
+    auto bar = registerControl<ProgressBar>(types, "ProgressBar");
+    if (bar)
+    {
+        bar->property("minimum", [](const ProgressBar& b) { return b.minimum(); }, [](ProgressBar& b, float value) { b.setMinimum(value); }, { .tooltip = "The value of an empty bar" });
+        bar->property("maximum", [](const ProgressBar& b) { return b.maximum(); }, [](ProgressBar& b, float value) { b.setMaximum(value); }, { .tooltip = "The value of a full bar" });
+        bar->property("value", [](const ProgressBar& b) { return b.value(); }, [](ProgressBar& b, float value) { b.setValue(value); }, { .tooltip = "How far the bar is filled, between the minimum and the maximum" });
+        bar->property("showPercentage", [](const ProgressBar& b) { return b.showPercentage(); }, [](ProgressBar& b, bool value) { b.setShowPercentage(value); }, { .tooltip = "Shows the filled part as a percentage in the middle" });
+    }
+    return finished(bar);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>

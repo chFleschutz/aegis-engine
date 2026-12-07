@@ -1,6 +1,11 @@
 export module aegis.ui:control;
 import std;
+import aegis.assets.data;
 import aegis.math;
+import :draw_list;
+import :font;
+import :geometry;
+import :theme;
 
 export namespace aegis::ui
 {
@@ -16,30 +21,6 @@ struct ControlId
     [[nodiscard]] constexpr auto isValid() const -> bool { return value != 0; }
     friend constexpr auto operator==(ControlId, ControlId) -> bool = default;
     friend constexpr auto operator<=>(ControlId, ControlId) = default;
-};
-
-// A rectangle with its origin at the top left and y down: a control's rectangle in pixels, or a glyph's in UI units.
-struct Rect
-{
-    math::Float2 position;
-    math::Float2 size;
-
-    [[nodiscard]] constexpr auto left() const -> float { return position.x; }
-    [[nodiscard]] constexpr auto top() const -> float { return position.y; }
-    [[nodiscard]] constexpr auto right() const -> float { return position.x + size.x; }
-    [[nodiscard]] constexpr auto bottom() const -> float { return position.y + size.y; }
-    friend constexpr auto operator==(const Rect&, const Rect&) -> bool = default;
-};
-
-// Four values, one per edge: a control's anchors (fractions of its parent's rectangle), its offsets (UI units) or a
-// Margin's margins (UI units).
-struct Sides
-{
-    float left{ 0.0f };
-    float top{ 0.0f };
-    float right{ 0.0f };
-    float bottom{ 0.0f };
-    friend constexpr auto operator==(const Sides&, const Sides&) -> bool = default;
 };
 
 // The usual anchors, for Control::setAnchors. A preset sets the anchors only; the offsets stay.
@@ -123,6 +104,53 @@ public:
     [[nodiscard]] auto stretchRatio() const -> float { return m_stretchRatio; }
     void setStretchRatio(float ratio) { m_stretchRatio = ratio; }
 
+    // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too.
+    [[nodiscard]] auto clipChildren() const -> bool { return m_clipChildren; }
+    void setClipChildren(bool clip) { m_clipChildren = clip; }
+
+    // The theme the control and its subtree look properties up in before the tree's default theme; none by default. The
+    // canvas's host loads it: a theme that is not ready yet is passed over, as if there were none.
+    [[nodiscard]] auto theme() const -> const assets::AssetRef<Theme>& { return m_theme; }
+    void setTheme(assets::AssetRef<Theme> theme) { m_theme = std::move(theme); }
+
+    // The theme variation the control picks ("TitleLabel"): looked up before its control type. Empty for none.
+    [[nodiscard]] auto themeVariation() const -> const std::string& { return m_themeVariation; }
+    void setThemeVariation(std::string variation) { m_themeVariation = std::move(variation); }
+
+    // Properties set on this control alone, looked up before any theme.
+    [[nodiscard]] auto themeOverrides() const -> const ThemeStates& { return m_themeOverrides; }
+    [[nodiscard]] auto themeOverrides() -> ThemeStates& { return m_themeOverrides; }
+
+    // The control type a theme styles it as ("Label"); a control class of a game's overrides it with its own.
+    [[nodiscard]] virtual auto themeType() const -> std::string_view { return "Control"; }
+    // The state whose properties the control draws with; normal until input sets others.
+    [[nodiscard]] virtual auto themeState() const -> ControlState { return ControlState::Normal; }
+
+    // A theme property of the control in `state` (its themeState() without one). It is looked up, by name, in:
+    //  1. its themeOverrides();
+    //  2. the theme of the control or, failing that, of its nearest ancestor with a ready one: in the entry of its theme
+    //     variation, then of each base it falls back to, then of its control type (themeType());
+    //  3. the same entries in the tree's default theme (ControlTree::defaultTheme()).
+    // Each entry is asked for `state`, then for the normal state, before the next. None when no entry has it.
+    [[nodiscard]] auto themeColor(std::string_view name) const -> std::optional<math::Float4> { return themeColor(name, themeState()); }
+    [[nodiscard]] auto themeColor(std::string_view name, ControlState state) const -> std::optional<math::Float4>;
+    [[nodiscard]] auto themeConstant(std::string_view name) const -> std::optional<float> { return themeConstant(name, themeState()); }
+    [[nodiscard]] auto themeConstant(std::string_view name, ControlState state) const -> std::optional<float>;
+    // Null for none; the pointer stays valid until the theme it is in changes.
+    [[nodiscard]] auto themeStyleBox(std::string_view name) const -> const StyleBox* { return themeStyleBox(name, themeState()); }
+    [[nodiscard]] auto themeStyleBox(std::string_view name, ControlState state) const -> const StyleBox*;
+    // The font, found as above. One that is not ready yet gives the default theme's font, which is empty when
+    // ControlTree::defaultFont() could not be read.
+    [[nodiscard]] auto themeFont() const -> assets::AssetRef<Font> { return themeFont(themeState()); }
+    [[nodiscard]] auto themeFont(ControlState state) const -> assets::AssetRef<Font>;
+    // The em size in UI units, found as above; 16 when no theme has one.
+    [[nodiscard]] auto themeFontSize() const -> float { return themeFontSize(themeState()); }
+    [[nodiscard]] auto themeFontSize(ControlState state) const -> float;
+
+    // Adds what the control itself shows to `list`, in pixels within rect(); ControlTree::draw calls it after layout, in
+    // tree order, a parent before its children. A plain Control draws nothing.
+    virtual void draw(DrawList& list) const { static_cast<void>(list); }
+
     // The control's rectangle in pixels, as the last layout left it, for drawing and hit testing.
     [[nodiscard]] auto rect() const -> const Rect& { return m_rect; }
     // The control's minimum size in UI units, as the last layout computed it: the larger of the custom minimum size
@@ -185,6 +213,10 @@ private:
     SizeFlags m_horizontal;
     SizeFlags m_vertical;
     float m_stretchRatio{ 1.0f };
+    bool m_clipChildren{ false };
+    assets::AssetRef<Theme> m_theme;
+    std::string m_themeVariation;
+    ThemeStates m_themeOverrides;
 
     Rect m_rect;
     math::Float2 m_minimumSize;

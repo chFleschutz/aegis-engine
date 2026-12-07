@@ -319,7 +319,7 @@ TEST_SUITE("ui::Label")
         auto& label = tree.root().emplaceChild<Label>();
         tree.layout({ 800.0f, 600.0f });
         CHECK(label.minimumSize().x == 0.0f);
-        CHECK(label.minimumSize().y == doctest::Approx(ControlTree::defaultFont()->lineHeight() * label.fontSize()));
+        CHECK(label.minimumSize().y == doctest::Approx(ControlTree::defaultFont()->lineHeight() * label.effectiveFontSize()));
     }
 
     TEST_CASE("has no minimum width when it wraps, and the height of its wrapped text")

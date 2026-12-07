@@ -21,18 +21,25 @@ target_sources(
                 containers.cppm
                 control.cppm
                 control_tree.cppm
+                display.cppm
+                draw_list.cppm
                 error.cppm
                 font.cppm
+                geometry.cppm
                 label.cppm
                 registration.cppm
                 text_layout.cppm
+                theme.cppm
     PRIVATE
         containers.cpp
         control.cpp
         control_tree.cpp
+        display.cpp
+        draw_list.cpp
         error.cpp
         font.cpp
         label.cpp
         registration.cpp
         text_layout.cpp
+        theme.cpp
 )

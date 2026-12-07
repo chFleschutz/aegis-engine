@@ -23,6 +23,21 @@ auto isWithin(const Control& control, const Control& ancestor) -> bool
     return false;
 }
 
+// Adds `control` and its visible subtree to `list`
+void drawControl(const Control& control, DrawList& list)
+{
+    if (control.clipChildren())
+        list.pushClip(control.rect());
+    control.draw(list);
+    for (const auto& child : control.children())
+    {
+        if (child->visible())
+            drawControl(*child, list);
+    }
+    if (control.clipChildren())
+        list.popClip();
+}
+
 // The engine content's Inter, or null after logging why it can't be read
 auto loadDefaultFont() -> std::shared_ptr<Font>
 {
@@ -50,6 +65,12 @@ auto ControlTree::defaultFont() -> const std::shared_ptr<Font>&
 {
     static const std::shared_ptr<Font> font = loadDefaultFont();
     return font;
+}
+
+auto ControlTree::defaultTheme() -> const Theme&
+{
+    static const Theme theme = makeDefaultTheme();
+    return theme;
 }
 
 auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float
@@ -134,6 +155,13 @@ void ControlTree::layout(math::Float2 targetSize, float contentScale)
     m_root->updateMinimumSizes();
     m_root->m_rect = Rect{ .position = {}, .size = targetSize };
     m_root->layoutChildren(m_scale);
+}
+
+void ControlTree::draw(DrawList& list) const
+{
+    list.setScale(m_scale);
+    if (m_root->visible())
+        drawControl(*m_root, list);
 }
 
 auto ControlTree::contains(const Control& control) const -> bool

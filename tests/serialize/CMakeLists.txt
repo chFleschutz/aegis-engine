@@ -11,6 +11,7 @@ aegis_add_test(
         scene_override.test.cpp
         script_spawn.test.cpp
         subtree.test.cpp
+        theme.test.cpp
         ui_document.test.cpp
     LIBS
         aegis-serialize

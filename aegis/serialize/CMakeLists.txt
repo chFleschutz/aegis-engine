@@ -24,6 +24,7 @@ target_sources(
                 migration.cppm
                 model.cppm
                 scene.cppm
+                theme.cppm
                 ui_document.cppm
     PRIVATE
         document.cpp
@@ -34,5 +35,6 @@ target_sources(
         migration.cpp
         model.cpp
         scene.cpp
+        theme.cpp
         ui_document.cpp
 )

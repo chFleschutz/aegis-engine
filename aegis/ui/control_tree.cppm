@@ -2,8 +2,10 @@ export module aegis.ui:control_tree;
 import std;
 import aegis.math;
 import :control;
+import :draw_list;
 import :error;
 import :font;
+import :theme;
 
 export namespace aegis::ui
 {
@@ -80,10 +82,14 @@ public:
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
     void setScaleSettings(const ScaleSettings& settings) { m_settings = settings; }
 
-    // The font controls use until themes arrive: the engine content's Inter (fonts/Inter-Regular.ttf), read through
+    // The default theme's font: the engine content's Inter (fonts/Inter-Regular.ttf), read through
     // aegis.paths the first time it is asked for and shared by every tree. Null, with a warning logged once, when it
     // can't be read. Only the main thread uses it, as its atlas grows when text asks for a new glyph.
     [[nodiscard]] static auto defaultFont() -> const std::shared_ptr<Font>&;
+
+    // The theme every control falls back to after its own overrides and its ancestors' themes: makeDefaultTheme(),
+    // built the first time it is asked for and shared by every tree. Only the main thread uses it.
+    [[nodiscard]] static auto defaultTheme() -> const Theme&;
 
     // The pixels per UI unit of the last layout; 1 before the first.
     [[nodiscard]] auto scale() const -> float { return m_scale; }
@@ -92,6 +98,11 @@ public:
     // two passes: minimum sizes bottom-up, then rectangles top-down. A target with a side at or below zero (a
     // minimized window) or an invisible root changes nothing, keeping the last rectangles and scale.
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
+
+    // Adds what the visible tree shows to `list` after its commands, with the scale of the last layout: each control's
+    // Control::draw in tree order (a parent, then its children in order), so later controls draw on top. A control that
+    // clips its children has its own commands and its subtree's between a PushClip of its rectangle and a PopClip.
+    void draw(DrawList& list) const;
 
     // Moves `control` with its subtree from its parent to `newParent`, before the child at `index` there (counted
     // without `control`), or last for an index past the end or none. Fails with NotInTree when either is not in this
