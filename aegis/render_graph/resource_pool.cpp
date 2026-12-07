@@ -353,8 +353,13 @@ auto ResourcePool::recreateFollowing(const std::function<bool(std::optional<std:
 auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void, Error>
 {
     const auto entries = m_declarations.entries();
-    m_targets = plan.target;
-    m_previous = plan.previous;
+    m_targets.clear();
+    m_previous.clear();
+    for (const auto& planned : plan.entries)
+    {
+        m_targets.push_back(planned.target);
+        m_previous.push_back(planned.previous);
+    }
     m_scopeExtents.clear();
     for (const auto& scope : m_declarations.scopes())
         m_scopeExtents.push_back(scope.extent);
@@ -365,10 +370,10 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
         if (const auto* desc = std::get_if<TextureDesc>(&entry.info))
         {
             // Stored image by image, so the destructor frees the first of a pair whose second failed.
-            auto& created = m_created[i].emplace<CreatedTexture>(CreatedTexture{ .lifetime = desc->lifetime, .usage = plan.imageUsage[i] });
+            auto& created = m_created[i].emplace<CreatedTexture>(CreatedTexture{ .lifetime = desc->lifetime, .usage = plan.entries[i].imageUsage });
             for (std::size_t image = 0; image < (desc->lifetime == Lifetime::History ? 2u : 1u); ++image)
             {
-                auto texture = rhi::createTexture(m_device, textureDesc(i, plan.imageUsage[i]));
+                auto texture = rhi::createTexture(m_device, textureDesc(i, plan.entries[i].imageUsage));
                 if (!texture)
                     return makeError(ErrorCode::ResourceCreationFailed, std::format("Failed to create frame graph texture '{}'", entry.name), texture.error());
                 created.textures[image] = *texture;
@@ -387,10 +392,10 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
         else if (const auto* desc = std::get_if<BufferDesc>(&entry.info))
         {
             auto buffer = createBuffer(entry.name, *desc,
-                rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | plan.bufferUsage[i],
-                plan.hostWritten[i] ? rhi::MemoryUsage::CpuWrite
-                : plan.hostRead[i]  ? rhi::MemoryUsage::CpuRead
-                                    : rhi::MemoryUsage::GpuOnly);
+                rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | plan.entries[i].bufferUsage,
+                plan.entries[i].hostWritten ? rhi::MemoryUsage::CpuWrite
+                : plan.entries[i].hostRead  ? rhi::MemoryUsage::CpuRead
+                                            : rhi::MemoryUsage::GpuOnly);
             if (!buffer)
                 return std::unexpected{ buffer.error() };
             m_created[i] = *buffer;

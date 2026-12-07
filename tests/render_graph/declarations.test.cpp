@@ -43,6 +43,26 @@ TEST_SUITE("render_graph::ResourceDeclarations")
         CHECK(declarations.writes(1) == std::vector{ written });
     }
 
+    TEST_CASE("gives each pass its declarations as one range")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Producer");
+        declarations.addTexture("Image", access::colorAttachment, color);
+        declarations.addBuffer("Uniforms", access::hostWrite, small);
+        declarations.beginPass("Empty");
+        declarations.beginPass("Consumer");
+        declarations.addReference("Image", access::sampledFragment);
+
+        const auto names = [&](std::uint32_t pass) {
+            return std::ranges::to<std::vector<std::string>>(declarations.entriesOf(pass) | std::views::transform(&ResourceDeclarations::Entry::name));
+        };
+        CHECK(names(0) == std::vector<std::string>{ "Image", "Uniforms" });
+        CHECK(names(1).empty());
+        CHECK(names(2) == std::vector<std::string>{ "Image" });
+        CHECK(declarations.passFirstEntry(1) == 2);
+        CHECK(declarations.passFirstEntry(2) == 2);
+    }
+
     TEST_CASE("finds the declaration creating a resource, not a reference to it")
     {
         ResourceDeclarations declarations;
@@ -106,7 +126,7 @@ TEST_SUITE("render_graph::compilePlan")
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
-        CHECK(plan->target == std::vector<std::uint32_t>{ 2, 1, 2 });
+        CHECK(std::ranges::to<std::vector>(plan->entries | std::views::transform(&PlannedEntry::target)) == std::vector<std::uint32_t>{ 2, 1, 2 });
         CHECK(plan->order == std::vector<std::uint32_t>{ 1, 0 });
     }
 
@@ -221,13 +241,13 @@ TEST_SUITE("render_graph::compilePlan")
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
-        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::ColorAttachment));
-        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::Sampled));
-        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::TransferSrc));
-        CHECK_FALSE(hasFlag(plan->imageUsage[0], ImageUsage::Storage));
-        CHECK(hasFlag(plan->bufferUsage[1], BufferUsage::Indirect));
-        CHECK(plan->hostWritten[1]);
-        CHECK_FALSE(plan->hostWritten[0]);
+        CHECK(hasFlag(plan->entries[0].imageUsage, ImageUsage::ColorAttachment));
+        CHECK(hasFlag(plan->entries[0].imageUsage, ImageUsage::Sampled));
+        CHECK(hasFlag(plan->entries[0].imageUsage, ImageUsage::TransferSrc));
+        CHECK_FALSE(hasFlag(plan->entries[0].imageUsage, ImageUsage::Storage));
+        CHECK(hasFlag(plan->entries[1].bufferUsage, BufferUsage::Indirect));
+        CHECK(plan->entries[1].hostWritten);
+        CHECK_FALSE(plan->entries[0].hostWritten);
     }
 
     TEST_CASE("rejects a buffer left in another access and a texture left in a buffer usage")
@@ -273,8 +293,8 @@ TEST_SUITE("render_graph::compilePlan")
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
-        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::Storage));
-        CHECK(hasFlag(plan->imageUsage[0], ImageUsage::Sampled));
+        CHECK(hasFlag(plan->entries[0].imageUsage, ImageUsage::Storage));
+        CHECK(hasFlag(plan->entries[0].imageUsage, ImageUsage::Sampled));
     }
 
     TEST_CASE("plans the barriers between the passes from the declared usages")
@@ -305,8 +325,8 @@ TEST_SUITE("render_graph::compilePlan")
 
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
-        CHECK(plan->hostRead[0]);
-        CHECK_FALSE(plan->hostWritten[0]);
+        CHECK(plan->entries[0].hostRead);
+        CHECK_FALSE(plan->entries[0].hostWritten);
         CHECK(plan->transitions[0] == std::vector<Transition>{ { .resource = 0, .from = access::storageWriteCompute, .to = access::storageWriteCompute, .crossFrame = true } });
         CHECK(plan->endOfFrame == std::vector<Transition>{ { 0, access::storageWriteCompute, access::hostRead } });
     }
@@ -403,9 +423,9 @@ TEST_SUITE("render_graph::compilePlan")
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
         CHECK(plan->order == std::vector<std::uint32_t>{ 0, 1 });
-        CHECK(plan->previous == std::vector{ true, false });
-        CHECK(hasFlag(plan->imageUsage[1], ImageUsage::Sampled));
-        CHECK(hasFlag(plan->imageUsage[1], ImageUsage::ColorAttachment));
+        CHECK(std::ranges::to<std::vector>(plan->entries | std::views::transform(&PlannedEntry::previous)) == std::vector{ true, false });
+        CHECK(hasFlag(plan->entries[1].imageUsage, ImageUsage::Sampled));
+        CHECK(hasFlag(plan->entries[1].imageUsage, ImageUsage::ColorAttachment));
     }
 
     TEST_CASE("one pass may write a history pair's current image and read the previous frame's in another layout")
@@ -431,7 +451,7 @@ TEST_SUITE("render_graph::compilePlan")
         const auto plan = compilePlan(declarations);
         REQUIRE(plan.has_value());
         CHECK(plan->order == std::vector<std::uint32_t>{ 0, 1 });
-        CHECK(plan->kinds[1] == aegis::render_graph::detail::ResourceKind::Buffer);
+        CHECK(plan->entries[1].kind == aegis::render_graph::detail::ResourceKind::Buffer);
 
         declarations.beginPass("Wrong");
         declarations.addReference("Lights", access::sampledFragment);
@@ -502,10 +522,10 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
         REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
         const auto entries = declarations.entries();
         // Main's consumer: its "Image" is Main's, its "Shared" the unscoped one.
-        CHECK(entries[plan->target[3]].name == "Main/Image");
-        CHECK(entries[plan->target[4]].name == "Shared");
-        CHECK(entries[plan->target[6]].name == "Play/Image");
-        CHECK(entries[plan->target[7]].name == "Shared");
+        CHECK(entries[plan->entries[3].target].name == "Main/Image");
+        CHECK(entries[plan->entries[4].target].name == "Shared");
+        CHECK(entries[plan->entries[6].target].name == "Play/Image");
+        CHECK(entries[plan->entries[7].target].name == "Shared");
         CHECK(plan->order.size() == 5);
     }
 
@@ -529,10 +549,10 @@ TEST_SUITE("render_graph::ResourceDeclarations scopes")
         REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
         const auto entries = declarations.entries();
         REQUIRE(entries[4].name == "Main/Shadow/Image");
-        CHECK(entries[plan->target[5]].name == "Shadow/Image");
-        CHECK(plan->target[5] == 1);
-        CHECK(plan->target[6] == 4);
-        CHECK(plan->target[7] == 1);
+        CHECK(entries[plan->entries[5].target].name == "Shadow/Image");
+        CHECK(plan->entries[5].target == 1);
+        CHECK(plan->entries[6].target == 4);
+        CHECK(plan->entries[7].target == 1);
     }
 
     TEST_CASE("a reference by a full name no pass creates fails")

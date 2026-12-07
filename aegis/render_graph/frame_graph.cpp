@@ -39,7 +39,9 @@ auto FrameGraph::build() -> std::expected<void, Error>
     if (!plan)
         return std::unexpected{ std::move(plan.error()) };
     m_order = plan->order;
-    m_kinds = plan->kinds;
+    m_kinds.clear();
+    for (const auto& planned : plan->entries)
+        m_kinds.push_back(planned.kind);
 
     if (auto created = m_pool.createResources(*plan); !created)
         return created;
