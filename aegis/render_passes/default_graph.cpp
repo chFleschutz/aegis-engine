@@ -71,10 +71,12 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     }
     graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
     graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow);
-    graph.add<SkyBoxPass>(scene, desc.pipelines, view.index);
-    // Blended draws take the CPU-driven draw on both geometry paths.
-    graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow).addRenderSystem<StaticMeshRenderSystem>(Technique::Forward);
-    graph.add<TransparentPass>(scene, desc.pipelines, view.index).addRenderSystem<PointLightRenderSystem>();
+    // One pass draws onto "SceneColor" after lighting: the sky, the blended draws (CPU-driven on both geometry paths)
+    // and the point-light billboards, in that order.
+    auto& forward = graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow);
+    forward.addRenderSystem<SkyBoxRenderSystem>();
+    forward.addRenderSystem<StaticMeshRenderSystem>(Technique::Forward);
+    forward.addRenderSystem<PointLightRenderSystem>();
     graph.add<TemporalAaPass>(scene, desc.pipelines, desc.settings.temporalAa, view.index);
     graph.add<AutoExposurePass>(scene, desc.pipelines, view.index);
     graph.add<BloomPass>(scene, desc.pipelines, desc.settings.bloom);

@@ -30,7 +30,8 @@ struct DrawCounts
 ///        color, with the lighting block of its pass (RenderContext::lighting), back to front by the view depth of each
 ///        instance's bounding-sphere centre (RenderContext::view), so the blends compose. Skips, for every technique, an
 ///        instance whose world bounding sphere (InstanceStore::staticBounds) is outside the view (RenderContext::frustum),
-///        and draws with the transform the store keeps (InstanceStore::staticTransforms).
+///        and draws with the transform the store keeps (InstanceStore::staticTransforms). It draws nothing without a
+///        camera for its pass's view (RenderContext::viewCamera), nor, forward, without a lighting block.
 class StaticMeshRenderSystem : public RenderSystem
 {
 public:

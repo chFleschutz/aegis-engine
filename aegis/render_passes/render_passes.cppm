@@ -29,6 +29,7 @@ export import :scene_update_pass;
 export import :screen_passes;
 export import :shader;
 export import :shadows;
+export import :sky_box_render_system;
 export import :static_mesh_render_system;
 export import :ui_pass;
 export import :view_draw_counts;

@@ -9,11 +9,12 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief Draws lit surfaces into "SceneColor" after the sky, depth tested against "Depth" without writing it: whatever
-///        its render systems draw with the forward technique (StaticMeshRenderSystem's blended draw batches, on both
-///        geometry paths). They shade with the view's lighting block, which its LightingPass wrote this frame
-///        ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps
-///        that block names. It draws nothing without a camera for its view.
+/// @brief Draws onto "SceneColor" after lighting, depth tested against "Depth" without writing it: whatever its render
+///        systems draw, in the order they were added (the default graph's: the sky box, then the blended draw batches
+///        with the forward technique on both geometry paths, then the point-light billboards). Lit systems shade with
+///        the view's lighting block, which its LightingPass wrote this frame ("LightingUniforms",
+///        RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps that block names. Each
+///        system decides what it draws without a camera for the view (RenderContext::viewCamera).
 class ForwardPass : public render_graph::RenderPass
 {
 public:

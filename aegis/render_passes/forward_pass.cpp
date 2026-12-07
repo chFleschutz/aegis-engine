@@ -1,5 +1,6 @@
 module aegis.render_passes;
 import std;
+import aegis.math;
 import aegis.rhi;
 
 namespace aegis::render_passes
@@ -47,9 +48,6 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
 {
     const auto& scene = m_scene.current();
     const auto camera = scene.camera(m_view);
-    if (!camera)
-        return;
-
     const auto& cmd = frameInfo.cmd;
     std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
     cmd.beginRendering({
@@ -65,8 +63,9 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .lighting = pool.bufferAddress(m_lighting),
-        .view = camera->view,
-        .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
+        .viewCamera = camera,
+        .view = camera ? camera->view : math::Float4x4::identity(),
+        .frustum = camera ? std::optional{ render_graph::Frustum::extractFrom(camera->projection * camera->view) } : std::nullopt,
     };
     m_renderSystems.render(context);
 

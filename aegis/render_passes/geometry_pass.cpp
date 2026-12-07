@@ -143,6 +143,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .previousModels = previousModels,
+        .viewCamera = camera,
         .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
     };
     m_renderSystems.render(context);
