@@ -21,6 +21,8 @@ target_sources(
                 containers.cppm
                 control.cppm
                 control_tree.cppm
+                display.cppm
+                draw_list.cppm
                 error.cppm
                 font.cppm
                 geometry.cppm
@@ -32,6 +34,8 @@ target_sources(
         containers.cpp
         control.cpp
         control_tree.cpp
+        display.cpp
+        draw_list.cpp
         error.cpp
         font.cpp
         label.cpp

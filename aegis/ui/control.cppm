@@ -2,6 +2,7 @@ export module aegis.ui:control;
 import std;
 import aegis.assets.data;
 import aegis.math;
+import :draw_list;
 import :font;
 import :geometry;
 import :theme;
@@ -145,6 +146,10 @@ public:
     // The em size in UI units, found as above; 16 when no theme has one.
     [[nodiscard]] auto themeFontSize() const -> float { return themeFontSize(themeState()); }
     [[nodiscard]] auto themeFontSize(ControlState state) const -> float;
+
+    // Adds what the control itself shows to `list`, in pixels within rect(); ControlTree::draw calls it after layout, in
+    // tree order, a parent before its children. A plain Control draws nothing.
+    virtual void draw(DrawList& list) const { static_cast<void>(list); }
 
     // The control's rectangle in pixels, as the last layout left it, for drawing and hit testing.
     [[nodiscard]] auto rect() const -> const Rect& { return m_rect; }

@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         control_tree.test.cpp
         containers.test.cpp
+        draw.test.cpp
         registration.test.cpp
         text.test.cpp
         theme.test.cpp

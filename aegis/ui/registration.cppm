@@ -4,6 +4,7 @@ import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import :control;
+import :display;
 import :geometry;
 import :error;
 import :text_layout;
@@ -37,6 +38,16 @@ struct aegis::reflect::EnumNames<aegis::ui::VerticalAlign>
         { "Top", aegis::ui::VerticalAlign::Top },
         { "Center", aegis::ui::VerticalAlign::Center },
         { "Bottom", aegis::ui::VerticalAlign::Bottom },
+    });
+};
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::TextureStretch>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::TextureStretch>>({
+        { "Stretch", aegis::ui::TextureStretch::Stretch },
+        { "KeepAspect", aegis::ui::TextureStretch::KeepAspect },
+        { "Center", aegis::ui::TextureStretch::Center },
     });
 };
 
@@ -159,7 +170,8 @@ template<std::derived_from<Control> T>
     return builder;
 }
 
-// Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center and Label.
+// Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center, Label, Box,
+// TextureRect and ProgressBar.
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 // Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when

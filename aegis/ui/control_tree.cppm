@@ -2,6 +2,7 @@ export module aegis.ui:control_tree;
 import std;
 import aegis.math;
 import :control;
+import :draw_list;
 import :error;
 import :font;
 import :theme;
@@ -97,6 +98,11 @@ public:
     // two passes: minimum sizes bottom-up, then rectangles top-down. A target with a side at or below zero (a
     // minimized window) or an invisible root changes nothing, keeping the last rectangles and scale.
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
+
+    // Adds what the visible tree shows to `list` after its commands, with the scale of the last layout: each control's
+    // Control::draw in tree order (a parent, then its children in order), so later controls draw on top. A control that
+    // clips its children has its own commands and its subtree's between a PushClip of its rectangle and a PopClip.
+    void draw(DrawList& list) const;
 
     // Moves `control` with its subtree from its parent to `newParent`, before the child at `index` there (counted
     // without `control`), or last for an index past the end or none. Fails with NotInTree when either is not in this
