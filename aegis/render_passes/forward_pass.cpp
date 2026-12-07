@@ -1,6 +1,7 @@
 module aegis.render_passes;
 import std;
 import aegis.rhi;
+import aegis.math;
 
 namespace aegis::render_passes
 {
@@ -45,11 +46,6 @@ auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& scene = m_scene.current();
-    const auto camera = scene.camera(m_view);
-    if (!camera)
-        return;
-
     const auto& cmd = frameInfo.cmd;
     std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
     cmd.beginRendering({
@@ -59,17 +55,62 @@ auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::
     cmd.setViewport(pool.extent(m_depth));
     cmd.setScissor(pool.extent(m_depth));
 
+    const auto& scene = m_scene.current();
+    const auto camera = scene.camera(m_view);
     const RenderContext context{
         .cmd = cmd,
         .frameScene = scene,
         .frameIndex = frameInfo.frameIndex,
         .camera = pool.bufferAddress(m_cameraData),
         .lighting = pool.bufferAddress(m_lighting),
-        .view = camera->view,
-        .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
+        .viewCamera = camera,
+        .view = camera ? camera->view : math::Float4x4::identity(),
+        .frustum = camera ? std::optional{ render_graph::Frustum::extractFrom(camera->projection * camera->view) } : std::nullopt,
     };
     m_renderSystems.render(context);
 
     cmd.endRendering();
+}
+
+// Sky box -------------------------------------------------------------------------------------------
+
+auto SkyBoxRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
+    -> std::expected<void, render_graph::Error>
+{
+    auto pipeline = pipelines.graphics(device, "sky_box.slang.spv",
+        rhi::Pipeline::GraphicsDesc{
+            .name = "SkyBox",
+            .colorAttachments = targets.colorAttachments,
+            .depthAttachment = targets.depthAttachment,
+            .depth = { .test = true, .write = false, .compareOp = rhi::CompareOp::LessOrEqual },
+            .cullMode = rhi::CullMode::Front, // Seen from inside
+        });
+    if (!pipeline)
+        return std::unexpected{ pipeline.error() };
+    m_pipeline = *pipeline;
+    return {};
+}
+
+auto SkyBoxRenderSystem::render(const RenderContext& context) -> void
+{
+    const auto& skybox = context.frameScene.environment.skybox;
+    if (!context.viewCamera || !skybox)
+        return;
+
+    context.cmd.bindPipeline(*m_pipeline);
+    context.cmd.pushConstants(SkyBoxConstants{
+        .viewProjection = detail::makeSkyBoxViewProjection(*context.viewCamera),
+        .skybox = *skybox,
+    });
+    context.cmd.draw(36);
+}
+}
+
+namespace aegis::render_passes::detail
+{
+auto makeSkyBoxViewProjection(const FrameScene::Camera& camera) -> math::Float4x4
+{
+    const auto viewRotation = math::Float4x4{ math::Float3x3{ camera.view } };
+    return camera.projection * viewRotation;
 }
 }

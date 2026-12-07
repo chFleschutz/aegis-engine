@@ -103,7 +103,7 @@ TEST_SUITE("render_passes::passSettingsTypes")
     TEST_CASE("a pass without tunables has no settings")
     {
         GraphBuilder builder;
-        CHECK_FALSE(builder.add<TransparentPass>(scene, pipelines).settings().has_value());
+        CHECK_FALSE(builder.add<ForwardPass>(scene, pipelines).settings().has_value());
     }
 
     TEST_CASE("a rebuilt default graph's passes read the same settings, in every view")

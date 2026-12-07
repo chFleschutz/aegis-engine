@@ -130,41 +130,6 @@ private:
     const rhi::Pipeline* m_upsample{ nullptr };
 };
 
-/// @brief Renders into "SceneColor" after lighting, depth tested against "Depth" without writing it:
-///        whatever its render systems draw (e.g. PointLightRenderSystem).
-class TransparentPass : public render_graph::RenderPass
-{
-public:
-    /// @param pipelines Where its render systems take their pipelines from.
-    /// @param view The index of the view in FrameScene::views it draws (its camera), whose view matrix its render
-    ///        systems sort their blended draws by.
-    TransparentPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-        std::uint32_t view = 0);
-
-    template<typename T, typename... Args>
-        requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
-    auto addRenderSystem(Args&&... args) -> T&
-    {
-        return m_renderSystems.add<T>(std::forward<Args>(args)...);
-    }
-
-    [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems.systems(); }
-
-    [[nodiscard]] auto name() const -> std::string_view override;
-    [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
-    [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
-    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
-
-private:
-    const FrameSceneSource& m_scene;
-    PipelineLibrary& m_pipelines;
-    std::uint32_t m_view;
-    render_graph::ResourceId m_sceneColor;
-    render_graph::ResourceId m_depth;
-    render_graph::ResourceId m_cameraData;
-    RenderSystems m_renderSystems;
-};
-
 /// @brief Draws each of the frame's point lights as a glowing, alpha-blended billboard, back to front in the view of
 ///        its pass.
 class PointLightRenderSystem : public RenderSystem
