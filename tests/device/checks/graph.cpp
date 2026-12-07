@@ -491,7 +491,8 @@ auto Harness::verifyGraphReadback() -> std::expected<void, std::string>
 }
 
 // Builds, destroys and rebuilds the default graph: the graph and its passes free everything they
-// create, so the number of live device resources is the same each time. Then resizes a rebuilt graph.
+// create, so the number of live device resources is the same each time. The library's samplers, made by the
+// first build, stay with it. Then resizes a rebuilt graph.
 auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::string>
 {
     // The graphs never record a frame, so nothing is ever bound to it.
@@ -514,7 +515,7 @@ auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::str
         return {};
     };
 
-    const auto liveBefore = m_device->liveResources();
+    auto liveBefore = m_device->liveResources();
     std::size_t graphResources{ 0 };
     for (int round = 0; round < 3; ++round)
     {
@@ -536,6 +537,9 @@ auto Harness::verifyGraphRebuild(bool gpuDriven) -> std::expected<void, std::str
         graph.reset();
         m_device->waitIdle();
         const auto after = m_device->liveResources();
+        // The first build's passes leave their samplers in the library; a later build that adds one leaks it.
+        if (round == 0 && after.samplers > liveBefore.samplers)
+            liveBefore.samplers = after.samplers;
         if (after != liveBefore)
         {
             return std::unexpected{ std::format("Destroying the default graph leaked: {}/{}/{}/{} (buffers/images/views/samplers) live, {}/{}/{}/{} before",
@@ -574,6 +578,8 @@ auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::
     if (auto compiled = compile({ { .name = "Main" } }); !compiled)
         return compiled;
     const auto oneView = pipelines.size();
+    // The graphs are gone after each compile: the live samplers are the library's (and the harness's).
+    const auto oneViewSamplers = m_device->liveResources().samplers;
     const auto firstLut = pipelines.computedBrdfLut();
     if (oneView == 0 || !firstLut)
         return std::unexpected{ "The default graph took no pipeline or no BRDF LUT from its library" };
@@ -586,9 +592,11 @@ auto Harness::verifyPipelineSharing(bool gpuDriven) -> std::expected<void, std::
             return std::unexpected{ std::format("The default graph {} holds {} pipelines in its library, with one view {}", build, pipelines.size(), oneView) };
         if (pipelines.computedBrdfLut() != firstLut)
             return std::unexpected{ std::format("The default graph {} computed the BRDF LUT again", build) };
+        if (const auto samplers = m_device->liveResources().samplers; samplers != oneViewSamplers)
+            return std::unexpected{ std::format("The default graph {} left {} samplers live, with one view {}", build, samplers, oneViewSamplers) };
     }
 
-    std::println("Pipeline sharing verified ({}): {} pipelines and one BRDF LUT for one view, two and a rebuild",
+    std::println("Pipeline sharing verified ({}): {} pipelines, their samplers and one BRDF LUT for one view, two and a rebuild",
         gpuDriven ? "GPU-driven" : "CPU-driven", oneView);
     return {};
 }
