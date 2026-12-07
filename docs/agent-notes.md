@@ -56,7 +56,7 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   many mean a target has another C++ standard, so CMake builds a second std module for it.
 - **Touching a `.cppm` interface recompiles every importer**, even if you only changed a comment
   (about 180 steps for `render_graph`). Put changes in the `.cpp` where you can, and batch interface
-  edits before building.
+  edits before building. `tools/measure-rebuild.sh <file>` counts what an edit rebuilds, per target.
 - **Test configure with `--fresh` after CMake changes.** A warm cache hides ordering bugs: `slangc` was
   looked up after the subdirectory that used it, and only a fresh configure showed it.
 - **Release builds are a separate check.** `assert` compiles to nothing there, so code that only
