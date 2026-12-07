@@ -25,6 +25,15 @@ library target: `aegis-engine`.
   headless `aegis-test` Sponza run takes about half as long. Keep `-debug` for stepping through code.
   `CMAKE_BUILD_TYPE` is `Debug`, `Development` or `Release`; generator expressions that mean "not
   Release" name both (`$<CONFIG:Debug,Development>`).
+- **While iterating, build the one target that checks the change** (`cmake --build --preset <preset>
+  --target <target>`): the module's `aegis-tests-<module>`, `aegis-test` for device code, one example
+  for a visual check. Build everything before committing ("Verify each commit" is unchanged).
+  Modules make an interface (`.cppm`) edit recompile everything that imports it, directly or not,
+  so keep function bodies in `.cpp` implementation units where the module style allows: a
+  `.cpp`-only edit takes 3–5 s (mostly relinking 7–15 executables), while an edit to a low-level
+  interface (`aegis.core`, `aegis.platform`, `aegis.rhi`, `aegis.math`) rebuilds about 60% of the
+  tree. After touching `aegis/rhi/common.cppm` (debug, 2026-10-22): `aegis-tests-rhi` 7.7 s (53
+  compiles), `aegis-engine` 27 s (134), `aegis-test` 26 s (141), everything 35 s (205).
 - Clone with `--recurse-submodules`. The sample project (the examples' scenes and the assets the
   device tests load) is the opt-in submodule at `games/examples/project`; without it configure skips
   the `Examples` game and the device tests that load samples. Before checking it out or changing it,
