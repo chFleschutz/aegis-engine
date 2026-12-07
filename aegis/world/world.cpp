@@ -19,6 +19,16 @@ void World::setMainCamera(Entity camera)
         m_registry.add<MainCamera>(camera);
 }
 
+void World::setTimeScale(float scale)
+{
+    if (!(scale >= 0.0f))
+    {
+        log::warn("World::setTimeScale: {} is below 0, using 0", scale);
+        scale = 0.0f;
+    }
+    m_timeScale = scale;
+}
+
 void World::begin(UpdateMode mode)
 {
     for (auto& system : m_systems)
@@ -35,12 +45,16 @@ void World::update(float deltaSeconds, UpdateMode mode)
     m_registry.m_events.swap();
     applyDeferred();
 
+    const float scaledSeconds = deltaSeconds * m_timeScale;
     auto& time = m_registry.m_time;
-    time.deltaSeconds = deltaSeconds;
-    time.elapsedSeconds += deltaSeconds;
+    time.deltaSeconds = scaledSeconds;
+    time.unscaledDeltaSeconds = deltaSeconds;
+    time.timeScale = m_timeScale;
+    time.elapsedSeconds += scaledSeconds;
     ++time.frame;
     time.fixedStepSeconds = m_fixedStep.step();
-    const auto steps = mode == UpdateMode::Play ? m_fixedStep.advance(deltaSeconds) : 0;
+    const bool stepping = mode == UpdateMode::Play && m_timeScale > 0.0f;
+    const auto steps = stepping ? m_fixedStep.advance(scaledSeconds) : 0;
     time.alpha = m_fixedStep.alpha();
 
     for (const auto phase : { Phase::PreUpdate, Phase::FixedUpdate, Phase::Update, Phase::PostUpdate, Phase::LateUpdate })
@@ -60,7 +74,7 @@ void World::update(float deltaSeconds, UpdateMode mode)
         for (auto& system : m_systems)
         {
             if (system->phase() == phase && runs(*system, mode))
-                system->onUpdate(m_registry, deltaSeconds);
+                system->onUpdate(m_registry, scaledSeconds);
         }
     }
 }
@@ -77,6 +91,7 @@ void World::reset()
     for (auto& system : m_systems)
         system->onDetach(m_registry);
     m_systems.clear();
+    m_timeScale = 1.0f; // A reset world (a scene reload, quitting to a menu) must not stay paused
 }
 
 void World::applyDeferred()

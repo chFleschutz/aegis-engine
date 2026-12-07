@@ -51,6 +51,17 @@ auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Tra
     return StableId{ holderId };
 }
 
+auto ScriptContext::setTimeScale(float scale) const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    if (!owner)
+    {
+        log::warn("Cannot set the time scale: the registry belongs to no world");
+        return;
+    }
+    owner->setTimeScale(scale);
+}
+
 auto ScriptContext::destroy(world::Entity entity) const -> void
 {
     auto* owner = m_registry.context<world::World>();

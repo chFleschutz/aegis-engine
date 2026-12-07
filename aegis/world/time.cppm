@@ -42,13 +42,17 @@ private:
 
 /// @brief A world's time as its systems, scripts and the renderer read it (World::time, Registry::time)
 /// @note World::update writes it before any system runs. The frame delta, elapsed time and frame count advance in
-///       every update; the steps run only in UpdateMode::Play, so alpha and steps stand still in Edit.
+///       every update; the steps run only in UpdateMode::Play, so alpha and steps stand still in Edit. The world's
+///       time scale (World::setTimeScale) scales the delta before the steps advance: at 0 they stop and deltaSeconds
+///       is 0, while what must run on while paused (a menu) reads unscaledDeltaSeconds.
 struct Time
 {
-    float deltaSeconds{ 0.0f };                            ///< This update's frame delta
+    float deltaSeconds{ 0.0f };                            ///< This update's frame delta, scaled by timeScale
+    float unscaledDeltaSeconds{ 0.0f };                    ///< This update's frame delta before the time scale
+    float timeScale{ 1.0f };                               ///< The world's time scale in this update, at least 0
     float fixedStepSeconds{ FixedStep::DEFAULT_STEP_SEC }; ///< The length of a fixed step
     float alpha{ 0.0f };                                   ///< The fraction of a step left over after this update's steps
-    double elapsedSeconds{ 0.0 };                          ///< The sum of the frame deltas so far
+    double elapsedSeconds{ 0.0 };                          ///< The sum of the scaled frame deltas so far
     std::uint64_t frame{ 0 };                              ///< The updates so far, this one included
     std::uint64_t steps{ 0 };                              ///< The fixed steps so far; within one, it counts that one too
 };

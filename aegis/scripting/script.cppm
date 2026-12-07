@@ -23,7 +23,8 @@ public:
         -> std::expected<world::Entity, std::string> = 0;
 };
 
-/// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time, spawning
+/// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
+///        scale, spawning
 ///        and destroying entities, finding them by ID, and the world's events
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
@@ -58,6 +59,12 @@ public:
 
     /// @brief The world's time as of this update: frame delta, fixed step, alpha, elapsed time and counters
     [[nodiscard]] auto time() const -> const world::Time& { return m_registry.time(); }
+
+    /// @brief Sets the world's time scale from its next update on (World::setTimeScale): 0 pauses the simulation,
+    ///        while scripts keep running with a delta of 0; what must run on while paused (a menu) reads
+    ///        time().unscaledDeltaSeconds. time().timeScale reads the scale of this update.
+    /// @note Does nothing, with a warning, in a registry without a World.
+    auto setTimeScale(float scale) const -> void;
 
     /// @brief The entity with this StableId, or a null Entity
     [[nodiscard]] auto find(StableId id) const -> world::Entity { return m_registry.find(id); }
