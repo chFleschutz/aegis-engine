@@ -457,6 +457,18 @@ _Avoid_: shaping (what HarfBuzz would add), text run
 How a canvas turns UI units into pixels: by a reference resolution (a game's HUD keeps its proportions at any window size) or by the display's DPI scale (the editor's panels).
 _Avoid_: scale policy, stretch mode
 
+**Mouse filter**:
+Whether a control takes the pointer over its rectangle (`MouseFilter`): `Stop` makes it a hit target that hides the pointer from the controls below it and from the game, `Ignore` lets the pointer pass.
+_Avoid_: hit test mode, raycast target, pointer events
+
+**Focus**:
+The one control of a control tree that takes the keyboard, given by a click or by Tab; while a control has it, the keys don't reach the game.
+_Avoid_: selection (the editor's), active control
+
+**Control event**:
+What a control did in response to input (`ControlEvent`): pressed, value changed or cancel, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
+_Avoid_: signal, callback, UI message
+
 ### Tests
 
 **Device test**:
