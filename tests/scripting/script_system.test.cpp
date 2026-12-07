@@ -613,6 +613,28 @@ struct LonelySpawner : Script
     }
 };
 
+// Pauses the world in its first update, and records the deltas and scales each update gives it
+struct Pauser : Script
+{
+    struct Frame
+    {
+        float delta;
+        float unscaled;
+        float scale;
+    };
+    std::vector<Frame> frames;
+    int fixedSteps{ 0 };
+
+    void onFixedUpdate(ScriptContext&, float) override { ++fixedSteps; }
+    void onUpdate(ScriptContext& context, float deltaSeconds) override
+    {
+        CHECK(context.time().deltaSeconds == deltaSeconds);
+        frames.push_back({ deltaSeconds, context.time().unscaledDeltaSeconds, context.time().timeScale });
+        if (frames.size() == 1)
+            context.setTimeScale(0.0f);
+    }
+};
+
 template<typename T>
 auto scriptOf(world::Registry& registry, Entity entity) -> T*
 {
@@ -627,6 +649,7 @@ struct ContextFixture : Fixture
         REQUIRE(registerScript<Pinger>(types, "Pinger"));
         REQUIRE(registerScript<Destroyer>(types, "Destroyer"));
         REQUIRE(registerScript<LonelySpawner>(types, "LonelySpawner"));
+        REQUIRE(registerScript<Pauser>(types, "Pauser"));
     }
 };
 }
@@ -640,6 +663,38 @@ TEST_SUITE("scripting::ScriptContext")
         f.scene.update(0.25f);
         f.scene.update(0.5f);
         CHECK(scriptOf<Clock>(f.scene.registry(), entity)->frames == std::vector<std::uint64_t>{ 1, 2 });
+    }
+
+    TEST_CASE("a script's setTimeScale applies from the next update, and the script keeps running")
+    {
+        ContextFixture f;
+        const auto entity = f.spawn("Pauser");
+        f.scene.fixedStep().setStep(0.25f);
+        f.scene.update(0.25f); // Pauses
+        CHECK(f.scene.timeScale() == 0.0f);
+        f.scene.update(0.5f);
+        f.scene.update(0.5f);
+
+        const auto* script = scriptOf<Pauser>(f.scene.registry(), entity);
+        REQUIRE(script->frames.size() == 3);
+        CHECK(script->frames[0].delta == 0.25f);
+        CHECK(script->frames[0].scale == 1.0f);
+        for (std::size_t frame = 1; frame < 3; ++frame)
+        {
+            CHECK(script->frames[frame].delta == 0.0f);
+            CHECK(script->frames[frame].unscaled == 0.5f);
+            CHECK(script->frames[frame].scale == 0.0f);
+        }
+        CHECK(script->fixedSteps == 1); // Only the first update's
+    }
+
+    TEST_CASE("setTimeScale does nothing in a registry without a world")
+    {
+        world::Registry registry;
+        const auto entity = registry.create("Lonely");
+        const ScriptContext context{ registry, entity, platform::InputState{} };
+        context.setTimeScale(0.0f); // Warns
+        CHECK(registry.time().timeScale == 1.0f);
     }
 
     TEST_CASE("scripts read in the next update the events other scripts emitted, whatever their order")
