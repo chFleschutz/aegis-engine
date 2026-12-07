@@ -26,6 +26,8 @@ target_sources(
                 error.cppm
                 font.cppm
                 geometry.cppm
+                input.cppm
+                interactive.cppm
                 label.cppm
                 registration.cppm
                 text_layout.cppm
@@ -38,6 +40,8 @@ target_sources(
         draw_list.cpp
         error.cpp
         font.cpp
+        input.cpp
+        interactive.cpp
         label.cpp
         registration.cpp
         text_layout.cpp

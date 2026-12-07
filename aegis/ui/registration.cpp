@@ -96,7 +96,33 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
         bar->property("value", [](const ProgressBar& b) { return b.value(); }, [](ProgressBar& b, float value) { b.setValue(value); }, { .tooltip = "How far the bar is filled, between the minimum and the maximum" });
         bar->property("showPercentage", [](const ProgressBar& b) { return b.showPercentage(); }, [](ProgressBar& b, bool value) { b.setShowPercentage(value); }, { .tooltip = "Shows the filled part as a percentage in the middle" });
     }
-    return finished(bar);
+    if (auto done = finished(bar); !done)
+        return done;
+
+    auto button = registerControl<Button>(types, "Button");
+    if (button)
+        button->property("text", [](const Button& b) -> const std::string& { return b.text(); }, [](Button& b, std::string value) { b.setText(std::move(value)); }, { .tooltip = "The text it shows" });
+    if (auto done = finished(button); !done)
+        return done;
+
+    auto checkBox = registerControl<CheckBox>(types, "CheckBox");
+    if (checkBox)
+    {
+        checkBox->property("text", [](const CheckBox& c) -> const std::string& { return c.text(); }, [](CheckBox& c, std::string value) { c.setText(std::move(value)); }, { .tooltip = "The text it shows after the check box" });
+        checkBox->property("checked", [](const CheckBox& c) { return c.checked(); }, [](CheckBox& c, bool value) { c.setChecked(value); }, { .tooltip = "Whether it is checked" });
+    }
+    if (auto done = finished(checkBox); !done)
+        return done;
+
+    auto slider = registerControl<Slider>(types, "Slider");
+    if (slider)
+    {
+        slider->property("minimum", [](const Slider& s) { return s.minimum(); }, [](Slider& s, float value) { s.setMinimum(value); }, { .tooltip = "The value at the left end" });
+        slider->property("maximum", [](const Slider& s) { return s.maximum(); }, [](Slider& s, float value) { s.setMaximum(value); }, { .tooltip = "The value at the right end" });
+        slider->property("step", [](const Slider& s) { return s.step(); }, [](Slider& s, float value) { s.setStep(value); }, { .min = 0.0, .tooltip = "The steps the value snaps to from the minimum, and what the arrow keys move it by; 0 for none" });
+        slider->property("value", [](const Slider& s) { return s.value(); }, [](Slider& s, float value) { s.setValue(value); }, { .tooltip = "The value, between the minimum and the maximum" });
+    }
+    return finished(slider);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>

@@ -5,6 +5,7 @@ import :control;
 import :draw_list;
 import :error;
 import :font;
+import :input;
 import :theme;
 
 export namespace aegis::ui
@@ -34,6 +35,18 @@ struct ScaleSettings
 // height) by `match` and raises 2 to the result, as Unity's CanvasScaler does; a reference or target with a side at or
 // below zero gives 1. Dpi gives `contentScale`, or 1 when it is not positive.
 [[nodiscard]] auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float;
+
+// What a control tree did with one frame's input (ControlTree::handleInput).
+struct InputResult
+{
+    // The pointer is the UI's: it is over a hit target, a press is held, or the tree is modal. The host hides the
+    // pointer's buttons from scripts then.
+    bool pointerConsumed{ false };
+    // The keyboard is the UI's: a control has the focus, or the tree is modal. The host hides the keys from scripts then.
+    bool keyboardConsumed{ false };
+    // What the controls did this frame, in the order it happened.
+    std::vector<ControlEvent> events;
+};
 
 // Owns a root control and the tree below it, and lays them out. The root takes the whole target; its children are
 // placed by its anchors-and-offsets layout or, below a container, by the container. The root is a plain Control
@@ -91,6 +104,31 @@ public:
     // built the first time it is asked for and shared by every tree. Only the main thread uses it.
     [[nodiscard]] static auto defaultTheme() -> const Theme&;
 
+    // A modal tree takes the pointer everywhere and the keyboard always (a pause menu); not modal by default.
+    [[nodiscard]] auto modal() const -> bool { return m_modal; }
+    void setModal(bool modal) { m_modal = modal; }
+
+    // The control with the focus; null for none. As handleInput last left it: a control that has since become
+    // invisible, disabled or removed loses it at the next.
+    [[nodiscard]] auto focused() -> Control*;
+    [[nodiscard]] auto focused() const -> const Control*;
+
+    // Reacts to one frame of input against the rectangles of the last layout, and returns what the UI consumed and the
+    // control events it caused. First, a control that became invisible or disabled since loses its hover, press and
+    // focus. Then:
+    //  - The pointer: the hit target is the topmost visible control with mouse filter Stop under the cursor (the last in
+    //    draw order), cut by the clipping of its ancestors. The primary button going down on an enabled hit target
+    //    presses it, and focuses it when it is focusable; going down anywhere else clears the focus. A press lasts
+    //    until the button goes up, its control following the pointer (Control::pointerDragged) and learning at release
+    //    whether the pointer is still over it; it ends with no release when the cursor leaves the tree, and when a
+    //    frame has the button neither down nor released (a release the host missed). The hovered
+    //    control is the hit target, or while a press is held, the pressed control when the pointer is over it.
+    //  - The keyboard: Tab moves the focus to the next visible, enabled, focusable control in tree order, Shift+Tab to
+    //    the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left and Right go to
+    //    the focused control (Control::keyPressed). Escape adds a Cancel event for the root while the tree is modal or
+    //    holds the focus, and is not consumed otherwise.
+    auto handleInput(const InputFrame& frame) -> InputResult;
+
     // The pixels per UI unit of the last layout; 1 before the first.
     [[nodiscard]] auto scale() const -> float { return m_scale; }
 
@@ -116,5 +154,6 @@ private:
     std::unique_ptr<Control> m_root;
     ScaleSettings m_settings;
     float m_scale{ 1.0f };
+    bool m_modal{ false };
 };
 }

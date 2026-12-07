@@ -16,6 +16,8 @@
     "type": "Control",
     "fields": {
       "visible": true,
+      "disabled": false,
+      "mouseFilter": "Ignore",
       "anchorLeft": 0,
       "anchorTop": 0,
       "anchorRight": 1,
@@ -41,6 +43,8 @@
         "type": "Margin",
         "fields": {
           "visible": true,
+          "disabled": false,
+          "mouseFilter": "Ignore",
           "anchorLeft": 0,
           "anchorTop": 0,
           "anchorRight": 1,
@@ -70,6 +74,8 @@
             "type": "Row",
             "fields": {
               "visible": true,
+              "disabled": false,
+              "mouseFilter": "Ignore",
               "anchorLeft": 0,
               "anchorTop": 0,
               "anchorRight": 0,
@@ -96,6 +102,8 @@
                 "type": "HealthBar",
                 "fields": {
                   "visible": true,
+                  "disabled": false,
+                  "mouseFilter": "Ignore",
                   "anchorLeft": 0,
                   "anchorTop": 0,
                   "anchorRight": 0,
@@ -123,6 +131,8 @@
                 "type": "Control",
                 "fields": {
                   "visible": true,
+                  "disabled": false,
+                  "mouseFilter": "Ignore",
                   "anchorLeft": 0,
                   "anchorTop": 0,
                   "anchorRight": 0,
@@ -153,6 +163,8 @@
         "type": "Center",
         "fields": {
           "visible": false,
+          "disabled": false,
+          "mouseFilter": "Ignore",
           "anchorLeft": 0,
           "anchorTop": 0,
           "anchorRight": 1,
@@ -178,6 +190,8 @@
             "type": "Column",
             "fields": {
               "visible": true,
+              "disabled": false,
+              "mouseFilter": "Ignore",
               "anchorLeft": 0,
               "anchorTop": 0,
               "anchorRight": 0,

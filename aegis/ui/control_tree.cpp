@@ -180,7 +180,7 @@ auto ControlTree::moveControl(Control& control, Control& newParent, std::optiona
     if (isWithin(newParent, control))
         return makeError(ErrorCode::InvalidMove, std::format("control '{}' cannot move into itself or its subtree", control.name()));
 
-    std::unique_ptr<Control> moved = control.parent()->removeChild(control);
+    std::unique_ptr<Control> moved = control.parent()->detachChild(control);
     newParent.insertChild(index.value_or(newParent.children().size()), std::move(moved));
     return {};
 }
