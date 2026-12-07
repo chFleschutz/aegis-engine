@@ -89,9 +89,10 @@ target_compile_options(ktx PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
 add_subdirectory(meshoptimizer)
 
-# stb is header-only; its implementation is compiled once here, so the old and new texture code can
-# both decode images without duplicate symbols.
-add_library(stb STATIC glue/stb_image_impl.cpp)
+# stb is header-only; its implementations are compiled once here, so the old and new texture code can
+# both decode images without duplicate symbols. stb_truetype is aegis.ui's font reader (include it only in aegis-ui's
+# .cpp files); ImGui builds its own copy with STBTT_STATIC, so the two don't clash.
+add_library(stb STATIC glue/stb_image_impl.cpp glue/stb_truetype_impl.cpp)
 target_include_directories(stb SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_subdirectory(tinyobjloader)

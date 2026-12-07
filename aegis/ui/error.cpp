@@ -14,6 +14,7 @@ constexpr auto codeName(ErrorCode code) -> std::string_view
     case ErrorCode::NotConstructible: return "NotConstructible";
     case ErrorCode::NotInTree: return "NotInTree";
     case ErrorCode::InvalidMove: return "InvalidMove";
+    case ErrorCode::InvalidFont: return "InvalidFont";
     }
     return "Unknown";
 }

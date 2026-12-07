@@ -1,7 +1,11 @@
 aegis_add_test(
     ui
-    SOURCES control_tree.test.cpp containers.test.cpp registration.test.cpp
-    LIBS aegis-ui aegis-math aegis-reflect
+    SOURCES control_tree.test.cpp containers.test.cpp registration.test.cpp text.test.cpp
+    LIBS
+        aegis-ui
+        aegis-math
+        aegis-paths # The engine content's fonts
+        aegis-reflect
 )
 
 # The UI core builds without the GPU stack: drawing lives in a module of its own.

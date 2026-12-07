@@ -445,6 +445,14 @@ _Avoid_: style class
 How a theme draws a control's background: a flat fill with corner radius, border and shadow, or a nine-slice texture.
 _Avoid_: background, frame
 
+**Glyph atlas**:
+A font's glyphs as signed distance fields packed into one single-channel image (`GlyphAtlas`), held as CPU pixels: it grows when full and records the region that changed, for the canvas pass to upload.
+_Avoid_: font texture, glyph cache
+
+**Text layout**:
+Text turned into positioned glyph quads at a font size within a box, wrapped, aligned and cut with an ellipsis (`TextLayout`): what a control measures and draws its text with.
+_Avoid_: shaping (what HarfBuzz would add), text run
+
 **Scale mode**:
 How a canvas turns UI units into pixels: by a reference resolution (a game's HUD keeps its proportions at any window size) or by the display's DPI scale (the editor's panels).
 _Avoid_: scale policy, stretch mode

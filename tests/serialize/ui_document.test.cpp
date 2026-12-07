@@ -296,7 +296,7 @@ TEST_SUITE("serialize::ui_document errors")
         // documentText puts the header's types on line 5, the root on line 7 and its children from line 9 on
         const auto cases = std::to_array<Case>({
             { "an unknown control key", controlText("0000000000000002", "A", "Control", R"(, "parent": "0000000000000001")"), ErrorCode::InvalidData, 9 },
-            { "an unknown control type", controlText("0000000000000002", "A", "Label"), ErrorCode::UnknownType, 9 },
+            { "an unknown control type", controlText("0000000000000002", "A", "Sprite"), ErrorCode::UnknownType, 9 },
             { "a type that is not a control", controlText("0000000000000002", "A", "Plain"), ErrorCode::InvalidData, 9 },
             { "a type in the types table that is not a control", controlText("0000000000000002", "A"), ErrorCode::InvalidData, 5, R"("Control": 1, "Plain": 1)" },
             { "a control type missing from the types table", controlText("0000000000000002", "A", "Column"), ErrorCode::InvalidData, 9 },
@@ -313,7 +313,7 @@ TEST_SUITE("serialize::ui_document errors")
             { "an empty name", controlText("0000000000000002", ""), ErrorCode::InvalidData, 9 },
             { "a name with a slash", controlText("0000000000000002", "Hud/Score"), ErrorCode::InvalidData, 9 },
             { "two siblings with one name", controlText("0000000000000002", "A") + ",\n" + controlText("0000000000000003", "A"), ErrorCode::DuplicateControl, 10 },
-            { "an unknown type in the types table", controlText("0000000000000002", "A"), ErrorCode::UnknownType, 5, R"("Control": 1, "Label": 1)" },
+            { "an unknown type in the types table", controlText("0000000000000002", "A"), ErrorCode::UnknownType, 5, R"("Control": 1, "Sprite": 1)" },
             { "a type version newer than the engine", controlText("0000000000000002", "A"), ErrorCode::UnsupportedVersion, 7, R"("Control": 2)" },
         });
 
@@ -334,7 +334,7 @@ TEST_SUITE("serialize::ui_document errors")
     {
         TypeRegistry types;
         registerTypes(types);
-        auto document = aegis::serialize::parseUiDocument(documentText(controlText("0000000000000002", "A", "Label")), types);
+        auto document = aegis::serialize::parseUiDocument(documentText(controlText("0000000000000002", "A", "Sprite")), types);
         REQUIRE_FALSE(document.has_value());
         CHECK(aegis::serialize::describe(document.error()).starts_with("line 9: UnknownType"));
     }

@@ -57,7 +57,20 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     if (auto done = finished(margin); !done)
         return done;
 
-    return finished(registerControl<Center>(types, "Center"));
+    if (auto done = finished(registerControl<Center>(types, "Center")); !done)
+        return done;
+
+    auto label = registerControl<Label>(types, "Label");
+    if (label)
+    {
+        label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it shows; a line break starts a new line" });
+        label->property("fontSize", [](const Label& l) { return l.fontSize(); }, [](Label& l, float value) { l.setFontSize(value); }, { .min = 1.0, .step = 1.0, .tooltip = "The em size, in UI units" });
+        label->property("horizontalTextAlign", [](const Label& l) { return l.horizontalTextAlign(); }, [](Label& l, HorizontalAlign value) { l.setHorizontalTextAlign(value); }, { .tooltip = "Where each line sits across the label", .group = "Text" });
+        label->property("verticalTextAlign", [](const Label& l) { return l.verticalTextAlign(); }, [](Label& l, VerticalAlign value) { l.setVerticalTextAlign(value); }, { .tooltip = "Where the lines sit down the label", .group = "Text" });
+        label->property("wrap", [](const Label& l) { return l.wrap(); }, [](Label& l, bool value) { l.setWrap(value); }, { .tooltip = "Breaks lines at spaces to the label's width", .group = "Text" });
+        label->property("ellipsis", [](const Label& l) { return l.ellipsis(); }, [](Label& l, bool value) { l.setEllipsis(value); }, { .tooltip = "Ends text that overflows the label with an ellipsis", .group = "Text" });
+    }
+    return finished(label);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>
