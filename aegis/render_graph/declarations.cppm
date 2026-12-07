@@ -122,9 +122,15 @@ public:
     /// @brief The scope the pass 'pass' was declared in, or none.
     [[nodiscard]] auto passScope(std::uint32_t pass) const -> std::optional<std::uint32_t> { return m_passScopes[pass]; }
 
-    /// @brief What the pass reads: its declarations that do not write, in declaration order.
+    /// @brief The declarations the pass 'pass' made, in declaration order: one range of entries(), since a pass
+    ///        declares everything between its beginPass and the next. Its first entry's index is passFirstEntry.
+    [[nodiscard]] auto entriesOf(std::uint32_t pass) const -> std::span<const Entry>;
+    /// @brief The index in entries() of the pass's first declaration (where entriesOf begins).
+    [[nodiscard]] auto passFirstEntry(std::uint32_t pass) const -> std::uint32_t { return m_passFirstEntries[pass]; }
+    /// @brief What the pass reads: its declarations that do not write, in declaration order. For tools; the graph
+    ///        walks entriesOf.
     [[nodiscard]] auto reads(std::uint32_t pass) const -> std::vector<ResourceId>;
-    /// @brief What the pass writes (or creates), in declaration order.
+    /// @brief What the pass writes (or creates), in declaration order. For tools, like reads.
     [[nodiscard]] auto writes(std::uint32_t pass) const -> std::vector<ResourceId>;
 
     /// @brief Every declaration, in the order passes made them.
@@ -140,28 +146,37 @@ private:
     std::vector<Entry> m_entries;
     std::vector<std::string> m_passNames;
     std::vector<std::optional<std::uint32_t>> m_passScopes; // Per pass
+    std::vector<std::uint32_t> m_passFirstEntries;          // Per pass: the index of its first entry
     std::vector<Scope> m_scopes;
     std::optional<std::uint32_t> m_scope; // The current scope
+};
+
+/// @brief What the plan knows of one entry of the declarations. The usage and host fields are set on the entry
+///        that creates the resource and gather every access to it.
+struct PlannedEntry
+{
+    /// @brief The entry that creates the resource (itself for a creator).
+    std::uint32_t target{ 0 };
+    detail::ResourceKind kind{ detail::ResourceKind::Image };
+    /// @brief Of a created texture: what every access to it needs, plus TextureDesc::usage.
+    rhi::ImageUsage imageUsage{ rhi::ImageUsage::None };
+    /// @brief Of a created buffer: what every access to it needs.
+    rhi::BufferUsage bufferUsage{ rhi::BufferUsage::None };
+    /// @brief Of a created buffer: some pass writes it from the CPU.
+    bool hostWritten{ false };
+    /// @brief Of a created buffer: some pass reads it from the CPU (access::hostRead).
+    bool hostRead{ false };
+    /// @brief The access is to the previous frame's image of a history pair.
+    bool previous{ false };
 };
 
 /// @brief The outcome of compiling declarations, in terms of entries (indices into the declarations).
 struct GraphPlan
 {
-    /// @brief Per entry: the entry that creates the resource (itself for a creator).
-    std::vector<std::uint32_t> target;
-    std::vector<detail::ResourceKind> kinds; // Per entry
+    /// @brief Per entry of the declarations, in their order.
+    std::vector<PlannedEntry> entries;
     /// @brief Pass indices in execution order.
     std::vector<std::uint32_t> order;
-    /// @brief Per entry: what every access to a created texture needs, plus TextureDesc::usage.
-    std::vector<rhi::ImageUsage> imageUsage;
-    /// @brief Per entry: what every access to a created buffer needs.
-    std::vector<rhi::BufferUsage> bufferUsage;
-    /// @brief Per entry: some pass writes a created buffer from the CPU.
-    std::vector<bool> hostWritten;
-    /// @brief Per entry: some pass reads a created buffer from the CPU (access::hostRead).
-    std::vector<bool> hostRead;
-    /// @brief Per entry: the access is to the previous frame's image of a history pair.
-    std::vector<bool> previous;
     /// @brief Per entry of 'order': the barriers recorded before the pass.
     std::vector<std::vector<detail::Transition>> transitions;
     /// @brief The barriers recorded after the last pass, which leave imported resources as declared.

@@ -15,6 +15,7 @@ auto ResourceDeclarations::beginPass(std::string_view name) -> std::uint32_t
 {
     m_passNames.emplace_back();
     m_passScopes.push_back(m_scope);
+    m_passFirstEntries.push_back(static_cast<std::uint32_t>(m_entries.size()));
     const auto pass = passCount() - 1;
     setPassName(pass, name);
     return pass;
@@ -108,14 +109,22 @@ auto isWriting(const ResourceDeclarations::Entry& entry) -> bool
 auto declaredBy(const ResourceDeclarations& declarations, std::uint32_t pass, bool writes) -> std::vector<ResourceId>
 {
     std::vector<ResourceId> handles;
-    const auto entries = declarations.entries();
+    const auto first = declarations.passFirstEntry(pass);
+    const auto entries = declarations.entriesOf(pass);
     for (std::uint32_t i = 0; i < entries.size(); ++i)
     {
-        if (entries[i].pass == pass && isWriting(entries[i]) == writes)
-            handles.push_back({ i });
+        if (isWriting(entries[i]) == writes)
+            handles.push_back({ first + i });
     }
     return handles;
 }
+}
+
+auto ResourceDeclarations::entriesOf(std::uint32_t pass) const -> std::span<const Entry>
+{
+    const auto first = m_passFirstEntries[pass];
+    const auto end = pass + 1 < passCount() ? m_passFirstEntries[pass + 1] : static_cast<std::uint32_t>(m_entries.size());
+    return std::span{ m_entries }.subspan(first, end - first);
 }
 
 auto ResourceDeclarations::reads(std::uint32_t pass) const -> std::vector<ResourceId>
@@ -179,6 +188,24 @@ auto passLabel(const ResourceDeclarations& declarations, std::uint32_t pass) -> 
     return name.empty() ? std::format("#{}", pass) : std::string{ name };
 }
 
+// The entry indices of the pass's declarations: its reads, then its writes, each in declaration order.
+auto accessesOf(const ResourceDeclarations& declarations, std::uint32_t pass) -> std::vector<std::uint32_t>
+{
+    const auto first = declarations.passFirstEntry(pass);
+    const auto entries = declarations.entriesOf(pass);
+    std::vector<std::uint32_t> indices;
+    indices.reserve(entries.size());
+    for (const bool writes : { false, true })
+    {
+        for (std::uint32_t i = 0; i < entries.size(); ++i)
+        {
+            if (isWriting(entries[i]) == writes)
+                indices.push_back(first + i);
+        }
+    }
+    return indices;
+}
+
 auto invalid(std::string message) -> std::unexpected<Error>
 {
     return makeError(ErrorCode::InvalidGraph, std::move(message));
@@ -205,7 +232,8 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     const auto pass = [&](std::uint32_t entry) { return passLabel(declarations, entries[entry].pass); };
 
     GraphPlan plan;
-    plan.target.assign(count, 0);
+    plan.entries.resize(count);
+    auto& planned = plan.entries;
 
     // Created names are unique; every reference finds its creator.
     std::unordered_map<std::string_view, std::uint32_t> creators;
@@ -213,7 +241,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     {
         if (isReference(i))
             continue;
-        plan.target[i] = i;
+        planned[i].target = i;
         const auto [existing, inserted] = creators.try_emplace(entries[i].name, i);
         if (!inserted)
         {
@@ -239,17 +267,16 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
             return invalid(std::format("Frame graph resource '{}' is referenced by pass '{}' but never created",
                 entries[i].name, pass(i)));
         }
-        plan.target[i] = creator->second;
+        planned[i].target = creator->second;
     }
 
     // The previous frame's image exists only for a history pair, and passes only read it.
-    plan.previous.assign(count, false);
     for (std::uint32_t i = 0; i < count; ++i)
     {
         const auto* reference = std::get_if<ResourceDeclarations::Reference>(&entries[i].info);
         if (!reference || !reference->previous)
             continue;
-        const auto* texture = std::get_if<TextureDesc>(&entries[plan.target[i]].info);
+        const auto* texture = std::get_if<TextureDesc>(&entries[planned[i].target].info);
         if (!texture || texture->lifetime != Lifetime::History)
         {
             return invalid(std::format("Pass '{}' reads the previous frame's '{}', which is not a texture created with Lifetime::History",
@@ -260,16 +287,15 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
             return invalid(std::format("Pass '{}' accesses the previous frame's '{}' with {}, which writes it",
                 pass(i), entries[i].name, usageName(entries[i].access)));
         }
-        plan.previous[i] = true;
+        planned[i].previous = true;
     }
 
     // An access must be one its resource supports.
-    plan.kinds.resize(count);
     for (std::uint32_t i = 0; i < count; ++i)
     {
-        const auto& created = entries[plan.target[i]].info;
+        const auto& created = entries[planned[i].target].info;
         const auto isBuffer = std::holds_alternative<BufferDesc>(created) || std::holds_alternative<ImportedBufferDesc>(created);
-        plan.kinds[i] = isBuffer ? ResourceKind::Buffer : ResourceKind::Image;
+        planned[i].kind = isBuffer ? ResourceKind::Buffer : ResourceKind::Image;
         if (isBuffer ? !supportsBuffer(entries[i].access.usage) : !supportsImage(entries[i].access.usage))
         {
             return invalid(std::format("Pass '{}' accesses {} '{}' with {}, which only {} support", pass(i),
@@ -289,7 +315,7 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     std::vector<std::optional<std::uint32_t>> hostWrittenBy(count);
     for (std::uint32_t i = 0; i < count; ++i)
     {
-        const auto target = plan.target[i];
+        const auto target = planned[i].target;
         const auto access = entries[i].access;
         if (access.usage == Usage::HostRead)
         {
@@ -323,18 +349,20 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     for (std::uint32_t i = 0; i < count; ++i)
     {
         if (isReference(i))
-            entryDecls[i].referenceTo = plan.target[i];
+            entryDecls[i].referenceTo = planned[i].target;
     }
     std::vector<PassDecl> passDecls(declarations.passCount());
     for (std::uint32_t p = 0; p < passDecls.size(); ++p)
     {
-        for (const auto read : declarations.reads(p))
+        const auto first = declarations.passFirstEntry(p);
+        const auto passEntries = declarations.entriesOf(p);
+        for (std::uint32_t i = 0; i < passEntries.size(); ++i)
         {
-            if (!plan.previous[read.index])
-                passDecls[p].reads.push_back(read.index);
+            if (isWriting(passEntries[i]))
+                passDecls[p].writes.push_back(first + i);
+            else if (!planned[first + i].previous)
+                passDecls[p].reads.push_back(first + i);
         }
-        for (const auto write : declarations.writes(p))
-            passDecls[p].writes.push_back(write.index);
     }
     auto order = sortPasses(passDecls, entryDecls);
     if (!order)
@@ -342,28 +370,24 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     plan.order = std::move(*order);
 
     // Every access contributes usage flags to the resource it touches.
-    plan.imageUsage.assign(count, rhi::ImageUsage::None);
-    plan.bufferUsage.assign(count, rhi::BufferUsage::None);
-    plan.hostWritten.assign(count, false);
-    plan.hostRead.assign(count, false);
     for (std::uint32_t i = 0; i < count; ++i)
     {
-        const auto target = plan.target[i];
-        if (plan.kinds[i] == ResourceKind::Image)
+        auto& created = planned[planned[i].target];
+        if (planned[i].kind == ResourceKind::Image)
         {
-            plan.imageUsage[target] = plan.imageUsage[target] | toImageUsage(entries[i].access.usage);
+            created.imageUsage = created.imageUsage | toImageUsage(entries[i].access.usage);
             if (const auto leftAs = entries[i].leftAs)
-                plan.imageUsage[target] = plan.imageUsage[target] | toImageUsage(leftAs->usage);
+                created.imageUsage = created.imageUsage | toImageUsage(leftAs->usage);
         }
         else
-            plan.bufferUsage[target] = plan.bufferUsage[target] | toBufferUsage(entries[i].access.usage);
-        plan.hostWritten[target] = plan.hostWritten[target] || entries[i].access.usage == Usage::HostWrite;
-        plan.hostRead[target] = plan.hostRead[target] || entries[i].access.usage == Usage::HostRead;
+            created.bufferUsage = created.bufferUsage | toBufferUsage(entries[i].access.usage);
+        created.hostWritten = created.hostWritten || entries[i].access.usage == Usage::HostWrite;
+        created.hostRead = created.hostRead || entries[i].access.usage == Usage::HostRead;
     }
     for (std::uint32_t i = 0; i < count; ++i)
     {
         if (const auto* texture = std::get_if<TextureDesc>(&entries[i].info))
-            plan.imageUsage[i] = plan.imageUsage[i] | texture->usage;
+            planned[i].imageUsage = planned[i].imageUsage | texture->usage;
     }
 
     // A pass's barriers are all recorded together before it runs, so it accesses each image or buffer once: two accesses
@@ -375,55 +399,52 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     {
         auto& passAccesses = accesses.emplace_back();
         std::map<std::pair<std::uint32_t, bool>, std::size_t> accessed; // Image or buffer -> its access in passAccesses
-        for (const auto& handles : { declarations.reads(p), declarations.writes(p) })
+        for (const auto entry : accessesOf(declarations, p))
         {
-            for (const auto handle : handles)
+            const auto target = planned[entry].target;
+            const bool previous = planned[entry].previous;
+            const auto declared = entries[entry].access;
+            const auto leftAs = entries[entry].leftAs;
+            if (declared.usage == Usage::HostWrite || declared.usage == Usage::HostRead) // No GPU access: nothing to merge
             {
-                const auto target = plan.target[handle.index];
-                const bool previous = plan.previous[handle.index];
-                const auto declared = entries[handle.index].access;
-                const auto leftAs = entries[handle.index].leftAs;
-                if (declared.usage == Usage::HostWrite || declared.usage == Usage::HostRead) // No GPU access: nothing to merge
-                {
-                    passAccesses.push_back({ target, declared, previous });
-                    continue;
-                }
-
-                const auto [found, inserted] = accessed.try_emplace(std::pair{ target, previous }, passAccesses.size());
-                if (inserted)
-                {
-                    passAccesses.push_back({ target, declared, previous, leftAs });
-                    continue;
-                }
-                auto& access = passAccesses[found->second];
-                if (access.leftAs && leftAs && *access.leftAs != *leftAs)
-                {
-                    return invalid(std::format("Pass '{}' leaves texture '{}' as both {} and {}",
-                        passLabel(declarations, p), entries[target].name, usageName(*access.leftAs), usageName(*leftAs)));
-                }
-                if (const auto merged = mergedUsage(access.access, declared))
-                {
-                    access.access = *merged;
-                    access.leftAs = access.leftAs ? access.leftAs : leftAs;
-                    continue;
-                }
-                return invalid(std::format("Pass '{}' accesses {} '{}' as both {} and {}, which one barrier can't prepare",
-                    passLabel(declarations, p), plan.kinds[target] == ResourceKind::Image ? "texture" : "buffer",
-                    entries[target].name, usageName(access.access), usageName(declared)));
+                passAccesses.push_back({ target, declared, previous });
+                continue;
             }
+
+            const auto [found, inserted] = accessed.try_emplace(std::pair{ target, previous }, passAccesses.size());
+            if (inserted)
+            {
+                passAccesses.push_back({ target, declared, previous, leftAs });
+                continue;
+            }
+            auto& access = passAccesses[found->second];
+            if (access.leftAs && leftAs && *access.leftAs != *leftAs)
+            {
+                return invalid(std::format("Pass '{}' leaves texture '{}' as both {} and {}",
+                    passLabel(declarations, p), entries[target].name, usageName(*access.leftAs), usageName(*leftAs)));
+            }
+            if (const auto merged = mergedUsage(access.access, declared))
+            {
+                access.access = *merged;
+                access.leftAs = access.leftAs ? access.leftAs : leftAs;
+                continue;
+            }
+            return invalid(std::format("Pass '{}' accesses {} '{}' as both {} and {}, which one barrier can't prepare",
+                passLabel(declarations, p), planned[target].kind == ResourceKind::Image ? "texture" : "buffer",
+                entries[target].name, usageName(access.access), usageName(declared)));
         }
     }
 
     std::vector<PlannedResource> resources(count);
     for (std::uint32_t i = 0; i < count; ++i)
     {
-        resources[i].kind = plan.kinds[i];
+        resources[i].kind = planned[i].kind;
         if (const auto* texture = std::get_if<TextureDesc>(&entries[i].info))
             resources[i].lifetime = texture->lifetime;
         else if (const auto* importedTexture = std::get_if<ImportedTextureDesc>(&entries[i].info))
-            resources[i] = { .kind = plan.kinds[i], .imported = true, .before = importedTexture->before, .after = importedTexture->after };
+            resources[i] = { .kind = planned[i].kind, .imported = true, .before = importedTexture->before, .after = importedTexture->after };
         else if (const auto* importedBuffer = std::get_if<ImportedBufferDesc>(&entries[i].info))
-            resources[i] = { .kind = plan.kinds[i], .imported = true, .before = importedBuffer->before, .after = importedBuffer->after };
+            resources[i] = { .kind = planned[i].kind, .imported = true, .before = importedBuffer->before, .after = importedBuffer->after };
     }
     plan.transitions = planTransitions(accesses, resources);
     plan.endOfFrame = planEndOfFrame(accesses, resources);
@@ -449,19 +470,16 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
     {
         const auto p = plan.order[i];
         text += std::format("{}. {}\n", i + 1, passLabel(declarations, p));
-        for (const auto& handles : { declarations.reads(p), declarations.writes(p) })
+        for (const auto index : accessesOf(declarations, p))
         {
-            for (const auto handle : handles)
-            {
-                const auto& entry = entries[handle.index];
-                const bool imports = std::holds_alternative<ImportedTextureDesc>(entry.info) || std::holds_alternative<ImportedBufferDesc>(entry.info);
-                const bool references = std::holds_alternative<ResourceDeclarations::Reference>(entry.info);
-                text += std::format("    {} {} {}{}{}\n", imports ? "import" : references ? "use   "
-                                                                                          : "create",
-                    entries[plan.target[handle.index]].name, // A reference by the name it resolved to
-                    usageName(entry.access), plan.previous[handle.index] ? " (previous frame)" : "",
-                    entry.leftAs ? std::format(", left as {}", usageName(*entry.leftAs)) : std::string{});
-            }
+            const auto& entry = entries[index];
+            const bool imports = std::holds_alternative<ImportedTextureDesc>(entry.info) || std::holds_alternative<ImportedBufferDesc>(entry.info);
+            const bool references = std::holds_alternative<ResourceDeclarations::Reference>(entry.info);
+            text += std::format("    {} {} {}{}{}\n", imports ? "import" : references ? "use   "
+                                                                                      : "create",
+                entries[plan.entries[index].target].name, // A reference by the name it resolved to
+                usageName(entry.access), plan.entries[index].previous ? " (previous frame)" : "",
+                entry.leftAs ? std::format(", left as {}", usageName(*entry.leftAs)) : std::string{});
         }
         for (const auto& transition : plan.transitions[i])
             text += describeBarrier(transition);
@@ -477,7 +495,7 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
     text += "resources\n";
     for (std::uint32_t i = 0; i < entries.size(); ++i)
     {
-        if (plan.target[i] != i)
+        if (plan.entries[i].target != i)
             continue;
         const auto& entry = entries[i];
         if (const auto* texture = std::get_if<TextureDesc>(&entry.info))
@@ -496,7 +514,7 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
         }
         else
         {
-            text += std::format("    {}: buffer{}{}\n", entry.name, plan.hostWritten[i] ? ", host written" : "", plan.hostRead[i] ? ", host read" : "");
+            text += std::format("    {}: buffer{}{}\n", entry.name, plan.entries[i].hostWritten ? ", host written" : "", plan.entries[i].hostRead ? ", host read" : "");
         }
     }
     return text;
