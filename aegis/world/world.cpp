@@ -23,7 +23,7 @@ void World::setTimeScale(float scale)
 {
     if (!(scale >= 0.0f))
     {
-        log::warn("World::setTimeScale: {} is below 0, using 0", scale);
+        log::warn("World::setTimeScale: {} is not a scale of 0 or more, using 0", scale);
         scale = 0.0f;
     }
     m_timeScale = scale;

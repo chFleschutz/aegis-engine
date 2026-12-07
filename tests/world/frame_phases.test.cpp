@@ -405,16 +405,19 @@ TEST_SUITE("world::World time scale")
         CHECK(w.log.steps == 1);
     }
 
-    TEST_CASE("a negative time scale is clamped to 0 with a warning")
+    TEST_CASE("a negative or NaN time scale is clamped to 0 with a warning")
     {
         std::vector<std::string> warnings;
         aegis::log::setSink([&warnings](const aegis::log::Message& message) { warnings.emplace_back(message.text); });
         World scene;
         scene.setTimeScale(-2.0f);
+        const float negative = scene.timeScale();
+        scene.setTimeScale(std::numeric_limits<float>::quiet_NaN());
         aegis::log::setSink({});
 
-        CHECK(scene.timeScale() == 0.0f);
-        CHECK(warnings.size() == 1);
+        CHECK(negative == 0.0f);
+        CHECK(scene.timeScale() == 0.0f); // NaN, too
+        CHECK(warnings.size() == 2);
     }
 
     TEST_CASE("reset sets the time scale back to 1 and keeps the time")

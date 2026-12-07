@@ -24,8 +24,7 @@ public:
 };
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
-///        scale, spawning
-///        and destroying entities, finding them by ID, and the world's events
+///        scale, spawning and destroying entities, finding them by ID, and the world's events
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
