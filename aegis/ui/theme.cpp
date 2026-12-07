@@ -164,6 +164,9 @@ auto makeDefaultTheme() -> Theme
     check.styleBoxes["unchecked"] = flat(panel, 3.0f, math::Float4{ 1.0f, 1.0f, 1.0f, 0.35f }, 0.0f);
     check.styleBoxes["checked"] = flat(accent, 3.0f, accent, 0.0f);
     check.styleBoxes["focus"] = focus;
+    // A faint highlight behind the whole control while the pointer is over it or holds it down; none when normal
+    check.styleBoxes["hover"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 0.04f }, 3.0f, math::Float4{}, 0.0f);
+    check.styleBoxes["pressed"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 0.08f }, 3.0f, math::Float4{}, 0.0f);
     check.constants["checkSize"] = 16.0f;
     check.constants["separation"] = 8.0f;
 

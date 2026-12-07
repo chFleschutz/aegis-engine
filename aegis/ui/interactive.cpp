@@ -208,12 +208,17 @@ void Slider::pointerPressed(math::Float2 position, std::vector<ControlEvent>& ev
     const float center = grabberX();
     const bool onGrabber = std::abs(position.x - center) <= grabberSize() * m_scale * 0.5f;
     m_grabOffset = onGrabber ? position.x - center : 0.0f;
+    m_dragX = position.x;
     if (!onGrabber)
         change(valueAt(position.x), events);
 }
 
 void Slider::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
 {
+    // Only a move changes the value: taking the grabber and holding it still keeps a value off the steps as it is
+    if (position.x == m_dragX)
+        return;
+    m_dragX = position.x;
     change(valueAt(position.x - m_grabOffset), events);
 }
 

@@ -133,5 +133,7 @@ private:
     float m_scale{ 1.0f };
     // Where the pointer took the grabber, in pixels from its center, while a press is held
     float m_grabOffset{ 0.0f };
+    // The pointer's x at the last press or drag, in pixels
+    float m_dragX{ 0.0f };
 };
 }

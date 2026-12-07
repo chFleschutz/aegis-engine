@@ -230,6 +230,30 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.handleInput(hold(151.0f, 110.0f)).events.empty()); // The press is over
     }
 
+    TEST_CASE("taking a Slider's grabber without moving it keeps its value")
+    {
+        ControlTree tree = makeTree();
+        auto& slider = makeSlider(tree);
+        slider.setValue(50.3f); // Off the steps, set in code
+        layout(tree);
+
+        CHECK(click(tree, 109.0f, 110.0f).empty());
+        CHECK(slider.value() == 50.3f);
+        static_cast<void>(tree.handleInput(press(109.0f, 110.0f)));
+        CHECK(tree.handleInput(hold(110.0f, 110.0f)).events == std::vector{ valueEvent(7, 51.0f) });
+    }
+
+    TEST_CASE("a press ends with no release when a frame has the button neither down nor released")
+    {
+        ControlTree tree = makeTree();
+        auto& button = placed(tree.root().emplaceChild<Button>("Play"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
+        layout(tree);
+        static_cast<void>(tree.handleInput(press(50.0f, 30.0f)));
+        CHECK(tree.handleInput(move(50.0f, 30.0f)).events.empty());
+        CHECK_FALSE(button.isPressed());
+        CHECK(tree.handleInput(release(50.0f, 30.0f)).events.empty());
+    }
+
     TEST_CASE("Left and Right step a focused Slider within its range")
     {
         ControlTree tree = makeTree();

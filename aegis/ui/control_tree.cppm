@@ -120,7 +120,8 @@ public:
     //    draw order), cut by the clipping of its ancestors. The primary button going down on an enabled hit target
     //    presses it, and focuses it when it is focusable; going down anywhere else clears the focus. A press lasts
     //    until the button goes up, its control following the pointer (Control::pointerDragged) and learning at release
-    //    whether the pointer is still over it; it ends with no release when the cursor leaves the tree. The hovered
+    //    whether the pointer is still over it; it ends with no release when the cursor leaves the tree, and when a
+    //    frame has the button neither down nor released (a release the host missed). The hovered
     //    control is the hit target, or while a press is held, the pressed control when the pointer is over it.
     //  - The keyboard: Tab moves the focus to the next visible, enabled, focusable control in tree order, Shift+Tab to
     //    the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left and Right go to
