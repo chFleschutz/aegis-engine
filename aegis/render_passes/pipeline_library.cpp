@@ -10,7 +10,11 @@ import aegis.rhi;
 namespace aegis::render_passes
 {
 PipelineLibrary::PipelineLibrary() = default;
-PipelineLibrary::~PipelineLibrary() = default;
+PipelineLibrary::~PipelineLibrary()
+{
+    for (const auto& [key, sampler] : m_samplers)
+        m_device->free(sampler);
+}
 
 auto PipelineLibrary::bind(rhi::Device& device) -> void
 {
@@ -54,6 +58,22 @@ auto PipelineLibrary::graphics(rhi::Device& device, std::string_view shaderPath,
         ShaderEntry{ rhi::ShaderStage::Fragment, shaderPath, "fragmentMain" },
     };
     return graphics(device, desc, stages);
+}
+
+auto PipelineLibrary::sampler(rhi::Device& device, const rhi::Sampler::Desc& desc)
+    -> std::expected<rhi::SamplerDescriptor, render_graph::Error>
+{
+    bind(device);
+    auto key = detail::samplerKey(desc);
+    if (const auto found = m_samplers.find(key); found != m_samplers.end())
+        return device.get(found->second).descriptor();
+
+    auto sampler = device.createSampler(desc);
+    if (!sampler)
+        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed,
+            std::format("Failed to create the sampler {}", desc.name), sampler.error());
+    m_samplers.emplace(std::move(key), *sampler);
+    return device.get(*sampler).descriptor();
 }
 
 auto PipelineLibrary::brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
@@ -111,5 +131,14 @@ auto graphicsPipelineKey(const rhi::Pipeline::GraphicsDesc& desc, std::span<cons
         std::to_underlying(desc.stencilAttachment), desc.depth.test, desc.depth.write,
         std::to_underlying(desc.depth.compareOp), std::to_underlying(desc.cullMode), std::to_underlying(desc.frontFace));
     return key;
+}
+
+auto samplerKey(const rhi::Sampler::Desc& desc) -> std::string
+{
+    // Floats print round-trip exact, so two descs share a key only if every field is equal.
+    return std::format("sampler|filter {}:{}:{}|address {}|anisotropy {}|lod {}:{}|compare {}",
+        std::to_underlying(desc.magFilter), std::to_underlying(desc.minFilter), std::to_underlying(desc.mipmapMode),
+        std::to_underlying(desc.addressMode), desc.maxAnisotropy, desc.minLod, desc.maxLod,
+        desc.compare ? std::format("{}", std::to_underlying(*desc.compare)) : std::string{ "none" });
 }
 }

@@ -8,14 +8,16 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief The passes' pipelines, the BRDF lookup table and the black cube, shared by every pass instance of every frame graph: one
+/// @brief The passes' pipelines, samplers, the BRDF lookup table and the black cube, shared by every pass instance of every frame graph: one
 ///        pipeline per key, created the first time a pass asks for it and kept until the library goes. The engine owns
 ///        one that outlives its frame graphs (DefaultPassesDesc::pipelines), so a view's passes reuse another view's
 ///        pipelines and a rebuilt graph creates none. Passes keep a reference.
 ///
 ///        A compute pipeline's key is its shader path and entry point; a graphics pipeline's, its stages and the
 ///        rhi::Pipeline::GraphicsDesc fields that decide it (detail::graphicsPipelineKey): not its name, so the first
-///        pass to ask names it. The library binds to the device of its first lookup; every later one passes the same.
+///        pass to ask names it. A sampler's key is its rhi::Sampler::Desc without the name (detail::samplerKey), and
+///        the library frees its samplers when it goes. The library binds to the device of its first lookup; every later
+///        one passes the same.
 class PipelineLibrary
 {
 public:
@@ -41,6 +43,11 @@ public:
     [[nodiscard]] auto graphics(rhi::Device& device, std::string_view shaderPath, const rhi::Pipeline::GraphicsDesc& desc)
         -> std::expected<const rhi::Pipeline*, render_graph::Error>;
 
+    /// @brief The sampler of 'desc', created if missing (named by the first pass to ask).
+    /// @return Valid while the library lives.
+    [[nodiscard]] auto sampler(rhi::Device& device, const rhi::Sampler::Desc& desc)
+        -> std::expected<rhi::SamplerDescriptor, render_graph::Error>;
+
     /// @brief The BRDF lookup table (Ibl::brdfLut), computed on the first call, which also creates the Ibl that
     ///        computes it; later calls return the same texture and submit nothing.
     [[nodiscard]] auto brdfLut(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>;
@@ -59,7 +66,8 @@ private:
     auto bind(rhi::Device& device) -> void;
 
     rhi::Device* m_device{ nullptr };
-    std::unordered_map<std::string, rhi::Pipeline> m_pipelines; // By key; nodes keep their address
+    std::unordered_map<std::string, rhi::Pipeline> m_pipelines;     // By key; nodes keep their address
+    std::unordered_map<std::string, rhi::SamplerHandle> m_samplers; // By key; freed by the destructor
     std::optional<Ibl> m_ibl;
     std::shared_ptr<assets::Texture> m_brdfLut;
     std::shared_ptr<assets::Texture> m_blackCube;
@@ -77,4 +85,7 @@ export namespace aegis::render_passes::detail
 ///        stages' code).
 [[nodiscard]] auto graphicsPipelineKey(const rhi::Pipeline::GraphicsDesc& desc, std::span<const ShaderEntry> stages)
     -> std::string;
+
+/// @brief The key of a sampler in a PipelineLibrary: every field of 'desc' but its name.
+[[nodiscard]] auto samplerKey(const rhi::Sampler::Desc& desc) -> std::string;
 }

@@ -33,12 +33,6 @@ TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations,
 {
 }
 
-TemporalAaPass::~TemporalAaPass()
-{
-    if (m_sampler)
-        m_samplerDevice->free(*m_sampler);
-}
-
 auto TemporalAaPass::name() const -> std::string_view
 {
     return "Temporal AA";
@@ -53,15 +47,14 @@ auto TemporalAaPass::createResources(render_graph::ResourcePool& pool) -> std::e
     m_pipeline = *pipeline;
 
     // Bilinear, for the Catmull-Rom filter's taps between texels.
-    auto sampler = device.createSampler({
-        .name = "TemporalAaSampler",
-        .addressMode = rhi::SamplerAddressMode::ClampToEdge,
-        .maxAnisotropy = 1.0f,
-    });
+    auto sampler = m_pipelines.sampler(device, {
+                                                   .name = "TemporalAaSampler",
+                                                   .addressMode = rhi::SamplerAddressMode::ClampToEdge,
+                                                   .maxAnisotropy = 1.0f,
+                                               });
     if (!sampler)
-        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the temporal AA sampler", sampler.error());
+        return std::unexpected{ sampler.error() };
     m_sampler = *sampler;
-    m_samplerDevice = &device;
     return {};
 }
 
@@ -80,7 +73,7 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
         .sceneColor = pool.storageDescriptor(m_sceneColor),
         .depth = sampled(m_depth),
         .motion = sampled(m_motion),
-        .history = { sampled(m_history), device.get(*m_sampler).descriptor() },
+        .history = { sampled(m_history), m_sampler },
         .historyWeight = detail::historyWeight(pool.isFresh(m_temporalColor), cut, m_settings),
     });
     const auto extent = pool.extent(m_temporalColor);
@@ -189,12 +182,6 @@ BloomPass::BloomPass(render_graph::ResourceDeclarations& declarations, const Fra
 {
 }
 
-BloomPass::~BloomPass()
-{
-    if (m_sampler)
-        m_samplerDevice->free(*m_sampler);
-}
-
 auto BloomPass::name() const -> std::string_view
 {
     return "Bloom";
@@ -215,15 +202,14 @@ auto BloomPass::createResources(render_graph::ResourcePool& pool) -> std::expect
         *pipeline = *found;
     }
 
-    auto sampler = device.createSampler({
-        .name = "BloomSampler",
-        .addressMode = rhi::SamplerAddressMode::ClampToEdge,
-        .maxAnisotropy = 1.0f,
-    });
+    auto sampler = m_pipelines.sampler(device, {
+                                                   .name = "BloomSampler",
+                                                   .addressMode = rhi::SamplerAddressMode::ClampToEdge,
+                                                   .maxAnisotropy = 1.0f,
+                                               });
     if (!sampler)
-        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the bloom sampler", sampler.error());
+        return std::unexpected{ sampler.error() };
     m_sampler = *sampler;
-    m_samplerDevice = &device;
     return {};
 }
 
@@ -233,7 +219,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
     const auto view = [&](std::uint32_t mip) { return pool.mipView(m_bloom, mip); };
     const auto storage = [&](std::uint32_t mip) { return *device.get(view(mip)).storageDescriptor(); };
     const auto sampled = [&](std::uint32_t mip) {
-        return rhi::TextureDescriptor{ *device.get(view(mip)).sampledDescriptor(), device.get(*m_sampler).descriptor() };
+        return rhi::TextureDescriptor{ *device.get(view(mip)).sampledDescriptor(), m_sampler };
     };
     const auto mipExtent = [&](std::uint32_t mip) { return device.get(view(mip)).extent(); };
     const auto dispatchMip = [&](std::uint32_t mip) {

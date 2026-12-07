@@ -36,7 +36,6 @@ public:
     /// @param view The index of the view in FrameScene::views whose camera cut resets its history.
     TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings, std::uint32_t view = 0);
-    ~TemporalAaPass() override;
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -52,9 +51,8 @@ private:
     render_graph::ResourceId m_depth;
     render_graph::ResourceId m_motion;
     render_graph::ResourceId m_temporalColor;
-    render_graph::ResourceId m_history;      // The previous frame's "TemporalColor"
-    rhi::Device* m_samplerDevice{ nullptr }; // Frees m_sampler
-    std::optional<rhi::SamplerHandle> m_sampler;
+    render_graph::ResourceId m_history; // The previous frame's "TemporalColor"
+    rhi::SamplerDescriptor m_sampler{}; // The library's
     const rhi::Pipeline* m_pipeline{ nullptr };
 };
 
@@ -110,7 +108,6 @@ public:
     /// @param settings Read while recording, never copied; it must outlive the pass.
     BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings);
-    ~BloomPass() override;
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -123,8 +120,7 @@ private:
     Settings& m_settings;
     render_graph::ResourceId m_temporalColor;
     render_graph::ResourceId m_bloom;
-    rhi::Device* m_samplerDevice{ nullptr }; // Frees m_sampler
-    std::optional<rhi::SamplerHandle> m_sampler;
+    rhi::SamplerDescriptor m_sampler{}; // The library's
     const rhi::Pipeline* m_threshold{ nullptr };
     const rhi::Pipeline* m_downsample{ nullptr };
     const rhi::Pipeline* m_upsample{ nullptr };
