@@ -70,7 +70,7 @@ The full body is written before work on it starts.
 - `needs-gpu` when the verification needs a real GPU (the reference images, a windowed run or Windows
   input, which CI's lavapipe job doesn't cover and cloud sessions can't run);
 - `needs-design` for an open decision only the owner can make;
-- `idea` for an unplanned nice-to-have, which goes to `Backlog`.
+- `idea` for an unplanned nice-to-have, which stays in the backlog (no milestone).
 
 ## Commands
 
@@ -78,7 +78,7 @@ Create issues in dependency order, blockers first, so the relations can name rea
 
     gh issue create --title "<title>" --label <label> --label <label> --milestone "<milestone>" --body-file <file>
 
-Rewrite an existing issue (an outline written out, a Backlog issue taken into a milestone):
+Drop `--milestone` for a backlog issue. Rewrite an existing issue (an outline written out, a backlog issue taken into a milestone):
 
     gh issue edit <n> --milestone "<milestone>" --body-file <file>
 

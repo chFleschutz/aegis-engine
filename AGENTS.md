@@ -174,7 +174,7 @@ CMake or CI). Docs-only changes may be committed to `main` directly: a change th
 checks (how to push one from a worktree: `docs/agent-notes.md`).
 
 **Planned work:** GitHub issues are the work items, grouped into milestones, with "Blocked by"
-relations; `/implement <issue>` takes one to an open PR, and `/report-issue` and `/plan-milestone`
+relations; an open issue with no milestone is in the backlog (there is no backlog milestone); `/implement <issue>` takes one to an open PR, and `/report-issue` and `/plan-milestone`
 file them. **The assignee is the status:** whoever starts an item assigns it (`gh issue edit <n>
 --add-assignee @me`), and an assigned issue is taken. Leave `needs-design` (an open decision) and
 `idea` issues alone unless the owner asks; never run two items with the same `area/*` label in

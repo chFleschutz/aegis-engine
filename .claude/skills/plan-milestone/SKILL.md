@@ -6,7 +6,7 @@ disable-model-invocation: true
 allowed-tools: Bash(gh issue view *), Bash(gh issue list *), Bash(gh issue create *), Bash(gh issue edit *), Bash(gh label list*), Bash(gh api repos/*/milestones*), Bash(gh api repos/*/issues/*), Bash(gh api --method POST repos/*/issues/*/dependencies/blocked_by *), Read, Write, Grep, Glob
 ---
 
-Plan milestones by the [milestone rules](#milestone-rules): any number open beside `Backlog`, with no
+Plan milestones by the [milestone rules](#milestone-rules): any number open, with no
 stages, worked in parallel where their areas don't overlap. Pick the branch by `$ARGUMENTS`:
 
 | `$ARGUMENTS` | Branch |
@@ -17,7 +17,8 @@ stages, worked in parallel where their areas don't overlap. Pick the branch by `
 
 ## Milestone rules
 
-- Any number of milestones may be open beside `Backlog`, which never closes. A milestone has no stage
+- Any number of milestones may be open. An open issue with no milestone is in the **backlog**; there
+  is no backlog milestone. A milestone has no stage
   or slot: it is open until its "done when" is met. Titles are `M<n>: <name>`, each `n` one past the
   highest ever used; the numbers are IDs, not the working order.
 - **Areas decide what runs in parallel.** A milestone's areas are the `area/*` labels of its issues.
@@ -31,17 +32,18 @@ stages, worked in parallel where their areas don't overlap. Pick the branch by `
 - Once a milestone's first item has started, its scope is frozen: an issue joins it only if its
   "done when" can't be met without it (a bug the milestone's own work caused, a missing
   prerequisite). Anything else, a related follow-up or a new feature included, goes to another open
-  milestone whose target it serves, or to `Backlog`. `Backlog` bugs may be worked at any time without
+  milestone whose target it serves, or stays in the backlog. Backlog bugs may be worked at any time without
   joining a milestone.
 - Once "done when" is met the milestone closes, even with issues left, which move to another open
-  milestone or `Backlog`.
+  milestone or back to the backlog (`gh issue edit <n> --remove-milestone`).
 - The decisions are ADRs in `docs/adr/`.
 
 ## 1. Gather context
 
 Every branch starts here. Read the open milestones with their descriptions
 (`gh api repos/{owner}/{repo}/milestones --jq '.[] | "\(.number) \(.title)\n\(.description)"'`), their
-issues and the `Backlog` (`gh issue list --milestone "<title>" --json number,title,labels`). For a target or a plan, also read what it leans on:
+issues (`gh issue list --milestone "<title>" --json number,title,labels`) and the backlog
+(`gh issue list --search "no:milestone" --limit 200 --json number,title,labels`). For a target or a plan, also read what it leans on:
 the design docs and ADRs it cites, `GLOSSARY.md` for names, and enough of the code to know what
 exists. Branches that draft issues read [`ISSUE-FORMAT.md`](ISSUE-FORMAT.md).
 
@@ -49,14 +51,14 @@ Done when you can say, for each piece of the subject, what exists today and what
 
 ## Suggest targets
 
-Collect candidate targets from clusters of `Backlog` issues that
+Collect candidate targets from clusters of backlog issues that
 share an area or a chain of blockers, open `needs-design` issues, and what the open milestones unblock
 once they close. Propose two to four. For each: the target in one line, the result its "done when"
 would check, its areas and the open milestones that share them, why now (what it unblocks or fixes),
-the `Backlog` issues it would take in, and a size in issues. Recommend one, preferring areas no open
+the backlog issues it would take in, and a size in issues. Recommend one, preferring areas no open
 milestone holds.
 
-Done when every `Backlog` cluster of three or more issues appears,
+Done when every backlog cluster of three or more issues appears,
 as a proposal or in one "passed over" line with its reason. When the owner picks one, continue with
 [Plan the target](#plan-the-target).
 
@@ -80,11 +82,11 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
 
    "Done when" describes the result, never the list of issues.
 3. **Draft the issues** (see [Drafting issues](#drafting-issues)): full bodies, or outline bodies
-   when the milestone waits on another one's areas. A `Backlog` issue that is part of the target moves
+   when the milestone waits on another one's areas. A backlog issue that is part of the target moves
    in rather than being duplicated. Aim for five to ten. A target that needs more is two targets: plan
    the first, and propose the second as its own milestone.
 4. **Show and wait.** Present the milestone draft and a numbered list: for each issue its **title**,
-   **blocked by**, what it delivers, size and labels, and whether it is new or moved from `Backlog`. Ask
+   **blocked by**, what it delivers, size and labels, and whether it is new or moved from the backlog. Ask
    whether "done when" is the right bar, whether the granularity is right and whether each blocker
    really gates its issue. Change the drafts until the owner approves them. Create nothing before that OK.
 5. **Create** the milestone, then the issues and their relations ([commands](ISSUE-FORMAT.md#commands)).
@@ -95,7 +97,7 @@ Break the plan path, doc step or issue number after `issues` into full issues, w
 Draft them ([Drafting issues](#drafting-issues), full bodies), then show and wait as in
 [Plan the target](#plan-the-target) step 4, and create them. Each takes the open milestone whose
 target it serves when the plan is that milestone's work (if that milestone has started, only when its
-"done when" can't be met without the issue; say why when you show it), and `Backlog` otherwise. Leave
+"done when" can't be met without the issue; say why when you show it), and no milestone (the backlog) otherwise. Leave
 the source issue as it is.
 
 An **outline issue** is the exception: re-check its milestone's target and "done when" against the
