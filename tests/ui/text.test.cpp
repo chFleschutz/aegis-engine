@@ -1,0 +1,341 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.math;
+import aegis.paths;
+import aegis.ui;
+
+namespace
+{
+using namespace aegis;
+using namespace aegis::ui;
+
+auto interBytes() -> std::vector<std::byte>
+{
+    std::ifstream file{ paths::content() / "fonts/Inter-Regular.ttf", std::ios::binary };
+    REQUIRE(file);
+    std::vector<std::byte> bytes;
+    for (auto it = std::istreambuf_iterator<char>{ file }; it != std::istreambuf_iterator<char>{}; ++it)
+        bytes.push_back(static_cast<std::byte>(*it));
+    return bytes;
+}
+
+auto inter(const FontSettings& settings = {}) -> std::shared_ptr<Font>
+{
+    auto font = Font::create(interBytes(), settings);
+    REQUIRE(font);
+    return *std::move(font);
+}
+
+// The sum of the advances and of the kerning between neighbours of `text` (ASCII), at `fontSize`
+auto advancesAndKerning(Font& font, std::string_view text, float fontSize) -> float
+{
+    float width = 0.0f;
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        if (i > 0)
+            width += font.kerning(static_cast<char32_t>(text[i - 1]), static_cast<char32_t>(text[i]));
+        width += font.glyph(static_cast<char32_t>(text[i])).advance;
+    }
+    return width * fontSize;
+}
+
+auto pixelsOf(const GlyphAtlas& atlas, const AtlasRect& rect) -> std::vector<std::uint8_t>
+{
+    std::vector<std::uint8_t> pixels;
+    for (std::int32_t y = rect.y; y < rect.y + rect.height; ++y)
+    {
+        const auto row = atlas.pixels().subspan(static_cast<std::size_t>(y * atlas.width() + rect.x), static_cast<std::size_t>(rect.width));
+        pixels.insert(pixels.end(), row.begin(), row.end());
+    }
+    return pixels;
+}
+
+auto contains(const AtlasRect& outer, const AtlasRect& inner) -> bool
+{
+    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+}
+
+TEST_SUITE("ui::GlyphAtlas")
+{
+    TEST_CASE("hands out regions apart from each other and records the changed region")
+    {
+        GlyphAtlas atlas{ 16, 16 };
+        CHECK(atlas.takeChangedRegion() == AtlasRect{ .x = 0, .y = 0, .width = 16, .height = 16 });
+        CHECK_FALSE(atlas.takeChangedRegion());
+
+        const AtlasRect a = atlas.allocate(4, 3);
+        const AtlasRect b = atlas.allocate(4, 2);
+        CHECK(a == AtlasRect{ .x = 0, .y = 0, .width = 4, .height = 3 });
+        CHECK(b == AtlasRect{ .x = 5, .y = 0, .width = 4, .height = 2 });
+        // Too wide for the shelf left: the next one starts below the tallest region
+        const AtlasRect c = atlas.allocate(8, 2);
+        CHECK(c == AtlasRect{ .x = 0, .y = 4, .width = 8, .height = 2 });
+
+        atlas.write(b, std::vector<std::uint8_t>(8, 7));
+        atlas.write(c, std::vector<std::uint8_t>(16, 9));
+        CHECK(atlas.takeChangedRegion() == AtlasRect{ .x = 0, .y = 0, .width = 9, .height = 6 });
+        CHECK(atlas.allocate(0, 5).isEmpty());
+    }
+
+    TEST_CASE("grows to twice its height when full and keeps its pixels")
+    {
+        GlyphAtlas atlas{ 8, 8 };
+        const AtlasRect first = atlas.allocate(8, 6);
+        atlas.write(first, std::vector<std::uint8_t>(48, 5));
+        static_cast<void>(atlas.takeChangedRegion());
+
+        const AtlasRect second = atlas.allocate(8, 6);
+        CHECK(atlas.width() == 8);
+        CHECK(atlas.height() == 16);
+        CHECK(second.y == 7);
+        CHECK(pixelsOf(atlas, first) == std::vector<std::uint8_t>(48, 5));
+        CHECK(atlas.takeChangedRegion() == AtlasRect{ .x = 0, .y = 0, .width = 8, .height = 16 });
+    }
+}
+
+TEST_SUITE("ui::Font")
+{
+    TEST_CASE("rejects data that is not a font")
+    {
+        const std::string text = "this is not a font file at all";
+        std::vector<std::byte> bytes(text.size());
+        std::ranges::transform(text, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+        const auto font = Font::create(std::move(bytes));
+        REQUIRE_FALSE(font);
+        CHECK(font.error().code == ErrorCode::InvalidFont);
+    }
+
+    TEST_CASE("reads the face's metrics and holds Latin-1 once made")
+    {
+        auto font = inter();
+        CHECK(font->ascent() > 0.0f);
+        CHECK(font->descent() < 0.0f);
+        CHECK(font->lineHeight() >= font->ascent() - font->descent());
+        CHECK(font->hasGlyph(U'A'));
+        CHECK_FALSE(font->hasGlyph(U'\U0001F600'));
+
+        // Latin-1 is in the atlas already: asking for its glyphs changes nothing
+        static_cast<void>(font->atlas().takeChangedRegion());
+        CHECK_FALSE(font->glyph(U'A').atlasRect.isEmpty());
+        CHECK_FALSE(font->glyph(U'é').atlasRect.isEmpty());
+        CHECK(font->glyph(U' ').atlasRect.isEmpty());
+        CHECK_FALSE(font->atlas().takeChangedRegion());
+    }
+
+    TEST_CASE("renders a codepoint the font lacks as its missing glyph")
+    {
+        auto font = inter();
+        CHECK(font->glyph(U'\U0001F600').index == 0);
+        CHECK(&font->glyph(U'\U0001F600') == &font->glyph(U'\U0001F601'));
+    }
+
+    TEST_CASE("adds a glyph outside Latin-1 to the atlas the first time text asks for it")
+    {
+        auto font = inter();
+        static_cast<void>(font->atlas().takeChangedRegion());
+
+        const TextLayout layout = TextLayout::create(*font, { .text = "\xC4\x80", .fontSize = 20.0f }); // U+0100
+        REQUIRE(layout.glyphs.size() == 1);
+        CHECK(layout.glyphs[0].codepoint == U'Ā');
+        const AtlasRect added = font->glyph(U'Ā').atlasRect;
+        CHECK_FALSE(added.isEmpty());
+        CHECK(layout.glyphs[0].atlasRect == added);
+        CHECK(font->atlas().takeChangedRegion() == added);
+        CHECK(std::ranges::any_of(pixelsOf(font->atlas(), added), [](std::uint8_t value) { return value > 128; }));
+    }
+
+    TEST_CASE("grows a full atlas and keeps the glyphs it holds")
+    {
+        auto font = inter({ .atlasWidth = 256, .atlasHeight = 256 });
+        const AtlasRect a = font->glyph(U'A').atlasRect;
+        const std::vector<std::uint8_t> before = pixelsOf(font->atlas(), a);
+        // The glyph has its distance field in the atlas already, through the growths Latin-1 needed
+        REQUIRE(std::ranges::any_of(before, [](std::uint8_t value) { return value > 128; }));
+        const std::int32_t height = font->atlas().height();
+
+        for (char32_t codepoint = 0x100; codepoint < 0x2000 && font->atlas().height() == height; ++codepoint)
+            static_cast<void>(font->glyph(codepoint));
+
+        CHECK(font->atlas().width() == 256);
+        CHECK(font->atlas().height() == height * 2);
+        CHECK(font->glyph(U'A').atlasRect == a);
+        CHECK(pixelsOf(font->atlas(), a) == before);
+        CHECK(font->atlas().takeChangedRegion() == AtlasRect{ .x = 0, .y = 0, .width = 256, .height = height * 2 });
+    }
+}
+
+TEST_SUITE("ui::TextLayout")
+{
+    TEST_CASE("measures a line as the sum of its advances and kerning")
+    {
+        auto font = inter();
+        // Inter kerns these pairs in a lookup stb_truetype reads, so the kerning is part of what is measured
+        REQUIRE(font->kerning(U'7', U'5') != 0.0f);
+        REQUIRE(font->kerning(U'.', U'5') != 0.0f);
+        const TextLayout layout = TextLayout::create(*font, { .text = "Wave 7.5 of 75", .fontSize = 32.0f });
+        CHECK(layout.size.x == doctest::Approx(advancesAndKerning(*font, "Wave 7.5 of 75", 32.0f)));
+        CHECK(layout.size.y == doctest::Approx(font->lineHeight() * 32.0f));
+        CHECK(layout.lineCount == 1);
+        CHECK(layout.glyphs.size() == 11); // The spaces have no quad
+    }
+
+    TEST_CASE("measures empty text as one line high and zero wide")
+    {
+        auto font = inter();
+        const TextLayout layout = TextLayout::create(*font, { .text = "", .fontSize = 10.0f });
+        CHECK(layout.size == math::Float2{ 0.0f, font->lineHeight() * 10.0f });
+        CHECK(layout.lineCount == 1);
+        CHECK(layout.glyphs.empty());
+    }
+
+    TEST_CASE("starts a new line at a line break")
+    {
+        auto font = inter();
+        const TextLayout layout = TextLayout::create(*font, { .text = "ab\ncd", .fontSize = 10.0f });
+        CHECK(layout.lineCount == 2);
+        REQUIRE(layout.glyphs.size() == 4);
+        CHECK(layout.glyphs[2].rect.position.x == doctest::Approx(layout.glyphs[0].rect.position.x + 0.0f).epsilon(0.5));
+        CHECK(layout.glyphs[2].rect.top() - layout.glyphs[0].rect.top() == doctest::Approx(font->lineHeight() * 10.0f).epsilon(0.05));
+    }
+
+    TEST_CASE("wraps at the last space before the width")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        const float width = advancesAndKerning(*font, "one two", fontSize) + 1.0f;
+        const TextLayout layout = TextLayout::create(*font, { .text = "one two three", .fontSize = fontSize, .box = { width, 0.0f }, .wrap = true });
+        CHECK(layout.lineCount == 2);
+        CHECK(layout.size.x == doctest::Approx(advancesAndKerning(*font, "one two", fontSize)));
+        // "three" starts the second line at the left edge
+        REQUIRE(layout.glyphs.size() == 11);
+        const GlyphQuad& t = layout.glyphs[6];
+        CHECK(t.codepoint == U't');
+        CHECK(t.rect.left() < fontSize * 0.2f);
+        CHECK(t.rect.top() > layout.glyphs[0].rect.top() + font->lineHeight() * fontSize * 0.5f);
+
+        // A word wider than the box stays whole
+        const TextLayout narrow = TextLayout::create(*font, { .text = "unbreakable", .fontSize = fontSize, .box = { 10.0f, 0.0f }, .wrap = true });
+        CHECK(narrow.lineCount == 1);
+        CHECK(narrow.size.x > 10.0f);
+
+        // Spaces before the first word don't break the line before it
+        const TextLayout indented = TextLayout::create(*font, { .text = "  unbreakable", .fontSize = fontSize, .box = { 10.0f, 0.0f }, .wrap = true });
+        CHECK(indented.lineCount == 1);
+    }
+
+    TEST_CASE("ends a line wider than the box with an ellipsis")
+    {
+        auto font = inter();
+        const TextLayout layout = TextLayout::create(*font, { .text = "Hello wonderful world", .fontSize = 20.0f, .box = { 100.0f, 0.0f }, .ellipsis = true });
+        CHECK(layout.elided);
+        CHECK(layout.lineCount == 1);
+        CHECK(layout.size.x <= 100.0f);
+        REQUIRE_FALSE(layout.glyphs.empty());
+        CHECK(layout.glyphs.front().codepoint == U'H');
+        CHECK(layout.glyphs.back().codepoint == U'…');
+
+        // Text that fits keeps all of it
+        const TextLayout fits = TextLayout::create(*font, { .text = "Hi", .fontSize = 20.0f, .box = { 100.0f, 0.0f }, .ellipsis = true });
+        CHECK_FALSE(fits.elided);
+        CHECK(fits.glyphs.size() == 2);
+    }
+
+    TEST_CASE("drops the lines below the box's height and ends the last one with an ellipsis")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        const float lineHeight = font->lineHeight() * fontSize;
+        const TextLayout layout = TextLayout::create(*font, { .text = "one two three four five six", .fontSize = fontSize, .box = { 80.0f, lineHeight * 2.0f }, .wrap = true, .ellipsis = true });
+        CHECK(layout.elided);
+        CHECK(layout.lineCount == 2);
+        CHECK(layout.size.y == doctest::Approx(lineHeight * 2.0f));
+        CHECK(layout.glyphs.back().codepoint == U'…');
+    }
+
+    TEST_CASE("centers the lines in the box")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        const math::Float2 box{ 200.0f, 100.0f };
+        const TextLayout start = TextLayout::create(*font, { .text = "Hi", .fontSize = fontSize, .box = box });
+        const TextLayout centered = TextLayout::create(*font, { .text = "Hi", .fontSize = fontSize, .box = box, .horizontalAlign = HorizontalAlign::Center, .verticalAlign = VerticalAlign::Center });
+        REQUIRE(centered.glyphs.size() == start.glyphs.size());
+        const float shiftX = (box.x - start.size.x) * 0.5f;
+        const float shiftY = (box.y - start.size.y) * 0.5f;
+        for (std::size_t i = 0; i < start.glyphs.size(); ++i)
+        {
+            CHECK(centered.glyphs[i].rect.left() == doctest::Approx(start.glyphs[i].rect.left() + shiftX));
+            CHECK(centered.glyphs[i].rect.top() == doctest::Approx(start.glyphs[i].rect.top() + shiftY));
+        }
+
+        const TextLayout ended = TextLayout::create(*font, { .text = "Hi", .fontSize = fontSize, .box = box, .horizontalAlign = HorizontalAlign::End, .verticalAlign = VerticalAlign::Bottom });
+        CHECK(ended.glyphs[0].rect.left() == doctest::Approx(start.glyphs[0].rect.left() + box.x - start.size.x));
+        CHECK(ended.glyphs[0].rect.top() == doctest::Approx(start.glyphs[0].rect.top() + box.y - start.size.y));
+    }
+
+    TEST_CASE("shows invalid UTF-8 as U+FFFD")
+    {
+        CHECK(decodeUtf8("a\xC3\xA9\xE2\x80\xA6") == U"aé…");
+        CHECK(decodeUtf8("\xFF") == U"�");
+        CHECK(decodeUtf8("\xC0\xAF") == U"��");      // Overlong
+        CHECK(decodeUtf8("\xED\xA0\x80") == U"���"); // A surrogate
+        CHECK(decodeUtf8("\xE2\x80") == U"��");      // Cut short
+
+        auto font = inter();
+        const TextLayout layout = TextLayout::create(*font, { .text = "\xFF", .fontSize = 20.0f });
+        REQUIRE(layout.glyphs.size() == 1);
+        CHECK(layout.glyphs[0].codepoint == U'�');
+    }
+}
+
+TEST_SUITE("ui::Label")
+{
+    TEST_CASE("has its text's measured size as its minimum size")
+    {
+        const auto& font = ControlTree::defaultFont();
+        REQUIRE(font);
+        ControlTree tree{ ScaleSettings{ .mode = ScaleMode::Dpi } };
+        auto& label = tree.root().emplaceChild<Label>("Score: 1200");
+        label.setFontSize(24.0f);
+        tree.layout({ 800.0f, 600.0f });
+
+        const math::Float2 measured = TextLayout::create(*font, { .text = "Score: 1200", .fontSize = 24.0f }).size;
+        CHECK(label.minimumSize().x == doctest::Approx(measured.x));
+        CHECK(label.minimumSize().y == doctest::Approx(measured.y));
+        CHECK(label.rect().size.x == doctest::Approx(measured.x));
+        CHECK(label.textLayout().size.x == doctest::Approx(measured.x));
+
+        // A change of text lays it out again
+        label.setText("Score: 1200000");
+        tree.layout({ 800.0f, 600.0f });
+        CHECK(label.minimumSize().x > measured.x);
+    }
+
+    TEST_CASE("measures one line high and zero wide when empty")
+    {
+        ControlTree tree{ ScaleSettings{ .mode = ScaleMode::Dpi } };
+        auto& label = tree.root().emplaceChild<Label>();
+        tree.layout({ 800.0f, 600.0f });
+        CHECK(label.minimumSize().x == 0.0f);
+        CHECK(label.minimumSize().y == doctest::Approx(ControlTree::defaultFont()->lineHeight() * label.fontSize()));
+    }
+
+    TEST_CASE("has no minimum width when it wraps, and the height of its wrapped text")
+    {
+        ControlTree tree{ ScaleSettings{ .mode = ScaleMode::Dpi } };
+        auto& label = tree.root().emplaceChild<Label>("one two three four five six seven");
+        label.setWrap(true);
+        label.setAnchors(AnchorPreset::TopWide);
+        label.setOffsets({ .left = 0.0f, .top = 0.0f, .right = -700.0f, .bottom = 0.0f });
+        tree.layout({ 800.0f, 600.0f });
+        // The second layout wraps at the width the first gave it
+        tree.layout({ 800.0f, 600.0f });
+
+        CHECK(label.minimumSize().x == 0.0f);
+        CHECK(label.rect().size.x == doctest::Approx(100.0f));
+        CHECK(label.textLayout().lineCount > 1);
+        CHECK(label.minimumSize().y == doctest::Approx(label.textLayout().size.y));
+    }
+}

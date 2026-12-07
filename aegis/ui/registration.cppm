@@ -4,6 +4,7 @@ import aegis.math;
 import aegis.reflect;
 import :control;
 import :error;
+import :text_layout;
 
 export template<>
 struct aegis::reflect::EnumNames<aegis::ui::SizeAlign>
@@ -13,6 +14,26 @@ struct aegis::reflect::EnumNames<aegis::ui::SizeAlign>
         { "Start", aegis::ui::SizeAlign::Start },
         { "Center", aegis::ui::SizeAlign::Center },
         { "End", aegis::ui::SizeAlign::End },
+    });
+};
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::HorizontalAlign>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::HorizontalAlign>>({
+        { "Start", aegis::ui::HorizontalAlign::Start },
+        { "Center", aegis::ui::HorizontalAlign::Center },
+        { "End", aegis::ui::HorizontalAlign::End },
+    });
+};
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::VerticalAlign>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::VerticalAlign>>({
+        { "Top", aegis::ui::VerticalAlign::Top },
+        { "Center", aegis::ui::VerticalAlign::Center },
+        { "Bottom", aegis::ui::VerticalAlign::Bottom },
     });
 };
 
@@ -120,7 +141,7 @@ template<std::derived_from<Control> T>
     return builder;
 }
 
-// Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin and Center.
+// Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center and Label.
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 // Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when

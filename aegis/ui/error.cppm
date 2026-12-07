@@ -10,6 +10,7 @@ enum class ErrorCode
     NotConstructible, // The control type cannot be created by name (it is not default constructible)
     NotInTree,        // The control is not part of this control tree
     InvalidMove,      // A move that would break the tree: the root, or a control into itself or its descendants
+    InvalidFont,      // The data is not a font stb_truetype can read, or the font settings are not usable
 };
 
 struct Error

@@ -303,3 +303,130 @@ TEST_SUITE("world::World update modes")
         CHECK(registry.get<aegis::CameraMatrices>(camera).view[0, 3] != 0.0f);
     }
 }
+
+namespace
+{
+// Records the deltas its onUpdate gets and counts its fixed steps, in a log the test owns
+class Pacer : public System
+{
+public:
+    struct Log
+    {
+        std::vector<float> deltas;
+        int steps{ 0 };
+    };
+
+    explicit Pacer(Log& log) :
+        m_log(log)
+    {
+    }
+
+    void onUpdate(Registry&, float deltaSeconds) override { m_log.deltas.push_back(deltaSeconds); }
+    void onFixedUpdate(Registry&, float) override { ++m_log.steps; }
+
+private:
+    Log& m_log;
+};
+
+// A world with a Pacer and steps of 0.25 s
+struct PacedWorld
+{
+    PacedWorld()
+    {
+        scene.addSystem<Pacer>(log);
+        scene.fixedStep().setStep(0.25f);
+    }
+
+    Pacer::Log log;
+    World scene;
+};
+}
+
+TEST_SUITE("world::World time scale")
+{
+    TEST_CASE("a world runs at a time scale of 1 by default")
+    {
+        PacedWorld w;
+        CHECK(w.scene.timeScale() == 1.0f);
+        w.scene.update(0.5f);
+        CHECK(w.scene.time().timeScale == 1.0f);
+        CHECK(w.scene.time().deltaSeconds == 0.5f);
+        CHECK(w.scene.time().unscaledDeltaSeconds == 0.5f);
+        CHECK(w.log.steps == 2);
+    }
+
+    TEST_CASE("at a time scale of 0 a world runs no fixed steps and its systems update with a delta of 0")
+    {
+        PacedWorld w;
+        w.scene.update(0.125f); // Gathers half a step
+        w.scene.setTimeScale(0.0f);
+        w.scene.update(1.0f);
+        w.scene.update(1.0f);
+
+        CHECK(w.log.steps == 0);
+        CHECK(w.log.deltas == std::vector<float>{ 0.125f, 0.0f, 0.0f });
+        const auto& time = w.scene.time();
+        CHECK(time.deltaSeconds == 0.0f);
+        CHECK(time.unscaledDeltaSeconds == 1.0f);
+        CHECK(time.timeScale == 0.0f);
+        CHECK(time.elapsedSeconds == 0.125);
+        CHECK(time.frame == 3);
+        CHECK(time.steps == 0);
+        CHECK(time.alpha == 0.5f); // The half step waits for the world to run again
+    }
+
+    TEST_CASE("at a time scale of 0.5 half the fixed steps run over the same frames")
+    {
+        PacedWorld full;
+        PacedWorld half;
+        half.scene.setTimeScale(0.5f);
+        for (int frame = 0; frame < 8; ++frame)
+        {
+            full.scene.update(0.25f);
+            half.scene.update(0.25f);
+        }
+
+        CHECK(full.log.steps == 8);
+        CHECK(half.log.steps == 4);
+        CHECK(half.scene.time().deltaSeconds == 0.125f);
+        CHECK(half.scene.time().unscaledDeltaSeconds == 0.25f);
+        CHECK(half.scene.time().elapsedSeconds == 1.0);
+    }
+
+    TEST_CASE("a new time scale applies from the next update")
+    {
+        PacedWorld w;
+        w.scene.update(0.25f);
+        w.scene.setTimeScale(0.0f);
+        CHECK(w.scene.time().timeScale == 1.0f); // This update's
+        CHECK(w.scene.time().deltaSeconds == 0.25f);
+        w.scene.update(0.25f);
+        CHECK(w.scene.time().timeScale == 0.0f);
+        CHECK(w.log.steps == 1);
+    }
+
+    TEST_CASE("a negative or NaN time scale is clamped to 0 with a warning")
+    {
+        std::vector<std::string> warnings;
+        aegis::log::setSink([&warnings](const aegis::log::Message& message) { warnings.emplace_back(message.text); });
+        World scene;
+        scene.setTimeScale(-2.0f);
+        const float negative = scene.timeScale();
+        scene.setTimeScale(std::numeric_limits<float>::quiet_NaN());
+        aegis::log::setSink({});
+
+        CHECK(negative == 0.0f);
+        CHECK(scene.timeScale() == 0.0f); // NaN, too
+        CHECK(warnings.size() == 2);
+    }
+
+    TEST_CASE("reset sets the time scale back to 1 and keeps the time")
+    {
+        PacedWorld w;
+        w.scene.setTimeScale(0.0f);
+        w.scene.update(0.5f);
+        w.scene.reset(); // A reloaded scene must not stay paused
+        CHECK(w.scene.timeScale() == 1.0f);
+        CHECK(w.scene.time().frame == 1);
+    }
+}

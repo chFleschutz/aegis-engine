@@ -61,6 +61,13 @@ public:
     /// @brief The length of the world's fixed steps (default 1/60 s) and the most one update runs (default 8)
     /// @note reset() keeps it, with the time gathered towards the next step.
     [[nodiscard]] auto fixedStep() -> FixedStep& { return m_fixedStep; }
+    /// @brief The factor the world's frame deltas run at from its next update on (1 by default): it scales the delta
+    ///        before the fixed steps advance and before it reaches Time and the systems, so 0 pauses the simulation
+    ///        while systems and scripts still update, with a delta of 0
+    /// @note A negative scale (or NaN) is clamped to 0, with a warning. The scale is run-time state: no scene file
+    ///       saves it, and reset() sets it back to 1, so a reset world never stays paused.
+    void setTimeScale(float scale);
+    [[nodiscard]] auto timeScale() const -> float { return m_timeScale; }
     /// @brief The entity with the MainCamera tag, the first ambient light and the first directional light
     /// @note These are queries, not stored entities: they read as null once the entity is destroyed
     ///       (or loses the component), and a scene file needs no special case for them.
@@ -90,13 +97,15 @@ public:
     /// @brief Swaps the event queues, applies the deferred commands, advances the time, then runs the systems of
     ///        'mode' phase by phase
     /// @note In UpdateMode::Play, Phase::FixedUpdate runs every system's onFixedUpdate once per fixed step the
-    ///       frame completes (FixedStep::advance); Edit runs no steps.
+    ///       frame completes (FixedStep::advance); Edit runs no steps, and neither does a time scale of 0. The
+    ///       systems get 'deltaSeconds' times the time scale.
     void update(float deltaSeconds, UpdateMode mode = UpdateMode::Play);
 
     /// @brief Empties the scene: the systems end what they run (scripts get onDestroy) while the
     ///        entities still exist, then every entity and then every system is removed
     /// @note Slots, StableIds, the events and the registry's destroy listeners go with the entities. The scene can be
-    ///       filled again afterwards (systems included).
+    ///       filled again afterwards (systems included). The time scale goes back to 1; the clock, the time and the
+    ///       fixed step stay.
     void reset();
 
 private:
@@ -112,5 +121,6 @@ private:
     std::vector<std::unique_ptr<System>> m_systems;
     core::FrameClock m_clock{ core::FrameClock::clamped() };
     FixedStep m_fixedStep;
+    float m_timeScale{ 1.0f };
 };
 }
