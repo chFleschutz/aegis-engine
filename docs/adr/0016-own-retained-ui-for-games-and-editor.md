@@ -68,6 +68,6 @@ the editor's property model and undo stack work on reflected types, not entities
 ([#669](https://github.com/chFleschutz/aegis-engine/issues/669)), text ([#670](https://github.com/chFleschutz/aegis-engine/issues/670)),
 themes ([#671](https://github.com/chFleschutz/aegis-engine/issues/671)), input ([#672](https://github.com/chFleschutz/aegis-engine/issues/672)),
 the canvas pass ([#673](https://github.com/chFleschutz/aegis-engine/issues/673)), the time scale
-([#674](https://github.com/chFleschutz/aegis-engine/issues/674)), `UiCanvas` ([#675](https://github.com/chFleschutz/aegis-engine/issues/675)),
+([#674](https://github.com/chFleschutz/aegis-engine/issues/674)), `UiCanvas` ([#675](https://github.com/chFleschutz/aegis-engine/issues/675)), canvas input ([#721](https://github.com/chFleschutz/aegis-engine/issues/721)),
 the editor viewport ([#676](https://github.com/chFleschutz/aegis-engine/issues/676)) and the gameplay HUD
 ([#534](https://github.com/chFleschutz/aegis-engine/issues/534)).
