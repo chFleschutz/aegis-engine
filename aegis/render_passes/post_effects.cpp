@@ -293,60 +293,6 @@ auto BloomPass::settings() -> std::optional<render_graph::PassSettings>
     return render_graph::PassSettings{ .type = *type, .object = &m_settings };
 }
 
-// Transparent ----------------------------------------------------------------------------------------
-
-TransparentPass::TransparentPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
-    PipelineLibrary& pipelines, std::uint32_t view) :
-    m_scene{ scene },
-    m_pipelines{ pipelines },
-    m_view{ view },
-    m_sceneColor{ declarations.addReference(names::sceneColor, render_graph::access::colorAttachment) },
-    m_depth{ declarations.addReference(names::depth, render_graph::access::depthRead) },
-    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) }
-{
-}
-
-auto TransparentPass::name() const -> std::string_view
-{
-    return "Transparent";
-}
-
-auto TransparentPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
-{
-    const std::array colorAttachments{ rhi::Pipeline::ColorAttachment{ .format = pool.format(m_sceneColor) } };
-    return m_renderSystems.createResources(m_pipelines, pool.device(), { colorAttachments, pool.format(m_depth) });
-}
-
-auto TransparentPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected<void, render_graph::Error>
-{
-    return m_renderSystems.prepare(m_scene.current());
-}
-
-auto TransparentPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
-{
-    const auto& cmd = frameInfo.cmd;
-    std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
-    cmd.beginRendering({
-        .colorAttachments = colorAttachments,
-        .depthAttachment = rhi::Attachment::depthReadOnly(pool.texture(m_depth).view),
-    });
-    cmd.setViewport(pool.extent(m_depth));
-    cmd.setScissor(pool.extent(m_depth));
-
-    const auto& scene = m_scene.current();
-    const auto camera = scene.camera(m_view);
-    const RenderContext context{
-        .cmd = cmd,
-        .frameScene = scene,
-        .frameIndex = frameInfo.frameIndex,
-        .camera = pool.bufferAddress(m_cameraData),
-        .view = camera ? camera->view : math::Float4x4::identity(),
-    };
-    m_renderSystems.render(context);
-
-    cmd.endRendering();
-}
-
 // Point lights ---------------------------------------------------------------------------------------
 
 auto PointLightRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)

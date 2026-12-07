@@ -55,6 +55,13 @@ auto StaticMeshRenderSystem::prepare(const FrameScene& frameScene) -> std::expec
 
 auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
 {
+    // The forward technique shades with the view's lights: without a camera or a lighting block it draws nothing.
+    if (m_technique == Technique::Forward && (!context.viewCamera || context.lighting == 0))
+    {
+        m_counts = {};
+        return;
+    }
+
     const auto& instances = context.frameScene.instances;
 
     // Per draw batch, its pipelines (normal, mirrored); null for a batch this system skips or that was not prepared.

@@ -28,7 +28,8 @@ struct DrawCounts
 ///        clockwise one), built for the batch template's surface shader: from cpu_driven/geometry.slang into the
 ///        G-buffer, or depth only for a shadow view; from cpu_driven/forward.slang lit and blended into the scene
 ///        color, with the lighting block of its pass (RenderContext::lighting), back to front by the view depth of each
-///        instance's bounding-sphere centre (RenderContext::view), so the blends compose. Skips, for every technique, an
+///        instance's bounding-sphere centre (RenderContext::view), so the blends compose; forward, it draws nothing without a
+///        camera (RenderContext::viewCamera) or a lighting block. Skips, for every technique, an
 ///        instance whose world bounding sphere (InstanceStore::staticBounds) is outside the view (RenderContext::frustum),
 ///        and draws with the transform the store keeps (InstanceStore::staticTransforms).
 class StaticMeshRenderSystem : public RenderSystem

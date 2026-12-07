@@ -106,12 +106,7 @@
     barrier MainShadow3/Depth: DepthAttachment -> Sampled(Compute)
     barrier SpotShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
-23. Main/Sky Box
-    use    Main/Depth DepthRead
-    use    Main/SceneColor ColorAttachment
-    barrier Main/Depth: DepthAttachment -> DepthRead
-    barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
-24. Main/Forward
+23. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
@@ -124,18 +119,14 @@
     use    MainShadow3/Depth Sampled(Fragment)
     use    SpotShadowAtlas Sampled(Fragment)
     use    Main/SceneColor ColorAttachment
+    barrier Main/Depth: DepthAttachment -> DepthRead
     barrier MainShadow0/Depth: Sampled(Compute) -> Sampled(Fragment)
     barrier MainShadow1/Depth: Sampled(Compute) -> Sampled(Fragment)
     barrier MainShadow2/Depth: Sampled(Compute) -> Sampled(Fragment)
     barrier MainShadow3/Depth: Sampled(Compute) -> Sampled(Fragment)
     barrier SpotShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
-    barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-25. Main/Transparent
-    use    Main/Depth DepthRead
-    use    Main/CameraData ShaderRead
-    use    Main/SceneColor ColorAttachment
-    barrier Main/SceneColor: ColorAttachment -> ColorAttachment
-26. Main/Temporal AA
+    barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
+24. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)
@@ -146,18 +137,18 @@
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-27. Main/Auto Exposure
+25. Main/Auto Exposure
     use    Main/TemporalColor StorageRead(Compute)
     create Main/ExposureHistogram StorageWrite(Compute)
     create Main/Exposure StorageWrite(Compute)
     barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-28. Main/Bloom
+26. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
     create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
-29. Main/Post Processing
+27. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
@@ -165,10 +156,10 @@
     barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
-30. UI
+28. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
-31. Present
+29. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc

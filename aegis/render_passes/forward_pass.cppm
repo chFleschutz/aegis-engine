@@ -5,15 +5,18 @@ import :lighting_pass;
 import :pipeline_library;
 import :render_system;
 import aegis.render_graph;
+import aegis.math;
 import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief Draws lit surfaces into "SceneColor" after the sky, depth tested against "Depth" without writing it: whatever
-///        its render systems draw with the forward technique (StaticMeshRenderSystem's blended draw batches, on both
-///        geometry paths). They shade with the view's lighting block, which its LightingPass wrote this frame
-///        ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light clusters and shadow maps
-///        that block names. It draws nothing without a camera for its view.
+/// @brief Draws into "SceneColor" after lighting, depth tested against "Depth" without writing it, whatever its render
+///        systems draw, in the order they were added: in the default graph the sky (SkyBoxRenderSystem), the blended
+///        surfaces (StaticMeshRenderSystem with the forward technique, on both geometry paths) and the point-light
+///        billboards (PointLightRenderSystem). The blended surfaces shade with the view's lighting block, which its
+///        LightingPass wrote this frame ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light
+///        clusters and shadow maps that block names. Each system decides by itself what it draws without a camera for
+///        the pass's view (RenderContext::viewCamera).
 class ForwardPass : public render_graph::RenderPass
 {
 public:
@@ -51,4 +54,24 @@ private:
     std::vector<render_graph::ResourceId> m_shadowMaps; // The cascades' maps and the spot shadow atlas, as the view has them
     RenderSystems m_renderSystems;
 };
+
+/// @brief Draws the frame's sky box (FrameScene::environment) wherever "Depth" is still clear, behind everything its
+///        pass draws later. It draws nothing without a camera or a sky box.
+class SkyBoxRenderSystem : public RenderSystem
+{
+public:
+    [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
+        -> std::expected<void, render_graph::Error> override;
+    auto render(const RenderContext& context) -> void override;
+
+private:
+    const rhi::Pipeline* m_pipeline{ nullptr };
+};
+}
+
+export namespace aegis::render_passes::detail
+{
+/// @brief The sky box's view-projection (row-major): the camera's rotation only, as the sky is infinitely
+///        far away.
+[[nodiscard]] auto makeSkyBoxViewProjection(const FrameScene::Camera& camera) -> math::Float4x4;
 }
