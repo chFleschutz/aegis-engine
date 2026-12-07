@@ -68,13 +68,6 @@ public:
     /// @param shadow None: the directional light is unshadowed.
     LightingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         Settings& settings, std::uint32_t view = 0, std::optional<ShadowMaps> shadow = std::nullopt);
-    LightingPass(const LightingPass&) = delete;
-    LightingPass(LightingPass&&) = delete;
-    ~LightingPass() override;
-
-    auto operator=(const LightingPass&) -> LightingPass& = delete;
-    auto operator=(LightingPass&&) -> LightingPass& = delete;
-
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
@@ -94,8 +87,7 @@ private:
     std::optional<std::uint32_t> m_shadowView;
     std::array<render_graph::ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
     std::optional<render_graph::ResourceId> m_spotShadowAtlas;              // None without spot shadow views
-    rhi::Device* m_device{ nullptr };
-    std::optional<rhi::SamplerHandle> m_shadowSampler;
+    rhi::SamplerDescriptor m_shadowSampler{};                               // The library's; set with shadow views
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::shared_ptr<assets::Texture> m_brdfLut;   // The library's, not per environment
     std::shared_ptr<assets::Texture> m_blackCube; // The library's: the maps of a scene without an environment

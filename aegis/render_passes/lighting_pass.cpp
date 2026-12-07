@@ -70,12 +70,6 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     }
 }
 
-LightingPass::~LightingPass()
-{
-    if (m_shadowSampler)
-        m_device->free(*m_shadowSampler);
-}
-
 auto LightingPass::name() const -> std::string_view
 {
     return "Lighting";
@@ -102,16 +96,15 @@ auto LightingPass::createResources(render_graph::ResourcePool& pool) -> std::exp
     {
         // A fetch compares the point's depth with the four nearest texels and blends the results: bilinear PCF. A point
         // outside the map is lit without a fetch (lighting::directionalShadow).
-        m_device = &pool.device();
-        auto sampler = m_device->createSampler({
-            .name = "ShadowMapSampler",
-            .mipmapMode = rhi::SamplerMipmapMode::Nearest,
-            .addressMode = rhi::SamplerAddressMode::ClampToEdge,
-            .maxAnisotropy = 1.0f,
-            .compare = rhi::CompareOp::LessOrEqual,
-        });
+        auto sampler = m_pipelines.sampler(pool.device(), {
+                                                              .name = "ShadowMapSampler",
+                                                              .mipmapMode = rhi::SamplerMipmapMode::Nearest,
+                                                              .addressMode = rhi::SamplerAddressMode::ClampToEdge,
+                                                              .maxAnisotropy = 1.0f,
+                                                              .compare = rhi::CompareOp::LessOrEqual,
+                                                          });
         if (!sampler)
-            return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed, "Failed to create the shadow map sampler", sampler.error());
+            return std::unexpected{ sampler.error() };
         m_shadowSampler = *sampler;
     }
     return {};
@@ -126,14 +119,14 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
     if (m_shadowView)
     {
         shadow = detail::ShadowMapInput{ .view = *m_shadowView };
-        const auto sampler = m_device->get(*m_shadowSampler).descriptor();
+        const auto& device = pool.device();
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
         {
             const auto& map = pool.texture(m_shadowMaps[cascade]);
-            shadow->maps[cascade] = { *m_device->get(map.view).sampledDescriptor(), sampler };
+            shadow->maps[cascade] = { *device.get(map.view).sampledDescriptor(), m_shadowSampler };
         }
         if (m_spotShadowAtlas)
-            shadow->spotAtlas = rhi::TextureDescriptor{ *m_device->get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), sampler };
+            shadow->spotAtlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), m_shadowSampler };
     }
     std::optional<detail::LightClusterInput> clusters;
     if (m_settings.clusteredLights)

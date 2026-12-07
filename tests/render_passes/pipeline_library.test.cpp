@@ -9,11 +9,14 @@ namespace
 using aegis::render_passes::ShaderEntry;
 using aegis::render_passes::detail::computePipelineKey;
 using aegis::render_passes::detail::graphicsPipelineKey;
+using aegis::render_passes::detail::samplerKey;
 using aegis::rhi::BlendMode;
 using aegis::rhi::CullMode;
 using aegis::rhi::Format;
 using aegis::rhi::FrontFace;
 using aegis::rhi::Pipeline;
+using aegis::rhi::Sampler;
+using aegis::rhi::SamplerAddressMode;
 using aegis::rhi::ShaderStage;
 
 const std::array stages{
@@ -78,6 +81,37 @@ TEST_SUITE("render_passes::PipelineLibrary")
     TEST_CASE("keys compute and graphics pipelines apart")
     {
         CHECK(computePipelineKey("sky_box.slang.spv", "vertexMain") != graphicsPipelineKey(skyBox(), stages));
+    }
+
+    TEST_CASE("keys a sampler the same whatever its name")
+    {
+        // The temporal AA and bloom passes ask for these: they share one sampler.
+        const Sampler::Desc temporalAa{ .name = "TemporalAaSampler", .addressMode = SamplerAddressMode::ClampToEdge, .maxAnisotropy = 1.0f };
+        const Sampler::Desc bloom{ .name = "BloomSampler", .addressMode = SamplerAddressMode::ClampToEdge, .maxAnisotropy = 1.0f };
+        CHECK(samplerKey(temporalAa) == samplerKey(bloom));
+    }
+
+    TEST_CASE("keys samplers apart by what decides them")
+    {
+        const Sampler::Desc base{ .name = "Base" };
+        std::vector<Sampler::Desc> changed(8, base);
+        changed[0].magFilter = aegis::rhi::Filter::Nearest;
+        changed[1].minFilter = aegis::rhi::Filter::Nearest;
+        changed[2].mipmapMode = aegis::rhi::SamplerMipmapMode::Nearest;
+        changed[3].addressMode = SamplerAddressMode::ClampToEdge;
+        changed[4].maxAnisotropy = 1.0f;
+        changed[5].minLod = 1.0f;
+        changed[6].maxLod = 4.0f;
+        changed[7].compare = aegis::rhi::CompareOp::LessOrEqual;
+        for (std::size_t i = 0; i < changed.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(samplerKey(changed[i]) != samplerKey(base));
+        }
+
+        auto otherCompare = changed[7];
+        otherCompare.compare = aegis::rhi::CompareOp::Greater;
+        CHECK(samplerKey(otherCompare) != samplerKey(changed[7]));
     }
 
     TEST_CASE("starts empty without a device")
