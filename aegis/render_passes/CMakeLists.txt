@@ -58,6 +58,7 @@ target_sources(
         pass_settings.cpp
         pipeline_library.cpp
         post_effects.cpp
+        render_system.cpp
         scene_update_pass.cpp
         screen_passes.cpp
         shader.cpp

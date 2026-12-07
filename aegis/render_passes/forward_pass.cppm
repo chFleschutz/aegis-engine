@@ -27,13 +27,10 @@ public:
         requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
     auto addRenderSystem(Args&&... args) -> T&
     {
-        auto system = std::make_unique<T>(std::forward<Args>(args)...);
-        auto& ref = *system;
-        m_renderSystems.push_back(std::move(system));
-        return ref;
+        return m_renderSystems.add<T>(std::forward<Args>(args)...);
     }
 
-    [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems; }
+    [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems.systems(); }
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -52,6 +49,6 @@ private:
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
     std::vector<render_graph::ResourceId> m_shadowMaps; // The cascades' maps and the spot shadow atlas, as the view has them
-    std::vector<std::unique_ptr<RenderSystem>> m_renderSystems;
+    RenderSystems m_renderSystems;
 };
 }

@@ -82,12 +82,7 @@ auto GeometryPass::createResources(render_graph::ResourcePool& pool) -> std::exp
     for (const auto texture : m_gBuffer)
         attachments.push_back({ .format = pool.format(texture) });
 
-    for (const auto& system : m_renderSystems)
-    {
-        if (auto created = system->createResources(m_pipelines, pool.device(), { attachments, pool.format(m_depth) }); !created)
-            return created;
-    }
-    return {};
+    return m_renderSystems.createResources(m_pipelines, pool.device(), { attachments, pool.format(m_depth) });
 }
 
 auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
@@ -98,12 +93,7 @@ auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<vo
         if (auto grown = detail::growBuffer(pool, *m_previousModels, m_previousModelCapacity, count, sizeof(math::Float3x4)); !grown)
             return std::unexpected{ std::move(grown.error()) };
     }
-    for (const auto& system : m_renderSystems)
-    {
-        if (auto prepared = system->prepare(m_scene.current()); !prepared)
-            return prepared;
-    }
-    return {};
+    return m_renderSystems.prepare(m_scene.current());
 }
 
 auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
@@ -155,8 +145,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
         .previousModels = previousModels,
         .frustum = render_graph::Frustum::extractFrom(camera->projection * camera->view),
     };
-    for (const auto& system : m_renderSystems)
-        system->render(context);
+    m_renderSystems.render(context);
 
     cmd.endRendering();
 }
