@@ -280,6 +280,65 @@ TEST_SUITE("ui::DrawList")
         CHECK(label.minimumSize().y == doctest::Approx(themed * 0.5f));
     }
 
+    TEST_CASE("draws a Button's style box by its state, its text, and its focus box on top")
+    {
+        ControlTree tree = treeAt();
+        auto& button = tree.root().emplaceChild<Button>("Play");
+        place(button, 10.0f, 20.0f, 100.0f, 40.0f);
+
+        const DrawList normal = drawn(tree);
+        REQUIRE(normal.commands().size() == 2);
+        const auto& box = as<DrawStyleBox>(normal.commands()[0]);
+        checkRect(box.rect, 10.0f, 20.0f, 100.0f, 40.0f);
+        CHECK(std::get<FlatStyleBox>(box.box) == defaultStyleBox("Button", "normal"));
+        CHECK_FALSE(as<DrawGlyphs>(normal.commands()[1]).glyphs.empty());
+
+        static_cast<void>(tree.handleInput(InputFrame{ .cursor = math::Float2{ 50.0f, 30.0f } }));
+        const DrawList hovered = drawn(tree);
+        CHECK(std::get<FlatStyleBox>(as<DrawStyleBox>(hovered.commands()[0]).box) == defaultStyleBox("Button", "hover"));
+
+        static_cast<void>(tree.handleInput(InputFrame{ .keysPressed = InputKey::Tab }));
+        const DrawList focused = drawn(tree);
+        REQUIRE(focused.commands().size() == 3);
+        CHECK(std::get<FlatStyleBox>(as<DrawStyleBox>(focused.commands()[0]).box) == defaultStyleBox("Button", "normal"));
+        const auto& focus = as<DrawStyleBox>(focused.commands()[2]);
+        checkRect(focus.rect, 10.0f, 20.0f, 100.0f, 40.0f);
+        CHECK(std::get<FlatStyleBox>(focus.box) == defaultStyleBox("Button", "focus"));
+    }
+
+    TEST_CASE("draws a CheckBox's check square by whether it is checked")
+    {
+        ControlTree tree = treeAt();
+        auto& box = tree.root().emplaceChild<CheckBox>("Music");
+        place(box, 0.0f, 0.0f, 100.0f, 30.0f);
+
+        const DrawList unchecked = drawn(tree);
+        REQUIRE(unchecked.commands().size() == 2);
+        const auto& square = as<DrawStyleBox>(unchecked.commands()[0]);
+        checkRect(square.rect, 0.0f, 7.0f, 16.0f, 16.0f);
+        CHECK(std::get<FlatStyleBox>(square.box) == defaultStyleBox("CheckBox", "unchecked"));
+        CHECK(as<DrawGlyphs>(unchecked.commands()[1]).glyphs.front().rect.left() > 20.0f); // After the square (16) and the gap (8), less the glyph's padding
+
+        box.setChecked(true);
+        CHECK(std::get<FlatStyleBox>(as<DrawStyleBox>(drawn(tree).commands()[0]).box) == defaultStyleBox("CheckBox", "checked"));
+    }
+
+    TEST_CASE("draws a Slider's track, its filled part and its grabber at the value")
+    {
+        ControlTree tree = treeAt();
+        auto& slider = tree.root().emplaceChild<Slider>();
+        place(slider, 0.0f, 0.0f, 216.0f, 20.0f);
+        slider.setValue(50.0f);
+
+        const DrawList list = drawn(tree);
+        REQUIRE(list.commands().size() == 3);
+        checkRect(as<DrawStyleBox>(list.commands()[0]).rect, 0.0f, 8.0f, 216.0f, 4.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[1]).rect, 0.0f, 8.0f, 108.0f, 4.0f);
+        const auto& grabber = as<DrawStyleBox>(list.commands()[2]);
+        checkRect(grabber.rect, 100.0f, 2.0f, 16.0f, 16.0f);
+        CHECK(std::get<FlatStyleBox>(grabber.box) == defaultStyleBox("Slider", "grabber"));
+    }
+
     TEST_CASE("draws controls in tree order and clips those that ask to")
     {
         ControlTree tree = treeAt();

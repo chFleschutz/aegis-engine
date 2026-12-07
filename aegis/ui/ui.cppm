@@ -3,15 +3,17 @@
 // Partitions:
 //   :error         Error, ErrorCode and describe.
 //   :geometry      Rect and Sides: rectangles and per-edge values.
-//   :control       Control, the base of every control: anchors, offsets, size flags and children.
+//   :input         InputFrame, InputKey and MouseFilter: what the host tells a control tree about input.
+//   :control       Control, the base of every control: anchors, offsets, size flags, input state and children.
 //   :containers    Row, Column, Grid, Margin and Center: controls that place their children.
-//   :control_tree  ControlTree: owns the root control and lays the tree out in pixels by a scale mode.
+//   :control_tree  ControlTree: owns the root control, lays the tree out in pixels by a scale mode and handles input.
 //   :font          Font and GlyphAtlas: a TrueType font's metrics and its signed-distance glyphs.
 //   :text_layout   TextLayout: UTF-8 text laid out into glyph quads, wrapped, aligned and cut.
 //   :theme         Theme, StyleBox and ControlState: how controls look, per control type and state.
 //   :draw_list     DrawList: what a control tree draws, in pixels: style boxes, textures, glyphs and clip rectangles.
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
 //   :label         Label: a control that shows text.
+//   :interactive   Button, CheckBox and Slider: controls that take input.
 //   :registration  registerControl, registerControls and createControl: controls in the type registry.
 export module aegis.ui;
 
@@ -23,6 +25,8 @@ export import :draw_list;
 export import :error;
 export import :font;
 export import :geometry;
+export import :input;
+export import :interactive;
 export import :label;
 export import :registration;
 export import :text_layout;

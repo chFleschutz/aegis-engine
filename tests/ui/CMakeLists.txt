@@ -4,6 +4,7 @@ aegis_add_test(
         control_tree.test.cpp
         containers.test.cpp
         draw.test.cpp
+        input.test.cpp
         registration.test.cpp
         text.test.cpp
         theme.test.cpp

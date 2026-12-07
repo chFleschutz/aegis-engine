@@ -137,6 +137,46 @@ auto makeDefaultTheme() -> Theme
     ThemeEntry& bar = theme.entries["ProgressBar"] = textEntry();
     bar.properties[ControlState::Normal].styleBoxes["background"] = flat(panel, 4.0f, edge, 0.0f);
     bar.properties[ControlState::Normal].styleBoxes["fill"] = flat(accent, 4.0f, math::Float4{}, 0.0f);
+
+    // An accent ring drawn over a control that has the focus
+    const StyleBox focus = FlatStyleBox{
+        .fillColor = math::Float4{},
+        .cornerRadius = { 4.0f, 4.0f, 4.0f, 4.0f },
+        .borderWidth = 2.0f,
+        .borderColor = accent,
+    };
+
+    ThemeEntry& button = theme.entries["Button"] = textEntry();
+    auto buttonBox = [&](math::Float4 fill) {
+        StyleBox box = flat(fill, 4.0f, edge, 0.0f);
+        std::get<FlatStyleBox>(box).contentMargins = { 12.0f, 6.0f, 12.0f, 6.0f };
+        return box;
+    };
+    auto& buttonBoxes = button.properties[ControlState::Normal].styleBoxes;
+    buttonBoxes["normal"] = buttonBox(panel);
+    buttonBoxes["hover"] = buttonBox(math::Float4{ 0.03f, 0.035f, 0.045f, 0.9f });
+    buttonBoxes["pressed"] = buttonBox(math::Float4{ 0.02f, 0.12f, 0.36f, 1.0f });
+    buttonBoxes["disabled"] = buttonBox(math::Float4{ 0.008f, 0.009f, 0.012f, 0.5f });
+    buttonBoxes["focus"] = focus;
+
+    ThemeEntry& checkBox = theme.entries["CheckBox"] = textEntry();
+    ThemeProperties& check = checkBox.properties[ControlState::Normal];
+    check.styleBoxes["unchecked"] = flat(panel, 3.0f, math::Float4{ 1.0f, 1.0f, 1.0f, 0.35f }, 0.0f);
+    check.styleBoxes["checked"] = flat(accent, 3.0f, accent, 0.0f);
+    check.styleBoxes["focus"] = focus;
+    check.constants["checkSize"] = 16.0f;
+    check.constants["separation"] = 8.0f;
+
+    ThemeEntry& slider = theme.entries["Slider"];
+    ThemeProperties& sliderNormal = slider.properties[ControlState::Normal];
+    sliderNormal.styleBoxes["slider"] = flat(panel, 2.0f, edge, 0.0f);
+    sliderNormal.styleBoxes["grabberArea"] = flat(accent, 2.0f, math::Float4{}, 0.0f);
+    sliderNormal.styleBoxes["grabber"] = flat(text, 8.0f, outline, 0.0f);
+    sliderNormal.styleBoxes["focus"] = focus;
+    sliderNormal.constants["trackHeight"] = 4.0f;
+    sliderNormal.constants["grabberSize"] = 16.0f;
+    slider.properties[ControlState::Hover].styleBoxes["grabber"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }, 8.0f, outline, 0.0f);
+    slider.properties[ControlState::Disabled].styleBoxes["grabber"] = flat(disabledText, 8.0f, outline, 0.0f);
     return theme;
 }
 

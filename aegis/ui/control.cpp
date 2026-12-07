@@ -38,7 +38,28 @@ void Control::setAnchors(AnchorPreset preset)
     }
 }
 
+auto Control::themeState() const -> ControlState
+{
+    if (m_disabled)
+        return ControlState::Disabled;
+    if (m_pressed && m_hovered)
+        return ControlState::Pressed;
+    if (m_hovered)
+        return ControlState::Hover;
+    if (m_focused)
+        return ControlState::Focused;
+    return ControlState::Normal;
+}
+
 auto Control::removeChild(const Control& child) -> std::unique_ptr<Control>
+{
+    std::unique_ptr<Control> removed = detachChild(child);
+    if (removed)
+        removed->clearInputState();
+    return removed;
+}
+
+auto Control::detachChild(const Control& child) -> std::unique_ptr<Control>
 {
     auto found = std::ranges::find(m_children, &child, &std::unique_ptr<Control>::get);
     if (found == m_children.end())
@@ -47,6 +68,44 @@ auto Control::removeChild(const Control& child) -> std::unique_ptr<Control>
     m_children.erase(found);
     removed->m_parent = nullptr;
     return removed;
+}
+
+void Control::clearInputState()
+{
+    m_hovered = false;
+    m_pressed = false;
+    m_focused = false;
+    for (const auto& child : m_children)
+        child->clearInputState();
+}
+
+void Control::pointerPressed(math::Float2 position, std::vector<ControlEvent>& events)
+{
+    static_cast<void>(position);
+    static_cast<void>(events);
+}
+
+void Control::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
+{
+    static_cast<void>(position);
+    static_cast<void>(events);
+}
+
+void Control::pointerReleased(bool over, std::vector<ControlEvent>& events)
+{
+    static_cast<void>(over);
+    static_cast<void>(events);
+}
+
+void Control::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+{
+    static_cast<void>(key);
+    static_cast<void>(events);
+}
+
+void Control::emit(std::vector<ControlEvent>& events, ControlEventKind kind, float value) const
+{
+    events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });
 }
 
 void Control::insertChild(std::size_t index, std::unique_ptr<Control> child)

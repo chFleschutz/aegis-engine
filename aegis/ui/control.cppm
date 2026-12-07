@@ -5,6 +5,7 @@ import aegis.math;
 import :draw_list;
 import :font;
 import :geometry;
+import :input;
 import :theme;
 
 export namespace aegis::ui
@@ -21,6 +22,25 @@ struct ControlId
     [[nodiscard]] constexpr auto isValid() const -> bool { return value != 0; }
     friend constexpr auto operator==(ControlId, ControlId) -> bool = default;
     friend constexpr auto operator<=>(ControlId, ControlId) = default;
+};
+
+// What a control event says happened.
+enum class ControlEventKind : std::uint8_t
+{
+    Pressed,      // A Button was pressed
+    ValueChanged, // A CheckBox was toggled or a Slider moved
+    Cancel,       // Escape, for the tree's root, while the tree is modal or holds the focus
+};
+
+// Something a control did in response to input, for the game (the glossary's Control event): what
+// ControlTree::handleInput returns.
+struct ControlEvent
+{
+    ControlId control;
+    ControlEventKind kind{ ControlEventKind::Pressed };
+    // ValueChanged: the new value, a Slider's, or 1 for a checked CheckBox and 0 for an unchecked one. 0 otherwise.
+    float value{ 0.0f };
+    friend constexpr auto operator==(const ControlEvent&, const ControlEvent&) -> bool = default;
 };
 
 // The usual anchors, for Control::setAnchors. A preset sets the anchors only; the offsets stay.
@@ -79,6 +99,26 @@ public:
     [[nodiscard]] auto visible() const -> bool { return m_visible; }
     void setVisible(bool visible) { m_visible = visible; }
 
+    // A disabled control takes no input: no hover, press or focus. It draws in its theme's disabled state, and it is
+    // still a hit target when its mouse filter is Stop.
+    [[nodiscard]] auto disabled() const -> bool { return m_disabled; }
+    void setDisabled(bool disabled) { m_disabled = disabled; }
+
+    // Whether the control takes the pointer over its rectangle. Ignore by default, so a HUD never takes the pointer from
+    // the game; Button, CheckBox and Slider start with Stop.
+    [[nodiscard]] auto mouseFilter() const -> MouseFilter { return m_mouseFilter; }
+    void setMouseFilter(MouseFilter filter) { m_mouseFilter = filter; }
+
+    // Whether the control can take the focus, by a click or by Tab: a rule of its control type. No by default.
+    [[nodiscard]] virtual auto focusable() const -> bool { return false; }
+
+    // The input state ControlTree::handleInput left: the pointer is over the control (the topmost hit target, or the
+    // one held down); the primary button went down on it and is held, wherever the pointer is now; it has the focus.
+    // A control loses all three when it becomes invisible or disabled, or is removed.
+    [[nodiscard]] auto isHovered() const -> bool { return m_hovered; }
+    [[nodiscard]] auto isPressed() const -> bool { return m_pressed; }
+    [[nodiscard]] auto hasFocus() const -> bool { return m_focused; }
+
     // Where the control's edges sit as fractions of its parent's rectangle: 0 is the parent's left or top edge, 1 its
     // right or bottom edge. The default is the top left corner.
     [[nodiscard]] auto anchors() const -> const Sides& { return m_anchors; }
@@ -123,8 +163,9 @@ public:
 
     // The control type a theme styles it as ("Label"); a control class of a game's overrides it with its own.
     [[nodiscard]] virtual auto themeType() const -> std::string_view { return "Control"; }
-    // The state whose properties the control draws with; normal until input sets others.
-    [[nodiscard]] virtual auto themeState() const -> ControlState { return ControlState::Normal; }
+    // The state whose properties the control draws with, from its input state: disabled, else pressed while it is held
+    // down with the pointer over it, else hover, else focused, else normal.
+    [[nodiscard]] virtual auto themeState() const -> ControlState;
 
     // A theme property of the control in `state` (its themeState() without one). It is looked up, by name, in:
     //  1. its themeOverrides();
@@ -176,7 +217,8 @@ public:
         return addChild(std::make_unique<T>(std::forward<Args>(args)...));
     }
 
-    // Takes `child` out of the control and hands it over; null when it is not a child of this one.
+    // Takes `child` out of the control and hands it over; null when it is not a child of this one. The child and its
+    // subtree lose their hover, press and focus.
     auto removeChild(const Control& child) -> std::unique_ptr<Control>;
 
 protected:
@@ -189,6 +231,23 @@ protected:
     // overrides it to place its children itself.
     virtual void placeChildren(float scale);
 
+    // What ControlTree::handleInput calls on an enabled control, which adds the control events the input causes to
+    // `events` (see emit). Positions are in pixels, the space of rect(). The defaults do nothing.
+    //
+    // The primary button went down over the control, the topmost hit target.
+    virtual void pointerPressed(math::Float2 position, std::vector<ControlEvent>& events);
+    // The pointer is at `position` while the press that began on the control is held: every frame until it ends, the
+    // first and the last included, wherever the pointer is.
+    virtual void pointerDragged(math::Float2 position, std::vector<ControlEvent>& events);
+    // The primary button went up, ending the press; `over` says whether the pointer is over the control. A press that
+    // ends otherwise (the cursor leaves the tree, the control becomes invisible or disabled) calls nothing.
+    virtual void pointerReleased(bool over, std::vector<ControlEvent>& events);
+    // `key` (Enter, Space, Left or Right) went down while the control has the focus.
+    virtual void keyPressed(InputKey key, std::vector<ControlEvent>& events);
+
+    // Adds an event of `kind` from this control to `events`.
+    void emit(std::vector<ControlEvent>& events, ControlEventKind kind, float value = 0.0f) const;
+
     // Sets `child`'s rectangle to `rect`, for placeChildren.
     static void setChildRect(Control& child, const Rect& rect) { child.m_rect = rect; }
     // Places `child` in `slot` (pixels) by its size flags: on each axis it fills the slot or keeps its minimum size at
@@ -197,8 +256,13 @@ protected:
 
 private:
     friend class ControlTree;
+    friend class InputWalk;
 
     void insertChild(std::size_t index, std::unique_ptr<Control> child);
+    // Takes `child` out, keeping its input state; null when it is not a child of this one
+    auto detachChild(const Control& child) -> std::unique_ptr<Control>;
+    // Clears the hover, press and focus of the control and its subtree
+    void clearInputState();
     // The minimum sizes of the visible subtree, children first.
     void updateMinimumSizes();
     // Places the visible subtree below the control, whose own rectangle is set.
@@ -207,6 +271,8 @@ private:
     std::string m_name;
     ControlId m_id;
     bool m_visible{ true };
+    bool m_disabled{ false };
+    MouseFilter m_mouseFilter{ MouseFilter::Ignore };
     Sides m_anchors;
     Sides m_offsets;
     math::Float2 m_customMinimumSize;
@@ -220,6 +286,10 @@ private:
 
     Rect m_rect;
     math::Float2 m_minimumSize;
+
+    bool m_hovered{ false };
+    bool m_pressed{ false };
+    bool m_focused{ false };
 
     Control* m_parent{ nullptr };
     std::vector<std::unique_ptr<Control>> m_children;

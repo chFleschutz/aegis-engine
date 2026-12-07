@@ -7,6 +7,7 @@ import :control;
 import :display;
 import :geometry;
 import :error;
+import :input;
 import :text_layout;
 import :theme;
 
@@ -51,6 +52,15 @@ struct aegis::reflect::EnumNames<aegis::ui::TextureStretch>
     });
 };
 
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::MouseFilter>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::MouseFilter>>({
+        { "Stop", aegis::ui::MouseFilter::Stop },
+        { "Ignore", aegis::ui::MouseFilter::Ignore },
+    });
+};
+
 export namespace aegis::ui
 {
 // Creates a control of a registered type; registerControl attaches it to the type's TypeInfo. (TypeInfo::construct
@@ -87,8 +97,8 @@ void addSideFields(reflect::TypeBuilder<T>& builder, std::string_view prefix, Ge
     }
 }
 
-// Registers Control's own fields on a control type's builder: its visibility, anchors, offsets, custom minimum size,
-// size flags and stretch ratio. The name and the control ID are the control's identity, not fields.
+// Registers Control's own fields on a control type's builder: its visibility, whether it is disabled, its mouse filter,
+// anchors, offsets, custom minimum size, size flags, stretch ratio, clipping and theme. The name and the control ID are the control's identity, not fields.
 template<std::derived_from<Control> T>
 void addControlFields(reflect::TypeBuilder<T>& builder)
 {
@@ -96,6 +106,16 @@ void addControlFields(reflect::TypeBuilder<T>& builder)
         "visible",
         [](const T& control) { return control.visible(); },
         [](T& control, bool visible) { control.setVisible(visible); });
+    builder.property(
+        "disabled",
+        [](const T& control) { return control.disabled(); },
+        [](T& control, bool disabled) { control.setDisabled(disabled); },
+        { .tooltip = "Takes no input, and draws in its theme's disabled state", .group = "Input" });
+    builder.property(
+        "mouseFilter",
+        [](const T& control) { return control.mouseFilter(); },
+        [](T& control, MouseFilter filter) { control.setMouseFilter(filter); },
+        { .tooltip = "Stop takes the pointer over its rectangle; Ignore lets it pass to the controls below and the game", .group = "Input" });
     addSideFields(
         builder, "anchor",
         [](const T& control) { return control.anchors(); },
@@ -171,7 +191,7 @@ template<std::derived_from<Control> T>
 }
 
 // Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center, Label, Box,
-// TextureRect and ProgressBar.
+// TextureRect, ProgressBar, Button, CheckBox and Slider.
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 // Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when

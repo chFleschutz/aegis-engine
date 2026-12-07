@@ -109,13 +109,15 @@ TEST_SUITE("ui::registerControls")
     {
         TypeRegistry types;
         REQUIRE(registerControls(types).has_value());
-        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center", "Label" })
+        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center", "Label", "Box", "TextureRect", "ProgressBar", "Button", "CheckBox", "Slider" })
         {
             CAPTURE(name);
             const reflect::TypeInfo* info = types.find(name);
             REQUIRE(info != nullptr);
             CHECK(info->category == reflect::TypeCategory::Control);
             CHECK(info->findField("visible") != nullptr);
+            CHECK(info->findField("disabled") != nullptr);
+            CHECK(info->findField("mouseFilter") != nullptr);
             CHECK(createControl(types, name).has_value());
         }
 
@@ -145,6 +147,20 @@ TEST_SUITE("ui::registerControls")
         CHECK(text->text() == "Game over");
         CHECK(text->horizontalTextAlign() == HorizontalAlign::Center);
         CHECK(text->ellipsis());
+
+        auto box = createControl(types, "CheckBox");
+        REQUIRE(box.has_value());
+        const reflect::TypeInfo* boxInfo = types.find("CheckBox");
+        CHECK(dynamic_cast<CheckBox*>(box->get())->mouseFilter() == MouseFilter::Stop);
+        REQUIRE(boxInfo->setText(box->get(), "checked", "true").has_value());
+        REQUIRE(boxInfo->setText(box->get(), "mouseFilter", "Ignore").has_value());
+        CHECK(dynamic_cast<CheckBox*>(box->get())->checked());
+        CHECK(box->get()->mouseFilter() == MouseFilter::Ignore);
+
+        auto slider = createControl(types, "Slider");
+        REQUIRE(slider.has_value());
+        REQUIRE(types.find("Slider")->setText(slider->get(), "step", "0.5").has_value());
+        CHECK(dynamic_cast<Slider*>(slider->get())->step() == doctest::Approx(0.5f));
     }
 
     TEST_CASE("controls created by name build a tree that lays out")
