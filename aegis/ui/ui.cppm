@@ -2,6 +2,7 @@
 //
 // Partitions:
 //   :error         Error, ErrorCode and describe.
+//   :geometry      Rect and Sides: rectangles and per-edge values.
 //   :control       Control, the base of every control: anchors, offsets, size flags and children.
 //   :containers    Row, Column, Grid, Margin and Center: controls that place their children.
 //   :control_tree  ControlTree: owns the root control and lays the tree out in pixels by a scale mode.
@@ -16,6 +17,7 @@ export import :control;
 export import :control_tree;
 export import :error;
 export import :font;
+export import :geometry;
 export import :label;
 export import :registration;
 export import :text_layout;

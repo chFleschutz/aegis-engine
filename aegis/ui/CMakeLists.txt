@@ -23,6 +23,7 @@ target_sources(
                 control_tree.cppm
                 error.cppm
                 font.cppm
+                geometry.cppm
                 label.cppm
                 registration.cppm
                 text_layout.cppm

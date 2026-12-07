@@ -2,6 +2,7 @@ export module aegis.ui:containers;
 import std;
 import aegis.math;
 import :control;
+import :geometry;
 
 export namespace aegis::ui
 {

@@ -3,6 +3,7 @@ import std;
 import aegis.math;
 import aegis.reflect;
 import :control;
+import :geometry;
 import :error;
 import :text_layout;
 

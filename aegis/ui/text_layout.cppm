@@ -1,7 +1,7 @@
 export module aegis.ui:text_layout;
 import std;
 import aegis.math;
-import :control;
+import :geometry;
 import :font;
 
 export namespace aegis::ui
