@@ -9,4 +9,5 @@ aegis_add_test(
         aegis-render-passes
         aegis-rhi
         aegis-serialize
+        aegis-ui-render # The canvas passes' source and atlases
 )

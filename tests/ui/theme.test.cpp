@@ -198,4 +198,25 @@ TEST_SUITE("ui::Theme default")
         CHECK(props.colors.contains("fontOutlineColor"));
         CHECK(theme.find("Box")->properties[ControlState::Normal].styleBoxes.contains("panel"));
     }
+
+    TEST_CASE("the host's font replaces the default theme's until it is taken back")
+    {
+        const auto content = ControlTree::defaultFont();
+        REQUIRE(content);
+        // The engine gives its asset of Inter; any ready font with an ID stands in for it
+        ControlTree::setDefaultFont(aegis::assets::AssetRef<Font>::ready(aegis::assets::AssetId{ 7 }, content));
+        CHECK(ControlTree::defaultFontAsset().id() == aegis::assets::AssetId{ 7 });
+        const auto& label = ControlTree::defaultTheme().find("Label")->properties[ControlState::Normal];
+        REQUIRE(label.font.has_value());
+        CHECK(label.font->id() == aegis::assets::AssetId{ 7 });
+
+        // A host font that is not ready leaves the content's in place
+        ControlTree::setDefaultFont(aegis::assets::AssetRef<Font>{ aegis::assets::AssetId{ 8 } });
+        CHECK(ControlTree::defaultFont().get() == content.get());
+        CHECK_FALSE(ControlTree::defaultFontAsset().id().valid());
+
+        ControlTree::setDefaultFont({});
+        CHECK_FALSE(ControlTree::defaultTheme().find("Label")->properties[ControlState::Normal].font->id().valid());
+        CHECK(ControlTree::defaultFont().get() == content.get());
+    }
 }

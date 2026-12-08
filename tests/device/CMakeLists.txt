@@ -19,6 +19,7 @@ target_sources(
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
+        checks/ui.cpp
         checks/uploads.cpp
         checks/window.cpp
 )
@@ -50,7 +51,7 @@ target_link_libraries(
         stb # stb_image_write for --screenshot
 )
 
-# --gameplay plays the samples' gameplay scene with the Examples game's scripts: its module's objects come along.
+# --gameplay and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

@@ -74,7 +74,7 @@ struct ModelDependencies
 
 /// @brief The index of every asset in the project and the engine content: `ID → path (+ key)`, the one place
 ///        paths exist. Built by scanning the roots for sidecars (`<file>.<ext>.meta`) and native files
-///        (`.scene`, `.material`, `.template`, whose header carries the ID).
+///        (`.scene`, `.material`, `.template`, `.ui`, `.theme`, whose header carries the ID).
 ///        Every entry has an asset type: a foreign file's main entry gets it from the sidecar's importer
 ///        (see typeOfImporter), a sub-asset from its key prefix and a native file from its header.
 /// @note Paths are case-sensitive on every platform: two paths that differ only in case are an error, and so
@@ -122,8 +122,15 @@ public:
     };
 
     /// @brief Extensions of native files, which carry their ID in a `{type, id, version}` header. A `.template`
-    ///        names a material template (for now only the engine content's PBR template, built in code).
-    static constexpr std::array nativeExtensions{ std::string_view{ ".scene" }, std::string_view{ ".material" }, std::string_view{ ".template" } };
+    ///        names a material template (for now only the engine content's PBR template, built in code), a `.ui` a UI
+    ///        document and a `.theme` a UI theme.
+    static constexpr std::array nativeExtensions{
+        std::string_view{ ".scene" },
+        std::string_view{ ".material" },
+        std::string_view{ ".template" },
+        std::string_view{ ".ui" },
+        std::string_view{ ".theme" },
+    };
 
     /// @return ErrorCode::FileNotFound for a missing root, ErrorCode::InvalidData for a duplicate ID, a
     ///         case-only path clash or an unreadable sidecar / header (the message names the file).
@@ -249,11 +256,11 @@ private:
     std::uint64_t m_generation{ 0 };
 };
 
-/// @brief The default importer of a foreign file by extension ("model", "texture", "environment" or "audio"), or an
+/// @brief The default importer of a foreign file by extension ("model", "texture", "environment", "audio" or "font"), or an
 ///        empty view for a file that is no asset source.
 [[nodiscard]] auto importerFor(const std::filesystem::path& path) -> std::string_view;
 
-/// @brief The asset type of a foreign file's main asset made by 'importer' ("model" makes a `Scene`), or an empty
+/// @brief The asset type of a foreign file's main asset made by 'importer' ("model" makes a `Scene`, "font" a `Font`), or an empty
 ///        view for an unknown importer.
 [[nodiscard]] auto typeOfImporter(std::string_view importer) -> std::string_view;
 
