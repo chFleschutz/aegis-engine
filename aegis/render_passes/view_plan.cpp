@@ -58,11 +58,11 @@ auto ViewPlan::create(const Desc& desc) -> ViewPlan
             views.push_back({ .name = shadowViewName(views[main].name, cascade), .extent = shadowMapExtent, .kind = ViewKind::Shadow });
     }
     for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
-        views.push_back({ .name = spotShadowViewName(index), .extent = spotShadowTileExtent, .kind = ViewKind::Shadow, .tile = spotShadowTile(index) });
+        views.push_back({ .name = spotShadowViewName(index), .extent = shadowTileExtent, .kind = ViewKind::Shadow, .tile = spotShadowTile(index) });
     return ViewPlan{ std::move(views) };
 }
 
-auto ViewPlan::drawsSpotShadows() const noexcept -> bool
+auto ViewPlan::drawsShadowAtlas() const noexcept -> bool
 {
     return std::ranges::any_of(m_views, [](const View& view) { return view.tile.has_value(); });
 }

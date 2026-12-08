@@ -45,11 +45,11 @@ auto spotShadowViewName(std::uint32_t index) -> std::string
 
 auto spotShadowTile(std::uint32_t index) -> rhi::Rect2D
 {
-    const auto perRow = spotShadowAtlasExtent.x / spotShadowTileExtent.x;
+    const auto perRow = shadowAtlasExtent.x / shadowTileExtent.x;
     return {
-        .x = (index % perRow) * spotShadowTileExtent.x,
-        .y = (index / perRow) * spotShadowTileExtent.y,
-        .extent = spotShadowTileExtent,
+        .x = (index % perRow) * shadowTileExtent.x,
+        .y = (index / perRow) * shadowTileExtent.y,
+        .extent = shadowTileExtent,
     };
 }
 

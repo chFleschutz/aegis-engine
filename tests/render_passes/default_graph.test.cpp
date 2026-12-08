@@ -133,7 +133,7 @@ TEST_SUITE("render_passes::addDefaultPasses")
             addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true, .views = ViewPlan::create({ .shadows = true }) });
             const auto plan = builder.plan();
             REQUIRE(plan.has_value());
-            CHECK(builder.declarations().find("SpotShadowAtlas").has_value());
+            CHECK(builder.declarations().find("ShadowAtlas").has_value());
             CHECK(builder.declarations().find("SpotShadow0/Depth") == std::nullopt);
 
             // The position in the plan's order of each pass named 'name'.

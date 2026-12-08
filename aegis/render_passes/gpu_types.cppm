@@ -164,7 +164,7 @@ struct CullCountsData
 /// @brief lighting::Light (modules/lighting.slang): a point or spot light in the frame's light buffer ("Lights"),
 ///        which holds the point lights first, then the spot lights. Both shade alike: a point light is a spot light
 ///        whose cone lets everything through (coneScale 0, coneOffset 1). A spot light with a spot shadow view this
-///        frame carries its matrix and its tile of "SpotShadowAtlas".
+///        frame carries its matrix and its tile of "ShadowAtlas".
 struct LightData
 {
     math::Float3 position;
@@ -176,7 +176,7 @@ struct LightData
     float coneOffset;                                                 // -cos outer * coneScale
     float shadowBias{ 0.0f };                                         // Texels of its tile a shaded point moves along its normal
     float shadowTexelSize{ 0.0f };                                    // Meters a texel of its tile spans per meter along its axis
-    math::Float4 shadowRegion{ 0.0f };                                // Its tile of "SpotShadowAtlas" in uv: offset xy, size zw; zero: unshadowed
+    math::Float4 shadowRegion{ 0.0f };                                // Its tile of "ShadowAtlas" in uv: offset xy, size zw; zero: unshadowed
     math::Float4x4 shadowViewProjection = math::Float4x4::identity(); // Row-major: its spot shadow view's
 };
 
@@ -216,8 +216,8 @@ struct LightingUniforms
     float shadowCascadeBlend{ 0.0f };              // The fraction of each cascade blended into the next (shadowCascadeBlend)
     std::uint32_t shadowCascadeCount{ 0 };         // 0: the directional light is unshadowed
     rhi::TextureDescriptor directionalShadowMap{}; // "DirectionalShadowMap", a layer per cascade, with a comparison sampler
-    rhi::TextureDescriptor spotShadowAtlas{};      // "SpotShadowAtlas", with a comparison sampler
-    std::uint32_t spotShadows{ 0 };                // 0: the spot lights are unshadowed, whatever their records say
+    rhi::TextureDescriptor shadowAtlas{};          // "ShadowAtlas", with a comparison sampler
+    std::uint32_t atlasShadows{ 0 };               // 0: the spot lights are unshadowed, whatever their records say
     // lighting::Environment: the maps the ambient light reflects
     rhi::TextureDescriptor irradiance{};  // Cube, the scene environment's
     rhi::TextureDescriptor prefiltered{}; // Cube, the scene environment's

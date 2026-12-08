@@ -20,7 +20,7 @@ TEST_SUITE("render_passes::ViewPlan")
             CHECK_FALSE(plan.view(0).extent.has_value());
             CHECK(plan.view(0).kind == ViewKind::Main);
             CHECK_FALSE(plan.view(0).shadow.has_value());
-            CHECK_FALSE(plan.drawsSpotShadows());
+            CHECK_FALSE(plan.drawsShadowAtlas());
             CHECK(std::ranges::equal(plan.declarationOrder(), std::vector<std::uint32_t>{ 0 }));
         }
     }
@@ -47,10 +47,10 @@ TEST_SUITE("render_passes::ViewPlan")
             const auto& view = plan.view(1 + maxShadowCascades + index);
             CHECK(view.name == spotShadowViewName(index));
             CHECK(view.kind == ViewKind::Shadow);
-            CHECK(view.extent == spotShadowTileExtent);
+            CHECK(view.extent == shadowTileExtent);
             CHECK(view.tile == spotShadowTile(index));
         }
-        CHECK(plan.drawsSpotShadows());
+        CHECK(plan.drawsShadowAtlas());
     }
 
     TEST_CASE("two editor views each get their cascades and share the spot shadow views")

@@ -60,8 +60,8 @@ public:
         /// @brief The view's "DirectionalShadowMap" by full name, "<view>/DirectionalShadowMap" (scopedName): a layer per
         ///        cascade.
         std::string map;
-        /// @brief "SpotShadowAtlas", whose tiles the light records name; none: the spot lights are unshadowed.
-        std::optional<std::string> spotAtlas;
+        /// @brief "ShadowAtlas", whose tiles the light records name; none: the spot lights are unshadowed.
+        std::optional<std::string> atlas;
     };
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
@@ -88,9 +88,9 @@ private:
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
     std::optional<std::uint32_t> m_shadowView;
-    render_graph::ResourceId m_shadowMap{};                    // "DirectionalShadowMap"; invalid without shadow views
-    std::optional<render_graph::ResourceId> m_spotShadowAtlas; // None without spot shadow views
-    rhi::SamplerDescriptor m_shadowSampler{};                  // The library's; set with shadow views
+    render_graph::ResourceId m_shadowMap{};                // "DirectionalShadowMap"; invalid without shadow views
+    std::optional<render_graph::ResourceId> m_shadowAtlas; // None without spot shadow views
+    rhi::SamplerDescriptor m_shadowSampler{};              // The library's; set with shadow views
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::shared_ptr<assets::Texture> m_brdfLut;   // The library's, not per environment
     std::shared_ptr<assets::Texture> m_blackCube; // The library's: the maps of a scene without an environment
@@ -135,7 +135,7 @@ export namespace aegis::render_passes::detail
 [[nodiscard]] auto packLights(const FrameScene& scene) -> std::vector<LightData>;
 
 /// @brief Fills the shadow of a spot light's record: the view-projection of 'camera' (a spot shadow view's, fitSpotShadow),
-///        the tile 'tile' of "SpotShadowAtlas" in uv, the light's bias and the texel size of the tile.
+///        the tile 'tile' of "ShadowAtlas" in uv, the light's bias and the texel size of the tile.
 auto packSpotShadow(LightData& data, const FrameScene::SpotLight& light, const FrameScene::Camera& camera, rhi::Rect2D tile) -> void;
 
 /// @brief The light record of a point light: a cone that lets everything through.
@@ -156,9 +156,9 @@ struct LightClusterInput
 ///        of the spot shadow atlas.
 struct ShadowMapInput
 {
-    std::uint32_t view;                              // The index in FrameScene::views of the first cascade's shadow view; the others follow it
-    rhi::TextureDescriptor map{};                    // "DirectionalShadowMap", a layer per cascade
-    std::optional<rhi::TextureDescriptor> spotAtlas; // None: the spot lights are unshadowed
+    std::uint32_t view;                          // The index in FrameScene::views of the first cascade's shadow view; the others follow it
+    rhi::TextureDescriptor map{};                // "DirectionalShadowMap", a layer per cascade
+    std::optional<rhi::TextureDescriptor> atlas; // None: the spot lights are unshadowed
 };
 
 /// @brief The lighting block for the camera of the view 'view', the ambient and directional light, and the lights
@@ -167,7 +167,7 @@ struct ShadowMapInput
 ///        are left out, spot lights first. The directional light is shadowed by the cascades of 'shadow' when there
 ///        is one and the view has a camera: the light's cascade count of them (shadowCascadeSplits), as far as their
 ///        views have cameras (orthographic ones, fitDirectionalShadow's), each sampling its layer of shadow->map. The spot lights are shadowed through
-///        shadow->spotAtlas when there is one (their records carry their tiles). The ambient light reflects the scene
+///        shadow->atlas when there is one (their records carry their tiles). The ambient light reflects the scene
 ///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's); a map the environment lacks is
 ///        'blackCube' (PipelineLibrary::blackCube), so the scene gets no image-based light. The point and spot lights are shaded
 ///        by cluster through 'clusters' when it is given and there are lights and a camera for the view, with the

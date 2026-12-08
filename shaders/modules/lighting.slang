@@ -116,8 +116,8 @@ namespace lighting
         public float ambientOcclusionFactor;
         public int viewMode; // The lighting pass's debug view (render_passes::LightingViewMode)
         public DirectionalShadow shadow;
-        public bindless::TextureDescriptor spotShadowAtlas; // With a comparison sampler
-        public uint spotShadows;                            // 0: the spot lights are unshadowed
+        public bindless::TextureDescriptor shadowAtlas; // With a comparison sampler
+        public uint atlasShadows;                            // 0: the spot lights are unshadowed
         public Environment environment;
         uint64_t clusterAddress;    // LightCluster[CLUSTER_COUNT]; 0: shade loops over every light
         uint64_t lightIndexAddress; // uint[CLUSTER_COUNT * MAX_CLUSTER_LIGHTS]: indices into lights
@@ -264,7 +264,7 @@ namespace lighting
     /// without a tile, it is lit.
     func spotShadow(Lighting* lighting, Light light, float3 position, float3 N, float3 L) -> float
     {
-        if (lighting->spotShadows == 0 || light.shadowRegion.z <= 0.0)
+        if (lighting->atlasShadows == 0 || light.shadowRegion.z <= 0.0)
             return 1.0;
 
         float depth = max(dot(position - light.position, light.direction), 0.0);
@@ -278,8 +278,8 @@ namespace lighting
         if (any(local < 0.0) || any(local > 1.0) || ndc.z > 1.0)
             return 1.0;
 
-        let map = bindless::texture2D(lighting->spotShadowAtlas.image);
-        let comparison = bindless::comparisonSampler(lighting->spotShadowAtlas.sampler);
+        let map = bindless::texture2D(lighting->shadowAtlas.image);
+        let comparison = bindless::comparisonSampler(lighting->shadowAtlas.sampler);
         uint2 size;
         map.GetDimensions(size.x, size.y);
         float2 texel = 1.0 / float2(size);

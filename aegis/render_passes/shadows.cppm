@@ -7,7 +7,7 @@ import aegis.rhi;
 // The directional light's shadow: each main view samples shadow views of its own, one per cascade, fitted to its camera,
 // which draw into the layers of one array texture of the view ("<view>/DirectionalShadowMap").
 // The spot lights' shadows: the frame's closest shadow-casting spot lights each get a shadow view, shared by all main
-// views, drawn into a tile of one atlas texture ("SpotShadowAtlas").
+// views, drawn into a tile of one atlas texture ("ShadowAtlas").
 
 export namespace aegis::render_passes
 {
@@ -27,10 +27,10 @@ inline constexpr float shadowCascadeBlend{ 0.1f };
 ///        uses it or not (the unused ones have no camera, and their passes draw nothing).
 inline constexpr std::uint32_t maxShadowedSpotLights{ 4 };
 /// @brief The extent of a spot shadow view, and so of its tile of the atlas.
-inline constexpr rhi::Extent2D spotShadowTileExtent{ 1024, 1024 };
-/// @brief The extent of "SpotShadowAtlas", the depth texture all spot shadow views draw into, a tile each.
-inline constexpr rhi::Extent2D spotShadowAtlasExtent{ 2048, 2048 };
-static_assert((spotShadowAtlasExtent.x / spotShadowTileExtent.x) * (spotShadowAtlasExtent.y / spotShadowTileExtent.y) >= maxShadowedSpotLights,
+inline constexpr rhi::Extent2D shadowTileExtent{ 1024, 1024 };
+/// @brief The extent of "ShadowAtlas", the depth texture all spot shadow views draw into, a tile each.
+inline constexpr rhi::Extent2D shadowAtlasExtent{ 2048, 2048 };
+static_assert((shadowAtlasExtent.x / shadowTileExtent.x) * (shadowAtlasExtent.y / shadowTileExtent.y) >= maxShadowedSpotLights,
     "The spot shadow atlas must hold a tile per shadowed spot light");
 /// @brief The widest field of view a spot shadow view has, in radians: a wider cone is shadowed only within it.
 inline constexpr float maxSpotShadowFov{ 160.0f * std::numbers::pi_v<float> / 180.0f };
@@ -42,7 +42,7 @@ inline constexpr float maxSpotShadowFov{ 160.0f * std::numbers::pi_v<float> / 18
 /// @brief The name of the spot shadow view 'index' (and its frame graph scope): "SpotShadow<index>".
 [[nodiscard]] auto spotShadowViewName(std::uint32_t index) -> std::string;
 
-/// @brief The tile of "SpotShadowAtlas" the spot shadow view 'index' draws into, in texels: row by row.
+/// @brief The tile of "ShadowAtlas" the spot shadow view 'index' draws into, in texels: row by row.
 [[nodiscard]] auto spotShadowTile(std::uint32_t index) -> rhi::Rect2D;
 
 /// @brief The distances along the camera's axis where each of the light's cascades ends (light.shadowCascades of them,

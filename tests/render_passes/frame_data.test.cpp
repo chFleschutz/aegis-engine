@@ -333,13 +333,13 @@ TEST_SUITE("render_passes::detail::packLighting")
         scene.views[0].camera = FrameScene::Camera{};
         aegis::render_passes::fitShadowViews(scene);
         aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1 };
-        CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow).spotShadows == 0);
+        CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow).atlasShadows == 0);
 
-        shadow.spotAtlas = aegis::rhi::TextureDescriptor{ { 11 }, { 3 } };
+        shadow.atlas = aegis::rhi::TextureDescriptor{ { 11 }, { 3 } };
         const auto uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow);
-        CHECK(uniforms.spotShadows == 1);
-        CHECK(uniforms.spotShadowAtlas.image.index == 11);
-        CHECK(uniforms.spotShadowAtlas.sampler.index == 3);
+        CHECK(uniforms.atlasShadows == 1);
+        CHECK(uniforms.shadowAtlas.image.index == 11);
+        CHECK(uniforms.shadowAtlas.sampler.index == 3);
     }
 
     TEST_CASE("packs the scene environment's maps and the BRDF lookup table")

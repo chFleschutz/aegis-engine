@@ -1,8 +1,8 @@
 1. Light Update
     create Lights HostWrite
-2. Spot Shadow Atlas
-    create SpotShadowAtlas DepthAttachment
-    barrier SpotShadowAtlas: undefined -> DepthAttachment
+2. Shadow Atlas
+    create ShadowAtlas DepthAttachment
+    barrier ShadowAtlas: undefined -> DepthAttachment
 3. Instance Update
     create StaticInstances HostWrite
     create DynamicInstances HostWrite
@@ -36,11 +36,11 @@
     use    SpotShadow0/VisibleInstances ShaderRead
     use    SpotShadow0/IndirectDrawCommands IndirectRead
     use    SpotShadow0/IndirectDrawCounts IndirectRead
-    use    SpotShadowAtlas DepthAttachment
+    use    ShadowAtlas DepthAttachment
     barrier SpotShadow0/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier SpotShadow0/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadow0/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
+    barrier ShadowAtlas: DepthAttachment -> DepthAttachment
 8. SpotShadow1/Scene Update
     create SpotShadow1/CameraData HostWrite
 9. SpotShadow1/Culling
@@ -70,11 +70,11 @@
     use    SpotShadow1/VisibleInstances ShaderRead
     use    SpotShadow1/IndirectDrawCommands IndirectRead
     use    SpotShadow1/IndirectDrawCounts IndirectRead
-    use    SpotShadowAtlas DepthAttachment
+    use    ShadowAtlas DepthAttachment
     barrier SpotShadow1/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier SpotShadow1/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadow1/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
+    barrier ShadowAtlas: DepthAttachment -> DepthAttachment
 12. SpotShadow2/Scene Update
     create SpotShadow2/CameraData HostWrite
 13. SpotShadow2/Culling
@@ -104,11 +104,11 @@
     use    SpotShadow2/VisibleInstances ShaderRead
     use    SpotShadow2/IndirectDrawCommands IndirectRead
     use    SpotShadow2/IndirectDrawCounts IndirectRead
-    use    SpotShadowAtlas DepthAttachment
+    use    ShadowAtlas DepthAttachment
     barrier SpotShadow2/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier SpotShadow2/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadow2/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
+    barrier ShadowAtlas: DepthAttachment -> DepthAttachment
 16. SpotShadow3/Scene Update
     create SpotShadow3/CameraData HostWrite
 17. SpotShadow3/Culling
@@ -138,11 +138,11 @@
     use    SpotShadow3/VisibleInstances ShaderRead
     use    SpotShadow3/IndirectDrawCommands IndirectRead
     use    SpotShadow3/IndirectDrawCounts IndirectRead
-    use    SpotShadowAtlas DepthAttachment
+    use    ShadowAtlas DepthAttachment
     barrier SpotShadow3/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier SpotShadow3/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadow3/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
+    barrier ShadowAtlas: DepthAttachment -> DepthAttachment
 20. MainShadow0/Scene Update
     create MainShadow0/CameraData HostWrite
 21. MainShadow0/Culling
@@ -398,7 +398,7 @@
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
     use    Main/DirectionalShadowMap Sampled(Compute)
-    use    SpotShadowAtlas Sampled(Compute)
+    use    ShadowAtlas Sampled(Compute)
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
     barrier Main/Depth: DepthAttachment -> Sampled(Compute)
@@ -409,7 +409,7 @@
     barrier Main/LightClusters: StorageWrite(Compute) -> ShaderRead
     barrier Main/LightIndices: StorageWrite(Compute) -> ShaderRead
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 3) -> Sampled(Compute)
-    barrier SpotShadowAtlas: DepthAttachment -> Sampled(Compute)
+    barrier ShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
 47. Main/Forward
     use    Main/Depth DepthRead
@@ -419,11 +419,11 @@
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
     use    Main/DirectionalShadowMap Sampled(Fragment)
-    use    SpotShadowAtlas Sampled(Fragment)
+    use    ShadowAtlas Sampled(Fragment)
     use    Main/SceneColor ColorAttachment
     barrier Main/Depth: Sampled(Compute) -> DepthRead
     barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
-    barrier SpotShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
+    barrier ShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
 48. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
@@ -475,7 +475,7 @@ end of frame
     barrier Target: TransferDst -> ColorAttachment
 resources
     Lights: buffer, host written
-    SpotShadowAtlas: texture D32_SFLOAT
+    ShadowAtlas: texture D32_SFLOAT
     StaticInstances: buffer, host written
     DynamicInstances: buffer, host written
     DrawBatches: buffer, host written

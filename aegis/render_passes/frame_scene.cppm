@@ -27,7 +27,7 @@ enum class ExposureMode
 enum class ViewKind
 {
     Main,   // The scene through a camera, lit and post-processed into its "Final"
-    Shadow, // The depth of the scene seen from a light, into its "Depth" (or its tile of "SpotShadowAtlas"): a shadow map
+    Shadow, // The depth of the scene seen from a light, into its "Depth" (or its tile of "ShadowAtlas"): a shadow map
             // a main view's lighting samples
 };
 
@@ -62,7 +62,7 @@ struct FrameScene
         ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
         ///        none: it is lit unshadowed.
         std::optional<std::uint32_t> shadow;
-        /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile), in texels; none:
+        /// @brief A spot shadow view's: the tile of "ShadowAtlas" it draws into (spotShadowTile), in texels; none:
         ///        it draws into its own "Depth".
         std::optional<rhi::Rect2D> tile;
     };

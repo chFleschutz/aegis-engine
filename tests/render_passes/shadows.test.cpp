@@ -455,7 +455,7 @@ TEST_SUITE("render_passes::fitShadowViews")
             const auto& view = scene.views[first + index];
             CHECK(view.name == spotShadowViewName(index));
             CHECK(view.kind == ViewKind::Shadow);
-            CHECK(view.extent == spotShadowTileExtent);
+            CHECK(view.extent == shadowTileExtent);
             CHECK(view.tile == spotShadowTile(index));
             CHECK(view.camera.has_value());
         }
@@ -527,15 +527,15 @@ TEST_SUITE("render_passes::spotShadowTile")
 {
     TEST_CASE("the tiles fill the atlas row by row without overlapping")
     {
-        CHECK(spotShadowTile(0) == aegis::rhi::Rect2D{ .x = 0, .y = 0, .extent = spotShadowTileExtent });
-        CHECK(spotShadowTile(1) == aegis::rhi::Rect2D{ .x = 1024, .y = 0, .extent = spotShadowTileExtent });
-        CHECK(spotShadowTile(2) == aegis::rhi::Rect2D{ .x = 0, .y = 1024, .extent = spotShadowTileExtent });
-        CHECK(spotShadowTile(3) == aegis::rhi::Rect2D{ .x = 1024, .y = 1024, .extent = spotShadowTileExtent });
+        CHECK(spotShadowTile(0) == aegis::rhi::Rect2D{ .x = 0, .y = 0, .extent = shadowTileExtent });
+        CHECK(spotShadowTile(1) == aegis::rhi::Rect2D{ .x = 1024, .y = 0, .extent = shadowTileExtent });
+        CHECK(spotShadowTile(2) == aegis::rhi::Rect2D{ .x = 0, .y = 1024, .extent = shadowTileExtent });
+        CHECK(spotShadowTile(3) == aegis::rhi::Rect2D{ .x = 1024, .y = 1024, .extent = shadowTileExtent });
         for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
         {
             const auto tile = spotShadowTile(index);
-            CHECK(tile.x + tile.extent.x <= spotShadowAtlasExtent.x);
-            CHECK(tile.y + tile.extent.y <= spotShadowAtlasExtent.y);
+            CHECK(tile.x + tile.extent.x <= shadowAtlasExtent.x);
+            CHECK(tile.y + tile.extent.y <= shadowAtlasExtent.y);
         }
         CHECK(spotShadowViewName(2) == "SpotShadow2");
     }

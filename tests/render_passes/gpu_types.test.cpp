@@ -97,8 +97,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingUniforms, shadowCascadeBlend) == 396);
         CHECK(offsetof(LightingUniforms, shadowCascadeCount) == 400);
         CHECK(offsetof(LightingUniforms, directionalShadowMap) == 404);
-        CHECK(offsetof(LightingUniforms, spotShadowAtlas) == 412);
-        CHECK(offsetof(LightingUniforms, spotShadows) == 420);
+        CHECK(offsetof(LightingUniforms, shadowAtlas) == 412);
+        CHECK(offsetof(LightingUniforms, atlasShadows) == 420);
         CHECK(offsetof(LightingUniforms, irradiance) == 424); // lighting::Environment
         CHECK(offsetof(LightingUniforms, prefiltered) == 432);
         CHECK(offsetof(LightingUniforms, brdfLut) == 440);

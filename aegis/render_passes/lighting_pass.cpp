@@ -65,8 +65,8 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     {
         m_shadowView = shadow->view;
         m_shadowMap = declarations.addReference(shadow->map, render_graph::access::sampledCompute);
-        if (shadow->spotAtlas)
-            m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledCompute);
+        if (shadow->atlas)
+            m_shadowAtlas = declarations.addReference(*shadow->atlas, render_graph::access::sampledCompute);
     }
 }
 
@@ -123,8 +123,8 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
             .view = *m_shadowView,
             .map = { *device.get(pool.texture(m_shadowMap).view).sampledDescriptor(), m_shadowSampler },
         };
-        if (m_spotShadowAtlas)
-            shadow->spotAtlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), m_shadowSampler };
+        if (m_shadowAtlas)
+            shadow->atlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_shadowAtlas).view).sampledDescriptor(), m_shadowSampler };
     }
     std::optional<detail::LightClusterInput> clusters;
     if (m_settings.clusteredLights)
@@ -256,7 +256,7 @@ auto packLight(const FrameScene::SpotLight& light) -> LightData
 
 auto packSpotShadow(LightData& data, const FrameScene::SpotLight& light, const FrameScene::Camera& camera, rhi::Rect2D tile) -> void
 {
-    const auto atlas = math::Float2{ static_cast<float>(spotShadowAtlasExtent.x), static_cast<float>(spotShadowAtlasExtent.y) };
+    const auto atlas = math::Float2{ static_cast<float>(shadowAtlasExtent.x), static_cast<float>(shadowAtlasExtent.y) };
     data.shadowViewProjection = camera.projection * camera.view;
     data.shadowRegion = math::Float4{ static_cast<float>(tile.x) / atlas.x, static_cast<float>(tile.y) / atlas.y,
         static_cast<float>(tile.extent.x) / atlas.x, static_cast<float>(tile.extent.y) / atlas.y };
@@ -344,10 +344,10 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
             uniforms.directionalShadowMap = shadow->map;
         }
     }
-    if (shadow && shadow->spotAtlas)
+    if (shadow && shadow->atlas)
     {
-        uniforms.spotShadowAtlas = *shadow->spotAtlas;
-        uniforms.spotShadows = 1;
+        uniforms.shadowAtlas = *shadow->atlas;
+        uniforms.atlasShadows = 1;
     }
     return uniforms;
 }
