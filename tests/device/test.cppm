@@ -82,6 +82,7 @@ struct Options
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
+    bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same (see runGameplay)
 };
@@ -100,6 +101,8 @@ inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
 // enough to converge within a hold.
 inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
+// --canvas: the target's size.
+inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
 // --gameplay: the target's size, small since it renders about 1400 frames.
 inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
 
@@ -114,6 +117,11 @@ auto disableTemporalAa(render_graph::FrameGraph& graph) -> std::expected<void, s
 auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
+
+// checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
+// sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
+// project. Returns the exit code.
+auto runCanvas(const Options& options) -> int;
 
 // checks/material_file.cpp: --material-file, a scene that names a material file rendered three times by fresh engines: the
 // file, the file changed, and an edited copy applied to the loaded material. Needs no sample project. Returns the exit code.
@@ -247,4 +255,6 @@ namespace aegis::test
 {
 // checks/offscreen.cpp: --compare, for the triangle and the scene. 'pixels' is the last frame, RGBA8.
 auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
+// checks/offscreen.cpp: writes 'pixels' (RGBA8) as a PNG, for --screenshot.
+auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
 }

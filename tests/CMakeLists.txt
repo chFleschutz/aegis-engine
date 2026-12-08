@@ -113,6 +113,22 @@ if(TARGET compile_shaders)
             ${samples_args}
         LABELS golden
     )
+    # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
+    # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
+    aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
+    aegis_add_device_test(
+        aegis-test-golden-canvas
+        ARGS
+            --headless
+            --canvas
+            --frames
+            60
+            --compare
+            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/canvas.png
+            --tolerance
+            0
+        LABELS golden
+    )
 endif()
 
 if(TARGET compile_shaders AND AEGIS_SAMPLES)

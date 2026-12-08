@@ -62,6 +62,13 @@ auto compareToReference(const Options& options, std::span<const std::byte> pixel
         options.compare, differing, options.tolerance, maxDelta, note) };
 }
 
+auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
+{
+    if (!stbi_write_png(path.c_str(), static_cast<int>(extent.x), static_cast<int>(extent.y), 4, pixels.data(), static_cast<int>(extent.x * 4)))
+        return std::unexpected{ std::format("failed to write screenshot '{}'", path) };
+    return {};
+}
+
 // The renderer's offscreen target (slot 0).
 auto Harness::readTarget() -> std::expected<std::vector<std::byte>, std::string>
 {

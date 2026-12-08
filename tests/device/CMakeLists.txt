@@ -7,6 +7,7 @@ target_sources(
         main.cpp
         harness.cpp
         checks/assets.cpp
+        checks/canvas.cpp
         checks/depth_pyramid.cpp
         checks/gameplay.cpp
         checks/graph.cpp
@@ -27,6 +28,7 @@ target_link_libraries(
     PRIVATE
         aegis-asset-library
         aegis-assets
+        aegis-assets-data # --canvas's texture and font references
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
@@ -41,6 +43,8 @@ target_link_libraries(
         aegis-rhi
         aegis-scripting # --spawn's script
         aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
+        aegis-ui # --canvas's draw list
+        aegis-ui-render # --canvas's pass
         aegis-world
         imgui
         stb # stb_image_write for --screenshot
