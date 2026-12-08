@@ -10,6 +10,7 @@ aegis_add_test(
         scene_instance.test.cpp
         scene_override.test.cpp
         script_spawn.test.cpp
+        state_field.test.cpp
         subtree.test.cpp
         theme.test.cpp
         ui_document.test.cpp

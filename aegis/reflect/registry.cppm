@@ -121,6 +121,25 @@ public:
         return *this;
     }
 
+    // Makes the field registered just before a state field (FieldInfo::state): run-time state that save games keep and
+    // scene files leave out (a body's velocity, a script's "already launched" flag). It also makes the field read-only,
+    // so the inspector shows its value without letting edit mode set one that no scene file keeps. A type's migrations
+    // run on scene files and save games alike, so a migration must not assume a state field is present. Fails with
+    // InvalidMeta, changing nothing, when no field was registered yet. After a field or property call that failed it
+    // does nothing: the chain has failed already.
+    auto state() -> TypeBuilder&
+    {
+        if (m_lastField == LastField::Failed)
+            return *this;
+        if (m_lastField == LastField::None)
+            return fail(ErrorCode::InvalidMeta, std::format("type '{}': state() needs a field registered before it", m_info->name));
+
+        FieldInfo& field = m_info->fields.back();
+        field.state = true;
+        field.meta.readOnly = true;
+        return *this;
+    }
+
     // The name an editor shows for the type (TypeInfo::displayName), when it differs from the registered one.
     auto displayName(std::string_view displayName) -> TypeBuilder&
     {
@@ -287,7 +306,7 @@ private:
         return *this;
     }
 
-    // What the last field or property call did, for activeWhen, which applies to the field it added
+    // What the last field or property call did, for activeWhen and state, which apply to the field it added
     enum class LastField
     {
         None,   // No call yet

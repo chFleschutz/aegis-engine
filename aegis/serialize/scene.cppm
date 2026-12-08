@@ -255,12 +255,14 @@ auto placePendingInstances(world::Registry& registry, const reflect::TypeRegistr
 namespace aegis::serialize::detail
 {
 // The registered fields of `object`, an instance of `type`, that are active (reflect::TypeInfo::isActive), as a scene component.
-[[nodiscard]] auto saveFields(const reflect::TypeInfo& type, const void* object) -> std::expected<SceneComponent, Error>;
+// State fields (reflect::FieldInfo::state) only `withState`: a save game keeps them, a scene file leaves them out.
+[[nodiscard]] auto saveFields(const reflect::TypeInfo& type, const void* object, bool withState = false) -> std::expected<SceneComponent, Error>;
 
 // The fields `saved` (an object node of `type`, saved at version `version`) brought up to the type's current version
 // through its migrations, under their current names (aliases followed), each checked: the type has it, it is set once
-// and its value has the field's kind. Errors carry the line of the field, or of `saved`.
-[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved)
+// and its value has the field's kind. A state field is accepted only `withState` (a save game), else UnknownField.
+// Errors carry the line of the field, or of `saved`.
+[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved, bool withState = false)
     -> std::expected<SceneComponent, Error>;
 
 // The fields of `component` in its type's registration order, as files write them.

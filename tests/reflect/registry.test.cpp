@@ -1129,3 +1129,65 @@ TEST_SUITE("reflect::conditions")
         CHECK_FALSE(types.find<Everything>()->findField("real")->activeWhen.has_value());
     }
 }
+
+TEST_SUITE("reflect::state fields")
+{
+    TEST_CASE("a state field is listed with state set and read-only, after a field and after a property")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Derived>("Derived");
+        REQUIRE(builder.has_value());
+        builder->field("baseValue", &Derived::baseValue)
+            .state()
+            .property(
+                "doubled",
+                [](const Derived& object) { return object.own * 2.0f; },
+                [](Derived& object, float value) { object.own = value / 2.0f; })
+            .state()
+            .field("own", &Derived::own);
+        REQUIRE(builder->status().has_value());
+
+        const TypeInfo& info = *types.find<Derived>();
+        for (const std::string_view name : { "baseValue", "doubled" })
+        {
+            CAPTURE(name);
+            CHECK(info.findField(name)->state);
+            CHECK(info.findField(name)->meta.readOnly);
+        }
+        CHECK_FALSE(info.findField("own")->state);
+        CHECK_FALSE(info.findField("own")->meta.readOnly);
+    }
+
+    TEST_CASE("a state field may also have a condition")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Everything::mode).field("real", &Everything::real).activeWhen("mode", Mode::On).state();
+        REQUIRE(builder->status().has_value());
+        const FieldInfo& real = *types.find<Everything>()->findField("real");
+        CHECK(real.state);
+        CHECK(real.activeWhen.has_value());
+    }
+
+    TEST_CASE("rejects state before any field")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->state().field("real", &Everything::real);
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK_FALSE(types.find<Everything>()->findField("real")->state);
+    }
+
+    TEST_CASE("state after a failed field call does nothing and keeps the first error")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("real", &Everything::real).field("real", &Everything::precise).state();
+        CHECK(builder->status().error().code == ErrorCode::DuplicateName);
+        // It did not attach to the field before the failed call
+        CHECK_FALSE(types.find<Everything>()->findField("real")->state);
+    }
+}
