@@ -43,6 +43,7 @@ add_subdirectory(rhi)
 add_subdirectory(scripting)
 add_subdirectory(serialize)
 add_subdirectory(ui)
+add_subdirectory(ui_render)
 add_subdirectory(world)
 
 # aegis_add_device_test(<name> ARGS <aegis-test args> ... [LABELS <label> ...])
@@ -110,6 +111,22 @@ if(TARGET compile_shaders)
             --tolerance
             0
             ${samples_args}
+        LABELS golden
+    )
+    # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
+    # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
+    aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
+    aegis_add_device_test(
+        aegis-test-golden-canvas
+        ARGS
+            --headless
+            --canvas
+            --frames
+            60
+            --compare
+            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/canvas.png
+            --tolerance
+            0
         LABELS golden
     )
 endif()
