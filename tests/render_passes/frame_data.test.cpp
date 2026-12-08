@@ -94,6 +94,44 @@ TEST_SUITE("render_passes::detail::makeCameraData")
         CHECK(data.jitter.y == jitter.y);
         CHECK_FALSE(equal(data.jitteredProjection, data.projection));
     }
+
+    TEST_CASE("the inverse jittered projection unprojects a drawn point to within a millimeter 500 m from the origin")
+    {
+        // modules/depth.slang's math: a point's normalized device coordinates and depth, as the geometry pass drew
+        // them with the jittered matrix, back to view space, then through the view's rotation to the camera's
+        // position. A half-float position there is off by up to 25 cm.
+        const auto unproject = [](const math::Float4x4& inverseProjection, const math::Float3& ndc) {
+            const auto view = inverseProjection * math::Float4{ ndc, 1.0f };
+            return math::Float3{ view } / view.w;
+        };
+        const math::Float3 location{ 300.0f, 400.0f, 2.0f }; // 500 m from the origin
+        const auto forward = math::normalize(math::Float3{ 0.3f, 1.0f, -0.1f });
+        FrameScene::Camera camera{ .position = location };
+        camera.projection = math::perspective(math::radians(60.0f), 1.5f, 0.1f, 100.0f);
+        camera.view = math::viewMatrix(location, forward);
+        const auto toWorld = [&](const math::Float3& view) {
+            const auto rotation = math::Float3x3{ camera.view };
+            return location + math::transpose(rotation) * view;
+        };
+
+        const auto data = makeCameraData(camera, math::Float2{ 0.0013f, -0.0021f });
+        // The exact projection, in double, so only the unprojection's float error is measured: the float view-projection's
+        // own rounding this far out (the geometry pass draws through it) is world-space rendering's, not this one's.
+        const auto exactViewProjection = math::Matrix<double, 4, 4>{ data.jitteredProjection } * math::Matrix<double, 4, 4>{ camera.view };
+        for (const float distance : { 2.0f, 8.0f, 20.0f })
+        {
+            const auto point = location + forward * distance + math::Float3{ 0.4f, -0.2f, 0.3f };
+            const auto clip = exactViewProjection * math::Vector<double, 4>{ math::Vector<double, 3>{ point }, 1.0 };
+            const auto back = toWorld(unproject(data.inverseJitteredProjection, math::Float3{ math::Vector<double, 3>{ clip } / clip.w }));
+            CHECK(math::length(back - point) < 0.001f);
+        }
+        // The cleared depth (1: nothing drawn) unprojects to a finite point on the far plane, never NaN or infinity.
+        const auto far = toWorld(unproject(data.inverseJitteredProjection, { 0.5f, -0.5f, 1.0f }));
+        CHECK(std::isfinite(far.x));
+        CHECK(std::isfinite(far.y));
+        CHECK(std::isfinite(far.z));
+        CHECK(math::dot(far - location, forward) == doctest::Approx(100.0f).epsilon(1e-3));
+    }
 }
 
 TEST_SUITE("render_passes::detail::haltonJitter")

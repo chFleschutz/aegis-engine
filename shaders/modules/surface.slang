@@ -102,7 +102,6 @@ public func toGBuffer<S : ISurface>(SurfaceInput input, SurfaceOutput surface, f
     let N = worldNormal(input, surface);
 
     common::GBuffer output;
-    output.position = float4(input.worldPosition, 1.0);
     output.normal = float4(N, 0.0);
     output.albedo = float4(surface.albedo, 1.0);
     output.arm = float4(surface.ambientOcclusion, surface.roughness, surface.metallic, float(uint(S.shadingModel())));

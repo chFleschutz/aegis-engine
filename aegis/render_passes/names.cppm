@@ -15,8 +15,7 @@ inline constexpr std::string_view target{ render_graph::frameTarget };
 // scoped to it like any view's ("Main/Depth", see scopedName).
 inline constexpr std::string_view mainView{ "Main" };
 
-// G-buffer, created by the geometry pass
-inline constexpr std::string_view position{ "Position" };
+// G-buffer, created by the geometry pass. Positions come from "Depth" (modules/depth.slang).
 inline constexpr std::string_view normal{ "Normal" };
 inline constexpr std::string_view albedo{ "Albedo" };
 inline constexpr std::string_view arm{ "ARM" }; // Ambient occlusion, roughness, metallic
