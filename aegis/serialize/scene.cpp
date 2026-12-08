@@ -16,7 +16,7 @@ namespace detail
 {
 using reflect::Node;
 
-auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved) -> std::expected<SceneComponent, Error>
+auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved, bool withState) -> std::expected<SceneComponent, Error>
 {
     if (auto checked = expectKind(saved, Node::Kind::Object, std::format("'{}'", type.name)); !checked)
         return std::unexpected{ checked.error() };
@@ -36,6 +36,8 @@ auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const N
         const reflect::FieldInfo* info = type.findField(field.key);
         if (!info)
             return makeError(ErrorCode::UnknownField, std::format("type '{}' has no field '{}'", type.name, field.key), line);
+        if (info->state && !withState)
+            return makeError(ErrorCode::UnknownField, std::format("'{}.{}' is a state field, which only save games hold", type.name, info->name), line);
         if (component.fields.find(info->name))
             return makeError(ErrorCode::InvalidData, std::format("the field '{}' of '{}' is set twice", info->name, type.name), line);
         if (auto value = reflect::fromNode(info->kind, field, info->enumEntries); !value)
@@ -291,13 +293,14 @@ auto orderedFields(const SceneComponent& component) -> Node
     return fields;
 }
 
-auto saveFields(const reflect::TypeInfo& type, const void* object) -> std::expected<SceneComponent, Error>
+auto saveFields(const reflect::TypeInfo& type, const void* object, bool withState) -> std::expected<SceneComponent, Error>
 {
     SceneComponent component{ .type = &type, .fields = Node::makeObject() };
     for (const reflect::FieldInfo& field : type.fields)
     {
-        // An inactive field means nothing for the object: a reader that finds one would still write it, so leave it out
-        if (!type.isActive(object, field))
+        // An inactive field means nothing for the object: a reader that finds one would still write it, so leave it out.
+        // A state field goes only into a save game.
+        if (!type.isActive(object, field) || (field.state && !withState))
             continue;
         auto node = reflect::toNode(field.kind, field.getter(object), field.enumEntries);
         if (!node)
@@ -338,6 +341,8 @@ auto saveOverrides(const reflect::TypeRegistry& types, std::span<const InstanceO
         const reflect::FieldInfo* field = type ? type->findField(entry.field) : nullptr;
         if (!field)
             return makeError(ErrorCode::UnknownField, std::format("the override of '{}.{}' names no registered field", entry.component, entry.field));
+        if (field->state)
+            return makeError(ErrorCode::UnknownField, std::format("the override of '{}.{}' names a state field, which only save games hold", type->name, field->name));
         auto node = reflect::toNode(field->kind, entry.value, field->enumEntries);
         if (!node)
             return makeError(ErrorCode::InvalidValue, node.error(), std::format("cannot save the override of '{}.{}'", type->name, field->name));
