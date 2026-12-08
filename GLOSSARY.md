@@ -209,6 +209,10 @@ _Avoid_: instantiate (for the script's call), create
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
 
+**State field**:
+A registered field that holds run-time state (a dynamic body's velocity, a script's "already launched" flag): registered with `state()`, it is kept in save games but left out of scene files, overrides and the editor's copies (undo, Duplicate, the clipboard, the play-mode copy), and the inspector shows it read-only.
+_Avoid_: runtime field, transient field
+
 ### Games
 
 **Game**:

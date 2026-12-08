@@ -80,6 +80,9 @@ struct FieldInfo
     // When the field is active (TypeInfo::isActive); none for always. An inactive field is neither shown nor saved,
     // but still read: its setter decides what a value written to it does. Unlike FieldMeta, it changes what a file holds.
     std::optional<FieldCondition> activeWhen;
+    // A state field holds run-time state (a body's velocity) that save games keep and scene files leave out; see
+    // TypeBuilder::state. Like activeWhen, it changes what a file holds.
+    bool state{ false };
 
     std::function<Value(const void* object)> getter;
     std::function<std::expected<void, Error>(void* object, const Value& value)> setter;
