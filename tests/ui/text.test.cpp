@@ -27,6 +27,50 @@ auto inter(const FontSettings& settings = {}) -> std::shared_ptr<Font>
     return *std::move(font);
 }
 
+// Inter's font units to ems: its head table's unitsPerEm
+constexpr float interEmScale = 1.0f / 2048.0f;
+
+// Big-endian access to a font's bytes, to break its tables on purpose
+auto readU16(std::span<const std::byte> bytes, std::size_t offset) -> std::size_t
+{
+    return (std::to_integer<std::size_t>(bytes[offset]) << 8) | std::to_integer<std::size_t>(bytes[offset + 1]);
+}
+
+auto readU32(std::span<const std::byte> bytes, std::size_t offset) -> std::size_t
+{
+    return (readU16(bytes, offset) << 16) | readU16(bytes, offset + 2);
+}
+
+void writeU16(std::span<std::byte> bytes, std::size_t offset, std::uint16_t value)
+{
+    bytes[offset] = static_cast<std::byte>(value >> 8);
+    bytes[offset + 1] = static_cast<std::byte>(value & 0xFF);
+}
+
+void writeU32(std::span<std::byte> bytes, std::size_t offset, std::uint32_t value)
+{
+    writeU16(bytes, offset, static_cast<std::uint16_t>(value >> 16));
+    writeU16(bytes, offset + 2, static_cast<std::uint16_t>(value & 0xFFFF));
+}
+
+// Where the subtable `subtable` of the GPOS lookup `lookup` starts (an extension subtable's, not the one it wraps)
+auto gposSubtable(std::span<const std::byte> bytes, std::size_t lookup, std::size_t subtable) -> std::size_t
+{
+    const std::size_t tableCount = readU16(bytes, 4);
+    for (std::size_t i = 0; i < tableCount; ++i)
+    {
+        const std::size_t record = 12 + 16 * i;
+        if (readU32(bytes, record) != 0x47504F53) // 'GPOS'
+            continue;
+        const std::size_t gpos = readU32(bytes, record + 8);
+        const std::size_t lookupList = gpos + readU16(bytes, gpos + 8);
+        const std::size_t lookupOffset = lookupList + readU16(bytes, lookupList + 2 + 2 * lookup);
+        return lookupOffset + readU16(bytes, lookupOffset + 6 + 2 * subtable);
+    }
+    FAIL("the font has no GPOS table");
+    return 0;
+}
+
 // The sum of the advances and of the kerning between neighbours of `text` (ASCII), at `fontSize`
 auto advancesAndKerning(Font& font, std::string_view text, float fontSize) -> float
 {
@@ -164,6 +208,49 @@ TEST_SUITE("ui::Font")
         CHECK(pixelsOf(font->atlas(), a) == before);
         CHECK(font->atlas().takeChangedRegion() == AtlasRect{ .x = 0, .y = 0, .width = 256, .height = height * 2 });
     }
+
+    TEST_CASE("kerns the pairs a font keeps in GPOS extension lookups")
+    {
+        auto font = inter();
+        // Inter keeps these in an extension lookup (type 9) that wraps pair adjustments
+        CHECK(font->kerning(U'A', U'V') == doctest::Approx(-140.0f * interEmScale));
+        CHECK(font->kerning(U'T', U'o') == doctest::Approx(-160.0f * interEmScale));
+        const TextLayout layout = TextLayout::create(*font, { .text = "AV", .fontSize = 32.0f });
+        CHECK(layout.size.x < (font->glyph(U'A').advance + font->glyph(U'V').advance) * 32.0f);
+    }
+
+    TEST_CASE("kerns the pairs of plain GPOS pair-adjustment lookups")
+    {
+        auto font = inter();
+        CHECK(font->kerning(U'7', U'5') == doctest::Approx(-20.0f * interEmScale));
+        CHECK(font->kerning(U'.', U'5') == doctest::Approx(-29.0f * interEmScale));
+        CHECK(font->kerning(U'o', U'n') == 0.0f);
+    }
+
+    TEST_CASE("reads no kerning from a GPOS subtable whose offset leaves the font")
+    {
+        std::vector<std::byte> bytes = interBytes();
+        // The extension subtable that wraps A-V points past the font's end
+        const std::size_t extension = gposSubtable(bytes, 1, 0);
+        REQUIRE(readU16(bytes, extension + 2) == 2); // It wraps a pair adjustment
+        writeU32(bytes, extension + 4, 0xFFFFFF00);
+        const auto font = Font::create(std::move(bytes));
+        REQUIRE(font);
+        CHECK((*font)->kerning(U'A', U'V') == 0.0f);
+    }
+
+    TEST_CASE("keeps the kerning read before a malformed GPOS subtable")
+    {
+        std::vector<std::byte> bytes = interBytes();
+        // The lookup that holds 7-5 comes after the one that holds A-V; its first subtable's coverage gets a format
+        // OpenType doesn't have
+        const std::size_t subtable = gposSubtable(bytes, 2, 0);
+        writeU16(bytes, subtable + readU16(bytes, subtable + 2), 0x7777);
+        const auto font = Font::create(std::move(bytes));
+        REQUIRE(font);
+        CHECK((*font)->kerning(U'A', U'V') == doctest::Approx(-140.0f * interEmScale));
+        CHECK((*font)->kerning(U'7', U'5') == 0.0f);
+    }
 }
 
 TEST_SUITE("ui::TextLayout")
@@ -171,7 +258,8 @@ TEST_SUITE("ui::TextLayout")
     TEST_CASE("measures a line as the sum of its advances and kerning")
     {
         auto font = inter();
-        // Inter kerns these pairs in a lookup stb_truetype reads, so the kerning is part of what is measured
+        // Inter kerns these pairs, so the kerning is part of what is measured
+        REQUIRE(font->kerning(U'W', U'a') != 0.0f);
         REQUIRE(font->kerning(U'7', U'5') != 0.0f);
         REQUIRE(font->kerning(U'.', U'5') != 0.0f);
         const TextLayout layout = TextLayout::create(*font, { .text = "Wave 7.5 of 75", .fontSize = 32.0f });
