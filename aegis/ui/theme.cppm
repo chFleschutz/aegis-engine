@@ -131,6 +131,6 @@ struct Theme
 };
 
 // The theme a control tree falls back to, built in code: Inter as its font, light text with a dark outline and dark
-// translucent panels, readable over dark and light scenes alike. Its font is ControlTree::defaultFont().
+// translucent panels, readable over dark and light scenes alike. Its font is ControlTree::defaultFontAsset().
 [[nodiscard]] auto makeDefaultTheme() -> Theme;
 }

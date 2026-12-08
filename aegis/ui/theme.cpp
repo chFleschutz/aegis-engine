@@ -115,7 +115,7 @@ auto makeDefaultTheme() -> Theme
     constexpr math::Float4 edge{ 1.0f, 1.0f, 1.0f, 0.12f };
     constexpr math::Float4 accent{ 0.05f, 0.30f, 0.80f, 1.0f };
 
-    const auto font = assets::AssetRef<Font>::ready(assets::AssetId{}, ControlTree::defaultFont());
+    const auto font = ControlTree::defaultFontAsset();
     auto textEntry = [&] {
         ThemeEntry entry;
         ThemeProperties& normal = entry.properties[ControlState::Normal];

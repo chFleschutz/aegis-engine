@@ -1,5 +1,6 @@
 export module aegis.ui:control_tree;
 import std;
+import aegis.assets.data;
 import aegis.math;
 import :control;
 import :draw_list;
@@ -95,13 +96,21 @@ public:
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
     void setScaleSettings(const ScaleSettings& settings) { m_settings = settings; }
 
-    // The default theme's font: the engine content's Inter (fonts/Inter-Regular.ttf), read through
-    // aegis.paths the first time it is asked for and shared by every tree. Null, with a warning logged once, when it
-    // can't be read. Only the main thread uses it, as its atlas grows when text asks for a new glyph.
-    [[nodiscard]] static auto defaultFont() -> const std::shared_ptr<Font>&;
+    // The default theme's font: the one the host gave (setDefaultFont) once it is ready, else the engine content's
+    // Inter (fonts/Inter-Regular.ttf), read through aegis.paths the first time it is asked for. Shared by every tree;
+    // null, with a warning logged once, when Inter can't be read. Only the main thread uses it, as its atlas grows
+    // when text asks for a new glyph.
+    [[nodiscard]] static auto defaultFont() -> std::shared_ptr<Font>;
+    // The same as an asset reference: the host's, or a ready reference without an ID to the font read from the content.
+    [[nodiscard]] static auto defaultFontAsset() -> assets::AssetRef<Font>;
+    // Gives the default theme `font` (the engine's asset of Inter, so its hot reload reaches the default theme and a
+    // theme naming that asset shares its atlas) and rebuilds the default theme; an empty reference goes back to the
+    // font read from the content. A tree with no host (a unit test) never calls it. Only the main thread calls it.
+    static void setDefaultFont(assets::AssetRef<Font> font);
 
     // The theme every control falls back to after its own overrides and its ancestors' themes: makeDefaultTheme(),
-    // built the first time it is asked for and shared by every tree. Only the main thread uses it.
+    // built the first time it is asked for (again after setDefaultFont) and shared by every tree. Only the main thread
+    // uses it.
     [[nodiscard]] static auto defaultTheme() -> const Theme&;
 
     // A modal tree takes the pointer everywhere and the keyboard always (a pause menu); not modal by default.
