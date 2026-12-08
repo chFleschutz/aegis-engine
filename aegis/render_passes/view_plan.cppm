@@ -22,10 +22,11 @@ public:
         /// @brief Which passes render it (addScenePasses): the lit scene, or a light's depth.
         ViewKind kind{ ViewKind::Main };
         /// @brief A main view's: the index of the first of its maxShadowCascades shadow views, which follow one another
-        ///        and its lighting samples; none: it is lit unshadowed.
+        ///        and draw into the layers of its "DirectionalShadowMap", which its lighting samples; none: it is lit
+        ///        unshadowed.
         std::optional<std::uint32_t> shadow;
-        /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile); none: it draws
-        ///        into its own "Depth".
+        /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile); none: a cascade,
+        ///        which draws into its layer of its main view's "DirectionalShadowMap" (cascadeOf).
         std::optional<rhi::Rect2D> tile;
     };
 
@@ -59,10 +60,20 @@ public:
     [[nodiscard]] auto view(std::uint32_t index) const -> const View& { return m_views[index]; }
 
     /// @brief The order to declare the views' passes in: the indices of views(), the spot shadow views (View::tile)
-    ///        first, then the others in their order. A reference is ordered after the writes declared before it, so the
-    ///        spot shadow views must draw their tiles of the shared "SpotShadowAtlas" before the main views' lighting
-    ///        reads it.
+    ///        first, then the cascades, then the main views, each in their order. A reference is ordered after the
+    ///        writes declared before it, so the shadow views must draw their tiles of the shared "SpotShadowAtlas" and
+    ///        their layers of "<view>/DirectionalShadowMap" before the main views' lighting reads them.
     [[nodiscard]] auto declarationOrder() const noexcept -> std::span<const std::uint32_t> { return m_order; }
+
+    /// @brief A cascade's main view and its index among that view's cascades (its layer of the view's
+    ///        "DirectionalShadowMap").
+    struct Cascade
+    {
+        std::uint32_t view;
+        std::uint32_t cascade;
+    };
+    /// @brief Which main view's cascade the view at 'index' is; none: it is no cascade.
+    [[nodiscard]] auto cascadeOf(std::uint32_t index) const -> std::optional<Cascade>;
 
     /// @brief Whether a view draws into "SpotShadowAtlas" (View::tile).
     [[nodiscard]] auto drawsSpotShadows() const noexcept -> bool;

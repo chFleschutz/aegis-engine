@@ -23,6 +23,18 @@ auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
     });
 }
 
+// Directional shadow map ----------------------------------------------------------------------------
+
+auto addDirectionalShadowMapPass(render_graph::GraphBuilder& graph) -> void
+{
+    graph.addPass("Directional Shadow Map", [](render_graph::ResourceDeclarations& declarations) {
+        declarations.addTexture(names::directionalShadowMap, render_graph::access::depthAttachment,
+            { .format = GeometryPass::depthFormat, .extent = shadowMapExtent, .arrayLayers = maxShadowCascades });
+        // Each cascade clears its layer; this pass only creates the texture, which gives it its first layout.
+        return [](render_graph::ResourcePool& /*pool*/, const render_graph::FrameInfo& /*frameInfo*/) {};
+    });
+}
+
 // Geometry -------------------------------------------------------------------------------------------
 
 GeometryPass::GeometryPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
@@ -62,13 +74,23 @@ auto GeometryPass::referenceGBuffer(render_graph::ResourceDeclarations& declarat
 auto GeometryPass::declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile) -> render_graph::ResourceId
 {
     if (tile)
-        return declarations.addReference(tile->texture, render_graph::access::depthAttachment);
+    {
+        const auto access = tile->layer ? render_graph::access::depthAttachment.onLayer(*tile->layer) : render_graph::access::depthAttachment;
+        return declarations.addReference(tile->texture, access);
+    }
     return declarations.addTexture(names::depth, render_graph::access::depthAttachment, { .format = depthFormat });
 }
 
 auto GeometryPass::depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D
 {
-    return tile ? tile->rect : rhi::Rect2D{ .extent = extent };
+    return tile && tile->rect ? *tile->rect : rhi::Rect2D{ .extent = extent };
+}
+
+auto GeometryPass::hasDepthLayer(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile, render_graph::ResourceId depth) -> bool
+{
+    if (!tile || !tile->layer)
+        return true;
+    return *tile->layer < pool.device().get(pool.texture(depth).image).arrayLayers();
 }
 
 auto GeometryPass::name() const -> std::string_view
@@ -98,6 +120,13 @@ auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<vo
 
 auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
+    // A cascade past the light's count: its layer of the shadow map doesn't exist, and the view has no camera.
+    if (!hasDepthLayer(pool, m_tile, m_depth))
+    {
+        m_hadCamera = false;
+        return;
+    }
+
     std::vector<rhi::Attachment> colorAttachments;
     for (const auto texture : m_gBuffer)
         colorAttachments.push_back(rhi::Attachment::color(pool.texture(texture).view, rhi::ClearColor{}));
@@ -106,7 +135,7 @@ auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph:
     const auto area = depthArea(m_tile, pool.extent(m_depth));
     cmd.beginRendering({
         .colorAttachments = colorAttachments,
-        .depthAttachment = rhi::Attachment::depth(pool.texture(m_depth).view, rhi::ClearDepthStencil{ 1.0f, 0 }),
+        .depthAttachment = rhi::Attachment::depth(pool.attachmentView(m_depth), rhi::ClearDepthStencil{ 1.0f, 0 }),
         .area = area,
     });
     cmd.setViewport(area);

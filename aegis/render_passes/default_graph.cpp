@@ -63,9 +63,7 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     std::optional<LightingPass::ShadowMaps> shadow;
     if (described.shadow)
     {
-        shadow = LightingPass::ShadowMaps{ .view = *described.shadow };
-        for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            shadow->maps[cascade] = render_graph::scopedName(desc.views.view(*described.shadow + cascade).name, names::depth);
+        shadow = LightingPass::ShadowMaps{ .view = *described.shadow, .map = render_graph::scopedName(view.name, names::directionalShadowMap) };
         if (desc.views.drawsSpotShadows())
             shadow->spotAtlas = std::string{ names::spotShadowAtlas };
     }
@@ -89,6 +87,11 @@ auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
     std::optional<DepthTile> tile;
     if (const auto& rect = desc.views.view(view.index).tile)
         tile = DepthTile{ .texture = std::string{ names::spotShadowAtlas }, .rect = *rect };
+    else if (const auto cascade = desc.views.cascadeOf(view.index))
+    {
+        const auto& main = desc.views.view(cascade->view);
+        tile = DepthTile{ .texture = render_graph::scopedName(main.name, names::directionalShadowMap), .layer = cascade->cascade };
+    }
     graph.add<SceneUpdatePass>(scene, view.index);
     if (desc.gpuDriven)
         addGpuDrivenPasses(graph, desc, view.index, Technique::Depth, std::move(tile));
@@ -126,6 +129,8 @@ auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc
     {
         const auto view = ViewContext::of(desc.views, index);
         graph.beginScope(view.name, view.extent);
+        if (desc.views.view(index).shadow)
+            addDirectionalShadowMapPass(graph);
         addScenePasses(graph, viewDesc, view);
         graph.endScope();
     }

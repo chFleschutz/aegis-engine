@@ -543,6 +543,9 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
     const bool hasCamera = m_scene.current().camera(m_view).has_value();
     if (second && !hasCamera)
         return;
+    // A cascade past the light's count: its layer of the shadow map doesn't exist, and the view has no camera.
+    if (!GeometryPass::hasDepthLayer(pool, m_tile, m_depth))
+        return;
 
     std::vector<rhi::Attachment> colorAttachments;
     for (const auto texture : m_gBuffer)
@@ -550,7 +553,7 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
         const auto view = pool.texture(texture).view;
         colorAttachments.push_back(second ? rhi::Attachment::colorLoad(view) : rhi::Attachment::color(view, rhi::ClearColor{}));
     }
-    const auto depthView = pool.texture(m_depth).view;
+    const auto depthView = pool.attachmentView(m_depth);
     // No factory makes a loaded depth attachment that is written.
     const auto depthAttachment = second ? rhi::Attachment{
         .imageView = depthView,

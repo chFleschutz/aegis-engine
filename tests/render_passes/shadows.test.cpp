@@ -608,38 +608,30 @@ TEST_SUITE("render_passes::fitSpotShadow")
     }
 }
 
-TEST_SUITE("render_passes::shadowCascadeExtents")
+TEST_SUITE("render_passes::directionalShadowMapSize")
 {
-    TEST_CASE("without a directional light every cascade is 1x1")
+    TEST_CASE("without a directional light the map is one 1x1 layer")
     {
-        for (const auto& extent : shadowCascadeExtents(std::nullopt))
-            CHECK(extent == aegis::rhi::Extent2D{ 1, 1 });
+        CHECK(directionalShadowMapSize(std::nullopt) == ShadowMapSize{ .extent = { 1, 1 }, .layers = 1 });
     }
 
-    TEST_CASE("the light's cascades get shadowMapExtent and the rest 1x1")
+    TEST_CASE("the map has shadowMapExtent and a layer per cascade of the light")
     {
         for (std::uint32_t count = 1; count <= maxShadowCascades; ++count)
         {
             CAPTURE(count);
-            const auto extents = shadowCascadeExtents(FrameScene::DirectionalLight{ .shadowCascades = count });
-            for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            {
-                CAPTURE(cascade);
-                CHECK(extents[cascade] == (cascade < count ? shadowMapExtent : aegis::rhi::Extent2D{ 1, 1 }));
-            }
+            CHECK(directionalShadowMapSize(FrameScene::DirectionalLight{ .shadowCascades = count }) == ShadowMapSize{ .extent = shadowMapExtent, .layers = count });
         }
     }
 
-    TEST_CASE("the cascade count is clamped as the splits clamp it")
+    TEST_CASE("the layer count is clamped as the splits clamp the cascade count")
     {
-        // Each cascade the splits fit has a full map, and no other.
         for (const std::uint32_t count : { 0u, 9u })
         {
             CAPTURE(count);
             const FrameScene::DirectionalLight light{ .shadowCascades = count };
-            const auto extents = shadowCascadeExtents(light);
             const auto used = shadowCascadeSplits(light, camera({}, { 0.0f, 1.0f, 0.0f }).projection).size();
-            CHECK(std::ranges::count(extents, shadowMapExtent) == static_cast<std::ptrdiff_t>(used));
+            CHECK(directionalShadowMapSize(light).layers == used);
         }
     }
 }

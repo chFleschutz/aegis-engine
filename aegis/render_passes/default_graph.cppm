@@ -84,7 +84,8 @@ struct SharedPasses
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
 
 /// @brief Adds the passes that render 'view': for a main view, into "Final": scene update, light update
-///        (without desc.lights), CPU- or GPU-driven geometry, lighting (sampling its shadow views' "Depth"), sky box,
+///        (without desc.lights), CPU- or GPU-driven geometry, lighting (sampling its "DirectionalShadowMap", which
+///        addDirectionalShadowMapPass must have added to its scope when it has shadow views), sky box,
 ///        forward (blended materials, CPU-driven on both paths), transparent (point lights), temporal
 ///        anti-aliasing, bloom and post-processing; for a shadow view, addShadowPasses. Its lighting samples
 ///        "SpotShadowAtlas" when its view has shadow views and a view draws into the atlas. Call it inside the
@@ -92,8 +93,9 @@ auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 ///        onto "Final" before the frame shows it (a game's or the editor's overlays).
 auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
-/// @brief Adds the passes that render the shadow view 'view''s "Depth" (its shadow map), or its tile of
-///        "SpotShadowAtlas" (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
+/// @brief Adds the passes that render the shadow view 'view''s shadow map: a cascade's layer of its main view's
+///        "DirectionalShadowMap" (ViewPlan::cascadeOf), or a spot shadow view's tile of "SpotShadowAtlas"
+///        (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
 ///        geometry pass, with Technique::Depth. Call it inside the view's scope.
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
@@ -102,7 +104,8 @@ auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 
 /// @brief Adds the engine's standard passes: addSharedPasses, then addScenePasses in each view's scope (in
-///        ViewPlan::declarationOrder: the spot shadow views first), then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
+///        ViewPlan::declarationOrder: the shadow views first), after addDirectionalShadowMapPass in a main view's
+///        that has shadow views, then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
 ///        without a device).
 auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 }

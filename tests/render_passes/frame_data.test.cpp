@@ -272,12 +272,13 @@ TEST_SUITE("render_passes::detail::packLighting")
         };
         scene.views[0].camera = camera;
         aegis::render_passes::fitShadowViews(scene);
-        aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1 };
-        for (std::uint32_t cascade = 0; cascade < aegis::render_passes::maxShadowCascades; ++cascade)
-            shadow.maps[cascade] = { { 7 + cascade }, { 3 } };
+        const aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1, .map = { { 7 }, { 3 } } };
 
         const auto uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow);
         REQUIRE(uniforms.shadowCascadeCount == 3);
+        // One array texture, a layer per cascade.
+        CHECK(uniforms.directionalShadowMap.image.index == 7);
+        CHECK(uniforms.directionalShadowMap.sampler.index == 3);
         CHECK(uniforms.shadowBias == 1.5f);
         CHECK(uniforms.shadowCascadeBlend == aegis::render_passes::shadowCascadeBlend);
         // The axis the cascades split: the camera's forward.
@@ -289,8 +290,6 @@ TEST_SUITE("render_passes::detail::packLighting")
             const auto& data = uniforms.shadowCascades[cascade];
             const auto& shadowCamera = *scene.views[1 + cascade].camera;
             CHECK(equal(data.viewProjection, shadowCamera.projection * shadowCamera.view));
-            CHECK(data.map.image.index == 7 + cascade);
-            CHECK(data.map.sampler.index == 3);
             CHECK(data.splitFar == splits[cascade]);
             // The orthographic projection is 2 / projection[0, 0] meters across the map's texels.
             CHECK(data.texelSize == doctest::Approx(2.0f / (shadowCamera.projection[0, 0] * 2048.0f)));
