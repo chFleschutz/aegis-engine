@@ -267,4 +267,46 @@ namespace aegis::serialize::detail
 
 // The fields of `component` in its type's registration order, as files write them.
 [[nodiscard]] auto orderedFields(const SceneComponent& component) -> reflect::Node;
+
+// The version of every type a file's header lists ("types").
+using TypeVersions = std::map<const reflect::TypeInfo*, std::uint32_t>;
+
+// The entity IDs that the values of EntityRef fields are mapped to: a value it has becomes the ID it maps to, any
+// other stays as it is.
+using IdMap = std::unordered_map<std::uint64_t, std::uint64_t>;
+
+// The registered components that live on entities, by name.
+using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const world::ComponentStorage*>>;
+
+[[nodiscard]] auto storedComponents(const reflect::TypeRegistry& types) -> StoredComponents;
+
+// The header's "types" of `root` (a file of the kind `what`): every type registered, each listed once.
+[[nodiscard]] auto readTypeTable(const reflect::Node& root, const reflect::TypeRegistry& types, std::string_view what) -> std::expected<TypeVersions, Error>;
+
+// An entity of a scene file, checked against the registry. `extraKeys` are the keys its caller reads itself (a save game's
+// "member"); state fields are accepted only `withState` (readComponent).
+[[nodiscard]] auto readEntity(const reflect::Node& node, const reflect::TypeRegistry& types, const TypeVersions& versions,
+    std::span<const std::string_view> extraKeys = {}, bool withState = false) -> std::expected<SceneEntity, Error>;
+
+// Children must exist and be listed once in all, and every entity must lead up to a root. `childLists` holds each
+// entity's "children" node (or null), for the lines of errors about them.
+[[nodiscard]] auto checkHierarchy(const std::vector<SceneEntity>& entities, const std::vector<const reflect::Node*>& childLists)
+    -> std::expected<void, Error>;
+
+// The entity with its name, the children that are not instance members, its components and its scripts.
+[[nodiscard]] auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity)
+    -> std::expected<SceneEntity, Error>;
+
+// Adds the components and scripts of `saved` to `entity` (its world ID `id`), each built complete and then given to
+// `prepare`. `overrides` are its holder's (none for a world's root scene); those written are marked in `applied`. `ids`
+// maps the values of the entity's EntityRef fields, or none.
+[[nodiscard]] auto addComponents(world::Registry& registry, const reflect::TypeRegistry& types, const PrepareComponent& prepare, const SceneEntity& saved,
+    world::Entity entity, std::uint64_t id, std::span<const InstanceOverride> overrides, std::vector<bool>& applied, const IdMap* ids)
+    -> std::expected<void, Error>;
+
+// Adds the name and version of every type `entity` uses (components, scripts, overrides) to `versions`.
+void addTypeVersions(const SceneEntity& entity, std::map<std::string, std::uint32_t>& versions);
+
+// The entity as a scene file writes it.
+[[nodiscard]] auto entityNode(const SceneEntity& entity) -> reflect::Node;
 }

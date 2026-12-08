@@ -58,7 +58,7 @@ constexpr std::string_view sceneType{ "Scene" };
 constexpr std::string_view subtreesType{ "Subtrees" };
 
 // The type a component or script key names, with the version the header gives it.
-auto resolveType(const reflect::TypeRegistry& types, const std::map<const reflect::TypeInfo*, std::uint32_t>& versions,
+auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions,
     const Node& entry, reflect::TypeCategory category) -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>
 {
     const reflect::TypeInfo* type = types.find(entry.key);
@@ -83,7 +83,7 @@ auto byName(const SceneComponent& component) -> const std::string&
 
 // An entity's "overrides": by the local ID of an entity of the instance's scene, its components with the
 // overridden fields, read like "components".
-auto readOverrides(const Node& node, const reflect::TypeRegistry& types, const std::map<const reflect::TypeInfo*, std::uint32_t>& versions)
+auto readOverrides(const Node& node, const reflect::TypeRegistry& types, const TypeVersions& versions)
     -> std::expected<std::vector<SceneOverrides>, Error>
 {
     std::vector<SceneOverrides> result;
@@ -120,11 +120,16 @@ auto readOverrides(const Node& node, const reflect::TypeRegistry& types, const s
     std::ranges::sort(result, {}, &SceneOverrides::entity);
     return result;
 }
+}
 
-auto readEntity(const Node& node, const reflect::TypeRegistry& types, const std::map<const reflect::TypeInfo*, std::uint32_t>& versions)
-    -> std::expected<SceneEntity, Error>
+namespace detail
 {
-    static constexpr auto keys = std::to_array<std::string_view>({ "id", "name", "children", "components", "overrides", "scripts" });
+auto readEntity(const Node& node, const reflect::TypeRegistry& types, const TypeVersions& versions, std::span<const std::string_view> extraKeys,
+    bool withState) -> std::expected<SceneEntity, Error>
+{
+    static constexpr auto entityKeys = std::to_array<std::string_view>({ "id", "name", "children", "components", "overrides", "scripts" });
+    std::vector<std::string_view> keys{ entityKeys.begin(), entityKeys.end() };
+    keys.append_range(extraKeys);
     if (auto checked = expectKind(node, Node::Kind::Object, "an entity"); !checked)
         return std::unexpected{ checked.error() };
     if (auto checked = checkKeys(node, keys, "an entity"); !checked)
@@ -171,7 +176,7 @@ auto readEntity(const Node& node, const reflect::TypeRegistry& types, const std:
                 return std::unexpected{ type.error() };
             if (std::ranges::contains(entity.components, type->first, &SceneComponent::type))
                 return makeError(ErrorCode::InvalidData, std::format("the entity has '{}' twice", type->first->name), saved.line);
-            auto component = readComponent(*type->first, type->second, saved);
+            auto component = readComponent(*type->first, type->second, saved, withState);
             if (!component)
                 return std::unexpected{ component.error() };
             entity.components.push_back(std::move(*component));
@@ -194,7 +199,7 @@ auto readEntity(const Node& node, const reflect::TypeRegistry& types, const std:
             auto type = resolveType(types, versions, saved, reflect::TypeCategory::Script);
             if (!type)
                 return std::unexpected{ type.error() };
-            auto script = readComponent(*type->first, type->second, saved);
+            auto script = readComponent(*type->first, type->second, saved, withState);
             if (!script)
                 return std::unexpected{ script.error() };
             entity.scripts.push_back(std::move(*script));
@@ -217,7 +222,6 @@ auto readEntity(const Node& node, const reflect::TypeRegistry& types, const std:
     return entity;
 }
 
-// Children must exist and be listed once in all, and every entity must lead up to a root.
 auto checkHierarchy(const std::vector<SceneEntity>& entities, const std::vector<const Node*>& childLists) -> std::expected<void, Error>
 {
     std::unordered_map<std::uint64_t, std::size_t> index;
@@ -309,16 +313,30 @@ auto saveFields(const reflect::TypeInfo& type, const void* object, bool withStat
     }
     return component;
 }
+
+auto readTypeTable(const Node& root, const reflect::TypeRegistry& types, std::string_view what) -> std::expected<TypeVersions, Error>
+{
+    auto typeTable = required(root, "types", Node::Kind::Object, what);
+    if (!typeTable)
+        return std::unexpected{ typeTable.error() };
+    TypeVersions versions;
+    for (const Node& entry : (*typeTable)->items)
+    {
+        const reflect::TypeInfo* info = types.find(entry.key);
+        if (!info)
+            return makeError(ErrorCode::UnknownType, std::format("no type named '{}' is registered", entry.key), entry.line);
+        auto typeVersion = parseVersion(entry, std::format("the version of '{}'", entry.key));
+        if (!typeVersion)
+            return std::unexpected{ typeVersion.error() };
+        if (!versions.emplace(info, *typeVersion).second)
+            return makeError(ErrorCode::InvalidData, std::format("'{}' is listed twice in \"types\"", info->name), entry.line);
+    }
+    return versions;
+}
 }
 
 namespace
 {
-using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const world::ComponentStorage*>>;
-
-// The entity IDs that the values of EntityRef fields are mapped to: a value it has becomes the ID it maps to, any
-// other stays as it is.
-using IdMap = std::unordered_map<std::uint64_t, std::uint64_t>;
-
 // `value`, a field's value of the kind `kind`, mapped through `ids` if it is an entity reference.
 void mapReference(reflect::FieldKind kind, reflect::Value& value, const IdMap* ids)
 {
@@ -387,7 +405,10 @@ auto loadOverrides(std::span<const SceneOverrides> saved, const IdMap* ids) -> s
     return overrides;
 }
 
-// The registered components that live on entities, by name
+}
+
+namespace detail
+{
 auto storedComponents(const reflect::TypeRegistry& types) -> StoredComponents
 {
     StoredComponents stored;
@@ -402,7 +423,6 @@ auto storedComponents(const reflect::TypeRegistry& types) -> StoredComponents
     return stored;
 }
 
-// The entity with its name, the children that are not instance members, its components and its scripts
 auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity)
     -> std::expected<SceneEntity, Error>
 {
@@ -447,7 +467,10 @@ auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, c
     }
     return saved;
 }
+}
 
+namespace
+{
 // The ID of the one entity of `scene` that is no entity's child
 auto findRoot(const Scene& scene) -> std::expected<std::uint64_t, Error>
 {
@@ -547,6 +570,111 @@ auto fieldPosition(const reflect::TypeInfo& type, std::string_view field) -> std
     return info ? static_cast<std::size_t>(info - type.fields.data()) : type.fields.size();
 }
 
+// Writes the overrides of the component `type` of the entity `localId` to `component`, in the order of its fields.
+void applyOverrides(const reflect::TypeInfo& type, void* component, std::uint64_t localId, std::span<const InstanceOverride> overrides, std::vector<bool>& applied)
+{
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i < overrides.size(); ++i)
+    {
+        if (overrides[i].entity == localId && overrides[i].component == type.name)
+            order.push_back(i);
+    }
+    std::ranges::stable_sort(order, {}, [&](std::size_t i) { return fieldPosition(type, overrides[i].field); });
+    for (const std::size_t i : order)
+    {
+        const InstanceOverride& entry = overrides[i];
+        const reflect::FieldInfo* field = type.findField(entry.field);
+        if (field && field->setter(component, entry.value))
+            applied[i] = true;
+    }
+}
+}
+
+namespace detail
+{
+auto addComponents(world::Registry& registry, const reflect::TypeRegistry& types, const PrepareComponent& prepare, const SceneEntity& saved,
+    world::Entity entity, std::uint64_t id, std::span<const InstanceOverride> overrides, std::vector<bool>& applied, const IdMap* ids)
+    -> std::expected<void, Error>
+{
+    for (const SceneComponent& component : saved.components)
+    {
+        const auto* storage = component.type->attachment<world::ComponentStorage>();
+        if (!storage)
+        {
+            return makeError(ErrorCode::UnknownType, std::format("'{}' was not registered with world::registerComponent", component.type->name),
+                component.fields.line);
+        }
+        if (storage->singleton)
+        {
+            if (const world::Entity first = storage->first(registry))
+            {
+                log::warn("The world already has a {} (entity {}): entity {} drops its own", component.type->name,
+                    formatId(registry.get<StableId>(first).value), formatId(id));
+                continue;
+            }
+        }
+        auto value = component.type->create();
+        if (!value)
+            return makeError(ErrorCode::UnknownType, value.error(), std::format("cannot create '{}'", component.type->name), component.fields.line);
+        if (auto loaded = loadFields(component, value->get(), ids); !loaded)
+            return loaded;
+        if (component.type->type == typeid(SceneInstance) && !saved.overrides.empty())
+        {
+            auto loadedOverrides = loadOverrides(saved.overrides, ids);
+            if (!loadedOverrides)
+                return std::unexpected{ std::move(loadedOverrides.error()) };
+            static_cast<SceneInstance*>(value->get())->overrides = std::move(*loadedOverrides);
+        }
+        applyOverrides(*component.type, value->get(), saved.id, overrides, applied);
+        if (prepare)
+            prepare(*component.type, value->get());
+        storage->add(registry, entity, value->get());
+    }
+
+    // The components every entity has, which the file may leave out (its Transform), are written in place, each
+    // component's overrides in the order of its fields
+    std::vector<std::size_t> inPlace;
+    for (std::size_t i = 0; i < overrides.size(); ++i)
+    {
+        if (!applied[i] && overrides[i].entity == saved.id)
+            inPlace.push_back(i);
+    }
+    std::ranges::stable_sort(inPlace, {}, [&](std::size_t i) {
+        const reflect::TypeInfo* type = types.find(overrides[i].component);
+        return std::pair{ std::string_view{ overrides[i].component }, type ? fieldPosition(*type, overrides[i].field) : 0 };
+    });
+    for (const std::size_t i : inPlace)
+    {
+        const InstanceOverride& entry = overrides[i];
+        const reflect::TypeInfo* type = types.find(entry.component);
+        const auto* storage = type ? type->attachment<world::ComponentStorage>() : nullptr;
+        void* component = storage ? storage->find(registry, entity) : nullptr;
+        const reflect::FieldInfo* field = component ? type->findField(entry.field) : nullptr;
+        if (field && field->setter(component, entry.value))
+        {
+            applied[i] = true;
+            if (storage->changed)
+                storage->changed(registry, entity);
+        }
+    }
+
+    for (const SceneComponent& script : saved.scripts)
+    {
+        auto attached = scripting::attachScript(registry, types, entity, script.type->name);
+        if (!attached)
+            return makeError(ErrorCode::UnknownType, attached.error(), std::format("cannot attach the script '{}'", script.type->name), script.fields.line);
+        void* object = registry.get<scripting::Scripts>(entity).entries.back().object;
+        if (auto loaded = loadFields(script, object, ids); !loaded)
+            return loaded;
+        if (prepare)
+            prepare(*script.type, object);
+    }
+    return {};
+}
+}
+
+namespace
+{
 // Creates a scene's entities and then the instances they hold, and destroys all it created when told to.
 class Instantiator
 {
@@ -608,7 +736,7 @@ private:
             if (holder)
                 m_registry.add<InstanceMember>(entity, InstanceMember{ .holder = holderId, .localId = saved.id });
 
-            if (auto added = addComponents(saved, entity, id, overrides, applied, ids); !added)
+            if (auto added = addComponents(m_registry, m_types, m_prepare, saved, entity, id, overrides, applied, ids); !added)
                 return std::unexpected{ std::move(added.error()) };
             if (m_registry.has<SceneInstance>(entity))
                 holders.emplace_back(entity, &saved);
@@ -723,106 +851,6 @@ private:
         return instance.scene;
     }
 
-    // `overrides` are the holder's (none for a world's root scene); those written are marked in `applied`. `ids`
-    // maps the values of the entity's EntityRef fields, or none.
-    auto addComponents(const SceneEntity& saved, world::Entity entity, std::uint64_t id, std::span<const InstanceOverride> overrides, std::vector<bool>& applied,
-        const IdMap* ids) -> std::expected<void, Error>
-    {
-        for (const SceneComponent& component : saved.components)
-        {
-            const auto* storage = component.type->attachment<world::ComponentStorage>();
-            if (!storage)
-            {
-                return makeError(ErrorCode::UnknownType, std::format("'{}' was not registered with world::registerComponent", component.type->name),
-                    component.fields.line);
-            }
-            if (storage->singleton)
-            {
-                if (const world::Entity first = storage->first(m_registry))
-                {
-                    log::warn("The world already has a {} (entity {}): entity {} drops its own", component.type->name,
-                        formatId(m_registry.get<StableId>(first).value), formatId(id));
-                    continue;
-                }
-            }
-            auto value = component.type->create();
-            if (!value)
-                return makeError(ErrorCode::UnknownType, value.error(), std::format("cannot create '{}'", component.type->name), component.fields.line);
-            if (auto loaded = loadFields(component, value->get(), ids); !loaded)
-                return loaded;
-            if (component.type->type == typeid(SceneInstance) && !saved.overrides.empty())
-            {
-                auto loadedOverrides = loadOverrides(saved.overrides, ids);
-                if (!loadedOverrides)
-                    return std::unexpected{ std::move(loadedOverrides.error()) };
-                static_cast<SceneInstance*>(value->get())->overrides = std::move(*loadedOverrides);
-            }
-            applyOverrides(*component.type, value->get(), saved.id, overrides, applied);
-            if (m_prepare)
-                m_prepare(*component.type, value->get());
-            storage->add(m_registry, entity, value->get());
-        }
-
-        // The components every entity has, which the file may leave out (its Transform), are written in place, each
-        // component's overrides in the order of its fields
-        std::vector<std::size_t> inPlace;
-        for (std::size_t i = 0; i < overrides.size(); ++i)
-        {
-            if (!applied[i] && overrides[i].entity == saved.id)
-                inPlace.push_back(i);
-        }
-        std::ranges::stable_sort(inPlace, {}, [&](std::size_t i) {
-            const reflect::TypeInfo* type = m_types.find(overrides[i].component);
-            return std::pair{ std::string_view{ overrides[i].component }, type ? fieldPosition(*type, overrides[i].field) : 0 };
-        });
-        for (const std::size_t i : inPlace)
-        {
-            const InstanceOverride& entry = overrides[i];
-            const reflect::TypeInfo* type = m_types.find(entry.component);
-            const auto* storage = type ? type->attachment<world::ComponentStorage>() : nullptr;
-            void* component = storage ? storage->find(m_registry, entity) : nullptr;
-            const reflect::FieldInfo* field = component ? type->findField(entry.field) : nullptr;
-            if (field && field->setter(component, entry.value))
-            {
-                applied[i] = true;
-                if (storage->changed)
-                    storage->changed(m_registry, entity);
-            }
-        }
-
-        for (const SceneComponent& script : saved.scripts)
-        {
-            auto attached = scripting::attachScript(m_registry, m_types, entity, script.type->name);
-            if (!attached)
-                return makeError(ErrorCode::UnknownType, attached.error(), std::format("cannot attach the script '{}'", script.type->name), script.fields.line);
-            void* object = m_registry.get<scripting::Scripts>(entity).entries.back().object;
-            if (auto loaded = loadFields(script, object, ids); !loaded)
-                return loaded;
-            if (m_prepare)
-                m_prepare(*script.type, object);
-        }
-        return {};
-    }
-
-    // Writes the overrides of the component `type` of the entity `localId` to `component`, in the order of its fields.
-    static void applyOverrides(const reflect::TypeInfo& type, void* component, std::uint64_t localId, std::span<const InstanceOverride> overrides, std::vector<bool>& applied)
-    {
-        std::vector<std::size_t> order;
-        for (std::size_t i = 0; i < overrides.size(); ++i)
-        {
-            if (overrides[i].entity == localId && overrides[i].component == type.name)
-                order.push_back(i);
-        }
-        std::ranges::stable_sort(order, {}, [&](std::size_t i) { return fieldPosition(type, overrides[i].field); });
-        for (const std::size_t i : order)
-        {
-            const InstanceOverride& entry = overrides[i];
-            const reflect::FieldInfo* field = type.findField(entry.field);
-            if (field && field->setter(component, entry.value))
-                applied[i] = true;
-        }
-    }
-
     world::Registry& m_registry;
     const reflect::TypeRegistry& m_types;
     const PrepareComponent& m_prepare;
@@ -909,6 +937,68 @@ auto holdsScene(world::Registry& registry, std::uint64_t scene, world::Entity ro
     return false;
 }
 
+namespace detail
+{
+void addTypeVersions(const SceneEntity& entity, std::map<std::string, std::uint32_t>& versions)
+{
+    for (const auto* list : { &entity.components, &entity.scripts })
+    {
+        for (const SceneComponent& component : *list)
+            versions.emplace(component.type->name, component.type->version);
+    }
+    for (const SceneOverrides& overrides : entity.overrides)
+    {
+        for (const SceneComponent& component : overrides.components)
+            versions.emplace(component.type->name, component.type->version);
+    }
+}
+
+auto entityNode(const SceneEntity& entity) -> Node
+{
+    Node node = Node::makeObject();
+    node.add("id", Node::makeString(formatId(entity.id)));
+    node.add("name", Node::makeString(entity.name));
+    Node& children = node.add("children", Node::makeArray());
+    for (std::uint64_t child : entity.children)
+        children.push(Node::makeString(formatId(child)));
+
+    std::vector<const SceneComponent*> components;
+    for (const SceneComponent& component : entity.components)
+        components.push_back(&component);
+    std::ranges::sort(components, {}, [](const SceneComponent* component) -> const std::string& { return component->type->name; });
+    Node& componentNode = node.add("components", Node::makeObject());
+    for (const SceneComponent* component : components)
+        componentNode.add(component->type->name, orderedFields(*component));
+
+    if (!entity.overrides.empty())
+    {
+        std::vector<const SceneOverrides*> overridden;
+        for (const SceneOverrides& overrides : entity.overrides)
+            overridden.push_back(&overrides);
+        std::ranges::sort(overridden, {}, [](const SceneOverrides* overrides) { return overrides->entity; });
+        Node& overridesNode = node.add("overrides", Node::makeObject());
+        for (const SceneOverrides* overrides : overridden)
+        {
+            std::vector<const SceneComponent*> sorted;
+            for (const SceneComponent& component : overrides->components)
+                sorted.push_back(&component);
+            std::ranges::sort(sorted, {}, [](const SceneComponent* component) -> const std::string& { return component->type->name; });
+            Node& entityOverrides = overridesNode.add(formatId(overrides->entity), Node::makeObject());
+            for (const SceneComponent* component : sorted)
+                entityOverrides.add(component->type->name, orderedFields(*component));
+        }
+    }
+
+    if (!entity.scripts.empty())
+    {
+        Node& scripts = node.add("scripts", Node::makeArray());
+        for (const SceneComponent& script : entity.scripts)
+            scripts.push(Node::makeObject()).add(script.type->name, orderedFields(script));
+    }
+    return node;
+}
+}
+
 namespace
 {
 // Reads a scene file's root node (parseScene); with `subtree` its ID may be zero (saveScene of an entity as 0).
@@ -920,21 +1010,9 @@ auto readScene(Node& root, const reflect::TypeRegistry& types, bool subtree) -> 
     if (!header)
         return std::unexpected{ header.error() };
 
-    auto typeTable = required(root, "types", Node::Kind::Object, "the scene");
-    if (!typeTable)
-        return std::unexpected{ typeTable.error() };
-    std::map<const reflect::TypeInfo*, std::uint32_t> versions;
-    for (const Node& entry : (*typeTable)->items)
-    {
-        const reflect::TypeInfo* info = types.find(entry.key);
-        if (!info)
-            return makeError(ErrorCode::UnknownType, std::format("no type named '{}' is registered", entry.key), entry.line);
-        auto typeVersion = parseVersion(entry, std::format("the version of '{}'", entry.key));
-        if (!typeVersion)
-            return std::unexpected{ typeVersion.error() };
-        if (!versions.emplace(info, *typeVersion).second)
-            return makeError(ErrorCode::InvalidData, std::format("'{}' is listed twice in \"types\"", info->name), entry.line);
-    }
+    auto versions = readTypeTable(root, types, "the scene");
+    if (!versions)
+        return std::unexpected{ versions.error() };
 
     auto entityList = required(root, "entities", Node::Kind::Array, "the scene");
     if (!entityList)
@@ -945,7 +1023,7 @@ auto readScene(Node& root, const reflect::TypeRegistry& types, bool subtree) -> 
     std::unordered_set<std::uint64_t> ids;
     for (const Node& node : (*entityList)->items)
     {
-        auto entity = readEntity(node, types, versions);
+        auto entity = readEntity(node, types, *versions);
         if (!entity)
             return std::unexpected{ entity.error() };
         if (!ids.insert(entity->id).second)
@@ -966,18 +1044,7 @@ auto sceneNode(const Scene& scene) -> Node
 {
     std::map<std::string, std::uint32_t> typeVersions;
     for (const SceneEntity& entity : scene.entities)
-    {
-        for (const auto* list : { &entity.components, &entity.scripts })
-        {
-            for (const SceneComponent& component : *list)
-                typeVersions.emplace(component.type->name, component.type->version);
-        }
-        for (const SceneOverrides& overrides : entity.overrides)
-        {
-            for (const SceneComponent& component : overrides.components)
-                typeVersions.emplace(component.type->name, component.type->version);
-        }
-    }
+        addTypeVersions(entity, typeVersions);
 
     Node root = writeHeader(sceneType, scene.id, sceneVersion);
     Node& table = root.add("types", Node::makeObject());
@@ -991,48 +1058,7 @@ auto sceneNode(const Scene& scene) -> Node
 
     Node& entities = root.add("entities", Node::makeArray());
     for (const SceneEntity* entity : sorted)
-    {
-        Node& node = entities.push(Node::makeObject());
-        node.add("id", Node::makeString(formatId(entity->id)));
-        node.add("name", Node::makeString(entity->name));
-        Node& children = node.add("children", Node::makeArray());
-        for (std::uint64_t child : entity->children)
-            children.push(Node::makeString(formatId(child)));
-
-        std::vector<const SceneComponent*> components;
-        for (const SceneComponent& component : entity->components)
-            components.push_back(&component);
-        std::ranges::sort(components, {}, [](const SceneComponent* component) -> const std::string& { return component->type->name; });
-        Node& componentNode = node.add("components", Node::makeObject());
-        for (const SceneComponent* component : components)
-            componentNode.add(component->type->name, orderedFields(*component));
-
-        if (!entity->overrides.empty())
-        {
-            std::vector<const SceneOverrides*> overridden;
-            for (const SceneOverrides& overrides : entity->overrides)
-                overridden.push_back(&overrides);
-            std::ranges::sort(overridden, {}, [](const SceneOverrides* overrides) { return overrides->entity; });
-            Node& overridesNode = node.add("overrides", Node::makeObject());
-            for (const SceneOverrides* overrides : overridden)
-            {
-                std::vector<const SceneComponent*> sorted;
-                for (const SceneComponent& component : overrides->components)
-                    sorted.push_back(&component);
-                std::ranges::sort(sorted, {}, [](const SceneComponent* component) -> const std::string& { return component->type->name; });
-                Node& entityNode = overridesNode.add(formatId(overrides->entity), Node::makeObject());
-                for (const SceneComponent* component : sorted)
-                    entityNode.add(component->type->name, orderedFields(*component));
-            }
-        }
-
-        if (!entity->scripts.empty())
-        {
-            Node& scripts = node.add("scripts", Node::makeArray());
-            for (const SceneComponent& script : entity->scripts)
-                scripts.push(Node::makeObject()).add(script.type->name, orderedFields(script));
-        }
-    }
+        entities.push(entityNode(*entity));
     return root;
 }
 }
