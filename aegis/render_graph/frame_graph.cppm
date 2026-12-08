@@ -71,6 +71,13 @@ public:
     ///        that follow it, as resized does for the output's. The GPU must be idle.
     /// @return InvalidGraph for a scope the graph doesn't have.
     [[nodiscard]] auto resized(std::string_view scope, rhi::Extent2D extent) -> std::expected<void, Error>;
+    /// @brief Gives the texture the graph creates under the full name 'name' (ResourceDeclarations::find) the extent
+    ///        'extent' and 'arrayLayers' layers, without a rebuild: recreates it alone, as resized does. It keeps its
+    ///        handle and its view's bindless slots, and so do the views of the layers and mips it keeps; it keeps the
+    ///        extent through later resizes of the output and its scope. The GPU must be idle.
+    /// @return InvalidGraph for a name the graph creates no texture under.
+    [[nodiscard]] auto resizeTexture(std::string_view name, rhi::Extent2D extent, std::uint32_t arrayLayers)
+        -> std::expected<void, Error>;
 
     /// @brief Sets the image behind an imported texture ('resource' from ResourceDeclarations::importTexture or
     ///        find), in the state it was declared to be in when a frame starts. Call after create and before
