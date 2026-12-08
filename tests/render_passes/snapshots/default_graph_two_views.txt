@@ -34,7 +34,6 @@
     use    Edit/VisibleInstances ShaderRead
     use    Edit/IndirectDrawCommands IndirectRead
     use    Edit/IndirectDrawCounts IndirectRead
-    create Edit/Position ColorAttachment
     create Edit/Normal ColorAttachment
     create Edit/Albedo ColorAttachment
     create Edit/ARM ColorAttachment
@@ -44,7 +43,6 @@
     barrier Edit/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier Edit/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Edit/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier Edit/Position: undefined -> ColorAttachment
     barrier Edit/Normal: undefined -> ColorAttachment
     barrier Edit/Albedo: undefined -> ColorAttachment
     barrier Edit/ARM: undefined -> ColorAttachment
@@ -88,7 +86,6 @@
     use    Edit/IndirectDrawCommands IndirectRead
     use    Edit/IndirectDrawCounts IndirectRead
     use    Edit/DepthPyramid Sampled(Task)
-    use    Edit/Position ColorAttachment
     use    Edit/Normal ColorAttachment
     use    Edit/Albedo ColorAttachment
     use    Edit/ARM ColorAttachment
@@ -99,7 +96,6 @@
     barrier Edit/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Edit/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
     barrier Edit/DepthPyramid: Sampled(Compute) -> Sampled(Task)
-    barrier Edit/Position: ColorAttachment -> ColorAttachment
     barrier Edit/Normal: ColorAttachment -> ColorAttachment
     barrier Edit/Albedo: ColorAttachment -> ColorAttachment
     barrier Edit/ARM: ColorAttachment -> ColorAttachment
@@ -114,7 +110,8 @@
     barrier Edit/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Edit/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
 12. Edit/Lighting
-    use    Edit/Position StorageRead(Compute)
+    use    Edit/CameraData ShaderRead
+    use    Edit/Depth Sampled(Compute)
     use    Edit/Normal StorageRead(Compute)
     use    Edit/Albedo StorageRead(Compute)
     use    Edit/ARM StorageRead(Compute)
@@ -124,7 +121,7 @@
     use    Edit/LightIndices ShaderRead
     create Edit/SceneColor StorageWrite(Compute)
     create Edit/LightingUniforms HostWrite
-    barrier Edit/Position: ColorAttachment -> StorageRead(Compute)
+    barrier Edit/Depth: DepthAttachment -> Sampled(Compute)
     barrier Edit/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Edit/Albedo: ColorAttachment -> StorageRead(Compute)
     barrier Edit/ARM: ColorAttachment -> StorageRead(Compute)
@@ -140,7 +137,7 @@
     use    Edit/LightClusters ShaderRead
     use    Edit/LightIndices ShaderRead
     use    Edit/SceneColor ColorAttachment
-    barrier Edit/Depth: DepthAttachment -> DepthRead
+    barrier Edit/Depth: Sampled(Compute) -> DepthRead
     barrier Edit/SceneColor: StorageWrite(Compute) -> ColorAttachment
 14. Edit/Temporal AA
     use    Edit/SceneColor StorageRead(Compute)
@@ -149,7 +146,6 @@
     use    Edit/TemporalColor Sampled(Compute) (previous frame)
     create Edit/TemporalColor StorageWrite(Compute)
     barrier Edit/SceneColor: ColorAttachment -> StorageRead(Compute)
-    barrier Edit/Depth: DepthRead -> Sampled(Compute)
     barrier Edit/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Edit/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Edit/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
@@ -202,7 +198,6 @@
     use    Play/VisibleInstances ShaderRead
     use    Play/IndirectDrawCommands IndirectRead
     use    Play/IndirectDrawCounts IndirectRead
-    create Play/Position ColorAttachment
     create Play/Normal ColorAttachment
     create Play/Albedo ColorAttachment
     create Play/ARM ColorAttachment
@@ -212,7 +207,6 @@
     barrier Play/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier Play/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Play/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier Play/Position: undefined -> ColorAttachment
     barrier Play/Normal: undefined -> ColorAttachment
     barrier Play/Albedo: undefined -> ColorAttachment
     barrier Play/ARM: undefined -> ColorAttachment
@@ -256,7 +250,6 @@
     use    Play/IndirectDrawCommands IndirectRead
     use    Play/IndirectDrawCounts IndirectRead
     use    Play/DepthPyramid Sampled(Task)
-    use    Play/Position ColorAttachment
     use    Play/Normal ColorAttachment
     use    Play/Albedo ColorAttachment
     use    Play/ARM ColorAttachment
@@ -267,7 +260,6 @@
     barrier Play/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Play/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
     barrier Play/DepthPyramid: Sampled(Compute) -> Sampled(Task)
-    barrier Play/Position: ColorAttachment -> ColorAttachment
     barrier Play/Normal: ColorAttachment -> ColorAttachment
     barrier Play/Albedo: ColorAttachment -> ColorAttachment
     barrier Play/ARM: ColorAttachment -> ColorAttachment
@@ -282,7 +274,8 @@
     barrier Play/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Play/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
 27. Play/Lighting
-    use    Play/Position StorageRead(Compute)
+    use    Play/CameraData ShaderRead
+    use    Play/Depth Sampled(Compute)
     use    Play/Normal StorageRead(Compute)
     use    Play/Albedo StorageRead(Compute)
     use    Play/ARM StorageRead(Compute)
@@ -292,7 +285,7 @@
     use    Play/LightIndices ShaderRead
     create Play/SceneColor StorageWrite(Compute)
     create Play/LightingUniforms HostWrite
-    barrier Play/Position: ColorAttachment -> StorageRead(Compute)
+    barrier Play/Depth: DepthAttachment -> Sampled(Compute)
     barrier Play/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Play/Albedo: ColorAttachment -> StorageRead(Compute)
     barrier Play/ARM: ColorAttachment -> StorageRead(Compute)
@@ -308,7 +301,7 @@
     use    Play/LightClusters ShaderRead
     use    Play/LightIndices ShaderRead
     use    Play/SceneColor ColorAttachment
-    barrier Play/Depth: DepthAttachment -> DepthRead
+    barrier Play/Depth: Sampled(Compute) -> DepthRead
     barrier Play/SceneColor: StorageWrite(Compute) -> ColorAttachment
 29. Play/Temporal AA
     use    Play/SceneColor StorageRead(Compute)
@@ -317,7 +310,6 @@
     use    Play/TemporalColor Sampled(Compute) (previous frame)
     create Play/TemporalColor StorageWrite(Compute)
     barrier Play/SceneColor: ColorAttachment -> StorageRead(Compute)
-    barrier Play/Depth: DepthRead -> Sampled(Compute)
     barrier Play/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Play/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Play/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
@@ -362,7 +354,6 @@ resources
     Edit/CullCounts: buffer, host read
     Edit/VisibleLastFrame: buffer
     Edit/IndirectDrawCounts: buffer
-    Edit/Position: texture RGBA16_SFLOAT
     Edit/Normal: texture RGBA16_SFLOAT
     Edit/Albedo: texture RGBA8_UNORM
     Edit/ARM: texture RGBA8_UNORM
@@ -385,7 +376,6 @@ resources
     Play/CullCounts: buffer, host read
     Play/VisibleLastFrame: buffer
     Play/IndirectDrawCounts: buffer
-    Play/Position: texture RGBA16_SFLOAT
     Play/Normal: texture RGBA16_SFLOAT
     Play/Albedo: texture RGBA8_UNORM
     Play/ARM: texture RGBA8_UNORM

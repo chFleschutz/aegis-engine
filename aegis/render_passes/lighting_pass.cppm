@@ -33,10 +33,11 @@ private:
     std::uint32_t m_capacity{ initialCapacity };
 };
 
-/// @brief Deferred PBR lighting: G-buffer + the frame's lights ("Lights", LightUpdatePass), the view's light clusters
-///        ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the directional light's shadow
-///        maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its PipelineLibrary's) ->
-///        "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the library's black cube
+/// @brief Deferred PBR lighting: G-buffer, with each pixel's position unprojected from the view's "Depth" through its
+///        "CameraData" (CameraData::inverseJitteredProjection), + the frame's lights ("Lights", LightUpdatePass), the
+///        view's light clusters ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the
+///        directional light's shadow maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its
+///        PipelineLibrary's) -> "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the library's black cube
 ///        stands in for its maps), and its direct lights still light it.
 class LightingPass : public render_graph::RenderPass
 {
@@ -78,7 +79,9 @@ private:
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
     std::uint32_t m_view;
-    std::array<render_graph::ResourceId, 5> m_gBuffer; // Position, Normal, Albedo, ARM, Emissive
+    render_graph::ResourceId m_cameraData;
+    render_graph::ResourceId m_depth;
+    std::array<render_graph::ResourceId, 4> m_gBuffer; // Normal, Albedo, ARM, Emissive
     render_graph::ResourceId m_sceneColor;
     render_graph::ResourceId m_uniforms;
     render_graph::ResourceId m_lights;

@@ -47,8 +47,9 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     m_pipelines{ pipelines },
     m_settings{ settings },
     m_view{ view },
+    m_cameraData{ declarations.addReference(names::cameraData, render_graph::access::shaderRead) },
+    m_depth{ declarations.addReference(names::depth, render_graph::access::sampledCompute) },
     m_gBuffer{
-        declarations.addReference(names::position, render_graph::access::storageReadCompute),
         declarations.addReference(names::normal, render_graph::access::storageReadCompute),
         declarations.addReference(names::albedo, render_graph::access::storageReadCompute),
         declarations.addReference(names::arm, render_graph::access::storageReadCompute),
@@ -144,13 +145,14 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
 
     const LightingConstants constants{
         .lighting = pool.bufferAddress(m_uniforms),
+        .camera = pool.bufferAddress(m_cameraData),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
+        .depth = *pool.device().get(pool.texture(m_depth).view).sampledDescriptor(),
         .gBuffer = {
             pool.storageDescriptor(m_gBuffer[0]),
             pool.storageDescriptor(m_gBuffer[1]),
             pool.storageDescriptor(m_gBuffer[2]),
             pool.storageDescriptor(m_gBuffer[3]),
-            pool.storageDescriptor(m_gBuffer[4]),
         },
     };
 

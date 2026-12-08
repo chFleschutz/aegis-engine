@@ -34,17 +34,18 @@ TEST_SUITE("render_passes::gpu_types")
 {
     TEST_CASE("CameraData matches common::Camera")
     {
-        // Six row-major 4x4 matrices, the six frustum planes, a float3 position and a float2 jitter (no padding).
+        // Seven row-major 4x4 matrices, the six frustum planes, a float3 position and a float2 jitter (no padding).
         CHECK(offsetof(CameraData, view) == 0);
         CHECK(offsetof(CameraData, projection) == 64);
         CHECK(offsetof(CameraData, viewProjection) == 128);
         CHECK(offsetof(CameraData, jitteredProjection) == 192);
         CHECK(offsetof(CameraData, jitteredViewProjection) == 256);
         CHECK(offsetof(CameraData, previousViewProjection) == 320);
-        CHECK(offsetof(CameraData, frustum) == 384);
-        CHECK(offsetof(CameraData, position) == 480);
-        CHECK(offsetof(CameraData, jitter) == 492);
-        CHECK(sizeof(CameraData) == 500);
+        CHECK(offsetof(CameraData, inverseJitteredProjection) == 384);
+        CHECK(offsetof(CameraData, frustum) == 448);
+        CHECK(offsetof(CameraData, position) == 544);
+        CHECK(offsetof(CameraData, jitter) == 556);
+        CHECK(sizeof(CameraData) == 564);
         CHECK(sizeof(aegis::render_graph::Frustum) == 96);
     }
 
@@ -292,9 +293,11 @@ TEST_SUITE("render_passes::gpu_types")
     TEST_CASE("LightingConstants matches lighting.slang")
     {
         CHECK(offsetof(LightingConstants, lighting) == 0);
-        CHECK(offsetof(LightingConstants, sceneColor) == 8);
-        CHECK(offsetof(LightingConstants, gBuffer) == 12); // Position, normal, albedo, ARM, emissive
-        CHECK(sizeof(LightingConstants) == 32);
+        CHECK(offsetof(LightingConstants, camera) == 8);
+        CHECK(offsetof(LightingConstants, sceneColor) == 16);
+        CHECK(offsetof(LightingConstants, depth) == 20);
+        CHECK(offsetof(LightingConstants, gBuffer) == 24); // Normal, albedo, ARM, emissive
+        CHECK(sizeof(LightingConstants) == 40);
     }
 
     TEST_CASE("SkyBoxConstants matches sky_box.slang")

@@ -1,15 +1,19 @@
 import modules.bindless;
+import modules.common;
+import modules.depth;
 import modules.lighting;
 import modules.surface;
 
-// Deferred PBR lighting: reads the G-buffer, writes HDR scene color. The shading is lighting::shade
+// Deferred PBR lighting: reads the G-buffer and the view's depth, which gives each pixel's position
+// (depth::worldPositionFromDepth), and writes HDR scene color. The shading is lighting::shade
 // (modules/lighting.slang), with each pixel's light cluster.
 
 struct PushConstants
 {
     lighting::Lighting* uniforms; // LightingConstants::lighting
+    common::Camera* camera;       // The view's, which drew the depth
     bindless::StorageImageDescriptor sceneColor;
-    bindless::StorageImageDescriptor position;
+    bindless::SampledImageDescriptor depth;
     bindless::StorageImageDescriptor normal;
     bindless::StorageImageDescriptor albedo;
     bindless::StorageImageDescriptor arm;
@@ -58,9 +62,11 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
 
     int2 pixel = int2(dispatchThreadID.xy);
     float4 arm = bindless::storage2D(push.arm)[pixel];
+    float pixelDepth = bindless::texture2D(push.depth).Load(int3(pixel, 0)).r;
+    float2 uv = (float2(pixel) + 0.5) / float2(outputSize);
 
     lighting::SurfacePoint point;
-    point.position = bindless::storage2D(push.position)[pixel].xyz;
+    point.position = depth::worldPositionFromDepth(uv, pixelDepth, push.camera);
     point.normal = bindless::storage2D(push.normal)[pixel].xyz;
     point.albedo = bindless::storage2D(push.albedo)[pixel].xyz;
     point.ambientOcclusion = arm.x;

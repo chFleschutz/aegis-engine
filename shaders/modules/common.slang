@@ -21,6 +21,7 @@ namespace common
         public float4x4 jitteredProjection;     // projection moved by jitter
         public float4x4 jitteredViewProjection; // viewProjection moved by jitter
         public float4x4 previousViewProjection; // Last frame's unjittered; this frame's after a camera cut
+        public float4x4 inverseJitteredProjection; // jitteredProjection inverted: "Depth" to view space (modules/depth.slang)
         public Frustum frustum;                 // Of the unjittered viewProjection
         public float3 position;
         public float2 jitter; // This frame's sub-pixel offset in normalized device coordinates; zero when not jittering
@@ -122,12 +123,11 @@ namespace common
 
     public struct GBuffer
     {
-        [vk::location(0)] public float4 position;
-        [vk::location(1)] public float4 normal;
-        [vk::location(2)] public float4 albedo;
-        [vk::location(3)] public float4 arm;
-        [vk::location(4)] public float4 emissive;
-        [vk::location(5)] public float2 motion; // motionVector
+        [vk::location(0)] public float4 normal;
+        [vk::location(1)] public float4 albedo;
+        [vk::location(2)] public float4 arm;
+        [vk::location(3)] public float4 emissive;
+        [vk::location(4)] public float2 motion; // motionVector
     }
 
     /// How far a point moved on screen since the last frame, in uv (0 to 1 across the view, y down), from its

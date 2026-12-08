@@ -19,7 +19,7 @@ struct DepthTile
     rhi::Rect2D rect;    // In texels
 };
 
-/// @brief The CPU-driven geometry pass: clears and fills "Position", "Normal", "Albedo", "ARM", "Emissive",
+/// @brief The CPU-driven geometry pass: clears and fills "Normal", "Albedo", "ARM", "Emissive",
 ///        "MotionVectors" and "Depth" through its render systems, or only "Depth" with Technique::Depth (a shadow
 ///        view's), or only a tile of another pass's depth texture (DepthTile). Its render systems draw with the same
 ///        technique (StaticMeshRenderSystem's). Without a camera for its view it clears its targets and draws nothing.
@@ -32,7 +32,6 @@ class GeometryPass : public render_graph::RenderPass
 {
 public:
     static constexpr std::array gBufferFormats{
-        rhi::Format::RGBA16_SFLOAT, // Position
         rhi::Format::RGBA16_SFLOAT, // Normal
         rhi::Format::RGBA8_UNORM,   // Albedo
         rhi::Format::RGBA8_UNORM,   // ARM: ambient occlusion, roughness, metallic
@@ -40,7 +39,7 @@ public:
         rhi::Format::RG16_SFLOAT,   // Motion vectors: screen uv moved since the last frame
     };
     /// @brief The G-buffer textures' names, in the order of gBufferFormats.
-    static constexpr std::array gBufferNames{ names::position, names::normal, names::albedo, names::arm, names::emissive, names::motionVectors };
+    static constexpr std::array gBufferNames{ names::normal, names::albedo, names::arm, names::emissive, names::motionVectors };
     /// @brief Instances "PreviousModels" holds before it first grows.
     static constexpr std::uint32_t initialPreviousModelCapacity{ 4096 };
     static constexpr auto depthFormat = rhi::Format::D32_SFLOAT;

@@ -4,7 +4,6 @@
     create Main/CameraData HostWrite
 3. Main/Geometry
     use    Main/CameraData ShaderRead
-    create Main/Position ColorAttachment
     create Main/Normal ColorAttachment
     create Main/Albedo ColorAttachment
     create Main/ARM ColorAttachment
@@ -12,7 +11,6 @@
     create Main/MotionVectors ColorAttachment
     create Main/PreviousModels HostWrite
     create Main/Depth DepthAttachment
-    barrier Main/Position: undefined -> ColorAttachment
     barrier Main/Normal: undefined -> ColorAttachment
     barrier Main/Albedo: undefined -> ColorAttachment
     barrier Main/ARM: undefined -> ColorAttachment
@@ -27,7 +25,8 @@
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
 5. Main/Lighting
-    use    Main/Position StorageRead(Compute)
+    use    Main/CameraData ShaderRead
+    use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
     use    Main/Albedo StorageRead(Compute)
     use    Main/ARM StorageRead(Compute)
@@ -37,7 +36,7 @@
     use    Main/LightIndices ShaderRead
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
-    barrier Main/Position: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Depth: DepthAttachment -> Sampled(Compute)
     barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Main/Albedo: ColorAttachment -> StorageRead(Compute)
     barrier Main/ARM: ColorAttachment -> StorageRead(Compute)
@@ -53,7 +52,7 @@
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
     use    Main/SceneColor ColorAttachment
-    barrier Main/Depth: DepthAttachment -> DepthRead
+    barrier Main/Depth: Sampled(Compute) -> DepthRead
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
 7. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
@@ -62,7 +61,6 @@
     use    Main/TemporalColor Sampled(Compute) (previous frame)
     create Main/TemporalColor StorageWrite(Compute)
     barrier Main/SceneColor: ColorAttachment -> StorageRead(Compute)
-    barrier Main/Depth: DepthRead -> Sampled(Compute)
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
@@ -98,7 +96,6 @@ end of frame
 resources
     Lights: buffer, host written
     Main/CameraData: buffer, host written
-    Main/Position: texture RGBA16_SFLOAT
     Main/Normal: texture RGBA16_SFLOAT
     Main/Albedo: texture RGBA8_UNORM
     Main/ARM: texture RGBA8_UNORM

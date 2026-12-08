@@ -115,6 +115,10 @@ struct CameraData
     math::Float4x4 jitteredViewProjection = math::Float4x4::zero(); // 'viewProjection' moved by 'jitter'
     /// @brief Last frame's unjittered view-projection; this frame's on a view's first frame and after a camera cut.
     math::Float4x4 previousViewProjection = math::Float4x4::zero();
+    /// @brief 'jitteredProjection' inverted: takes a pixel's normalized device coordinates and its "Depth", as the
+    ///        geometry pass drew them, back to view space; the view's rotation and 'position' carry on to world space
+    ///        (modules/depth.slang).
+    math::Float4x4 inverseJitteredProjection = math::Float4x4::zero();
     render_graph::Frustum frustum; // Of the unjittered view-projection
     math::Float3 position;
     math::Float2 jitter; // This frame's sub-pixel offset in normalized device coordinates; zero when not jittering
@@ -330,8 +334,10 @@ struct LightCullingConstants
 struct LightingConstants
 {
     rhi::DeviceAddress lighting; // LightingUniforms
+    rhi::DeviceAddress camera;   // CameraData, which unprojects "Depth"
     rhi::StorageImageDescriptor sceneColor;
-    std::array<rhi::StorageImageDescriptor, 5> gBuffer; // Position, Normal, Albedo, ARM, Emissive
+    rhi::SampledImageDescriptor depth;
+    std::array<rhi::StorageImageDescriptor, 4> gBuffer; // Normal, Albedo, ARM, Emissive
 };
 
 /// @brief sky_box.slang

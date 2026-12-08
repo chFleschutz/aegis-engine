@@ -85,6 +85,7 @@ auto makeCameraData(const FrameScene::Camera& camera, math::Float2 jitter, const
         .jitteredProjection = jitteredProjection,
         .jitteredViewProjection = jitteredProjection * camera.view,
         .previousViewProjection = previousViewProjection.value_or(viewProjection),
+        .inverseJitteredProjection = math::inverse(jitteredProjection),
         .frustum = render_graph::Frustum::extractFrom(viewProjection),
         .position = camera.position,
         .jitter = jitter,

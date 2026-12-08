@@ -34,7 +34,6 @@
     use    Main/VisibleInstances ShaderRead
     use    Main/IndirectDrawCommands IndirectRead
     use    Main/IndirectDrawCounts IndirectRead
-    create Main/Position ColorAttachment
     create Main/Normal ColorAttachment
     create Main/Albedo ColorAttachment
     create Main/ARM ColorAttachment
@@ -44,7 +43,6 @@
     barrier Main/VisibleInstances: StorageWrite(Compute) -> ShaderRead
     barrier Main/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Main/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier Main/Position: undefined -> ColorAttachment
     barrier Main/Normal: undefined -> ColorAttachment
     barrier Main/Albedo: undefined -> ColorAttachment
     barrier Main/ARM: undefined -> ColorAttachment
@@ -88,7 +86,6 @@
     use    Main/IndirectDrawCommands IndirectRead
     use    Main/IndirectDrawCounts IndirectRead
     use    Main/DepthPyramid Sampled(Task)
-    use    Main/Position ColorAttachment
     use    Main/Normal ColorAttachment
     use    Main/Albedo ColorAttachment
     use    Main/ARM ColorAttachment
@@ -99,7 +96,6 @@
     barrier Main/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier Main/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
     barrier Main/DepthPyramid: Sampled(Compute) -> Sampled(Task)
-    barrier Main/Position: ColorAttachment -> ColorAttachment
     barrier Main/Normal: ColorAttachment -> ColorAttachment
     barrier Main/Albedo: ColorAttachment -> ColorAttachment
     barrier Main/ARM: ColorAttachment -> ColorAttachment
@@ -114,7 +110,8 @@
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
 12. Main/Lighting
-    use    Main/Position StorageRead(Compute)
+    use    Main/CameraData ShaderRead
+    use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
     use    Main/Albedo StorageRead(Compute)
     use    Main/ARM StorageRead(Compute)
@@ -124,7 +121,7 @@
     use    Main/LightIndices ShaderRead
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
-    barrier Main/Position: ColorAttachment -> StorageRead(Compute)
+    barrier Main/Depth: DepthAttachment -> Sampled(Compute)
     barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Main/Albedo: ColorAttachment -> StorageRead(Compute)
     barrier Main/ARM: ColorAttachment -> StorageRead(Compute)
@@ -140,7 +137,7 @@
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
     use    Main/SceneColor ColorAttachment
-    barrier Main/Depth: DepthAttachment -> DepthRead
+    barrier Main/Depth: Sampled(Compute) -> DepthRead
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
 14. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
@@ -149,7 +146,6 @@
     use    Main/TemporalColor Sampled(Compute) (previous frame)
     create Main/TemporalColor StorageWrite(Compute)
     barrier Main/SceneColor: ColorAttachment -> StorageRead(Compute)
-    barrier Main/Depth: DepthRead -> Sampled(Compute)
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
@@ -194,7 +190,6 @@ resources
     Main/CullCounts: buffer, host read
     Main/VisibleLastFrame: buffer
     Main/IndirectDrawCounts: buffer
-    Main/Position: texture RGBA16_SFLOAT
     Main/Normal: texture RGBA16_SFLOAT
     Main/Albedo: texture RGBA8_UNORM
     Main/ARM: texture RGBA8_UNORM
