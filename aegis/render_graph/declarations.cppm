@@ -194,12 +194,15 @@ export namespace aegis::render_graph::detail
 ///         - a history reference names a texture that is no history pair, or writes,
 ///         - an access is of a kind its resource does not support (a buffer usage on a texture or the reverse),
 ///         - a buffer is declared with a 'leftAs' access, or a texture with one that is no texture usage,
+///         - an access names a layer (Access::layer) of a resource that is not a texture the graph creates, or a
+///           'leftAs' access or an imported texture's 'before' or 'after' names one,
 ///         - an access::hostRead declaration names a buffer that is not a per-frame one the graph creates, a buffer
 ///           is declared with both HostRead and HostWrite, or a GPU access of a buffer is declared after its
 ///           HostRead,
 ///         - one pass accesses a resource twice, in two accesses one barrier can't prepare (its barriers are all
-///           recorded before it runs; two accesses of one kind merge, joining their stages, and a storage read and
-///           write merge into the write; their 'leftAs', if both have one, must be the same), or
+///           recorded before it runs; two accesses of one kind merge, joining their stages, two attachment writes of
+///           other layers merge into one of the whole image, and a storage read and write merge into the write; their
+///           'leftAs', if both have one, must be the same), or
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
 

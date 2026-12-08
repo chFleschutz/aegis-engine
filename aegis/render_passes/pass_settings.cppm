@@ -39,4 +39,8 @@ struct RenderSettings
 ///        BloomPass::Settings, CullingPass::Settings), registered in the reflect::TypeCategory::Settings category: what
 ///        RenderPass::settings names. Built on first use.
 [[nodiscard]] auto passSettingsTypes() -> const reflect::TypeRegistry&;
+
+/// @brief Whether passSettingsTypes registered every type: its registration's first error, or else the registry's
+///        TypeRegistry::validate. The engine checks it once at startup, before a pass reads the registry.
+[[nodiscard]] auto validatePassSettingsTypes() -> std::expected<void, reflect::Error>;
 }

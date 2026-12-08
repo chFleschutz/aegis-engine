@@ -11,15 +11,33 @@ ViewPlan::ViewPlan() :
 ViewPlan::ViewPlan(std::vector<View> views) :
     m_views{ std::move(views) }
 {
+    // 0: spot shadow views, 1: cascades, 2: main views.
+    const auto rank = [this](std::uint32_t index) {
+        const auto& view = m_views[index];
+        if (view.kind == ViewKind::Main)
+            return 2;
+        return view.tile ? 0 : 1;
+    };
     m_order.reserve(m_views.size());
-    for (const bool tiled : { true, false })
+    for (const int wanted : { 0, 1, 2 })
     {
         for (std::uint32_t index = 0; index < m_views.size(); ++index)
         {
-            if (m_views[index].tile.has_value() == tiled)
+            if (rank(index) == wanted)
                 m_order.push_back(index);
         }
     }
+}
+
+auto ViewPlan::cascadeOf(std::uint32_t index) const -> std::optional<Cascade>
+{
+    for (std::uint32_t main = 0; main < m_views.size(); ++main)
+    {
+        const auto first = m_views[main].shadow;
+        if (first && index >= *first && index < *first + maxShadowCascades)
+            return Cascade{ .view = main, .cascade = index - *first };
+    }
+    return std::nullopt;
 }
 
 auto ViewPlan::create(const Desc& desc) -> ViewPlan

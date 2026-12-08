@@ -211,12 +211,13 @@ auto invalid(std::string message) -> std::unexpected<Error>
     return makeError(ErrorCode::InvalidGraph, std::move(message));
 }
 
-// The one access that covers both of a pass's accesses to a resource, or none: two of one kind join their stages.
+// The one access that covers both of a pass's accesses to a resource, or none: two of one kind join their stages. Two
+// attachment writes of other layers are one of the whole image, whose state is tracked as one.
 auto mergedUsage(Access first, Access second) -> std::optional<Access>
 {
     const auto stages = first.stages | second.stages;
     if (first.usage == second.usage)
-        return Access{ first.usage, stages };
+        return Access{ first.usage, stages, first.layer == second.layer ? first.layer : std::nullopt };
     const auto isStorage = [](Access access) { return access.usage == Usage::StorageRead || access.usage == Usage::StorageWrite; };
     if (isStorage(first) && isStorage(second))
         return Access{ Usage::StorageWrite, stages }; // rhi::Access::StorageWrite includes reads
@@ -306,6 +307,19 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
         {
             return invalid(std::format("Pass '{}' leaves {} '{}' as {}, which only a texture can be left as, with a texture usage",
                 pass(i), isBuffer ? "buffer" : "texture", entries[i].name, usageName(*leftAs)));
+        }
+        // A layer is a view the pool makes of a texture it creates; what the pass leaves the texture in, and an
+        // imported texture's states, are the whole image's.
+        if (entries[i].access.layer && !std::holds_alternative<TextureDesc>(created))
+        {
+            return invalid(std::format("Pass '{}' writes one layer of '{}', which is not a texture the graph creates",
+                pass(i), entries[i].name));
+        }
+        const auto* imported = std::get_if<ImportedTextureDesc>(&entries[i].info);
+        if ((entries[i].leftAs && entries[i].leftAs->layer) || (imported && ((imported->before && imported->before->layer) || imported->after.layer)))
+        {
+            return invalid(std::format("Pass '{}' names a layer of '{}' in a state it leaves or imports it in: only an access names one",
+                pass(i), entries[i].name));
         }
     }
 
@@ -500,7 +514,8 @@ auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& pla
         const auto& entry = entries[i];
         if (const auto* texture = std::get_if<TextureDesc>(&entry.info))
         {
-            text += std::format("    {}: texture {}{}\n", entry.name, rhi::formatName(texture->format),
+            text += std::format("    {}: texture {}{}{}\n", entry.name, rhi::formatName(texture->format),
+                texture->arrayLayers > 1 ? std::format(", {} layers", texture->arrayLayers) : std::string{},
                 texture->lifetime == Lifetime::Persistent ? ", persistent" : texture->lifetime == Lifetime::History ? ", history pair"
                                                                                                                     : "");
         }

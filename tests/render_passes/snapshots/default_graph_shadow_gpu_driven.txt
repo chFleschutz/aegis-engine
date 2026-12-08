@@ -143,9 +143,148 @@
     barrier SpotShadow3/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadow3/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
     barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
-20. Main/Scene Update
+20. MainShadow0/Scene Update
+    create MainShadow0/CameraData HostWrite
+21. MainShadow0/Culling
+    use    MainShadow0/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    MainShadow0/CullCounts HostRead
+    create MainShadow0/VisibleInstances StorageWrite(Compute)
+    create MainShadow0/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow0/CullCounts StorageWrite(Compute)
+    barrier MainShadow0/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
+    barrier MainShadow0/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
+    barrier MainShadow0/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
+22. MainShadow0/Draw Compaction
+    use    DrawBatches ShaderRead
+    use    MainShadow0/VisibleInstances StorageWrite(Compute)
+    use    MainShadow0/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow0/IndirectDrawCounts StorageWrite(Compute)
+    barrier MainShadow0/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow0/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow0/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
+23. MainShadow1/Scene Update
+    create MainShadow1/CameraData HostWrite
+24. MainShadow1/Culling
+    use    MainShadow1/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    MainShadow1/CullCounts HostRead
+    create MainShadow1/VisibleInstances StorageWrite(Compute)
+    create MainShadow1/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow1/CullCounts StorageWrite(Compute)
+    barrier MainShadow1/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
+    barrier MainShadow1/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
+    barrier MainShadow1/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
+25. MainShadow1/Draw Compaction
+    use    DrawBatches ShaderRead
+    use    MainShadow1/VisibleInstances StorageWrite(Compute)
+    use    MainShadow1/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow1/IndirectDrawCounts StorageWrite(Compute)
+    barrier MainShadow1/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow1/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow1/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
+26. MainShadow2/Scene Update
+    create MainShadow2/CameraData HostWrite
+27. MainShadow2/Culling
+    use    MainShadow2/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    MainShadow2/CullCounts HostRead
+    create MainShadow2/VisibleInstances StorageWrite(Compute)
+    create MainShadow2/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow2/CullCounts StorageWrite(Compute)
+    barrier MainShadow2/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
+    barrier MainShadow2/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
+    barrier MainShadow2/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
+28. MainShadow2/Draw Compaction
+    use    DrawBatches ShaderRead
+    use    MainShadow2/VisibleInstances StorageWrite(Compute)
+    use    MainShadow2/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow2/IndirectDrawCounts StorageWrite(Compute)
+    barrier MainShadow2/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow2/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow2/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
+29. MainShadow3/Scene Update
+    create MainShadow3/CameraData HostWrite
+30. MainShadow3/Culling
+    use    MainShadow3/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    DrawBatches ShaderRead
+    use    MainShadow3/CullCounts HostRead
+    create MainShadow3/VisibleInstances StorageWrite(Compute)
+    create MainShadow3/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow3/CullCounts StorageWrite(Compute)
+    barrier MainShadow3/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
+    barrier MainShadow3/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
+    barrier MainShadow3/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
+31. MainShadow3/Draw Compaction
+    use    DrawBatches ShaderRead
+    use    MainShadow3/VisibleInstances StorageWrite(Compute)
+    use    MainShadow3/IndirectDrawCommands StorageWrite(Compute)
+    create MainShadow3/IndirectDrawCounts StorageWrite(Compute)
+    barrier MainShadow3/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow3/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
+    barrier MainShadow3/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
+32. Main/Directional Shadow Map
+    create Main/DirectionalShadowMap DepthAttachment
+    barrier Main/DirectionalShadowMap: undefined -> DepthAttachment
+33. MainShadow0/GPU Driven Depth
+    use    MainShadow0/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    MainShadow0/VisibleInstances ShaderRead
+    use    MainShadow0/IndirectDrawCommands IndirectRead
+    use    MainShadow0/IndirectDrawCounts IndirectRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 0)
+    barrier MainShadow0/VisibleInstances: StorageWrite(Compute) -> ShaderRead
+    barrier MainShadow0/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
+    barrier MainShadow0/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
+    barrier Main/DirectionalShadowMap: DepthAttachment -> DepthAttachment(layer 0)
+34. MainShadow1/GPU Driven Depth
+    use    MainShadow1/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    MainShadow1/VisibleInstances ShaderRead
+    use    MainShadow1/IndirectDrawCommands IndirectRead
+    use    MainShadow1/IndirectDrawCounts IndirectRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 1)
+    barrier MainShadow1/VisibleInstances: StorageWrite(Compute) -> ShaderRead
+    barrier MainShadow1/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
+    barrier MainShadow1/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 0) -> DepthAttachment(layer 1)
+35. MainShadow2/GPU Driven Depth
+    use    MainShadow2/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    MainShadow2/VisibleInstances ShaderRead
+    use    MainShadow2/IndirectDrawCommands IndirectRead
+    use    MainShadow2/IndirectDrawCounts IndirectRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 2)
+    barrier MainShadow2/VisibleInstances: StorageWrite(Compute) -> ShaderRead
+    barrier MainShadow2/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
+    barrier MainShadow2/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 1) -> DepthAttachment(layer 2)
+36. MainShadow3/GPU Driven Depth
+    use    MainShadow3/CameraData ShaderRead
+    use    StaticInstances ShaderRead
+    use    DynamicInstances ShaderRead
+    use    MainShadow3/VisibleInstances ShaderRead
+    use    MainShadow3/IndirectDrawCommands IndirectRead
+    use    MainShadow3/IndirectDrawCounts IndirectRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 3)
+    barrier MainShadow3/VisibleInstances: StorageWrite(Compute) -> ShaderRead
+    barrier MainShadow3/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
+    barrier MainShadow3/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 2) -> DepthAttachment(layer 3)
+37. Main/Scene Update
     create Main/CameraData HostWrite
-21. Main/Culling Phase 1
+38. Main/Culling Phase 1
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -158,7 +297,7 @@
     barrier Main/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
     barrier Main/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/VisibleLastFrame: last frame's StorageWrite(Compute) -> TransferDst
-22. Main/Draw Compaction Phase 1
+39. Main/Draw Compaction Phase 1
     use    DrawBatches ShaderRead
     use    Main/VisibleInstances StorageWrite(Compute)
     use    Main/IndirectDrawCommands StorageWrite(Compute)
@@ -166,7 +305,7 @@
     barrier Main/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-23. Main/GPU Driven Geometry Phase 1
+40. Main/GPU Driven Geometry Phase 1
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -188,12 +327,12 @@
     barrier Main/Emissive: undefined -> ColorAttachment
     barrier Main/MotionVectors: undefined -> ColorAttachment
     barrier Main/Depth: undefined -> DepthAttachment
-24. Main/Depth Pyramid
+41. Main/Depth Pyramid
     use    Main/Depth Sampled(Compute)
     create Main/DepthPyramid StorageWrite(Compute)
     barrier Main/Depth: DepthAttachment -> Sampled(Compute)
     barrier Main/DepthPyramid: undefined -> StorageWrite(Compute)
-25. Main/Culling Phase 2
+42. Main/Culling Phase 2
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -209,7 +348,7 @@
     barrier Main/IndirectDrawCommands: IndirectRead -> StorageWrite(Compute)
     barrier Main/CullCounts: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/VisibleLastFrame: TransferDst -> StorageWrite(Compute)
-26. Main/Draw Compaction Phase 2
+43. Main/Draw Compaction Phase 2
     use    DrawBatches ShaderRead
     use    Main/VisibleInstances StorageWrite(Compute)
     use    Main/IndirectDrawCommands StorageWrite(Compute)
@@ -217,7 +356,7 @@
     barrier Main/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/IndirectDrawCounts: IndirectRead -> StorageWrite(Compute)
-27. Main/GPU Driven Geometry Phase 2
+44. Main/GPU Driven Geometry Phase 2
     use    Main/CameraData ShaderRead
     use    StaticInstances ShaderRead
     use    DynamicInstances ShaderRead
@@ -241,150 +380,14 @@
     barrier Main/Emissive: ColorAttachment -> ColorAttachment
     barrier Main/MotionVectors: ColorAttachment -> ColorAttachment
     barrier Main/Depth: Sampled(Compute) -> DepthAttachment
-28. Main/Light Culling
+45. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
     create Main/LightClusters StorageWrite(Compute)
     create Main/LightIndices StorageWrite(Compute)
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-29. MainShadow0/Scene Update
-    create MainShadow0/CameraData HostWrite
-30. MainShadow0/Culling
-    use    MainShadow0/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    DrawBatches ShaderRead
-    use    MainShadow0/CullCounts HostRead
-    create MainShadow0/VisibleInstances StorageWrite(Compute)
-    create MainShadow0/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow0/CullCounts StorageWrite(Compute)
-    barrier MainShadow0/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
-    barrier MainShadow0/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
-    barrier MainShadow0/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
-31. MainShadow0/Draw Compaction
-    use    DrawBatches ShaderRead
-    use    MainShadow0/VisibleInstances StorageWrite(Compute)
-    use    MainShadow0/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow0/IndirectDrawCounts StorageWrite(Compute)
-    barrier MainShadow0/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow0/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow0/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-32. MainShadow0/GPU Driven Depth
-    use    MainShadow0/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    MainShadow0/VisibleInstances ShaderRead
-    use    MainShadow0/IndirectDrawCommands IndirectRead
-    use    MainShadow0/IndirectDrawCounts IndirectRead
-    create MainShadow0/Depth DepthAttachment
-    barrier MainShadow0/VisibleInstances: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow0/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow0/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow0/Depth: undefined -> DepthAttachment
-33. MainShadow1/Scene Update
-    create MainShadow1/CameraData HostWrite
-34. MainShadow1/Culling
-    use    MainShadow1/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    DrawBatches ShaderRead
-    use    MainShadow1/CullCounts HostRead
-    create MainShadow1/VisibleInstances StorageWrite(Compute)
-    create MainShadow1/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow1/CullCounts StorageWrite(Compute)
-    barrier MainShadow1/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
-    barrier MainShadow1/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
-    barrier MainShadow1/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
-35. MainShadow1/Draw Compaction
-    use    DrawBatches ShaderRead
-    use    MainShadow1/VisibleInstances StorageWrite(Compute)
-    use    MainShadow1/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow1/IndirectDrawCounts StorageWrite(Compute)
-    barrier MainShadow1/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow1/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow1/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-36. MainShadow1/GPU Driven Depth
-    use    MainShadow1/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    MainShadow1/VisibleInstances ShaderRead
-    use    MainShadow1/IndirectDrawCommands IndirectRead
-    use    MainShadow1/IndirectDrawCounts IndirectRead
-    create MainShadow1/Depth DepthAttachment
-    barrier MainShadow1/VisibleInstances: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow1/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow1/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow1/Depth: undefined -> DepthAttachment
-37. MainShadow2/Scene Update
-    create MainShadow2/CameraData HostWrite
-38. MainShadow2/Culling
-    use    MainShadow2/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    DrawBatches ShaderRead
-    use    MainShadow2/CullCounts HostRead
-    create MainShadow2/VisibleInstances StorageWrite(Compute)
-    create MainShadow2/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow2/CullCounts StorageWrite(Compute)
-    barrier MainShadow2/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
-    barrier MainShadow2/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
-    barrier MainShadow2/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
-39. MainShadow2/Draw Compaction
-    use    DrawBatches ShaderRead
-    use    MainShadow2/VisibleInstances StorageWrite(Compute)
-    use    MainShadow2/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow2/IndirectDrawCounts StorageWrite(Compute)
-    barrier MainShadow2/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow2/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow2/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-40. MainShadow2/GPU Driven Depth
-    use    MainShadow2/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    MainShadow2/VisibleInstances ShaderRead
-    use    MainShadow2/IndirectDrawCommands IndirectRead
-    use    MainShadow2/IndirectDrawCounts IndirectRead
-    create MainShadow2/Depth DepthAttachment
-    barrier MainShadow2/VisibleInstances: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow2/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow2/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow2/Depth: undefined -> DepthAttachment
-41. MainShadow3/Scene Update
-    create MainShadow3/CameraData HostWrite
-42. MainShadow3/Culling
-    use    MainShadow3/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    DrawBatches ShaderRead
-    use    MainShadow3/CullCounts HostRead
-    create MainShadow3/VisibleInstances StorageWrite(Compute)
-    create MainShadow3/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow3/CullCounts StorageWrite(Compute)
-    barrier MainShadow3/VisibleInstances: last frame's ShaderRead -> StorageWrite(Compute)
-    barrier MainShadow3/IndirectDrawCommands: last frame's IndirectRead -> StorageWrite(Compute)
-    barrier MainShadow3/CullCounts: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
-43. MainShadow3/Draw Compaction
-    use    DrawBatches ShaderRead
-    use    MainShadow3/VisibleInstances StorageWrite(Compute)
-    use    MainShadow3/IndirectDrawCommands StorageWrite(Compute)
-    create MainShadow3/IndirectDrawCounts StorageWrite(Compute)
-    barrier MainShadow3/VisibleInstances: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow3/IndirectDrawCommands: StorageWrite(Compute) -> StorageWrite(Compute)
-    barrier MainShadow3/IndirectDrawCounts: last frame's IndirectRead -> StorageWrite(Compute)
-44. MainShadow3/GPU Driven Depth
-    use    MainShadow3/CameraData ShaderRead
-    use    StaticInstances ShaderRead
-    use    DynamicInstances ShaderRead
-    use    MainShadow3/VisibleInstances ShaderRead
-    use    MainShadow3/IndirectDrawCommands IndirectRead
-    use    MainShadow3/IndirectDrawCounts IndirectRead
-    create MainShadow3/Depth DepthAttachment
-    barrier MainShadow3/VisibleInstances: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow3/IndirectDrawCommands: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow3/IndirectDrawCounts: StorageWrite(Compute) -> IndirectRead
-    barrier MainShadow3/Depth: undefined -> DepthAttachment
-45. Main/Lighting
+46. Main/Lighting
     use    Main/CameraData ShaderRead
     use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
@@ -394,10 +397,7 @@
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
-    use    MainShadow0/Depth Sampled(Compute)
-    use    MainShadow1/Depth Sampled(Compute)
-    use    MainShadow2/Depth Sampled(Compute)
-    use    MainShadow3/Depth Sampled(Compute)
+    use    Main/DirectionalShadowMap Sampled(Compute)
     use    SpotShadowAtlas Sampled(Compute)
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
@@ -408,33 +408,24 @@
     barrier Main/Emissive: ColorAttachment -> StorageRead(Compute)
     barrier Main/LightClusters: StorageWrite(Compute) -> ShaderRead
     barrier Main/LightIndices: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow0/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow1/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow2/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow3/Depth: DepthAttachment -> Sampled(Compute)
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 3) -> Sampled(Compute)
     barrier SpotShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
-46. Main/Forward
+47. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
-    use    MainShadow0/Depth Sampled(Fragment)
-    use    MainShadow1/Depth Sampled(Fragment)
-    use    MainShadow2/Depth Sampled(Fragment)
-    use    MainShadow3/Depth Sampled(Fragment)
+    use    Main/DirectionalShadowMap Sampled(Fragment)
     use    SpotShadowAtlas Sampled(Fragment)
     use    Main/SceneColor ColorAttachment
     barrier Main/Depth: Sampled(Compute) -> DepthRead
-    barrier MainShadow0/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow1/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow2/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow3/Depth: Sampled(Compute) -> Sampled(Fragment)
+    barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
     barrier SpotShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
-47. Main/Temporal AA
+48. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)
@@ -444,18 +435,18 @@
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-48. Main/Auto Exposure
+49. Main/Auto Exposure
     use    Main/TemporalColor StorageRead(Compute)
     create Main/ExposureHistogram StorageWrite(Compute)
     create Main/Exposure StorageWrite(Compute)
     barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-49. Main/Bloom
+50. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
     create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
-50. Main/Post Processing
+51. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
@@ -463,10 +454,10 @@
     barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
-51. UI
+52. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
-52. Present
+53. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -476,11 +467,11 @@ end of frame
     barrier SpotShadow1/CullCounts: StorageWrite(Compute) -> HostRead
     barrier SpotShadow2/CullCounts: StorageWrite(Compute) -> HostRead
     barrier SpotShadow3/CullCounts: StorageWrite(Compute) -> HostRead
-    barrier Main/CullCounts: StorageWrite(Compute) -> HostRead
     barrier MainShadow0/CullCounts: StorageWrite(Compute) -> HostRead
     barrier MainShadow1/CullCounts: StorageWrite(Compute) -> HostRead
     barrier MainShadow2/CullCounts: StorageWrite(Compute) -> HostRead
     barrier MainShadow3/CullCounts: StorageWrite(Compute) -> HostRead
+    barrier Main/CullCounts: StorageWrite(Compute) -> HostRead
     barrier Target: TransferDst -> ColorAttachment
 resources
     Lights: buffer, host written
@@ -508,6 +499,27 @@ resources
     SpotShadow3/IndirectDrawCommands: buffer
     SpotShadow3/CullCounts: buffer, host read
     SpotShadow3/IndirectDrawCounts: buffer
+    MainShadow0/CameraData: buffer, host written
+    MainShadow0/VisibleInstances: buffer
+    MainShadow0/IndirectDrawCommands: buffer
+    MainShadow0/CullCounts: buffer, host read
+    MainShadow0/IndirectDrawCounts: buffer
+    MainShadow1/CameraData: buffer, host written
+    MainShadow1/VisibleInstances: buffer
+    MainShadow1/IndirectDrawCommands: buffer
+    MainShadow1/CullCounts: buffer, host read
+    MainShadow1/IndirectDrawCounts: buffer
+    MainShadow2/CameraData: buffer, host written
+    MainShadow2/VisibleInstances: buffer
+    MainShadow2/IndirectDrawCommands: buffer
+    MainShadow2/CullCounts: buffer, host read
+    MainShadow2/IndirectDrawCounts: buffer
+    MainShadow3/CameraData: buffer, host written
+    MainShadow3/VisibleInstances: buffer
+    MainShadow3/IndirectDrawCommands: buffer
+    MainShadow3/CullCounts: buffer, host read
+    MainShadow3/IndirectDrawCounts: buffer
+    Main/DirectionalShadowMap: texture D32_SFLOAT, 4 layers
     Main/CameraData: buffer, host written
     Main/VisibleInstances: buffer
     Main/IndirectDrawCommands: buffer
@@ -530,28 +542,4 @@ resources
     Main/Exposure: texture R32_SFLOAT, persistent
     Main/Bloom: texture RGBA16_SFLOAT
     Main/Final: texture RGBA16_SFLOAT
-    MainShadow0/CameraData: buffer, host written
-    MainShadow0/VisibleInstances: buffer
-    MainShadow0/IndirectDrawCommands: buffer
-    MainShadow0/CullCounts: buffer, host read
-    MainShadow0/IndirectDrawCounts: buffer
-    MainShadow0/Depth: texture D32_SFLOAT
-    MainShadow1/CameraData: buffer, host written
-    MainShadow1/VisibleInstances: buffer
-    MainShadow1/IndirectDrawCommands: buffer
-    MainShadow1/CullCounts: buffer, host read
-    MainShadow1/IndirectDrawCounts: buffer
-    MainShadow1/Depth: texture D32_SFLOAT
-    MainShadow2/CameraData: buffer, host written
-    MainShadow2/VisibleInstances: buffer
-    MainShadow2/IndirectDrawCommands: buffer
-    MainShadow2/CullCounts: buffer, host read
-    MainShadow2/IndirectDrawCounts: buffer
-    MainShadow2/Depth: texture D32_SFLOAT
-    MainShadow3/CameraData: buffer, host written
-    MainShadow3/VisibleInstances: buffer
-    MainShadow3/IndirectDrawCommands: buffer
-    MainShadow3/CullCounts: buffer, host read
-    MainShadow3/IndirectDrawCounts: buffer
-    MainShadow3/Depth: texture D32_SFLOAT
     Target: imported texture BGRA8_SRGB

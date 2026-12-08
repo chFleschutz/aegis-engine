@@ -36,7 +36,7 @@ private:
 /// @brief Deferred PBR lighting: G-buffer, with each pixel's position unprojected from the view's "Depth" through its
 ///        "CameraData" (CameraData::inverseJitteredProjection), + the frame's lights ("Lights", LightUpdatePass), the
 ///        view's light clusters ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the
-///        directional light's shadow maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its
+///        directional light's shadow map ("DirectionalShadowMap", a layer per cascade), the spot lights' shadow atlas and the BRDF lookup table (its
 ///        PipelineLibrary's) -> "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the
 ///        library's black cube stands in for its maps), and its direct lights still light it.
 class LightingPass : public render_graph::RenderPass
@@ -52,14 +52,14 @@ public:
         bool clusteredLights{ true };
     };
 
-    /// @brief The shadow views whose "Depth" shadow the directional light, one per cascade, and the atlas of the spot
+    /// @brief The shadow map whose layers shadow the directional light, one per cascade, and the atlas of the spot
     ///        lights' shadow views, each sampled with 3x3 PCF.
     struct ShadowMaps
     {
-        std::uint32_t view; // The index in FrameScene::views of the first; the others follow it (their cameras)
-        /// @brief Each cascade's "Depth" by full name, "<view>Shadow<cascade>/Depth" (scopedName), as addReference finds
-        ///        it from the view's scope.
-        std::array<std::string, maxShadowCascades> maps;
+        std::uint32_t view; // The index in FrameScene::views of the first cascade's view; the others follow it (their cameras)
+        /// @brief The view's "DirectionalShadowMap" by full name, "<view>/DirectionalShadowMap" (scopedName): a layer per
+        ///        cascade.
+        std::string map;
         /// @brief "SpotShadowAtlas", whose tiles the light records name; none: the spot lights are unshadowed.
         std::optional<std::string> spotAtlas;
     };
@@ -88,9 +88,9 @@ private:
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
     std::optional<std::uint32_t> m_shadowView;
-    std::array<render_graph::ResourceId, maxShadowCascades> m_shadowMaps{}; // Invalid without shadow views
-    std::optional<render_graph::ResourceId> m_spotShadowAtlas;              // None without spot shadow views
-    rhi::SamplerDescriptor m_shadowSampler{};                               // The library's; set with shadow views
+    render_graph::ResourceId m_shadowMap{};                    // "DirectionalShadowMap"; invalid without shadow views
+    std::optional<render_graph::ResourceId> m_spotShadowAtlas; // None without spot shadow views
+    rhi::SamplerDescriptor m_shadowSampler{};                  // The library's; set with shadow views
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::shared_ptr<assets::Texture> m_brdfLut;   // The library's, not per environment
     std::shared_ptr<assets::Texture> m_blackCube; // The library's: the maps of a scene without an environment
@@ -152,11 +152,12 @@ struct LightClusterInput
     math::Float2 extent;
 };
 
-/// @brief The shadow maps for packLighting: the shadow views they are the "Depth" of, and their descriptors.
+/// @brief The shadow maps for packLighting: the cascades' shadow views and the descriptors of their array texture and
+///        of the spot shadow atlas.
 struct ShadowMapInput
 {
-    std::uint32_t view; // The index in FrameScene::views of the first cascade's shadow view; the others follow it
-    std::array<rhi::TextureDescriptor, maxShadowCascades> maps{};
+    std::uint32_t view;                              // The index in FrameScene::views of the first cascade's shadow view; the others follow it
+    rhi::TextureDescriptor map{};                    // "DirectionalShadowMap", a layer per cascade
     std::optional<rhi::TextureDescriptor> spotAtlas; // None: the spot lights are unshadowed
 };
 
@@ -165,7 +166,7 @@ struct ShadowMapInput
 ///        default (no ambient, a dark directional light along +Z, the camera at the origin); lights that don't fit
 ///        are left out, spot lights first. The directional light is shadowed by the cascades of 'shadow' when there
 ///        is one and the view has a camera: the light's cascade count of them (shadowCascadeSplits), as far as their
-///        views have cameras (orthographic ones, fitDirectionalShadow's). The spot lights are shadowed through
+///        views have cameras (orthographic ones, fitDirectionalShadow's), each sampling its layer of shadow->map. The spot lights are shadowed through
 ///        shadow->spotAtlas when there is one (their records carry their tiles). The ambient light reflects the scene
 ///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's); a map the environment lacks is
 ///        'blackCube' (PipelineLibrary::blackCube), so the scene gets no image-based light. The point and spot lights are shaded

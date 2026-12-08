@@ -123,7 +123,7 @@ auto run(int argc, char** argv) -> int
 
     if (game.registerTypes)
     {
-        if (auto registered = game.registerTypes(engine.types()); !registered)
+        if (auto registered = game.registerTypes(engine.types()).and_then([&engine] { return engine.types().validate(); }); !registered)
         {
             log::fatal("Failed to register the types of {}: {}", game.name, reflect::describe(registered.error()));
             return exitFailure;

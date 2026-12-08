@@ -132,13 +132,14 @@ TEST_SUITE("reflect::TypeBuilder::version")
         CHECK(builder->info().version == 1);
     }
 
-    TEST_CASE("rejects a migration from the current version or later")
+    TEST_CASE("takes a migration before the version it leads to")
     {
         TypeRegistry types;
         auto builder = types.component<Rotator>("Rotator");
         REQUIRE(builder.has_value());
-        CHECK(builder->migration(1, none).status().error().code == ErrorCode::InvalidVersion); // Still at version 1
-        CHECK(builder->info().migrations.empty());
+        CHECK(builder->migration(1, none).version(2).status().has_value());
+        CHECK(builder->info().migrations.contains(1));
+        CHECK(types.validate().has_value());
     }
 
     TEST_CASE("rejects a migration from version 0")
@@ -157,13 +158,91 @@ TEST_SUITE("reflect::TypeBuilder::version")
         CHECK(builder->version(2).migration(1, none).migration(1, none).status().error().code == ErrorCode::InvalidVersion);
     }
 
-    TEST_CASE("rejects lowering the version below a migration")
+    TEST_CASE("leaves a version at or below a migration to validate")
     {
         TypeRegistry types;
         auto builder = types.component<Rotator>("Rotator");
         REQUIRE(builder.has_value());
-        CHECK(builder->version(3).migration(2, none).version(2).status().error().code == ErrorCode::InvalidVersion);
-        CHECK(builder->info().version == 3);
+        CHECK(builder->version(3).migration(2, none).version(2).status().has_value());
+        CHECK(builder->info().version == 2);
+        CHECK(types.validate().error().code == ErrorCode::InvalidVersion);
+    }
+}
+
+TEST_SUITE("reflect::TypeRegistry::validate")
+{
+    TEST_CASE("accepts types without migrations and an unbroken run of them")
+    {
+        TypeRegistry types;
+        registerVersioned(types);
+        REQUIRE(types.component<Light>("Light").has_value());
+        CHECK(types.validate().has_value());
+    }
+
+    TEST_CASE("accepts a run of migrations that starts after version 1")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Rotator>("Rotator");
+        REQUIRE(builder.has_value());
+        builder->version(4).migration(2, none).migration(3, none);
+        CHECK(types.validate().has_value());
+    }
+
+    TEST_CASE("rejects a gap in the migrations, naming the type and the missing step")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Rotator>("Rotator");
+        REQUIRE(builder.has_value());
+        builder->version(4).migration(1, none).migration(3, none);
+        REQUIRE(builder->status().has_value());
+
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::InvalidVersion);
+        CHECK(validated.error().message.contains("'Rotator'"));
+        CHECK(validated.error().message.contains("from version 2"));
+    }
+
+    TEST_CASE("rejects migrations that stop short of the version")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Rotator>("Rotator");
+        REQUIRE(builder.has_value());
+        builder->version(4).migration(1, none).migration(2, none);
+
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::InvalidVersion);
+        CHECK(validated.error().message.contains("from version 3"));
+    }
+
+    TEST_CASE("rejects a migration past the version, naming the type")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Rotator>("Rotator");
+        REQUIRE(builder.has_value());
+        builder->migration(1, none); // Still at version 1
+        REQUIRE(builder->status().has_value());
+
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::InvalidVersion);
+        CHECK(validated.error().message.contains("'Rotator'"));
+    }
+
+    TEST_CASE("reports the first type with a migration problem, in registration order")
+    {
+        TypeRegistry types;
+        auto light = types.component<Light>("Light");
+        REQUIRE(light.has_value());
+        light->version(3).migration(1, none);
+        auto rotator = types.component<Rotator>("Rotator");
+        REQUIRE(rotator.has_value());
+        rotator->migration(1, none);
+
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().message.contains("'Light'"));
     }
 }
 

@@ -93,20 +93,21 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingUniforms, viewMode) == 84);
         CHECK(offsetof(LightingUniforms, cameraForward) == 88);
         CHECK(offsetof(LightingUniforms, shadowCascades) == 104);
-        CHECK(offsetof(LightingUniforms, shadowBias) == 424);
-        CHECK(offsetof(LightingUniforms, shadowCascadeBlend) == 428);
-        CHECK(offsetof(LightingUniforms, shadowCascadeCount) == 432);
-        CHECK(offsetof(LightingUniforms, spotShadowAtlas) == 436);
-        CHECK(offsetof(LightingUniforms, spotShadows) == 444);
-        CHECK(offsetof(LightingUniforms, irradiance) == 448); // lighting::Environment
-        CHECK(offsetof(LightingUniforms, prefiltered) == 456);
-        CHECK(offsetof(LightingUniforms, brdfLut) == 464);
-        CHECK(offsetof(LightingUniforms, lightClusters) == 472);
-        CHECK(offsetof(LightingUniforms, lightIndices) == 480);
-        CHECK(offsetof(LightingUniforms, clusterExtent) == 488);
-        CHECK(offsetof(LightingUniforms, clusterNear) == 496);
-        CHECK(offsetof(LightingUniforms, clusterFar) == 500);
-        CHECK(sizeof(LightingUniforms) == 504);
+        CHECK(offsetof(LightingUniforms, shadowBias) == 392);
+        CHECK(offsetof(LightingUniforms, shadowCascadeBlend) == 396);
+        CHECK(offsetof(LightingUniforms, shadowCascadeCount) == 400);
+        CHECK(offsetof(LightingUniforms, directionalShadowMap) == 404);
+        CHECK(offsetof(LightingUniforms, spotShadowAtlas) == 412);
+        CHECK(offsetof(LightingUniforms, spotShadows) == 420);
+        CHECK(offsetof(LightingUniforms, irradiance) == 424); // lighting::Environment
+        CHECK(offsetof(LightingUniforms, prefiltered) == 432);
+        CHECK(offsetof(LightingUniforms, brdfLut) == 440);
+        CHECK(offsetof(LightingUniforms, lightClusters) == 448);
+        CHECK(offsetof(LightingUniforms, lightIndices) == 456);
+        CHECK(offsetof(LightingUniforms, clusterExtent) == 464);
+        CHECK(offsetof(LightingUniforms, clusterNear) == 472);
+        CHECK(offsetof(LightingUniforms, clusterFar) == 476);
+        CHECK(sizeof(LightingUniforms) == 480);
     }
 
     TEST_CASE("LightClusterData matches lighting::LightCluster")
@@ -129,10 +130,9 @@ TEST_SUITE("render_passes::gpu_types")
     TEST_CASE("ShadowCascadeData matches lighting::ShadowCascade")
     {
         CHECK(offsetof(ShadowCascadeData, viewProjection) == 0);
-        CHECK(offsetof(ShadowCascadeData, map) == 64);
-        CHECK(offsetof(ShadowCascadeData, texelSize) == 72);
-        CHECK(offsetof(ShadowCascadeData, splitFar) == 76);
-        CHECK(sizeof(ShadowCascadeData) == 80);
+        CHECK(offsetof(ShadowCascadeData, texelSize) == 64);
+        CHECK(offsetof(ShadowCascadeData, splitFar) == 68);
+        CHECK(sizeof(ShadowCascadeData) == 72);
     }
 
     TEST_CASE("LightData matches lighting::Light")

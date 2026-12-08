@@ -161,7 +161,7 @@ struct GameModule
     ///        null for none.
     auto (*onStartup)(Engine& engine) -> std::expected<void, EngineError>{ nullptr };
     /// @brief Declares the passes that render a main view's scene into "Final"; null for the engine's
-    ///        (render_passes::addScenePasses). Shadow views always get the engine's (render_passes::addShadowPasses). A game adds its passes around those (calling addScenePasses itself) or
+    ///        (render_passes::addScenePasses). Shadow views always get the engine's (render_passes::addShadowPasses), and so does a main view's "DirectionalShadowMap" (render_passes::addDirectionalShadowMapPass). A game adds its passes around those (calling addScenePasses itself) or
     ///        replaces them; the shell's passes and the output passes (UI, present) follow (buildFrameGraph). Runs on
     ///        every rebuild of the frame graph, once per main view in its scope ('view'): it only declares passes and keeps
     ///        no state.
@@ -252,10 +252,10 @@ public:
     /// @brief Rebuilds or resizes the frame graph for the shell's views, if they changed since the last frame. Waits
     ///        for the frames in flight first.
     [[nodiscard]] auto followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>;
-    /// @brief Sizes every main view's shadow views (cascades) for the frame's directional light 'light'
-    ///        (render_passes::shadowCascadeExtents), if that changed since the last frame: waits for the frames in
-    ///        flight and resizes the changed scopes alone, keeping the graph and its passes. A new graph starts at
-    ///        shadowMapExtent. Call once the frame scene is built and before the graph is prepared.
+    /// @brief Sizes every main view's "DirectionalShadowMap" for the frame's directional light 'light'
+    ///        (render_passes::directionalShadowMapSize), if that changed since the last frame: waits for the frames in
+    ///        flight and recreates those textures alone, keeping the graph and its passes. A new graph starts with
+    ///        maxShadowCascades layers. Call once the frame scene is built and before the graph is prepared.
     [[nodiscard]] auto followLight(const std::optional<render_passes::FrameScene::DirectionalLight>& light)
         -> std::expected<void, EngineError>;
     /// @brief Follows the renderer's resized target, unless the graph renders into views of its own. The renderer
@@ -308,8 +308,8 @@ private:
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
     render_passes::ViewPlan m_viewPlan;
-    // The extent of each main view's cascades, which followLight gives the light's (all main views share it).
-    std::vector<rhi::Extent2D> m_cascadeExtents;
+    // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
+    render_passes::ShadowMapSize m_shadowMapSize;
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
@@ -410,11 +410,11 @@ struct CanvasPassSources
 };
 
 /// @brief Declares the frame graph's passes in the engine's order: the passes the views share
-///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the spot shadow views
-///        first), in its scope, for a main view the game's ('game', or render_passes::addScenePasses if it
-///        is empty), with 'canvases' a ui::CanvasPass drawing the view's canvases, and the shell's (Shell::buildGraph),
-///        and for a shadow view the engine's (render_passes::addShadowPasses); then the output passes
-///        (render_passes::addOutputPasses).
+///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the shadow views
+///        first), in its scope, for a main view render_passes::addDirectionalShadowMapPass if it has shadow views, then
+///        the game's ('game', or render_passes::addScenePasses if it is empty), with 'canvases' a ui::CanvasPass drawing
+///        the view's canvases, and the shell's (Shell::buildGraph), and for a shadow view the engine's
+///        (render_passes::addShadowPasses); then the output passes (render_passes::addOutputPasses).
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 

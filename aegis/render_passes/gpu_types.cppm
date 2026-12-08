@@ -180,12 +180,11 @@ struct LightData
     math::Float4x4 shadowViewProjection = math::Float4x4::identity(); // Row-major: its spot shadow view's
 };
 
-/// @brief lighting::ShadowCascade (modules/lighting.slang): one cascade of the directional light's shadow, the
-///        "Depth" of one of a main view's shadow views.
+/// @brief lighting::ShadowCascade (modules/lighting.slang): one cascade of the directional light's shadow, drawn by one
+///        of a main view's shadow views into its layer of "DirectionalShadowMap" (the cascade's index).
 struct ShadowCascadeData
 {
     math::Float4x4 viewProjection = math::Float4x4::identity(); // Row-major: the shadow view's
-    rhi::TextureDescriptor map{};                               // Its "Depth", with a comparison sampler
     float texelSize{ 0.0f };                                    // Meters a shadow-map texel spans
     float splitFar{ 0.0f };                                     // Meters along the main view's camera axis where the cascade ends
 };
@@ -213,11 +212,12 @@ struct LightingUniforms
     LightingViewMode viewMode{ LightingViewMode::SceneColor };
     math::Float4 cameraForward{ 0.0f, 0.0f, -1.0f, 0.0f }; // World space: the axis the cascades split along
     std::array<ShadowCascadeData, maxShadowCascades> shadowCascades{};
-    float shadowBias{ 0.0f };                 // Texels of its cascade a shaded point moves along its normal
-    float shadowCascadeBlend{ 0.0f };         // The fraction of each cascade blended into the next (shadowCascadeBlend)
-    std::uint32_t shadowCascadeCount{ 0 };    // 0: the directional light is unshadowed
-    rhi::TextureDescriptor spotShadowAtlas{}; // "SpotShadowAtlas", with a comparison sampler
-    std::uint32_t spotShadows{ 0 };           // 0: the spot lights are unshadowed, whatever their records say
+    float shadowBias{ 0.0f };                      // Texels of its cascade a shaded point moves along its normal
+    float shadowCascadeBlend{ 0.0f };              // The fraction of each cascade blended into the next (shadowCascadeBlend)
+    std::uint32_t shadowCascadeCount{ 0 };         // 0: the directional light is unshadowed
+    rhi::TextureDescriptor directionalShadowMap{}; // "DirectionalShadowMap", a layer per cascade, with a comparison sampler
+    rhi::TextureDescriptor spotShadowAtlas{};      // "SpotShadowAtlas", with a comparison sampler
+    std::uint32_t spotShadows{ 0 };                // 0: the spot lights are unshadowed, whatever their records say
     // lighting::Environment: the maps the ambient light reflects
     rhi::TextureDescriptor irradiance{};  // Cube, the scene environment's
     rhi::TextureDescriptor prefiltered{}; // Cube, the scene environment's

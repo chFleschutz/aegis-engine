@@ -64,8 +64,7 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     if (shadow)
     {
         m_shadowView = shadow->view;
-        for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-            m_shadowMaps[cascade] = declarations.addReference(shadow->maps[cascade], render_graph::access::sampledCompute);
+        m_shadowMap = declarations.addReference(shadow->map, render_graph::access::sampledCompute);
         if (shadow->spotAtlas)
             m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledCompute);
     }
@@ -119,13 +118,11 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
     std::optional<detail::ShadowMapInput> shadow;
     if (m_shadowView)
     {
-        shadow = detail::ShadowMapInput{ .view = *m_shadowView };
         const auto& device = pool.device();
-        for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
-        {
-            const auto& map = pool.texture(m_shadowMaps[cascade]);
-            shadow->maps[cascade] = { *device.get(map.view).sampledDescriptor(), m_shadowSampler };
-        }
+        shadow = detail::ShadowMapInput{
+            .view = *m_shadowView,
+            .map = { *device.get(pool.texture(m_shadowMap).view).sampledDescriptor(), m_shadowSampler },
+        };
         if (m_spotShadowAtlas)
             shadow->spotAtlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), m_shadowSampler };
     }
@@ -339,12 +336,12 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
                 const auto extent = scene.views[shadow->view + cascade].extent.value_or(shadowMapExtent);
                 uniforms.shadowCascades[cascade] = {
                     .viewProjection = shadowCamera->projection * shadowCamera->view,
-                    .map = shadow->maps[cascade],
                     .texelSize = 2.0f / (std::abs(shadowCamera->projection[0, 0]) * static_cast<float>(std::max(extent.x, 1u))),
                     .splitFar = splits[cascade],
                 };
                 uniforms.shadowCascadeCount = cascade + 1;
             }
+            uniforms.directionalShadowMap = shadow->map;
         }
     }
     if (shadow && shadow->spotAtlas)

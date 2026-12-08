@@ -514,6 +514,8 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
             render_passes::addShadowPasses(graph, viewDesc, view);
         else
         {
+            if (desc.views.view(index).shadow)
+                render_passes::addDirectionalShadowMapPass(graph);
             if (game)
                 game(graph, viewDesc, view);
             else
@@ -563,7 +565,9 @@ auto Engine::initialize() -> std::expected<void, EngineError>
                           .and_then([this] { return audio::registerComponents(m_types); })
                           .and_then([this] { return physics::registerComponents(m_types); })
                           .and_then([this] { return ui::registerControls(m_types); })
-                          .and_then([this] { return registerUiCanvas(m_types); });
+                          .and_then([this] { return registerUiCanvas(m_types); })
+                          .and_then([this] { return m_types.validate(); })
+                          .and_then([] { return render_passes::validatePassSettingsTypes(); });
     if (!registered)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
     auto platform = Platform::create(m_desc);

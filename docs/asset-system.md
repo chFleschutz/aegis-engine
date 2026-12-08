@@ -329,10 +329,10 @@ for renamed types and fields exist before the first file is saved.
   little-endian bytes, chained for nested instances. A script-spawned instance's holder is a new
   entity with a random ID, so its entities derive like any other. The function is pinned by a test
   with known outputs: changing it would break save games and overrides.
-- **Save games are full snapshots** of a world (entities by world ID, components, the clock),
-  versioned and migrated like scenes, so they survive game updates. A snapshot doesn't pick up level
-  content added by an update in places the player already saved; a missing asset falls back to the
-  defaults with a warning.
+- **Save games are full snapshots** of a world (entities by world ID, components with their state
+  fields, the clock), versioned and migrated like scenes, so they survive game updates. A snapshot
+  doesn't pick up level content added by an update in places the player already saved; a missing
+  asset falls back to the defaults with a warning.
 
 **Scenes are prefabs.** There is no prefab type (Godot's model). An imported glTF is a scene too, so
 levels, prefabs and models share one call, `instantiate(world, scene, parent = none)`. The entity

@@ -1,6 +1,3 @@
-module;
-#include <cassert>
-
 module aegis.render_passes;
 import std;
 import aegis.reflect;
@@ -9,43 +6,79 @@ namespace aegis::render_passes
 {
 namespace
 {
-auto registerPassSettings() -> reflect::TypeRegistry
+// The registry of the pass settings, and why it is not usable: its registration's first error, or else validate's
+struct PassSettingsTypes
 {
     reflect::TypeRegistry types;
-    if (auto temporalAa = types.settings<TemporalAaPass::Settings>("TemporalAaSettings"))
+    std::expected<void, reflect::Error> status;
+};
+
+auto registerPassSettings() -> PassSettingsTypes
+{
+    PassSettingsTypes result;
+    auto& types = result.types;
+    // Keeps the first registration that failed; a builder's errors reach validate through the registry
+    auto check = [&](const auto& builder) {
+        if (result.status && !builder)
+            result.status = std::unexpected{ builder.error() };
+    };
+
     {
-        temporalAa->displayName("Temporal AA")
-            .field("enabled", &TemporalAaPass::Settings::enabled)
-            .field("currentWeight", &TemporalAaPass::Settings::currentWeight, { .widget = reflect::FieldWidget::Slider, .min = 0.01, .max = 1.0 });
-        assert(temporalAa->status().has_value());
+        auto temporalAa = types.settings<TemporalAaPass::Settings>("TemporalAaSettings");
+        if (temporalAa)
+        {
+            temporalAa->displayName("Temporal AA")
+                .field("enabled", &TemporalAaPass::Settings::enabled)
+                .field("currentWeight", &TemporalAaPass::Settings::currentWeight, { .widget = reflect::FieldWidget::Slider, .min = 0.01, .max = 1.0 });
+        }
+        check(temporalAa);
     }
-    if (auto lighting = types.settings<LightingPass::Settings>("LightingSettings"))
     {
-        lighting->displayName("Lighting")
-            .field("ambientOcclusionFactor", &LightingPass::Settings::ambientOcclusionFactor, { .min = 0.0, .max = 1.0, .step = 0.01 })
-            .field("viewMode", &LightingPass::Settings::viewMode)
-            .field("clusteredLights", &LightingPass::Settings::clusteredLights);
-        assert(lighting->status().has_value());
+        auto lighting = types.settings<LightingPass::Settings>("LightingSettings");
+        if (lighting)
+        {
+            lighting->displayName("Lighting")
+                .field("ambientOcclusionFactor", &LightingPass::Settings::ambientOcclusionFactor, { .min = 0.0, .max = 1.0, .step = 0.01 })
+                .field("viewMode", &LightingPass::Settings::viewMode)
+                .field("clusteredLights", &LightingPass::Settings::clusteredLights);
+        }
+        check(lighting);
     }
-    if (auto bloom = types.settings<BloomPass::Settings>("BloomSettings"))
     {
-        bloom->displayName("Bloom")
-            .field("downsampleScale", &BloomPass::Settings::downsampleScale, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 2.0 })
-            .field("upsampleScale", &BloomPass::Settings::upsampleScale, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 2.0 });
-        assert(bloom->status().has_value());
+        auto bloom = types.settings<BloomPass::Settings>("BloomSettings");
+        if (bloom)
+        {
+            bloom->displayName("Bloom")
+                .field("downsampleScale", &BloomPass::Settings::downsampleScale, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 2.0 })
+                .field("upsampleScale", &BloomPass::Settings::upsampleScale, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 2.0 });
+        }
+        check(bloom);
     }
-    if (auto culling = types.settings<CullingPass::Settings>("CullingSettings"))
     {
-        culling->displayName("Culling").field("occlusion", &CullingPass::Settings::occlusion);
-        assert(culling->status().has_value());
+        auto culling = types.settings<CullingPass::Settings>("CullingSettings");
+        if (culling)
+            culling->displayName("Culling").field("occlusion", &CullingPass::Settings::occlusion);
+        check(culling);
     }
-    return types;
+    if (result.status)
+        result.status = types.validate();
+    return result;
+}
+
+auto passSettings() -> const PassSettingsTypes&
+{
+    static const PassSettingsTypes settings = registerPassSettings();
+    return settings;
 }
 }
 
 auto passSettingsTypes() -> const reflect::TypeRegistry&
 {
-    static const reflect::TypeRegistry types = registerPassSettings();
-    return types;
+    return passSettings().types;
+}
+
+auto validatePassSettingsTypes() -> std::expected<void, reflect::Error>
+{
+    return passSettings().status;
 }
 }
