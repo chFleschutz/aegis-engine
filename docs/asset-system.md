@@ -329,8 +329,8 @@ for renamed types and fields exist before the first file is saved.
   little-endian bytes, chained for nested instances. A script-spawned instance's holder is a new
   entity with a random ID, so its entities derive like any other. The function is pinned by a test
   with known outputs: changing it would break save games and overrides.
-- **Save games are full snapshots** of a world (entities by world ID, components with their state
-  fields, the clock), versioned and migrated like scenes, so they survive game updates. A snapshot
+- **Save games are full snapshots** of a world (entities by stable ID, components with their state
+  fields, the clock; see "Save game files"), versioned and migrated like scenes, so they survive game updates. A snapshot
   doesn't pick up level content added by an update in places the player already saved; a missing
   asset falls back to the defaults with a warning.
 
@@ -353,6 +353,58 @@ holding an instance carries `SceneInstance { AssetRef<Scene> scene; }`.
 4. **Unpack** copies an instance's entities into the parent scene and drops the link and its
    overrides; one level, so the instances it holds stay instances.
 5. **Cycles** fail at load with the chain in the error; the editor refuses to create them.
+
+## Save game files
+
+```json
+{
+  "type": "SaveGame",
+  "id": "0000000000000000",
+  "version": 1,
+  "types": { "Ball": 1, "SceneInstance": 1, "Transform": 1 },
+  "time": { "elapsedSeconds": 12.5, "frame": 750, "steps": 749, "stepRemainder": 0.004, "timeScale": 1 },
+  "entities": [
+    {
+      "id": "3b0f5e2a9c1d4e77",
+      "name": "Ball Prefab",
+      "children": ["8c2d41f07e9a3b15"],
+      "components": { "SceneInstance": { "scene": "5d2c8e41a7f09b36" }, "Transform": { ... } }
+    },
+    {
+      "id": "8c2d41f07e9a3b15",
+      "name": "Ball",
+      "children": [],
+      "components": { "Ball": { "mass": 2, "velocity": [0, -3, 0] }, "Transform": { ... } },
+      "member": { "holder": "3b0f5e2a9c1d4e77", "localId": "7a21e4c90d3b5f86" }
+    }
+  ]
+}
+```
+
+`serialize::snapshot` captures a running world as a `SaveGame`, `writeSaveGame` and `parseSaveGame`
+turn it into this file and back, and `serialize::restore` brings it back into an empty world. Where
+save games live and how a game asks for one is the engine's (#719).
+- **Written like a scene file,** with its own type and layout version (`saveGameVersion`, upgraded
+  through `saveGameMigrations`) and the same types table, so component migrations upgrade a save
+  game too. The ID is zero: a save game names no asset.
+- **`time`:** the world's elapsed time, frame and fixed step counts, the time gathered towards the
+  next fixed step and the time scale. A restore sets them all; unlike a scene load, the time scale
+  comes back as saved.
+- **`entities`:** every entity of the world, sorted by stable ID, as a scene file writes them but
+  with their state fields. Unlike a scene file it holds the entities of scene instances, written
+  whole (not as differences from their scene): each has `member`, the stable ID of its holder and
+  its local ID in the holder's scene, and `children` lists every child, members included. A holder
+  keeps its `SceneInstance` and overrides; a restore never instantiates its scene again, since its
+  members are in the file. A holder whose scene was still pending has `"pending": true`, and its
+  entities are created once the scene has published.
+- **Before a snapshot,** each system writes the live state it keeps outside components (a dynamic
+  body's velocity) into state fields (`System::onSnapshot`).
+- **Not saved:** events and the commands scripts queued (`World::defer`); whoever snapshots picks
+  the moment. Scripts get `onCreate` again after a restore, as after a scene load, so a script keeps
+  in state fields what its `onCreate` must not redo.
+- **Strict like a scene file:** a type the game no longer registers fails the load; a missing asset
+  falls back with a warning. A restore into a world with entities fails (`NotEmpty`), and a failed
+  restore leaves nothing behind.
 
 ## Values
 

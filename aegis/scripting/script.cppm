@@ -139,8 +139,11 @@ private:
 /// @brief Behavior attached to an entity, with the fixed hooks onCreate, onFixedUpdate, onUpdate and onDestroy
 ///
 /// A script is created by its registered name (reflect::TypeRegistry::script), so its persistent state
-/// belongs in registered fields: that is what a scene file saves and the editor shows. Anything else a
-/// script keeps (cached values, timers) is runtime state and is rebuilt in onCreate.
+/// belongs in registered fields: that is what a scene file saves and the editor shows. onCreate runs again after a
+/// save game is restored, as after a scene load, so a script keeps in state fields (registered with state()) whatever
+/// its onCreate must not redo or must not read from the restored world: a flag that it already acted once, a value it
+/// took from a component that changes at run time, and the entities it created, which a restore brings back (a script
+/// that creates entities in every onCreate would double them). Anything else (cached values) is rebuilt in onCreate.
 /// Register it with registerScript, which records the Script base the system needs.
 class Script
 {

@@ -423,13 +423,13 @@ auto storedComponents(const reflect::TypeRegistry& types) -> StoredComponents
     return stored;
 }
 
-auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity)
+auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity, bool snapshot)
     -> std::expected<SceneEntity, Error>
 {
     SceneEntity saved{ .id = registry.get<StableId>(entity).value, .name = registry.get<Name>(entity).name };
     for (world::Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
     {
-        if (!registry.has<InstanceMember>(child))
+        if (snapshot || !registry.has<InstanceMember>(child))
             saved.children.push_back(registry.get<StableId>(child).value);
     }
 
@@ -437,7 +437,7 @@ auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, c
     {
         if (const void* object = storage->find(registry, entity))
         {
-            auto component = saveFields(*info, object);
+            auto component = saveFields(*info, object, snapshot);
             if (!component)
                 return std::unexpected{ component.error() };
             saved.components.push_back(std::move(*component));
@@ -459,7 +459,7 @@ auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, c
             const reflect::TypeInfo* info = types.find(entry.name);
             if (!info || !entry.object)
                 return makeError(ErrorCode::UnknownType, std::format("the script '{}' of entity {} is not registered", entry.name, formatId(saved.id)));
-            auto script = saveFields(*info, entry.object);
+            auto script = saveFields(*info, entry.object, snapshot);
             if (!script)
                 return std::unexpected{ script.error() };
             saved.scripts.push_back(std::move(*script));

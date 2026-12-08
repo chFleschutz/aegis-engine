@@ -22,6 +22,7 @@ constexpr auto codeName(ErrorCode code) -> std::string_view
     case ErrorCode::Cycle: return "Cycle";
     case ErrorCode::MissingScene: return "MissingScene";
     case ErrorCode::DuplicateControl: return "DuplicateControl";
+    case ErrorCode::NotEmpty: return "NotEmpty";
     }
     return "Unknown";
 }

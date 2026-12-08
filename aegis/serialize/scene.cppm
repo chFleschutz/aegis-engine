@@ -120,7 +120,7 @@ struct SceneInstance
 // An entity created by a scene instance, so saveScene leaves it out (its holder recreates it): `holder` is the
 // world ID of the entity holding the instance, `localId` the entity's ID in the instance's scene (what overrides
 // name it by). An entity of a nested instance names the nested holder. Not registered; it is rebuilt at
-// instantiation.
+// instantiation, and a save game keeps it as the entity's "member".
 struct InstanceMember
 {
     std::uint64_t holder{ 0 };
@@ -129,7 +129,8 @@ struct InstanceMember
 
 // A holder whose scene was still pending when it was instantiated (a model file's scene, requested in the background):
 // it has none of the instance's entities yet, and placePendingInstances creates them once the scene has published. Not
-// registered, so saving leaves it out; instantiating the saved holder again marks it again while the scene is pending.
+// registered, so saving leaves it out (a save game keeps it as "pending"); instantiating the saved holder again marks it
+// again while the scene is pending.
 struct PendingInstance
 {
 };
@@ -293,9 +294,10 @@ using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const w
 [[nodiscard]] auto checkHierarchy(const std::vector<SceneEntity>& entities, const std::vector<const reflect::Node*>& childLists)
     -> std::expected<void, Error>;
 
-// The entity with its name, the children that are not instance members, its components and its scripts.
-[[nodiscard]] auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity)
-    -> std::expected<SceneEntity, Error>;
+// The entity with its name, the children that are not instance members, its components and its scripts. A `snapshot`
+// (a save game's) has every child, members included, and the state fields.
+[[nodiscard]] auto saveEntity(world::Registry& registry, const reflect::TypeRegistry& types, const StoredComponents& stored, world::Entity entity,
+    bool snapshot = false) -> std::expected<SceneEntity, Error>;
 
 // Adds the components and scripts of `saved` to `entity` (its world ID `id`), each built complete and then given to
 // `prepare`. `overrides` are its holder's (none for a world's root scene); those written are marked in `applied`. `ids`
