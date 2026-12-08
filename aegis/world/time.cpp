@@ -37,6 +37,12 @@ void FixedStep::setStep(float stepSeconds)
     m_step = stepSeconds;
 }
 
+void FixedStep::setRemainder(double seconds)
+{
+    assert(seconds >= 0.0 && "FixedStep::setRemainder: a negative remainder");
+    m_accumulator = seconds;
+}
+
 void FixedStep::setMaxSteps(std::uint32_t maxSteps)
 {
     assert(maxSteps > 0 && "FixedStep::setMaxSteps: a frame must be able to run a step");

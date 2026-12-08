@@ -33,6 +33,9 @@ public:
     /// @brief Changes the length of the steps; the time gathered so far carries over
     void setStep(float stepSeconds);
     void setMaxSteps(std::uint32_t maxSteps);
+    /// @brief Sets the time gathered towards the next step (a restored save game's), at least 0; the next advance adds
+    ///        to it, so a remainder of a step or more runs those steps then
+    void setRemainder(double seconds);
 
 private:
     float m_step{ DEFAULT_STEP_SEC };

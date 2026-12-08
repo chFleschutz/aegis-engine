@@ -151,4 +151,46 @@ TEST_SUITE("world::World")
         CHECK(first.clock().isFixed());
         CHECK(first.clock().elapsed() == 0.5);
     }
+
+    TEST_CASE("restoreTime gives the world a saved time, step remainder and time scale")
+    {
+        World world;
+        world.fixedStep().setStep(0.25f);
+        world.restoreTime(aegis::world::Time{ .deltaSeconds = 9.0f, .timeScale = 0.5f, .elapsedSeconds = 12.5, .frame = 750, .steps = 49 }, 0.125);
+        CHECK(world.timeScale() == 0.5f);
+        CHECK(world.fixedStep().remainder() == 0.125);
+        CHECK(world.time().deltaSeconds == 0.0f);
+        CHECK(world.time().alpha == 0.5f);
+        CHECK(world.time().elapsedSeconds == 12.5);
+        CHECK(world.time().frame == 750);
+
+        // The next update goes on from there: 0.25 s at half speed completes the step that was half gathered
+        world.update(0.25f);
+        CHECK(world.time().frame == 751);
+        CHECK(world.time().elapsedSeconds == 12.625);
+        CHECK(world.time().steps == 50);
+    }
+
+    TEST_CASE("snapshotSystems asks every system for its live state")
+    {
+        class Counter : public System
+        {
+        public:
+            explicit Counter(int& count) :
+                m_count(count)
+            {
+            }
+            void onSnapshot(Registry&) override { ++m_count; }
+
+        private:
+            int& m_count;
+        };
+
+        int count = 0;
+        World world;
+        world.addSystem<Counter>(count);
+        world.addSystem<Counter>(count);
+        world.snapshotSystems();
+        CHECK(count == 2);
+    }
 }

@@ -47,6 +47,9 @@ public:
     /// @brief The scene is about to be cleared: every entity still exists with all its components,
     ///        so a system can end what it runs on them (World::reset, World's destructor)
     virtual void onReset(Registry& registry) {}
+    /// @brief A save game is about to capture the world (World::snapshotSystems): a system writes the live state it
+    ///        keeps outside components (a dynamic body's velocity in the physics engine) into their state fields
+    virtual void onSnapshot(Registry& registry) {}
 };
 
 template<typename T>
