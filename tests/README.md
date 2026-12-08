@@ -105,16 +105,22 @@ scene-less game's twin already covers. Local `ctest` runs them and writes their 
 ### What CI covers
 
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
-Vulkan driver, with validation, except `golden` and `slow`. The tests share the `gpu` lock and run one at a
-time, so they are split over three jobs that run in parallel (`.github/workflows/build.yml`):
+Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
+lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
+share the `gpu` lock and run one at a time, so they are split over four jobs that run in parallel
+(`.github/workflows/build.yml`):
 - `games`: the game executables (`-L game -LE slow`),
-- `scenes-cpu`: aegis-test's runs without `mesh-shaders`, the CPU-driven path and the checks that draw no
-  scene (`-L device -LE "golden|game|mesh-shaders"`),
-- `scenes-gpu-driven`: aegis-test's GPU-driven runs, which carry `mesh-shaders`
-  (`-L mesh-shaders -LE "golden|game"`).
+- `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
+  scene of 1024 lights on both paths, the gameplay scene) (`-L long -LE "golden|game"`),
+- `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
+  draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),
+- `scenes-gpu-driven`: aegis-test's other GPU-driven runs, which carry `mesh-shaders`
+  (`-L mesh-shaders -LE "golden|game|long"`).
 
-The scenes are split by geometry path because one scenes job was CI's longest; a new device test lands in
-a shard by its labels. Each job builds only the targets its tests run (the matrix entry's `targets`), so a
+The scenes are split by geometry path, and the `long` runs pulled out, so that no shard runs much longer
+than the others (about 5–6 min of tests each, `games` 3 min); a new device test lands in a shard by its
+labels. Give a new run `long` when it takes 40 s or more in its lavapipe job's log, and move one out when
+a shard's test time outgrows the others. Each job builds only the targets its tests run (the matrix entry's `targets`), so a
 device test that runs a new executable needs that target added to its shard's list, or it fails as
 `Not Run`. lavapipe has mesh shaders, so both geometry paths run. The jobs do not cover the following, so
 run these on a real GPU before pushing:
