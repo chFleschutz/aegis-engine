@@ -168,6 +168,11 @@ constexpr auto toVulkan(BlendMode mode) noexcept -> vk::PipelineColorBlendAttach
         state.dstColorBlendFactor = vk::BlendFactor::eOne;
         state.dstAlphaBlendFactor = vk::BlendFactor::eOne;
         break;
+    case BlendMode::Premultiplied:
+        state.blendEnable = vk::True;
+        state.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+        state.dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+        break;
     }
     return state;
 }

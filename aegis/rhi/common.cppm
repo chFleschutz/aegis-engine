@@ -191,9 +191,10 @@ enum class FrontFace
 /// @brief How a fragment's color combines with the attachment's.
 enum class BlendMode
 {
-    None,     // Overwrite
-    Alpha,    // Straight alpha: src * srcAlpha + dst * (1 - srcAlpha)
-    Additive, // src + dst
+    None,          // Overwrite
+    Alpha,         // Straight alpha: src * srcAlpha + dst * (1 - srcAlpha)
+    Additive,      // src + dst
+    Premultiplied, // Premultiplied alpha: src + dst * (1 - srcAlpha)
 };
 
 // clang-format off
