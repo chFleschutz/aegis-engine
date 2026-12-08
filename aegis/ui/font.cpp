@@ -161,13 +161,13 @@ auto readClassDef(FontReader& reader, std::size_t offset) -> GlyphRanges
         for (std::uint32_t i = 0; i < count && start + i <= 0xFFFF; ++i)
         {
             const auto glyph = static_cast<std::uint16_t>(start + i);
-            const std::uint16_t glyphClass = reader.u16(offset + 6 + 2 * std::size_t{ i });
-            if (glyphClass == 0)
+            const std::uint16_t value = reader.u16(offset + 6 + 2 * std::size_t{ i });
+            if (value == 0)
                 continue;
-            if (!ranges.empty() && ranges.back().last + 1 == glyph && ranges.back().value == glyphClass)
+            if (!ranges.empty() && ranges.back().last + 1 == glyph && ranges.back().value == value)
                 ranges.back().last = glyph;
             else
-                ranges.push_back({ .first = glyph, .last = glyph, .value = glyphClass });
+                ranges.push_back({ .first = glyph, .last = glyph, .value = value });
         }
     }
     else if (format == 2)
@@ -385,7 +385,12 @@ auto readGposKerning(std::span<const std::byte> font, std::size_t gpos) -> GposK
             std::size_t subtable = lookup + reader.u16(lookup + 6 + 2 * std::size_t{ i });
             if (type == extensionType)
             {
-                if (reader.u16(subtable) != 1 || reader.u16(subtable + 2) != pairAdjustmentType)
+                if (reader.u16(subtable) != 1)
+                {
+                    reader.fail();
+                    break;
+                }
+                if (reader.u16(subtable + 2) != pairAdjustmentType)
                     continue;
                 subtable += reader.u32(subtable + 4);
             }
