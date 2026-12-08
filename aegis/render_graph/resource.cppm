@@ -130,7 +130,7 @@ struct TextureDesc
     /// @brief More than one: an array texture. Its view (ResourcePool::texture) is Dim2DArray, at any layer count, and
     ///        it has a view of each layer (ResourcePool::layerView) for the passes that write one (Access::layer); so
     ///        does a texture with one layer that a declaration names a layer of. FrameGraph::resizeTexture changes the
-    ///        count at run time.
+    ///        count at run time, and a resize to several layers makes any texture an array texture from then on.
     std::uint32_t arrayLayers{ 1 };
     /// @brief Usage beyond what the graph accesses imply, e.g. Sampled for mips a pass samples itself.
     rhi::ImageUsage usage{ rhi::ImageUsage::None };

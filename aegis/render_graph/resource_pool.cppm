@@ -133,7 +133,7 @@ private:
         std::array<std::vector<rhi::ImageViewHandle>, 2> layerViews; // Per image: a view per layer, for an array texture
         Lifetime lifetime;
         rhi::ImageUsage usage;                // The merged usage it was created with, kept to recreate it
-        bool array{ false };                  // Declared with several layers, or a declaration names a layer of it
+        bool array{ false };                  // Declared or resized with several layers, or a declaration names a layer of it
         std::uint32_t arrayLayers{ 1 };       // The current count
         std::optional<rhi::Extent2D> resized; // The extent FrameGraph::resizeTexture gave it, which it keeps from then on
         bool fresh{ true };                   // No frame ran since it was created or recreated
@@ -167,8 +167,10 @@ private:
     /// @warning The GPU must be idle (the renderer waits when it resizes).
     [[nodiscard]] auto resize(rhi::Extent2D output) -> std::expected<void, Error>;
     /// @brief Gives the scope 'scope' the extent 'extent' and recreates its textures that follow it, like resize.
-    [[nodiscard]] auto resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>; /// @brief Gives the created texture entry 'entry' the extent 'extent' and 'arrayLayers' layers, which it keeps
-    ///        through later resizes of the output and of its scope, and recreates it like resize.
+    [[nodiscard]] auto resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>;
+    /// @brief Gives the created texture entry 'entry' the extent 'extent' and 'arrayLayers' layers, which it keeps
+    ///        through later resizes of the output and of its scope, and recreates it like resize. Several layers make it
+    ///        an array texture from then on, with layer views and a Dim2DArray view.
     [[nodiscard]] auto resizeTexture(std::uint32_t entry, rhi::Extent2D extent, std::uint32_t arrayLayers) -> std::expected<void, Error>;
     /// @brief Recreates the textures the resize 'resize' changes (detail::recreatedBy).
     [[nodiscard]] auto recreate(const detail::Resize& resize) -> std::expected<void, Error>;

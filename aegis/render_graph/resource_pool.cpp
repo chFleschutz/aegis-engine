@@ -380,6 +380,7 @@ auto ResourcePool::resizeTexture(std::uint32_t entry, rhi::Extent2D extent, std:
     auto& created = std::get<CreatedTexture>(m_created[entry]);
     created.resized = extent;
     created.arrayLayers = arrayLayers;
+    created.array = created.array || arrayLayers > 1; // An array stays one, so its view keeps its type
     return recreate(detail::TextureResize{ entry });
 }
 
