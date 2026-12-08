@@ -4,6 +4,7 @@ import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import :control;
+import :control_tree;
 import :display;
 import :geometry;
 import :error;
@@ -49,6 +50,15 @@ struct aegis::reflect::EnumNames<aegis::ui::TextureStretch>
         { "Stretch", aegis::ui::TextureStretch::Stretch },
         { "KeepAspect", aegis::ui::TextureStretch::KeepAspect },
         { "Center", aegis::ui::TextureStretch::Center },
+    });
+};
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::ScaleMode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::ScaleMode>>({
+        { "ReferenceResolution", aegis::ui::ScaleMode::ReferenceResolution },
+        { "Dpi", aegis::ui::ScaleMode::Dpi },
     });
 };
 

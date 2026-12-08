@@ -14,6 +14,8 @@ import aegis.physics;
 import aegis.project_file;
 import aegis.render_passes;
 import aegis.scripting;
+import aegis.ui;
+import aegis.ui.render;
 
 namespace aegis
 {
@@ -484,6 +486,7 @@ void Engine::setUpWorld(world::World& world)
     else
         world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
     world.addSystem<physics::PhysicsSystem>(m_collisionLayers);              // After the scripts, whose fixed steps move kinematic bodies
+    world.addSystem<UiCanvasSystem>(*m_assets, m_types);                     // PreUpdate: the scripts find this frame's trees
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
     if (m_spawner)
@@ -499,7 +502,7 @@ void Engine::resetWorld()
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
-    Shell& shell) -> void
+    Shell& shell, const CanvasPassSources* canvases) -> void
 {
     auto viewDesc = desc;
     viewDesc.lights = render_passes::addSharedPasses(graph, desc).lights;
@@ -517,6 +520,10 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
                 game(graph, viewDesc, view);
             else
                 render_passes::addScenePasses(graph, viewDesc, view);
+            // The game's UI over its scene, under the shell's overlays
+            if (canvases)
+                graph.add<ui::CanvasPass>(canvases->source, canvases->atlases, viewDesc.pipelines,
+                    ui::CanvasPass::Desc{ .view = view.index, .targetEncodes = viewDesc.targetEncodes() });
             shell.buildGraph(graph, viewDesc, view);
         }
         graph.endScope();
@@ -557,6 +564,8 @@ auto Engine::initialize() -> std::expected<void, EngineError>
                           .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
                           .and_then([this] { return audio::registerComponents(m_types); })
                           .and_then([this] { return physics::registerComponents(m_types); })
+                          .and_then([this] { return ui::registerControls(m_types); })
+                          .and_then([this] { return registerUiCanvas(m_types); })
                           .and_then([this] { return m_types.validate(); })
                           .and_then([] { return render_passes::validatePassSettingsTypes(); });
     if (!registered)
@@ -584,7 +593,10 @@ auto Engine::initialize() -> std::expected<void, EngineError>
         .framesInFlight = FRAMES_IN_FLIGHT,
         .gpuDriven = useGpuDrivenRendering(),
         // The game's passes and the shell as they are when the graph is built (setGraphBuild, setShell)
-        .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) { buildFrameGraph(graph, desc, m_graphBuild, *m_shell); },
+        .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) {
+            const CanvasPassSources canvases{ .source = m_presentation->canvasSource(), .atlases = m_presentation->glyphAtlases() };
+            buildFrameGraph(graph, desc, m_graphBuild, *m_shell, &canvases);
+        },
     });
     if (!presentation)
         return std::unexpected{ std::move(presentation.error()) };
@@ -801,6 +813,9 @@ auto Engine::run() -> int
         }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
+        // The shown world's canvases, laid out at each main view's extent; the canvas passes draw them
+        const auto& canvases = m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), renderer.extent(), contentScale());
+        const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
         // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
         // lights) is created before it; failing that ends the run, as a failed frame does.
         auto& frameGraph = m_presentation->frameGraph();
@@ -929,6 +944,11 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));
     m_spawner = std::make_unique<AssetSpawner>(*m_assets, m_types);
+    if (auto registered = registerUiAssetLoaders(*m_assets, m_types); !registered)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
+    // The default theme's text shares the asset's atlas with the themes that name it, and follows its hot reload
+    ui::ControlTree::setDefaultFont(m_assets->load<ui::Font>(assets::engine::defaultFont));
+    m_canvasFrames = std::make_unique<CanvasFrameBuilder>(*m_gpu->device);
     return {};
 }
 

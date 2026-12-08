@@ -61,16 +61,56 @@ auto loadDefaultFont() -> std::shared_ptr<Font>
 }
 }
 
-auto ControlTree::defaultFont() -> const std::shared_ptr<Font>&
+namespace
+{
+// What setDefaultFont gave; empty for the font read from the content
+auto hostFont() -> assets::AssetRef<Font>&
+{
+    static assets::AssetRef<Font> font;
+    return font;
+}
+
+// Read the first time a tree needs it without a host's font
+auto contentFont() -> const std::shared_ptr<Font>&
 {
     static const std::shared_ptr<Font> font = loadDefaultFont();
     return font;
 }
 
+// Built when first asked for, and again after setDefaultFont
+auto defaultThemeStorage() -> std::optional<Theme>&
+{
+    static std::optional<Theme> theme;
+    return theme;
+}
+}
+
+auto ControlTree::defaultFont() -> std::shared_ptr<Font>
+{
+    if (auto font = hostFont().shared())
+        return font;
+    return contentFont();
+}
+
+auto ControlTree::defaultFontAsset() -> assets::AssetRef<Font>
+{
+    if (hostFont())
+        return hostFont();
+    return assets::AssetRef<Font>::ready(assets::AssetId{}, contentFont());
+}
+
+void ControlTree::setDefaultFont(assets::AssetRef<Font> font)
+{
+    hostFont() = std::move(font);
+    defaultThemeStorage().reset();
+}
+
 auto ControlTree::defaultTheme() -> const Theme&
 {
-    static const Theme theme = makeDefaultTheme();
-    return theme;
+    auto& theme = defaultThemeStorage();
+    if (!theme)
+        theme = makeDefaultTheme();
+    return *theme;
 }
 
 auto scaleFactor(const ScaleSettings& settings, math::Float2 targetSize, float contentScale) -> float
