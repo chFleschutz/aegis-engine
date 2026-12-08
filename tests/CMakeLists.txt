@@ -367,6 +367,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay)
 
+    # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
+    # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
+    # ui/test_alt.ui shows that document instead.
+    aegis_add_device_test(aegis-test-ui ARGS --headless --ui)
+
     # The scene's reference images (see above).
     aegis_add_device_test(
         aegis-test-golden-scene

@@ -26,6 +26,8 @@ inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
 // sample project, played by the Examples game's scripts: what --gameplay runs.
 inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
+// DamagedHelmet under the sky with a canvas showing ui/test.ui, in the sample project: what --ui plays.
+inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
 
 struct Options
 {
@@ -83,6 +85,7 @@ struct Options
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
+    bool ui{ false };           // Headless: play the UI scene (uiSceneFile) and read its canvas back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same (see runGameplay)
 };
@@ -105,6 +108,8 @@ inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
 // --gameplay: the target's size, small since it renders about 1400 frames.
 inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
+// --ui: the size of the view it reads back, half the canvas's reference resolution.
+inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 
 // checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options). Returns the exit code.
 auto runScene(const Options& options) -> int;
@@ -117,6 +122,10 @@ auto disableTemporalAa(render_graph::FrameGraph& graph) -> std::expected<void, s
 auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
+// checks/ui.cpp: --ui, the UI scene played with the Examples game's module: its canvas's document read back where the
+// layout puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the
+// exit code.
+auto runUi(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
