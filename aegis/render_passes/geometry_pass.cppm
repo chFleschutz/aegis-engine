@@ -11,12 +11,15 @@ import aegis.rhi;
 
 export namespace aegis::render_passes
 {
-/// @brief Where a depth-only geometry pass draws instead of a "Depth" of its own: a tile of a depth texture another pass
-///        creates, such as a spot shadow view's tile of "SpotShadowAtlas". The pass clears and draws only the tile.
+/// @brief Where a depth-only geometry pass draws instead of a "Depth" of its own: a tile or a layer of a depth texture
+///        another pass creates, such as a spot shadow view's tile of "SpotShadowAtlas" or a cascade's layer of
+///        "<view>/DirectionalShadowMap". The pass clears and draws only the tile, in the layer. A layer the texture
+///        doesn't have (FrameGraph::resizeTexture left fewer) is not drawn: the pass records nothing.
 struct DepthTile
 {
-    std::string texture; // Its name, found as addReference finds it
-    rhi::Rect2D rect;    // In texels
+    std::string texture;                // Its name, found as addReference finds it
+    std::optional<rhi::Rect2D> rect;    // In texels; none: all of it
+    std::optional<std::uint32_t> layer; // The layer of an array texture written (Access::layer); none: the whole image
 };
 
 /// @brief The CPU-driven geometry pass: clears and fills "Normal", "Albedo", "ARM", "Emissive",
@@ -60,6 +63,10 @@ public:
     static auto declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile = std::nullopt) -> render_graph::ResourceId;
     /// @brief The rendering area of a depth target: the tile, or all of 'extent'.
     [[nodiscard]] static auto depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D;
+    /// @brief Whether the depth target 'depth' (declareDepth's) has the tile's layer: false for a layer past the
+    ///        texture's current count, which a pass then doesn't draw.
+    [[nodiscard]] static auto hasDepthLayer(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile,
+        render_graph::ResourceId depth) -> bool;
 
     template<typename T, typename... Args>
         requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
@@ -98,4 +105,10 @@ private:
 /// @brief Adds the callback pass "Spot Shadow Atlas", which creates "SpotShadowAtlas" (spotShadowAtlasExtent,
 ///        GeometryPass::depthFormat) and clears it, before the spot shadow views draw their tiles into it (DepthTile).
 auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void;
+
+/// @brief Adds the callback pass "Directional Shadow Map", which creates the view's "DirectionalShadowMap"
+///        (shadowMapExtent, GeometryPass::depthFormat, maxShadowCascades layers until the light resizes it,
+///        directionalShadowMapSize), before the view's cascades draw their layers into it (DepthTile) and its lighting
+///        samples it. Each cascade clears its own layer, so the pass records nothing. Call it inside a main view's scope.
+auto addDirectionalShadowMapPass(render_graph::GraphBuilder& graph) -> void;
 }

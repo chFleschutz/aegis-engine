@@ -511,6 +511,8 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
             render_passes::addShadowPasses(graph, viewDesc, view);
         else
         {
+            if (desc.views.view(index).shadow)
+                render_passes::addDirectionalShadowMapPass(graph);
             if (game)
                 game(graph, viewDesc, view);
             else

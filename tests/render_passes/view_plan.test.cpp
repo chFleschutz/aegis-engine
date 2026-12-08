@@ -73,16 +73,38 @@ TEST_SUITE("render_passes::ViewPlan")
         CHECK(tiles == maxShadowedSpotLights);
     }
 
-    TEST_CASE("the spot shadow views are declared first, then the other views in their order")
+    TEST_CASE("the spot shadow views are declared first, then the cascades, then the main views")
     {
         const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } }, .shadows = true });
         const auto order = plan.declarationOrder();
         REQUIRE(order.size() == plan.views().size());
-        const auto others = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades);
+        const auto cascades = 2 * maxShadowCascades;
+        const auto spots = static_cast<std::uint32_t>(2 + cascades);
         for (std::uint32_t i = 0; i < maxShadowedSpotLights; ++i)
-            CHECK(order[i] == others + i);
-        for (std::uint32_t i = 0; i < others; ++i)
-            CHECK(order[maxShadowedSpotLights + i] == i);
+            CHECK(order[i] == spots + i);
+        for (std::uint32_t i = 0; i < cascades; ++i)
+            CHECK(order[maxShadowedSpotLights + i] == 2 + i);
+        CHECK(order[maxShadowedSpotLights + cascades] == 0u);
+        CHECK(order[maxShadowedSpotLights + cascades + 1] == 1u);
+    }
+
+    TEST_CASE("a cascade names its main view and its layer")
+    {
+        const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } }, .shadows = true });
+        for (std::uint32_t main = 0; main < 2; ++main)
+        {
+            for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
+            {
+                CAPTURE(main);
+                CAPTURE(cascade);
+                const auto found = plan.cascadeOf(*plan.view(main).shadow + cascade);
+                REQUIRE(found.has_value());
+                CHECK(found->view == main);
+                CHECK(found->cascade == cascade);
+            }
+            CHECK_FALSE(plan.cascadeOf(main).has_value());
+        }
+        CHECK_FALSE(plan.cascadeOf(2 + 2 * maxShadowCascades).has_value()); // A spot shadow view
     }
 
     TEST_CASE("the frame scene's views are the plan's, in its order, without cameras")

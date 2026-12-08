@@ -1247,23 +1247,19 @@ private:
         return {};
     }
 
-    // --cascades: the extent of each of the main view's cascade "Depth" textures.
-    [[nodiscard]] static auto cascadeExtents(render_graph::FrameGraph& graph) -> std::expected<std::vector<rhi::Extent2D>, std::string>
+    // --cascades: the extent and layers of the main view's "DirectionalShadowMap".
+    [[nodiscard]] static auto shadowMapSize(render_graph::FrameGraph& graph) -> std::expected<render_passes::ShadowMapSize, std::string>
     {
-        std::vector<rhi::Extent2D> extents;
-        for (std::uint32_t cascade = 0; cascade < render_passes::maxShadowCascades; ++cascade)
-        {
-            const auto name = render_graph::scopedName(render_passes::shadowViewName(render_passes::names::mainView, cascade), render_passes::names::depth);
-            const auto depth = graph.declarations().find(name);
-            if (!depth)
-                return std::unexpected{ std::format("the frame graph has no \"{}\"", name) };
-            extents.push_back(graph.pool().extent(*depth));
-        }
-        return extents;
+        const auto name = render_graph::scopedName(render_passes::names::mainView, render_passes::names::directionalShadowMap);
+        const auto map = graph.declarations().find(name);
+        if (!map)
+            return std::unexpected{ std::format("the frame graph has no \"{}\"", name) };
+        const auto& pool = graph.pool();
+        return render_passes::ShadowMapSize{ .extent = pool.extent(*map), .layers = pool.device().get(pool.texture(*map).image).arrayLayers() };
     }
 
-    // --cascades: the main view's cascade maps follow the directional light, each frame after an edit: the scene's light,
-    // no light (all 1x1), the light back with one cascade, then with three. The graph and its passes stay the same.
+    // --cascades: the main view's shadow map follows the directional light, each frame after an edit: the scene's light,
+    // no light (one 1x1 layer), the light back with one cascade, then with three. The graph and its passes stay the same.
     auto checkCascades(FrameContext& frame) -> std::expected<void, std::string>
     {
         constexpr std::uint32_t removeFrame{ 1 }; // Frame 0 rendered the scene's light
@@ -1274,21 +1270,18 @@ private:
             return {};
 
         auto& registry = frame.world.registry();
-        const auto describeExtents = [](std::span<const rhi::Extent2D> extents) {
-            std::string text;
-            for (const auto& extent : extents)
-                text += std::format("{}{}x{}", text.empty() ? "" : ", ", extent.x, extent.y);
-            return text;
+        const auto describeSize = [](const render_passes::ShadowMapSize& size) {
+            return std::format("{}x{} with {} layers", size.extent.x, size.extent.y, size.layers);
         };
-        // What the last frame rendered with: the first 'full' cascades at shadowMapExtent, the others 1x1.
+        // What the last frame rendered with: a layer at shadowMapExtent for each of 'full' cascades, or one 1x1 layer.
         const auto check = [&](std::uint32_t full) -> std::expected<void, std::string> {
-            const auto extents = cascadeExtents(frame.frameGraph);
-            if (!extents)
-                return std::unexpected{ extents.error() };
-            std::vector<rhi::Extent2D> expected(render_passes::maxShadowCascades, rhi::Extent2D{ 1, 1 });
-            std::fill_n(expected.begin(), full, render_passes::shadowMapExtent);
-            if (!std::ranges::equal(*extents, expected))
-                return std::unexpected{ std::format("frame {}: the cascade maps are {}, expected {}", m_frame, describeExtents(*extents), describeExtents(expected)) };
+            const auto size = shadowMapSize(frame.frameGraph);
+            if (!size)
+                return std::unexpected{ size.error() };
+            const auto expected = full == 0 ? render_passes::ShadowMapSize{ .extent = { 1, 1 }, .layers = 1 }
+                                            : render_passes::ShadowMapSize{ .extent = render_passes::shadowMapExtent, .layers = full };
+            if (*size != expected)
+                return std::unexpected{ std::format("frame {}: the shadow map is {}, expected {}", m_frame, describeSize(*size), describeSize(expected)) };
             if (&frame.frameGraph != m_cascadeGraph || frame.frameGraph.passes() != m_cascadePasses)
                 return std::unexpected{ std::format("frame {}: the frame graph or its passes were recreated", m_frame) };
             return {};
@@ -1324,7 +1317,7 @@ private:
         {
             if (auto checked = check(3); !checked)
                 return checked;
-            std::println("Cascades verified: the cascade maps follow the light ({} cascades, none, 1, 3) in the same frame graph", m_cascadeLight.shadowCascades);
+            std::println("Cascades verified: the shadow map's layers follow the light ({} cascades, none, 1, 3) in the same frame graph", m_cascadeLight.shadowCascades);
         }
         return {};
     }

@@ -163,8 +163,9 @@ TEST_SUITE("render_passes::addDefaultPasses")
         GraphBuilder builder;
         addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true, .views = ViewPlan::create({ .shadows = true }) });
         CHECK(builder.declarations().find("MainShadow0/Final") == std::nullopt);
-        CHECK(builder.declarations().find("MainShadow0/Depth").has_value());
-        CHECK(builder.declarations().find("MainShadow3/Depth").has_value());
+        // The cascades draw into the layers of the main view's shadow map, with no "Depth" of their own.
+        CHECK(builder.declarations().find("MainShadow0/Depth") == std::nullopt);
+        CHECK(builder.declarations().find("Main/DirectionalShadowMap").has_value());
         CHECK(builder.declarations().find("Main/Final").has_value());
     }
 

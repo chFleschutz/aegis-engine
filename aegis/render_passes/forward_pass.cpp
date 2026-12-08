@@ -21,8 +21,7 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
     if (shadow)
     {
-        for (const auto& map : shadow->maps)
-            m_shadowMaps.push_back(declarations.addReference(map, render_graph::access::sampledFragment));
+        m_shadowMaps.push_back(declarations.addReference(shadow->map, render_graph::access::sampledFragment));
         if (shadow->spotAtlas)
             m_shadowMaps.push_back(declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledFragment));
     }

@@ -27,9 +27,36 @@
     use    SpotShadow3/CameraData ShaderRead
     use    SpotShadowAtlas DepthAttachment
     barrier SpotShadowAtlas: DepthAttachment -> DepthAttachment
-11. Main/Scene Update
+11. MainShadow0/Scene Update
+    create MainShadow0/CameraData HostWrite
+12. MainShadow1/Scene Update
+    create MainShadow1/CameraData HostWrite
+13. MainShadow2/Scene Update
+    create MainShadow2/CameraData HostWrite
+14. MainShadow3/Scene Update
+    create MainShadow3/CameraData HostWrite
+15. Main/Directional Shadow Map
+    create Main/DirectionalShadowMap DepthAttachment
+    barrier Main/DirectionalShadowMap: undefined -> DepthAttachment
+16. MainShadow0/Depth
+    use    MainShadow0/CameraData ShaderRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 0)
+    barrier Main/DirectionalShadowMap: DepthAttachment -> DepthAttachment(layer 0)
+17. MainShadow1/Depth
+    use    MainShadow1/CameraData ShaderRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 1)
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 0) -> DepthAttachment(layer 1)
+18. MainShadow2/Depth
+    use    MainShadow2/CameraData ShaderRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 2)
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 1) -> DepthAttachment(layer 2)
+19. MainShadow3/Depth
+    use    MainShadow3/CameraData ShaderRead
+    use    Main/DirectionalShadowMap DepthAttachment(layer 3)
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 2) -> DepthAttachment(layer 3)
+20. Main/Scene Update
     create Main/CameraData HostWrite
-12. Main/Geometry
+21. Main/Geometry
     use    Main/CameraData ShaderRead
     create Main/Normal ColorAttachment
     create Main/Albedo ColorAttachment
@@ -44,38 +71,14 @@
     barrier Main/Emissive: undefined -> ColorAttachment
     barrier Main/MotionVectors: undefined -> ColorAttachment
     barrier Main/Depth: undefined -> DepthAttachment
-13. Main/Light Culling
+22. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
     create Main/LightClusters StorageWrite(Compute)
     create Main/LightIndices StorageWrite(Compute)
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-14. MainShadow0/Scene Update
-    create MainShadow0/CameraData HostWrite
-15. MainShadow0/Depth
-    use    MainShadow0/CameraData ShaderRead
-    create MainShadow0/Depth DepthAttachment
-    barrier MainShadow0/Depth: undefined -> DepthAttachment
-16. MainShadow1/Scene Update
-    create MainShadow1/CameraData HostWrite
-17. MainShadow1/Depth
-    use    MainShadow1/CameraData ShaderRead
-    create MainShadow1/Depth DepthAttachment
-    barrier MainShadow1/Depth: undefined -> DepthAttachment
-18. MainShadow2/Scene Update
-    create MainShadow2/CameraData HostWrite
-19. MainShadow2/Depth
-    use    MainShadow2/CameraData ShaderRead
-    create MainShadow2/Depth DepthAttachment
-    barrier MainShadow2/Depth: undefined -> DepthAttachment
-20. MainShadow3/Scene Update
-    create MainShadow3/CameraData HostWrite
-21. MainShadow3/Depth
-    use    MainShadow3/CameraData ShaderRead
-    create MainShadow3/Depth DepthAttachment
-    barrier MainShadow3/Depth: undefined -> DepthAttachment
-22. Main/Lighting
+23. Main/Lighting
     use    Main/CameraData ShaderRead
     use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
@@ -85,10 +88,7 @@
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
-    use    MainShadow0/Depth Sampled(Compute)
-    use    MainShadow1/Depth Sampled(Compute)
-    use    MainShadow2/Depth Sampled(Compute)
-    use    MainShadow3/Depth Sampled(Compute)
+    use    Main/DirectionalShadowMap Sampled(Compute)
     use    SpotShadowAtlas Sampled(Compute)
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
@@ -99,33 +99,24 @@
     barrier Main/Emissive: ColorAttachment -> StorageRead(Compute)
     barrier Main/LightClusters: StorageWrite(Compute) -> ShaderRead
     barrier Main/LightIndices: StorageWrite(Compute) -> ShaderRead
-    barrier MainShadow0/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow1/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow2/Depth: DepthAttachment -> Sampled(Compute)
-    barrier MainShadow3/Depth: DepthAttachment -> Sampled(Compute)
+    barrier Main/DirectionalShadowMap: DepthAttachment(layer 3) -> Sampled(Compute)
     barrier SpotShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
-23. Main/Forward
+24. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
-    use    MainShadow0/Depth Sampled(Fragment)
-    use    MainShadow1/Depth Sampled(Fragment)
-    use    MainShadow2/Depth Sampled(Fragment)
-    use    MainShadow3/Depth Sampled(Fragment)
+    use    Main/DirectionalShadowMap Sampled(Fragment)
     use    SpotShadowAtlas Sampled(Fragment)
     use    Main/SceneColor ColorAttachment
     barrier Main/Depth: Sampled(Compute) -> DepthRead
-    barrier MainShadow0/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow1/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow2/Depth: Sampled(Compute) -> Sampled(Fragment)
-    barrier MainShadow3/Depth: Sampled(Compute) -> Sampled(Fragment)
+    barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
     barrier SpotShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
-24. Main/Temporal AA
+25. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)
@@ -135,18 +126,18 @@
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-25. Main/Auto Exposure
+26. Main/Auto Exposure
     use    Main/TemporalColor StorageRead(Compute)
     create Main/ExposureHistogram StorageWrite(Compute)
     create Main/Exposure StorageWrite(Compute)
     barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-26. Main/Bloom
+27. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
     create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
-27. Main/Post Processing
+28. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
@@ -154,10 +145,10 @@
     barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
-28. UI
+29. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
-29. Present
+30. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -171,6 +162,11 @@ resources
     SpotShadow1/CameraData: buffer, host written
     SpotShadow2/CameraData: buffer, host written
     SpotShadow3/CameraData: buffer, host written
+    MainShadow0/CameraData: buffer, host written
+    MainShadow1/CameraData: buffer, host written
+    MainShadow2/CameraData: buffer, host written
+    MainShadow3/CameraData: buffer, host written
+    Main/DirectionalShadowMap: texture D32_SFLOAT, 4 layers
     Main/CameraData: buffer, host written
     Main/Normal: texture RGBA16_SFLOAT
     Main/Albedo: texture RGBA8_UNORM
@@ -188,12 +184,4 @@ resources
     Main/Exposure: texture R32_SFLOAT, persistent
     Main/Bloom: texture RGBA16_SFLOAT
     Main/Final: texture RGBA16_SFLOAT
-    MainShadow0/CameraData: buffer, host written
-    MainShadow0/Depth: texture D32_SFLOAT
-    MainShadow1/CameraData: buffer, host written
-    MainShadow1/Depth: texture D32_SFLOAT
-    MainShadow2/CameraData: buffer, host written
-    MainShadow2/Depth: texture D32_SFLOAT
-    MainShadow3/CameraData: buffer, host written
-    MainShadow3/Depth: texture D32_SFLOAT
     Target: imported texture BGRA8_SRGB

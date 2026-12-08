@@ -4,19 +4,20 @@ import :frame_scene;
 import aegis.math;
 import aegis.rhi;
 
-// The directional light's shadow: each main view samples shadow views of its own, one per cascade, fitted to its camera.
+// The directional light's shadow: each main view samples shadow views of its own, one per cascade, fitted to its camera,
+// which draw into the layers of one array texture of the view ("<view>/DirectionalShadowMap").
 // The spot lights' shadows: the frame's closest shadow-casting spot lights each get a shadow view, shared by all main
 // views, drawn into a tile of one atlas texture ("SpotShadowAtlas").
 
 export namespace aegis::render_passes
 {
-/// @brief The extent of a shadow view, and so of its shadow map ("Depth").
+/// @brief The extent of a directional light's shadow view, and so of each layer of "DirectionalShadowMap".
 inline constexpr rhi::Extent2D shadowMapExtent{ 2048, 2048 };
 /// @brief How far beyond the shadow's fitted sphere a directional light's shadow view reaches towards the light, in
 ///        meters: casters outside the camera's slice, such as a roof above it, still cast into the slice.
 inline constexpr float shadowCasterReach{ 200.0f };
 /// @brief The shadow views (cascades) each main view has, whatever the light's cascade count: the ones past it have
-///        no camera, and their passes draw nothing.
+///        no camera and no layer of "DirectionalShadowMap", and their passes draw nothing.
 inline constexpr std::uint32_t maxShadowCascades{ 4 };
 /// @brief The fraction at the far end of each cascade's slice over which the lighting blends it into the next one
 ///        (the last into no shadow).
@@ -52,12 +53,19 @@ inline constexpr float maxSpotShadowFov{ 160.0f * std::numbers::pi_v<float> / 18
 [[nodiscard]] auto shadowCascadeSplits(const FrameScene::DirectionalLight& light, const math::Float4x4& projection)
     -> std::vector<float>;
 
-/// @brief The extent of each of a main view's shadow views (cascades) for the directional light 'light': shadowMapExtent
-///        for the light's cascades (light->shadowCascades, clamped as shadowCascadeSplits clamps it), 1x1 for the ones
-///        past them and for all of them without a light. A cascade view's "Depth" follows its scope's extent, so the
-///        unused ones cost almost nothing.
-[[nodiscard]] auto shadowCascadeExtents(const std::optional<FrameScene::DirectionalLight>& light)
-    -> std::array<rhi::Extent2D, maxShadowCascades>;
+/// @brief The size of a main view's "DirectionalShadowMap": its extent and layers.
+struct ShadowMapSize
+{
+    rhi::Extent2D extent{ 1, 1 };
+    std::uint32_t layers{ 1 };
+
+    auto operator==(const ShadowMapSize&) const -> bool = default;
+};
+
+/// @brief The size of each main view's "DirectionalShadowMap" for the directional light 'light': shadowMapExtent with
+///        a layer per cascade of the light (light->shadowCascades, clamped as shadowCascadeSplits clamps it), or one
+///        1x1 layer without a light. The cascades past the light's count have no layer, so they cost no memory.
+[[nodiscard]] auto directionalShadowMapSize(const std::optional<FrameScene::DirectionalLight>& light) -> ShadowMapSize;
 
 /// @brief The camera of a directional light's shadow view for the slice of 'camera' between 'near' and 'far' meters
 ///        along its axis (a cascade's, shadowCascadeSplits), with a shadow map of 'extent': an orthographic projection

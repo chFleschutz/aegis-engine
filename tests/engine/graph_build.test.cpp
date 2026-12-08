@@ -133,6 +133,17 @@ TEST_SUITE("engine::buildFrameGraph")
         CHECK(plannedNames(builder) == std::vector<std::string_view>{ "Light Update", "Main/Game Final", "UI", "Present" });
     }
 
+    TEST_CASE("a game's hook that replaces the scene passes still gets the shadow map its cascades draw into")
+    {
+        GraphBuilder builder;
+        aegis::GameShell shell;
+        const aegis::GraphBuild game = [](GraphBuilder& graph, const DefaultPassesDesc& /*desc*/, const ViewContext& /*view*/) { graph.add<FinalPass>(); };
+        buildFrameGraph(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true, .views = ViewPlan::create({ .shadows = true }) }, game, shell);
+
+        CHECK(builder.plan().has_value());
+        CHECK(builder.declarations().find("Main/DirectionalShadowMap").has_value());
+    }
+
     TEST_CASE("each view gets the game's and the shell's passes in its own scope")
     {
         GraphBuilder builder;

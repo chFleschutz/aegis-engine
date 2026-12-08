@@ -42,13 +42,12 @@ namespace lighting
     }
 
     /// render_passes::ShadowCascadeData: one cascade of the directional light's shadow, the depth of one of its shadow
-    /// views (render_passes::fitDirectionalShadow).
+    /// views (render_passes::fitDirectionalShadow) in the cascade's layer of the shadow map.
     public struct ShadowCascade
     {
         public float4x4 viewProjection;
-        public bindless::TextureDescriptor map; // With a comparison sampler
-        public float texelSize;                 // Meters a texel spans
-        public float splitFar;                  // Meters along the camera's axis where the cascade ends
+        public float texelSize; // Meters a texel spans
+        public float splitFar;  // Meters along the camera's axis where the cascade ends
     }
 
     /// render_passes::maxShadowCascades
@@ -86,6 +85,7 @@ namespace lighting
         public float bias;           // Texels of its cascade a shaded point moves along its normal
         public float blend;          // The fraction at the far end of each cascade blended into the next
         public uint cascadeCount;    // 0: the directional light is unshadowed
+        public bindless::TextureDescriptor map; // An array, a layer per cascade, with a comparison sampler
     }
 
     /// Where a point falls among the cascades: the first that covers it, and how far it is blended into the next
@@ -226,16 +226,16 @@ namespace lighting
         if (any(uv < 0.0) || any(uv > 1.0) || ndc.z > 1.0)
             return 1.0;
 
-        let map = bindless::texture2D(cascade.map.image);
-        let comparison = bindless::comparisonSampler(cascade.map.sampler);
-        uint2 size;
-        map.GetDimensions(size.x, size.y);
-        float2 texel = 1.0 / float2(size);
+        let map = bindless::texture2DArray(lighting->shadow.map.image);
+        let comparison = bindless::comparisonSampler(lighting->shadow.map.sampler);
+        uint3 size;
+        map.GetDimensions(size.x, size.y, size.z);
+        float2 texel = 1.0 / float2(size.xy);
         float lit = 0.0;
         for (int y = -1; y <= 1; y++)
         {
             for (int x = -1; x <= 1; x++)
-                lit += map.SampleCmpLevelZero(comparison, uv + float2(x, y) * texel, ndc.z);
+                lit += map.SampleCmpLevelZero(comparison, float3(uv + float2(x, y) * texel, float(index)), ndc.z);
         }
         return lit / 9.0;
     }
