@@ -554,7 +554,9 @@ auto Engine::initialize() -> std::expected<void, EngineError>
                           .and_then([this] { return serialize::registerComponents(m_types); })
                           .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
                           .and_then([this] { return audio::registerComponents(m_types); })
-                          .and_then([this] { return physics::registerComponents(m_types); });
+                          .and_then([this] { return physics::registerComponents(m_types); })
+                          .and_then([this] { return m_types.validate(); })
+                          .and_then([] { return render_passes::validatePassSettingsTypes(); });
     if (!registered)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
     auto platform = Platform::create(m_desc);

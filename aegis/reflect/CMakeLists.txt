@@ -20,5 +20,5 @@ target_sources(
                 registry.cppm
                 type_info.cppm
                 value.cppm
-    PRIVATE error.cpp node.cpp value.cpp
+    PRIVATE error.cpp node.cpp registry.cpp value.cpp
 )
