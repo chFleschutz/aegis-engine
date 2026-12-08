@@ -1,0 +1,95 @@
+{
+  "type": "SaveGame",
+  "id": "0000000000000000",
+  "version": 1,
+  "types": {
+    "Ball": 1,
+    "Gauge": 1,
+    "Launcher": 1,
+    "SceneInstance": 1,
+    "Transform": 1
+  },
+  "time": {
+    "elapsedSeconds": 12.5,
+    "frame": 750,
+    "steps": 749,
+    "stepRemainder": 0.004,
+    "timeScale": 0.5
+  },
+  "entities": [
+    {
+      "id": "1c5e09b7f3a8d264",
+      "name": "Root",
+      "children": ["3b0f5e2a9c1d4e77"],
+      "components": {
+        "Transform": {
+          "location": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "scripts": [
+        {
+          "Launcher": {
+            "force": 5,
+            "launched": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "3b0f5e2a9c1d4e77",
+      "name": "Ball Prefab",
+      "children": ["8c2d41f07e9a3b15"],
+      "components": {
+        "SceneInstance": {
+          "scene": "5d2c8e41a7f09b36"
+        },
+        "Transform": {
+          "location": [4, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      }
+    },
+    {
+      "id": "5e1c7a90b4d2f368",
+      "name": "Lamp Prefab",
+      "children": [],
+      "components": {
+        "SceneInstance": {
+          "scene": "00000000000000cc"
+        },
+        "Transform": {
+          "location": [0, 2, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "pending": true
+    },
+    {
+      "id": "8c2d41f07e9a3b15",
+      "name": "Ball",
+      "children": [],
+      "components": {
+        "Ball": {
+          "mass": 2,
+          "velocity": [0, -3, 0]
+        },
+        "Gauge": {
+          "hp": 0.5
+        },
+        "Transform": {
+          "location": [0, 1.25, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1]
+        }
+      },
+      "member": {
+        "holder": "3b0f5e2a9c1d4e77",
+        "localId": "7a21e4c90d3b5f86"
+      }
+    }
+  ]
+}

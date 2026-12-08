@@ -29,6 +29,27 @@ void World::setTimeScale(float scale)
     m_timeScale = scale;
 }
 
+void World::snapshotSystems()
+{
+    for (auto& system : m_systems)
+        system->onSnapshot(m_registry);
+}
+
+void World::restoreTime(const Time& time, double stepRemainder)
+{
+    setTimeScale(time.timeScale);
+    m_fixedStep.setRemainder(stepRemainder);
+    auto& restored = m_registry.m_time;
+    restored = Time{
+        .timeScale = m_timeScale,
+        .fixedStepSeconds = m_fixedStep.step(),
+        .alpha = m_fixedStep.alpha(),
+        .elapsedSeconds = time.elapsedSeconds,
+        .frame = time.frame,
+        .steps = time.steps,
+    };
+}
+
 void World::begin(UpdateMode mode)
 {
     for (auto& system : m_systems)

@@ -18,6 +18,7 @@ enum class ErrorCode
     Cycle,              // An entity among its own descendants, a scene among its own instances, or a theme variation among its own bases
     MissingScene,       // A scene instance whose scene did not load
     DuplicateControl,   // A control ID used twice in a UI document, or a name twice among sibling controls
+    NotEmpty,           // A save game restored into a world that already has entities
 };
 
 struct Error

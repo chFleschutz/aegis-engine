@@ -1,0 +1,404 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.assets.data;
+import aegis.core;
+import aegis.math;
+import aegis.reflect;
+import aegis.scripting;
+import aegis.serialize;
+import aegis.world;
+
+namespace math = aegis::math;
+
+namespace
+{
+using aegis::assets::AssetId;
+using aegis::assets::AssetRef;
+using aegis::reflect::Node;
+using aegis::reflect::TypeRegistry;
+using aegis::serialize::deriveEntityId;
+using aegis::serialize::ErrorCode;
+using aegis::serialize::InstanceMember;
+using aegis::serialize::PendingInstance;
+using aegis::serialize::SaveGame;
+using aegis::serialize::Scene;
+using aegis::serialize::SceneInstance;
+using aegis::world::Entity;
+using aegis::world::Registry;
+using aegis::world::World;
+
+constexpr std::uint64_t propId = 0x00000000000000bb;   // A ball with a lamp below it
+constexpr std::uint64_t lampId = 0x00000000000000cc;   // Still loading
+constexpr std::uint64_t nestedId = 0x00000000000000dd; // Holds a prop
+
+// A game's component with run-time state: its velocity
+struct Ball
+{
+    float mass{ 1.0f };
+    math::Float3 velocity;
+};
+
+// A game's component that names another entity
+struct Sensor
+{
+    aegis::EntityRef target;
+};
+
+// A game's component at version 2: version 1 called "value" "hp"
+struct Gauge
+{
+    float value{ 0.0f };
+};
+
+// A game's script that acts once: whether it has
+class Launcher : public aegis::scripting::Script
+{
+public:
+    float force{ 1.0f };
+    bool launched{ false };
+};
+
+auto registerTypes(TypeRegistry& types) -> void
+{
+    REQUIRE(aegis::world::registerComponents(types).has_value());
+    REQUIRE(aegis::serialize::registerComponents(types).has_value());
+    auto ball = aegis::world::registerComponent<Ball>(types, "Ball");
+    REQUIRE(ball.has_value());
+    REQUIRE(ball->field("mass", &Ball::mass).field("velocity", &Ball::velocity).state().status().has_value());
+    auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+    REQUIRE(sensor.has_value());
+    REQUIRE(sensor->field("target", &Sensor::target).status().has_value());
+    auto gauge = aegis::world::registerComponent<Gauge>(types, "Gauge");
+    REQUIRE(gauge.has_value());
+    gauge->field("value", &Gauge::value).version(2).migration(1, [](Node& fields) -> std::expected<void, aegis::reflect::Error> {
+        fields.rename("hp", "value");
+        return {};
+    });
+    REQUIRE(gauge->status().has_value());
+    auto launcher = aegis::scripting::registerScript<Launcher>(types, "Launcher");
+    REQUIRE(launcher.has_value());
+    REQUIRE(launcher->field("force", &Launcher::force).field("launched", &Launcher::launched).state().status().has_value());
+}
+
+auto sceneText(std::uint64_t id, std::string_view entities) -> std::string
+{
+    return std::format(R"({{
+  "type": "Scene",
+  "id": "{:016x}",
+  "version": 1,
+  "types": {{ "Ball": 1, "PointLight": 1, "SceneInstance": 1, "Sensor": 1, "Transform": 1 }},
+  "entities": [
+{}
+  ]
+}}
+)",
+        id, entities);
+}
+
+constexpr std::string_view propEntities = R"(
+    { "id": "0000000000000001", "name": "Ball", "children": ["0000000000000002"], "components": { "Ball": { "mass": 2 } } },
+    { "id": "0000000000000002", "name": "Lamp", "components": { "PointLight": { "intensity": 50 } } },)";
+
+// The nested scene's sensor names the ball of the prop it holds, by its ID in the nested scene
+auto nestedEntities() -> std::string
+{
+    return std::format(R"(
+    {{ "id": "0000000000000005", "name": "Prop", "components": {{ "SceneInstance": {{ "scene": "00000000000000bb" }} }} }},
+    {{ "id": "0000000000000006", "name": "Sensor", "components": {{ "Sensor": {{ "target": "{:016x}" }} }} }},)",
+        deriveEntityId(5, 1));
+}
+
+// The scenes of a test, which `prepare` hands to the instances that name them as the asset library does
+class Scenes
+{
+public:
+    explicit Scenes(const TypeRegistry& types) :
+        m_types{ types }
+    {
+    }
+
+    auto add(std::uint64_t id, std::string_view entities) -> void
+    {
+        auto scene = aegis::serialize::parseScene(sceneText(id, entities), m_types);
+        REQUIRE(scene.has_value());
+        m_refs.insert_or_assign(id, AssetRef<Scene>::ready(AssetId{ id }, std::make_shared<Scene>(std::move(*scene))));
+    }
+
+    auto addPending(std::uint64_t id) -> void
+    {
+        m_refs.insert_or_assign(id, AssetRef<Scene>{ AssetId{ id }, std::make_shared<aegis::assets::AssetSlot<Scene>>() });
+    }
+
+    auto publish(std::uint64_t id, std::string_view entities) -> void
+    {
+        auto scene = aegis::serialize::parseScene(sceneText(id, entities), m_types);
+        REQUIRE(scene.has_value());
+        auto& slot = *m_refs.at(id).slot();
+        slot.value = std::make_shared<Scene>(std::move(*scene));
+        slot.state = aegis::assets::AssetState::Ready;
+    }
+
+    auto ref(std::uint64_t id) const -> AssetRef<Scene> { return m_refs.at(id); }
+
+    auto prepare() const -> aegis::serialize::PrepareComponent
+    {
+        return [this](const aegis::reflect::TypeInfo& type, void* component) {
+            if (type.type != typeid(SceneInstance))
+                return;
+            auto& instance = *static_cast<SceneInstance*>(component);
+            if (auto it = m_refs.find(instance.scene.id().value); it != m_refs.end())
+                instance.scene = it->second;
+        };
+    }
+
+private:
+    const TypeRegistry& m_types;
+    std::map<std::uint64_t, AssetRef<Scene>> m_refs;
+};
+
+auto entity(Registry& registry, std::uint64_t id) -> Entity
+{
+    const Entity found = registry.find(aegis::StableId{ id });
+    REQUIRE(found);
+    return found;
+}
+
+auto saveText(World& world, const TypeRegistry& types) -> std::string
+{
+    auto saveGame = aegis::serialize::snapshot(world, types);
+    REQUIRE(saveGame.has_value());
+    return aegis::serialize::writeSaveGame(*saveGame);
+}
+
+// The IDs of the world built by buildWorld
+constexpr std::uint64_t rootId = 0x0000000000000100;
+constexpr std::uint64_t movedHolder = 0x0000000000000010;
+constexpr std::uint64_t trimmedHolder = 0x0000000000000020;
+constexpr std::uint64_t nestedHolder = 0x0000000000000030;
+constexpr std::uint64_t pendingHolder = 0x0000000000000040;
+
+// A world with a root entity whose sensor names a member, a spawned prop whose ball has moved, one whose lamp was
+// destroyed, a nested instance, a pending instance, state fields and a time scale of 0
+auto buildWorld(World& world, const TypeRegistry& types, const Scenes& scenes) -> void
+{
+    Registry& registry = world.registry();
+    const Entity root = registry.createWithId(rootId, "Root");
+    const auto prepare = scenes.prepare();
+    REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(propId), root, prepare, movedHolder).has_value());
+    REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(propId), root, prepare, trimmedHolder).has_value());
+    REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(nestedId), Entity{}, prepare, nestedHolder).has_value());
+    REQUIRE(aegis::serialize::instantiate(registry, types, scenes.ref(lampId), Entity{}, prepare, pendingHolder).has_value());
+
+    const Entity ball = entity(registry, deriveEntityId(movedHolder, 1));
+    registry.get<aegis::Transform>(ball).location = math::Float3{ 1.0f, 2.0f, 3.0f };
+    registry.get<Ball>(ball).velocity = math::Float3{ 0.0f, -3.0f, 0.0f };
+    registry.destroy(entity(registry, deriveEntityId(trimmedHolder, 2)));
+    registry.add<Sensor>(root, Sensor{ aegis::EntityRef{ deriveEntityId(movedHolder, 1) } });
+    auto script = aegis::scripting::attachScript(registry, types, root, "Launcher");
+    REQUIRE(script.has_value());
+    static_cast<Launcher*>(*script)->force = 5.0f;
+    static_cast<Launcher*>(*script)->launched = true;
+
+    for (int i = 0; i < 3; ++i)
+        world.update(0.025f);
+    world.setTimeScale(0.0f);
+}
+}
+
+TEST_SUITE("serialize::save games")
+{
+    TEST_CASE("a save game round-trips a world with moved, destroyed, nested and pending instance members")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, propEntities);
+        scenes.add(nestedId, nestedEntities());
+        scenes.addPending(lampId);
+        World original;
+        buildWorld(original, types, scenes);
+
+        const std::string text = saveText(original, types);
+        auto parsed = aegis::serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed, scenes.prepare()).has_value());
+        CHECK(saveText(restored, types) == text);
+
+        // Every entity came back from the file, none from instantiating a holder's scene again
+        Registry& registry = restored.registry();
+        CHECK(registry.entityCount() == original.registry().entityCount());
+        const Entity ball = entity(registry, deriveEntityId(movedHolder, 1));
+        CHECK(registry.get<aegis::Transform>(ball).location == math::Float3{ 1.0f, 2.0f, 3.0f });
+        CHECK(registry.get<Ball>(ball).velocity == math::Float3{ 0.0f, -3.0f, 0.0f });
+        CHECK(registry.get<InstanceMember>(ball).holder == movedHolder);
+        CHECK(registry.get<InstanceMember>(ball).localId == 1);
+        CHECK(registry.get<aegis::Parent>(ball).entity == entity(registry, movedHolder));
+        CHECK_FALSE(registry.find(aegis::StableId{ deriveEntityId(trimmedHolder, 2) }));
+        const std::uint64_t nestedProp = deriveEntityId(nestedHolder, 5);
+        CHECK(registry.get<InstanceMember>(entity(registry, deriveEntityId(nestedProp, 1))).holder == nestedProp);
+        CHECK(registry.get<Sensor>(entity(registry, rootId)).target.id.value == deriveEntityId(movedHolder, 1));
+        CHECK(registry.get<Sensor>(entity(registry, deriveEntityId(nestedHolder, 6))).target.id.value == deriveEntityId(nestedProp, 1));
+        const auto& entries = registry.get<aegis::scripting::Scripts>(entity(registry, rootId)).entries;
+        REQUIRE(entries.size() == 1);
+        CHECK(static_cast<Launcher*>(entries[0].script.get())->force == 5.0f);
+        CHECK(static_cast<Launcher*>(entries[0].script.get())->launched);
+
+        CHECK(restored.timeScale() == 0.0f);
+        CHECK(restored.time().elapsedSeconds == original.time().elapsedSeconds);
+        CHECK(restored.time().frame == 3);
+        CHECK(restored.time().steps == original.time().steps);
+        CHECK(restored.fixedStep().remainder() == original.fixedStep().remainder());
+
+        // The pending holder gets its entities once its scene has published
+        const Entity holder = entity(registry, pendingHolder);
+        CHECK(registry.has<PendingInstance>(holder));
+        scenes.publish(lampId, R"(    { "id": "0000000000000003", "name": "Lamp", "components": { "PointLight": {} } },)");
+        CHECK(aegis::serialize::placePendingInstances(registry, types, scenes.prepare()) == 1);
+        CHECK(registry.get<InstanceMember>(entity(registry, deriveEntityId(pendingHolder, 3))).holder == pendingHolder);
+    }
+
+    TEST_CASE("a save game round-trips an empty world")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        World original;
+        const std::string text = saveText(original, types);
+        CHECK(text.contains("\"type\": \"SaveGame\""));
+        auto parsed = aegis::serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->entities.empty());
+        World restored;
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed).has_value());
+        CHECK(saveText(restored, types) == text);
+    }
+
+    TEST_CASE("snapshotting asks every system for its live state first")
+    {
+        // A system that keeps a ball's velocity outside its component, as a physics engine does
+        class Simulation : public aegis::world::System
+        {
+        public:
+            void onSnapshot(Registry& registry) override
+            {
+                for (const auto handle : registry.view<Ball>())
+                    registry.get<Ball>(Entity{ handle }).velocity = math::Float3{ 7.0f, 0.0f, 0.0f };
+            }
+        };
+
+        TypeRegistry types;
+        registerTypes(types);
+        World world;
+        world.addSystem<Simulation>();
+        const Entity ball = world.registry().createWithId(0x0000000000000001, "Ball");
+        world.registry().add<Ball>(ball);
+        auto saveGame = aegis::serialize::snapshot(world, types);
+        REQUIRE(saveGame.has_value());
+        CHECK(aegis::serialize::writeSaveGame(*saveGame).contains(R"("velocity": [7, 0, 0])"));
+    }
+
+    TEST_CASE("a restore leaves a world with entities untouched and nothing behind when it fails")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.add(propId, propEntities);
+        scenes.add(nestedId, nestedEntities());
+        scenes.addPending(lampId);
+        World original;
+        buildWorld(original, types, scenes);
+        auto saveGame = aegis::serialize::snapshot(original, types);
+        REQUIRE(saveGame.has_value());
+
+        World busy;
+        busy.registry().createWithId(0x0000000000000001, "Existing");
+        auto refused = aegis::serialize::restore(busy, types, *saveGame, scenes.prepare());
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == ErrorCode::NotEmpty);
+        CHECK(busy.registry().entityCount() == 1);
+
+        // A value its field's setter refuses fails late, once other entities exist
+        SaveGame broken = *saveGame;
+        broken.entities.back().entity.components.front().fields = Node::makeObject();
+        broken.entities.back().entity.components.front().fields.add("nope", Node::makeBool(true));
+        World empty;
+        auto failed = aegis::serialize::restore(empty, types, broken, scenes.prepare());
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().code == ErrorCode::UnknownField);
+        CHECK(empty.registry().entityCount() == 0);
+        CHECK(empty.timeScale() == 1.0f);
+    }
+
+    TEST_CASE("a save game file that cannot be read fails with the reason")
+    {
+        struct Case
+        {
+            std::string_view name;
+            std::string_view header;
+            std::string_view entities;
+            ErrorCode code;
+        };
+        const auto cases = std::to_array<Case>({
+            { "a newer layout version", R"("version": 2, "types": { "Ball": 1 })", "", ErrorCode::UnsupportedVersion },
+            { "a newer type version", R"("version": 1, "types": { "Ball": 2 })", R"({ "id": "0000000000000001", "components": { "Ball": {} } })", ErrorCode::UnsupportedVersion },
+            { "an unknown type", R"("version": 1, "types": { "Rocket": 1 })", "", ErrorCode::UnknownType },
+            { "a member whose holder is missing", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "member": { "holder": "0000000000000009", "localId": "0000000000000002" } })", ErrorCode::MissingEntity },
+            { "a member whose holder holds no instance", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "member": { "holder": "0000000000000009", "localId": "0000000000000002" } }, { "id": "0000000000000009" })", ErrorCode::MissingEntity },
+            { "a pending entity without an instance", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "pending": true })", ErrorCode::InvalidData },
+            { "a negative step remainder", R"("version": 1, "types": {}, "time": { "elapsedSeconds": 0, "frame": 0, "steps": 0, "stepRemainder": -1, "timeScale": 1 })", "", ErrorCode::InvalidData },
+            { "a scene file", R"("version": 1, "types": {})", "", ErrorCode::WrongType },
+        });
+
+        TypeRegistry types;
+        registerTypes(types);
+        for (const auto& c : cases)
+        {
+            CAPTURE(c.name);
+            const bool hasTime = std::string_view{ c.header }.contains("\"time\"");
+            const std::string text = std::format(R"({{ "type": "{}", "id": "0000000000000000", {}{}, "entities": [{}] }})", c.code == ErrorCode::WrongType ? "Scene" : "SaveGame",
+                c.header, hasTime ? "" : R"(, "time": { "elapsedSeconds": 0, "frame": 0, "steps": 0, "stepRemainder": 0, "timeScale": 1 })", c.entities);
+            auto parsed = aegis::serialize::parseSaveGame(text, types);
+            REQUIRE_FALSE(parsed.has_value());
+            CAPTURE(aegis::serialize::describe(parsed.error()));
+            CHECK(parsed.error().code == c.code);
+        }
+    }
+
+    TEST_CASE("keeps loading the golden save game file through its type migrations")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        std::ifstream file{ std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "save_game.save", std::ios::binary };
+        REQUIRE(file.good());
+        const std::string text{ std::istreambuf_iterator<char>{ file }, {} };
+        auto parsed = aegis::serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+
+        Scenes scenes{ types };
+        scenes.addPending(lampId);
+        World world;
+        REQUIRE(aegis::serialize::restore(world, types, *parsed, scenes.prepare()).has_value());
+        Registry& registry = world.registry();
+        CHECK(registry.entityCount() == 4);
+        const Entity ball = entity(registry, 0x8c2d41f07e9a3b15);
+        CHECK(registry.get<Gauge>(ball).value == 0.5f);
+        CHECK(registry.get<Ball>(ball).velocity == math::Float3{ 0.0f, -3.0f, 0.0f });
+        CHECK(registry.get<InstanceMember>(ball).holder == 0x3b0f5e2a9c1d4e77);
+        CHECK(registry.get<InstanceMember>(ball).localId == 0x7a21e4c90d3b5f86);
+        CHECK(registry.get<aegis::Parent>(ball).entity == entity(registry, 0x3b0f5e2a9c1d4e77));
+        CHECK(registry.has<PendingInstance>(entity(registry, 0x5e1c7a90b4d2f368)));
+        const auto& entries = registry.get<aegis::scripting::Scripts>(entity(registry, 0x1c5e09b7f3a8d264)).entries;
+        REQUIRE(entries.size() == 1);
+        CHECK(static_cast<Launcher*>(entries[0].script.get())->launched);
+        CHECK(world.time().elapsedSeconds == 12.5);
+        CHECK(world.time().frame == 750);
+        CHECK(world.time().steps == 749);
+        CHECK(world.fixedStep().remainder() == 0.004);
+        CHECK(world.timeScale() == 0.5f);
+
+        const std::string saved = saveText(world, types);
+        CHECK(saved.contains(R"("Gauge": 2)"));
+        CHECK(saved.contains(R"("value": 0.5)"));
+    }
+}

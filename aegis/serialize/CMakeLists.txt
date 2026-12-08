@@ -23,6 +23,7 @@ target_sources(
                 material_template.cppm
                 migration.cppm
                 model.cppm
+                save_game.cppm
                 scene.cppm
                 theme.cppm
                 ui_document.cppm
@@ -34,6 +35,7 @@ target_sources(
         material_template.cpp
         migration.cpp
         model.cpp
+        save_game.cpp
         scene.cpp
         theme.cpp
         ui_document.cpp

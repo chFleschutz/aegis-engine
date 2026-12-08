@@ -88,4 +88,14 @@ TEST_SUITE("world::FixedStep")
         fixed.setMaxSteps(1);
         CHECK(fixed.maxSteps() == 1);
     }
+
+    TEST_CASE("a set remainder is the time gathered towards the next step")
+    {
+        FixedStep fixed{ 0.25f };
+        fixed.setRemainder(0.125);
+        CHECK(fixed.remainder() == 0.125);
+        CHECK(fixed.alpha() == 0.5f);
+        CHECK(fixed.advance(0.125f) == 1);
+        CHECK(fixed.remainder() == 0.0);
+    }
 }

@@ -65,7 +65,7 @@ public:
     ///        before the fixed steps advance and before it reaches Time and the systems, so 0 pauses the simulation
     ///        while systems and scripts still update, with a delta of 0
     /// @note A negative scale (or NaN) is clamped to 0, with a warning. The scale is run-time state: no scene file
-    ///       saves it, and reset() sets it back to 1, so a reset world never stays paused.
+    ///       saves it (a save game does), and reset() sets it back to 1, so a reset world never stays paused.
     void setTimeScale(float scale);
     [[nodiscard]] auto timeScale() const -> float { return m_timeScale; }
     /// @brief The entity with the MainCamera tag, the first ambient light and the first directional light
@@ -100,6 +100,15 @@ public:
     ///       frame completes (FixedStep::advance); Edit runs no steps, and neither does a time scale of 0. The
     ///       systems get 'deltaSeconds' times the time scale.
     void update(float deltaSeconds, UpdateMode mode = UpdateMode::Play);
+
+    /// @brief Has every system write the live state it keeps outside components into their state fields
+    ///        (System::onSnapshot), so a save game captures the whole world from its entities
+    void snapshotSystems();
+
+    /// @brief Gives the world a saved time (a restored save game's): its elapsed time, frame and step counts and time
+    ///        scale, and 'stepRemainder', the time gathered towards the next fixed step (FixedStep::remainder)
+    /// @note The frame deltas read 0 until the next update; the time scale is clamped as setTimeScale does.
+    void restoreTime(const Time& time, double stepRemainder);
 
     /// @brief Empties the scene: the systems end what they run (scripts get onDestroy) while the
     ///        entities still exist, then every entity and then every system is removed
