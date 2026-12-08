@@ -47,3 +47,6 @@ target_sources(
         text_layout.cpp
         theme.cpp
 )
+
+# The canvas pass, which draws a control tree's draw list, needs the GPU stack.
+add_subdirectory(render)
