@@ -76,13 +76,14 @@ jobs:
       matrix:
         config: [debug, release]
         lavapipe: [false]
-        # Three more builds that run the device tests on Mesa's lavapipe, a software Vulkan driver,
-        # under validation. They use the Development build type (`dev`): Debug with optimisation, so
-        # asserts and validation stay on and the runs take about half as long as Debug's. The tests share a `gpu` resource lock and run one at a time, so
-        # they are split over three jobs that run in parallel: `games`, and aegis-test's runs split by
-        # geometry path into `scenes-cpu` and `scenes-gpu-driven` (the `mesh-shaders` label every
-        # GPU-driven run carries), since one scenes job was CI's longest. Each builds only the targets its tests run (`targets`); a test
-        # whose executable isn't built fails as Not Run. Not required checks (yet).
+        # Four more builds that run the device tests on Mesa's lavapipe, a software Vulkan driver,
+        # under validation. They use the Development build type (`dev`): Debug with optimisation, with
+        # asserts and validation on. The tests share a `gpu` resource lock and run one at a time, so
+        # they are split over four jobs that run in parallel: `games`; `scenes-long`, aegis-test's runs
+        # of 40 s or more (label `long`); and the rest of aegis-test's runs split by geometry path into
+        # `scenes-cpu` and `scenes-gpu-driven` (the `mesh-shaders` label every GPU-driven run carries).
+        # Each builds only the targets its tests run (`targets`); a test whose executable isn't built
+        # fails as Not Run. Not required checks (yet).
         include:
           - config: dev
             lavapipe: true
@@ -91,13 +92,18 @@ jobs:
             targets: Examples Examples-Editor Template Template-Editor
           - config: dev
             lavapipe: true
+            shard: scenes-long
+            ctest_filter: -L long -LE "golden|game"
+            targets: aegis-test
+          - config: dev
+            lavapipe: true
             shard: scenes-cpu
-            ctest_filter: -L device -LE "golden|game|mesh-shaders"
+            ctest_filter: -L device -LE "golden|game|mesh-shaders|long"
             targets: aegis-test
           - config: dev
             lavapipe: true
             shard: scenes-gpu-driven
-            ctest_filter: -L mesh-shaders -LE "golden|game"
+            ctest_filter: -L mesh-shaders -LE "golden|game|long"
             targets: aegis-test
     env:
       PRESET: linux-clang-${{ matrix.config }}

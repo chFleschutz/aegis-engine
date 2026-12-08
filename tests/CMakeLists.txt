@@ -48,7 +48,8 @@ add_subdirectory(world)
 # aegis_add_device_test(<name> ARGS <aegis-test args> ... [LABELS <label> ...])
 # Registers an aegis-test run that needs a GPU with a Vulkan driver (`ctest -LE device` skips it). It
 # exits non-zero on any failed check or validation error. aegis-test returns 77 when the device lacks a
-# feature the run needs, which CTest reports as skipped. Extra LABELS name that feature (`mesh-shaders`).
+# feature the run needs, which CTest reports as skipped. Extra LABELS name that feature (`mesh-shaders`), or
+# `long` for a run that takes 40 s or more on lavapipe: CI runs those in their own shard (tests/README.md).
 # The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel.
 set(AEGIS_TEST_SKIP_RETURN_CODE 77) # Keep in step with tests/device/test.cppm
 function(aegis_add_device_test name)
@@ -128,6 +129,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-scene-lights
         ARGS --headless --scene-file scenes/stress/lights.scene --frames 120
+        LABELS long
     )
     # Clustered light culling (#22) shades the stress scene as the loop over every light does, on both geometry paths:
     # each pair renders it with the loop into a PNG in the build folder (the fixture's setup), then clustered against
@@ -154,7 +156,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 120
                 --screenshot
                 ${loop_png}
-            LABELS ${path_labels}
+            LABELS ${path_labels} long
         )
         aegis_add_device_test(
             aegis-test-scene-lights-clustered-${path}
@@ -170,7 +172,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 ${loop_png}
                 --tolerance
                 1
-            LABELS ${path_labels}
+            LABELS ${path_labels} long
         )
         set_tests_properties(
             aegis-test-scene-lights-loop-${path}
@@ -348,7 +350,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # sound, the moving platform's child follows it in the same frame, and the ball reaching the goal zone raises the gate
     # through the zone's entity reference. Headless runs mix without an audio device, so this runs the same on every
     # machine.
-    aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay)
+    aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
 
     # The scene's reference images (see above).
     aegis_add_device_test(
