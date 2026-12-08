@@ -12,4 +12,5 @@ inline constexpr AssetId checker{ 0x05a13dd0b08222b4ULL };       // checker.png,
 inline constexpr AssetId cube{ 0xd8d05a38ac6ef7eeULL };          // cube.obj, the fallback mesh
 inline constexpr AssetId pbrTemplate{ 0xd569ac68e5f612cbULL };   // pbr.template, the PBR material template (DefaultAssets::pbrTemplate)
 inline constexpr AssetId unlitTemplate{ 0x5a02a4a93dfb6c8dULL }; // unlit.template, the unlit material template (DefaultAssets::unlitTemplate)
+inline constexpr AssetId defaultFont{ 0x3c9e71b05a2d84f6ULL };   // fonts/Inter-Regular.ttf, the default UI theme's font
 }

@@ -272,6 +272,8 @@ auto importerFor(const std::filesystem::path& path) -> std::string_view
         return "environment";
     if (extension == ".wav" || extension == ".ogg")
         return "audio";
+    if (extension == ".ttf" || extension == ".otf")
+        return "font";
     return {};
 }
 
@@ -285,6 +287,8 @@ auto typeOfImporter(std::string_view importer) -> std::string_view
         return "Environment";
     if (importer == "audio")
         return "AudioClip";
+    if (importer == "font")
+        return "Font";
     return {};
 }
 

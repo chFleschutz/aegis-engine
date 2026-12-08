@@ -266,15 +266,35 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(importerFor("sky.hdr") == "environment");
         CHECK(importerFor("hit.wav") == "audio");
         CHECK(importerFor("music/Theme.OGG") == "audio");
+        CHECK(importerFor("fonts/Inter-Regular.ttf") == "font");
+        CHECK(importerFor("Title.OTF") == "font");
         CHECK(importerFor("notes.txt").empty());
         CHECK(typeOfImporter("audio") == "AudioClip");
+        CHECK(typeOfImporter("font") == "Font");
+    }
+
+    TEST_CASE("UI documents and themes are native files")
+    {
+        CHECK(isNativeFile("ui/hud.ui"));
+        CHECK(isNativeFile("ui/dark.theme"));
+        CHECK_FALSE(isNativeFile("ui/hud.ui.meta"));
+
+        TempRoot root;
+        root.write("ui/hud.ui", R"({ "type": "UiDocument", "id": "00000000000000a1", "version": 1, "types": {}, "root": {} })");
+        root.write("ui/dark.theme", R"({ "type": "Theme", "id": "00000000000000a2", "version": 1, "entries": {} })");
+        const auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+        REQUIRE(database->find(AssetId{ 0xa1 }));
+        CHECK(database->find(AssetId{ 0xa1 })->type == "UiDocument");
+        REQUIRE(database->find(AssetId{ 0xa2 }));
+        CHECK(database->find(AssetId{ 0xa2 })->type == "Theme");
     }
 
     TEST_CASE("the engine content constants name the files of the content folder")
     {
         const auto database = AssetDatabase::scan({ .roots = { { std::filesystem::path{ AEGIS_TEST_CONTENT_DIR }, true } } });
         REQUIRE(database);
-        CHECK(database->size() == 9); // The seven files and the cube's mesh and default material
+        CHECK(database->size() == 10); // The eight files and the cube's mesh and default material
 
         const auto path = [&](AssetId id) -> std::string {
             const auto* entry = database->find(id);
@@ -287,6 +307,8 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(path(engine::cube) == "cube.obj");
         CHECK(path(engine::pbrTemplate) == "pbr.template");
         CHECK(path(engine::unlitTemplate) == "unlit.template");
+        CHECK(path(engine::defaultFont) == "fonts/Inter-Regular.ttf");
+        CHECK(database->find(engine::defaultFont)->type == "Font");
     }
 
     TEST_CASE("the engine cube's parts have IDs in its sidecar")
