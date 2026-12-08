@@ -135,6 +135,173 @@ auto Harness::verifyGraphTextures() -> std::expected<void, std::string>
     return {};
 }
 
+// Clears one layer of the array texture "Layers", which follows the output, to (layer + 1) / 4, through the view its
+// declaration names; the first layer's pass creates the texture. Skips a layer the texture no longer has.
+class LayerPass : public render_graph::RenderPass
+{
+public:
+    static constexpr std::uint32_t size{ 16 };
+    static constexpr std::uint32_t layers{ 3 };
+
+    LayerPass(render_graph::ResourceDeclarations& declarations, std::uint32_t layer) :
+        m_layer{ layer },
+        m_texture{ layer == 0
+                       ? declarations.addTexture("Layers", render_graph::access::colorAttachment.onLayer(0),
+                             { .format = rhi::Format::RGBA16_SFLOAT, .arrayLayers = layers, .usage = rhi::ImageUsage::TransferSrc })
+                       : declarations.addReference("Layers", render_graph::access::colorAttachment.onLayer(layer)) }
+    {
+    }
+
+    [[nodiscard]] static auto value(std::uint32_t layer) -> float { return static_cast<float>(layer + 1) / 4.0f; }
+    [[nodiscard]] auto name() const -> std::string_view override { return "Layer"; }
+
+    auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override
+    {
+        if (m_layer >= pool.device().get(pool.texture(m_texture).image).arrayLayers())
+            return;
+        std::array colors{ rhi::Attachment::color(pool.attachmentView(m_texture), rhi::ClearColor{ value(m_layer), 0.0f, 0.0f, 1.0f }) };
+        frameInfo.cmd.beginRendering({ .name = "Layer", .colorAttachments = colors });
+        frameInfo.cmd.endRendering();
+    }
+
+    [[nodiscard]] auto texture() const noexcept -> render_graph::ResourceId { return m_texture; }
+
+private:
+    std::uint32_t m_layer;
+    render_graph::ResourceId m_texture;
+};
+
+// Reads the whole array "Layers" (leaving it as the readback expects it), and creates a persistent texture that no
+// resize of "Layers" may recreate.
+class LayersReadPass : public render_graph::RenderPass
+{
+public:
+    explicit LayersReadPass(render_graph::ResourceDeclarations& declarations) :
+        m_layers{ declarations.addReference("Layers", render_graph::Access{ render_graph::Usage::Sampled, rhi::ShaderStage::All }) },
+        m_other{ declarations.addTexture("Other", render_graph::access::colorAttachment,
+            { .format = rhi::Format::RGBA8_UNORM, .extent = { 4, 4 }, .lifetime = render_graph::Lifetime::Persistent }) }
+    {
+    }
+
+    [[nodiscard]] auto name() const -> std::string_view override { return "LayersRead"; }
+    auto execute(render_graph::ResourcePool&, const render_graph::FrameInfo&) -> void override {}
+
+    [[nodiscard]] auto layers() const noexcept -> render_graph::ResourceId { return m_layers; }
+    [[nodiscard]] auto other() const noexcept -> render_graph::ResourceId { return m_other; }
+
+private:
+    render_graph::ResourceId m_layers;
+    render_graph::ResourceId m_other;
+};
+
+// An array texture, on a device with synchronization validation: three passes each clear one layer through its own
+// view and a fourth reads the whole array. FrameGraph::resizeTexture changes its extent and layer count without a
+// rebuild, keeping its handles and those of the layer views it keeps, and recreates nothing else.
+auto Harness::verifyGraphLayers() -> std::expected<void, std::string>
+{
+    constexpr auto size = LayerPass::size;
+    const auto liveBefore = m_device->liveResources();
+    std::expected<void, std::string> result;
+    {
+        render_graph::GraphBuilder builder;
+        const auto& first = builder.add<LayerPass>(0u);
+        builder.add<LayerPass>(1u);
+        builder.add<LayerPass>(2u);
+        const auto& read = builder.add<LayersReadPass>();
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), { size, size }, renderer::Renderer::maxFramesInFlight);
+        if (!created)
+            return std::unexpected{ std::format("Compiling the layers graph: {}", describe(created.error())) };
+        auto& graph = **created;
+        const auto& pool = graph.pool();
+
+        std::uint32_t frame{ 0 };
+        const auto runFrame = [&]() {
+            return submitAndWait("GraphLayersFrame", [&](const auto& cmd) {
+                graph.execute(cmd, frame++ % renderer::Renderer::maxFramesInFlight, {});
+            });
+        };
+        // Every texel of each layer holds its pass's value, and the views cover what they should.
+        const auto expect = [&](std::string_view when, std::uint32_t extent, std::uint32_t layers) -> std::expected<void, std::string> {
+            const auto texture = pool.texture(first.texture());
+            const auto& image = m_device->get(texture.image);
+            if (image.arrayLayers() != layers || image.extent() != rhi::Extent3D{ extent, extent, 1 })
+                return std::unexpected{ std::format("{}: the array has {} layers of {}x{}, want {} of {}x{}", when, image.arrayLayers(), image.extent().x, image.extent().y, layers, extent, extent) };
+            if (m_device->get(texture.view).range().arrayLayerCount != layers)
+                return std::unexpected{ std::format("{}: the array's view does not cover its layers", when) };
+            for (std::uint32_t layer = 0; layer < layers; ++layer)
+            {
+                const auto& view = m_device->get(pool.layerView(first.texture(), layer));
+                if (view.range().baseArrayLayer != layer || view.range().arrayLayerCount != 1 || view.range().mipLevelCount != 1)
+                    return std::unexpected{ std::format("{}: the view of layer {} does not cover that layer alone", when, layer) };
+            }
+            auto values = readRgba16f(texture.image, extent, layers);
+            if (!values)
+                return std::unexpected{ std::format("{}: {}", when, values.error()) };
+            const auto texels = std::size_t{ extent } * extent;
+            for (std::size_t texel = 0; texel < texels * layers; ++texel)
+            {
+                const auto layer = static_cast<std::uint32_t>(texel / texels);
+                if ((*values)[texel * 4] != LayerPass::value(layer))
+                    return std::unexpected{ std::format("{}: layer {} holds {}, want {}", when, layer, (*values)[texel * 4], LayerPass::value(layer)) };
+            }
+            return {};
+        };
+
+        result = [&]() -> std::expected<void, std::string> {
+            if (pool.attachmentView(read.layers()) != pool.texture(read.layers()).view)
+                return std::unexpected{ "A declaration of the whole array does not render to the array's view" };
+            if (pool.attachmentView(first.texture()) != pool.layerView(first.texture(), 0))
+                return std::unexpected{ "A declaration of one layer does not render to that layer's view" };
+            if (auto ran = runFrame(); !ran)
+                return ran;
+            if (auto matched = expect("The first frame", size, LayerPass::layers); !matched)
+                return matched;
+
+            const auto slot = m_device->get(pool.texture(first.texture()).view).sampledDescriptor();
+            const std::array kept{ pool.layerView(first.texture(), 0), pool.layerView(first.texture(), 1) };
+            if (pool.isFresh(read.other()))
+                return std::unexpected{ "A persistent texture is still fresh after a frame" };
+
+            m_device->waitIdle();
+            if (auto resized = graph.resizeTexture("Layers", { size / 2, size / 2 }, 2); !resized)
+                return std::unexpected{ std::format("Resizing the array: {}", describe(resized.error())) };
+            if (pool.isFresh(read.other()))
+                return std::unexpected{ "Resizing the array recreated another texture" };
+            if (const auto after = m_device->get(pool.texture(first.texture()).view).sampledDescriptor(); !slot || !after || after->index != slot->index)
+                return std::unexpected{ "The array lost its bindless slot across a resize" };
+            if (pool.layerView(first.texture(), 0) != kept[0] || pool.layerView(first.texture(), 1) != kept[1])
+                return std::unexpected{ "A layer view the array kept changed its handle across a resize" };
+            if (auto ran = runFrame(); !ran)
+                return ran;
+            if (auto matched = expect("After a resize to two layers", size / 2, 2); !matched)
+                return matched;
+
+            // One layer is still an array, and an output resize leaves the extent resizeTexture gave it.
+            m_device->waitIdle();
+            if (auto resized = graph.resizeTexture("Layers", { size / 2, size / 2 }, 1); !resized)
+                return std::unexpected{ std::format("Resizing the array to one layer: {}", describe(resized.error())) };
+            if (auto resized = graph.resized({ size * 2, size * 2 }); !resized)
+                return std::unexpected{ std::format("Resizing the layers graph: {}", describe(resized.error())) };
+            if (auto ran = runFrame(); !ran)
+                return ran;
+            if (auto matched = expect("After a resize to one layer", size / 2, 1); !matched)
+                return matched;
+
+            if (const auto missing = graph.resizeTexture("Missing", { 1, 1 }, 1); missing || missing.error().code != render_graph::ErrorCode::InvalidGraph)
+                return std::unexpected{ "Resizing a texture the graph does not create did not fail with InvalidGraph" };
+            return {};
+        }();
+        m_device->waitIdle();
+    }
+    if (!result)
+        return result;
+    if (m_device->liveResources() != liveBefore)
+        return std::unexpected{ "The layers graph leaked resources when destroyed" };
+
+    std::println("Graph layers verified: {} passes each wrote one layer, and the array resized to 2 and 1 layers without a rebuild", LayerPass::layers);
+    return {};
+}
+
 // Adds one to every texel each frame, twice: from the previous frame's image of a history pair into the current
 // one, and in place in a persistent texture of a fixed size (which the check copies from, hence TransferSrc).
 // Starts over at one when the texture is fresh.
