@@ -25,6 +25,7 @@ auto createTexture(Device& device, const Texture::Desc& desc) -> std::expected<T
     auto view = device.createImageView(*image,
         ImageView::Desc{
             .name = desc.name,
+            .type = desc.viewType,
             .range = ImageView::Range{
                 .baseMipLevel = 0,
                 .mipLevelCount = device.get(*image).mipLevels(),
@@ -58,6 +59,7 @@ auto recreateTexture(Device& device, const Texture& texture, const Texture::Desc
         *image,
         ImageView::Desc{
             .name = desc.name,
+            .type = desc.viewType,
             .range = ImageView::Range{
                 .mipLevelCount = device.get(*image).mipLevels(),
                 .arrayLayerCount = desc.arrayLayers,

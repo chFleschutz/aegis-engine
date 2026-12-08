@@ -19,6 +19,9 @@ struct Texture
         ImageUsage usage;
         std::uint32_t mipLevels{ 1 };
         std::uint32_t arrayLayers{ 1 };
+        /// @brief The view's type; none: detail::defaultViewType, so Dim2DArray only over several layers. An array
+        ///        texture that may shrink to one layer names Dim2DArray, so shaders keep sampling it as an array.
+        std::optional<ImageViewType> viewType;
     };
 
     ImageHandle image;
