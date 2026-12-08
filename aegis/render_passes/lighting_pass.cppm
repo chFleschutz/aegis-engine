@@ -37,8 +37,8 @@ private:
 ///        "CameraData" (CameraData::inverseJitteredProjection), + the frame's lights ("Lights", LightUpdatePass), the
 ///        view's light clusters ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the
 ///        directional light's shadow maps (its cascades), the spot lights' shadow atlas and the BRDF lookup table (its
-///        PipelineLibrary's) -> "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the library's black cube
-///        stands in for its maps), and its direct lights still light it.
+///        PipelineLibrary's) -> "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the
+///        library's black cube stands in for its maps), and its direct lights still light it.
 class LightingPass : public render_graph::RenderPass
 {
 public:

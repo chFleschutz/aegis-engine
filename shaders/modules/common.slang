@@ -18,11 +18,11 @@ namespace common
         public float4x4 view;
         public float4x4 projection;
         public float4x4 viewProjection;
-        public float4x4 jitteredProjection;     // projection moved by jitter
-        public float4x4 jitteredViewProjection; // viewProjection moved by jitter
-        public float4x4 previousViewProjection; // Last frame's unjittered; this frame's after a camera cut
+        public float4x4 jitteredProjection;        // projection moved by jitter
+        public float4x4 jitteredViewProjection;    // viewProjection moved by jitter
+        public float4x4 previousViewProjection;    // Last frame's unjittered; this frame's after a camera cut
         public float4x4 inverseJitteredProjection; // jitteredProjection inverted: "Depth" to view space (modules/depth.slang)
-        public Frustum frustum;                 // Of the unjittered viewProjection
+        public Frustum frustum;                    // Of the unjittered viewProjection
         public float3 position;
         public float2 jitter; // This frame's sub-pixel offset in normalized device coordinates; zero when not jittering
 
