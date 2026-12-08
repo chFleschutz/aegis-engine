@@ -51,7 +51,7 @@ private:
     render_graph::ResourceId m_lights;
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
-    std::vector<render_graph::ResourceId> m_shadowMaps; // "DirectionalShadowMap" and the spot shadow atlas, as the view has them
+    std::vector<render_graph::ResourceId> m_shadowMaps; // "DirectionalShadowMap" and "ShadowAtlas", as the view has them
     RenderSystems m_renderSystems;
 };
 

@@ -586,4 +586,33 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
             0
         LABELS golden mesh-shaders
     )
+    # Point light shadows (#520): a shadowed point light inside a room, with a caster for each cube face of its shadow
+    # and a pillar whose shadow crosses a face edge, plus a second shadowed point light and a third past the budget.
+    foreach(path IN ITEMS cpu gpu-driven)
+        if(path STREQUAL "gpu-driven")
+            set(path_args --gpu-driven)
+            set(path_labels golden mesh-shaders)
+            set(path_suffix -gpu-driven)
+        else()
+            set(path_args)
+            set(path_labels golden)
+            set(path_suffix)
+        endif()
+        aegis_add_device_test(
+            aegis-test-golden-point-shadows${path_suffix}
+            ARGS
+                --headless
+                ${path_args}
+                --scene-file
+                scenes/tests/point_shadows.scene
+                --frames
+                120
+                --no-overlay
+                --compare
+                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/point-shadows${path_suffix}.png
+                --tolerance
+                0
+            LABELS ${path_labels}
+        )
+    endforeach()
 endif()

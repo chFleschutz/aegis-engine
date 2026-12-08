@@ -11,6 +11,9 @@ namespace
 {
 using aegis::render_passes::FrameScene;
 using aegis::render_passes::InstanceStore;
+using aegis::render_passes::noPointShadow;
+using aegis::render_passes::pointShadowFaces;
+using aegis::render_passes::pointShadowTile;
 using aegis::render_passes::ViewPlan;
 
 auto equal(const math::Float3& a, const math::Float3& b) -> bool
@@ -441,8 +444,10 @@ TEST_SUITE("render_passes::detail::packLighting")
 
 TEST_SUITE("render_passes::detail::packLights")
 {
+    using aegis::render_passes::LightingViewMode;
     using aegis::render_passes::detail::coneAttenuation;
     using aegis::render_passes::detail::packLight;
+    using aegis::render_passes::detail::packLighting;
     using aegis::render_passes::detail::packLights;
 
     TEST_CASE("packs the point lights, then the spot lights, each in the scene's order")
@@ -506,15 +511,15 @@ TEST_SUITE("render_passes::detail::packLights")
         const auto lights = packLights(scene);
         REQUIRE(lights.size() == 4);
 
-        // The light 3 m away is the second closest: the second tile, the atlas's top right quarter.
+        // The light 3 m away is the second closest: the second tile, the second quarter of the atlas's top row.
         const auto& data = lights[1];
         const auto& camera = *scene.views[*scene.spotLights[0].shadowView].camera;
         CHECK(equal(data.shadowViewProjection, camera.projection * camera.view));
-        CHECK(equal(data.shadowRegion, math::Float4{ 0.5f, 0.0f, 0.5f, 0.5f }));
+        CHECK(equal(data.shadowRegion, math::Float4{ 0.25f, 0.0f, 0.25f, 0.25f }));
         CHECK(data.shadowBias == 2.0f);
         // A 90 degree cone spans 2 m across the tile's 1024 texels one meter from the light.
         CHECK(data.shadowTexelSize == doctest::Approx(2.0f / 1024.0f));
-        CHECK(equal(lights[2].shadowRegion, math::Float4{ 0.0f, 0.0f, 0.5f, 0.5f }));
+        CHECK(equal(lights[2].shadowRegion, math::Float4{ 0.0f, 0.0f, 0.25f, 0.25f }));
 
         // The point light and the light that casts no shadow have no tile.
         CHECK(lights[0].shadowRegion.z == 0.0f);
@@ -524,6 +529,64 @@ TEST_SUITE("render_passes::detail::packLights")
         auto noCamera = scene;
         noCamera.views[*scene.spotLights[0].shadowView].camera.reset();
         CHECK(packLights(noCamera)[1].shadowRegion.z == 0.0f);
+    }
+
+    TEST_CASE("a point light with point shadow views carries the index of its entry, which holds its faces")
+    {
+        const InstanceStore instances;
+        FrameScene scene{
+            .instances = instances,
+            .views = ViewPlan::create({ .shadows = true }).sceneViews(),
+        };
+        scene.views[0].camera = FrameScene::Camera{};
+        // Three casting lights, the closest two shadowed, and one that doesn't cast.
+        scene.pointLights = {
+            { .position = { 0.0f, 0.0f, 3.0f }, .castsShadows = true },
+            { .position = { 0.0f, 0.0f, 1.0f }, .castsShadows = false },
+            { .position = { 0.0f, 0.0f, 2.0f }, .castsShadows = true, .shadowBias = 2.0f },
+            { .position = { 0.0f, 0.0f, 9.0f }, .castsShadows = true },
+        };
+        scene.spotLights.resize(1);
+        aegis::render_passes::fitShadowViews(scene);
+        const auto lights = packLights(scene);
+        REQUIRE(lights.size() == 5);
+
+        // Entries count the shadowed lights in the scene's order.
+        CHECK(lights[0].pointShadow == 0u);
+        CHECK(lights[1].pointShadow == noPointShadow);
+        CHECK(lights[2].pointShadow == 1u);
+        CHECK(lights[3].pointShadow == noPointShadow);
+        CHECK(lights[4].pointShadow == noPointShadow); // The spot light
+        for (const auto& light : lights)
+            CHECK(light.shadowRegion.z == 0.0f);
+
+        aegis::render_passes::detail::ShadowMapInput shadow{ .view = 1, .atlas = aegis::rhi::TextureDescriptor{ { 11 }, { 3 } } };
+        const auto uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow);
+        const auto& entry = uniforms.pointShadows[1];
+        CHECK(entry.bias == 2.0f);
+        // A 90 degree face spans 2 m across the tile's 1024 texels one meter from the light.
+        CHECK(entry.texelSize == doctest::Approx(2.0f / 1024.0f));
+        // The light 2 m away is the closest: the first point light's faces, the tiles after the spot shadow views'.
+        for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+        {
+            CAPTURE(face);
+            const auto& camera = *scene.views[*scene.pointLights[2].shadowView + face].camera;
+            CHECK(equal(entry.faceViewProjections[face], camera.projection * camera.view));
+            const auto tile = pointShadowTile(0, face);
+            CHECK(equal(entry.faceRegions[face], math::Float4{ tile.x / 4096.0f, tile.y / 4096.0f, 0.25f, 0.25f }));
+        }
+        CHECK(uniforms.pointShadows[0].bias == 1.0f);
+
+        // Without the atlas, the entries stay empty.
+        shadow.atlas.reset();
+        CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor, shadow).pointShadows[0].texelSize == 0.0f);
+
+        // A light one of whose views lost its camera is unshadowed.
+        auto noCamera = scene;
+        noCamera.views[*scene.pointLights[2].shadowView + 3].camera.reset();
+        const auto partial = packLights(noCamera);
+        CHECK(partial[0].pointShadow == 0u);
+        CHECK(partial[2].pointShadow == noPointShadow);
     }
 
     TEST_CASE("a spot light lights its inner cone fully, fades to its outer cone and lights nothing beyond")

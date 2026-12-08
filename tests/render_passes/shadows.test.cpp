@@ -11,6 +11,9 @@ namespace
 {
 using namespace aegis::render_passes;
 
+// The views that draw into "ShadowAtlas": the spot shadow views, then each point light's faces.
+constexpr std::uint32_t tileViews = maxShadowedSpotLights + maxShadowedPointLights * pointShadowFaces;
+
 auto camera(const math::Float3& position, const math::Float3& forward) -> FrameScene::Camera
 {
     return {
@@ -343,7 +346,7 @@ TEST_SUITE("render_passes::fitShadowViews")
         };
         fitShadowViews(scene);
 
-        REQUIRE(scene.views.size() == 2 + 2 * maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(scene.views.size() == 2 + 2 * maxShadowCascades + tileViews);
         CHECK(scene.views[0].shadow == 2u);
         CHECK(scene.views[1].shadow == 6u);
         CHECK(scene.views[2].name == "EditShadow0");
@@ -407,7 +410,7 @@ TEST_SUITE("render_passes::fitShadowViews")
         light.shadowCascades = 2;
         FrameScene scene{ .instances = instances, .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }), .directionalLight = light };
         fitShadowViews(scene);
-        REQUIRE(scene.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(scene.views.size() == 1 + maxShadowCascades + tileViews);
         CHECK(scene.views[1].camera.has_value());
         CHECK(scene.views[2].camera.has_value());
         CHECK_FALSE(scene.views[3].camera.has_value());
@@ -419,13 +422,13 @@ TEST_SUITE("render_passes::fitShadowViews")
         const InstanceStore instances;
         FrameScene unlit{ .instances = instances, .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }) };
         fitShadowViews(unlit);
-        REQUIRE(unlit.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(unlit.views.size() == 1 + maxShadowCascades + tileViews);
         for (const auto& view : std::span{ unlit.views }.subspan(1))
             CHECK_FALSE(view.camera.has_value());
 
         FrameScene noCamera{ .instances = instances, .views = shadowedViews({ { .name = "Main" } }), .directionalLight = sun };
         fitShadowViews(noCamera);
-        REQUIRE(noCamera.views.size() == 1 + maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(noCamera.views.size() == 1 + maxShadowCascades + tileViews);
         for (const auto& view : std::span{ noCamera.views }.subspan(1))
             CHECK_FALSE(view.camera.has_value());
     }
@@ -448,7 +451,7 @@ TEST_SUITE("render_passes::fitShadowViews")
         fitShadowViews(scene);
 
         const auto first = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades);
-        REQUIRE(scene.views.size() == first + maxShadowedSpotLights);
+        REQUIRE(scene.views.size() == first + tileViews);
         for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
         {
             CAPTURE(index);
@@ -470,6 +473,62 @@ TEST_SUITE("render_passes::fitShadowViews")
         REQUIRE(scene.views[first].camera.has_value());
         CHECK(equal(scene.views[first].camera->view, fitSpotShadow(scene.spotLights[1]).view));
         CHECK(equal(scene.views[first].camera->projection, fitSpotShadow(scene.spotLights[1]).projection));
+    }
+
+    TEST_CASE("the closest shadow-casting point lights get six point shadow views each, one per face")
+    {
+        const InstanceStore instances;
+        FrameScene scene{
+            .instances = instances,
+            .views = shadowedViews({
+                { .name = "Edit", .camera = camera({ 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }) },
+                { .name = "Play", .camera = camera({ 100.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }) },
+            }),
+        };
+        // Three casting lights 1 to 3 meters from the first main view's camera, out of order, and a closer one that
+        // doesn't cast. A casting spot light takes no point shadow view.
+        for (const float distance : { 3.0f, 1.0f, 2.0f })
+            scene.pointLights.push_back({ .position = { distance, 0.0f, 0.0f }, .castsShadows = true });
+        scene.pointLights.push_back({ .position = { 0.5f, 0.0f, 0.0f }, .castsShadows = false });
+        scene.spotLights.push_back({ .position = { 0.1f, 0.0f, 0.0f }, .castsShadows = true });
+        fitShadowViews(scene);
+
+        const auto first = static_cast<std::uint32_t>(2 + 2 * maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(scene.views.size() == first + maxShadowedPointLights * pointShadowFaces);
+        // The views go to the lights 1 and 2 meters away, closest first, six each.
+        CHECK(scene.pointLights[1].shadowView == first);
+        CHECK(scene.pointLights[2].shadowView == first + pointShadowFaces);
+        CHECK_FALSE(scene.pointLights[0].shadowView.has_value());
+        CHECK_FALSE(scene.pointLights[3].shadowView.has_value());
+        CHECK(scene.spotLights[0].shadowView == first - maxShadowedSpotLights);
+        for (std::uint32_t light = 0; light < maxShadowedPointLights; ++light)
+        {
+            for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+            {
+                CAPTURE(light);
+                CAPTURE(face);
+                const auto& view = scene.views[first + light * pointShadowFaces + face];
+                CHECK(view.name == pointShadowViewName(light, face));
+                CHECK(view.tile == pointShadowTile(light, face));
+                REQUIRE(view.camera.has_value());
+                const auto expected = fitPointShadow(scene.pointLights[light == 0 ? 1 : 2], face);
+                CHECK(equal(view.camera->view, expected.view));
+                CHECK(equal(view.camera->projection, expected.projection));
+            }
+        }
+
+        // With one casting light, the second light's views have no camera.
+        scene.pointLights[0].castsShadows = false;
+        scene.pointLights[2].castsShadows = false;
+        for (auto& light : scene.pointLights)
+            light.shadowView.reset();
+        fitShadowViews(scene);
+        CHECK(scene.pointLights[1].shadowView == first);
+        for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+        {
+            CHECK(scene.views[first + face].camera.has_value());
+            CHECK_FALSE(scene.views[first + pointShadowFaces + face].camera.has_value());
+        }
     }
 
     TEST_CASE("spot shadow views without a light to cast have no camera")
@@ -523,21 +582,52 @@ TEST_SUITE("render_passes::selectShadowedSpotLights")
     }
 }
 
-TEST_SUITE("render_passes::spotShadowTile")
+TEST_SUITE("render_passes::selectShadowedPointLights")
+{
+    TEST_CASE("picks the casting point lights closest to the point, ties in the scene's order, up to the budget")
+    {
+        const InstanceStore instances;
+        FrameScene scene{ .instances = instances };
+        scene.pointLights = {
+            { .position = { 3.0f, 0.0f, 0.0f }, .castsShadows = true },
+            { .position = { 0.0f, 2.0f, 0.0f }, .castsShadows = true },
+            { .position = { 0.0f, 0.0f, 1.0f }, .castsShadows = false },
+            { .position = { -2.0f, 0.0f, 0.0f }, .castsShadows = true },
+        };
+        CHECK(selectShadowedPointLights(scene, math::Float3{ 0.0f }) == std::vector<std::uint32_t>{ 1, 3 });
+        CHECK(selectShadowedPointLights(scene, math::Float3{ 0.0f }, 4) == std::vector<std::uint32_t>{ 1, 3, 0 });
+        CHECK(selectShadowedPointLights(scene, math::Float3{ 3.0f, 0.0f, 0.0f }, 1) == std::vector<std::uint32_t>{ 0 });
+    }
+}
+
+TEST_SUITE("render_passes::shadowAtlasTile")
 {
     TEST_CASE("the tiles fill the atlas row by row without overlapping")
     {
-        CHECK(spotShadowTile(0) == aegis::rhi::Rect2D{ .x = 0, .y = 0, .extent = shadowTileExtent });
-        CHECK(spotShadowTile(1) == aegis::rhi::Rect2D{ .x = 1024, .y = 0, .extent = shadowTileExtent });
-        CHECK(spotShadowTile(2) == aegis::rhi::Rect2D{ .x = 0, .y = 1024, .extent = shadowTileExtent });
-        CHECK(spotShadowTile(3) == aegis::rhi::Rect2D{ .x = 1024, .y = 1024, .extent = shadowTileExtent });
-        for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
+        CHECK(shadowAtlasTile(0) == aegis::rhi::Rect2D{ .x = 0, .y = 0, .extent = shadowTileExtent });
+        CHECK(shadowAtlasTile(1) == aegis::rhi::Rect2D{ .x = 1024, .y = 0, .extent = shadowTileExtent });
+        CHECK(shadowAtlasTile(3) == aegis::rhi::Rect2D{ .x = 3072, .y = 0, .extent = shadowTileExtent });
+        CHECK(shadowAtlasTile(4) == aegis::rhi::Rect2D{ .x = 0, .y = 1024, .extent = shadowTileExtent });
+        CHECK(shadowAtlasTile(15) == aegis::rhi::Rect2D{ .x = 3072, .y = 3072, .extent = shadowTileExtent });
+        for (std::uint32_t index = 0; index < 16; ++index)
         {
-            const auto tile = spotShadowTile(index);
+            CAPTURE(index);
+            const auto tile = shadowAtlasTile(index);
             CHECK(tile.x + tile.extent.x <= shadowAtlasExtent.x);
             CHECK(tile.y + tile.extent.y <= shadowAtlasExtent.y);
+            CHECK(shadowAtlasTileIndex(tile) == index);
         }
+    }
+
+    TEST_CASE("the spot shadow views take the first tiles and each point light six after them")
+    {
+        for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
+            CHECK(spotShadowTile(index) == shadowAtlasTile(index));
+        CHECK(pointShadowTile(0, 0) == shadowAtlasTile(maxShadowedSpotLights));
+        CHECK(pointShadowTile(1, 0) == shadowAtlasTile(maxShadowedSpotLights + pointShadowFaces));
+        CHECK(pointShadowTile(1, 5) == shadowAtlasTile(15));
         CHECK(spotShadowViewName(2) == "SpotShadow2");
+        CHECK(pointShadowViewName(1, 5) == "PointShadow1Face5");
     }
 }
 
@@ -605,6 +695,58 @@ TEST_SUITE("render_passes::fitSpotShadow")
             const FrameScene::SpotLight light{ .direction = { 0.0f, 1.0f, 0.0f }, .range = range };
             CHECK(near(project(fitSpotShadow(light), math::Float3{ 0.0f, nearPlane, 0.0f }).z, 0.0f));
         }
+    }
+}
+
+TEST_SUITE("render_passes::fitPointShadow")
+{
+    TEST_CASE("each face looks along its axis and covers the directions whose major axis it is")
+    {
+        const FrameScene::PointLight light{ .position = { 1.0f, 2.0f, 3.0f }, .range = 10.0f };
+        for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+        {
+            CAPTURE(face);
+            const auto shadow = fitPointShadow(light, face);
+            CHECK(finite(shadow.view));
+            CHECK(finite(shadow.projection));
+            const auto axis = pointShadowFaceDirection(face);
+            CHECK(math::length(axis) == 1.0f);
+
+            // On the axis: the tile's center, depth growing to 1 at the range.
+            const auto middle = project(shadow, light.position + axis * 5.0f);
+            CHECK(near(middle.x, 0.0f));
+            CHECK(near(middle.y, 0.0f));
+            CHECK(middle.z > 0.0f);
+            CHECK(middle.z < 1.0f);
+            CHECK(near(project(shadow, light.position + axis * 10.0f).z, 1.0f));
+
+            // Where the face meets its neighbours, 45 degrees off the axis: the tile's edges and corners.
+            for (std::uint32_t other = 0; other < pointShadowFaces; ++other)
+            {
+                const auto across = pointShadowFaceDirection(other);
+                if (std::abs(math::dot(across, axis)) > 0.5f)
+                    continue;
+                const auto edge = project(shadow, light.position + (axis + across) * 2.0f);
+                CHECK(near(std::max(std::abs(edge.x), std::abs(edge.y)), 1.0f, 1e-3f));
+                CHECK(near(std::min(std::abs(edge.x), std::abs(edge.y)), 0.0f, 1e-3f));
+            }
+            const auto corner = project(shadow, light.position + math::Float3{ 1.0f } * 2.0f);
+            if (math::dot(axis, math::Float3{ 1.0f }) > 0.0f)
+            {
+                CHECK(near(std::abs(corner.x), 1.0f, 1e-3f));
+                CHECK(near(std::abs(corner.y), 1.0f, 1e-3f));
+            }
+        }
+    }
+
+    TEST_CASE("the faces point along +x, -x, +y, -y, +z and -z")
+    {
+        CHECK(pointShadowFaceDirection(0).x == 1.0f);
+        CHECK(pointShadowFaceDirection(1).x == -1.0f);
+        CHECK(pointShadowFaceDirection(2).y == 1.0f);
+        CHECK(pointShadowFaceDirection(3).y == -1.0f);
+        CHECK(pointShadowFaceDirection(4).z == 1.0f);
+        CHECK(pointShadowFaceDirection(5).z == -1.0f);
     }
 }
 

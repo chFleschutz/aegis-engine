@@ -94,7 +94,7 @@ auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that render the shadow view 'view''s shadow map: a cascade's layer of its main view's
-///        "DirectionalShadowMap" (ViewPlan::cascadeOf), or a spot shadow view's tile of "ShadowAtlas"
+///        "DirectionalShadowMap" (ViewPlan::cascadeOf), or a spot or point shadow view's tile of "ShadowAtlas"
 ///        (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
 ///        geometry pass, with Technique::Depth. Call it inside the view's scope.
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;

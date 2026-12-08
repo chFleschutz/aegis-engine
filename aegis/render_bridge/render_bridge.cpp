@@ -297,6 +297,8 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .intensity = light.intensity,
             .range = light.range,
             .scale = math::length(math::Float3{ transform.matrix.column(0) }),
+            .castsShadows = light.castsShadows,
+            .shadowBias = light.shadowBias,
         });
     }
     for (auto&& [entity, transform, light] : registry.view<GlobalTransform, SpotLight>().each())

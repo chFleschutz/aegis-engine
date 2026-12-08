@@ -161,10 +161,15 @@ struct CullCountsData
     std::uint32_t occluded;
 };
 
+/// @brief lighting::NO_POINT_SHADOW (modules/lighting.slang): LightData::pointShadow of a light without point shadow
+///        views.
+inline constexpr std::uint32_t noPointShadow{ 0xffffffffu };
+
 /// @brief lighting::Light (modules/lighting.slang): a point or spot light in the frame's light buffer ("Lights"),
 ///        which holds the point lights first, then the spot lights. Both shade alike: a point light is a spot light
 ///        whose cone lets everything through (coneScale 0, coneOffset 1). A spot light with a spot shadow view this
-///        frame carries its matrix and its tile of "ShadowAtlas".
+///        frame carries its matrix and its tile of "ShadowAtlas"; a point light with point shadow views, the index of
+///        their entry in LightingUniforms::pointShadows.
 struct LightData
 {
     math::Float3 position;
@@ -178,6 +183,25 @@ struct LightData
     float shadowTexelSize{ 0.0f };                                    // Meters a texel of its tile spans per meter along its axis
     math::Float4 shadowRegion{ 0.0f };                                // Its tile of "ShadowAtlas" in uv: offset xy, size zw; zero: unshadowed
     math::Float4x4 shadowViewProjection = math::Float4x4::identity(); // Row-major: its spot shadow view's
+    std::uint32_t pointShadow{ noPointShadow };                       // A point light's entry in LightingUniforms::pointShadows; noPointShadow: none
+};
+
+/// @brief lighting::PointShadow (modules/lighting.slang): the shadow of a point light, drawn by its six point shadow
+///        views (fitPointShadow), one per cube face, into their tiles of "ShadowAtlas".
+struct PointShadowData
+{
+    // Row-major: each face's shadow view's, in pointShadowFaceDirection's order
+    std::array<math::Float4x4, pointShadowFaces> faceViewProjections{
+        math::Float4x4::identity(),
+        math::Float4x4::identity(),
+        math::Float4x4::identity(),
+        math::Float4x4::identity(),
+        math::Float4x4::identity(),
+        math::Float4x4::identity(),
+    };
+    std::array<math::Float4, pointShadowFaces> faceRegions{}; // Each face's tile of "ShadowAtlas" in uv: offset xy, size zw
+    float bias{ 0.0f };                                       // Texels of its tiles a shaded point moves along its normal
+    float texelSize{ 0.0f };                                  // Meters a texel of a tile spans per meter along its face's axis
 };
 
 /// @brief lighting::ShadowCascade (modules/lighting.slang): one cascade of the directional light's shadow, drawn by one
@@ -212,12 +236,13 @@ struct LightingUniforms
     LightingViewMode viewMode{ LightingViewMode::SceneColor };
     math::Float4 cameraForward{ 0.0f, 0.0f, -1.0f, 0.0f }; // World space: the axis the cascades split along
     std::array<ShadowCascadeData, maxShadowCascades> shadowCascades{};
-    float shadowBias{ 0.0f };                      // Texels of its cascade a shaded point moves along its normal
-    float shadowCascadeBlend{ 0.0f };              // The fraction of each cascade blended into the next (shadowCascadeBlend)
-    std::uint32_t shadowCascadeCount{ 0 };         // 0: the directional light is unshadowed
-    rhi::TextureDescriptor directionalShadowMap{}; // "DirectionalShadowMap", a layer per cascade, with a comparison sampler
-    rhi::TextureDescriptor shadowAtlas{};          // "ShadowAtlas", with a comparison sampler
-    std::uint32_t atlasShadows{ 0 };               // 0: the spot lights are unshadowed, whatever their records say
+    float shadowBias{ 0.0f };                                           // Texels of its cascade a shaded point moves along its normal
+    float shadowCascadeBlend{ 0.0f };                                   // The fraction of each cascade blended into the next (shadowCascadeBlend)
+    std::uint32_t shadowCascadeCount{ 0 };                              // 0: the directional light is unshadowed
+    rhi::TextureDescriptor directionalShadowMap{};                      // "DirectionalShadowMap", a layer per cascade, with a comparison sampler
+    rhi::TextureDescriptor shadowAtlas{};                               // "ShadowAtlas", with a comparison sampler
+    std::uint32_t atlasShadows{ 0 };                                    // 0: the spot and point lights are unshadowed, whatever their records say
+    std::array<PointShadowData, maxShadowedPointLights> pointShadows{}; // The shadowed point lights' (their records' pointShadow)
     // lighting::Environment: the maps the ambient light reflects
     rhi::TextureDescriptor irradiance{};  // Cube, the scene environment's
     rhi::TextureDescriptor prefiltered{}; // Cube, the scene environment's

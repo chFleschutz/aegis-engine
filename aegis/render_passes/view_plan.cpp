@@ -11,7 +11,7 @@ ViewPlan::ViewPlan() :
 ViewPlan::ViewPlan(std::vector<View> views) :
     m_views{ std::move(views) }
 {
-    // 0: spot shadow views, 1: cascades, 2: main views.
+    // 0: spot and point shadow views, 1: cascades, 2: main views.
     const auto rank = [this](std::uint32_t index) {
         const auto& view = m_views[index];
         if (view.kind == ViewKind::Main)
@@ -59,6 +59,11 @@ auto ViewPlan::create(const Desc& desc) -> ViewPlan
     }
     for (std::uint32_t index = 0; index < maxShadowedSpotLights; ++index)
         views.push_back({ .name = spotShadowViewName(index), .extent = shadowTileExtent, .kind = ViewKind::Shadow, .tile = spotShadowTile(index) });
+    for (std::uint32_t light = 0; light < maxShadowedPointLights; ++light)
+    {
+        for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+            views.push_back({ .name = pointShadowViewName(light, face), .extent = shadowTileExtent, .kind = ViewKind::Shadow, .tile = pointShadowTile(light, face) });
+    }
     return ViewPlan{ std::move(views) };
 }
 

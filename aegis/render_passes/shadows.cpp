@@ -36,6 +36,48 @@ auto frustumSlice(const math::Float4x4& projection, float near, float far) -> st
     }
     return corners;
 }
+
+// The view matrix of a light's perspective shadow view from 'position' along 'forward' (normalized): up is the world's
+// up unless it looks (nearly) along it.
+auto lookAlong(const math::Float3& position, const math::Float3& forward) -> math::Float4x4
+{
+    const auto worldUp = std::abs(math::dot(forward, math::world::up<float>)) > 0.99f ? math::world::forward<float> : math::world::up<float>;
+    const auto side = math::normalize(math::cross(forward, worldUp));
+    const auto up = math::cross(side, forward);
+    return math::Float4x4::fromRows(
+        math::Float4{ side, -math::dot(side, position) },
+        math::Float4{ up, -math::dot(up, position) },
+        math::Float4{ -forward, math::dot(forward, position) },
+        math::Float4{ 0.0f, 0.0f, 0.0f, 1.0f });
+}
+
+// The near and far planes of a light's perspective shadow view out to 'range'.
+auto shadowDepthRange(float range) -> std::pair<float, float>
+{
+    const float near = std::max(range / 1000.0f, 0.05f);
+    return { near, std::max(range, 2.0f * near) };
+}
+
+// The indices of the lights in 'lights' with castsShadows, the closest to 'from' first (ties in their order), at most
+// 'budget' of them.
+template<typename Light>
+auto selectShadowed(std::span<const Light> lights, const math::Float3& from, std::uint32_t budget) -> std::vector<std::uint32_t>
+{
+    std::vector<std::uint32_t> casting;
+    for (std::uint32_t i = 0; i < lights.size(); ++i)
+    {
+        if (lights[i].castsShadows)
+            casting.push_back(i);
+    }
+    const auto distance = [&](std::uint32_t i) {
+        const auto offset = lights[i].position - from;
+        return math::dot(offset, offset);
+    };
+    std::ranges::stable_sort(casting, std::less{}, distance);
+    if (casting.size() > budget)
+        casting.resize(budget);
+    return casting;
+}
 }
 
 auto spotShadowViewName(std::uint32_t index) -> std::string
@@ -43,7 +85,12 @@ auto spotShadowViewName(std::uint32_t index) -> std::string
     return std::format("SpotShadow{}", index);
 }
 
-auto spotShadowTile(std::uint32_t index) -> rhi::Rect2D
+auto pointShadowViewName(std::uint32_t light, std::uint32_t face) -> std::string
+{
+    return std::format("PointShadow{}Face{}", light, face);
+}
+
+auto shadowAtlasTile(std::uint32_t index) -> rhi::Rect2D
 {
     const auto perRow = shadowAtlasExtent.x / shadowTileExtent.x;
     return {
@@ -51,6 +98,36 @@ auto spotShadowTile(std::uint32_t index) -> rhi::Rect2D
         .y = (index / perRow) * shadowTileExtent.y,
         .extent = shadowTileExtent,
     };
+}
+
+auto shadowAtlasTileIndex(const rhi::Rect2D& tile) -> std::uint32_t
+{
+    const auto perRow = shadowAtlasExtent.x / shadowTileExtent.x;
+    return (tile.y / shadowTileExtent.y) * perRow + tile.x / shadowTileExtent.x;
+}
+
+auto spotShadowTile(std::uint32_t index) -> rhi::Rect2D
+{
+    return shadowAtlasTile(index);
+}
+
+auto pointShadowTile(std::uint32_t light, std::uint32_t face) -> rhi::Rect2D
+{
+    return shadowAtlasTile(maxShadowedSpotLights + light * pointShadowFaces + face);
+}
+
+auto pointShadowFaceDirection(std::uint32_t face) -> math::Float3
+{
+    const float sign = face % 2 == 0 ? 1.0f : -1.0f;
+    switch (face / 2)
+    {
+    case 0:
+        return { sign, 0.0f, 0.0f };
+    case 1:
+        return { 0.0f, sign, 0.0f };
+    default:
+        return { 0.0f, 0.0f, sign };
+    }
 }
 
 auto shadowViewName(std::string_view view, std::uint32_t cascade) -> std::string
@@ -138,45 +215,33 @@ auto fitDirectionalShadow(const FrameScene::DirectionalLight& light, const Frame
 
 auto selectShadowedSpotLights(const FrameScene& scene, const math::Float3& from, std::uint32_t budget) -> std::vector<std::uint32_t>
 {
-    std::vector<std::uint32_t> casting;
-    for (std::uint32_t i = 0; i < scene.spotLights.size(); ++i)
-    {
-        if (scene.spotLights[i].castsShadows)
-            casting.push_back(i);
-    }
-    const auto distance = [&](std::uint32_t i) {
-        const auto offset = scene.spotLights[i].position - from;
-        return math::dot(offset, offset);
-    };
-    std::ranges::stable_sort(casting, std::less{}, distance);
-    if (casting.size() > budget)
-        casting.resize(budget);
-    return casting;
+    return selectShadowed(std::span{ scene.spotLights }, from, budget);
+}
+
+auto selectShadowedPointLights(const FrameScene& scene, const math::Float3& from, std::uint32_t budget) -> std::vector<std::uint32_t>
+{
+    return selectShadowed(std::span{ scene.pointLights }, from, budget);
 }
 
 auto fitSpotShadow(const FrameScene::SpotLight& light) -> FrameScene::Camera
 {
-    // The light's axes: it looks along its direction; up is the world's up unless it shines (nearly) along it.
-    const auto forward = math::normalize(light.direction);
-    const auto worldUp = std::abs(math::dot(forward, math::world::up<float>)) > 0.99f ? math::world::forward<float> : math::world::up<float>;
-    const auto side = math::normalize(math::cross(forward, worldUp));
-    const auto up = math::cross(side, forward);
-
-    const auto view = math::Float4x4::fromRows(
-        math::Float4{ side, -math::dot(side, light.position) },
-        math::Float4{ up, -math::dot(up, light.position) },
-        math::Float4{ -forward, math::dot(forward, light.position) },
-        math::Float4{ 0.0f, 0.0f, 0.0f, 1.0f });
-
     // Right-handed, depth 0 at the near plane to 1 at the range, y flipped for Vulkan as the cameras' projections are.
     const float fov = std::clamp(2.0f * light.outerConeAngle, 0.01f, maxSpotShadowFov);
-    const float near = std::max(light.range / 1000.0f, 0.05f);
-    const float far = std::max(light.range, 2.0f * near);
-    const auto projection = math::perspective(fov, 1.0f, near, far);
-
+    const auto [near, far] = shadowDepthRange(light.range);
     return {
-        .view = view,
-        .projection = projection,
+        .view = lookAlong(light.position, math::normalize(light.direction)),
+        .projection = math::perspective(fov, 1.0f, near, far),
+        .position = light.position,
+    };
+}
+
+auto fitPointShadow(const FrameScene::PointLight& light, std::uint32_t face) -> FrameScene::Camera
+{
+    // As fitSpotShadow's, with a quarter turn across: the six faces cover all directions.
+    const auto [near, far] = shadowDepthRange(light.range);
+    return {
+        .view = lookAlong(light.position, pointShadowFaceDirection(face)),
+        .projection = math::perspective(std::numbers::pi_v<float> / 2.0f, 1.0f, near, far),
         .position = light.position,
     };
 }
@@ -202,23 +267,41 @@ auto fitShadowViews(FrameScene& scene) -> void
         }
     }
 
-    // The spot shadow views: all main views share them, as they share the light records.
+    // The spot and point shadow views: all main views share them, as they share the light records. A view's tile says
+    // which spot light, or which face of which point light, it serves.
     const auto mainView = std::ranges::find_if(scene.views, [](const FrameScene::View& view) { return view.kind == ViewKind::Main; });
-    std::vector<std::uint32_t> selected;
+    std::vector<std::uint32_t> spots;
+    std::vector<std::uint32_t> points;
     if (mainView != scene.views.end() && mainView->camera)
-        selected = selectShadowedSpotLights(scene, mainView->camera->position);
-    std::size_t next = 0;
+    {
+        spots = selectShadowedSpotLights(scene, mainView->camera->position);
+        points = selectShadowedPointLights(scene, mainView->camera->position);
+    }
     for (std::uint32_t index = 0; index < scene.views.size(); ++index)
     {
         auto& view = scene.views[index];
         if (!view.tile)
             continue;
         view.camera.reset();
-        if (next < selected.size())
+        const auto tile = shadowAtlasTileIndex(*view.tile);
+        if (tile < maxShadowedSpotLights)
         {
-            auto& light = scene.spotLights[selected[next++]];
-            view.camera = fitSpotShadow(light);
-            light.shadowView = index;
+            if (tile < spots.size())
+            {
+                auto& light = scene.spotLights[spots[tile]];
+                view.camera = fitSpotShadow(light);
+                light.shadowView = index;
+            }
+            continue;
+        }
+        const auto slot = (tile - maxShadowedSpotLights) / pointShadowFaces;
+        const auto face = (tile - maxShadowedSpotLights) % pointShadowFaces;
+        if (slot < points.size())
+        {
+            auto& light = scene.pointLights[points[slot]];
+            view.camera = fitPointShadow(light, face);
+            if (face == 0)
+                light.shadowView = index;
         }
     }
 }

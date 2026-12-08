@@ -25,8 +25,9 @@ public:
         ///        and draw into the layers of its "DirectionalShadowMap", which its lighting samples; none: it is lit
         ///        unshadowed.
         std::optional<std::uint32_t> shadow;
-        /// @brief A spot shadow view's: the tile of "ShadowAtlas" it draws into (spotShadowTile); none: a cascade,
-        ///        which draws into its layer of its main view's "DirectionalShadowMap" (cascadeOf).
+        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (spotShadowTile,
+        ///        pointShadowTile); none: a cascade, which draws into its layer of its main view's
+        ///        "DirectionalShadowMap" (cascadeOf).
         std::optional<rhi::Rect2D> tile;
     };
 
@@ -44,8 +45,9 @@ public:
         std::vector<MainView> views;
         /// @brief The light budgets: maxShadowCascades shadow views (ViewKind::Shadow, shadowViewName,
         ///        shadowMapExtent) after the main views for each, then maxShadowedSpotLights spot shadow views
-        ///        (spotShadowViewName, shadowTileExtent, spotShadowTile), which all main views share. Without them
-        ///        the main views are lit unshadowed.
+        ///        (spotShadowViewName, shadowTileExtent, spotShadowTile), then pointShadowFaces point shadow views for
+        ///        each of maxShadowedPointLights (pointShadowViewName, shadowTileExtent, pointShadowTile), which all
+        ///        main views share. Without them the main views are lit unshadowed.
         bool shadows{ false };
     };
 
@@ -54,13 +56,14 @@ public:
 
     [[nodiscard]] static auto create(const Desc& desc) -> ViewPlan;
 
-    /// @brief The main views in Desc::views's order, then their shadow views, then the spot shadow views.
+    /// @brief The main views in Desc::views's order, then their shadow views, then the spot shadow views, then the
+    ///        point shadow views (each light's faces one after another).
     [[nodiscard]] auto views() const noexcept -> std::span<const View> { return m_views; }
     /// @brief The view at 'index' of views().
     [[nodiscard]] auto view(std::uint32_t index) const -> const View& { return m_views[index]; }
 
-    /// @brief The order to declare the views' passes in: the indices of views(), the spot shadow views (View::tile)
-    ///        first, then the cascades, then the main views, each in their order. A reference is ordered after the
+    /// @brief The order to declare the views' passes in: the indices of views(), the spot and point shadow views
+    ///        (View::tile) first, then the cascades, then the main views, each in their order. A reference is ordered after the
     ///        writes declared before it, so the shadow views must draw their tiles of the shared "ShadowAtlas" and
     ///        their layers of "<view>/DirectionalShadowMap" before the main views' lighting reads them.
     [[nodiscard]] auto declarationOrder() const noexcept -> std::span<const std::uint32_t> { return m_order; }
