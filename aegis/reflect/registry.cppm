@@ -11,7 +11,8 @@ class TypeRegistry;
 
 // Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings / control;
 // every call returns the builder, so fields chain. An error (a duplicate name) does not stop the
-// chain: the first one is kept and reported by status(), and the offending call changes nothing.
+// chain: the first one is kept and reported by status(), and the offending call changes nothing. The registry keeps
+// each type's first error too, so TypeRegistry::validate reports it after the builder is gone.
 template<class T>
 class TypeBuilder
 {
@@ -173,22 +174,22 @@ public:
     }
 
     // Sets the version of the type's saved form (1 by default). Raise it when the saved form changes, and
-    // add the migration from the previous version. Call it before adding migrations.
+    // add the migration from the previous version. TypeRegistry::validate checks the version against the migrations,
+    // so the two may come in either order.
     auto version(std::uint32_t version) -> TypeBuilder&
     {
         if (version == 0)
             return fail(ErrorCode::InvalidVersion, std::format("type '{}' needs a version of at least 1", m_info->name));
-        if (!m_info->migrations.empty() && m_info->migrations.rbegin()->first >= version)
-            return fail(ErrorCode::InvalidVersion, std::format("type '{}' has a migration past version {}", m_info->name, version));
         m_info->version = version;
         return *this;
     }
 
-    // Adds the migration from version `from` to `from + 1`; `from` must be below the type's version.
+    // Adds the migration from version `from` to `from + 1`. TypeRegistry::validate checks that `from` is below the
+    // type's version and that the migrations run without a gap up to it.
     auto migration(std::uint32_t from, Migration migrate) -> TypeBuilder&
     {
-        if (from == 0 || from >= m_info->version)
-            return fail(ErrorCode::InvalidVersion, std::format("type '{}' is at version {}: no migration from version {}", m_info->name, m_info->version, from));
+        if (from == 0)
+            return fail(ErrorCode::InvalidVersion, std::format("type '{}' has no version 0 to migrate from", m_info->name));
         if (m_info->migrations.contains(from))
             return fail(ErrorCode::InvalidVersion, std::format("type '{}' already has a migration from version {}", m_info->name, from));
         m_info->migrations.emplace(from, std::move(migrate));
@@ -299,11 +300,12 @@ private:
         return {};
     }
 
+    // Keeps `error` as the status if it is the builder's first, and in the registry if it is the type's first
+    auto fail(Error error) -> TypeBuilder&;
+
     auto fail(ErrorCode code, std::string message) -> TypeBuilder&
     {
-        if (m_status)
-            m_status = makeError(code, std::move(message));
-        return *this;
+        return fail(Error{ .code = code, .message = std::move(message) });
     }
 
     // What the last field or property call did, for activeWhen and state, which apply to the field it added
@@ -376,9 +378,18 @@ public:
     // Every registered type, in registration order.
     [[nodiscard]] auto types() const -> std::span<const TypeInfo* const> { return m_ordered; }
 
+    // Checks every registered type, in registration order, and returns the first problem, naming the type: the first
+    // error its builders recorded, a migration from its version or later, or a gap in its migrations (they must run
+    // without one from the lowest up to version - 1; a type may drop its oldest versions). Call it once registration
+    // is finished; TypeBuilder::status still reports a builder's own error as it happens.
+    [[nodiscard]] auto validate() const -> std::expected<void, Error>;
+
 private:
     template<class T>
     friend class TypeBuilder;
+
+    // Keeps `error` for validate if it is the first one recorded for `info`
+    auto recordError(const TypeInfo& info, const Error& error) -> void { m_builderErrors.try_emplace(&info, error); }
 
     // Makes `name` find `info` too. Fails like a registration under that name.
     auto addAlias(std::string_view name, TypeInfo& info) -> std::expected<void, Error>
@@ -415,13 +426,23 @@ private:
     std::vector<const TypeInfo*> m_ordered;
     std::map<std::string, const TypeInfo*, std::less<>> m_byName;
     std::unordered_map<std::type_index, const TypeInfo*> m_byType;
+    std::unordered_map<const TypeInfo*, Error> m_builderErrors; // Each type's first builder error
 };
+
+template<class T>
+auto TypeBuilder<T>::fail(Error error) -> TypeBuilder&
+{
+    m_registry->recordError(*m_info, error);
+    if (m_status)
+        m_status = std::unexpected{ std::move(error) };
+    return *this;
+}
 
 template<class T>
 auto TypeBuilder<T>::alias(std::string_view oldName) -> TypeBuilder&
 {
-    if (auto added = m_registry->addAlias(oldName, *m_info); !added && m_status)
-        m_status = std::unexpected{ added.error() };
+    if (auto added = m_registry->addAlias(oldName, *m_info); !added)
+        return fail(std::move(added.error()));
     return *this;
 }
 }

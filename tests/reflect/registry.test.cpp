@@ -1191,3 +1191,72 @@ TEST_SUITE("reflect::state fields")
         CHECK_FALSE(types.find<Everything>()->findField("real")->state);
     }
 }
+
+TEST_SUITE("reflect::TypeRegistry::validate")
+{
+    TEST_CASE("accepts a registry whose builders all succeeded")
+    {
+        TypeRegistry types;
+        REQUIRE(types.component<Rotator>("Rotator")->field("speed", &Rotator::speed).status().has_value());
+        REQUIRE(types.script<Derived>("Derived")->field("own", &Derived::own).status().has_value());
+        CHECK(types.validate().has_value());
+    }
+
+    TEST_CASE("reports a failed field call after the builder is gone, naming the type")
+    {
+        TypeRegistry types;
+        {
+            auto builder = types.component<Derived>("Derived");
+            REQUIRE(builder.has_value());
+            builder->field("value", &Derived::baseValue).field("value", &Derived::own);
+        }
+
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().code == ErrorCode::DuplicateName);
+        CHECK(validated.error().message.contains("'Derived'"));
+    }
+
+    TEST_CASE("reports a failed alias and metadata that does not fit")
+    {
+        {
+            TypeRegistry types;
+            REQUIRE(types.component<Rotator>("Rotator").has_value());
+            REQUIRE(types.component<Derived>("Derived").has_value());
+            types.component<Base>("Base")->alias("Rotator");
+            CHECK(types.validate().error().code == ErrorCode::DuplicateName);
+        }
+        {
+            TypeRegistry types;
+            REQUIRE(types.component<Rotator>("Rotator").has_value());
+            types.component<Derived>("Derived")->field("own", &Derived::own, { .widget = FieldWidget::Color });
+            const auto validated = types.validate();
+            REQUIRE_FALSE(validated.has_value());
+            CHECK(validated.error().code == ErrorCode::InvalidMeta);
+            CHECK(validated.error().message.contains("'Derived'"));
+        }
+    }
+
+    TEST_CASE("reports a type's first error, also across copies of its builder")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Derived>("Derived");
+        REQUIRE(builder.has_value());
+        auto copy = *builder;
+        builder->field("own", &Derived::own, { .widget = FieldWidget::Color }); // InvalidMeta first
+        copy.field("value", &Derived::baseValue).field("value", &Derived::own); // Then DuplicateName in the copy
+        CHECK(copy.status().error().code == ErrorCode::DuplicateName);
+        CHECK(types.validate().error().code == ErrorCode::InvalidMeta);
+    }
+
+    TEST_CASE("reports the first type with a builder error, in registration order")
+    {
+        TypeRegistry types;
+        REQUIRE(types.component<Rotator>("Rotator").has_value());
+        types.component<Derived>("Derived")->field("own", &Derived::own, { .widget = FieldWidget::Angle, .min = 2.0, .max = 1.0 });
+        types.component<Base>("Base")->fieldAlias("old", "missing");
+        const auto validated = types.validate();
+        REQUIRE_FALSE(validated.has_value());
+        CHECK(validated.error().message.contains("'Derived'"));
+    }
+}

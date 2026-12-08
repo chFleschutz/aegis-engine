@@ -33,6 +33,10 @@
 //         .alias("OmniLight")
 //         .fieldAlias("power", "intensity");
 //
+// A builder keeps its first error in status() and goes on. Once registration is finished, `types.validate()`
+// checks the whole registry: every builder's first error, and migrations that run without a gap up to each type's
+// version. The engine validates its own types and a game's; whoever builds another registry validates it too.
+//
 // Layers (each its own partition):
 //   :error       Error / ErrorCode / makeError / describe.
 //   :value       FieldKind, the type-erased Value, and its text form (toText / fromText).

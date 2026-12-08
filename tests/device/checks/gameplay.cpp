@@ -406,7 +406,8 @@ auto runOnce([[maybe_unused]] const Options& options, int rate, [[maybe_unused]]
     const auto game = aegis::launch::gameModule();
     if (game.registerTypes)
     {
-        if (auto registered = game.registerTypes((*engine)->types()); !registered)
+        auto& types = (*engine)->types();
+        if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
         {
             run.errors.push_back(std::format("registering the {} game's types failed: {}", game.name, reflect::describe(registered.error())));
             return run;
