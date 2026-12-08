@@ -46,13 +46,26 @@ struct Access
     /// @brief Sampled, StorageRead and StorageWrite: the stages accessing the resource, at least one. DepthRead: the
     ///        stages that also sample the depth image, or none for a plain read-only attachment. Other kinds: none.
     rhi::ShaderStage stages;
+    /// @brief ColorAttachment and DepthAttachment: the one layer of a texture the graph creates that the pass writes,
+    ///        through that layer's view (ResourcePool::attachmentView); none: the whole image. Other kinds: none.
+    ///        Barriers still cover the whole image: its state is tracked as one, so passes that each write one layer
+    ///        run one after another, with a barrier between them.
+    std::optional<std::uint32_t> layer;
 
-    constexpr Access(Usage kind, rhi::ShaderStage shaderStages) noexcept :
+    constexpr Access(Usage kind, rhi::ShaderStage shaderStages, std::optional<std::uint32_t> attachmentLayer = std::nullopt) noexcept :
         usage{ kind },
-        stages{ shaderStages }
+        stages{ shaderStages },
+        layer{ attachmentLayer }
     {
         assert((detail::takesStages(kind) || shaderStages == rhi::ShaderStage::None) && "This frame graph access kind takes no shader stages");
         assert((kind == Usage::DepthRead || !detail::takesStages(kind) || shaderStages != rhi::ShaderStage::None) && "This frame graph access kind needs shader stages");
+        assert((!attachmentLayer || kind == Usage::ColorAttachment || kind == Usage::DepthAttachment) && "Only an attachment write names one layer of a frame graph texture");
+    }
+
+    /// @brief The same access, to the layer 'attachmentLayer' alone: access::depthAttachment.onLayer(2).
+    [[nodiscard]] constexpr auto onLayer(std::uint32_t attachmentLayer) const noexcept -> Access
+    {
+        return Access{ usage, stages, attachmentLayer };
     }
 
     auto operator==(const Access&) const -> bool = default;
@@ -114,6 +127,11 @@ struct TextureDesc
     ///        resolution. Ignored with a fixed extent.
     float outputScale{ 1.0f };
     std::uint32_t mipLevels{ 1 };
+    /// @brief More than one: an array texture. Its view (ResourcePool::texture) is Dim2DArray, at any layer count, and
+    ///        it has a view of each layer (ResourcePool::layerView) for the passes that write one (Access::layer); so
+    ///        does a texture with one layer that a declaration names a layer of. FrameGraph::resizeTexture changes the
+    ///        count at run time.
+    std::uint32_t arrayLayers{ 1 };
     /// @brief Usage beyond what the graph accesses imply, e.g. Sampled for mips a pass samples itself.
     rhi::ImageUsage usage{ rhi::ImageUsage::None };
     /// @brief Persistent and History textures are fresh (ResourcePool::isFresh) until a frame has run with
@@ -312,11 +330,13 @@ export namespace aegis::render_graph::detail
     return "Unknown";
 }
 
-/// @brief The access's kind with its stages, e.g. "Sampled(Fragment|Compute)" or "ColorAttachment", for tools, logs
-///        and plan snapshots.
+/// @brief The access's kind with its stages or layer, e.g. "Sampled(Fragment|Compute)", "DepthAttachment(layer 2)" or
+///        "ColorAttachment", for tools, logs and plan snapshots.
 [[nodiscard]] constexpr auto usageName(Access access) -> std::string
 {
     std::string name{ usageName(access.usage) };
+    if (access.layer) // Only attachments name a layer, and they take no stages
+        return std::format("{}(layer {})", name, *access.layer);
     if (access.stages == rhi::ShaderStage::None)
         return name;
     if (access.stages == rhi::ShaderStage::All)

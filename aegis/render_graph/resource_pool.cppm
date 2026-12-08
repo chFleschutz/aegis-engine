@@ -5,6 +5,38 @@ import :error;
 import :resource;
 import aegis.rhi;
 
+export namespace aegis::render_graph::detail
+{
+/// @brief A change of the output's extent (FrameGraph::resized(output)).
+struct OutputResize
+{
+};
+
+/// @brief A change of a scope's extent (FrameGraph::resized(scope, extent)): its index in ResourceDeclarations::scopes.
+struct ScopeResize
+{
+    std::uint32_t scope;
+};
+
+/// @brief A change of one texture's extent and layers (FrameGraph::resizeTexture): the entry creating it.
+struct TextureResize
+{
+    std::uint32_t entry;
+};
+
+using Resize = std::variant<OutputResize, ScopeResize, TextureResize>;
+
+/// @brief The textures the graph creates that a resize recreates, as the entries creating them, in ascending order. An
+///        output resize recreates those that follow the output, outside any scope or in a scope without an extent of
+///        its own; a scope resize those of the scope that follow its extent; a texture resize that texture alone. A
+///        texture a texture resize sized keeps its extent through output and scope resizes.
+/// @param scopeExtents Per scope: its own extent, or none to follow the output.
+/// @param resizedTextures The entries of the textures texture resizes have sized.
+[[nodiscard]] auto recreatedBy(const ResourceDeclarations& declarations, const Resize& resize,
+    std::span<const std::optional<rhi::Extent2D>> scopeExtents, std::span<const std::uint32_t> resizedTextures)
+    -> std::vector<std::uint32_t>;
+}
+
 export namespace aegis::render_graph
 {
 class FrameGraph;
@@ -56,11 +88,19 @@ public:
     /// @brief The storage image slot of the texture's view, for a texture some pass declares with a storage
     ///        usage (Usage::StorageRead or StorageWrite).
     [[nodiscard]] auto storageDescriptor(ResourceId handle) const -> rhi::StorageImageDescriptor;
-    /// @brief A view of mip 'mip' alone of a texture the graph creates with more than one mip, with the bindless
-    ///        descriptors its merged usage allows. Of a history pair: of the image texture() returns. The handle stays
-    ///        valid across a resize, which recreates the view with the texture; a resize to a tiny extent can leave
-    ///        the image fewer mips than declared, so ask the image for its count.
+    /// @brief A view of mip 'mip' alone, across every layer, of a texture the graph creates with more than one mip, with
+    ///        the bindless descriptors its merged usage allows. Of a history pair: of the image texture() returns. The
+    ///        handle stays valid across a resize, which recreates the view with the texture; a resize to a tiny extent
+    ///        can leave the image fewer mips than declared, so ask the image for its count.
     [[nodiscard]] auto mipView(ResourceId handle, std::uint32_t mip) const -> rhi::ImageViewHandle;
+    /// @brief A view of mip 0 of layer 'layer' alone, the attachment a pass writing that layer renders to, of an array
+    ///        texture the graph creates (TextureDesc::arrayLayers), with the bindless descriptors its merged usage allows.
+    ///        Of a history pair: of the image texture() returns. Its handle stays valid across a resize while the layer
+    ///        exists; FrameGraph::resizeTexture can leave fewer layers, so ask the image for its count.
+    [[nodiscard]] auto layerView(ResourceId handle, std::uint32_t layer) const -> rhi::ImageViewHandle;
+    /// @brief The view a declaration renders to: the layer's view (layerView) when its access names a layer
+    ///        (Access::layer), else the texture's view.
+    [[nodiscard]] auto attachmentView(ResourceId handle) const -> rhi::ImageViewHandle;
     [[nodiscard]] auto buffer(ResourceId handle) const -> const rhi::Buffer&;
 
     // Valid only while FrameGraph::execute records a frame: they pick the copy of the frame it records
@@ -88,11 +128,15 @@ public:
 private:
     struct CreatedTexture
     {
-        std::array<rhi::Texture, 2> textures;                      // A history pair has two, every other texture the first
-        std::array<std::vector<rhi::ImageViewHandle>, 2> mipViews; // Per image: a view per mip, for more than one mip
+        std::array<rhi::Texture, 2> textures;                        // A history pair has two, every other texture the first
+        std::array<std::vector<rhi::ImageViewHandle>, 2> mipViews;   // Per image: a view per mip, for more than one mip
+        std::array<std::vector<rhi::ImageViewHandle>, 2> layerViews; // Per image: a view per layer, for an array texture
         Lifetime lifetime;
-        rhi::ImageUsage usage; // The merged usage it was created with, kept to recreate it
-        bool fresh{ true };    // No frame ran since it was created or recreated
+        rhi::ImageUsage usage;                // The merged usage it was created with, kept to recreate it
+        bool array{ false };                  // Declared with several layers, or a declaration names a layer of it
+        std::uint32_t arrayLayers{ 1 };       // The current count
+        std::optional<rhi::Extent2D> resized; // The extent FrameGraph::resizeTexture gave it, which it keeps from then on
+        bool fresh{ true };                   // No frame ran since it was created or recreated
     };
 
     struct ImportedTexture
@@ -123,9 +167,11 @@ private:
     /// @warning The GPU must be idle (the renderer waits when it resizes).
     [[nodiscard]] auto resize(rhi::Extent2D output) -> std::expected<void, Error>;
     /// @brief Gives the scope 'scope' the extent 'extent' and recreates its textures that follow it, like resize.
-    [[nodiscard]] auto resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>;
-    /// @brief Recreates the textures without an extent of their own whose scope (none: unscoped) 'inScope' accepts.
-    [[nodiscard]] auto recreateFollowing(const std::function<bool(std::optional<std::uint32_t>)>& inScope) -> std::expected<void, Error>;
+    [[nodiscard]] auto resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>; /// @brief Gives the created texture entry 'entry' the extent 'extent' and 'arrayLayers' layers, which it keeps
+    ///        through later resizes of the output and of its scope, and recreates it like resize.
+    [[nodiscard]] auto resizeTexture(std::uint32_t entry, rhi::Extent2D extent, std::uint32_t arrayLayers) -> std::expected<void, Error>;
+    /// @brief Recreates the textures the resize 'resize' changes (detail::recreatedBy).
+    [[nodiscard]] auto recreate(const detail::Resize& resize) -> std::expected<void, Error>;
     /// @brief Before recording the frame of slot 'frameIndex', once the renderer has waited for the slot: the per-frame
     ///        buffer accessors pick its copy, and the buffers read from the host are read.
     auto beginFrame(std::uint32_t frameIndex) -> void;
@@ -135,8 +181,9 @@ private:
     auto bind(ResourceId handle, rhi::ImageViewHandle view) -> void;
     auto bind(ResourceId handle, rhi::BufferHandle buffer) -> void;
     [[nodiscard]] auto actual(ResourceId handle) const -> std::uint32_t;
-    /// @brief Creates, recreates or frees the mip views of the created texture entry 'entry' to match its images' mips.
-    [[nodiscard]] auto updateMipViews(std::uint32_t entry) -> std::expected<void, Error>;
+    /// @brief Creates, recreates or frees the mip and layer views of the created texture entry 'entry' to match its
+    ///        images' mips and layers.
+    [[nodiscard]] auto updateViews(std::uint32_t entry) -> std::expected<void, Error>;
     /// @brief Which of a created texture's images is current, or with 'previous' the previous frame's.
     [[nodiscard]] auto imageIndex(const CreatedTexture& created, bool previous) const -> std::size_t;
     /// @brief The image of the created or imported entry 'entry'; of a history pair the current one, or with
@@ -144,8 +191,8 @@ private:
     [[nodiscard]] auto textureAt(std::uint32_t entry, bool previous) const -> const rhi::Texture&;
     /// @brief Whether the created entry 'entry' is a fresh persistent texture or history pair.
     [[nodiscard]] auto isFreshAt(std::uint32_t entry) const -> bool;
-    /// @brief The description of the texture entry 'entry' at the current output extent.
-    [[nodiscard]] auto textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> rhi::Texture::Desc;
+    /// @brief The description of the texture entry 'entry', created as 'created' says, at the current extents.
+    [[nodiscard]] auto textureDesc(std::uint32_t entry, const CreatedTexture& created) const -> rhi::Texture::Desc;
 
     rhi::Device& m_device;
     const ResourceDeclarations& m_declarations;
@@ -154,6 +201,7 @@ private:
     std::vector<std::optional<rhi::Extent2D>> m_scopeExtents;                                                            // Per scope: its own extent, or none to follow the output
     std::vector<std::uint32_t> m_targets;                                                                                // Per entry: the entry creating its resource
     std::vector<bool> m_previous;                                                                                        // Per entry: it reads the previous frame's image of a history pair
+    std::vector<std::optional<std::uint32_t>> m_layers;                                                                  // Per entry: the layer its access writes (Access::layer)
     std::vector<std::variant<std::monostate, CreatedTexture, CreatedBuffer, ImportedTexture, ImportedBuffer>> m_created; // Per entry
     std::uint32_t m_frame{ 0 };                                                                                          // Frames recorded; its parity picks the current image of a history pair
     std::optional<std::uint32_t> m_frameIndex;                                                                           // The slot of the frame being recorded, between beginFrame and endFrame

@@ -101,6 +101,14 @@ auto FrameGraph::resized(std::string_view scope, rhi::Extent2D extent) -> std::e
     return m_pool.resize(*index, extent);
 }
 
+auto FrameGraph::resizeTexture(std::string_view name, rhi::Extent2D extent, std::uint32_t arrayLayers) -> std::expected<void, Error>
+{
+    const auto found = m_declarations.find(name);
+    if (!found || !std::holds_alternative<TextureDesc>(m_declarations.entries()[found->index].info))
+        return makeError(ErrorCode::InvalidGraph, std::format("The frame graph creates no texture '{}'", name));
+    return m_pool.resizeTexture(found->index, extent, arrayLayers);
+}
+
 auto FrameGraph::prepare() -> std::expected<void, Error>
 {
     for (const auto index : m_order)

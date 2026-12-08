@@ -30,10 +30,13 @@ ResourcePool::~ResourcePool()
     {
         if (const auto* texture = std::get_if<CreatedTexture>(&created))
         {
-            for (const auto& views : texture->mipViews)
+            for (const auto* perImage : { &texture->mipViews, &texture->layerViews })
             {
-                for (const auto view : views)
-                    m_device.free(view);
+                for (const auto& views : *perImage)
+                {
+                    for (const auto view : views)
+                        m_device.free(view);
+                }
             }
             for (const auto& image : texture->textures)
             {
@@ -83,38 +86,77 @@ auto ResourcePool::mipView(ResourceId handle, std::uint32_t mip) const -> rhi::I
     return views[mip];
 }
 
-auto ResourcePool::updateMipViews(std::uint32_t entry) -> std::expected<void, Error>
+auto ResourcePool::layerView(ResourceId handle, std::uint32_t layer) const -> rhi::ImageViewHandle
+{
+    const auto* created = std::get_if<CreatedTexture>(&m_created[actual(handle)]);
+    assert(created && "Frame graph resource is not a texture the graph creates");
+    const auto& views = created->layerViews[imageIndex(*created, m_previous[handle.index])];
+    assert(layer < views.size() && "The frame graph texture has no view of this layer (it is no array texture, or has fewer layers)");
+    return views[layer];
+}
+
+auto ResourcePool::attachmentView(ResourceId handle) const -> rhi::ImageViewHandle
+{
+    if (const auto layer = m_layers[handle.index])
+        return layerView(handle, *layer);
+    return texture(handle).view;
+}
+
+auto ResourcePool::updateViews(std::uint32_t entry) -> std::expected<void, Error>
 {
     auto& created = std::get<CreatedTexture>(m_created[entry]);
     const auto& declared = m_declarations.entries()[entry];
-    if (std::get<TextureDesc>(declared.info).mipLevels <= 1)
-        return {};
-    for (std::size_t i = 0; i < (created.lifetime == Lifetime::History ? 2u : 1u); ++i)
-    {
-        const auto& image = m_device.get(created.textures[i].image);
-        auto& views = created.mipViews[i];
-        // A recreated image can have fewer mips than the old one (a tiny extent clamps the chain).
-        while (views.size() > image.mipLevels())
+    const bool mips = std::get<TextureDesc>(declared.info).mipLevels > 1;
+    // Creates, replaces or frees 'views' so there is one per index below 'count', with the description 'descAt' gives.
+    const auto update = [&](std::vector<rhi::ImageViewHandle>& views, rhi::ImageHandle image, std::uint32_t count,
+                            std::string_view kind, const auto& descAt) -> std::expected<void, Error> {
+        // A recreated image can have fewer mips (a tiny extent clamps the chain) or layers than the old one.
+        while (views.size() > count)
         {
             m_device.free(views.back());
             views.pop_back();
         }
-        for (std::uint32_t mip = 0; mip < image.mipLevels(); ++mip)
+        for (std::uint32_t index = 0; index < count; ++index)
         {
-            const auto name = std::format("{}Mip{}", declared.name, mip);
-            const rhi::ImageView::Desc desc{
-                .name = name,
-                .range = { .baseMipLevel = mip, .mipLevelCount = 1 },
-                .usage = created.usage,
-            };
-            auto view = mip < views.size() ? m_device.replace(views[mip], created.textures[i].image, desc)
-                                           : m_device.createImageView(created.textures[i].image, desc);
+            const auto name = std::format("{}{}{}", declared.name, kind, index);
+            const rhi::ImageView::Desc desc = descAt(name, index);
+            auto view = index < views.size() ? m_device.replace(views[index], image, desc)
+                                             : m_device.createImageView(image, desc);
             if (!view)
                 return makeError(ErrorCode::ResourceCreationFailed,
-                    std::format("Failed to create a mip view of frame graph texture '{}'", declared.name), view.error());
-            if (mip == views.size())
+                    std::format("Failed to create a {} view of frame graph texture '{}'", kind, declared.name), view.error());
+            if (index == views.size())
                 views.push_back(*view);
         }
+        return {};
+    };
+
+    for (std::size_t i = 0; i < (created.lifetime == Lifetime::History ? 2u : 1u); ++i)
+    {
+        const auto image = created.textures[i].image;
+        const auto& info = m_device.get(image);
+        // A view of each mip spans every layer, an array as the texture's own view is.
+        const auto viewType = created.array ? std::optional{ rhi::ImageViewType::Dim2DArray } : std::nullopt;
+        auto mipViews = update(created.mipViews[i], image, mips ? info.mipLevels() : 0, "Mip", [&](std::string_view name, std::uint32_t mip) {
+            return rhi::ImageView::Desc{
+                .name = name,
+                .type = viewType,
+                .range = { .baseMipLevel = mip, .mipLevelCount = 1, .arrayLayerCount = info.arrayLayers() },
+                .usage = created.usage,
+            };
+        });
+        if (!mipViews)
+            return mipViews;
+        // An attachment view of each layer, of mip 0: one layer is 2D.
+        auto layerViews = update(created.layerViews[i], image, created.array ? info.arrayLayers() : 0, "Layer", [&](std::string_view name, std::uint32_t layer) {
+            return rhi::ImageView::Desc{
+                .name = name,
+                .range = { .baseMipLevel = 0, .mipLevelCount = 1, .baseArrayLayer = layer, .arrayLayerCount = 1 },
+                .usage = created.usage,
+            };
+        });
+        if (!layerViews)
+            return layerViews;
     }
     return {};
 }
@@ -296,16 +338,20 @@ auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc,
     return CreatedBuffer{ .buffer = *buffer, .stride = stride, .usage = usage, .memory = memory, .size = desc.size };
 }
 
-auto ResourcePool::textureDesc(std::uint32_t entry, rhi::ImageUsage usage) const -> rhi::Texture::Desc
+auto ResourcePool::textureDesc(std::uint32_t entry, const CreatedTexture& created) const -> rhi::Texture::Desc
 {
     const auto& declared = m_declarations.entries()[entry];
     const auto& desc = std::get<TextureDesc>(declared.info);
+    const auto extent = created.resized.value_or(detail::textureExtent(desc, declared.scope ? scopeExtent(*declared.scope) : m_output));
     return {
         .name = declared.name,
-        .extent = rhi::Extent3D{ detail::textureExtent(desc, declared.scope ? scopeExtent(*declared.scope) : m_output) },
+        .extent = rhi::Extent3D{ extent },
         .format = desc.format,
-        .usage = usage,
+        .usage = created.usage,
         .mipLevels = desc.mipLevels,
+        .arrayLayers = created.arrayLayers,
+        // An array stays one at a single layer, so shaders keep sampling it as one.
+        .viewType = created.array ? std::optional{ rhi::ImageViewType::Dim2DArray } : std::nullopt,
     };
 }
 
@@ -318,34 +364,45 @@ auto ResourcePool::scopeExtent(std::uint32_t scope) const -> rhi::Extent2D
 auto ResourcePool::resize(rhi::Extent2D output) -> std::expected<void, Error>
 {
     m_output = output;
-    // Textures of a scope with an extent of its own don't follow the output.
-    return recreateFollowing([this](std::optional<std::uint32_t> scope) { return !scope || !m_scopeExtents[*scope]; });
+    return recreate(detail::OutputResize{});
 }
 
 auto ResourcePool::resize(std::uint32_t scope, rhi::Extent2D extent) -> std::expected<void, Error>
 {
     assert(scope < m_scopeExtents.size() && "Invalid frame graph scope, or used before compile");
     m_scopeExtents[scope] = extent;
-    return recreateFollowing([scope](std::optional<std::uint32_t> of) { return of == scope; });
+    return recreate(detail::ScopeResize{ scope });
 }
 
-auto ResourcePool::recreateFollowing(const std::function<bool(std::optional<std::uint32_t>)>& inScope) -> std::expected<void, Error>
+auto ResourcePool::resizeTexture(std::uint32_t entry, rhi::Extent2D extent, std::uint32_t arrayLayers) -> std::expected<void, Error>
 {
+    assert(arrayLayers > 0 && extent.x > 0 && extent.y > 0 && "A frame graph texture has at least one layer and texel");
+    auto& created = std::get<CreatedTexture>(m_created[entry]);
+    created.resized = extent;
+    created.arrayLayers = arrayLayers;
+    return recreate(detail::TextureResize{ entry });
+}
+
+auto ResourcePool::recreate(const detail::Resize& resize) -> std::expected<void, Error>
+{
+    std::vector<std::uint32_t> resized;
     for (std::uint32_t i = 0; i < m_created.size(); ++i)
     {
-        auto* created = std::get_if<CreatedTexture>(&m_created[i]);
-        const auto& entry = m_declarations.entries()[i];
-        if (!created || !detail::followsOutput(std::get<TextureDesc>(entry.info)) || !inScope(entry.scope))
-            continue;
-        for (std::size_t image = 0; image < (created->lifetime == Lifetime::History ? 2u : 1u); ++image)
+        if (const auto* created = std::get_if<CreatedTexture>(&m_created[i]); created && created->resized)
+            resized.push_back(i);
+    }
+    for (const auto i : detail::recreatedBy(m_declarations, resize, m_scopeExtents, resized))
+    {
+        auto& created = std::get<CreatedTexture>(m_created[i]);
+        for (std::size_t image = 0; image < (created.lifetime == Lifetime::History ? 2u : 1u); ++image)
         {
-            if (auto recreated = rhi::recreateTexture(m_device, created->textures[image], textureDesc(i, created->usage)); !recreated)
+            if (auto recreated = rhi::recreateTexture(m_device, created.textures[image], textureDesc(i, created)); !recreated)
                 return makeError(ErrorCode::ResourceCreationFailed,
                     std::format("Failed to recreate frame graph texture '{}'", m_declarations.entries()[i].name), recreated.error());
         }
-        if (auto views = updateMipViews(i); !views)
+        if (auto views = updateViews(i); !views)
             return views;
-        created->fresh = true; // The new images hold nothing of the previous frame
+        created.fresh = true; // The new images hold nothing of the previous frame
     }
     return {};
 }
@@ -355,10 +412,15 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
     const auto entries = m_declarations.entries();
     m_targets.clear();
     m_previous.clear();
-    for (const auto& planned : plan.entries)
+    m_layers.clear();
+    std::vector<bool> layered(entries.size(), false); // Per created entry: a declaration names a layer of it
+    for (std::uint32_t i = 0; i < entries.size(); ++i)
     {
-        m_targets.push_back(planned.target);
-        m_previous.push_back(planned.previous);
+        m_targets.push_back(plan.entries[i].target);
+        m_previous.push_back(plan.entries[i].previous);
+        m_layers.push_back(entries[i].access.layer);
+        if (entries[i].access.layer)
+            layered[plan.entries[i].target] = true;
     }
     m_scopeExtents.clear();
     for (const auto& scope : m_declarations.scopes())
@@ -370,15 +432,21 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
         if (const auto* desc = std::get_if<TextureDesc>(&entry.info))
         {
             // Stored image by image, so the destructor frees the first of a pair whose second failed.
-            auto& created = m_created[i].emplace<CreatedTexture>(CreatedTexture{ .lifetime = desc->lifetime, .usage = plan.entries[i].imageUsage });
+            assert(desc->arrayLayers > 0 && "A frame graph texture has at least one layer");
+            auto& created = m_created[i].emplace<CreatedTexture>(CreatedTexture{
+                .lifetime = desc->lifetime,
+                .usage = plan.entries[i].imageUsage,
+                .array = desc->arrayLayers > 1 || layered[i],
+                .arrayLayers = desc->arrayLayers,
+            });
             for (std::size_t image = 0; image < (desc->lifetime == Lifetime::History ? 2u : 1u); ++image)
             {
-                auto texture = rhi::createTexture(m_device, textureDesc(i, plan.entries[i].imageUsage));
+                auto texture = rhi::createTexture(m_device, textureDesc(i, created));
                 if (!texture)
                     return makeError(ErrorCode::ResourceCreationFailed, std::format("Failed to create frame graph texture '{}'", entry.name), texture.error());
                 created.textures[image] = *texture;
             }
-            if (auto views = updateMipViews(i); !views)
+            if (auto views = updateViews(i); !views)
                 return views;
         }
         else if (std::holds_alternative<ImportedTextureDesc>(entry.info))
@@ -402,5 +470,33 @@ auto ResourcePool::createResources(const GraphPlan& plan) -> std::expected<void,
         }
     }
     return {};
+}
+}
+
+namespace aegis::render_graph::detail
+{
+auto recreatedBy(const ResourceDeclarations& declarations, const Resize& resize,
+    std::span<const std::optional<rhi::Extent2D>> scopeExtents, std::span<const std::uint32_t> resizedTextures)
+    -> std::vector<std::uint32_t>
+{
+    const auto entries = declarations.entries();
+    std::vector<std::uint32_t> recreated;
+    for (std::uint32_t i = 0; i < entries.size(); ++i)
+    {
+        const auto* desc = std::get_if<TextureDesc>(&entries[i].info);
+        if (!desc)
+            continue;
+        const auto scope = entries[i].scope;
+        // A texture with an extent of its own, declared or from a texture resize, follows neither the output nor its scope.
+        const bool follows = followsOutput(*desc) && !std::ranges::contains(resizedTextures, i);
+        const bool recreates = core::match(
+            resize,
+            [&](OutputResize) { return follows && (!scope || !scopeExtents[*scope]); },
+            [&](ScopeResize resized) { return follows && scope == resized.scope; },
+            [&](TextureResize resized) { return i == resized.entry; });
+        if (recreates)
+            recreated.push_back(i);
+    }
+    return recreated;
 }
 }

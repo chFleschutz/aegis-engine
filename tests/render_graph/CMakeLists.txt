@@ -1,6 +1,7 @@
 aegis_add_test(
     render_graph
     SOURCES
+        array_layers.test.cpp
         declarations.test.cpp
         error.test.cpp
         frustum.test.cpp
