@@ -105,9 +105,10 @@ scene-less game's twin already covers. Local `ctest` runs them and writes their 
 ### What CI covers
 
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
-Vulkan driver, with validation, except `golden` and `slow`. They build the `linux-clang-dev` preset
-(Debug with optimisation: asserts and validation stay on, and the runs take about half as long). The tests share the `gpu` lock and run one at a
-time, so they are split over four jobs that run in parallel (`.github/workflows/build.yml`):
+Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
+lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
+share the `gpu` lock and run one at a time, so they are split over four jobs that run in parallel
+(`.github/workflows/build.yml`):
 - `games`: the game executables (`-L game -LE slow`),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
   scene of 1024 lights on both paths, the gameplay scene) (`-L long -LE "golden|game"`),
