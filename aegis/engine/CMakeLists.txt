@@ -10,6 +10,7 @@ target_link_libraries(
     PUBLIC
         aegis-asset-library
         aegis-assets
+        aegis-assets-data # UiCanvas names its document by an AssetRef
         aegis-audio # aegis.engine re-exports it: Engine::audio, and scripts play sounds
         aegis-core
         aegis-math # aegis.game re-exports it
@@ -25,6 +26,8 @@ target_link_libraries(
         aegis-world
         aegis-scripting
         aegis-serialize
+        aegis-ui # aegis.game re-exports it: scripts reach a canvas's controls
+        aegis-ui-render # Presentation owns the canvas passes' source and glyph atlases
 )
 
 target_link_libraries(
@@ -36,10 +39,22 @@ target_link_libraries(
 
 target_sources(
     aegis-engine
-    PRIVATE engine.cpp presentation.cpp project_file.cpp scene_defaults.cpp scene_description.cpp
+    PRIVATE
+        engine.cpp
+        presentation.cpp
+        project_file.cpp
+        scene_defaults.cpp
+        scene_description.cpp
+        ui_canvas.cpp
     PUBLIC
         FILE_SET CXX_MODULES
-            FILES engine.cppm game.cppm project_file.cppm scene_defaults.cppm scene_description.cppm
+            FILES
+                engine.cppm
+                game.cppm
+                project_file.cppm
+                scene_defaults.cppm
+                scene_description.cppm
+                ui_canvas.cppm
 )
 
 if(UNIX AND NOT APPLE)

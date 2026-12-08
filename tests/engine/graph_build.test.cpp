@@ -5,6 +5,7 @@ import aegis.engine;
 import aegis.render_graph;
 import aegis.render_passes;
 import aegis.rhi;
+import aegis.ui.render;
 
 // The engine's frame graph as buildFrameGraph declares it, with a game's and a shell's passes, planned with no
 // device.
@@ -121,6 +122,41 @@ TEST_SUITE("engine::buildFrameGraph")
         CHECK(position(names, "Main/Game Overlay") < position(names, "Main/Shell Overlay"));
         CHECK(position(names, "Main/Shell Overlay") < position(names, "UI"));
         CHECK(position(names, "UI") < position(names, "Present"));
+    }
+
+    TEST_CASE("each main view draws its canvases after the game's passes and before the shell's")
+    {
+        GraphBuilder builder;
+        OverlayShell shell;
+        const aegis::GraphBuild game = [](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+            addScenePasses(graph, desc, view);
+            graph.add<OverlayPass>("Game Overlay");
+        };
+        const aegis::ui::CanvasSource source;
+        aegis::ui::GlyphAtlasImages atlases;
+        const aegis::CanvasPassSources canvases{ .source = source, .atlases = atlases };
+        buildFrameGraph(builder,
+            {
+                .scene = scene,
+                .pipelines = pipelines,
+                .settings = settings,
+                .gpuDriven = false,
+                .targetFormat = targetFormat,
+                .ui = true,
+                .views = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } } }),
+                .shownViews = true,
+            },
+            game, shell, &canvases);
+
+        const auto names = plannedNames(builder);
+        for (const std::string_view view : { "Edit", "Play" })
+        {
+            CAPTURE(view);
+            const auto canvas = position(names, std::format("{}/Canvas", view));
+            CHECK(position(names, std::format("{}/Game Overlay", view)) < canvas);
+            CHECK(canvas < position(names, std::format("{}/Shell Overlay", view)));
+        }
+        CHECK(position(names, "Play/Shell Overlay") < position(names, "UI"));
     }
 
     TEST_CASE("a game's hook replaces the scene passes")

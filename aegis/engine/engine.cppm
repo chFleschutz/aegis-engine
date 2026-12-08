@@ -17,6 +17,10 @@ import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
 import aegis.scripting;
+import aegis.ui;
+import aegis.ui.render;
+
+export import :ui_canvas;
 
 export namespace aegis
 {
@@ -269,6 +273,10 @@ public:
     [[nodiscard]] auto frameScene() -> render_passes::FrameSceneSource& { return m_frameScene; }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
     [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return *m_pipelines; }
+    /// @brief Where the canvas passes read the frame's canvases: bind each frame's before the graph prepares.
+    [[nodiscard]] auto canvasSource() -> ui::CanvasSource& { return m_canvasSource; }
+    /// @brief The images of the glyph atlases the canvas passes draw with, which every view's pass shares.
+    [[nodiscard]] auto glyphAtlases() -> ui::GlyphAtlasImages& { return m_glyphAtlases; }
 
 private:
     struct Textures; // The registrations, kept out of this interface
@@ -292,6 +300,9 @@ private:
     // What the frame graph reads, which outlives every graph: a rebuild creates no pipelines and keeps the settings
     // the renderer panel edits.
     render_passes::FrameSceneSource m_frameScene;
+    // The canvases each frame binds, and the glyph atlases' images, which every view's canvas pass shares
+    ui::CanvasSource m_canvasSource;
+    ui::GlyphAtlasImages m_glyphAtlases;
     std::unique_ptr<render_passes::PipelineLibrary> m_pipelines{ std::make_unique<render_passes::PipelineLibrary>() };
     render_passes::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
@@ -391,13 +402,21 @@ public:
 /// @brief Declares the passes that render the scene, in place of the engine's (GameModule::buildGraph).
 using GraphBuild = std::function<void(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)>;
 
+/// @brief What the canvas passes (ui::CanvasPass) draw from: both belong to whoever builds the graph and outlive it.
+struct CanvasPassSources
+{
+    const ui::CanvasSource& source;
+    ui::GlyphAtlasImages& atlases;
+};
+
 /// @brief Declares the frame graph's passes in the engine's order: the passes the views share
 ///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the spot shadow views
 ///        first), in its scope, for a main view the game's ('game', or render_passes::addScenePasses if it
-///        is empty) and the shell's (Shell::buildGraph), and for a shadow view the engine's
-///        (render_passes::addShadowPasses); then the output passes (render_passes::addOutputPasses).
+///        is empty), with 'canvases' a ui::CanvasPass drawing the view's canvases, and the shell's (Shell::buildGraph),
+///        and for a shadow view the engine's (render_passes::addShadowPasses); then the output passes
+///        (render_passes::addOutputPasses).
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
-    Shell& shell) -> void;
+    Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
 /// @brief parseArgs plus Engine::create for a 'main': a failure is logged and comes back as the exit code
 ///        to return (exitUsage for a bad command line, exitFailure when the engine can't start). The shell's options
@@ -661,6 +680,7 @@ private:
     std::unique_ptr<Gpu> m_gpu;
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
+    std::unique_ptr<CanvasFrameBuilder> m_canvasFrames; // Each frame's canvases; its draw lists hold assets
     // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
     // assets' imports).
     core::JobSystem m_jobs;
