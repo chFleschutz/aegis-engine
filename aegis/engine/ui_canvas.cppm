@@ -1,6 +1,8 @@
 // aegis.engine:ui_canvas: UI documents on screen (docs/adr/0016-own-retained-ui-for-games-and-editor.md). The UiCanvas
 // component names a UI document, the canvas system makes its control tree, and the engine lays the trees out and draws
-// them on every main view through the canvas pass. aegis.ui stays free of the world; the engine joins the two.
+// them on every main view through the canvas pass. The engine also routes the game's input to the canvases of the world
+// it shows (routeCanvasInput), and the canvas system turns what the controls did into world events for scripts (the
+// ControlPressed family). aegis.ui stays free of the world; the engine joins the two.
 export module aegis.engine:ui_canvas;
 
 import std;
@@ -76,6 +78,87 @@ private:
     Instance m_instance;
 };
 
+/// @brief A Button of a canvas was pressed (ui::ControlEventKind::Pressed): a world event, which scripts read in the
+///        update after the one the canvas system emitted it in (ScriptContext::events). A script finds the control
+///        through the canvas: `registry.get<UiCanvas>(event.canvas).tree()->find(event.path)`.
+struct ControlPressed
+{
+    world::Entity canvas;  ///< The entity whose UiCanvas holds the control
+    ui::ControlId control; ///< The control's ID
+    std::string path;      ///< The control's control path ("Panel/Press")
+};
+
+/// @brief A control of a canvas changed its value (ui::ControlEventKind::ValueChanged): a Slider's new value, or 1 for
+///        a checked CheckBox and 0 for an unchecked one. A world event, as ControlPressed is.
+struct ControlValueChanged
+{
+    world::Entity canvas;
+    ui::ControlId control;
+    std::string path;
+    float value{ 0.0f };
+};
+
+/// @brief Escape went to a canvas that is modal or holds the focus (ui::ControlEventKind::Cancel), as when a pause menu
+///        closes. A world event, as ControlPressed is.
+struct CanvasCancelled
+{
+    world::Entity canvas;
+};
+
+/// @brief A world event of a canvas, as routeCanvasInput returns it.
+using CanvasEvent = std::variant<ControlPressed, ControlValueChanged, CanvasCancelled>;
+
+/// @brief A canvas as routeCanvasInput sees it.
+struct CanvasInputTarget
+{
+    world::Entity entity;
+    ui::ControlTree* tree{ nullptr }; ///< Not null
+    std::int32_t sortOrder{ 0 };
+    bool visible{ true };
+};
+
+/// @brief What the canvases did with one frame of input (routeCanvasInput).
+struct CanvasInputResult
+{
+    /// @brief A canvas took the pointer (ui::InputResult::pointerConsumed): the game doesn't see its buttons.
+    bool pointerConsumed{ false };
+    /// @brief A canvas took the keyboard (ui::InputResult::keyboardConsumed): the game doesn't see the keys.
+    bool keyboardConsumed{ false };
+    /// @brief The world events of what the controls did, the top canvas's first, each canvas's in the order it happened.
+    std::vector<CanvasEvent> events;
+};
+
+/// @brief Feeds one frame of input to the visible canvases of 'canvases' (in any order), from the top down: by sort
+///        order, then entity, the reverse of the order they draw in. 'frame' has its cursor in the pixels of the view
+///        that shows the game, of 'viewSize' pixels; each tree gets it in its own pixels, scaled by its root's size at
+///        the last layout (none for a tree not laid out yet, or a cursor outside the tree). The first canvas that takes
+///        the pointer takes it from the canvases below it, which get no cursor and no buttons; the first that takes
+///        the keyboard takes the keys from them. A hidden canvas takes nothing and gets nothing.
+/// @return What they consumed, and their events, each control's with its control path.
+[[nodiscard]] auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::InputFrame& frame, math::Float2 viewSize)
+    -> CanvasInputResult;
+
+/// @brief The control path of 'control' (ui::ControlTree::find takes it): the names of the control and its ancestors
+///        below the root, joined by '/'; empty for the root.
+[[nodiscard]] auto controlPath(const ui::Control& control) -> std::string;
+
+/// @brief The game's input for one world's canvases this frame, and what they consumed. The engine fills it before the
+///        worlds update and keeps what the canvases consumed from the scripts (Shell::inputCapture's merge); the canvas
+///        system of the world it names routes it (routeCanvasInput) and emits the events.
+struct CanvasInput
+{
+    /// @brief The world whose canvases take the input this frame (the shown world, when it plays), by its registry;
+    ///        null for none. The canvas system that routes it clears it.
+    const world::Registry* target{ nullptr };
+    /// @brief The frame, its cursor in the pixels of the view that shows the game.
+    ui::InputFrame frame;
+    /// @brief That view's size in pixels.
+    math::Float2 viewSize;
+    /// @brief What the canvases consumed when they last took input (its events stay empty); the engine clears it in a
+    ///        frame in which no canvas takes input.
+    CanvasInputResult consumed;
+};
+
 /// @brief Registers UiCanvas (see world::registerComponent), so a scene file saves it and the editor shows it.
 [[nodiscard]] auto registerUiCanvas(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
@@ -89,13 +172,16 @@ private:
 ///        (one set by ID) is requested; the assets the tree's controls name (themes, textures) are requested through the
 ///        library. A document that can't be instantiated is logged once and shows nothing. Runs in edit mode too, so
 ///        the editor's viewport shows canvases, and before the game's systems, so scripts find this frame's tree.
+///        When 'input' names its world, it then routes the input to the canvases (routeCanvasInput) and emits their
+///        events into the world, which scripts read in the next update.
 class UiCanvasSystem : public world::System
 {
 public:
-    /// @brief 'assets' and 'types' must outlive the system.
-    UiCanvasSystem(AssetLibrary& assets, const reflect::TypeRegistry& types) :
+    /// @brief 'assets', 'types' and 'input' (null for none) must outlive the system.
+    UiCanvasSystem(AssetLibrary& assets, const reflect::TypeRegistry& types, CanvasInput* input = nullptr) :
         m_assets{ assets },
-        m_types{ types }
+        m_types{ types },
+        m_input{ input }
     {
     }
 
@@ -108,8 +194,12 @@ private:
     // Makes the tree of 'canvas' from 'document' if it can, requesting what the controls name
     void build(UiCanvas& canvas, const serialize::UiDocument& document);
 
+    // Routes the input to the canvases of 'registry' and emits their events
+    void routeInput(world::Registry& registry);
+
     AssetLibrary& m_assets;
     const reflect::TypeRegistry& m_types;
+    CanvasInput* m_input;
 };
 
 /// @brief Lays out and draws a world's visible canvases on each main view, for the canvas passes: what the engine binds

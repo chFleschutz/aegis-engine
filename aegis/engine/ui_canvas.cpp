@@ -50,6 +50,34 @@ void requestThemeAssets(AssetLibrary& assets, ui::Theme& theme)
     }
 }
 
+// 'cursor', in the pixels of a view of 'viewSize', in the pixels of 'tree' (its root's rectangle at the last layout);
+// none outside the tree, and for a tree not laid out yet
+auto treeCursor(std::optional<math::Float2> cursor, const ui::ControlTree& tree, math::Float2 viewSize) -> std::optional<math::Float2>
+{
+    const auto size = tree.root().rect().size;
+    if (!cursor || size.x <= 0.0f || size.y <= 0.0f || viewSize.x <= 0.0f || viewSize.y <= 0.0f)
+        return std::nullopt;
+    const math::Float2 position{ cursor->x * size.x / viewSize.x, cursor->y * size.y / viewSize.y };
+    if (position.x < 0.0f || position.y < 0.0f || position.x >= size.x || position.y >= size.y)
+        return std::nullopt;
+    return position;
+}
+
+// The world event of 'event', which a control of the canvas 'canvas' caused
+auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event) -> CanvasEvent
+{
+    const auto* control = canvas.tree->find(event.control);
+    auto path = control ? controlPath(*control) : std::string{};
+    switch (event.kind)
+    {
+    case ui::ControlEventKind::Pressed: return ControlPressed{ .canvas = canvas.entity, .control = event.control, .path = std::move(path) };
+    case ui::ControlEventKind::ValueChanged:
+        return ControlValueChanged{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .value = event.value };
+    case ui::ControlEventKind::Cancel: return CanvasCancelled{ .canvas = canvas.entity };
+    }
+    std::unreachable();
+}
+
 // Requests what 'control' and its subtree name by an ID without a slot (a theme, a texture), through each control's
 // registered type
 void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& types, ui::Control& control)
@@ -59,6 +87,59 @@ void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& typ
     for (const auto& child : control.children())
         requestControlAssets(assets, types, *child);
 }
+}
+
+auto controlPath(const ui::Control& control) -> std::string
+{
+    std::vector<const std::string*> names;
+    for (const auto* each = &control; each->parent(); each = each->parent())
+        names.push_back(&each->name());
+    std::string path;
+    for (auto name = names.rbegin(); name != names.rend(); ++name)
+    {
+        if (name != names.rbegin())
+            path += '/';
+        path += **name;
+    }
+    return path;
+}
+
+auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::InputFrame& frame, math::Float2 viewSize)
+    -> CanvasInputResult
+{
+    std::vector<const CanvasInputTarget*> fromTop;
+    for (const auto& canvas : canvases)
+    {
+        if (canvas.visible && canvas.tree)
+            fromTop.push_back(&canvas);
+    }
+    // The reverse of the draw order (CanvasFrameBuilder::build): the canvas drawn last is on top
+    std::ranges::sort(fromTop, std::greater{}, [](const CanvasInputTarget* canvas) { return std::pair{ canvas->sortOrder, std::to_underlying(canvas->entity.id()) }; });
+
+    CanvasInputResult result;
+    for (const auto* canvas : fromTop)
+    {
+        ui::InputFrame own = frame;
+        own.cursor = treeCursor(frame.cursor, *canvas->tree, viewSize);
+        if (result.pointerConsumed)
+        {
+            own.cursor.reset();
+            own.primaryDown = false;
+            own.primaryPressed = false;
+            own.primaryReleased = false;
+        }
+        if (result.keyboardConsumed)
+        {
+            own.keysPressed = ui::InputKey::None;
+            own.shiftDown = false;
+        }
+        const auto handled = canvas->tree->handleInput(own);
+        result.pointerConsumed = result.pointerConsumed || handled.pointerConsumed;
+        result.keyboardConsumed = result.keyboardConsumed || handled.keyboardConsumed;
+        for (const auto& event : handled.events)
+            result.events.push_back(canvasEvent(*canvas, event));
+    }
+    return result;
 }
 
 auto registerUiCanvas(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -153,6 +234,24 @@ void UiCanvasSystem::onUpdate(world::Registry& registry, float /*deltaSeconds*/)
             instance.tree->setModal(canvas.modal);
         }
     }
+    // Once the trees are this frame's, so the scripts, which run after, see what the input did to them
+    if (m_input && m_input->target == &registry)
+        routeInput(registry);
+}
+
+void UiCanvasSystem::routeInput(world::Registry& registry)
+{
+    std::vector<CanvasInputTarget> canvases;
+    for (auto&& [entity, canvas] : registry.view<UiCanvas>().each())
+    {
+        if (canvas.tree())
+            canvases.push_back({ .entity = world::Entity{ entity }, .tree = canvas.tree(), .sortOrder = canvas.sortOrder, .visible = canvas.visible });
+    }
+    auto routed = routeCanvasInput(canvases, m_input->frame, m_input->viewSize);
+    for (auto& event : routed.events)
+        std::visit([&registry](auto& each) { registry.events().emit(std::move(each)); }, event);
+    m_input->consumed = { .pointerConsumed = routed.pointerConsumed, .keyboardConsumed = routed.keyboardConsumed };
+    m_input->target = nullptr;
 }
 
 void UiCanvasSystem::build(UiCanvas& canvas, const serialize::UiDocument& document)
