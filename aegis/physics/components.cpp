@@ -103,7 +103,17 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("restitution", &RigidBody::restitution, { .min = 0.0, .max = 1.0, .step = 0.05, .tooltip = "Bounciness: 1 keeps all the speed along the contact" })
         .field("linearDamping", &RigidBody::linearDamping, { .min = 0.0, .step = 0.01 })
         .field("angularDamping", &RigidBody::angularDamping, { .min = 0.0, .step = 0.01 })
-        .field("gravityFactor", &RigidBody::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" });
+        .field("gravityFactor", &RigidBody::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })
+        .field("velocity", &RigidBody::velocity, { .unit = "m/s" })
+        .state()
+        .field("angularSpeed", &RigidBody::angularSpeed, { .unit = "rad/s" })
+        .state()
+        .field("stepLocation", &RigidBody::stepLocation, { .unit = "m" })
+        .state()
+        .field("stepRotation", &RigidBody::stepRotation)
+        .state()
+        .field("stepPoseSet", &RigidBody::stepPoseSet)
+        .state();
     if (auto status = body->status(); !status)
         return status;
 
@@ -128,7 +138,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     if (auto status = collider->status(); !status)
         return status;
 
-    // desiredVelocity and grounded are runtime state: a script and the PhysicsSystem write them while the world plays.
+    // desiredVelocity and grounded are runtime state that nothing saves: a script and the PhysicsSystem write them while
+    // the world plays (a script's next step sets desiredVelocity again; the first step finds the ground again).
     auto character = world::registerComponent<CharacterController>(types, "CharacterController");
     if (!character)
         return std::unexpected{ character.error() };
@@ -139,7 +150,13 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("maxSlope", &CharacterController::maxSlope, { .min = 0.0, .max = 90.0, .step = 1.0, .unit = "deg", .tooltip = "The steepest slope it walks up" })
         .field("stepHeight", &CharacterController::stepHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "The highest step it climbs" })
         .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" })
-        .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });
+        .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" })
+        .field("velocity", &CharacterController::velocity, { .unit = "m/s" })
+        .state()
+        .field("stepLocation", &CharacterController::stepLocation, { .unit = "m" })
+        .state()
+        .field("stepPoseSet", &CharacterController::stepPoseSet)
+        .state();
     return character->status();
 }
 }

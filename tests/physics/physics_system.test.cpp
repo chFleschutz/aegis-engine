@@ -3,6 +3,8 @@
 import std;
 import aegis.math;
 import aegis.physics;
+import aegis.reflect;
+import aegis.serialize;
 import aegis.world;
 
 namespace
@@ -55,6 +57,19 @@ struct Fixture
 auto near(const math::Float3& a, const math::Float3& b, float tolerance) -> bool
 {
     return math::length(a - b) <= tolerance;
+}
+
+// Saves 'from' as a save game file, reads it back and restores it into 'to', which has no entities yet.
+void saveAndRestore(world::World& from, world::World& to)
+{
+    reflect::TypeRegistry types;
+    REQUIRE(world::registerComponents(types).has_value());
+    REQUIRE(physics::registerComponents(types).has_value());
+    auto saveGame = serialize::snapshot(from, types);
+    REQUIRE(saveGame.has_value());
+    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame), types);
+    REQUIRE(parsed.has_value());
+    REQUIRE(serialize::restore(to, types, *parsed).has_value());
 }
 }
 
@@ -241,6 +256,63 @@ TEST_SUITE("physics::PhysicsSystem")
             fixture.world.update(STEP, world::UpdateMode::Edit);
         CHECK(fixture.system().bodyCount() == 0);
         CHECK(fixture.location(box).z == 3.0f);
+    }
+
+    TEST_CASE("keeps a flying ball's motion through a save game")
+    {
+        Fixture original;
+        const auto ball = original.registry().create("Ball", { 0.0f, 0.0f, 10.0f });
+        original.registry().add<Collider>(ball, Collider{ .shape = SphereShape{ .radius = 0.25f } });
+        original.registry().add<RigidBody>(ball, RigidBody{ .linearDamping = 0.0f, .angularDamping = 0.0f });
+        const auto ground = original.addFloor();
+        original.world.begin();
+        REQUIRE(original.system().setLinearVelocity(ball, { 2.0f, -1.0f, 3.0f }));
+        REQUIRE(original.system().setAngularVelocity(ball, { 0.0f, 4.0f, 1.0f }));
+        original.run(30);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        // The save game holds the motion; only the dynamic body has any
+        const auto& saved = original.registry().get<RigidBody>(ball);
+        CHECK(saved.stepPoseSet);
+        CHECK(math::length(saved.velocity) > 1.0f);
+        CHECK(math::length(saved.angularSpeed) > 1.0f);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(ball));
+        REQUIRE(copy);
+        CHECK(restored.registry().get<RigidBody>(copy).stepPoseSet);
+        CHECK_FALSE(restored.registry().has<RigidBody>(restored.registry().find(original.registry().get<StableId>(ground))));
+
+        restored.world.begin();
+        CHECK_FALSE(restored.registry().get<RigidBody>(copy).stepPoseSet); // Used up by the body it made
+        original.run(60);
+        restored.run(60);
+
+        CHECK(near(restored.location(copy), original.location(ball), 1.0e-3f));
+        CHECK(math::length(*restored.system().linearVelocity(copy) - *original.system().linearVelocity(ball)) < 1.0e-3f);
+        CHECK(math::length(*restored.system().angularVelocity(copy) - *original.system().angularVelocity(ball)) < 1.0e-3f);
+        const auto& rotation = restored.registry().get<Transform>(copy).rotation;
+        const auto& expected = original.registry().get<Transform>(ball).rotation;
+        CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
+    }
+
+    TEST_CASE("starts a body made after a snapshot from its Transform again")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(30);
+        fixture.system().onSnapshot(fixture.registry());
+        REQUIRE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+
+        fixture.run(1);
+        CHECK_FALSE(fixture.registry().get<RigidBody>(box).stepPoseSet);
+        // A changed RigidBody makes a new body where its Transform is, at rest
+        fixture.registry().get<Transform>(box).location = { 5.0f, 0.0f, 10.0f };
+        fixture.registry().remove<RigidBody>(box);
+        fixture.registry().add<RigidBody>(box);
+        fixture.run(1);
+        CHECK(fixture.location(box).x == doctest::Approx(5.0f));
+        CHECK(math::length(*fixture.system().linearVelocity(box)) < 0.2f);
     }
 
     TEST_CASE("removes every body when the world is reset")

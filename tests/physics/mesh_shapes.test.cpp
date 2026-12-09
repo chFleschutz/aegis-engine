@@ -195,7 +195,8 @@ TEST_SUITE("physics::mesh shapes")
         for (const auto entity : { none, pending, broken, collinear, noTriangles, failed })
             CHECK_FALSE(fixture.system().hasBody(entity));
         REQUIRE(capture.warnings.size() == 6);
-        CHECK(capture.warnings.back().contains("missing file"));
+        // In the order of the entities' StableIds, which are random
+        CHECK(std::ranges::count_if(capture.warnings, [](const std::string& warning) { return warning.contains("'Failed'") && warning.contains("missing file"); }) == 1);
         for (const auto& warning : capture.warnings)
             CHECK(warning.contains("has no body"));
     }

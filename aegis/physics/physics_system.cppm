@@ -16,7 +16,9 @@ export namespace aegis::physics
 ///
 /// - onBegin gives each entity with a Collider a body at its global pose (location and rotation; the global scale
 ///   scales the shape), and dynamic and kinematic ones a DynamicTag; each entity with a CharacterController becomes a
-///   character at its global location, with a DynamicTag. A Collider, RigidBody or CharacterController added or
+///   character at its global location, with a DynamicTag; it makes them in the order of their entities' StableIds. A
+///   body or character whose stepPoseSet is set (restored from a save game, see onSnapshot) starts instead at its saved
+///   pose with its saved velocity, and the flag is cleared. A Collider, RigidBody or CharacterController added or
 ///   removed later changes the bodies at the next fixed step; a removed Collider, CharacterController or entity loses
 ///   its body or character at once.
 /// - Each fixed step moves the kinematic bodies to their entity's pose and the characters by their desired velocity
@@ -65,6 +67,11 @@ public:
     void onFixedUpdate(world::Registry& registry, float stepSeconds) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
     void onReset(world::Registry& registry) override;
+    /// @brief Writes each dynamic body's velocities and pose at the last step into its RigidBody's state fields, and
+    ///        each character's velocity and feet into its CharacterController's, and sets their stepPoseSet
+    /// @note The next fixed step clears the flags again: this world's bodies keep moving, so one made for them later
+    ///       starts from its Transform.
+    void onSnapshot(world::Registry& registry) override;
 
     [[nodiscard]] auto gravity() const -> math::Float3;
     /// @brief The world's gravity in m/s², DEFAULT_GRAVITY unless changed; takes effect at the next step
