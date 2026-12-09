@@ -334,6 +334,44 @@ _Avoid_: trace, physics test
 How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
 _Avoid_: push, kick
 
+### Animation
+
+**Animation clip**:
+An asset of keyed translations, rotations and scales over time, each channel naming the joint or node it drives by name. Imported from a model file as one of its parts (`AnimationClip`).
+_Avoid_: animation, take, sequence
+
+**Skeleton**:
+An asset holding a skinned model's joints: their names, hierarchy, bind pose and inverse bind matrices. Imported from a glTF skin.
+_Avoid_: rig, armature, skin
+
+**Joint**:
+One bone of a skeleton, named and placed relative to its parent joint. Joints are data in a pose, not entities.
+_Avoid_: bone
+
+**Bind pose**:
+The pose a skinned mesh was modelled in, which its skeleton's inverse bind matrices undo.
+_Avoid_: rest pose, T-pose
+
+**Pose**:
+The component that holds a character's current joint transforms for the skeleton it names. Meshes that share a skin share one pose.
+_Avoid_: skeleton instance, animated skeleton
+
+**Animator**:
+The component that plays an animation clip, with its speed, loop and time, into the poses at or below its entity and the node entities its clip names.
+_Avoid_: animation player, animation controller
+
+**Node animation**:
+An animation clip's channels that drive entities' transforms, found by name, rather than a pose's joints.
+_Avoid_: transform animation, rigid animation
+
+**Joint attachment**:
+The component that makes its entity follow one joint of the nearest pose above it, at an offset. How a prop sits in a hand.
+_Avoid_: bone attachment (a socket is a named attachment point stored on the skeleton, #738)
+
+**Skinned mesh**:
+A mesh whose vertices carry joint weights, drawn deformed by a pose through a `SkinnedMeshRenderer`.
+_Avoid_: skeletal mesh, rigged mesh
+
 ### Projects and assets
 
 **Project**:

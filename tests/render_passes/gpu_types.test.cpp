@@ -179,7 +179,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(static_cast<int>(ToneMapping::Aces) == 1);
         CHECK(sizeof(LightingViewMode) == 4);
         CHECK(sizeof(ToneMapping) == 4);
-        CHECK(static_cast<std::uint32_t>(InstanceFlags::Mirrored) == 1); // indirect_draw.slang's INSTANCE_MIRRORED
+        CHECK(static_cast<std::uint32_t>(InstanceFlags::Mirrored) == 1); // common.slang's INSTANCE_MIRRORED
         CHECK(sizeof(InstanceFlags) == 4);
         // indirect_draw.slang's GEOMETRY_* and CULL_PHASE_*
         CHECK(static_cast<std::uint32_t>(GeometryFlags::CullBackFacing) == 1);
@@ -284,6 +284,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(StaticMeshConstants, normalRow0) == 48);
         CHECK(offsetof(StaticMeshConstants, normalRow1) == 60);
         CHECK(offsetof(StaticMeshConstants, normalRow2) == 72);
+        CHECK(offsetof(StaticMeshConstants, flags) == 84);
         CHECK(offsetof(StaticMeshConstants, camera) == 88);
         CHECK(offsetof(StaticMeshConstants, mesh) == 96);
         CHECK(offsetof(StaticMeshConstants, material) == 104);
@@ -297,6 +298,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(ForwardConstants, normalRow0) == 48);
         CHECK(offsetof(ForwardConstants, normalRow1) == 60);
         CHECK(offsetof(ForwardConstants, normalRow2) == 72);
+        CHECK(offsetof(ForwardConstants, flags) == 84);
         CHECK(offsetof(ForwardConstants, camera) == 88);
         CHECK(offsetof(ForwardConstants, mesh) == 96);
         CHECK(offsetof(ForwardConstants, material) == 104);

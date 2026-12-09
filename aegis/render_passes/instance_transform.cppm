@@ -37,8 +37,9 @@ export namespace aegis::render_passes::detail
 }
 
 /// @brief A model matrix as shaders read it: its top three rows, the rows of its normal matrix, and
-///        whether it mirrors. Copy the members into InstanceData or StaticMeshConstants; the CPU-driven
-///        path has no flags in its constants and picks a pipeline with the other front face instead.
+///        whether it mirrors. Copy the members into InstanceData or StaticMeshConstants. The flag flips the
+///        bitangent of the tangent frame on both paths; for the winding, the CPU-driven path picks a pipeline
+///        with the other front face and the GPU-driven mesh shader swaps two indices.
 struct GpuTransform
 {
     math::Float3x4 model = math::Float3x4::zero(); // Row r of the model matrix is model.row(r), translation in .w
