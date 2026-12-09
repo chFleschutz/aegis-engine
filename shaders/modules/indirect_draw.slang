@@ -11,9 +11,6 @@ import modules.surface;
 
 namespace indirectDraw
 {
-    /// Instance::flags bits (render_passes::InstanceFlags).
-    public static const uint INSTANCE_MIRRORED = 1 << 0; // Negative determinant: triangles wind the other way
-
     /// GeometryConstants::flags bits (render_passes::GeometryFlags).
     public static const uint GEOMETRY_CULL_BACK_FACING = 1 << 0; // The batch culls back faces, so its meshlets facing away go too
     public static const uint GEOMETRY_OCCLUSION = 1 << 1;        // Phase 2 with occlusion on: meshlets the depth pyramid hides go too
@@ -33,12 +30,12 @@ namespace indirectDraw
         public common::Mesh* mesh;
         public MaterialAddress material;
         public uint drawBatch;
-        public uint flags; // INSTANCE_* bits
+        public uint flags; // common::INSTANCE_* bits
         public float3x4 previousModel; // Top three rows of last frame's model matrix (render_passes::Instance::previousModel)
 
         public property bool mirrored
         {
-            get { return (flags & INSTANCE_MIRRORED) != 0; }
+            get { return (flags & common::INSTANCE_MIRRORED) != 0; }
         }
 
         public property float4x4 modelMatrix

@@ -619,5 +619,23 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 0
             LABELS ${path_labels}
         )
+        # Normal maps with authored tangents (#661): Khronos' NormalTangentMirrorTest, whose mirrored-UV cells must
+        # match its plain ones, beside an instance of it mirrored by a negative scale.
+        aegis_add_device_test(
+            aegis-test-golden-normal-tangent-mirror${path_suffix}
+            ARGS
+                --headless
+                ${path_args}
+                --scene-file
+                scenes/tests/normal_tangent_mirror.scene
+                --frames
+                120
+                --no-overlay
+                --compare
+                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/normal-tangent-mirror${path_suffix}.png
+                --tolerance
+                0
+            LABELS ${path_labels}
+        )
     endforeach()
 endif()

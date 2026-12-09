@@ -323,6 +323,7 @@ struct StaticMeshConstants
     math::Float3 normalRow0;
     math::Float3 normalRow1;
     math::Float3 normalRow2;
+    InstanceFlags flags{ InstanceFlags::None }; // GpuTransform::flags: Mirrored flips the bitangent
     rhi::DeviceAddress camera;
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;
@@ -336,6 +337,7 @@ struct ForwardConstants
     math::Float3 normalRow0;
     math::Float3 normalRow1;
     math::Float3 normalRow2;
+    InstanceFlags flags{ InstanceFlags::None }; // GpuTransform::flags: Mirrored flips the bitangent
     rhi::DeviceAddress camera;
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;

@@ -108,6 +108,10 @@ pipelines keep early depth testing. A material that culls nothing (`rhi::CullMod
 draws back faces too: techniques build their `SurfaceInput` with `toSurfaceInput`, which flips the normal on a back
 face.
 
+**Normal maps.** A technique's vertex stage passes the vertex tangent on through `toWorldTangent` (the model matrix's
+upper 3x3, and the bitangent sign negated for a mirrored instance), and `worldNormal` decodes the surface's
+tangent-space normal with it as MikkTSpace specifies, so a map reads back exactly as it was baked.
+
 To add a surface shader, add `surfaces/<name>.slang` and a template naming it (`"surface": "<name>"`) whose
 parameters list the `Params` fields in order: the template loader rejects a template whose parameters differ from
 the reflected block, naming the parameter.

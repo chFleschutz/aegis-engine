@@ -1,7 +1,6 @@
 module surface;
 
 import modules.common;
-import modules.tbn;
 
 // The interface between a technique and a surface shader (the material template's shader code, in shaders/surfaces/).
 // A technique file imports one surface module through SURFACE_MODULE, which the build defines per
@@ -21,18 +20,29 @@ public struct SurfaceInput
 {
     public float2 uv;
     public float3 worldPosition;
-    public float3 worldNormal; // The interpolated normal, as the vertices gave it
-    public bool isFrontFace;   // False on a back face, which worldNormal flips the normal of
+    public float3 worldNormal;  // The interpolated normal, as the vertices gave it
+    public float4 worldTangent; // The interpolated tangent in xyz, as the vertices gave it (toWorldTangent); w the bitangent sign
+    public bool isFrontFace;    // False on a back face, which worldNormal flips the normal of
+}
+
+/// A vertex tangent in world space, as a technique's vertex stage passes it on: xyz transformed by the upper 3x3 of the
+/// model matrix ('linearModel', not the normal matrix, since a tangent lies in the surface) and normalized, w the bitangent
+/// sign. A mirrored instance (common::INSTANCE_MIRRORED) negates the sign: a negative determinant flips the cross
+/// product worldNormal builds the bitangent with (docs/adr/0006-preserve-mirrored-transforms.md).
+public func toWorldTangent(float3x3 linearModel, float4 tangent, bool mirrored) -> float4
+{
+    return float4(normalize(mul(linearModel, tangent.xyz)), mirrored ? -tangent.w : tangent.w);
 }
 
 /// The SurfaceInput of a fragment. A back face, which only a material that culls nothing (rhi::CullMode::None) draws, is
 /// shaded with its final normal flipped (after the normal map), so a double-sided surface is lit like a front face from both sides.
-public func toSurfaceInput(float2 uv, float3 worldPosition, float3 worldNormal, bool isFrontFace) -> SurfaceInput
+public func toSurfaceInput(float2 uv, float3 worldPosition, float3 worldNormal, float4 worldTangent, bool isFrontFace) -> SurfaceInput
 {
     SurfaceInput input;
     input.uv = uv;
     input.worldPosition = worldPosition;
     input.worldNormal = worldNormal;
+    input.worldTangent = worldTangent;
     input.isFrontFace = isFrontFace;
     return input;
 }
@@ -85,11 +95,19 @@ public func evaluateSurface<S : ISurface>(MaterialAddress material, SurfaceInput
 }
 
 /// The world-space normal of a surface point: the surface's tangent-space normal (or the vertex normal, if it gives
-/// none), flipped on a back face (see toSurfaceInput).
+/// none), flipped on a back face (see toSurfaceInput). The tangent frame is decoded as MikkTSpace specifies (mikktspace.h),
+/// the exact inverse of the transform the normal map was baked with: T and N as interpolated, neither normalized nor
+/// made orthogonal, the bitangent sign * cross(N, T), and only the result normalized.
 public func worldNormal(SurfaceInput input, SurfaceOutput surface) -> float3
 {
-    let tbn = TBN::calcMatrix(input.worldPosition, input.worldNormal, input.uv);
-    float3 N = normalize(length(surface.normal) < 0.1 ? input.worldNormal : mul(surface.normal, tbn));
+    float3 N = input.worldNormal;
+    if (length(surface.normal) >= 0.1)
+    {
+        let T = input.worldTangent.xyz;
+        let B = input.worldTangent.w * cross(N, T);
+        N = surface.normal.x * T + surface.normal.y * B + surface.normal.z * N;
+    }
+    N = normalize(N);
     if (!input.isFrontFace)
         N = -N;
     return N;
