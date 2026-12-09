@@ -3,6 +3,8 @@
 import std;
 import aegis.math;
 import aegis.physics;
+import aegis.reflect;
+import aegis.serialize;
 import aegis.world;
 
 namespace
@@ -72,6 +74,19 @@ struct Fixture
         return static_cast<std::size_t>(std::ranges::count_if(begins, [x, y](const ContactBegin& c) { return (c.a == x && c.b == y) || (c.a == y && c.b == x); }));
     }
 };
+
+// Saves 'from' as a save game file, reads it back and restores it into 'to', which has no entities yet.
+void saveAndRestore(world::World& from, world::World& to)
+{
+    reflect::TypeRegistry types;
+    REQUIRE(world::registerComponents(types).has_value());
+    REQUIRE(physics::registerComponents(types).has_value());
+    auto saveGame = serialize::snapshot(from, types);
+    REQUIRE(saveGame.has_value());
+    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame), types);
+    REQUIRE(parsed.has_value());
+    REQUIRE(serialize::restore(to, types, *parsed).has_value());
+}
 }
 
 TEST_SUITE("physics::CharacterController")
@@ -269,6 +284,54 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(character).x == doctest::Approx(2.0f).epsilon(0.05)); // A second at 2 m/s, never stopped
         CHECK(fixture.touches(character, floor) == 1);
         CHECK(fixture.ends.empty());
+    }
+
+    TEST_CASE("keeps falling at its speed through a save game")
+    {
+        Fixture original;
+        const auto character = original.addCharacter({ 0.0f, 0.0f, 20.0f });
+        original.world.begin();
+        original.run(30);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        CHECK(original.controller(character).velocity.z < -3.0f);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(character));
+        REQUIRE(copy);
+        restored.world.begin();
+        CHECK(restored.system().hasCharacter(copy));
+        CHECK_FALSE(restored.controller(copy).stepPoseSet);
+        original.run(60);
+        restored.run(60);
+
+        const auto feet = restored.location(copy);
+        CHECK(math::length(feet - original.location(character)) < 1.0e-3f);
+        CHECK(feet.z < 10.0f); // It fell on, from where it was
+    }
+
+    TEST_CASE("stands on after a save game restored while it stood")
+    {
+        Fixture original;
+        original.addFloor();
+        const auto character = original.addCharacter({ 1.0f, 0.0f, 0.5f });
+        original.world.begin();
+        original.run(120);
+        REQUIRE(original.controller(character).grounded);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(character));
+        REQUIRE(copy);
+        restored.world.begin();
+        CHECK(restored.controller(copy).grounded); // Found its ground before its first step
+        for (int step = 0; step < 60; ++step)
+        {
+            restored.run(1);
+            CHECK(restored.controller(copy).grounded);
+        }
+        const auto feet = restored.location(copy);
+        CHECK(std::abs(feet.z) < 0.05f);
+        CHECK(math::length(feet - original.location(character)) < 1.0e-3f);
     }
 
     TEST_CASE("is no character with a height not above twice its radius")

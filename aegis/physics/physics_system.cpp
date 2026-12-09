@@ -549,6 +549,21 @@ auto layerIndex(const CollisionLayers& layers, world::Registry& registry, world:
     return 0;
 }
 
+// Orders entities by their StableIds, so bodies are made in an order that doesn't depend on which entt handles the
+// world recycled: a world loaded from a scene and one restored from a save game make them alike. Entities without a
+// StableId (destroyed ones too) come first, by handle.
+void sortByStableId(world::Registry& registry, std::vector<entt::entity>& entities)
+{
+    const auto key = [&registry](entt::entity handle) {
+        const world::Entity entity{ handle };
+        const bool identified = registry.valid(entity) && registry.has<StableId>(entity);
+        return std::tuple{ identified, identified ? registry.get<StableId>(entity).value : 0, std::to_underlying(handle) };
+    };
+    std::ranges::sort(entities, {}, key);
+    const auto [first, last] = std::ranges::unique(entities);
+    entities.erase(first, last);
+}
+
 auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
 {
     if (!registry.has<Parent>(entity))
@@ -632,6 +647,8 @@ struct PhysicsSystem::Impl
     std::unordered_map<entt::entity, Character> characters;
     std::vector<entt::entity> pending;    // Entities whose Collider or RigidBody came or went since the last step
     std::vector<entt::entity> waiting;    // Entities whose collider's collision mesh is pending: each step tries again
+    std::vector<entt::entity> saved;      // Entities whose stepPoseSet onSnapshot set: the next step clears it again
+    std::vector<entt::entity> restored;   // Made from a saved motion: they look for their ground once the rest is made
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
     MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
@@ -756,6 +773,8 @@ struct PhysicsSystem::Impl
         characters.clear();
         pending.clear();
         waiting.clear();
+        saved.clear();
+        restored.clear();
         touching.clear();
         contacts.take();
         meshShapes.clear();
@@ -782,9 +801,16 @@ struct PhysicsSystem::Impl
         if (!registry.has<Collider>(entity))
             return;
 
-        const auto* rigidBody = registry.has<RigidBody>(entity) ? &registry.get<RigidBody>(entity) : nullptr;
+        auto* rigidBody = registry.has<RigidBody>(entity) ? &registry.get<RigidBody>(entity) : nullptr;
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
-        const auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
+        auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
+        // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
+        const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
+        if (fromSave)
+        {
+            pose.location = rigidBody->stepLocation;
+            pose.rotation = rigidBody->stepRotation;
+        }
 
         const auto& collider = registry.get<Collider>(entity);
         if (waitsForMesh(collider))
@@ -823,6 +849,11 @@ struct PhysicsSystem::Impl
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 settings.mMassPropertiesOverride.mMass = std::max(rigidBody->mass, 1.0e-3f);
             }
+            if (fromSave)
+            {
+                settings.mLinearVelocity = toJolt(rigidBody->velocity);
+                settings.mAngularVelocity = toJolt(rigidBody->angularSpeed);
+            }
         }
 
         const auto id = physics.GetBodyInterface().CreateAndAddBody(settings, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
@@ -831,6 +862,8 @@ struct PhysicsSystem::Impl
             log::warn("The physics world is full: an entity has no body ({} bodies)", MAX_BODIES);
             return;
         }
+        if (rigidBody)
+            rigidBody->stepPoseSet = false;
         bodies.emplace(entity.id(), Body{
                                         .id = id,
                                         .motionType = motionType,
@@ -848,7 +881,7 @@ struct PhysicsSystem::Impl
         if (registry.has<Collider>(entity) || registry.has<RigidBody>(entity))
             log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
 
-        const auto& controller = registry.get<CharacterController>(entity);
+        auto& controller = registry.get<CharacterController>(entity);
         auto shape = characterShape(controller);
         if (!shape)
         {
@@ -866,13 +899,21 @@ struct PhysicsSystem::Impl
         settings->mInnerBodyShape = *shape;
         settings->mInnerBodyLayer = objectLayer(layerIndex(collisionLayers, registry, entity, controller.layer), true);
 
-        const auto feet = math::decomposeTRS(globalOf(registry, entity).matrix).location;
+        // A restored character starts from its feet at the last step, not the Transform's blended ones
+        const bool fromSave = controller.stepPoseSet;
+        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(globalOf(registry, entity).matrix).location;
         Character character{
             .character = new JPH::CharacterVirtual{ settings, toJoltPosition(feet), JPH::Quat::sIdentity(), toUserData(entity.id()), &physics },
             .layer = settings->mInnerBodyLayer,
             .previousLocation = feet,
             .location = feet,
         };
+        if (fromSave)
+        {
+            character.character->SetLinearVelocity(toJolt(controller.velocity));
+            controller.stepPoseSet = false;
+            restored.push_back(entity.id());
+        }
         characters.emplace(entity.id(), std::move(character));
         if (!registry.has<DynamicTag>(entity))
             registry.add<DynamicTag>(entity);
@@ -932,6 +973,40 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Has each restored character find the ground it stood on, which its first step reads to choose between walking and
+    // falling, once the bodies made with it exist.
+    void findGround(world::Registry& registry)
+    {
+        for (const auto entity : std::exchange(restored, {}))
+        {
+            const auto found = characters.find(entity);
+            if (found == characters.end())
+                continue;
+            auto& character = found->second;
+            const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+            const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
+            character.character->RefreshContacts(broadPhaseFilter, layerFilter, JPH::BodyFilter{}, JPH::ShapeFilter{}, temp);
+            registry.get<CharacterController>(world::Entity{ entity }).grounded =
+                character.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+        }
+    }
+
+    // Clears the stepPoseSet that onSnapshot set on this world's own bodies and characters, which keep moving: a body
+    // made for one of them later (its Collider or RigidBody changed) starts from its Transform, not a stale saved pose.
+    void clearSnapshotted(world::Registry& registry)
+    {
+        for (const auto handle : std::exchange(saved, {}))
+        {
+            const world::Entity entity{ handle };
+            if (!registry.valid(entity))
+                continue;
+            if (registry.has<RigidBody>(entity))
+                registry.get<RigidBody>(entity).stepPoseSet = false;
+            if (registry.has<CharacterController>(entity))
+                registry.get<CharacterController>(entity).stepPoseSet = false;
+        }
+    }
+
     // Creates the bodies of the entities whose Collider or RigidBody changed and of those waiting for a collision mesh
     // (which wait again while it is pending), and removes the bodies of destroyed entities.
     void applyPending(world::Registry& registry)
@@ -939,9 +1014,7 @@ struct PhysicsSystem::Impl
         auto entities = std::move(pending);
         pending.clear();
         entities.append_range(std::exchange(waiting, {}));
-        std::ranges::sort(entities);
-        const auto [first, last] = std::ranges::unique(entities);
-        entities.erase(first, last);
+        sortByStableId(registry, entities);
         for (const auto entity : entities)
         {
             if (registry.valid(world::Entity{ entity }))
@@ -949,6 +1022,7 @@ struct PhysicsSystem::Impl
             else
                 removeBody(entity);
         }
+        findGround(registry);
     }
 };
 
@@ -995,11 +1069,10 @@ void PhysicsSystem::onBegin(world::Registry& registry)
         entities.push_back(entity);
     for (const auto entity : registry.view<CharacterController>())
         entities.push_back(entity);
-    std::ranges::sort(entities);
-    const auto [first, last] = std::ranges::unique(entities);
-    entities.erase(first, last);
+    sortByStableId(registry, entities);
     for (const auto entity : entities)
         m_impl->createBody(registry, world::Entity{ entity });
+    m_impl->findGround(registry);
 
     std::size_t bodiesWithoutCollider{ 0 };
     for ([[maybe_unused]] const auto entity : registry.view<RigidBody>(entt::exclude<Collider, CharacterController>))
@@ -1015,6 +1088,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
 {
     if (!m_impl->running)
         return;
+    m_impl->clearSnapshotted(registry);
     m_impl->applyPending(registry);
 
     auto& bodyInterface = m_impl->physics.GetBodyInterface();
@@ -1062,6 +1136,34 @@ void PhysicsSystem::onUpdate(world::Registry& registry, float)
     }
     for (const auto& [id, character] : m_impl->characters)
         writePose(registry, world::Entity{ id }, math::lerp(character.previousLocation, character.location, alpha), std::nullopt);
+}
+
+void PhysicsSystem::onSnapshot(world::Registry& registry)
+{
+    if (!m_impl->running)
+        return;
+    const auto& bodyInterface = m_impl->physics.GetBodyInterface();
+    for (const auto& [id, body] : m_impl->bodies)
+    {
+        const world::Entity entity{ id };
+        if (body.motionType != MotionType::Dynamic || !registry.has<RigidBody>(entity))
+            continue;
+        auto& rigidBody = registry.get<RigidBody>(entity);
+        rigidBody.velocity = fromJolt(JPH::RVec3{ bodyInterface.GetLinearVelocity(body.id) });
+        rigidBody.angularSpeed = fromJolt(JPH::RVec3{ bodyInterface.GetAngularVelocity(body.id) });
+        rigidBody.stepLocation = body.location;
+        rigidBody.stepRotation = body.rotation;
+        rigidBody.stepPoseSet = true;
+        m_impl->saved.push_back(id);
+    }
+    for (const auto& [id, character] : m_impl->characters)
+    {
+        auto& controller = registry.get<CharacterController>(world::Entity{ id });
+        controller.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
+        controller.stepLocation = character.location;
+        controller.stepPoseSet = true;
+        m_impl->saved.push_back(id);
+    }
 }
 
 void PhysicsSystem::onReset(world::Registry&)
