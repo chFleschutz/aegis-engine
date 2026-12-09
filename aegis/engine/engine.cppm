@@ -8,6 +8,7 @@ export import aegis.reflect;
 export import aegis.scene_description;
 export import aegis.world;
 import aegis.core;
+import aegis.math;
 import aegis.physics;
 import aegis.serialize;
 import aegis.platform;
@@ -174,6 +175,10 @@ struct InputCapture
     bool keyboard{ false };
     bool mouse{ false };
 };
+
+/// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
+///        they last took input ('canvases'), the pointer as the mouse.
+[[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
@@ -375,6 +380,10 @@ public:
     /// @brief The input the game doesn't see this frame; asked before the input is read, and again after onFrame,
     ///        before the worlds update, so a shortcut the UI ran this frame keeps its key from the game.
     [[nodiscard]] virtual auto inputCapture() const -> InputCapture { return {}; }
+    /// @brief The cursor in the pixels of the view that shows the game, which the canvases of the shown world take
+    ///        their pointer from; none when the game has no pointer (none by default). Asked after onFrame, before the
+    ///        worlds update.
+    [[nodiscard]] virtual auto gameCursor() const -> std::optional<math::Float2> { return std::nullopt; }
     /// @brief The views to render, each into a target of its own; none renders the main camera onto the window (or,
     ///        headless, the offscreen target). Asked before onFrame for the frame graph, which is rebuilt when the list
     ///        of view names changes and resized when a view's extent changes, and after it for the cameras: a change
@@ -390,13 +399,18 @@ public:
     virtual void onShutdown() {}
 };
 
-/// @brief The runtime: the game plays in the main world and gets all the input, with no UI around it.
+/// @brief The runtime: the game plays in the main world and gets all the input, with no UI around it. Its canvases
+///        take the window's cursor (Engine::windowCursor).
 class GameShell final : public Shell
 {
 public:
     /// @brief Rejects any shell option: the runtime takes none.
     auto onStartup(Engine& engine) -> std::expected<void, EngineError> override;
     void onFrame(FrameContext& frame) override { frame.update(frame.world, world::UpdateMode::Play); }
+    [[nodiscard]] auto gameCursor() const -> std::optional<math::Float2> override;
+
+private:
+    const Engine* m_engine{ nullptr }; // From onStartup
 };
 
 /// @brief Declares the passes that render the scene, in place of the engine's (GameModule::buildGraph).
@@ -526,6 +540,15 @@ public:
     /// @brief How much larger than 100% the window's monitor shows things (high DPI), as of now; 1 headless.
     [[nodiscard]] auto contentScale() const -> float;
 
+    /// @brief The cursor in the window's pixels, as of this frame's input; none headless, while the cursor is disabled
+    ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window.
+    [[nodiscard]] auto windowCursor() const -> std::optional<math::Float2>;
+
+    /// @brief Replaces this frame's canvas input from the platform with 'frame', its cursor in the pixels of the view
+    ///        that shows the game (Shell::gameCursor's): what a headless check clicks and types with. At the safe
+    ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it.
+    void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
+
     /// @brief Ends run() after this frame, without asking the shell (Shell::canClose).
     void quit() { m_quit = true; }
 
@@ -592,8 +615,10 @@ private:
     /// @brief Reads the project file and hands its input map to the input (or the headless state).
     auto loadProjectFile() -> std::expected<void, EngineError>;
     bool resize();
-    /// @brief Gives every world's main camera the aspect of what it renders into: the first of 'views' without a
-    ///        camera of its own, or the window.
+    /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
+    ///        without a camera of its own, or the window.
+    [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;
+    /// @brief Gives every world's main camera the aspect of what it renders into (gameViewExtent).
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
     ///        through 'views' camera of the same name if it has one. A main view whose camera comes from elsewhere
@@ -603,8 +628,12 @@ private:
     /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
     ///        render, and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief Keeps from the game what the shell's inputCapture asks for. Not headless.
+    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed. Not headless.
     void captureInput();
+    /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
+    ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
+    ///        view that shows the game ('views', as updateCameraAspect picks it).
+    void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);
     /// @brief Restarts every clock at 'now', so the time until then (a minimized window) is no part of the next delta.
@@ -681,6 +710,8 @@ private:
     std::uint32_t m_lastFrameIndex{ 0 }; // The frame slot the last frame drew into
     std::optional<AssetLibrary> m_assets;
     std::unique_ptr<CanvasFrameBuilder> m_canvasFrames; // Each frame's canvases; its draw lists hold assets
+    CanvasInput m_canvasInput;                          // Each frame's, for the shown world's canvas system
+    std::optional<ui::InputFrame> m_canvasFeed;         // feedCanvasInput's, for this frame
     // The worker threads; destroying it waits for the running jobs, so it goes before the services they read (the
     // assets' imports).
     core::JobSystem m_jobs;

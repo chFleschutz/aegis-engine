@@ -14,6 +14,7 @@ auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<vo
 auto registerContactSound(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // contact_sound.cpp
 auto registerContactMover(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // contact_mover.cpp
 auto registerLauncher(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;       // launcher.cpp
+auto registerPressCounter(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // press_counter.cpp
 }
 
 namespace
@@ -93,7 +94,8 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerOscillator(types); })
         .and_then([&types] { return examples::registerContactSound(types); })
         .and_then([&types] { return examples::registerContactMover(types); })
-        .and_then([&types] { return examples::registerLauncher(types); });
+        .and_then([&types] { return examples::registerLauncher(types); })
+        .and_then([&types] { return examples::registerPressCounter(types); });
 }
 }
 

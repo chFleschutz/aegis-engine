@@ -26,7 +26,8 @@ inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
 // sample project, played by the Examples game's scripts: what --gameplay runs.
 inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
-// DamagedHelmet under the sky with a canvas showing ui/test.ui, in the sample project: what --ui plays.
+// DamagedHelmet under the sky with a canvas showing ui/test.ui and a PressCounter script, in the sample project: what
+// --ui plays.
 inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
 
 struct Options
@@ -85,7 +86,7 @@ struct Options
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
-    bool ui{ false };           // Headless: play the UI scene (uiSceneFile) and read its canvas back (see runUi)
+    bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same (see runGameplay)
 };
@@ -122,9 +123,10 @@ auto disableTemporalAa(render_graph::FrameGraph& graph) -> std::expected<void, s
 auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
-// checks/ui.cpp: --ui, the UI scene played with the Examples game's module: its canvas's document read back where the
-// layout puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the
-// exit code.
+// checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
+// (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout
+// puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
+// code.
 auto runUi(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two

@@ -41,6 +41,8 @@ public:
     auto setMap(InputMap map) -> void { m_state.setMap(std::move(map)); }
 
     auto setCursorMode(CursorMode mode) -> void;
+    /// @brief The mode setCursorMode last set; Normal before.
+    [[nodiscard]] auto cursorMode() const -> CursorMode { return m_cursorMode; }
 
     /// @brief While captured (e.g. by a UI that has the focus), the state reports no keyboard or mouse input
     ///        (see InputState). Bindings and the cursor position are not affected.
@@ -61,5 +63,6 @@ private:
     Window& m_window;
     KeyBindings m_bindings;
     InputState m_state;
+    CursorMode m_cursorMode{ CursorMode::Normal };
 };
 }

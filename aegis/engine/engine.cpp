@@ -21,6 +21,34 @@ namespace aegis
 {
 namespace
 {
+// The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'
+auto canvasFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
+{
+    using platform::Key;
+    constexpr std::array<std::pair<Key, ui::InputKey>, 7> keys{ {
+        { Key::Tab, ui::InputKey::Tab },
+        { Key::Enter, ui::InputKey::Enter },
+        { Key::KeyPadEnter, ui::InputKey::Enter },
+        { Key::Space, ui::InputKey::Space },
+        { Key::Left, ui::InputKey::Left },
+        { Key::Right, ui::InputKey::Right },
+        { Key::Escape, ui::InputKey::Escape },
+    } };
+    ui::InputFrame frame{
+        .cursor = cursor,
+        .primaryDown = state.mouseDown(platform::MouseButton::Left),
+        .primaryPressed = state.mousePressed(platform::MouseButton::Left),
+        .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
+        .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
+    };
+    for (const auto& [key, uiKey] : keys)
+    {
+        if (state.keyPressed(key))
+            frame.keysPressed |= uiKey;
+    }
+    return frame;
+}
+
 // What ScriptContext::spawn instantiates through: the engine's asset library and types.
 class AssetSpawner final : public scripting::Spawner
 {
@@ -288,7 +316,18 @@ auto rejectShellOptions(std::span<const ShellOption> options) -> std::expected<v
 
 auto GameShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
 {
+    m_engine = &engine;
     return rejectShellOptions(engine.desc().shellOptions);
+}
+
+auto GameShell::gameCursor() const -> std::optional<math::Float2>
+{
+    return m_engine ? m_engine->windowCursor() : std::nullopt;
+}
+
+auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture
+{
+    return { .keyboard = shell.keyboard || canvases.keyboardConsumed, .mouse = shell.mouse || canvases.pointerConsumed };
 }
 
 auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
@@ -449,6 +488,17 @@ auto Engine::contentScale() const -> float
     return m_platform->window ? m_platform->window->contentScale() : 1.0f;
 }
 
+auto Engine::windowCursor() const -> std::optional<math::Float2>
+{
+    if (!m_platform->window || m_platform->input->cursorMode() == platform::CursorMode::Disabled)
+        return std::nullopt;
+    const auto pixels = m_platform->window->toPixels(m_platform->input->state().cursor());
+    const auto [width, height] = m_platform->window->extent();
+    if (pixels.x < 0.0 || pixels.y < 0.0 || pixels.x >= static_cast<double>(width) || pixels.y >= static_cast<double>(height))
+        return std::nullopt;
+    return math::Float2{ static_cast<float>(pixels.x), static_cast<float>(pixels.y) };
+}
+
 auto Engine::createWorld() -> world::World&
 {
     auto& created = m_worlds.create();
@@ -486,7 +536,7 @@ void Engine::setUpWorld(world::World& world)
     else
         world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
     world.addSystem<physics::PhysicsSystem>(m_collisionLayers);              // After the scripts, whose fixed steps move kinematic bodies
-    world.addSystem<UiCanvasSystem>(*m_assets, m_types);                     // PreUpdate: the scripts find this frame's trees
+    world.addSystem<UiCanvasSystem>(*m_assets, m_types, &m_canvasInput);     // PreUpdate: the scripts find this frame's trees and events
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
     if (m_spawner)
@@ -771,6 +821,9 @@ auto Engine::run() -> int
         // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
         const auto views = m_shell->renderViews();
         updateCameraAspect(views);
+        // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
+        // from the game from the next frame on (captureInput).
+        prepareCanvasInput(views);
         // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
         // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
         // static set.
@@ -968,8 +1021,37 @@ bool Engine::resize()
 
 void Engine::captureInput()
 {
-    const auto capture = m_shell->inputCapture();
+    const auto capture = withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed);
     m_platform->input->setCaptured(capture.keyboard, capture.mouse);
+}
+
+void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
+{
+    m_canvasInput.target = nullptr;
+    const auto feed = std::exchange(m_canvasFeed, std::nullopt);
+    auto& shown = m_renderRequest ? *m_renderRequest : world();
+    const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
+    if (update == m_updates.end() || update->mode != world::UpdateMode::Play || (!feed && !m_platform->input))
+    {
+        // No canvas takes input this frame, so none keeps it from the game
+        m_canvasInput.consumed = {};
+        return;
+    }
+
+    const auto extent = gameViewExtent(views);
+    m_canvasInput.viewSize = { static_cast<float>(extent.x), static_cast<float>(extent.y) };
+    if (feed)
+        m_canvasInput.frame = *feed;
+    else
+    {
+        // The canvases read past what they consumed themselves, but not past what the shell keeps
+        auto& input = *m_platform->input;
+        const auto shell = m_shell->inputCapture();
+        input.setCaptured(shell.keyboard, shell.mouse);
+        m_canvasInput.frame = canvasFrame(input.state(), m_shell->gameCursor());
+        captureInput();
+    }
+    m_canvasInput.target = &shown.registry();
 }
 
 void Engine::runShell(float deltaSeconds)
@@ -1011,21 +1093,24 @@ void Engine::resetClocks(core::FrameClock::Clock::time_point now)
         each->clock().reset(now);
 }
 
-void Engine::updateCameraAspect(const std::vector<RenderView>& views)
+auto Engine::gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D
 {
     // The main camera renders into the first view without a camera of its own, or onto the window.
     const auto& targets = m_presentation->views();
-    auto extent = m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
-    if (!targets.empty())
-    {
-        const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
-            const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
-                return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
-            });
-            return view == views.end() || !view->camera;
+    if (targets.empty())
+        return m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
+    const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
+        const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
+            return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
         });
-        extent = throughMain != targets.end() ? throughMain->extent : targets.front().extent;
-    }
+        return view == views.end() || !view->camera;
+    });
+    return throughMain != targets.end() ? throughMain->extent : targets.front().extent;
+}
+
+void Engine::updateCameraAspect(const std::vector<RenderView>& views)
+{
+    const auto extent = gameViewExtent(views);
     if (extent.y == 0)
         return;
     const auto aspect = static_cast<float>(extent.x) / static_cast<float>(extent.y);
