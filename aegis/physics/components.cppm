@@ -29,6 +29,19 @@ struct RigidBody
     float angularDamping{ 0.05f };
     /// @brief 0 floats, 1 falls with the world's gravity
     float gravityFactor{ 1.0f };
+
+    // State fields (saved in save games, not scene files) of a dynamic body: the PhysicsSystem writes them when a save
+    // game captures the world (PhysicsSystem::onSnapshot), and a body made while stepPoseSet is set starts from them.
+    /// @brief Its linear velocity in m/s at the last fixed step (physics::linearVelocity reads the live one)
+    math::Float3 velocity{ 0.0f };
+    /// @brief Its angular velocity in rad/s at the last fixed step (physics::angularVelocity reads the live one)
+    math::Float3 angularSpeed{ 0.0f };
+    /// @brief Its world-space location at the last fixed step (the Transform holds a blended one)
+    math::Float3 stepLocation{ 0.0f };
+    /// @brief Its world-space rotation at the last fixed step
+    math::Quat stepRotation{ math::Quat::identity() };
+    /// @brief Whether the fields above hold a saved motion: the body made next starts from them, and clears it
+    bool stepPoseSet{ false };
 };
 
 /// @brief A box, by half its size along each axis
@@ -124,10 +137,21 @@ struct CharacterController
     /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step (the PhysicsSystem fills
     ///        it; not saved)
     bool grounded{ false };
+
+    // State fields (saved in save games, not scene files): the PhysicsSystem writes them when a save game captures the
+    // world (PhysicsSystem::onSnapshot), and a character made while stepPoseSet is set starts from them.
+    /// @brief Its velocity in m/s at the last fixed step, its fall speed included
+    math::Float3 velocity{ 0.0f };
+    /// @brief Its feet's world-space location at the last fixed step (the Transform holds a blended one)
+    math::Float3 stepLocation{ 0.0f };
+    /// @brief Whether the fields above hold a saved motion: the character made next starts from them, and clears it
+    bool stepPoseSet{ false };
 };
 
 /// @brief Registers RigidBody, Collider and CharacterController (see world::registerComponent), so a scene file saves
-///        them and the editor shows them; CharacterController's desiredVelocity and grounded are not saved.
+///        them and the editor shows them; CharacterController's desiredVelocity and grounded are not saved. Their
+///        motion fields (velocity, stepLocation, ...) are state fields (reflect::TypeBuilder::state): save games keep
+///        them, scene files don't.
 /// @note Collider's shape is saved as the fields 'shape' (its ShapeType), 'halfExtents', 'radius', 'halfHeight' and
 ///       'mesh'. Each reads and writes the active shape; one the shape lacks reads as that shape's default and ignores
 ///       writes. Each size is active only for the shapes that have it (reflect::FieldInfo::activeWhen), so a file holds

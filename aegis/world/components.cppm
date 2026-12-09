@@ -151,7 +151,9 @@ struct PointLight
 {
     math::Float3 color = { 1.0f, 1.0f, 1.0f };
     float intensity = 100.0f;
-    float range = 20.0f; // Meters; the light fades to zero there
+    float range = 20.0f;       // Meters; the light fades to zero there
+    bool castsShadows = false; // Whether it competes for one of the frame's shadowed point lights
+    float shadowBias = 1.0f;   // Shadow-map texels a shaded point moves along its normal against self-shadowing
 };
 
 /// @brief Light shining from the entity's location in a cone along its transform's forward

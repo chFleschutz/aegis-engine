@@ -7,6 +7,9 @@ import aegis.rhi;
 namespace
 {
 using namespace aegis::render_passes;
+
+// The views that draw into "ShadowAtlas": the spot shadow views, then each point light's faces.
+constexpr std::uint32_t tileViews = maxShadowedSpotLights + maxShadowedPointLights * pointShadowFaces;
 }
 
 TEST_SUITE("render_passes::ViewPlan")
@@ -20,15 +23,15 @@ TEST_SUITE("render_passes::ViewPlan")
             CHECK_FALSE(plan.view(0).extent.has_value());
             CHECK(plan.view(0).kind == ViewKind::Main);
             CHECK_FALSE(plan.view(0).shadow.has_value());
-            CHECK_FALSE(plan.drawsSpotShadows());
+            CHECK_FALSE(plan.drawsShadowAtlas());
             CHECK(std::ranges::equal(plan.declarationOrder(), std::vector<std::uint32_t>{ 0 }));
         }
     }
 
-    TEST_CASE("one shadowed main view is followed by its cascades, then the spot shadow views")
+    TEST_CASE("one shadowed main view is followed by its cascades, then the spot and point shadow views")
     {
         const auto plan = ViewPlan::create({ .shadows = true });
-        REQUIRE(plan.views().size() == 1 + maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(plan.views().size() == 1 + maxShadowCascades + tileViews);
         CHECK(plan.view(0).name == names::mainView);
         CHECK(plan.view(0).shadow == 1u);
         for (std::uint32_t cascade = 0; cascade < maxShadowCascades; ++cascade)
@@ -47,19 +50,33 @@ TEST_SUITE("render_passes::ViewPlan")
             const auto& view = plan.view(1 + maxShadowCascades + index);
             CHECK(view.name == spotShadowViewName(index));
             CHECK(view.kind == ViewKind::Shadow);
-            CHECK(view.extent == spotShadowTileExtent);
+            CHECK(view.extent == shadowTileExtent);
             CHECK(view.tile == spotShadowTile(index));
         }
-        CHECK(plan.drawsSpotShadows());
+        for (std::uint32_t light = 0; light < maxShadowedPointLights; ++light)
+        {
+            for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+            {
+                CAPTURE(light);
+                CAPTURE(face);
+                const auto& view = plan.view(1 + maxShadowCascades + maxShadowedSpotLights + light * pointShadowFaces + face);
+                CHECK(view.name == pointShadowViewName(light, face));
+                CHECK(view.kind == ViewKind::Shadow);
+                CHECK(view.extent == shadowTileExtent);
+                CHECK(view.tile == pointShadowTile(light, face));
+            }
+        }
+        CHECK(plan.view(plan.views().size() - 1).name == "PointShadow1Face5");
+        CHECK(plan.drawsShadowAtlas());
     }
 
-    TEST_CASE("two editor views each get their cascades and share the spot shadow views")
+    TEST_CASE("two editor views each get their cascades and share the spot and point shadow views")
     {
         const auto plan = ViewPlan::create({
             .views = { { .name = "Edit", .extent = aegis::rhi::Extent2D{ 640, 480 } }, { .name = "Play", .extent = aegis::rhi::Extent2D{ 320, 240 } } },
             .shadows = true,
         });
-        REQUIRE(plan.views().size() == 2 + 2 * maxShadowCascades + maxShadowedSpotLights);
+        REQUIRE(plan.views().size() == 2 + 2 * maxShadowCascades + tileViews);
         CHECK(plan.view(0).name == "Edit");
         CHECK(plan.view(0).extent == aegis::rhi::Extent2D{ 640, 480 });
         CHECK(plan.view(0).shadow == 2u);
@@ -70,22 +87,22 @@ TEST_SUITE("render_passes::ViewPlan")
         CHECK(plan.view(2 + maxShadowCascades - 1).name == "EditShadow3");
         CHECK(plan.view(2 + maxShadowCascades).name == "PlayShadow0");
         const auto tiles = std::ranges::count_if(plan.views(), [](const ViewPlan::View& view) { return view.tile.has_value(); });
-        CHECK(tiles == maxShadowedSpotLights);
+        CHECK(tiles == tileViews);
     }
 
-    TEST_CASE("the spot shadow views are declared first, then the cascades, then the main views")
+    TEST_CASE("the spot and point shadow views are declared first, then the cascades, then the main views")
     {
         const auto plan = ViewPlan::create({ .views = { { .name = "Edit" }, { .name = "Play" } }, .shadows = true });
         const auto order = plan.declarationOrder();
         REQUIRE(order.size() == plan.views().size());
         const auto cascades = 2 * maxShadowCascades;
-        const auto spots = static_cast<std::uint32_t>(2 + cascades);
-        for (std::uint32_t i = 0; i < maxShadowedSpotLights; ++i)
-            CHECK(order[i] == spots + i);
+        const auto tiles = static_cast<std::uint32_t>(2 + cascades);
+        for (std::uint32_t i = 0; i < tileViews; ++i)
+            CHECK(order[i] == tiles + i);
         for (std::uint32_t i = 0; i < cascades; ++i)
-            CHECK(order[maxShadowedSpotLights + i] == 2 + i);
-        CHECK(order[maxShadowedSpotLights + cascades] == 0u);
-        CHECK(order[maxShadowedSpotLights + cascades + 1] == 1u);
+            CHECK(order[tileViews + i] == 2 + i);
+        CHECK(order[tileViews + cascades] == 0u);
+        CHECK(order[tileViews + cascades + 1] == 1u);
     }
 
     TEST_CASE("a cascade names its main view and its layer")

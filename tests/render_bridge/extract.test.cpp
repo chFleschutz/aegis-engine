@@ -184,7 +184,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         for (std::uint32_t i = 0; i < count; ++i)
         {
             const auto light = registry.create("Light");
-            registry.add<aegis::PointLight>(light, math::Float3{ 1.0f, 0.0f, 0.0f }, 3.0f, 12.0f);
+            registry.add<aegis::PointLight>(light, math::Float3{ 1.0f, 0.0f, 0.0f }, 3.0f, 12.0f, true, 1.5f);
             auto& transform = registry.get<aegis::GlobalTransform>(light);
             transform.matrix = math::transformMatrix(math::Float3{ static_cast<float>(i), 0.0f, 0.0f }, math::Quat::identity(), math::Float3{ 2.0f, 4.0f, 8.0f });
         }
@@ -195,6 +195,8 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(scene.pointLights[0].intensity == 3.0f);
         CHECK(scene.pointLights[0].range == 12.0f);
         CHECK(scene.pointLights[0].scale == 2.0f);
+        CHECK(scene.pointLights[0].castsShadows);
+        CHECK(scene.pointLights[0].shadowBias == 1.5f);
     }
 
     TEST_CASE("copies a spot light with its position, cone and the direction of its transform's forward")

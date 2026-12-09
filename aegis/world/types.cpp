@@ -114,7 +114,9 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
                 .category("Lighting")
                 .field("color", &PointLight::color, { .widget = FieldWidget::Color })
                 .field("intensity", &PointLight::intensity, { .min = 0.0, .step = 1.0 })
-                .field("range", &PointLight::range, { .min = 0.01, .step = 0.1, .tooltip = "Distance in meters where the light fades to zero" });
+                .field("range", &PointLight::range, { .min = 0.01, .step = 0.1, .tooltip = "Distance in meters where the light fades to zero" })
+                .field("castsShadows", &PointLight::castsShadows, { .tooltip = "Casts shadows if it is among the point lights closest to the camera that do (at most 2)" })
+                .field("shadowBias", &PointLight::shadowBias, { .min = 0.0, .step = 0.1, .tooltip = "Shadow-map texels a surface moves along its normal so it doesn't shadow itself" });
         }
         check(builder);
     }

@@ -22,7 +22,7 @@ inline constexpr std::string_view arm{ "ARM" }; // Ambient occlusion, roughness,
 inline constexpr std::string_view emissive{ "Emissive" };
 inline constexpr std::string_view motionVectors{ "MotionVectors" }; // Screen uv moved since the last frame (common::motionVector)
 inline constexpr std::string_view depth{ "Depth" };
-inline constexpr std::string_view spotShadowAtlas{ "SpotShadowAtlas" };           // Unscoped: every spot shadow view's tile
+inline constexpr std::string_view shadowAtlas{ "ShadowAtlas" };                   // Unscoped: every spot and point shadow view's tile
 inline constexpr std::string_view directionalShadowMap{ "DirectionalShadowMap" }; // A main view's: a layer per cascade
 
 // Scene data the CPU writes every frame

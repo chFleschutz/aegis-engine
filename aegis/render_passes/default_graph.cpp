@@ -33,8 +33,8 @@ auto addGpuDrivenPasses(render_graph::GraphBuilder& graph, const DefaultPassesDe
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses
 {
     SharedPasses shared{ .lights = &graph.add<LightUpdatePass>(desc.scene) };
-    if (desc.views.drawsSpotShadows())
-        addSpotShadowAtlasPass(graph);
+    if (desc.views.drawsShadowAtlas())
+        addShadowAtlasPass(graph);
     if (desc.gpuDriven)
         graph.add<InstanceUpdatePass>(desc.scene);
     return shared;
@@ -64,8 +64,8 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     if (described.shadow)
     {
         shadow = LightingPass::ShadowMaps{ .view = *described.shadow, .map = render_graph::scopedName(view.name, names::directionalShadowMap) };
-        if (desc.views.drawsSpotShadows())
-            shadow->spotAtlas = std::string{ names::spotShadowAtlas };
+        if (desc.views.drawsShadowAtlas())
+            shadow->atlas = std::string{ names::shadowAtlas };
     }
     graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
     graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow);
@@ -86,7 +86,7 @@ auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
     const auto& scene = desc.scene;
     std::optional<DepthTile> tile;
     if (const auto& rect = desc.views.view(view.index).tile)
-        tile = DepthTile{ .texture = std::string{ names::spotShadowAtlas }, .rect = *rect };
+        tile = DepthTile{ .texture = std::string{ names::shadowAtlas }, .rect = *rect };
     else if (const auto cascade = desc.views.cascadeOf(view.index))
     {
         const auto& main = desc.views.view(cascade->view);
