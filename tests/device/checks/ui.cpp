@@ -36,10 +36,13 @@ constexpr std::string_view canvasEntityName{ "UI" };
 constexpr std::string_view altDocumentFile{ "ui/test_alt.ui" };
 
 // The frames the shell acts in (its onFrame, which reads the frame before), in order
-constexpr std::uint32_t shownFrame{ 4 };     // Reads the canvas shown, then hides it
-constexpr std::uint32_t hiddenFrame{ 7 };    // Reads it hidden, shows it, changes a label and hot-reloads the document
-constexpr std::uint32_t reloadedFrame{ 8 };  // Checks the reload rebuilt the tree, then switches the document field
-constexpr std::uint32_t switchedFrame{ 11 }; // Reads the other document
+constexpr std::uint32_t pressFrame{ 2 };     // Reads the canvas, then presses the primary button over 'Panel/Press'
+constexpr std::uint32_t releaseFrame{ 3 };   // Releases it there: the canvas system emits a ControlPressed
+constexpr std::uint32_t countedFrame{ 6 };   // Reads the count the script wrote, then sees one ControlPressed
+constexpr std::uint32_t shownFrame{ 7 };     // Reads the canvas shown, then hides it
+constexpr std::uint32_t hiddenFrame{ 10 };   // Reads it hidden, shows it, changes a label and hot-reloads the document
+constexpr std::uint32_t reloadedFrame{ 11 }; // Checks the reload rebuilt the tree, then switches the document field
+constexpr std::uint32_t switchedFrame{ 14 }; // Reads the other document
 constexpr std::uint32_t uiFrames{ switchedFrame + 1 };
 
 // A pixel differs from another when a channel differs by more than this (of 255)
@@ -50,6 +53,8 @@ constexpr double sceneNoise{ 2.0 };
 constexpr double textCoverage{ 0.02 };
 // A style box must change at least this share of its control's pixels
 constexpr double boxCoverage{ 0.8 };
+// The count's new text must change at least this share of its label's pixels
+constexpr double countCoverage{ 0.01 };
 
 using Pixels = std::vector<std::byte>;
 
@@ -126,8 +131,9 @@ auto findByName(world::Registry& registry, std::string_view name) -> world::Enti
     return {};
 }
 
-// Plays the UI scene into a view of its own and reads it back: the canvas shown and hidden, its document hot-reloaded,
-// then switched to another document.
+// Plays the UI scene into a view of its own and reads it back: a synthetic click on its Button, which the scene's
+// PressCounter script counts into a Label, the canvas shown and hidden, its document hot-reloaded, then switched to
+// another document.
 class UiShell final : public Shell
 {
 public:
@@ -144,6 +150,9 @@ public:
     void onFrame(FrameContext& frame) override
     {
         frame.update(frame.world, world::UpdateMode::Play);
+        // The events of the update before last, which every safe point sees once
+        for (const auto& pressed : frame.world.registry().events().read<ControlPressed>())
+            m_presses.push_back(pressed);
         if (!m_failed)
         {
             if (auto stepped = step(frame); !stepped)
@@ -164,7 +173,7 @@ private:
             if (auto disabled = disableTemporalAa(frame.frameGraph); !disabled)
                 return disabled;
         }
-        if (m_frame != shownFrame && m_frame != hiddenFrame && m_frame != reloadedFrame && m_frame != switchedFrame)
+        if (m_frame != pressFrame && m_frame != releaseFrame && m_frame != countedFrame && m_frame != shownFrame && m_frame != hiddenFrame && m_frame != reloadedFrame && m_frame != switchedFrame)
             return {};
 
         auto& registry = frame.world.registry();
@@ -177,7 +186,46 @@ private:
             return std::unexpected{ std::format("frame {}: the canvas has no control tree (its document is {})", m_frame,
                 canvas.document.state() == assets::AssetState::Failed ? "failed" : "pending") };
 
-        if (m_frame == shownFrame)
+        if (m_frame == pressFrame)
+        {
+            auto pixels = frame.engine.readView(uiViewName);
+            if (!pixels)
+                return std::unexpected{ std::move(pixels.error()) };
+            m_beforePress = std::move(*pixels);
+            const auto* press = tree->find("Panel/Press");
+            const auto* count = tree->find<ui::Label>("Panel/Count");
+            if (!press || !count)
+                return std::unexpected{ "the canvas's tree lacks the Button 'Panel/Press' or the Label 'Panel/Count'" };
+            m_countText = count->text(); // The document's
+            m_countRect = count->rect();
+            const auto& rect = press->rect();
+            m_pressAt = rect.position + rect.size * 0.5f;
+            // The view is the game's, and the tree is laid out at its extent: the cursor is in both their pixels
+            frame.engine.feedCanvasInput({ .cursor = m_pressAt, .primaryDown = true, .primaryPressed = true });
+            m_canvas = entity;
+        }
+        else if (m_frame == releaseFrame)
+            frame.engine.feedCanvasInput({ .cursor = m_pressAt, .primaryReleased = true });
+        else if (m_frame == countedFrame)
+        {
+            if (m_presses.size() != 1)
+                return std::unexpected{ std::format("the click caused {} ControlPressed events, not one", m_presses.size()) };
+            const auto& pressed = m_presses.front();
+            if (pressed.canvas != m_canvas || pressed.path != "Panel/Press" || pressed.control != tree->find("Panel/Press")->id())
+                return std::unexpected{ std::format("the ControlPressed names the control '{}' of another canvas or another control", pressed.path) };
+            const auto* count = tree->find<ui::Label>("Panel/Count");
+            if (!count || count->text() != "Pressed: 1")
+                return std::unexpected{ std::format("after the click 'Panel/Count' shows '{}', not the PressCounter script's 'Pressed: 1'",
+                    count ? count->text() : std::string{ "(none)" }) };
+            auto pixels = frame.engine.readView(uiViewName);
+            if (!pixels)
+                return std::unexpected{ std::move(pixels.error()) };
+            const Image counted{ &*pixels, uiExtent };
+            const Image before{ &m_beforePress, uiExtent };
+            if (const auto share = changedShare(counted, before, m_countRect); share < countCoverage)
+                return std::unexpected{ std::format("the count's new text changed only {:.1f}% of its label's pixels", share * 100.0) };
+        }
+        else if (m_frame == shownFrame)
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
@@ -205,7 +253,6 @@ private:
             auto* count = tree->find<ui::Label>("Panel/Count");
             if (!count)
                 return std::unexpected{ "'Panel/Count' is no Label" };
-            m_countText = count->text();
             count->setText("Changed at run time");
             const auto* entry = frame.assets.database().find(canvas.document.id());
             if (!entry)
@@ -265,11 +312,16 @@ private:
     std::vector<std::string>& m_errors;
     std::uint32_t m_frame{ 0 };
     bool m_failed{ false };
+    Pixels m_beforePress;
     Pixels m_shown;
     Pixels m_hidden;
     ui::Rect m_titleRect;
     ui::Rect m_pressRect;
-    std::string m_countText;
+    ui::Rect m_countRect;
+    std::string m_countText; // The document's text of 'Panel/Count'
+    math::Float2 m_pressAt;
+    world::Entity m_canvas;
+    std::vector<ControlPressed> m_presses; // Every one the world's scripts could read so far
 };
 }
 
@@ -326,7 +378,7 @@ auto runUi([[maybe_unused]] const Options& options) -> int
         std::println(stderr, "--ui: {}", error);
     if (!errors.empty())
         return 1;
-    std::println("--ui: the canvas drew its document, hid, rebuilt on a hot reload and switched documents");
+    std::println("--ui: a click reached the canvas's script, and the canvas drew its document, hid, rebuilt on a hot reload and switched documents");
     return 0;
 #else
     std::println(stderr, "--ui: aegis-test was built without the Examples game (the samples are not checked out)");
