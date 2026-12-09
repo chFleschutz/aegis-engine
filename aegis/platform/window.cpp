@@ -53,6 +53,8 @@ Window::Window(GLFWwindow* window, const Desc& desc) :
     m_window{ window },
     m_width{ desc.width },
     m_height{ desc.height },
+    m_screenWidth{ desc.width },
+    m_screenHeight{ desc.height },
     m_title{ desc.title }
 {
     glfwGetWindowContentScale(m_window, &m_contentScale, nullptr);
@@ -72,6 +74,8 @@ Window::Window(Window&& other) noexcept :
     m_window{ std::exchange(other.m_window, nullptr) },
     m_width{ other.m_width },
     m_height{ other.m_height },
+    m_screenWidth{ other.m_screenWidth },
+    m_screenHeight{ other.m_screenHeight },
     m_wasResized{ other.m_wasResized },
     m_contentScale{ other.m_contentScale },
     m_title{ std::move(other.m_title) },
@@ -117,6 +121,17 @@ auto Window::update() -> void
     glfwGetFramebufferSize(m_window, &width, &height);
     m_width = static_cast<std::uint32_t>(width);
     m_height = static_cast<std::uint32_t>(height);
+    glfwGetWindowSize(m_window, &width, &height);
+    m_screenWidth = static_cast<std::uint32_t>(width);
+    m_screenHeight = static_cast<std::uint32_t>(height);
+}
+
+auto Window::toPixels(CursorPosition cursor) const -> CursorPosition
+{
+    // A minimized window has no size to scale by
+    if (m_screenWidth == 0 || m_screenHeight == 0)
+        return cursor;
+    return { cursor.x * m_width / m_screenWidth, cursor.y * m_height / m_screenHeight };
 }
 
 auto Window::waitEvents() -> void

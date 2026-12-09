@@ -72,6 +72,7 @@ auto Input::setCursorMode(CursorMode mode) -> void
         std::unreachable();
     }();
     glfwSetInputMode(m_window.glfwWindow(), GLFW_CURSOR, value);
+    m_cursorMode = mode;
 }
 
 auto Input::bind(Key key, std::function<void()> callback, KeyAction action, Modifiers modifiers) -> BindingId

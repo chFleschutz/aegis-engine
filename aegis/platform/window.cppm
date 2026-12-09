@@ -37,6 +37,9 @@ public:
     [[nodiscard]] auto height() const -> std::uint32_t { return m_height; }
     [[nodiscard]] auto extent() const -> std::pair<std::uint32_t, std::uint32_t> { return { m_width, m_height }; }
     [[nodiscard]] auto isMinimized() const -> bool { return m_width == 0 || m_height == 0; }
+    /// @brief 'cursor', in screen coordinates, in the framebuffer's pixels (width and height): the two differ where the
+    ///        platform scales the window (Wayland at a display scale), and agree on Windows and X11. As of update().
+    [[nodiscard]] auto toPixels(CursorPosition cursor) const -> CursorPosition;
     [[nodiscard]] auto wasResized() const -> bool { return m_wasResized; }
     [[nodiscard]] auto shouldClose() const -> bool;
 
@@ -86,6 +89,8 @@ private:
     GLFWwindow* m_window{ nullptr };
     std::uint32_t m_width{ 0 };
     std::uint32_t m_height{ 0 };
+    std::uint32_t m_screenWidth{ 0 }; // The window's size in screen coordinates, which the cursor's position is in
+    std::uint32_t m_screenHeight{ 0 };
     bool m_wasResized{ false };
     float m_contentScale{ 1.0f };
     std::string m_title;
