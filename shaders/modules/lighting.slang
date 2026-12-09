@@ -6,8 +6,8 @@ import modules.pbr;
 import modules.surface;
 
 // The shading of a surface point by a view's lights: the ambient light (the sky's image-based lighting), the
-// directional light, shadowed by its cascades' shadow maps, and the point and spot lights, the shadowed spot lights
-// through their tiles of the spot shadow atlas. The point and spot lights come from the point's light cluster, which
+// directional light, shadowed by its cascades' shadow maps, and the point and spot lights, the shadowed ones through
+// their tiles of the shadow atlas: one per spot light, six per point light. The point and spot lights come from the point's light cluster, which
 // the light culling pass (light_culling.slang) fills. The lighting pass (lighting.slang) shades its G-buffer pixels
 // with it; a pass that lights surfaces itself calls lighting::shade too, so every pass shades alike.
 
@@ -25,7 +25,8 @@ namespace lighting
     }
 
     /// render_passes::LightData: a point or spot light; a point light's cone lets everything through. A shadowed spot
-    /// light carries its shadow view's matrix and its tile of the spot shadow atlas.
+    /// light carries its shadow view's matrix and its tile of the shadow atlas, a shadowed point light the index of its
+    /// PointShadow.
     public struct Light
     {
         public float3 position;
@@ -39,6 +40,24 @@ namespace lighting
         public float shadowTexelSize;       // Meters a texel of its tile spans per meter along its axis
         public float4 shadowRegion;         // Its tile in the atlas's uv: offset xy, size zw; zero: unshadowed
         public float4x4 shadowViewProjection;
+        public uint pointShadow; // A point light's entry of Lighting::pointShadows; NO_POINT_SHADOW: unshadowed
+    }
+
+    /// render_passes::noPointShadow
+    public static const uint NO_POINT_SHADOW = 0xffffffff;
+    /// render_passes::maxShadowedPointLights
+    public static const uint MAX_SHADOWED_POINT_LIGHTS = 2;
+    /// render_passes::pointShadowFaces
+    public static const uint POINT_SHADOW_FACES = 6;
+
+    /// render_passes::PointShadowData: a point light's shadow, the depth of its six shadow views
+    /// (render_passes::fitPointShadow), one per cube face (+x, -x, +y, -y, +z, -z), in their tiles of the shadow atlas.
+    public struct PointShadow
+    {
+        public float4x4 faceViewProjections[POINT_SHADOW_FACES];
+        public float4 faceRegions[POINT_SHADOW_FACES]; // Each face's tile in the atlas's uv: offset xy, size zw
+        public float bias;                             // Texels of its tiles a shaded point moves along its normal
+        public float texelSize;                        // Meters a texel of a tile spans per meter along its face's axis
     }
 
     /// render_passes::ShadowCascadeData: one cascade of the directional light's shadow, the depth of one of its shadow
@@ -116,8 +135,9 @@ namespace lighting
         public float ambientOcclusionFactor;
         public int viewMode; // The lighting pass's debug view (render_passes::LightingViewMode)
         public DirectionalShadow shadow;
-        public bindless::TextureDescriptor spotShadowAtlas; // With a comparison sampler
-        public uint spotShadows;                            // 0: the spot lights are unshadowed
+        public bindless::TextureDescriptor shadowAtlas; // With a comparison sampler
+        public uint atlasShadows;                       // 0: the spot and point lights are unshadowed
+        public PointShadow pointShadows[MAX_SHADOWED_POINT_LIGHTS];
         public Environment environment;
         uint64_t clusterAddress;    // LightCluster[CLUSTER_COUNT]; 0: shade loops over every light
         uint64_t lightIndexAddress; // uint[CLUSTER_COUNT * MAX_CLUSTER_LIGHTS]: indices into lights
@@ -258,13 +278,34 @@ namespace lighting
         return lit;
     }
 
-    /// How much of a spot light reaches 'position' through its tile of the spot shadow atlas: 3x3 comparison taps, kept
-    /// inside the tile so its neighbours don't bleed in. The point moves along its normal by the light's bias in texels of
-    /// the tile at its distance, more the more it faces away from the light. Outside the light's view, or for a light
-    /// without a tile, it is lit.
+    /// How much light reaches the point at 'local' (0 to 1 across the tile) and 'depth' through the tile 'region' of the
+    /// shadow atlas: 3x3 comparison taps, kept inside the tile so its neighbours don't bleed in.
+    func atlasShadow(Lighting* lighting, float4 region, float2 local, float depth) -> float
+    {
+        let map = bindless::texture2D(lighting->shadowAtlas.image);
+        let comparison = bindless::comparisonSampler(lighting->shadowAtlas.sampler);
+        uint2 size;
+        map.GetDimensions(size.x, size.y);
+        float2 texel = 1.0 / float2(size);
+        // A bilinear tap reads half a texel around its center: keep the taps' centers 1.5 texels inside the tile.
+        float2 lowest = region.xy + 1.5 * texel;
+        float2 highest = region.xy + region.zw - 1.5 * texel;
+        float2 uv = region.xy + local * region.zw;
+        float lit = 0.0;
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), depth);
+        }
+        return lit / 9.0;
+    }
+
+    /// How much of a spot light reaches 'position' through its tile of the shadow atlas (atlasShadow). The point moves
+    /// along its normal by the light's bias in texels of the tile at its distance, more the more it faces away from the
+    /// light. Outside the light's view, or for a light without a tile, it is lit.
     func spotShadow(Lighting* lighting, Light light, float3 position, float3 N, float3 L) -> float
     {
-        if (lighting->spotShadows == 0 || light.shadowRegion.z <= 0.0)
+        if (lighting->atlasShadows == 0 || light.shadowRegion.z <= 0.0)
             return 1.0;
 
         float depth = max(dot(position - light.position, light.direction), 0.0);
@@ -277,23 +318,44 @@ namespace lighting
         float2 local = ndc.xy * 0.5 + 0.5;
         if (any(local < 0.0) || any(local > 1.0) || ndc.z > 1.0)
             return 1.0;
+        return atlasShadow(lighting, light.shadowRegion, local, ndc.z);
+    }
 
-        let map = bindless::texture2D(lighting->spotShadowAtlas.image);
-        let comparison = bindless::comparisonSampler(lighting->spotShadowAtlas.sampler);
-        uint2 size;
-        map.GetDimensions(size.x, size.y);
-        float2 texel = 1.0 / float2(size);
-        // A bilinear tap reads half a texel around its center: keep the taps' centers 1.5 texels inside the tile.
-        float2 lowest = light.shadowRegion.xy + 1.5 * texel;
-        float2 highest = light.shadowRegion.xy + light.shadowRegion.zw - 1.5 * texel;
-        float2 uv = light.shadowRegion.xy + local * light.shadowRegion.zw;
-        float lit = 0.0;
-        for (int y = -1; y <= 1; y++)
-        {
-            for (int x = -1; x <= 1; x++)
-                lit += map.SampleCmpLevelZero(comparison, clamp(uv + float2(x, y) * texel, lowest, highest), ndc.z);
-        }
-        return lit / 9.0;
+    /// The cube face of a point light's shadow that covers the direction 'toPoint' from the light: the face of its major
+    /// axis, +x, -x, +y, -y, +z, -z (render_passes::pointShadowFaceDirection).
+    public func pointShadowFace(float3 toPoint) -> uint
+    {
+        float3 size = abs(toPoint);
+        if (size.x >= size.y && size.x >= size.z)
+            return toPoint.x >= 0.0 ? 0 : 1;
+        if (size.y >= size.z)
+            return toPoint.y >= 0.0 ? 2 : 3;
+        return toPoint.z >= 0.0 ? 4 : 5;
+    }
+
+    /// How much of a point light reaches 'position' through the tile of its shadow's face that covers it
+    /// (pointShadowFace, atlasShadow). The point moves along its normal by the light's bias in texels of the tile at its
+    /// distance along the face's axis, more the more it faces away from the light; a point the move carries past the
+    /// face's edge reads the tile's edge. For a light without a shadow, it is lit.
+    func pointShadow(Lighting* lighting, Light light, float3 position, float3 N, float3 L) -> float
+    {
+        if (lighting->atlasShadows == 0 || light.pointShadow >= MAX_SHADOWED_POINT_LIGHTS)
+            return 1.0;
+
+        // Through the pointer, so only the face's matrix and tile are read, not the whole entry.
+        PointShadow* shadow = &lighting->pointShadows[light.pointShadow];
+        float3 toPoint = position - light.position;
+        uint face = pointShadowFace(toPoint);
+        float depth = abs(toPoint[face / 2]);
+        float NdotL = saturate(dot(N, L));
+        float offset = shadow->bias * shadow->texelSize * depth * (1.0 + 2.0 * (1.0 - NdotL));
+        float4 clip = mul(shadow->faceViewProjections[face], float4(position + N * offset, 1.0));
+        if (clip.w <= 0.0)
+            return 1.0;
+        float3 ndc = clip.xyz / clip.w;
+        if (ndc.z > 1.0)
+            return 1.0;
+        return atlasShadow(lighting, shadow->faceRegions[face], saturate(ndc.xy * 0.5 + 0.5), ndc.z);
     }
 
     func directionalLight(Lighting* lighting, float3 position, float3 N, float3 V, float3 albedo, float roughness,
@@ -321,7 +383,10 @@ namespace lighting
                             PBR::coneAttenuation(light.direction, light.coneScale, light.coneOffset, -L);
         if (attenuation <= 0.0)
             return float3(0.0);
-        attenuation *= spotShadow(lighting, light, position, N, L);
+        if (light.pointShadow == NO_POINT_SHADOW)
+            attenuation *= spotShadow(lighting, light, position, N, L);
+        else
+            attenuation *= pointShadow(lighting, light, position, N, L);
         float3 radiance = light.color * light.intensity * attenuation;
         return PBR::computeLighting(N, V, L, albedo, roughness, metallic, radiance, F0);
     }

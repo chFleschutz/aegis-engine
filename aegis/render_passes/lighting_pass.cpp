@@ -65,8 +65,8 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     {
         m_shadowView = shadow->view;
         m_shadowMap = declarations.addReference(shadow->map, render_graph::access::sampledCompute);
-        if (shadow->spotAtlas)
-            m_spotShadowAtlas = declarations.addReference(*shadow->spotAtlas, render_graph::access::sampledCompute);
+        if (shadow->atlas)
+            m_shadowAtlas = declarations.addReference(*shadow->atlas, render_graph::access::sampledCompute);
     }
 }
 
@@ -123,8 +123,8 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
             .view = *m_shadowView,
             .map = { *device.get(pool.texture(m_shadowMap).view).sampledDescriptor(), m_shadowSampler },
         };
-        if (m_spotShadowAtlas)
-            shadow->spotAtlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_spotShadowAtlas).view).sampledDescriptor(), m_shadowSampler };
+        if (m_shadowAtlas)
+            shadow->atlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_shadowAtlas).view).sampledDescriptor(), m_shadowSampler };
     }
     std::optional<detail::LightClusterInput> clusters;
     if (m_settings.clusteredLights)
@@ -254,15 +254,61 @@ auto packLight(const FrameScene::SpotLight& light) -> LightData
     };
 }
 
+namespace
+{
+// The tile 'tile' of "ShadowAtlas" in uv: offset xy, size zw.
+auto atlasRegion(const rhi::Rect2D& tile) -> math::Float4
+{
+    const auto atlas = math::Float2{ static_cast<float>(shadowAtlasExtent.x), static_cast<float>(shadowAtlasExtent.y) };
+    return math::Float4{ static_cast<float>(tile.x) / atlas.x, static_cast<float>(tile.y) / atlas.y,
+        static_cast<float>(tile.extent.x) / atlas.x, static_cast<float>(tile.extent.y) / atlas.y };
+}
+
+// Meters a texel of a perspective shadow view's tile spans one meter along its axis: its projection spans
+// 2 / projection[0, 0] meters across the tile there.
+auto perspectiveTexelSize(const FrameScene::Camera& camera, const rhi::Rect2D& tile) -> float
+{
+    return 2.0f / (std::abs(camera.projection[0, 0]) * static_cast<float>(std::max(tile.extent.x, 1u)));
+}
+
+// The scene's point lights with point shadows this frame, in the scene's order, with their entries of
+// LightingUniforms::pointShadows: as many as fit, in the same order for the records (packLights) and the entries
+// (packLighting).
+auto pointShadows(const FrameScene& scene) -> std::vector<std::pair<std::uint32_t, PointShadowData>>
+{
+    std::vector<std::pair<std::uint32_t, PointShadowData>> shadows;
+    for (std::uint32_t i = 0; i < scene.pointLights.size() && shadows.size() < maxShadowedPointLights; ++i)
+    {
+        if (auto shadow = packPointShadow(scene, scene.pointLights[i]))
+            shadows.emplace_back(i, *shadow);
+    }
+    return shadows;
+}
+}
+
 auto packSpotShadow(LightData& data, const FrameScene::SpotLight& light, const FrameScene::Camera& camera, rhi::Rect2D tile) -> void
 {
-    const auto atlas = math::Float2{ static_cast<float>(spotShadowAtlasExtent.x), static_cast<float>(spotShadowAtlasExtent.y) };
     data.shadowViewProjection = camera.projection * camera.view;
-    data.shadowRegion = math::Float4{ static_cast<float>(tile.x) / atlas.x, static_cast<float>(tile.y) / atlas.y,
-        static_cast<float>(tile.extent.x) / atlas.x, static_cast<float>(tile.extent.y) / atlas.y };
+    data.shadowRegion = atlasRegion(tile);
     data.shadowBias = light.shadowBias;
-    // The perspective projection spans 2 / projection[0, 0] meters across the tile one meter along the light's axis.
-    data.shadowTexelSize = 2.0f / (std::abs(camera.projection[0, 0]) * static_cast<float>(std::max(tile.extent.x, 1u)));
+    data.shadowTexelSize = perspectiveTexelSize(camera, tile);
+}
+
+auto packPointShadow(const FrameScene& scene, const FrameScene::PointLight& light) -> std::optional<PointShadowData>
+{
+    if (!light.shadowView || *light.shadowView + pointShadowFaces > scene.views.size())
+        return std::nullopt;
+    PointShadowData shadow{ .bias = light.shadowBias };
+    for (std::uint32_t face = 0; face < pointShadowFaces; ++face)
+    {
+        const auto& view = scene.views[*light.shadowView + face];
+        if (!view.camera || !view.tile)
+            return std::nullopt;
+        shadow.faceViewProjections[face] = view.camera->projection * view.camera->view;
+        shadow.faceRegions[face] = atlasRegion(*view.tile);
+        shadow.texelSize = perspectiveTexelSize(*view.camera, *view.tile);
+    }
+    return shadow;
 }
 
 auto packLights(const FrameScene& scene) -> std::vector<LightData>
@@ -271,6 +317,9 @@ auto packLights(const FrameScene& scene) -> std::vector<LightData>
     lights.reserve(scene.pointLights.size() + scene.spotLights.size());
     for (const auto& light : scene.pointLights)
         lights.push_back(packLight(light));
+    const auto shadows = pointShadows(scene);
+    for (std::uint32_t entry = 0; entry < shadows.size(); ++entry)
+        lights[shadows[entry].first].pointShadow = entry;
     for (const auto& light : scene.spotLights)
     {
         auto& data = lights.emplace_back(packLight(light));
@@ -344,10 +393,13 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
             uniforms.directionalShadowMap = shadow->map;
         }
     }
-    if (shadow && shadow->spotAtlas)
+    if (shadow && shadow->atlas)
     {
-        uniforms.spotShadowAtlas = *shadow->spotAtlas;
-        uniforms.spotShadows = 1;
+        uniforms.shadowAtlas = *shadow->atlas;
+        uniforms.atlasShadows = 1;
+        const auto shadows = pointShadows(scene);
+        for (std::uint32_t entry = 0; entry < shadows.size(); ++entry)
+            uniforms.pointShadows[entry] = shadows[entry].second;
     }
     return uniforms;
 }

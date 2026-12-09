@@ -12,7 +12,7 @@ import aegis.rhi;
 export namespace aegis::render_passes
 {
 /// @brief Where a depth-only geometry pass draws instead of a "Depth" of its own: a tile or a layer of a depth texture
-///        another pass creates, such as a spot shadow view's tile of "SpotShadowAtlas" or a cascade's layer of
+///        another pass creates, such as a spot or point shadow view's tile of "ShadowAtlas" or a cascade's layer of
 ///        "<view>/DirectionalShadowMap". The pass clears and draws only the tile, in the layer. A layer the texture
 ///        doesn't have (FrameGraph::resizeTexture left fewer) is not drawn: the pass records nothing.
 struct DepthTile
@@ -102,9 +102,9 @@ private:
     bool m_hadCamera{ false };
 };
 
-/// @brief Adds the callback pass "Spot Shadow Atlas", which creates "SpotShadowAtlas" (spotShadowAtlasExtent,
-///        GeometryPass::depthFormat) and clears it, before the spot shadow views draw their tiles into it (DepthTile).
-auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void;
+/// @brief Adds the callback pass "Shadow Atlas", which creates "ShadowAtlas" (shadowAtlasExtent,
+///        GeometryPass::depthFormat) and clears it, before the spot and point shadow views draw their tiles into it (DepthTile).
+auto addShadowAtlasPass(render_graph::GraphBuilder& graph) -> void;
 
 /// @brief Adds the callback pass "Directional Shadow Map", which creates the view's "DirectionalShadowMap"
 ///        (shadowMapExtent, GeometryPass::depthFormat, maxShadowCascades layers until the light resizes it,

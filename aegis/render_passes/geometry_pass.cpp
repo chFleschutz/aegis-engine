@@ -5,15 +5,15 @@ import aegis.rhi;
 
 namespace aegis::render_passes
 {
-// Spot shadow atlas ----------------------------------------------------------------------------------
+// Shadow atlas ---------------------------------------------------------------------------------------
 
-auto addSpotShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
+auto addShadowAtlasPass(render_graph::GraphBuilder& graph) -> void
 {
-    graph.addPass("Spot Shadow Atlas", [](render_graph::ResourceDeclarations& declarations) {
-        const auto atlas = declarations.addTexture(names::spotShadowAtlas, render_graph::access::depthAttachment,
-            { .format = GeometryPass::depthFormat, .extent = spotShadowAtlasExtent });
+    graph.addPass("Shadow Atlas", [](render_graph::ResourceDeclarations& declarations) {
+        const auto atlas = declarations.addTexture(names::shadowAtlas, render_graph::access::depthAttachment,
+            { .format = GeometryPass::depthFormat, .extent = shadowAtlasExtent });
         return [atlas](render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) {
-            // Each spot shadow view clears its own tile too; this clears the tiles no view draws, and gives the atlas
+            // Each spot and point shadow view clears its own tile too; this clears the tiles no view draws, and gives the atlas
             // its first layout.
             frameInfo.cmd.beginRendering({
                 .depthAttachment = rhi::Attachment::depth(pool.texture(atlas).view, rhi::ClearDepthStencil{ 1.0f, 0 }),

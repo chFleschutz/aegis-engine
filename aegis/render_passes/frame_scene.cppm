@@ -27,7 +27,7 @@ enum class ExposureMode
 enum class ViewKind
 {
     Main,   // The scene through a camera, lit and post-processed into its "Final"
-    Shadow, // The depth of the scene seen from a light, into its "Depth" (or its tile of "SpotShadowAtlas"): a shadow map
+    Shadow, // The depth of the scene seen from a light, into its "Depth" (or its tile of "ShadowAtlas"): a shadow map
             // a main view's lighting samples
 };
 
@@ -62,8 +62,8 @@ struct FrameScene
         ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
         ///        none: it is lit unshadowed.
         std::optional<std::uint32_t> shadow;
-        /// @brief A spot shadow view's: the tile of "SpotShadowAtlas" it draws into (spotShadowTile), in texels; none:
-        ///        it draws into its own "Depth".
+        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
+        ///        none: it draws into its own "Depth".
         std::optional<rhi::Rect2D> tile;
     };
 
@@ -89,8 +89,14 @@ struct FrameScene
         math::Float3 position{ 0.0f };
         math::Float3 color{ 1.0f };
         float intensity{ 1.0f };
-        float range{ 20.0f }; // Meters; the light fades to zero there
-        float scale{ 1.0f };  // The length of the transform's x axis, which sizes the light's billboard
+        float range{ 20.0f };       // Meters; the light fades to zero there
+        float scale{ 1.0f };        // The length of the transform's x axis, which sizes the light's billboard
+        bool castsShadows{ false }; // Whether it competes for a point light's shadow views (selectShadowedPointLights)
+        float shadowBias{ 1.0f };   // Shadow-map texels a shaded point moves along its normal
+        /// @brief The index in 'views' of the first of the six point shadow views it casts its shadow through, one per
+        ///        cube face in pointShadowFaceDirection's order, one after another (fitShadowViews); none: it is unshadowed this
+        ///        frame.
+        std::optional<std::uint32_t> shadowView;
     };
 
     struct SpotLight

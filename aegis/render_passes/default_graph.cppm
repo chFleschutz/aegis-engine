@@ -78,7 +78,7 @@ struct SharedPasses
 };
 
 /// @brief Adds the passes all views share, outside any scope: the LightUpdatePass writing the frame's lights, the
-///        "Spot Shadow Atlas" pass creating "SpotShadowAtlas" when a view draws into it (ViewPlan::View::tile) and, with gpuDriven,
+///        "Shadow Atlas" pass creating "ShadowAtlas" when a view draws into it (ViewPlan::View::tile) and, with gpuDriven,
 ///        the InstanceUpdatePass writing its instances and draw batches, which the views' GPU-driven passes share
 ///        instead of adding one of their own.
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
@@ -88,13 +88,13 @@ auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 ///        addDirectionalShadowMapPass must have added to its scope when it has shadow views), sky box,
 ///        forward (blended materials, CPU-driven on both paths), transparent (point lights), temporal
 ///        anti-aliasing, bloom and post-processing; for a shadow view, addShadowPasses. Its lighting samples
-///        "SpotShadowAtlas" when its view has shadow views and a view draws into the atlas. Call it inside the
+///        "ShadowAtlas" when its view has shadow views and a view draws into the atlas. Call it inside the
 ///        view's scope (GraphBuilder::beginScope). Passes added after a main view's and before addOutputPasses draw
 ///        onto "Final" before the frame shows it (a game's or the editor's overlays).
 auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that render the shadow view 'view''s shadow map: a cascade's layer of its main view's
-///        "DirectionalShadowMap" (ViewPlan::cascadeOf), or a spot shadow view's tile of "SpotShadowAtlas"
+///        "DirectionalShadowMap" (ViewPlan::cascadeOf), or a spot or point shadow view's tile of "ShadowAtlas"
 ///        (ViewPlan::View::tile): scene update, then the CPU-driven geometry pass or culling and the GPU-driven
 ///        geometry pass, with Technique::Depth. Call it inside the view's scope.
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;

@@ -97,17 +97,30 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingUniforms, shadowCascadeBlend) == 396);
         CHECK(offsetof(LightingUniforms, shadowCascadeCount) == 400);
         CHECK(offsetof(LightingUniforms, directionalShadowMap) == 404);
-        CHECK(offsetof(LightingUniforms, spotShadowAtlas) == 412);
-        CHECK(offsetof(LightingUniforms, spotShadows) == 420);
-        CHECK(offsetof(LightingUniforms, irradiance) == 424); // lighting::Environment
-        CHECK(offsetof(LightingUniforms, prefiltered) == 432);
-        CHECK(offsetof(LightingUniforms, brdfLut) == 440);
-        CHECK(offsetof(LightingUniforms, lightClusters) == 448);
-        CHECK(offsetof(LightingUniforms, lightIndices) == 456);
-        CHECK(offsetof(LightingUniforms, clusterExtent) == 464);
-        CHECK(offsetof(LightingUniforms, clusterNear) == 472);
-        CHECK(offsetof(LightingUniforms, clusterFar) == 476);
-        CHECK(sizeof(LightingUniforms) == 480);
+        CHECK(offsetof(LightingUniforms, shadowAtlas) == 412);
+        CHECK(offsetof(LightingUniforms, atlasShadows) == 420);
+        CHECK(offsetof(LightingUniforms, pointShadows) == 424);
+        CHECK(offsetof(LightingUniforms, irradiance) == 1400); // lighting::Environment
+        CHECK(offsetof(LightingUniforms, prefiltered) == 1408);
+        CHECK(offsetof(LightingUniforms, brdfLut) == 1416);
+        CHECK(offsetof(LightingUniforms, lightClusters) == 1424);
+        CHECK(offsetof(LightingUniforms, lightIndices) == 1432);
+        CHECK(offsetof(LightingUniforms, clusterExtent) == 1440);
+        CHECK(offsetof(LightingUniforms, clusterNear) == 1448);
+        CHECK(offsetof(LightingUniforms, clusterFar) == 1452);
+        CHECK(sizeof(LightingUniforms) == 1456);
+    }
+
+    TEST_CASE("PointShadowData matches lighting::PointShadow")
+    {
+        CHECK(offsetof(PointShadowData, faceViewProjections) == 0);
+        CHECK(offsetof(PointShadowData, faceRegions) == 384);
+        CHECK(offsetof(PointShadowData, bias) == 480);
+        CHECK(offsetof(PointShadowData, texelSize) == 484);
+        CHECK(sizeof(PointShadowData) == 488);
+        CHECK(maxShadowedPointLights == 2);  // lighting::MAX_SHADOWED_POINT_LIGHTS
+        CHECK(pointShadowFaces == 6);        // lighting::POINT_SHADOW_FACES
+        CHECK(noPointShadow == 0xffffffffu); // lighting::NO_POINT_SHADOW
     }
 
     TEST_CASE("LightClusterData matches lighting::LightCluster")
@@ -148,7 +161,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightData, shadowTexelSize) == 56);
         CHECK(offsetof(LightData, shadowRegion) == 60);
         CHECK(offsetof(LightData, shadowViewProjection) == 76);
-        CHECK(sizeof(LightData) == 140);
+        CHECK(offsetof(LightData, pointShadow) == 140);
+        CHECK(sizeof(LightData) == 144);
     }
 
     TEST_CASE("the enums have the values the shaders switch on")
