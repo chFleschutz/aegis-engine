@@ -6,6 +6,9 @@ import modules.bindless;
 
 namespace common
 {
+    /// render_passes::InstanceFlags bits, in indirectDraw::Instance::flags and the CPU-driven push constants' flags.
+    public static const uint INSTANCE_MIRRORED = 1 << 0; // Negative determinant: triangles wind the other way
+
     public struct Frustum
     {
         public float4 planes[6]; // render_graph::Frustum

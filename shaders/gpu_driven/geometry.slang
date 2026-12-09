@@ -18,9 +18,10 @@ struct MSOut
     [vk::location(0)] float3 worldPosition;
     [vk::location(1)] float3 worldNormal;
     [vk::location(2)] float2 uv;
-    [vk::location(3)] nointerpolation uint instanceID; // The fragment shader finds the material through it
-    [vk::location(4)] float4 currentClip;              // Unjittered, for the motion vector
-    [vk::location(5)] float4 previousClip;             // Last frame's, unjittered
+    [vk::location(3)] float4 worldTangent;             // toWorldTangent
+    [vk::location(4)] nointerpolation uint instanceID; // The fragment shader finds the material through it
+    [vk::location(5)] float4 currentClip;              // Unjittered, for the motion vector
+    [vk::location(6)] float4 previousClip;             // Last frame's, unjittered
 }
 
 [shader("mesh")]
@@ -39,6 +40,9 @@ func meshMain(
 
     SetMeshOutputCounts(meshlet.vertexCount, meshlet.primitiveCount);
 
+    let mirrored = instance.mirrored;
+    let linearModel = float3x3(instance.model[0].xyz, instance.model[1].xyz, instance.model[2].xyz);
+
     for (uint i = threadID.x; i < uint(meshlet.vertexCount); i += MESH_GROUP_SIZE)
     {
         let vertex = mesh->vertices[mesh->meshletVertices[meshlet.vertexOffset + i]];
@@ -49,13 +53,13 @@ func meshMain(
         meshVertices[i].previousClip = mul(push.camera->previousViewProjection, previousWorldPos);
         meshVertices[i].worldPosition = worldPos.xyz;
         meshVertices[i].worldNormal = normalize(mul(instance.normalMatrix, vertex.normal));
+        meshVertices[i].worldTangent = toWorldTangent(linearModel, vertex.tangent, mirrored);
         meshVertices[i].uv = vertex.uv;
         meshVertices[i].instanceID = inPayload.instanceID;
     }
 
     // A mirrored transform reverses the winding of every triangle; swapping two indices restores it, so
     // the pipeline's back-face culling keeps the outside.
-    let mirrored = instance.mirrored;
     for (uint i = threadID.x; i < uint(meshlet.primitiveCount); i += MESH_GROUP_SIZE)
     {
         let offset = meshlet.primitiveOffset + i * 3;
@@ -69,7 +73,7 @@ func meshMain(
 [shader("fragment")]
 func fragmentMain(MSOut input, bool isFrontFace : SV_IsFrontFace, out common::GBuffer output)
 {
-    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, isFrontFace);
+    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
     let surface = evaluateSurface<Surface>(push.getInstance(input.instanceID).material, surfaceInput);
 #if defined(ALPHA_MASK)
     alphaTest(surface);
@@ -83,7 +87,7 @@ func fragmentMain(MSOut input, bool isFrontFace : SV_IsFrontFace, out common::GB
 [shader("fragment")]
 func depthFragmentMain(MSOut input, bool isFrontFace : SV_IsFrontFace)
 {
-    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, isFrontFace);
+    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
     alphaTest(evaluateSurface<Surface>(push.getInstance(input.instanceID).material, surfaceInput));
 }
 #endif

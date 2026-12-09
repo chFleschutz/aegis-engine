@@ -12,6 +12,7 @@ struct PushConstants
     float3 normalRow0;
     float3 normalRow1;
     float3 normalRow2;
+    uint flags; // common::INSTANCE_* bits
     common::Camera* camera;
     common::Mesh* mesh;
     MaterialAddress material;
@@ -36,6 +37,16 @@ struct PushConstants
     {
         get { return float3x3(normalRow0, normalRow1, normalRow2); }
     }
+
+    property float3x3 linearMatrix // The upper 3x3 of the model matrix
+    {
+        get { return float3x3(model[0].xyz, model[1].xyz, model[2].xyz); }
+    }
+
+    property bool mirrored
+    {
+        get { return (flags & common::INSTANCE_MIRRORED) != 0; }
+    }
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -46,8 +57,9 @@ struct VSOut
     [vk::location(0)] float3 worldPosition;
     [vk::location(1)] float3 worldNormal;
     [vk::location(2)] float2 uv;
-    [vk::location(3)] float4 currentClip;  // Unjittered, for the motion vector
-    [vk::location(4)] float4 previousClip; // Last frame's, unjittered
+    [vk::location(3)] float4 worldTangent; // toWorldTangent
+    [vk::location(4)] float4 currentClip;  // Unjittered, for the motion vector
+    [vk::location(5)] float4 previousClip; // Last frame's, unjittered
 }
 
 [shader("vertex")]
@@ -62,13 +74,14 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
     output.previousClip = mul(camera->previousViewProjection, mul(push.previousModelMatrix, float4(vertex.position, 1.0)));
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = normalize(mul(push.normalMatrix, vertex.normal));
+    output.worldTangent = toWorldTangent(push.linearMatrix, vertex.tangent, push.mirrored);
     output.uv = vertex.uv;
 }
 
 [shader("fragment")]
 func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out common::GBuffer output)
 {
-    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, isFrontFace);
+    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
     let surface = evaluateSurface<Surface>(push.material, surfaceInput);
 #if defined(ALPHA_MASK)
     alphaTest(surface);
@@ -82,7 +95,7 @@ func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out common:
 [shader("fragment")]
 func depthFragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace)
 {
-    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, isFrontFace);
+    let surfaceInput = toSurfaceInput(input.uv, input.worldPosition, input.worldNormal, input.worldTangent, isFrontFace);
     alphaTest(evaluateSurface<Surface>(push.material, surfaceInput));
 }
 #endif
