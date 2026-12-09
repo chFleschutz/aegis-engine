@@ -16,6 +16,23 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     )
 endif()
 
+# Keep a module's BMI, bytes and mtime, when a compile writes the same bytes again, so that a touch
+# or a comment edit stops rebuilding the BMI's importers (docs/agent-notes.md, "Unchanged BMIs").
+# Turn it off to rule it out when a build looks stale. Clang 22 writes reduced BMIs by default.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    option(AEGIS_KEEP_UNCHANGED_BMIS "Keep a module's BMI when a compile writes the same bytes" ON)
+    if(AEGIS_KEEP_UNCHANGED_BMIS)
+        # Runs first, so it chains any launcher already set (ccache) after itself.
+        list(
+            PREPEND CMAKE_CXX_COMPILER_LAUNCHER
+            "${CMAKE_COMMAND}"
+            -P
+            "${PROJECT_SOURCE_DIR}/cmake/AegisBmiLauncher.cmake"
+            --
+        )
+    endif()
+endif()
+
 option(BUILD_EXAMPLES "Build example projects" ON)
 option(COMPILE_SHADERS "Compile shaders to SPIR-V" ON)
 

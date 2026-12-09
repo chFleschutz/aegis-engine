@@ -54,9 +54,19 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   appear under "Diagnostics while scanning dependencies" for `std.ixx` and `vulkan.cppm`, come from
   the dependency scan (which ignores the flags that silence them) and don't fail the build. Twice as
   many mean a target has another C++ standard, so CMake builds a second std module for it.
-- **Touching a `.cppm` interface recompiles every importer**, even if you only changed a comment
-  (about 180 steps for `render_graph`). Put changes in the `.cpp` where you can, and batch interface
-  edits before building. `tools/measure-rebuild.sh <file>` counts what an edit rebuilds, per target.
+- **Unchanged BMIs: a `.cppm` edit rebuilds importers only if the BMI's bytes change.** With Clang,
+  `AEGIS_KEEP_UNCHANGED_BMIS` (default ON) runs every compile through `cmake/AegisBmiLauncher.cmake`,
+  which keeps the old BMI, and its mtime, when the compile writes the same bytes; CMake's `restat`
+  on BMI compiles then stops the rebuild there. A touch, or a comment edit that moves no line,
+  rebuilds only the touched TU (`rhi/device.cppm`: 1 object, 5 s instead of 253 and 70 s). Anything
+  else still changes the BMI: a function body (its ODR hash is in the reduced BMI, which Clang 22
+  writes by default), lines moved (source locations), a new declaration. And it cascades: a BMI
+  that names a changed module's declarations changes with it, and one that re-exports it changes
+  its 20-byte signature (only an import whose names it never uses keeps it), so a new `rhi::Device` member still rebuilds the
+  editor and the games. Put changes in the `.cpp` where you can and batch interface edits.
+  `tools/measure-rebuild.sh <file>` counts what an edit rebuilds, per target (a kept BMI still
+  counts: Ninja logs the compile that produced it). If a build looks stale, reconfigure with
+  `-DAEGIS_KEEP_UNCHANGED_BMIS=OFF` to rule the launcher out.
 - **Test configure with `--fresh` after CMake changes.** A warm cache hides ordering bugs: `slangc` was
   looked up after the subdirectory that used it, and only a fresh configure showed it.
 - **Release builds are a separate check.** `assert` compiles to nothing there, so code that only

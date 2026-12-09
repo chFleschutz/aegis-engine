@@ -28,12 +28,14 @@ library target: `aegis-engine`.
 - **While iterating, build the one target that checks the change** (`cmake --build --preset <preset>
   --target <target>`): the module's `aegis-tests-<module>`, `aegis-test` for device code, one example
   for a visual check. Build everything before committing ("Verify each commit" is unchanged).
-  Modules make an interface (`.cppm`) edit recompile everything that imports it, directly or not,
-  so keep function bodies in `.cpp` implementation units where the module style allows: a
-  `.cpp`-only edit takes 3–5 s (mostly relinking 7–15 executables), while an edit to a low-level
-  interface (`aegis.core`, `aegis.platform`, `aegis.rhi`, `aegis.math`) rebuilds about 60% of the
-  tree. After touching `aegis/rhi/common.cppm` (debug, 2026-10-22): `aegis-tests-rhi` 7.7 s (53
-  compiles), `aegis-engine` 27 s (134), `aegis-test` 26 s (141), everything 35 s (205).
+  An interface (`.cppm`) edit that changes the module's BMI (any declaration, function body or
+  moved line) recompiles everything that imports it, directly or not, so keep function bodies in
+  `.cpp` implementation units where the module style allows: a `.cpp`-only edit takes 3–5 s
+  (mostly relinking 7–15 executables), while such an edit to a low-level interface (`aegis.core`,
+  `aegis.platform`, `aegis.rhi`, `aegis.math`) rebuilds about 60% of the tree (a new
+  `rhi::Device` member, dev, 2026-12-09: 253 objects, 70 s). A touch or a comment edit that moves
+  no line rebuilds only the touched TU: Clang builds keep a BMI whose bytes are unchanged
+  (`AEGIS_KEEP_UNCHANGED_BMIS`, `docs/agent-notes.md`).
 - Clone with `--recurse-submodules`. The sample project (the examples' scenes and the assets the
   device tests load) is the opt-in submodule at `games/examples/project`; without it configure skips
   the `Examples` game and the device tests that load samples. Before checking it out or changing it,
