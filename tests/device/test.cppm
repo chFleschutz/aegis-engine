@@ -68,6 +68,11 @@ struct Options
     bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
     // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
+    // With --scene: render without screen-space ambient occlusion, its settings' enabled off (disableAmbientOcclusion)
+    bool noAmbientOcclusion{ false };
+    // With --scene: render without temporal AA, its settings' enabled off (disableTemporalAa): no jitter, so the
+    // ambient occlusion's noise holds still
+    bool noTemporalAa{ false };
     // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
     // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
     bool resetDuringLoad{ false };
@@ -121,6 +126,10 @@ auto disableTemporalAa(render_graph::FrameGraph& graph) -> std::expected<void, s
 // checks/scene.cpp: turns clustered light culling off for every view of the engine's graphs, through the first lighting
 // pass's settings as the renderer panel sets them (the engine's RenderSettings), so every pixel loops over every light.
 auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
+// checks/scene.cpp: turns screen-space ambient occlusion off for every view of the engine's graphs, through the first
+// ambient occlusion pass's settings as the renderer panel sets them (the engine's RenderSettings), so the lighting uses
+// the material's ambient occlusion alone.
+auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button

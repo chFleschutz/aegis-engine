@@ -140,6 +140,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --gpu-driven --frames 120
         LABELS mesh-shaders
     )
+    # Screen-space ambient occlusion turned off (#521): its pass records only a layout change and the lighting reads
+    # no AO texture, validation clean.
+    aegis_add_device_test(
+        aegis-test-scene-no-ambient-occlusion
+        ARGS --headless --scene --frames 60 --no-ambient-occlusion
+    )
     # The samples' stress scene of 1024 point lights (#634): the lighting loop's cost under many lights, the baseline of
     # clustered light culling (#22). It checks only that the scene renders clean; the averaged pass timings it prints
     # are the measure.

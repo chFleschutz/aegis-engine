@@ -8,6 +8,7 @@ module;
 export module aegis.render_passes;
 import std;
 export import aegis.render_graph;
+export import :ambient_occlusion;
 export import :default_graph;
 export import :draw_order;
 export import :forward_pass;

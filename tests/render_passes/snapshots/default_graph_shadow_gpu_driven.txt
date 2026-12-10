@@ -788,14 +788,24 @@
     barrier Main/Emissive: ColorAttachment -> ColorAttachment
     barrier Main/MotionVectors: ColorAttachment -> ColorAttachment
     barrier Main/Depth: Sampled(Compute) -> DepthAttachment
-93. Main/Light Culling
+93. Main/Ambient Occlusion
+    use    Main/CameraData ShaderRead
+    use    Main/Depth Sampled(Compute)
+    use    Main/Normal StorageRead(Compute)
+    create Main/NoisyAmbientOcclusion StorageWrite(Compute), left as Sampled(Compute)
+    create Main/AmbientOcclusion StorageWrite(Compute)
+    barrier Main/Depth: DepthAttachment -> Sampled(Compute)
+    barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
+    barrier Main/NoisyAmbientOcclusion: undefined -> StorageWrite(Compute)
+    barrier Main/AmbientOcclusion: undefined -> StorageWrite(Compute)
+94. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
     create Main/LightClusters StorageWrite(Compute)
     create Main/LightIndices StorageWrite(Compute)
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-94. Main/Lighting
+95. Main/Lighting
     use    Main/CameraData ShaderRead
     use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
@@ -805,21 +815,21 @@
     use    Lights ShaderRead
     use    Main/LightClusters ShaderRead
     use    Main/LightIndices ShaderRead
+    use    Main/AmbientOcclusion StorageRead(Compute)
     use    Main/DirectionalShadowMap Sampled(Compute)
     use    ShadowAtlas Sampled(Compute)
     create Main/SceneColor StorageWrite(Compute)
     create Main/LightingUniforms HostWrite
-    barrier Main/Depth: DepthAttachment -> Sampled(Compute)
-    barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Main/Albedo: ColorAttachment -> StorageRead(Compute)
     barrier Main/ARM: ColorAttachment -> StorageRead(Compute)
     barrier Main/Emissive: ColorAttachment -> StorageRead(Compute)
     barrier Main/LightClusters: StorageWrite(Compute) -> ShaderRead
     barrier Main/LightIndices: StorageWrite(Compute) -> ShaderRead
+    barrier Main/AmbientOcclusion: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 3) -> Sampled(Compute)
     barrier ShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
-95. Main/Forward
+96. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
@@ -833,7 +843,7 @@
     barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
     barrier ShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
-96. Main/Temporal AA
+97. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)
@@ -843,18 +853,18 @@
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-97. Main/Auto Exposure
+98. Main/Auto Exposure
     use    Main/TemporalColor StorageRead(Compute)
     create Main/ExposureHistogram StorageWrite(Compute)
     create Main/Exposure StorageWrite(Compute)
     barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-98. Main/Bloom
+99. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
     create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
-99. Main/Post Processing
+100. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
@@ -862,10 +872,10 @@
     barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
-100. UI
+101. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
-101. Present
+102. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc
@@ -1013,6 +1023,8 @@ resources
     Main/MotionVectors: texture RG16_SFLOAT
     Main/Depth: texture D32_SFLOAT
     Main/DepthPyramid: texture R32_SFLOAT
+    Main/NoisyAmbientOcclusion: texture R8_UNORM
+    Main/AmbientOcclusion: texture R8_UNORM
     Main/LightClusters: buffer
     Main/LightIndices: buffer
     Main/SceneColor: texture RGBA16_SFLOAT

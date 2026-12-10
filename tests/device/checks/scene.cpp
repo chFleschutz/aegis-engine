@@ -313,6 +313,16 @@ public:
             if (auto disabled = test::disableClusteredLights(frame.frameGraph); !disabled)
                 m_result.errors.push_back(std::format("Disabling clustered lights failed: {}", disabled.error()));
         }
+        if (m_options.noTemporalAa && m_frame == 0)
+        {
+            if (auto disabled = test::disableTemporalAa(frame.frameGraph); !disabled)
+                m_result.errors.push_back(std::format("Disabling temporal AA failed: {}", disabled.error()));
+        }
+        if (m_options.noAmbientOcclusion && m_frame == 0)
+        {
+            if (auto disabled = test::disableAmbientOcclusion(frame.frameGraph); !disabled)
+                m_result.errors.push_back(std::format("Disabling ambient occlusion failed: {}", disabled.error()));
+        }
         if (m_options.autoExposure)
         {
             m_movingCamera = autoExposureCamera();
@@ -1830,6 +1840,20 @@ auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<vo
         return {};
     }
     return std::unexpected{ "the frame graph has no lighting pass" };
+}
+
+auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<void, std::string>
+{
+    for (auto* pass : graph.passes())
+    {
+        const auto settings = pass->settings();
+        if (!settings || settings->type.name != "AmbientOcclusionSettings")
+            continue;
+        if (auto set = settings->type.setText(settings->object, "enabled", "false"); !set)
+            return std::unexpected{ reflect::describe(set.error()) };
+        return {};
+    }
+    return std::unexpected{ "the frame graph has no ambient occlusion pass" };
 }
 
 auto runScene(const Options& options) -> int

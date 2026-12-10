@@ -34,6 +34,18 @@ auto registerPassSettings() -> PassSettingsTypes
         check(temporalAa);
     }
     {
+        auto ambientOcclusion = types.settings<AmbientOcclusionPass::Settings>("AmbientOcclusionSettings");
+        if (ambientOcclusion)
+        {
+            ambientOcclusion->displayName("Ambient Occlusion")
+                .field("enabled", &AmbientOcclusionPass::Settings::enabled)
+                .field("radius", &AmbientOcclusionPass::Settings::radius, { .min = 0.05, .max = 5.0, .step = 0.05 })
+                .field("intensity", &AmbientOcclusionPass::Settings::intensity, { .widget = reflect::FieldWidget::Slider, .min = 0.0, .max = 4.0 })
+                .field("sliceCount", &AmbientOcclusionPass::Settings::sliceCount, { .min = 1.0, .max = static_cast<double>(maxAmbientOcclusionSlices) });
+        }
+        check(ambientOcclusion);
+    }
+    {
         auto lighting = types.settings<LightingPass::Settings>("LightingSettings");
         if (lighting)
         {

@@ -313,7 +313,32 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingConstants, sceneColor) == 16);
         CHECK(offsetof(LightingConstants, depth) == 20);
         CHECK(offsetof(LightingConstants, gBuffer) == 24); // Normal, albedo, ARM, emissive
-        CHECK(sizeof(LightingConstants) == 40);
+        CHECK(offsetof(LightingConstants, ambientOcclusion) == 40);
+        CHECK(offsetof(LightingConstants, screenOcclusion) == 44);
+        CHECK(sizeof(LightingConstants) == 48);
+    }
+
+    TEST_CASE("AmbientOcclusionConstants matches ambient_occlusion/horizons.slang")
+    {
+        CHECK(offsetof(AmbientOcclusionConstants, camera) == 0);
+        CHECK(offsetof(AmbientOcclusionConstants, output) == 8);
+        CHECK(offsetof(AmbientOcclusionConstants, depth) == 12);
+        CHECK(offsetof(AmbientOcclusionConstants, normal) == 16);
+        CHECK(offsetof(AmbientOcclusionConstants, radius) == 20);
+        CHECK(offsetof(AmbientOcclusionConstants, intensity) == 24);
+        CHECK(offsetof(AmbientOcclusionConstants, sliceCount) == 28);
+        CHECK(offsetof(AmbientOcclusionConstants, frame) == 32);
+        CHECK(sizeof(AmbientOcclusionConstants) == 40); // The shader's block ends at 36; C++ pads to the pointer's alignment
+    }
+
+    TEST_CASE("AmbientOcclusionDenoiseConstants matches ambient_occlusion/denoise.slang")
+    {
+        CHECK(offsetof(AmbientOcclusionDenoiseConstants, camera) == 0);
+        CHECK(offsetof(AmbientOcclusionDenoiseConstants, output) == 8);
+        CHECK(offsetof(AmbientOcclusionDenoiseConstants, input) == 12);
+        CHECK(offsetof(AmbientOcclusionDenoiseConstants, depth) == 16);
+        CHECK(offsetof(AmbientOcclusionDenoiseConstants, normal) == 20);
+        CHECK(sizeof(AmbientOcclusionDenoiseConstants) == 24);
     }
 
     TEST_CASE("SkyBoxConstants matches sky_box.slang")
@@ -425,6 +450,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(GpuDrivenGeometryConstants) <= limit);
         CHECK(sizeof(StaticMeshConstants) <= limit);
         CHECK(sizeof(LightingConstants) <= limit);
+        CHECK(sizeof(AmbientOcclusionConstants) <= limit);
+        CHECK(sizeof(AmbientOcclusionDenoiseConstants) <= limit);
         CHECK(sizeof(LightCullingConstants) <= limit);
         CHECK(sizeof(SkyBoxConstants) <= limit);
         CHECK(sizeof(PostProcessConstants) <= limit);

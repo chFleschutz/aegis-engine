@@ -1,6 +1,7 @@
 export module aegis.render_passes:pass_settings;
 import std;
 import aegis.reflect;
+import :ambient_occlusion;
 import :gpu_driven;
 import :gpu_types;
 import :lighting_pass;
@@ -29,14 +30,15 @@ export namespace aegis::render_passes
 ///        (DefaultPassesDesc::settings), so a rebuilt graph keeps what was set and every view's passes read the same.
 struct RenderSettings
 {
-    TemporalAaPass::Settings temporalAa; // Read by each main view's TemporalAaPass and SceneUpdatePass
+    TemporalAaPass::Settings temporalAa;             // Read by each main view's TemporalAaPass and SceneUpdatePass
+    AmbientOcclusionPass::Settings ambientOcclusion; // Read by each main view's AmbientOcclusionPass and LightingPass
     LightingPass::Settings lighting;
     BloomPass::Settings bloom;
     CullingPass::Settings culling; // Read by each main view's phase-2 culling and geometry passes on the GPU-driven path
 };
 
-/// @brief The Settings types of the engine's passes (TemporalAaPass::Settings, LightingPass::Settings,
-///        BloomPass::Settings, CullingPass::Settings), registered in the reflect::TypeCategory::Settings category: what
+/// @brief The Settings types of the engine's passes (TemporalAaPass::Settings, AmbientOcclusionPass::Settings,
+///        LightingPass::Settings, BloomPass::Settings, CullingPass::Settings), registered in the reflect::TypeCategory::Settings category: what
 ///        RenderPass::settings names. Built on first use.
 [[nodiscard]] auto passSettingsTypes() -> const reflect::TypeRegistry&;
 

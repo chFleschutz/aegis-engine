@@ -42,7 +42,7 @@ auto LightUpdatePass::execute(render_graph::ResourcePool& pool, const render_gra
 // Lighting -------------------------------------------------------------------------------------------
 
 LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-    Settings& settings, std::uint32_t view, std::optional<ShadowMaps> shadow) :
+    Settings& settings, std::uint32_t view, std::optional<ShadowMaps> shadow, const AmbientOcclusionPass::Settings* ambientOcclusion) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
@@ -59,8 +59,11 @@ LightingPass::LightingPass(render_graph::ResourceDeclarations& declarations, con
     m_uniforms{ declarations.addBuffer(names::lightingUniforms, render_graph::access::hostWrite, { .size = sizeof(LightingUniforms), .perFrame = true }) },
     m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
     m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::access::shaderRead) },
-    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) }
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) },
+    m_ambientOcclusionSettings{ ambientOcclusion }
 {
+    if (ambientOcclusion)
+        m_ambientOcclusion = declarations.addReference(names::ambientOcclusion, render_graph::access::storageReadCompute);
     if (shadow)
     {
         m_shadowView = shadow->view;
@@ -140,7 +143,7 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
         m_settings.ambientOcclusionFactor, m_settings.viewMode, shadow, m_brdfLut->descriptor(), m_blackCube->descriptor(), clusters);
     pool.write(m_uniforms, std::as_bytes(std::span{ &uniforms, 1 }));
 
-    const LightingConstants constants{
+    LightingConstants constants{
         .lighting = pool.bufferAddress(m_uniforms),
         .camera = pool.bufferAddress(m_cameraData),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
@@ -152,6 +155,11 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
             pool.storageDescriptor(m_gBuffer[3]),
         },
     };
+    if (m_ambientOcclusion && detail::ambientOcclusionRuns(*m_ambientOcclusionSettings, scene, m_view))
+    {
+        constants.ambientOcclusion = pool.storageDescriptor(*m_ambientOcclusion);
+        constants.screenOcclusion = 1;
+    }
 
     const auto& cmd = frameInfo.cmd;
     cmd.bindPipeline(*m_pipeline);
