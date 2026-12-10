@@ -55,8 +55,20 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   the dependency scan (which ignores the flags that silence them) and don't fail the build. Twice as
   many mean a target has another C++ standard, so CMake builds a second std module for it.
 - **Touching a `.cppm` interface recompiles every importer**, even if you only changed a comment
-  (about 180 steps for `render_graph`). Put changes in the `.cpp` where you can, and batch interface
-  edits before building. `tools/measure-rebuild.sh <file>` counts what an edit rebuilds, per target.
+  (`rhi/device.cppm`, dev, 2026-12-09: 253 objects, about 70 s). Put changes in the `.cpp` where you
+  can, and batch interface edits before building. `tools/measure-rebuild.sh <file>` counts what an
+  edit rebuilds, per target.
+- **Why a touch still cascades (#698, Clang 22.1.8, CMake 4.5):** CMake gives BMI compiles `restat`,
+  but Clang rewrites the BMI, and its mtime, on every compile. The bytes are the same after a touch
+  (no timestamps or paths in it; Clang 22 writes reduced BMIs by default), so a compiler launcher
+  that keeps an unchanged BMI cut that touch to 1 object and 5 s. It was dropped: it relies on a
+  repeated `-fmodule-output=` overriding the `.modmap`'s (undocumented), adds a CMake start to every
+  compile (+5% on a clean build, CI's bottleneck), and saves nothing on a real edit. Any other edit
+  changes the BMI: a function body (its ODR hash stays in the reduced BMI), moved lines, a new
+  declaration. That cascades: a BMI that names a changed module's declarations changes with it,
+  and one that re-exports it changes its 20-byte signature, so a new `rhi::Device` member changes
+  `aegis.engine.pcm` and `aegis.game.pcm`. Only an importer whose interface uses none of its names
+  keeps its bytes.
 - **Test configure with `--fresh` after CMake changes.** A warm cache hides ordering bugs: `slangc` was
   looked up after the subdirectory that used it, and only a fresh configure showed it.
 - **Release builds are a separate check.** `assert` compiles to nothing there, so code that only
