@@ -292,7 +292,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     if (options.noClusteredLights && !options.scene)
         return std::unexpected{ "--no-clustered-lights turns off a setting of the scene's lighting, so it needs --scene" };
     if (options.noAmbientOcclusion && !options.scene)
-        return std::unexpected{ "--no-ambient-occlusion turns off a setting of the scene's lighting, so it needs --scene" };
+        return std::unexpected{ "--no-ambient-occlusion turns off a setting of the scene's ambient occlusion pass, so it needs --scene" };
     if (options.noTemporalAa && !options.scene)
         return std::unexpected{ "--no-temporal-aa turns off a setting of the scene's passes, so it needs --scene" };
 
