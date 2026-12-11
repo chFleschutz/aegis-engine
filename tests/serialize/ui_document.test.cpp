@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
@@ -17,7 +18,9 @@ using aegis::ui::Center;
 using aegis::ui::Column;
 using aegis::ui::Control;
 using aegis::ui::ControlId;
+using aegis::ui::ControlState;
 using aegis::ui::ControlTree;
+using aegis::ui::FlatStyleBox;
 using aegis::ui::Margin;
 using aegis::ui::registerControl;
 using aegis::ui::registerControls;
@@ -25,6 +28,9 @@ using aegis::ui::Row;
 using aegis::ui::Sides;
 using aegis::ui::SizeAlign;
 using aegis::ui::SizeFlags;
+using aegis::ui::TextureStyleBox;
+using aegis::ui::ThemeProperties;
+using aegis::ui::ThemeStates;
 
 // A game's own control
 class HealthBar : public Control
@@ -69,12 +75,46 @@ auto readFile(const std::filesystem::path& path) -> std::string
     return std::string{ std::istreambuf_iterator<char>{ file }, {} };
 }
 
-// The golden file without carriage returns, which a Windows checkout may add
-auto golden() -> std::string
+// The golden file `name` without carriage returns, which a Windows checkout may add
+auto golden(std::string_view name = "hud.ui") -> std::string
 {
-    std::string text = readFile(std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / "hud.ui");
+    std::string text = readFile(std::filesystem::path{ AEGIS_TEST_GOLDEN_DIR } / name);
     std::erase(text, '\r');
     return text;
+}
+
+// The theme overrides of "Bar/Title" in themed.ui: every kind of property, in two states
+auto titleOverrides() -> ThemeStates
+{
+    ThemeStates states;
+    ThemeProperties& normal = states[ControlState::Normal];
+    normal.colors["fontColor"] = aegis::math::Float4{ 1.0f, 0.5f, 0.0f, 1.0f };
+    normal.constants["outlineSize"] = 2.0f;
+    normal.font = aegis::assets::AssetRef<aegis::ui::Font>{ aegis::assets::AssetId{ 0x5b0e17d2c94af3a1 } };
+    normal.fontSize = 24.0f;
+    normal.styleBoxes["panel"] = FlatStyleBox{ .fillColor = { 0.0f, 0.0f, 0.0f, 0.5f }, .cornerRadius = { 4.0f, 4.0f, 4.0f, 4.0f }, .contentMargins = { 8.0f, 4.0f, 8.0f, 4.0f } };
+    normal.styleBoxes["frame"] = TextureStyleBox{
+        .texture = aegis::assets::AssetRef<aegis::assets::Texture>{ aegis::assets::AssetId{ 0x08e3f5b6a1c47d29 } },
+        .sliceMargins = { 6.0f, 6.0f, 6.0f, 6.0f },
+    };
+    states[ControlState::Hover].colors["fontColor"] = aegis::math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f };
+    return states;
+}
+
+// The tree of themed.ui: Root, its Row "Bar" and the Bar's "Title", which has theme overrides
+auto themedTree() -> ControlTree
+{
+    ControlTree tree;
+    tree.root().setName("Root");
+    tree.root().setId(ControlId{ 1 });
+    auto& bar = tree.root().emplaceChild<Row>();
+    bar.setName("Bar");
+    bar.setId(ControlId{ 2 });
+    auto& title = bar.emplaceChild<Control>();
+    title.setName("Title");
+    title.setId(ControlId{ 3 });
+    title.themeOverrides() = titleOverrides();
+    return tree;
 }
 
 // A UI document whose root (line 7) has `children` (their text, from line 9 on); `types` is the header's table (line
@@ -222,6 +262,59 @@ TEST_SUITE("serialize::ui_document")
     }
 }
 
+TEST_SUITE("serialize::ui_document theme overrides")
+{
+    TEST_CASE("round-trips theme overrides on a nested control to identical bytes")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        const std::string text = golden("themed.ui");
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+        auto* title = tree->find("Bar/Title");
+        REQUIRE(title != nullptr);
+        CHECK(title->themeOverrides() == titleOverrides());
+        CHECK(title->themeOverrides() == document->root.children.at(0).children.at(0).themeOverrides);
+        CHECK(tree->root().themeOverrides().empty());
+        CHECK(tree->find("Bar")->themeOverrides().empty());
+    }
+
+    TEST_CASE("saves a tree's theme overrides")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto saved = aegis::serialize::saveUiDocument(themedTree(), types, 0xaa);
+        REQUIRE(saved.has_value());
+        CHECK(saved->root.children.at(0).children.at(0).themeOverrides == titleOverrides());
+        CHECK(aegis::serialize::writeUiDocument(*saved) == golden("themed.ui"));
+    }
+
+    TEST_CASE("writes no theme overrides for a tree without them")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree = themedTree();
+        tree.find("Bar/Title")->themeOverrides() = {};
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK_FALSE(text.contains("themeOverrides"));
+
+        // The same bytes as the file with the overrides taken out
+        std::string expected = golden("themed.ui");
+        const auto start = expected.find(",\n            \"themeOverrides\"");
+        const auto end = expected.find(",\n            \"children\"", start);
+        REQUIRE(start != std::string::npos);
+        REQUIRE(end != std::string::npos);
+        expected.erase(start, end - start);
+        CHECK(text == expected);
+    }
+}
+
 TEST_SUITE("serialize::ui_document versions")
 {
     TEST_CASE("upgrades a control type at an older version through its migration")
@@ -315,6 +408,21 @@ TEST_SUITE("serialize::ui_document errors")
             { "two siblings with one name", controlText("0000000000000002", "A") + ",\n" + controlText("0000000000000003", "A"), ErrorCode::DuplicateControl, 10 },
             { "an unknown type in the types table", controlText("0000000000000002", "A"), ErrorCode::UnknownType, 5, R"("Control": 1, "Sprite": 1)" },
             { "a type version newer than the engine", controlText("0000000000000002", "A"), ErrorCode::UnsupportedVersion, 7, R"("Control": 2)" },
+            { "theme overrides that are not an object", controlText("0000000000000002", "A", "Control", R"(, "themeOverrides": [])"), ErrorCode::InvalidData, 9 },
+            { "an unknown state in theme overrides", R"(      { "id": "0000000000000002", "name": "A", "type": "Control", "themeOverrides": {
+        "pressd": {} } })",
+                ErrorCode::InvalidData, 10 },
+            { "a base in theme overrides", R"(      { "id": "0000000000000002", "name": "A", "type": "Control", "themeOverrides": {
+        "base": "Label" } })",
+                ErrorCode::InvalidData, 10 },
+            { "an unknown property in theme overrides", R"(      { "id": "0000000000000002", "name": "A", "type": "Control", "themeOverrides": {
+        "normal": {
+          "color": {} } } })",
+                ErrorCode::InvalidData, 11 },
+            { "an override color of 3 numbers", R"(      { "id": "0000000000000002", "name": "A", "type": "Control", "themeOverrides": {
+        "normal": { "colors": {
+          "fontColor": [1, 1, 1] } } } })",
+                ErrorCode::InvalidValue, 11 },
         });
 
         TypeRegistry types;

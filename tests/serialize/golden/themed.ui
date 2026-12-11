@@ -1,0 +1,133 @@
+{
+  "type": "UiDocument",
+  "id": "00000000000000aa",
+  "version": 1,
+  "types": {
+    "Control": 1,
+    "Row": 1
+  },
+  "root": {
+    "id": "0000000000000001",
+    "name": "Root",
+    "type": "Control",
+    "fields": {
+      "visible": true,
+      "disabled": false,
+      "mouseFilter": "Ignore",
+      "anchorLeft": 0,
+      "anchorTop": 0,
+      "anchorRight": 0,
+      "anchorBottom": 0,
+      "offsetLeft": 0,
+      "offsetTop": 0,
+      "offsetRight": 0,
+      "offsetBottom": 0,
+      "customMinimumSize": [0, 0],
+      "horizontalAlign": "Fill",
+      "horizontalExpand": false,
+      "verticalAlign": "Fill",
+      "verticalExpand": false,
+      "stretchRatio": 1,
+      "clipChildren": false,
+      "theme": null,
+      "themeVariation": ""
+    },
+    "children": [
+      {
+        "id": "0000000000000002",
+        "name": "Bar",
+        "type": "Row",
+        "fields": {
+          "visible": true,
+          "disabled": false,
+          "mouseFilter": "Ignore",
+          "anchorLeft": 0,
+          "anchorTop": 0,
+          "anchorRight": 0,
+          "anchorBottom": 0,
+          "offsetLeft": 0,
+          "offsetTop": 0,
+          "offsetRight": 0,
+          "offsetBottom": 0,
+          "customMinimumSize": [0, 0],
+          "horizontalAlign": "Fill",
+          "horizontalExpand": false,
+          "verticalAlign": "Fill",
+          "verticalExpand": false,
+          "stretchRatio": 1,
+          "clipChildren": false,
+          "theme": null,
+          "themeVariation": "",
+          "separation": 0
+        },
+        "children": [
+          {
+            "id": "0000000000000003",
+            "name": "Title",
+            "type": "Control",
+            "fields": {
+              "visible": true,
+              "disabled": false,
+              "mouseFilter": "Ignore",
+              "anchorLeft": 0,
+              "anchorTop": 0,
+              "anchorRight": 0,
+              "anchorBottom": 0,
+              "offsetLeft": 0,
+              "offsetTop": 0,
+              "offsetRight": 0,
+              "offsetBottom": 0,
+              "customMinimumSize": [0, 0],
+              "horizontalAlign": "Fill",
+              "horizontalExpand": false,
+              "verticalAlign": "Fill",
+              "verticalExpand": false,
+              "stretchRatio": 1,
+              "clipChildren": false,
+              "theme": null,
+              "themeVariation": ""
+            },
+            "themeOverrides": {
+              "normal": {
+                "colors": {
+                  "fontColor": [1, 0.5, 0, 1]
+                },
+                "constants": {
+                  "outlineSize": 2
+                },
+                "font": "5b0e17d2c94af3a1",
+                "fontSize": 24,
+                "styleBoxes": {
+                  "frame": {
+                    "kind": "texture",
+                    "texture": "08e3f5b6a1c47d29",
+                    "sliceMargins": [6, 6, 6, 6],
+                    "tint": [1, 1, 1, 1],
+                    "contentMargins": [0, 0, 0, 0]
+                  },
+                  "panel": {
+                    "kind": "flat",
+                    "fillColor": [0, 0, 0, 0.5],
+                    "cornerRadius": [4, 4, 4, 4],
+                    "borderWidth": 0,
+                    "borderColor": [0, 0, 0, 1],
+                    "shadowColor": [0, 0, 0, 0],
+                    "shadowSize": 0,
+                    "shadowOffset": [0, 0],
+                    "contentMargins": [8, 4, 8, 4]
+                  }
+                }
+              },
+              "hover": {
+                "colors": {
+                  "fontColor": [1, 1, 1, 1]
+                }
+              }
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}

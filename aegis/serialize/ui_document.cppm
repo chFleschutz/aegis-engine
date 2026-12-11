@@ -16,6 +16,7 @@ import :error;
 //         "name": "Root",
 //         "type": "Control",
 //         "fields": { "visible": true, "anchorLeft": 0, ... },
+//         "themeOverrides": { "normal": { "colors": { "fontColor": [1, 0.8, 0, 1] }, "fontSize": 24 } },
 //         "children": [
 //           { "id": "6b8d0f2a4c6e8a1c", "name": "Hud", "type": "Row", "fields": { ..., "separation": 4 }, "children": [] }
 //         ]
@@ -31,6 +32,10 @@ import :error;
 // - A control's fields are written by their current names, every active field in registration order. Reading accepts
 //   earlier type and field names (aliases), any order and missing fields (they keep their defaults); unknown types,
 //   unknown fields and unknown keys are errors. "fields" and "children" may be left out.
+// - A control's "themeOverrides" are its own theme properties (ui::Control::themeOverrides), in the layout of one entry
+//   of a theme file without "base" (`.theme`, :theme): states, then "colors", "constants", "font", "fontSize" and
+//   "styleBoxes". Font and texture references are asset IDs, or null for none; whoever loads the document resolves
+//   them. The key is optional and written only for a control that has overrides.
 // - The writer emits the keys in the order above, so reading and writing a file it wrote gives the same bytes.
 export namespace aegis::serialize
 {
@@ -44,6 +49,7 @@ struct UiControl
     std::string name;
     const reflect::TypeInfo* type{ nullptr }; // A registered control type
     reflect::Node fields;                     // An object node at the type's current version, by current field names
+    ui::ThemeStates themeOverrides;           // Its own theme properties (ui::Control::themeOverrides); empty for none
     std::vector<UiControl> children;          // In sibling order
     std::uint32_t line{ 0 };                  // Where the control starts in the file it was read from; 0 if none
 };
@@ -67,13 +73,13 @@ struct UiDocument
 [[nodiscard]] auto writeUiDocument(const UiDocument& document) -> std::string;
 
 // Creates the document's controls as a control tree, with its root as the tree's root: each by its registered type
-// (its ui::ControlFactory), with its control ID and name, its fields set through reflection in registration order, and
-// its children in order. Fails with UnknownType for a type that cannot be created and InvalidValue for a value its
+// (its ui::ControlFactory), with its control ID and name, its fields set through reflection in registration order, its
+// theme overrides (their font and texture references by ID only), and its children in order. Fails with UnknownType for a type that cannot be created and InvalidValue for a value its
 // field's setter refuses, at the control's or the field's line.
 [[nodiscard]] auto instantiate(const UiDocument& document, const reflect::TypeRegistry& types) -> std::expected<ui::ControlTree, Error>;
 
 // Captures `tree` as the UI document `id`: each control by its registered type (that of the control object itself),
-// its control ID, name, active fields and children. Fails with UnknownType for a control whose type is not registered
+// its control ID, name, active fields, theme overrides and children. Fails with UnknownType for a control whose type is not registered
 // as a control, InvalidData for a zero control ID or a bad name and DuplicateControl for an ID or a sibling name used
 // twice: what parseUiDocument would refuse.
 [[nodiscard]] auto saveUiDocument(const ui::ControlTree& tree, const reflect::TypeRegistry& types, std::uint64_t id)
