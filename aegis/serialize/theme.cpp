@@ -309,10 +309,50 @@ auto propertiesNode(const ui::ThemeProperties& properties) -> Node
 }
 }
 
+namespace detail
+{
+auto readThemeStates(const Node& node, std::string_view what, std::span<const std::string_view> otherKeys) -> std::expected<ui::ThemeStates, Error>
+{
+    if (auto checked = expectKind(node, Node::Kind::Object, what); !checked)
+        return std::unexpected{ checked.error() };
+    for (const Node& member : node.items)
+    {
+        const std::string_view key = member.key;
+        if (!std::ranges::contains(stateNames, key) && !std::ranges::contains(otherKeys, key))
+            return makeError(ErrorCode::InvalidData, std::format("{} has an unknown key \"{}\"", what, key), member.line);
+    }
+
+    ui::ThemeStates states;
+    for (std::size_t state = 0; state < stateNames.size(); ++state)
+    {
+        const Node* stateNode = node.find(stateNames[state]);
+        if (!stateNode)
+            continue;
+        auto properties = readProperties(*stateNode, std::format("the {} state of {}", stateNames[state], what));
+        if (!properties)
+            return std::unexpected{ properties.error() };
+        states.states[state] = std::move(*properties);
+    }
+    return states;
+}
+
+auto themeStatesNode(const ui::ThemeStates& states) -> Node
+{
+    Node node = Node::makeObject();
+    for (std::size_t state = 0; state < stateNames.size(); ++state)
+    {
+        const ui::ThemeProperties& properties = states.states[state];
+        if (!properties.empty())
+            node.add(std::string{ stateNames[state] }, propertiesNode(properties));
+    }
+    return node;
+}
+}
+
 auto parseTheme(std::string_view text) -> std::expected<ThemeFile, Error>
 {
     static constexpr auto keys = std::to_array<std::string_view>({ "type", "id", "version", "types" });
-    static constexpr auto entryKeys = std::to_array<std::string_view>({ "base", "normal", "hover", "pressed", "disabled", "focused" });
+    static constexpr auto baseKey = std::to_array<std::string_view>({ "base" });
 
     auto root = parseJson(text);
     if (!root)
@@ -330,13 +370,10 @@ auto parseTheme(std::string_view text) -> std::expected<ThemeFile, Error>
     {
         for (const Node& entryNode : (*types)->items)
         {
-            const std::string what = std::format("the theme entry '{}'", entryNode.key);
-            if (auto checked = expectKind(entryNode, Node::Kind::Object, what); !checked)
-                return std::unexpected{ checked.error() };
-            if (auto checked = checkKeys(entryNode, entryKeys, what); !checked)
-                return std::unexpected{ checked.error() };
-
-            ui::ThemeEntry entry;
+            auto states = readThemeStates(entryNode, std::format("the theme entry '{}'", entryNode.key), baseKey);
+            if (!states)
+                return std::unexpected{ states.error() };
+            ui::ThemeEntry entry{ .properties = std::move(*states) };
             auto base = optional(entryNode, "base", Node::Kind::String);
             if (!base)
                 return std::unexpected{ base.error() };
@@ -344,16 +381,6 @@ auto parseTheme(std::string_view text) -> std::expected<ThemeFile, Error>
             {
                 entry.base = (*base)->text;
                 baseLines[entryNode.key] = (*base)->line;
-            }
-            for (std::size_t state = 0; state < stateNames.size(); ++state)
-            {
-                const Node* stateNode = entryNode.find(stateNames[state]);
-                if (!stateNode)
-                    continue;
-                auto properties = readProperties(*stateNode, std::format("the {} state of '{}'", stateNames[state], entryNode.key));
-                if (!properties)
-                    return std::unexpected{ properties.error() };
-                entry.properties.states[state] = std::move(*properties);
             }
             file.theme.entries.insert_or_assign(entryNode.key, std::move(entry));
         }
@@ -372,11 +399,10 @@ auto writeTheme(const ThemeFile& file) -> std::string
         Node& entryNode = types.add(name, Node::makeObject());
         if (!entry.base.empty())
             entryNode.add("base", Node::makeString(entry.base));
-        for (std::size_t state = 0; state < stateNames.size(); ++state)
+        for (Node& state : themeStatesNode(entry.properties).items)
         {
-            const ui::ThemeProperties& properties = entry.properties.states[state];
-            if (!properties.empty())
-                entryNode.add(std::string{ stateNames[state] }, propertiesNode(properties));
+            std::string key = state.key;
+            entryNode.add(std::move(key), std::move(state));
         }
     }
     return writeJson(root);
