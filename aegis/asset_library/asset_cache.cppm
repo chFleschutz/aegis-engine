@@ -1,15 +1,17 @@
 export module aegis.asset_library:asset_cache;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.core;
 import :error;
 
 export namespace aegis
 {
-/// @brief A C++ type that is an asset type: it names itself with `static constexpr std::string_view assetType`.
+/// @brief A C++ type that is an asset type: it names itself with `static constexpr std::string_view assetType`, or
+///        it is one of the GPU types aegis.assets.data only declares (its name is assets::AssetTypeName<T>), which the
+///        library's interface sees incomplete. The cache names a type by assets::AssetTypeName<T>::value.
 template<class T>
-concept Asset = requires {
+concept Asset = std::same_as<T, assets::Texture> || std::same_as<T, assets::StaticMesh> || std::same_as<T, assets::Material> || std::same_as<T, assets::Environment> || requires {
     { T::assetType } -> std::convertible_to<std::string_view>;
 };
 
@@ -17,7 +19,8 @@ concept Asset = requires {
 template<class T>
 using Loaded = std::expected<std::shared_ptr<T>, std::string>;
 
-/// @brief An asset of one asset type: what names a slot when its C++ type is not known at compile time.
+/// @brief An asset of one asset type: what names a slot when its C++ type is not known at compile time. The type is
+///        that of a T* (typeid(T*)), whose type info exists while T is incomplete (the GPU types, in the library).
 struct TypedAssetId
 {
     std::type_index type{ typeid(void) };
@@ -26,7 +29,7 @@ struct TypedAssetId
     template<Asset T>
     [[nodiscard]] static auto of(assets::AssetId id) -> TypedAssetId
     {
-        return { typeid(T), id };
+        return { typeid(T*), id };
     }
 
     [[nodiscard]] friend auto operator==(const TypedAssetId&, const TypedAssetId&) -> bool = default;
@@ -99,7 +102,7 @@ struct AssetLoader
 struct ReadiedAsset
 {
     assets::AssetId id;
-    std::string_view assetType; // T::assetType of the slot's type
+    std::string_view assetType; // assets::AssetTypeName<T>::value of the slot's type
 };
 
 /// @brief The loaded assets of every asset type, one slot per type and ID, and the asset loader of each type, by
@@ -147,11 +150,19 @@ public:
     [[nodiscard]] auto registerLoader(AssetLoader<T> loader) -> std::expected<void, AssetLibraryError>
     {
         auto& entry = typeEntry<T>();
-        if (auto taken = claimName(T::assetType, typeid(T), entry.loader != nullptr); !taken)
+        if (auto taken = claimName(assets::AssetTypeName<T>::value, typeid(T*), entry.loader != nullptr); !taken)
             return std::unexpected{ std::move(taken.error()) };
         entry.loader = std::make_shared<const AssetLoader<T>>(std::move(loader));
         entry.reload = [](AssetCache& cache, assets::AssetId id, bool log) { return cache.reloadAs<T>(id, log); };
         return {};
+    }
+
+    /// @brief Makes T known by its asset type name without a loader, so loadSlot and requestSlot give a failed slot of
+    ///        it (as load<T> does) instead of none until a loader is registered.
+    template<Asset T>
+    auto declare() -> void
+    {
+        (void)typeEntry<T>();
     }
 
     /// @brief Whether any asset type has a slot of 'id' that is ready or failed, or a job of 'id' in flight: what a
@@ -203,7 +214,7 @@ public:
     template<Asset T>
     [[nodiscard]] auto hasLoader() const -> bool
     {
-        const auto it = m_types.find(typeid(T));
+        const auto it = m_types.find(typeid(T*));
         return it != m_types.end() && it->second.loader;
     }
 
@@ -222,12 +233,12 @@ public:
         const log::SubjectScope subject{ log::Subject::asset(id.value) }; // What the loader and its failure log is about
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(typeEntry<T>().loader);
         if (!loader || !loader->load)
-            return notLoaded<T>(id, std::format("no asset loader for the asset type '{}'", T::assetType), true);
+            return notLoaded<T>(id, std::format("no asset loader for the asset type '{}'", assets::AssetTypeName<T>::value), true);
         if (loader->ready && !loader->ready())
-            return notLoaded<T>(id, std::format("the asset loader of the asset type '{}' cannot load now", T::assetType), loader->logFailures);
+            return notLoaded<T>(id, std::format("the asset loader of the asset type '{}' cannot load now", assets::AssetTypeName<T>::value), loader->logFailures);
 
         // A slot of 'id' that the loader reserves and this load then fills was never handed out pending
-        m_loading.emplace_back(typeid(T), id);
+        m_loading.emplace_back(typeid(T*), id);
         auto loaded = loader->load(id);
         auto ref = [&] {
             if (loaded)
@@ -326,7 +337,7 @@ public:
     template<Asset T>
     [[nodiscard]] auto find(assets::AssetId id) const -> std::optional<assets::AssetRef<T>>
     {
-        const auto type = m_types.find(typeid(T));
+        const auto type = m_types.find(typeid(T*));
         if (type == m_types.end())
             return std::nullopt;
         const auto slot = type->second.slots.find(id);
@@ -398,7 +409,7 @@ private:
     {
         std::shared_ptr<const void> loader;                                        // An AssetLoader<T>, or null
         std::unordered_map<assets::AssetId, std::shared_ptr<void>> slots;          // AssetSlot<T>s
-        std::string_view name;                                                     // T::assetType
+        std::string_view name;                                                     // assets::AssetTypeName<T>::value
         std::function<bool(AssetCache&, assets::AssetId, bool)> reload;            // reloadAs<T>, once T has a loader
         bool (*pending)(const void* slot){ nullptr };                              // Whether an AssetSlot<T> is pending
         bool (*valueHeld)(const void* slot){ nullptr };                            // Whether a ready AssetSlot<T>'s asset has other owners
@@ -501,8 +512,8 @@ private:
     template<Asset T>
     auto typeEntry() -> TypeEntry&
     {
-        auto& entry = m_types[typeid(T)];
-        entry.name = T::assetType;
+        auto& entry = m_types[typeid(T*)];
+        entry.name = assets::AssetTypeName<T>::value;
         entry.pending = [](const void* slot) { return static_cast<const assets::AssetSlot<T>*>(slot)->state == assets::AssetState::Pending; };
         entry.valueHeld = [](const void* slot) {
             const auto* typed = static_cast<const assets::AssetSlot<T>*>(slot);
@@ -552,7 +563,7 @@ private:
                 }
                 else
                 {
-                    logReloadFailure(T::assetType, id, updated.error());
+                    logReloadFailure(assets::AssetTypeName<T>::value, id, updated.error());
                 }
             }
             slot->state = assets::AssetState::Ready;
@@ -562,11 +573,11 @@ private:
         }
 
         if (log && loader->logFailures)
-            logFailure(T::assetType, id, loaded.error(), inPlace || loader->fallback);
+            logFailure(assets::AssetTypeName<T>::value, id, loaded.error(), inPlace || loader->fallback);
         if (inPlace)
         {
             if (auto updated = loader->update(*slot->value, nullptr); !updated)
-                logReloadFailure(T::assetType, id, updated.error());
+                logReloadFailure(assets::AssetTypeName<T>::value, id, updated.error());
         }
         else
         {
@@ -582,15 +593,15 @@ private:
     template<Asset T>
     void recordReadied(assets::AssetId id)
     {
-        const auto type = m_types.find(typeid(T));
+        const auto type = m_types.find(typeid(T*));
         if (type == m_types.end())
             return;
         const auto slot = type->second.slots.find(id);
         if (slot == type->second.slots.end() || !type->second.pending(slot->second.get()))
             return;
-        if (std::ranges::contains(m_loading, std::pair<std::type_index, assets::AssetId>{ typeid(T), id }))
+        if (std::ranges::contains(m_loading, std::pair<std::type_index, assets::AssetId>{ typeid(T*), id }))
             return;
-        m_readied.push_back({ id, T::assetType });
+        m_readied.push_back({ id, assets::AssetTypeName<T>::value });
     }
 
     template<Asset T>
@@ -607,7 +618,7 @@ private:
     auto fail(assets::AssetId id, std::string message, std::shared_ptr<T> fallback, bool log) -> assets::AssetRef<T>
     {
         if (log)
-            logFailure(T::assetType, id, message, fallback != nullptr);
+            logFailure(assets::AssetTypeName<T>::value, id, message, fallback != nullptr);
         recordReadied<T>(id);
         const auto slot = slotOf<T>(id);
         slot->state = assets::AssetState::Failed;
@@ -621,7 +632,7 @@ private:
     static auto notLoaded(assets::AssetId id, std::string message, bool log) -> assets::AssetRef<T>
     {
         if (log)
-            logFailure(T::assetType, id, message, false);
+            logFailure(assets::AssetTypeName<T>::value, id, message, false);
         return assets::AssetRef<T>{ id, std::make_shared<assets::AssetSlot<T>>(assets::AssetSlot<T>{ assets::AssetState::Failed, nullptr, std::move(message) }) };
     }
 
