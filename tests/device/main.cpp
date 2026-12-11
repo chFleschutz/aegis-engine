@@ -191,8 +191,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     {
         if (!options.headless)
             return std::unexpected{ "--gameplay plays its input into the headless engine, so it needs --headless" };
-        if (options.scene || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
-            return std::unexpected{ "--gameplay runs a scene of its own for a time of its own, so it can't run with the --scene checks, --material-file, --hot-reload, --frames or --compare" };
+        if (options.scene || options.materialFile || options.hotReload || options.frames != 0)
+            return std::unexpected{ "--gameplay runs a scene of its own for a time of its own, so it can't run with the --scene checks, --material-file, --hot-reload or --frames" };
         if (options.noSamples)
             return std::unexpected{ "--gameplay loads the sample project, so it can't run with --no-samples" };
     }
