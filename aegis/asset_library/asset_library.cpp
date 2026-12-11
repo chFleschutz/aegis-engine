@@ -25,6 +25,12 @@ auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
     return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
 
+// A scene as a shared asset. Not std::make_shared: with libstdc++, Clang emits its instantiation for the
+// module-attached serialize::Scene twice in this unit ("definition with same mangled name").
+auto sharedScene(serialize::Scene scene) -> std::shared_ptr<serialize::Scene>
+{
+    return std::shared_ptr<serialize::Scene>{ new serialize::Scene{ std::move(scene) } };
+}
 }
 
 class AssetLibrary::Impl
@@ -659,7 +665,7 @@ private:
         auto scene = readSceneFile(id, *m_types);
         if (!scene)
             return std::unexpected{ describe(scene.error()) };
-        return std::make_shared<serialize::Scene>(std::move(*scene));
+        return sharedScene(std::move(*scene));
     }
 
     // A model file whose model failed (logged by its loader) gives the engine cube's scene. A requested one's upload
@@ -750,7 +756,7 @@ private:
         if (!scene)
             return std::unexpected{ std::format("'{}': {}", entry.path, serialize::describe(scene.error())) };
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
-        return std::make_shared<serialize::Scene>(std::move(*scene));
+        return sharedScene(std::move(*scene));
     }
 
     // A material file: the template's parameters with the file's values. A bad file, an unknown template or a
