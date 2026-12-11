@@ -169,9 +169,10 @@ struct CanvasInput
 
 /// @brief Makes and keeps each canvas's control tree: once its document is ready, and again when the document field
 ///        changes or the document is hot-reloaded (a new object in its slot). A document named by an ID without a slot
-///        (one set by ID) is requested; the assets the tree's controls name (themes, textures) are requested through the
-///        library. A document that can't be instantiated is logged once and shows nothing. Runs in edit mode too, so
-///        the editor's viewport shows canvases, and before the game's systems, so scripts find this frame's tree.
+///        (one set by ID) is requested; the assets the tree's controls name (themes, textures, the fonts and textures of
+///        their theme overrides) are requested through the library. A document that can't be instantiated is logged
+///        once and shows nothing. Runs in edit mode too, so the editor's viewport shows canvases, and before the game's
+///        systems, so scripts find this frame's tree.
 ///        When 'input' names its world, it then routes the input to the canvases (routeCanvasInput) and emits their
 ///        events into the world, which scripts read in the next update.
 class UiCanvasSystem : public world::System

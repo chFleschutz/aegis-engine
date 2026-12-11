@@ -16,7 +16,7 @@ using TypeVersions = std::map<const reflect::TypeInfo*, std::uint32_t>;
 
 auto readControl(const Node& node, const reflect::TypeRegistry& types, const TypeVersions& versions) -> std::expected<UiControl, Error>
 {
-    static constexpr auto keys = std::to_array<std::string_view>({ "id", "name", "type", "fields", "children" });
+    static constexpr auto keys = std::to_array<std::string_view>({ "id", "name", "type", "fields", "themeOverrides", "children" });
     if (auto checked = expectKind(node, Node::Kind::Object, "a control"); !checked)
         return std::unexpected{ checked.error() };
     if (auto checked = checkKeys(node, keys, "a control"); !checked)
@@ -58,6 +58,17 @@ auto readControl(const Node& node, const reflect::TypeRegistry& types, const Typ
     if (!read)
         return std::unexpected{ read.error() };
     control.fields = std::move(read->fields);
+
+    auto overrides = optional(node, "themeOverrides", Node::Kind::Object);
+    if (!overrides)
+        return std::unexpected{ overrides.error() };
+    if (*overrides)
+    {
+        auto states = readThemeStates(**overrides, std::format("the theme overrides of '{}'", control.name));
+        if (!states)
+            return std::unexpected{ states.error() };
+        control.themeOverrides = std::move(*states);
+    }
 
     auto children = optional(node, "children", Node::Kind::Array);
     if (!children)
@@ -113,6 +124,8 @@ auto controlNode(const UiControl& control) -> Node
     node.add("name", Node::makeString(control.name));
     node.add("type", Node::makeString(control.type->name));
     node.add("fields", orderedFields(SceneComponent{ .type = control.type, .fields = control.fields }));
+    if (!control.themeOverrides.empty())
+        node.add("themeOverrides", themeStatesNode(control.themeOverrides));
     Node& children = node.add("children", Node::makeArray());
     for (const UiControl& child : control.children)
         children.push(controlNode(child));
@@ -127,6 +140,7 @@ auto createControl(const UiControl& saved) -> std::expected<std::unique_ptr<ui::
     std::unique_ptr<ui::Control> control = factory->create();
     control->setId(ui::ControlId{ saved.id });
     control->setName(saved.name);
+    control->themeOverrides() = saved.themeOverrides;
 
     // The fields' accessors take the registered type, which the factory created: the most derived object
     void* object = dynamic_cast<void*>(control.get());
@@ -162,7 +176,9 @@ auto saveControl(const ui::Control& control, const reflect::TypeRegistry& types)
     if (!fields)
         return std::unexpected{ fields.error() };
 
-    UiControl saved{ .id = control.id().value, .name = control.name(), .type = type, .fields = std::move(fields->fields) };
+    UiControl saved{
+        .id = control.id().value, .name = control.name(), .type = type, .fields = std::move(fields->fields), .themeOverrides = control.themeOverrides()
+    };
     for (const auto& child : control.children())
     {
         auto savedChild = saveControl(*child, types);

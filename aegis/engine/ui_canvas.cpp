@@ -31,23 +31,27 @@ auto readAsset(const AssetLibrary& assets, assets::AssetId id) -> std::expected<
     return std::string{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
 }
 
+// Requests the fonts and textures 'states' name by an ID without a slot
+void requestStateAssets(AssetLibrary& assets, ui::ThemeStates& states)
+{
+    for (auto& properties : states.states)
+    {
+        if (properties.font && properties.font->id().valid() && !properties.font->slot())
+            properties.font = assets.request<ui::Font>(properties.font->id());
+        for (auto& [boxName, box] : properties.styleBoxes)
+        {
+            auto* textured = std::get_if<ui::TextureStyleBox>(&box);
+            if (textured && textured->texture.id().valid() && !textured->texture.slot())
+                textured->texture = assets.request<assets::Texture>(textured->texture.id());
+        }
+    }
+}
+
 // Requests the fonts and textures 'theme' names by an ID without a slot
 void requestThemeAssets(AssetLibrary& assets, ui::Theme& theme)
 {
     for (auto& [name, entry] : theme.entries)
-    {
-        for (auto& properties : entry.properties.states)
-        {
-            if (properties.font && properties.font->id().valid() && !properties.font->slot())
-                properties.font = assets.request<ui::Font>(properties.font->id());
-            for (auto& [boxName, box] : properties.styleBoxes)
-            {
-                auto* textured = std::get_if<ui::TextureStyleBox>(&box);
-                if (textured && textured->texture.id().valid() && !textured->texture.slot())
-                    textured->texture = assets.request<assets::Texture>(textured->texture.id());
-            }
-        }
-    }
+        requestStateAssets(assets, entry.properties);
 }
 
 // 'cursor', in the pixels of a view of 'viewSize', in the pixels of 'tree' (its root's rectangle at the last layout);
@@ -78,12 +82,13 @@ auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event)
     std::unreachable();
 }
 
-// Requests what 'control' and its subtree name by an ID without a slot (a theme, a texture), through each control's
-// registered type
+// Requests what 'control' and its subtree name by an ID without a slot: what their fields name (a theme, a texture),
+// through each control's registered type, and the fonts and textures of their theme overrides
 void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& types, ui::Control& control)
 {
     if (const auto* type = types.find(std::type_index{ typeid(control) }))
         assets.resolve(*type, dynamic_cast<void*>(&control), types); // The fields take the most derived object
+    requestStateAssets(assets, control.themeOverrides());
     for (const auto& child : control.children())
         requestControlAssets(assets, types, *child);
 }

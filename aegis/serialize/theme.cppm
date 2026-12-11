@@ -1,5 +1,6 @@
 export module aegis.serialize:theme;
 import std;
+import aegis.reflect;
 import aegis.ui;
 import :error;
 
@@ -60,4 +61,19 @@ struct ThemeFile
 
 // The file of `theme`: the same input gives the same bytes.
 [[nodiscard]] auto writeTheme(const ThemeFile& theme) -> std::string;
+}
+
+// The states of one theme entry, as other formats hold them too (a control's theme overrides in a UI document).
+// Module-internal.
+namespace aegis::serialize::detail
+{
+// Reads `node`, an object holding the properties of each state by its name ("normal", "hover", ...), each optional,
+// as the entries of a theme file hold them. `otherKeys` are members the caller reads itself; any other key fails
+// with InvalidData. Errors carry their line; `what` names the node in them.
+[[nodiscard]] auto readThemeStates(const reflect::Node& node, std::string_view what, std::span<const std::string_view> otherKeys = {})
+    -> std::expected<ui::ThemeStates, Error>;
+
+// The object node of `states` in readThemeStates' layout: the states in ControlState's order, leaving out the empty
+// ones.
+[[nodiscard]] auto themeStatesNode(const ui::ThemeStates& states) -> reflect::Node;
 }
