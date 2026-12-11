@@ -88,7 +88,8 @@ struct Options
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
-                                // times with scripted input, and check that it plays the same (see runGameplay)
+                                // times with scripted input, and check that it plays the same, scores on its HUD and pauses
+                                // through its pause menu (see runGameplay); --compare checks the last run's last frame
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.

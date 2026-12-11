@@ -365,9 +365,22 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # boxes the character pushes rest at the same places, the Spawn action spawns the prefab, which falls onto the floor
     # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
     # sound, the moving platform's child follows it in the same frame, and the ball reaching the goal zone raises the gate
-    # through the zone's entity reference. Headless runs mix without an audio device, so this runs the same on every
-    # machine.
+    # through the zone's entity reference and scores on the HUD (#534). Escape opens the pause menu, which stops the
+    # simulation, and a click on its Resume button continues it. Headless runs mix without an audio device, so this runs
+    # the same on every machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
+    # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD (see the reference images below).
+    aegis_add_device_test(
+        aegis-test-golden-gameplay
+        ARGS
+            --headless
+            --gameplay
+            --compare
+            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/gameplay.png
+            --tolerance
+            0
+        LABELS golden long
+    )
 
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to

@@ -1,3 +1,7 @@
+module;
+
+#include <stb/stb_image.h>
+
 module aegis.test;
 
 import std;
@@ -6,6 +10,7 @@ import aegis.engine;
 import aegis.math;
 import aegis.physics;
 import aegis.platform;
+import aegis.ui;
 import aegis.world;
 
 #ifdef AEGIS_TEST_EXAMPLES
@@ -61,6 +66,31 @@ constexpr std::string_view ghostName{ "Ghost" };          // A static box on the
 constexpr std::string_view meshFloorName{ "Mesh Floor" }; // A static triangle-mesh plane above the main floor
 constexpr std::string_view vaseName{ "Vase" };            // A dynamic convex hull dropped onto the mesh floor
 constexpr std::string_view gateName{ "Gate" };            // A static box without a collider, the target of the Goal Zone's ContactMover
+constexpr std::string_view hudName{ "HUD" };              // The HUD's canvas, whose ScoreCounter script counts the ball's goals
+constexpr std::string_view pauseName{ "Pause Menu" };     // The pause menu's canvas, hidden and modal, with its PauseMenu script
+
+// The HUD's and the pause menu's controls, by control path
+constexpr std::string_view scorePath{ "Hud/Score" };
+constexpr std::string_view resumePath{ "Menu/Items/Resume" };
+constexpr std::string_view timeScalePath{ "Menu/Items/TimeScale" };
+// What the score reads after the ball passed the Goal Zone once
+constexpr std::string_view scoreText{ "Score: 1" };
+
+// The pause: Escape (the Pause action) is pressed before the first frame whose start has the fixed steps at or past
+// pauseSeconds, after the timeline's last event and the ball's goal, and a click on Resume follows. A multiple of 1/6 s,
+// as the timeline's times are, so every run pauses before the same step.
+constexpr double pauseSeconds{ 4.0 };
+// The frames of the pause, counted from the one Escape is applied in (the shell's onFrame, before that frame's update)
+constexpr std::uint32_t pauseReleaseFrame{ 1 }; // Escape goes up
+constexpr std::uint32_t pausedFrame{ 2 };       // The menu shows and the time scale is 0; the primary button goes down on Resume
+constexpr std::uint32_t clickReleaseFrame{ 3 }; // ... and up: the canvas system emits a ControlPressed
+constexpr std::uint32_t resumedFrame{ 6 };      // The PauseMenu script read it in the update before last: the menu is hidden again
+// The updates the time scale is 0 in: from the one after the PauseMenu script saw Escape (World::setTimeScale applies
+// from the next update) to the one it read the ControlPressed in. They run no fixed steps, so every run renders this
+// many frames more to cover gameplaySeconds of simulation.
+constexpr std::uint32_t pausedUpdates{ 4 };
+// How far the ball may move over the paused updates, in meters: nothing steps, so this only allows for rounding
+constexpr float pausedTolerance{ 1e-5f };
 
 // An input event at a time of the simulation, in seconds.
 struct TimedInput
@@ -114,6 +144,9 @@ struct GameplayRun
     std::optional<math::Float3> crateRest;     // ... and after it
     std::optional<math::Float3> gateStart;     // The Gate's location before the first update
     std::optional<math::Float3> gateEnd;       // Its global location after the last update: where it is drawn
+    std::optional<std::string> score;          // The HUD's score text after the last update
+    std::uint32_t pausedUpdates{ 0 };          // The updates whose time scale was 0
+    bool resumed{ false };                     // The pause menu showed on Escape and hid again on a click on Resume
     std::vector<std::string> errors;
 };
 
@@ -242,9 +275,13 @@ public:
                 m_run.crateSettling = registry.get<GlobalTransform>(crate).location();
         }
 
+        if (time.timeScale == 0.0f)
+            ++m_run.pausedUpdates;
+
         m_input->beginFrame();
         for (; m_next < timeline.size() && timeline[m_next].seconds <= now + timelineEpsilon; ++m_next)
             m_input->apply(timeline[m_next].event);
+        pause(frame, now);
 
         if (now + timelineEpsilon < spawnSeconds && countByName(registry, crateName) != 0)
             error(std::format("'{}' exists at {:.3f} s, before the Spawn action", crateName, now));
@@ -270,6 +307,12 @@ public:
             m_run.crateRest = registry.get<GlobalTransform>(crate).location();
         if (m_gate && registry.valid(m_gate) && registry.has<GlobalTransform>(m_gate))
             m_run.gateEnd = registry.get<GlobalTransform>(m_gate).location();
+        if (const auto hud = findByName(registry, hudName); hud && registry.has<UiCanvas>(hud))
+        {
+            const auto* tree = registry.get<UiCanvas>(hud).tree();
+            if (const auto* score = tree ? tree->find<ui::Label>(scorePath) : nullptr)
+                m_run.score = score->text();
+        }
     }
 
     void setWorld(world::World& world) { m_world = &world; }
@@ -357,6 +400,95 @@ private:
         ++m_run.platformChecked;
     }
 
+    // The pause menu: Escape shows it and pauses the game, which then stands still; a click on Resume hides it and
+    // restores the time scale its Slider sets
+    void pause(FrameContext& frame, double now)
+    {
+        auto& registry = frame.world.registry();
+        if (!m_pauseFrame)
+        {
+            if (now + timelineEpsilon >= pauseSeconds)
+            {
+                m_pauseFrame = m_frame;
+                m_input->apply(key(platform::Key::Escape, platform::KeyAction::Press));
+            }
+            return;
+        }
+        const auto since = m_frame - *m_pauseFrame;
+        if (since == pauseReleaseFrame)
+        {
+            // After the last update that stepped: the PauseMenu script saw Escape in it
+            m_input->apply(key(platform::Key::Escape, platform::KeyAction::Release));
+            m_pausedAt = now;
+            if (m_ball)
+                m_pausedBall = registry.get<Transform>(m_ball).location;
+        }
+        else if (since == pausedFrame)
+        {
+            auto* canvas = pauseCanvas(registry);
+            if (!canvas)
+                return;
+            if (!canvas->visible || frame.world.timeScale() != 0.0f || registry.time().timeScale != 0.0f)
+            {
+                error(std::format("after Escape '{}' is {}, the world's time scale is {} and the last update's {}, expected it shown at 0",
+                    pauseName, canvas->visible ? "shown" : "hidden", frame.world.timeScale(), registry.time().timeScale));
+                return;
+            }
+            const auto* resume = canvas->tree()->find(resumePath);
+            if (!resume)
+            {
+                error(std::format("'{}' has no control '{}'", pauseName, resumePath));
+                return;
+            }
+            // The tree is laid out at the view's extent, which shows the game: the cursor is in both their pixels
+            m_resumeAt = resume->rect().position + resume->rect().size * 0.5f;
+            frame.engine.feedCanvasInput({ .cursor = m_resumeAt, .primaryDown = true, .primaryPressed = true });
+            m_clicked = true;
+        }
+        else if (since == clickReleaseFrame && m_clicked)
+            frame.engine.feedCanvasInput({ .cursor = m_resumeAt, .primaryReleased = true });
+        else if (since + 1 == resumedFrame && m_clicked)
+        {
+            // After the last update at a time scale of 0: nothing stepped since Escape
+            if (now != m_pausedAt)
+                error(std::format("the fixed steps went on from {:.3f} s to {:.3f} s while the game was paused", m_pausedAt, now));
+            if (m_ball && math::length(registry.get<Transform>(m_ball).location - m_pausedBall) > pausedTolerance)
+                error(std::format("'{}' moved while the game was paused", ballName));
+        }
+        else if (since == resumedFrame && m_clicked)
+        {
+            auto* canvas = pauseCanvas(registry);
+            if (!canvas)
+                return;
+            const auto* slider = canvas->tree()->find<ui::Slider>(timeScalePath);
+            if (!slider)
+            {
+                error(std::format("'{}' has no Slider '{}'", pauseName, timeScalePath));
+                return;
+            }
+            if (canvas->visible || frame.world.timeScale() != slider->value() || registry.time().timeScale != slider->value())
+            {
+                error(std::format("after the click on Resume '{}' is {}, the world's time scale is {} and the last update's {}, expected it "
+                                  "hidden at the Slider's {}",
+                    pauseName, canvas->visible ? "shown" : "hidden", frame.world.timeScale(), registry.time().timeScale, slider->value()));
+                return;
+            }
+            m_run.resumed = true;
+        }
+    }
+
+    // The pause menu's canvas, with its tree
+    auto pauseCanvas(world::Registry& registry) -> UiCanvas*
+    {
+        const auto entity = findByName(registry, pauseName);
+        if (!entity || !registry.has<UiCanvas>(entity) || !registry.get<UiCanvas>(entity).tree())
+        {
+            error(std::format("the scene has no entity '{}' with a UiCanvas and its control tree", pauseName));
+            return nullptr;
+        }
+        return &registry.get<UiCanvas>(entity);
+    }
+
     void error(std::string message)
     {
         // One per kind is enough: a broken check fails every frame
@@ -378,22 +510,28 @@ private:
     world::Entity m_vase;
     world::Entity m_gate;
     std::optional<math::Float4x4> m_lastPlatform;
+    std::optional<std::uint32_t> m_pauseFrame; // The frame Escape was applied in
+    double m_pausedAt{ 0.0 };                  // The simulated time when the pause began
+    math::Float3 m_pausedBall;                 // The ball's location then
+    math::Float2 m_resumeAt;                   // Where the click on Resume goes, in the view's pixels
+    bool m_clicked{ false };
 };
 
-// Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds.
-auto runOnce([[maybe_unused]] const Options& options, int rate, [[maybe_unused]] bool last) -> GameplayRun
+// Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds of simulation and the paused
+// updates, saving the last frame to 'screenshot' (none when empty).
+auto runOnce(int rate, [[maybe_unused]] const std::filesystem::path& screenshot) -> GameplayRun
 {
     GameplayRun run{ .rate = rate };
 #ifdef AEGIS_TEST_EXAMPLES
     const auto frameSeconds = 1.0f / static_cast<float>(rate);
-    const auto frames = static_cast<std::uint32_t>(std::lround(gameplaySeconds * rate));
+    const auto frames = static_cast<std::uint32_t>(std::lround(gameplaySeconds * rate)) + pausedUpdates;
     auto engine = Engine::create({
         .title = "aegis-test",
         .width = gameplayExtent.x,
         .height = gameplayExtent.y,
         .headless = true,
         .frames = frames,
-        .screenshot = last ? options.screenshot : std::string{},
+        .screenshot = screenshot.string(),
         .pipelineCache = false,
     });
     if (!engine)
@@ -523,17 +661,49 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
     }
     else
         errors.push_back(std::format("no '{}' with a GlobalTransform after the last update", crateName));
+
+    // The HUD and the pause menu
+    if (!run.score)
+        errors.push_back(std::format("the scene has no entity '{}' whose canvas shows a Label '{}'", hudName, scorePath));
+    else if (*run.score != scoreText)
+        errors.push_back(std::format("after the ball reached '{}' the HUD's '{}' reads '{}', not '{}'", goalName, scorePath, *run.score, scoreText));
+    if (!run.resumed)
+        errors.push_back(std::format("'{}' did not pause the game on Escape and resume it on a click on Resume", pauseName));
+    if (run.pausedUpdates != pausedUpdates)
+        errors.push_back(std::format("{} updates ran at a time scale of 0, not {}: the run covers another simulated time than {} s",
+            run.pausedUpdates, pausedUpdates, gameplaySeconds));
     return errors;
+}
+
+// --compare: the last frame of the last run, as the engine saved it, against the reference.
+auto compareFrame(const Options& options, const std::filesystem::path& file) -> std::expected<void, std::string>
+{
+    int width{ 0 };
+    int height{ 0 };
+    int channels{ 0 };
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image{
+        stbi_load(file.string().c_str(), &width, &height, &channels, 4), &stbi_image_free
+    };
+    if (!image)
+        return std::unexpected{ std::format("failed to read the frame '{}'", file.string()) };
+    if (std::cmp_not_equal(width, gameplayExtent.x) || std::cmp_not_equal(height, gameplayExtent.y))
+        return std::unexpected{ std::format("the frame is {}x{}, the target {}x{}", width, height, gameplayExtent.x, gameplayExtent.y) };
+    return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ gameplayExtent.x } * gameplayExtent.y * 4 }), gameplayExtent);
 }
 }
 
 auto runGameplay(const Options& options) -> int
 {
+    // The last run saves its last frame: to --screenshot, or for --compare to a file of its own.
+    std::filesystem::path frameFile{ options.screenshot };
+    if (frameFile.empty() && !options.compare.empty())
+        frameFile = std::filesystem::temp_directory_path() / std::format("aegis-test-gameplay-{:016x}.png", std::random_device{}() * 0x100000001ull);
+
     int exitCode{ exitSuccess };
     std::vector<GameplayRun> runs;
     for (const auto rate : gameplayRates)
     {
-        runs.push_back(runOnce(options, rate, rate == gameplayRates.back()));
+        runs.push_back(runOnce(rate, rate == gameplayRates.back() ? frameFile : std::filesystem::path{}));
         const auto& run = runs.back();
         const auto errors = checkRun(run);
         for (const auto& message : errors)
@@ -542,9 +712,25 @@ auto runGameplay(const Options& options) -> int
             exitCode = exitFailure;
         else
             std::println("Gameplay at 1/{} s: the crate spawned and lies on the floor, two sounds started and the hum still plays, the "
-                         "platform's child followed it in {} frames, the ball passed the ghost into the goal zone and raised the gate, the "
-                         "vase lies on the mesh floor",
+                         "platform's child followed it in {} frames, the ball passed the ghost into the goal zone, raised the gate and "
+                         "scored on the HUD, the vase lies on the mesh floor, and the pause menu paused and resumed the game",
                 rate, run.platformChecked);
+    }
+
+    if (!options.compare.empty())
+    {
+        if (auto matched = compareFrame(options, frameFile); !matched)
+        {
+            std::println("Gameplay frame check failed: {}", matched.error());
+            exitCode = exitFailure;
+        }
+        else
+            std::println("Gameplay frame verified: the last frame matches '{}'", options.compare);
+        if (options.screenshot.empty())
+        {
+            std::error_code ignored;
+            std::filesystem::remove(frameFile, ignored);
+        }
     }
 
     // The same simulation at every frame time: each box, the ball and the vase come to rest at the same place.
