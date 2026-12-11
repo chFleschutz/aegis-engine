@@ -496,7 +496,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
   holds. The library registers the engine's types that need no device (`Material`, `AudioClip`, `CollisionMesh`,
-  `Scene`) and needs no device itself, so a game, which imports it, doesn't import `aegis.rhi`. The GPU types
+  `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it (a game still does through
+  `aegis.engine` until #699). The GPU types
   (`Texture`, `StaticMesh`, `Environment`, `Model`) come from `registerGpuAssets` (`aegis/asset_library/gpu/`, module
   `aegis.asset_library.gpu`), which the engine calls with its device: it creates the `DefaultAssets`, registers their
   loaders, which build on the library's bookkeeping through `AssetLibrary::loaders()` (`AssetLoaderContext`: a model's
