@@ -186,11 +186,12 @@ them. Cite one by its file name (`docs/adr/0007-engine-hosts-the-game.md`, linke
 a bare number.
 
 1. **One worktree per PR.** `tools/new-worktree.sh <branch> [base]` creates
-   `../aegis-engine.worktrees/<branch>` from `origin/main` with submodules, then configures and
-   builds it; after the PR merges, `tools/remove-worktree.sh <branch> --delete-branch`. Name branches
+   `.claude/worktrees/<branch>` (beside Claude Code's own, inside the checkout so a session there needs
+   no extra folder) from `origin/main` with submodules, then configures and builds it; after the PR
+   merges, `tools/remove-worktree.sh <branch> --delete-branch`. Name branches
    by kind: `fix/`, `test/`, `refactor/`, `cleanup/`, `style/`, `build/`, `feat/`, `ci/`, `docs/`. Run
-   the `tools/*.sh` scripts from Git Bash (in PowerShell, `bash` is usually WSL). A Claude Code
-   worktree (`.claude/worktrees/`) starts on a throwaway `claude/…` branch: `git branch -m
+   the `tools/*.sh` scripts from Git Bash (in PowerShell, `bash` is usually WSL). A worktree Claude Code
+   creates starts on a throwaway `claude/…` branch: `git branch -m
    <kind>/<name>` before the first commit. Keep worktree paths short on Windows (260 character
    limit; some files sit about 140 characters below the root).
 2. **Stack dependent PRs** instead of waiting: open the PR against the unmerged branch
