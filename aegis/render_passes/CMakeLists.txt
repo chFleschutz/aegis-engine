@@ -21,6 +21,7 @@ target_sources(
         FILE_SET CXX_MODULES
             FILES
                 render_passes.cppm
+                ambient_occlusion.cppm
                 default_graph.cppm
                 draw_order.cppm
                 forward_pass.cppm
@@ -47,6 +48,7 @@ target_sources(
                 view_draw_counts.cppm
                 view_plan.cppm
     PRIVATE
+        ambient_occlusion.cpp
         default_graph.cpp
         draw_order.cpp
         forward_pass.cpp

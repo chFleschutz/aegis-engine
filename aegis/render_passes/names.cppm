@@ -46,6 +46,10 @@ inline constexpr std::string_view cullCounts{ "CullCounts" };             // A v
 inline constexpr std::string_view depthPyramid{ "DepthPyramid" };         // A main view's "Depth" reduced to the farthest depth per mip
 inline constexpr std::string_view visibleLastFrame{ "VisibleLastFrame" }; // A main view's: 1 per instance ID phase 2 found visible
 
+// A main view's ambient occlusion, written by its ambient occlusion pass: visibility, 1 where nothing occludes
+inline constexpr std::string_view noisyAmbientOcclusion{ "NoisyAmbientOcclusion" }; // Before the denoise
+inline constexpr std::string_view ambientOcclusion{ "AmbientOcclusion" };
+
 // Lit and post-processed images
 inline constexpr std::string_view sceneColor{ "SceneColor" };
 inline constexpr std::string_view temporalColor{ "TemporalColor" };         // A history pair: "SceneColor" anti-aliased over time

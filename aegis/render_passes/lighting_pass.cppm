@@ -1,5 +1,6 @@
 export module aegis.render_passes:lighting_pass;
 import std;
+import :ambient_occlusion;
 import :frame_scene;
 import :gpu_types;
 import :pipeline_library;
@@ -38,7 +39,10 @@ private:
 ///        view's light clusters ("LightClusters" and "LightIndices", its LightCullingPass's) and environment, the
 ///        directional light's shadow map ("DirectionalShadowMap", a layer per cascade), the spot and point lights' shadow atlas and the BRDF lookup table (its
 ///        PipelineLibrary's) -> "SceneColor" (RGBA16F). A scene without an environment gets no image-based light (the
-///        library's black cube stands in for its maps), and its direct lights still light it.
+///        library's black cube stands in for its maps), and its direct lights still light it. With the view's
+///        ambient occlusion settings, the material's ambient occlusion is multiplied by the view's "AmbientOcclusion"
+///        (its AmbientOcclusionPass's) while that pass runs (detail::ambientOcclusionRuns): the product dims the
+///        image-based light, never direct light, and the AmbientOcclusion view mode shows it.
 class LightingPass : public render_graph::RenderPass
 {
 public:
@@ -68,8 +72,11 @@ public:
     /// @param settings Read while recording, never copied; it must outlive the pass.
     /// @param view The index of the view in FrameScene::views it lights (its camera position).
     /// @param shadow None: the directional light is unshadowed.
+    /// @param ambientOcclusion The settings of the view's AmbientOcclusionPass (RenderSettings::ambientOcclusion), read
+    ///        while recording; null: the view has none, and the material's ambient occlusion is used alone.
     LightingPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-        Settings& settings, std::uint32_t view = 0, std::optional<ShadowMaps> shadow = std::nullopt);
+        Settings& settings, std::uint32_t view = 0, std::optional<ShadowMaps> shadow = std::nullopt,
+        const AmbientOcclusionPass::Settings* ambientOcclusion = nullptr);
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
@@ -91,7 +98,9 @@ private:
     std::optional<std::uint32_t> m_shadowView;
     render_graph::ResourceId m_shadowMap{};                // "DirectionalShadowMap"; invalid without shadow views
     std::optional<render_graph::ResourceId> m_shadowAtlas; // None without spot and point shadow views
-    rhi::SamplerDescriptor m_shadowSampler{};              // The library's; set with shadow views
+    const AmbientOcclusionPass::Settings* m_ambientOcclusionSettings;
+    std::optional<render_graph::ResourceId> m_ambientOcclusion; // "AmbientOcclusion"; none without its settings
+    rhi::SamplerDescriptor m_shadowSampler{};                   // The library's; set with shadow views
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::shared_ptr<assets::Texture> m_brdfLut;   // The library's, not per environment
     std::shared_ptr<assets::Texture> m_blackCube; // The library's: the maps of a scene without an environment

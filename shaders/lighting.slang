@@ -6,7 +6,9 @@ import modules.surface;
 
 // Deferred PBR lighting: reads the G-buffer and the view's depth, which gives each pixel's position
 // (depth::worldPositionFromDepth), and writes HDR scene color. The shading is lighting::shade
-// (modules/lighting.slang), with each pixel's light cluster.
+// (modules/lighting.slang), with each pixel's light cluster. While the view's ambient occlusion pass runs, the material's
+// ambient occlusion is multiplied by its "AmbientOcclusion" (ambient_occlusion/horizons.slang), so the product dims the
+// image-based light, and the AmbientOcclusion view mode shows it.
 
 struct PushConstants
 {
@@ -18,6 +20,8 @@ struct PushConstants
     bindless::StorageImageDescriptor albedo;
     bindless::StorageImageDescriptor arm;
     bindless::StorageImageDescriptor emissive;
+    bindless::StorageImageDescriptor ambientOcclusion; // "AmbientOcclusion", read if screenOcclusion
+    uint screenOcclusion;                              // 0: the material's ambient occlusion alone
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -70,6 +74,8 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     point.normal = bindless::storage2D(push.normal)[pixel].xyz;
     point.albedo = bindless::storage2D(push.albedo)[pixel].xyz;
     point.ambientOcclusion = arm.x;
+    if (push.screenOcclusion != 0)
+        point.ambientOcclusion *= bindless::storage2D(push.ambientOcclusion)[pixel].r;
     point.roughness = arm.y;
     point.metallic = arm.z;
     point.emissive = bindless::storage2D(push.emissive)[pixel].xyz;

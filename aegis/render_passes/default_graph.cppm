@@ -84,7 +84,7 @@ struct SharedPasses
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
 
 /// @brief Adds the passes that render 'view': for a main view, into "Final": scene update, light update
-///        (without desc.lights), CPU- or GPU-driven geometry, lighting (sampling its "DirectionalShadowMap", which
+///        (without desc.lights), CPU- or GPU-driven geometry, ambient occlusion, lighting (sampling its "DirectionalShadowMap", which
 ///        addDirectionalShadowMapPass must have added to its scope when it has shadow views), sky box,
 ///        forward (blended materials, CPU-driven on both paths), transparent (point lights), temporal
 ///        anti-aliasing, bloom and post-processing; for a shadow view, addShadowPasses. Its lighting samples

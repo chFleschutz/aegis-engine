@@ -67,8 +67,9 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
         if (desc.views.drawsShadowAtlas())
             shadow->atlas = std::string{ names::shadowAtlas };
     }
+    graph.add<AmbientOcclusionPass>(scene, desc.pipelines, desc.settings.ambientOcclusion, view.index);
     graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
-    graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow);
+    graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow, &desc.settings.ambientOcclusion);
     // Onto the lit "SceneColor", in one rendering: the sky behind everything, then the blended surfaces (the CPU-driven
     // draw on both geometry paths) and the point-light billboards.
     auto& forward = graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow);

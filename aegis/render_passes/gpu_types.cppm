@@ -23,7 +23,7 @@ import aegis.math;
 export namespace aegis::render_passes
 {
 /// @brief Threads per workgroup side of the 2D compute passes: [numthreads(16, 16, 1)] in lighting.slang,
-///        post_process.slang, bloom/*.slang and ibl/*.slang.
+///        post_process.slang, ambient_occlusion/*.slang, bloom/*.slang and ibl/*.slang.
 inline constexpr std::uint32_t computeGroupSize{ 16 };
 /// @brief Threads per workgroup of the culling shader: [numthreads(64, 1, 1)] in gpu_driven/culling.slang.
 inline constexpr std::uint32_t cullingGroupSize{ 64 };
@@ -365,6 +365,31 @@ struct LightingConstants
     rhi::StorageImageDescriptor sceneColor;
     rhi::SampledImageDescriptor depth;
     std::array<rhi::StorageImageDescriptor, 4> gBuffer; // Normal, Albedo, ARM, Emissive
+    rhi::StorageImageDescriptor ambientOcclusion{};     // "AmbientOcclusion", read if screenOcclusion
+    std::uint32_t screenOcclusion{ 0 };                 // 0: the material's ambient occlusion alone (no AmbientOcclusionPass ran)
+};
+
+/// @brief ambient_occlusion/horizons.slang
+struct AmbientOcclusionConstants
+{
+    rhi::DeviceAddress camera;          // CameraData, which unprojects "Depth"
+    rhi::StorageImageDescriptor output; // "NoisyAmbientOcclusion"
+    rhi::SampledImageDescriptor depth;  // "Depth"
+    rhi::StorageImageDescriptor normal; // The G-buffer's "Normal", world space
+    float radius;                       // Meters: the farthest a surface occludes from
+    float intensity;                    // The power the visibility is raised to
+    std::uint32_t sliceCount;           // Screen-space directions searched per pixel
+    std::uint32_t frame;                // Where the view is in its jitter sequence: rotates the noise while it jitters
+};
+
+/// @brief ambient_occlusion/denoise.slang
+struct AmbientOcclusionDenoiseConstants
+{
+    rhi::DeviceAddress camera;          // CameraData, which unprojects "Depth"
+    rhi::StorageImageDescriptor output; // "AmbientOcclusion"
+    rhi::SampledImageDescriptor input;  // "NoisyAmbientOcclusion"
+    rhi::SampledImageDescriptor depth;  // "Depth"
+    rhi::StorageImageDescriptor normal; // The G-buffer's "Normal", world space
 };
 
 /// @brief sky_box.slang
