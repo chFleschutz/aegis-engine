@@ -15,6 +15,8 @@ aegis_add_game(
         contact_mover.cpp
         launcher.cpp
         press_counter.cpp
+        hud.cpp
+        pause_menu.cpp
     PROJECT project
     SCENES scenes/smoke.scene
     EDITOR_SELECT "Pulsing Light" # A point light with a script: its Inspector shows both
