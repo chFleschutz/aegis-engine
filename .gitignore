@@ -33,3 +33,6 @@ shaders/**/*.spv
 
 # Asset index and import cache, in each project's folder
 .aegis/
+
+# Worktrees, Claude Code's and tools/new-worktree.sh's
+/.claude/worktrees/

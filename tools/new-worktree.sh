@@ -7,7 +7,7 @@
 #   [base]      start point; default origin/main. For a stacked PR, pass the branch it builds on.
 #   --no-build  stop after configure
 #
-# The worktree lands next to the main checkout in <main>.worktrees/<branch with / replaced by ->.
+# The worktree lands in <main>/.claude/worktrees/<branch with / replaced by ->, beside Claude Code's.
 # Submodules check out in parallel through tools/init-submodules.sh, which shares the main
 # checkout's submodule object stores (--reference), so nothing is downloaded or copied.
 #
@@ -37,7 +37,9 @@ tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # The main checkout is the parent of the common .git directory, also when run from a worktree.
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-dir="$main.worktrees/${branch//\//-}"
+# Inside the main checkout (ignored), where Claude Code puts its own worktrees: a session in the main
+# checkout works in it without leaving its folder.
+dir="$main/.claude/worktrees/${branch//\//-}"
 
 if [[ -e "$dir" ]]; then
     echo "error: $dir already exists" >&2

@@ -24,7 +24,7 @@ fi
 branch=${args[0]}
 
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-dir="$main.worktrees/${branch//\//-}"
+dir="$main/.claude/worktrees/${branch//\//-}"
 
 if [[ ! -d "$dir" ]]; then
     echo "error: no worktree at $dir" >&2
