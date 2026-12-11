@@ -6,7 +6,7 @@
 export module aegis.game;
 
 export import aegis.asset_library;
-export import aegis.assets;
+export import aegis.assets.data;
 export import aegis.core;
 export import aegis.defaults;
 export import aegis.engine;

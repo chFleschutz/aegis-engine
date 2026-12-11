@@ -2,6 +2,7 @@
 
 import std;
 import aegis.asset_library;
+import aegis.asset_library.gpu; // loadEngineTemplates
 import aegis.assets;
 import aegis.audio;
 import aegis.core;
@@ -286,7 +287,7 @@ TEST_SUITE("AssetLibrary::create")
         CHECK(checker->root == 1);
         // New foreign sources get a sidecar
         CHECK(std::filesystem::exists(project.content() / "sounds/tone.wav.meta"));
-        CHECK_FALSE(library.defaults().pbrTemplate);
+        CHECK_FALSE(library.templates().pbr);
     }
 
     TEST_CASE("a project without a content folder fails with ReadFailed")
@@ -399,7 +400,7 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(std::ranges::count_if(project.messages(), [](const std::string& message) { return message.contains("junk.wav"); }) == 1);
     }
 
-    TEST_CASE("the GPU asset types fail without a device, with no fallback")
+    TEST_CASE("the GPU asset types fail without the GPU assets, with no fallback")
     {
         TempProject project;
         writeLevel(project);
@@ -419,7 +420,7 @@ TEST_SUITE("AssetLibrary::load")
         CHECK_FALSE(material);
         CHECK_FALSE(environment);
         CHECK_FALSE(model);
-        CHECK(texture.slot()->message.contains("no device"));
+        CHECK(texture.slot()->message.contains("no asset loader"));
     }
 }
 
@@ -1393,7 +1394,7 @@ TEST_SUITE("AssetLibrary::request")
 
 TEST_SUITE("AssetLibrary::defaultEnvironment")
 {
-    TEST_CASE("is one ready environment under its own ID, with no maps without a device")
+    TEST_CASE("is one ready environment under its own ID, holding none without the GPU assets")
     {
         TempProject project;
         auto library = project.library();
@@ -1403,7 +1404,7 @@ TEST_SUITE("AssetLibrary::defaultEnvironment")
         CHECK(first.slot() == second.slot());
         CHECK(first.id().valid());
         CHECK(library.load<assets::Environment>(first.id()).get() == first.get());
-        CHECK_FALSE(first->skybox);
+        CHECK_FALSE(first.get());
     }
 }
 

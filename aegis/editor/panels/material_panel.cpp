@@ -195,7 +195,7 @@ private:
     {
         if (!m_type)
         {
-            m_parameters = templateParameters(*frame.assets.defaults().pbrTemplate);
+            m_parameters = templateParameters(*frame.assets.templates().pbr);
             m_type = materialType(m_parameters);
             m_rows = propertyRows(*m_type);
         }

@@ -10,7 +10,7 @@ target_link_libraries(
     PUBLIC
         aegis-asset-library
         aegis-assets
-        aegis-assets-data # UiCanvas names its document by an AssetRef
+        aegis-assets-data # UiCanvas names its document by an AssetRef; aegis.game re-exports it
         aegis-audio # aegis.engine re-exports it: Engine::audio, and scripts play sounds
         aegis-core
         aegis-math # aegis.game re-exports it
@@ -33,6 +33,7 @@ target_link_libraries(
 target_link_libraries(
     aegis-engine
     PRIVATE
+        aegis-asset-library-gpu # Engine::createAssets registers the GPU asset types
         imgui::imgui # Presentation: the ImGui context and its GLFW backend
         stb # stb_image_write for the headless screenshot
 )

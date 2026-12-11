@@ -1,7 +1,7 @@
 module aegis.asset_library;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 
 namespace aegis::detail
 {

@@ -28,6 +28,7 @@ target_link_libraries(
     aegis-test
     PRIVATE
         aegis-asset-library
+        aegis-asset-library-gpu # Libraries on the test device, and the engine templates
         aegis-assets
         aegis-assets-data # --canvas's texture and font references
         aegis-core

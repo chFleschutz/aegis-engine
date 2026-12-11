@@ -9,6 +9,7 @@ module;
 module aegis.engine;
 
 import std;
+import aegis.asset_library.gpu;
 import aegis.paths;
 import aegis.physics;
 import aegis.project_file;
@@ -115,7 +116,7 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
 }
 
 // The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
-auto environmentBaker(rhi::Device& device) -> std::expected<AssetLibrary::EnvironmentBaker, std::string>
+auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, std::string>
 {
     auto created = render_passes::Ibl::create(device);
     if (!created)
@@ -995,15 +996,12 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     auto bakeEnvironment = environmentBaker(*m_gpu->device);
     if (!bakeEnvironment)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(bakeEnvironment.error())) };
-    auto assets = AssetLibrary::create({
-        .device = *m_gpu->device,
-        .bakeEnvironment = std::move(*bakeEnvironment),
-        .sources = assetSources(m_desc),
-        .jobs = &m_jobs,
-    });
+    auto assets = AssetLibrary::create({ .sources = assetSources(m_desc), .jobs = &m_jobs });
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));
+    if (auto registered = registerGpuAssets(*m_assets, { .device = *m_gpu->device, .bakeEnvironment = std::move(*bakeEnvironment) }); !registered)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
     m_spawner = std::make_unique<AssetSpawner>(*m_assets, m_types);
     if (auto registered = registerUiAssetLoaders(*m_assets, m_types); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };

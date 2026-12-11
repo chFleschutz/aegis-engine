@@ -1,0 +1,46 @@
+export module aegis.asset_library.gpu;
+
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.rhi;
+
+// The asset types whose objects live on the GPU, for an AssetLibrary on a device. The library itself needs no device,
+// so what imports it (a game) does not import aegis.rhi; the engine, which holds the device, registers these.
+export namespace aegis
+{
+/// @brief Makes an environment from its equirectangular texture: the cube and its lighting maps, baked on the GPU
+///        (render_passes::Ibl, in the render passes this module doesn't link). The message says why it failed.
+using EnvironmentBaker = std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>(const assets::Texture& equirect)>;
+
+/// @brief What the GPU assets of a library are created from.
+struct GpuAssetsDesc
+{
+    rhi::Device& device;
+    /// @brief Bakes the environments the library loads (the engine creates it); empty: environment files fail to load
+    ///        and get the black environment.
+    EnvironmentBaker bakeEnvironment;
+    /// @brief The bytes AssetLibrary::update() uploads per call at most: it stops publishing requests once the uploads
+    ///        it queued reach it (rhi::Device::queuedUploadBytes, the staging bytes, so it is the same on every
+    ///        machine), and the rest go on in the next update. A model uploads part by part (assets::ModelUpload) and
+    ///        publishes once its last part is done. A part larger than the budget still uploads whole, in an update of
+    ///        its own if it comes first. waitForAssets() and a load ignore it. The default is the staging ring's size.
+    std::uint64_t uploadBudget{ 64ull * 1024 * 1024 };
+};
+
+/// @brief Reads the engine content's material templates (pbr.template and unlit.template in 'engineContent') with
+///        their surface shaders' parameter blocks, which the build reflects into 'shaders'
+///        (surfaces/<surface>.layout.json): what assets::DefaultAssets::create builds the default templates from.
+/// @return The file that could not be read or parsed, and why (AssetLibraryErrorCode::ReadFailed).
+[[nodiscard]] auto loadEngineTemplates(const std::filesystem::path& engineContent, const std::filesystem::path& shaders)
+    -> std::expected<assets::EngineTemplates, AssetLibraryError>;
+
+/// @brief Gives 'library' the GPU asset types on 'desc.device': creates the default assets (assets::DefaultAssets,
+///        from the engine templates of the library's engine content), registers the asset loaders of assets::Texture,
+///        assets::StaticMesh, assets::Environment and assets::Model, gives the library its material templates and its
+///        fallback material, the black default environment, the upload budget and the device's idle before a reload.
+///        Call it once, right after creating the library, before anything loads. The device must outlive the library.
+/// @return ReadFailed if the engine templates cannot be read, CreateFailed if the default assets cannot be created,
+///         AlreadyRegistered if a GPU type has a loader.
+[[nodiscard]] auto registerGpuAssets(AssetLibrary& library, const GpuAssetsDesc& desc) -> std::expected<void, AssetLibraryError>;
+}

@@ -2,6 +2,7 @@ module aegis.test;
 
 import std;
 import aegis.asset_library;
+import aegis.asset_library.gpu;
 import aegis.assets;
 import aegis.math;
 import aegis.paths;

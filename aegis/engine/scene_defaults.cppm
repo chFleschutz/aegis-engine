@@ -3,7 +3,6 @@ export module aegis.defaults;
 import std;
 import aegis.world;
 import aegis.scene_description;
-import aegis.assets;
 
 // Opt-in helpers: a scene calls the ones it wants. The engine adds none of this by itself, so a scene
 // without a camera, lights or a sky is possible.
