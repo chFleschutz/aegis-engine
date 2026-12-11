@@ -4,6 +4,7 @@ import :instance_transform;
 import aegis.assets;
 import aegis.math;
 import aegis.render_graph;
+import aegis.rhi;
 
 export namespace aegis::render_passes
 {
@@ -55,6 +56,52 @@ struct DirtyRange
     auto operator==(const DirtyRange&) const -> bool = default;
 };
 
+namespace detail
+{
+/// @brief The bytes between the frame slots of a material's parameter buffer: its template's parameter block, at least
+///        16 bytes and a multiple of 16, so every slot starts as aligned as any member needs.
+[[nodiscard]] auto materialBlockStride(const assets::MaterialTemplate& materialTemplate) -> std::size_t;
+
+/// @brief The bookkeeping of InstanceStore's material parameter buffers, without a device: one entry per material,
+///        keyed by its address, with a weak_ptr beside it that tells a material from a later one at the same address,
+///        and per frame slot the material's change count when the slot was last written.
+class MaterialBlockTable
+{
+public:
+    struct Block
+    {
+        std::weak_ptr<const assets::Material> material;
+        rhi::BufferHandle buffer;
+        rhi::DeviceAddress address{ 0 }; // Of frame slot 0
+        std::size_t stride{ 0 };
+        std::vector<std::optional<std::uint64_t>> written; // Per frame slot: Material::changeCount() when written, if it was
+    };
+
+    /// @return nullptr if 'material' has no block: none was added for it, or the one at its address is an earlier
+    ///         material's that died since.
+    [[nodiscard]] auto find(const assets::Material& material) -> Block*;
+    [[nodiscard]] auto find(const assets::Material& material) const -> const Block*;
+    /// @brief Adds a block for 'material', which has none (find), with 'framesInFlight' slots, none written yet.
+    /// @return The buffer of the dead material's block it replaces at the same address, to free.
+    auto add(const std::shared_ptr<const assets::Material>& material, rhi::BufferHandle buffer, rhi::DeviceAddress address,
+        std::size_t stride, std::uint32_t framesInFlight) -> std::optional<rhi::BufferHandle>;
+    /// @brief Whether frame slot 'frameIndex' of 'block' was written at another change count than 'changeCount', or not
+    ///        at all, marking it current: the caller then writes it.
+    [[nodiscard]] static auto claimSlot(Block& block, std::uint64_t changeCount, std::uint32_t frameIndex) -> bool;
+    /// @brief Removes the blocks whose materials died.
+    /// @return Their buffers, to free.
+    [[nodiscard]] auto dropExpired() -> std::vector<rhi::BufferHandle>;
+    /// @brief Removes every block.
+    /// @return Their buffers, to free.
+    [[nodiscard]] auto dropAll() -> std::vector<rhi::BufferHandle>;
+
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return m_blocks.size(); }
+
+private:
+    std::unordered_map<const assets::Material*, Block> m_blocks;
+};
+}
+
 /// @brief What one instance draws.
 struct Instance
 {
@@ -83,7 +130,8 @@ struct Instance
 ///        instance's GPU transform and world-space bounding sphere, computed when its model or mesh changes, so the
 ///        passes that draw it into every view compute neither.
 ///        A plain value, filled by the app from the world (aegis::InstanceBridge) and read by the passes
-///        through FrameScene::instances.
+///        through FrameScene::instances. It also keeps the parameter buffers of the materials it draws (updateMaterials),
+///        one per material with a block per frame in flight, freed once the material is gone.
 class InstanceStore
 {
 public:
@@ -92,7 +140,8 @@ public:
     InstanceStore() = default;
     InstanceStore(const InstanceStore&) = delete;
     InstanceStore(InstanceStore&&) = delete;
-    ~InstanceStore() = default;
+    /// @brief Frees the materials' parameter buffers, on the device updateMaterials was given, which must outlive the store.
+    ~InstanceStore();
 
     auto operator=(const InstanceStore&) -> InstanceStore& = delete;
     auto operator=(InstanceStore&&) -> InstanceStore& = delete;
@@ -163,10 +212,18 @@ public:
 
     /// @brief The distinct materials of the instances, each once.
     [[nodiscard]] auto materials() const noexcept -> std::span<const std::shared_ptr<assets::Material>> { return m_materials; }
-    /// @brief Updates the parameter block of frame slot 'frameIndex' of each of materials() (Material::update), so
-    ///        edits to a material reach the GPU through a block no frame in flight reads any more. Call once per frame,
-    ///        before recording a graph that draws the instances.
-    auto updateMaterials(std::uint32_t frameIndex) -> void;
+    /// @brief Writes the parameter block of frame slot 'frameIndex' of each of materials() whose parameters changed since
+    ///        that slot was last written (Material::changeCount), so edits to a material reach the GPU through a block
+    ///        no frame in flight reads any more. A material drawn for the first time gets its buffer here, with a block
+    ///        per frame in flight; the buffers of materials that died since are freed (the device defers that until
+    ///        the frames in flight are done with them). Call once per frame, before recording a graph that draws the
+    ///        instances, always with the same device and 'framesInFlight'.
+    /// @return An error if a buffer cannot be created; the materials before it are updated, the rest not.
+    [[nodiscard]] auto updateMaterials(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
+        -> std::expected<void, render_graph::Error>;
+    /// @brief The address of the parameter block of frame slot 'frameIndex' of 'material', which shaders read. The
+    ///        material must be one of materials() at the last updateMaterials.
+    [[nodiscard]] auto parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress;
 
 private:
     struct Set
@@ -229,5 +286,7 @@ private:
     std::unordered_map<assets::MaterialVariant, std::uint32_t, assets::MaterialVariant::Hash> m_batchIds;
     std::vector<std::shared_ptr<assets::Material>> m_materials;
     std::unordered_map<const assets::Material*, MaterialUse> m_materialUses;
+    detail::MaterialBlockTable m_materialBlocks;
+    rhi::Device* m_device{ nullptr }; // The one updateMaterials was given, which frees the buffers
 };
 }

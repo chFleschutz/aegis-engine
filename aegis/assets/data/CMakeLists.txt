@@ -34,6 +34,7 @@ target_sources(
                 gpu_types.cppm
                 image_data.cppm
                 import_cache.cppm
+                material.cppm
                 material_desc.cppm
                 mesh_blob.cppm
                 mesh_data.cppm
@@ -52,6 +53,7 @@ target_sources(
         gltf_import.cpp
         image_data.cpp
         import_cache.cpp
+        material.cpp
         material_desc.cpp
         mesh_blob.cpp
         mesh_preprocessor.cpp

@@ -1,9 +1,15 @@
-export module aegis.assets:material;
+export module aegis.assets.data:material;
 import std;
-import :texture;
-import aegis.assets.data;
-import aegis.rhi;
+import :asset_types;
+import :error;
+import :material_desc;
+import :model_data;
 import aegis.math;
+import aegis.rhi.types;
+
+// The CPU side of a material: its template, parameter values and variant. It holds no GPU object: the per-frame
+// parameter blocks that shaders read belong to the render passes that draw it (render_passes::InstanceStore),
+// which pack them with assets::writeParameterBlock (aegis.assets, which resolves textures to their descriptors).
 
 export namespace aegis::assets
 {
@@ -23,6 +29,29 @@ struct DefaultTextures
     std::shared_ptr<Texture> black;
     std::shared_ptr<Texture> normal;
 };
+
+/// @brief The parameter names of the default PBR material (DefaultAssets::pbrTemplate, content/pbr.template), in
+///        the order of its parameter block (PbrParams in shaders/surfaces/pbr.slang). Use these instead of string
+///        literals: a typo then fails to compile instead of silently overriding a parameter the template does not
+///        have.
+namespace pbr
+{
+inline constexpr const char* albedo{ "albedo" };
+inline constexpr const char* emissive{ "emissive" };
+inline constexpr const char* metallic{ "metallic" };
+inline constexpr const char* roughness{ "roughness" };
+inline constexpr const char* ambientOcclusion{ "ambientOcclusion" };
+inline constexpr const char* alpha{ "alpha" };
+inline constexpr const char* alphaCutoff{ "alphaCutoff" };
+inline constexpr const char* albedoMap{ "albedoMap" };
+inline constexpr const char* normalMap{ "normalMap" };
+inline constexpr const char* metalRoughnessMap{ "metalRoughnessMap" };
+inline constexpr const char* ambientOcclusionMap{ "ambientOcclusionMap" };
+inline constexpr const char* emissiveMap{ "emissiveMap" };
+
+inline constexpr std::array parameterNames{ albedo, emissive, metallic, roughness, ambientOcclusion, alpha, alphaCutoff,
+    albedoMap, normalMap, metalRoughnessMap, ambientOcclusionMap, emissiveMap };
+}
 
 /// @brief The type of 'value' (ParameterType lists MaterialValue's alternatives in order).
 [[nodiscard]] auto parameterType(const MaterialValue& value) -> ParameterType;
@@ -115,25 +144,24 @@ struct MaterialVariant
     };
 };
 
-extern "C++" // Declared in aegis.assets.data (:asset_types), so code without a GPU can name it
+extern "C++" // Declared in :asset_types, which attaches it to the global module
 {
-/// @brief A template's parameters with per-material overrides, in a GPU block per frame in flight
-///        that shaders read through parameterAddress().
-/// @note Holds the Device and frees its buffer on destruction (deferred until the GPU is done).
+/// @brief A template's parameters with per-material overrides, and its variant. CPU state only: whoever draws the
+///        material keeps its parameter block on the GPU (render_passes::InstanceStore), rewriting it when
+///        changeCount() moved on.
 class Material
 {
 public:
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
     static constexpr std::string_view assetType{ AssetTypeName<Material>::value };
 
-    /// @param framesInFlight One parameter block per frame, so updating one never races a frame the
-    ///        GPU is still reading (renderer::Renderer::maxFramesInFlight).
-    [[nodiscard]] static auto create(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
-        std::uint32_t framesInFlight) -> std::expected<std::shared_ptr<Material>, Error>;
+    [[nodiscard]] static auto create(std::shared_ptr<const MaterialTemplate> materialTemplate) -> std::shared_ptr<Material>;
 
+    /// @brief Use create: materials are shared, and whoever draws one knows it by its address.
+    explicit Material(std::shared_ptr<const MaterialTemplate> materialTemplate);
     Material(const Material&) = delete;
     Material(Material&&) = delete;
-    ~Material();
+    ~Material() = default;
 
     auto operator=(const Material&) -> Material& = delete;
     auto operator=(Material&&) -> Material& = delete;
@@ -149,12 +177,12 @@ public:
     [[nodiscard]] auto cullMode() const noexcept -> rhi::CullMode { return m_cullMode; }
     /// @brief Changes the variant. The material's instances move to the new variant's draw batch at the next
     ///        sync (render_passes::InstanceStore::syncVariants).
-    auto setAlphaMode(AlphaMode mode) noexcept -> void { m_alphaMode = mode; }
-    auto setCullMode(rhi::CullMode mode) noexcept -> void { m_cullMode = mode; }
+    auto setAlphaMode(AlphaMode mode) noexcept -> void;
+    auto setCullMode(rhi::CullMode mode) noexcept -> void;
 
-    /// @brief A new material with this one's template, variant and overrides, in its own parameter buffer: what an
-    ///        object changes on its own instead of the shared one.
-    [[nodiscard]] auto copy() const -> std::expected<std::shared_ptr<Material>, Error>;
+    /// @brief A new material with this one's template, variant and overrides: what an object changes on its own
+    ///        instead of the shared one.
+    [[nodiscard]] auto copy() const -> std::shared_ptr<Material>;
 
     /// @brief Overrides the template's default.
     /// @return ErrorCode::InvalidArgument, leaving the material unchanged, if MaterialTemplate::check
@@ -165,6 +193,9 @@ public:
     ///        (the editor reapplying a material file).
     /// @return ErrorCode::InvalidArgument, leaving the material unchanged, if MaterialTemplate::check rejects a value.
     [[nodiscard]] auto setOverrides(std::unordered_map<std::string, MaterialValue> overrides) -> std::expected<void, Error>;
+
+    /// @brief The overrides set: parameters it leaves out take the template's default.
+    [[nodiscard]] auto overrides() const noexcept -> const std::unordered_map<std::string, MaterialValue>& { return m_overrides; }
 
     /// @brief The override if set, otherwise the template's default.
     /// @return nullptr if the template has no parameter 'name'.
@@ -178,24 +209,16 @@ public:
         return value ? std::get_if<T>(value) : nullptr;
     }
 
-    /// @brief Rewrites the block of frame slot 'frameIndex' if parameters changed since that slot was
-    ///        last written. Call before recording a frame that reads parameterAddress(frameIndex).
-    auto update(std::uint32_t frameIndex) -> void;
-
-    [[nodiscard]] auto parameterAddress(std::uint32_t frameIndex) const -> rhi::DeviceAddress;
+    /// @brief Counts the changes: every setter that succeeds moves it on, so a copy of the parameter block made at
+    ///        one count is current as long as the count stays.
+    [[nodiscard]] auto changeCount() const noexcept -> std::uint64_t { return m_changeCount; }
 
 private:
-    Material(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
-        rhi::BufferHandle buffer, std::size_t blockStride, std::uint32_t framesInFlight);
-
-    rhi::Device& m_device;
     std::shared_ptr<const MaterialTemplate> m_template;
     std::unordered_map<std::string, MaterialValue> m_overrides;
     AlphaMode m_alphaMode{ AlphaMode::Opaque };
     rhi::CullMode m_cullMode{ rhi::CullMode::Back };
-    rhi::BufferHandle m_buffer;
-    std::size_t m_blockStride;
-    std::vector<bool> m_dirty; // Per frame slot
+    std::uint64_t m_changeCount{ 0 };
 };
 }
 }
@@ -204,10 +227,4 @@ export namespace aegis::assets::detail
 {
 [[nodiscard]] auto scalarAlignment(const MaterialValue& value) -> std::size_t;
 [[nodiscard]] auto scalarSize(const MaterialValue& value) -> std::size_t;
-
-/// @brief Serializes every parameter of 'materialTemplate' into 'block' (at least parameterSize()
-///        bytes): the override from 'overrides' if present, otherwise the default. A null texture
-///        is written as invalid indices (0xFFFFFFFF).
-auto writeParameters(const MaterialTemplate& materialTemplate,
-    const std::unordered_map<std::string, MaterialValue>& overrides, std::span<std::byte> block) -> void;
 }

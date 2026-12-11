@@ -54,10 +54,10 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
     auto templates = loadEngineTemplates(paths::content(), paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
-    auto defaults = assets::DefaultAssets::create(*m_device, framesInFlight, *templates);
+    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
-    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults, .framesInFlight = framesInFlight },
+    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults },
         paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
@@ -141,7 +141,8 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing frame {}: {}", frame, describe(prepared.error())) };
-            store.updateMaterials(frame % framesInFlight);
+            if (auto updated = store.updateMaterials(*m_device, frame % framesInFlight, framesInFlight); !updated)
+                return std::unexpected{ std::format("Updating the materials of frame {}: {}", frame, describe(updated.error())) };
             auto ran = submitAndWait("MotionVectorFrame", [&](const auto& cmd) {
                 // The graph declares no frame target: nothing to bind
                 graph.execute(cmd, frame % framesInFlight, {});

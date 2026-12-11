@@ -92,10 +92,10 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
     auto templates = loadEngineTemplates(paths::content(), paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
-    auto defaults = assets::DefaultAssets::create(*m_device, framesInFlight, *templates);
+    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
-    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults, .framesInFlight = framesInFlight },
+    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults },
         paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
@@ -183,7 +183,8 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing the frame: {}", describe(prepared.error())) };
-            store.updateMaterials(0);
+            if (auto updated = store.updateMaterials(*m_device, 0, framesInFlight); !updated)
+                return std::unexpected{ std::format("Updating the materials: {}", describe(updated.error())) };
             // The graph declares no frame target: nothing to bind
             if (auto ran = submitAndWait("DepthPyramidFrame", [&](const auto& cmd) { graph.execute(cmd, 0, {}); }); !ran)
                 return ran;

@@ -1,11 +1,11 @@
 module;
 #include <cassert>
 
-module aegis.assets;
+module aegis.assets.data;
 import std;
 import aegis.core;
-import aegis.rhi;
 import aegis.math;
+import aegis.rhi.types;
 
 namespace aegis::assets
 {
@@ -70,34 +70,6 @@ auto scalarSize(const MaterialValue& value) -> std::size_t
                 return sizeof(T);
         },
         value);
-}
-
-auto writeParameters(const MaterialTemplate& materialTemplate,
-    const std::unordered_map<std::string, MaterialValue>& overrides, std::span<std::byte> block) -> void
-{
-    assert(block.size() >= materialTemplate.parameterSize() && "Parameter block too small");
-
-    for (const auto& [name, parameter] : materialTemplate.parameters())
-    {
-        const auto found = overrides.find(name);
-        const auto& value = found != overrides.end() ? found->second : parameter.defaultValue;
-        auto* dst = block.data() + parameter.offset;
-
-        std::visit(
-            [&]<typename T>(const T& v) {
-                if constexpr (std::is_same_v<T, std::shared_ptr<Texture>>)
-                {
-                    constexpr auto invalid = ~std::uint32_t{ 0 };
-                    const auto descriptor = v ? v->descriptor() : rhi::TextureDescriptor{ { invalid }, { invalid } };
-                    std::memcpy(dst, &descriptor, sizeof(descriptor));
-                }
-                else
-                {
-                    std::memcpy(dst, &v, sizeof(T));
-                }
-            },
-            value);
-    }
 }
 }
 
@@ -203,53 +175,37 @@ auto MaterialTemplate::checkBlock(const SurfaceBlock& block) const -> std::expec
     return {};
 }
 
-extern "C++" // Material is attached to the global module (aegis.assets.data, :asset_types)
+extern "C++" // Material is attached to the global module (:asset_types)
 {
-auto Material::create(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
-    std::uint32_t framesInFlight) -> std::expected<std::shared_ptr<Material>, Error>
+auto Material::create(std::shared_ptr<const MaterialTemplate> materialTemplate) -> std::shared_ptr<Material>
 {
-    assert(materialTemplate && framesInFlight > 0);
-
-    // 16-byte blocks: every frame's block starts at least as aligned as any member needs.
-    const auto blockStride = core::alignTo(std::max<std::size_t>(materialTemplate->parameterSize(), 16), 16);
-    auto buffer = device.createBuffer({
-        .name = "MaterialParameters",
-        .size = blockStride * framesInFlight,
-        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
-        .memory = rhi::MemoryUsage::CpuWrite,
-    });
-    if (!buffer)
-        return makeError(buffer.error(), "Failed to create material parameter buffer");
-
-    return std::shared_ptr<Material>{
-        new Material{ device, std::move(materialTemplate), *buffer, blockStride, framesInFlight }
-    };
+    return std::make_shared<Material>(std::move(materialTemplate));
 }
 
-Material::Material(rhi::Device& device, std::shared_ptr<const MaterialTemplate> materialTemplate,
-    rhi::BufferHandle buffer, std::size_t blockStride, std::uint32_t framesInFlight) :
-    m_device{ device },
-    m_template{ std::move(materialTemplate) },
-    m_buffer{ buffer },
-    m_blockStride{ blockStride },
-    m_dirty(framesInFlight, true)
+Material::Material(std::shared_ptr<const MaterialTemplate> materialTemplate) :
+    m_template{ std::move(materialTemplate) }
 {
+    assert(m_template && "A material needs a template");
 }
 
-Material::~Material()
+auto Material::setAlphaMode(AlphaMode mode) noexcept -> void
 {
-    m_device.free(m_buffer);
+    m_alphaMode = mode;
+    ++m_changeCount;
 }
 
-auto Material::copy() const -> std::expected<std::shared_ptr<Material>, Error>
+auto Material::setCullMode(rhi::CullMode mode) noexcept -> void
 {
-    auto material = create(m_device, m_template, static_cast<std::uint32_t>(m_dirty.size()));
-    if (material)
-    {
-        (*material)->m_overrides = m_overrides;
-        (*material)->m_alphaMode = m_alphaMode;
-        (*material)->m_cullMode = m_cullMode;
-    }
+    m_cullMode = mode;
+    ++m_changeCount;
+}
+
+auto Material::copy() const -> std::shared_ptr<Material>
+{
+    auto material = create(m_template);
+    material->m_overrides = m_overrides;
+    material->m_alphaMode = m_alphaMode;
+    material->m_cullMode = m_cullMode;
     return material;
 }
 
@@ -259,7 +215,7 @@ auto Material::setParameter(const std::string& name, MaterialValue value) -> std
         return valid;
 
     m_overrides.insert_or_assign(name, std::move(value));
-    std::ranges::fill(m_dirty, true);
+    ++m_changeCount;
     return {};
 }
 
@@ -271,7 +227,7 @@ auto Material::setOverrides(std::unordered_map<std::string, MaterialValue> overr
             return valid;
     }
     m_overrides = std::move(overrides);
-    std::ranges::fill(m_dirty, true);
+    ++m_changeCount;
     return {};
 }
 
@@ -282,22 +238,6 @@ auto Material::parameter(const std::string& name) const -> const MaterialValue*
 
     const auto* parameter = m_template->parameter(name);
     return parameter ? &parameter->defaultValue : nullptr;
-}
-
-auto Material::update(std::uint32_t frameIndex) -> void
-{
-    if (!m_dirty[frameIndex])
-        return;
-
-    std::vector<std::byte> block(m_blockStride);
-    detail::writeParameters(*m_template, m_overrides, block);
-    m_device.get(m_buffer).write(block.data(), block.size(), frameIndex * m_blockStride);
-    m_dirty[frameIndex] = false;
-}
-
-auto Material::parameterAddress(std::uint32_t frameIndex) const -> rhi::DeviceAddress
-{
-    return m_device.get(m_buffer).deviceAddress() + frameIndex * m_blockStride;
 }
 }
 }

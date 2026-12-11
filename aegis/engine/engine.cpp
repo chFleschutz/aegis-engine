@@ -880,9 +880,12 @@ auto Engine::run() -> int
         }
         if (timer)
             timer->mark(FrameTimer::Mark::Prepare);
-        auto rendered = renderer.renderFrame([this, &frameGraph, &instances](const aegis::renderer::Renderer::FrameInfo& frame) {
+        std::expected<void, render_graph::Error> materials;
+        auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
-            instances.updateMaterials(frame.frameIndex);
+            materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
+            if (!materials)
+                return; // Nothing drawn: the run ends below
             frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
             // Recorded: the next frame needs only what changes after this one.
             instances.endFrame();
@@ -890,6 +893,12 @@ auto Engine::run() -> int
         if (!rendered)
         {
             log::fatal("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()));
+            exitCode = exitFailure;
+            break;
+        }
+        if (!materials)
+        {
+            log::fatal("Failed to update the materials: {}", render_graph::describe(materials.error()));
             exitCode = exitFailure;
             break;
         }
@@ -988,7 +997,6 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(bakeEnvironment.error())) };
     auto assets = AssetLibrary::create({
         .device = *m_gpu->device,
-        .framesInFlight = FRAMES_IN_FLIGHT,
         .bakeEnvironment = std::move(*bakeEnvironment),
         .sources = assetSources(m_desc),
         .jobs = &m_jobs,

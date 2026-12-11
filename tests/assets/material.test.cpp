@@ -11,6 +11,7 @@ namespace
 {
 using aegis::assets::AlphaMode;
 using aegis::assets::ErrorCode;
+using aegis::assets::Material;
 using aegis::assets::MaterialTemplate;
 using aegis::assets::MaterialValue;
 using aegis::assets::ModelMaterial;
@@ -156,6 +157,85 @@ TEST_SUITE("assets::detail::writeParameters")
         writeParameters(pbr, overrides, block);
         CHECK(readAt<float>(block, 0) == 0.75f);
         CHECK(readAt<float>(block, 8) == 2.0f);
+    }
+}
+
+TEST_SUITE("assets::Material")
+{
+    auto makeTemplate() -> std::shared_ptr<const MaterialTemplate>
+    {
+        auto materialTemplate = std::make_shared<MaterialTemplate>();
+        REQUIRE(materialTemplate->addParameter("metallic", 0.25f).has_value());
+        REQUIRE(materialTemplate->addParameter("albedo", math::Float3{ 1.0f }).has_value());
+        return materialTemplate;
+    }
+
+    TEST_CASE("every setter moves the change count on")
+    {
+        const auto material = Material::create(makeTemplate());
+        auto count = material->changeCount();
+
+        REQUIRE(material->setParameter("metallic", 0.5f).has_value());
+        CHECK(material->changeCount() > count);
+        count = material->changeCount();
+
+        REQUIRE(material->setOverrides({ { "albedo", math::Float3{ 0.5f } } }).has_value());
+        CHECK(material->changeCount() > count);
+        count = material->changeCount();
+
+        material->setAlphaMode(AlphaMode::Blend);
+        CHECK(material->changeCount() > count);
+        count = material->changeCount();
+
+        material->setCullMode(CullMode::None);
+        CHECK(material->changeCount() > count);
+    }
+
+    TEST_CASE("a rejected value leaves the material and its change count unchanged")
+    {
+        const auto material = Material::create(makeTemplate());
+        const auto count = material->changeCount();
+
+        CHECK(!material->setParameter("metallic", 1).has_value());
+        CHECK(!material->setParameter("missing", 1.0f).has_value());
+        CHECK(!material->setOverrides({ { "albedo", 1.0f } }).has_value());
+
+        CHECK(material->changeCount() == count);
+        CHECK(material->overrides().empty());
+    }
+
+    TEST_CASE("a copy has the template, overrides and variant and changes on its own")
+    {
+        const auto material = Material::create(makeTemplate());
+        REQUIRE(material->setParameter("metallic", 0.5f).has_value());
+        material->setAlphaMode(AlphaMode::Mask);
+        material->setCullMode(CullMode::Front);
+
+        const auto copy = material->copy();
+        REQUIRE(copy != material);
+        CHECK(copy->variant() == material->variant());
+        CHECK(*copy->parameter<float>("metallic") == 0.5f);
+
+        REQUIRE(copy->setParameter("metallic", 1.0f).has_value());
+        CHECK(*material->parameter<float>("metallic") == 0.5f);
+    }
+}
+
+TEST_SUITE("assets::writeParameterBlock")
+{
+    TEST_CASE("writes the material's overrides over its template's defaults")
+    {
+        auto materialTemplate = std::make_shared<MaterialTemplate>();
+        REQUIRE(materialTemplate->addParameter("metallic", 0.25f).has_value());
+        REQUIRE(materialTemplate->addParameter("albedo", math::Float3{ 1.0f, 2.0f, 3.0f }).has_value());
+        const auto material = Material::create(materialTemplate);
+        REQUIRE(material->setParameter("albedo", math::Float3{ 4.0f, 5.0f, 6.0f }).has_value());
+
+        std::array<std::byte, 64> block{};
+        aegis::assets::writeParameterBlock(*material, block);
+        CHECK(readAt<float>(block, 0) == 0.25f);
+        CHECK(readAt<float>(block, 4) == 4.0f);
+        CHECK(readAt<float>(block, 12) == 6.0f);
     }
 }
 

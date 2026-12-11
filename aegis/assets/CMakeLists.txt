@@ -14,9 +14,9 @@ target_sources(
                 defaults.cppm
                 environment.cppm
                 loader.cppm
-                material.cppm
+                material_block.cppm
                 static_mesh.cppm
                 texture.cppm
                 upload.cppm
-    PRIVATE defaults.cpp loader.cpp material.cpp static_mesh.cpp texture.cpp
+    PRIVATE defaults.cpp loader.cpp material_block.cpp static_mesh.cpp texture.cpp
 )
