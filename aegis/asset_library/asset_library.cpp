@@ -36,10 +36,9 @@ public:
 
     // 'device' and 'bakeEnvironment' are null and empty for a library without a device; with 'jobs', requests load in
     // the background, uploading 'uploadBudget' bytes per update at most
-    Impl(rhi::Device* device, std::uint32_t framesInFlight, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
+    Impl(rhi::Device* device, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
         assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs, std::uint64_t uploadBudget) :
         m_device{ device },
-        m_framesInFlight{ framesInFlight },
         m_defaults{ std::move(defaults) },
         m_bakeEnvironment{ std::move(bakeEnvironment) },
         m_database{ std::move(database) },
@@ -256,24 +255,18 @@ public:
 
     auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>
     {
-        if (!m_device)
-            return makeError(AssetLibraryErrorCode::CreateFailed, "cannot create a material: the asset library has no device");
         if (!materialTemplate)
             materialTemplate = m_defaults.pbrTemplate;
-        auto material = assets::Material::create(*m_device, std::move(materialTemplate), m_framesInFlight);
-        if (!material)
-            return makeError(AssetLibraryErrorCode::CreateFailed, material.error(), "cannot create a material");
-        return m_cache.fill<assets::Material>(AssetId::generate(), std::move(*material));
+        if (!materialTemplate)
+            return makeError(AssetLibraryErrorCode::CreateFailed, "cannot create a material: no template, and the asset library has no default one (no device)");
+        return m_cache.fill<assets::Material>(AssetId::generate(), assets::Material::create(std::move(materialTemplate)));
     }
 
     auto copyMaterial(const AssetRef<assets::Material>& source) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>
     {
         if (!source)
             return createMaterial(nullptr);
-        auto material = source->copy();
-        if (!material)
-            return makeError(AssetLibraryErrorCode::CreateFailed, material.error(), "cannot copy a material");
-        return m_cache.fill<assets::Material>(AssetId::generate(), std::move(*material));
+        return m_cache.fill<assets::Material>(AssetId::generate(), source->copy());
     }
 
     // Made with the library (create), so its slot is there before any scene loads; the library holds it, so a collect
@@ -989,7 +982,7 @@ private:
             const auto externalTexture = [this](const assets::ModelImage& image) {
                 return image.texture.valid() ? m_cache.load<assets::Texture>(image.texture).shared() : nullptr;
             };
-            prepared.upload.emplace(assets::Loader::Desc{ .device = *m_device, .defaults = m_defaults, .framesInFlight = m_framesInFlight, .externalTexture = externalTexture },
+            prepared.upload.emplace(assets::Loader::Desc{ .device = *m_device, .defaults = m_defaults, .externalTexture = externalTexture },
                 std::move(prepared.model));
         }
         return *prepared.upload;
@@ -1156,21 +1149,19 @@ private:
     // request published them already.
     auto uploadMaterialFile(const assets::AssetEntry& entry, const detail::PreparedMaterialFile& prepared) -> Loaded<assets::Material>
     {
-        auto material = assets::Material::create(*m_device, prepared.materialTemplate, m_framesInFlight);
-        if (!material)
-            return std::unexpected{ assets::describe(material.error()) };
+        auto material = assets::Material::create(prepared.materialTemplate);
         for (const auto& parameter : prepared.parameters)
         {
             auto value = core::match(
                 parameter.value,
                 [](const assets::MaterialValue& converted) { return converted; },
                 [this](assets::AssetId texture) { return assets::MaterialValue{ m_cache.load<assets::Texture>(texture).shared() }; });
-            if (auto set = (*material)->setParameter(parameter.key, std::move(value)); !set)
+            if (auto set = material->setParameter(parameter.key, std::move(value)); !set)
                 return std::unexpected{ std::format("'{}': line {}: {}", entry.path, parameter.line, assets::describe(set.error())) };
         }
-        (*material)->setAlphaMode(prepared.alphaMode);
-        (*material)->setCullMode(prepared.cullMode);
-        return std::move(*material);
+        material->setAlphaMode(prepared.alphaMode);
+        material->setCullMode(prepared.cullMode);
+        return material;
     }
 
     // The template a material file names (detail::materialFileTemplate).
@@ -1198,7 +1189,7 @@ private:
     {
         if (!m_fallbackMaterial)
         {
-            if (auto material = m_defaults.createPbrMaterial(*m_device, m_framesInFlight))
+            if (auto material = m_defaults.createPbrMaterial())
             {
                 m_fallbackMaterial = std::move(*material);
                 if (const auto checker = m_cache.load<assets::Texture>(assets::engine::checker).shared())
@@ -1348,7 +1339,6 @@ private:
     }
 
     rhi::Device* m_device; // Null for a library without a device
-    std::uint32_t m_framesInFlight;
     assets::DefaultAssets m_defaults;
     EnvironmentBaker m_bakeEnvironment; // Empty for a library without a device, or without a baker
     assets::AssetDatabase m_database;
@@ -1471,11 +1461,11 @@ auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, Asset
         templates.error().message = std::format("failed to load the material templates: {}", templates.error().message);
         return std::unexpected{ std::move(templates.error()) };
     }
-    auto defaults = assets::DefaultAssets::create(desc.device, desc.framesInFlight, *templates);
+    auto defaults = assets::DefaultAssets::create(desc.device, *templates);
     if (!defaults)
         return makeError(AssetLibraryErrorCode::CreateFailed, defaults.error(), "failed to create the default assets");
 
-    auto impl = std::make_unique<Impl>(&desc.device, desc.framesInFlight, std::move(*defaults), desc.bakeEnvironment, std::move(*database),
+    auto impl = std::make_unique<Impl>(&desc.device, std::move(*defaults), desc.bakeEnvironment, std::move(*database),
         openImportCache(desc.sources), desc.jobs, desc.uploadBudget);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
@@ -1488,7 +1478,7 @@ auto AssetLibrary::create(const Sources& sources, core::JobSystem* jobs) -> std:
     auto database = scanSources(sources);
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(nullptr, 0, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), jobs, 0);
+    auto impl = std::make_unique<Impl>(nullptr, assets::DefaultAssets{}, EnvironmentBaker{}, std::move(*database), openImportCache(sources), jobs, 0);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();

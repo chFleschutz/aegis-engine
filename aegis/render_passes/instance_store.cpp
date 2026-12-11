@@ -4,7 +4,9 @@ module;
 module aegis.render_passes;
 import std;
 import aegis.assets;
+import aegis.core;
 import aegis.math;
+import aegis.rhi;
 
 namespace aegis::render_passes
 {
@@ -109,10 +111,60 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
     return {};
 }
 
-auto InstanceStore::updateMaterials(std::uint32_t frameIndex) -> void
+InstanceStore::~InstanceStore()
 {
+    if (m_device)
+    {
+        for (const auto buffer : m_materialBlocks.dropAll())
+            m_device->free(buffer);
+    }
+}
+
+auto InstanceStore::updateMaterials(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
+    -> std::expected<void, render_graph::Error>
+{
+    assert(frameIndex < framesInFlight);
+    assert((!m_device || m_device == &device) && "An InstanceStore keeps its material buffers on one device");
+    m_device = &device;
+
+    for (const auto buffer : m_materialBlocks.dropExpired())
+        device.free(buffer);
+
+    std::vector<std::byte> bytes;
     for (const auto& material : m_materials)
-        material->update(frameIndex);
+    {
+        auto* block = m_materialBlocks.find(*material);
+        if (!block)
+        {
+            const auto stride = detail::materialBlockStride(*material->materialTemplate());
+            auto buffer = device.createBuffer({
+                .name = "MaterialParameters",
+                .size = stride * framesInFlight,
+                .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
+                .memory = rhi::MemoryUsage::CpuWrite,
+            });
+            if (!buffer)
+                return render_graph::makeError(buffer.error(), "Failed to create a material parameter buffer");
+            if (const auto replaced = m_materialBlocks.add(material, *buffer, device.get(*buffer).deviceAddress(), stride, framesInFlight))
+                device.free(*replaced);
+            block = m_materialBlocks.find(*material);
+        }
+        assert(block->written.size() == framesInFlight);
+        if (!detail::MaterialBlockTable::claimSlot(*block, material->changeCount(), frameIndex))
+            continue;
+
+        bytes.assign(block->stride, std::byte{ 0 });
+        assets::writeParameterBlock(*material, bytes);
+        device.get(block->buffer).write(bytes.data(), bytes.size(), frameIndex * block->stride);
+    }
+    return {};
+}
+
+auto InstanceStore::parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress
+{
+    const auto* block = m_materialBlocks.find(material);
+    assert(block && frameIndex < block->written.size() && "The material was not drawn at the last updateMaterials");
+    return block->address + frameIndex * block->stride;
 }
 
 auto InstanceStore::syncVariants() -> std::expected<void, render_graph::Error>
@@ -378,5 +430,76 @@ auto InstanceStore::updateOffsets() -> void
         batch.firstInstance = offset;
         offset += batch.instanceCount;
     }
+}
+
+namespace detail
+{
+auto materialBlockStride(const assets::MaterialTemplate& materialTemplate) -> std::size_t
+{
+    return core::alignTo(std::max<std::size_t>(materialTemplate.parameterSize(), 16), 16);
+}
+
+auto MaterialBlockTable::find(const assets::Material& material) -> Block*
+{
+    const auto found = m_blocks.find(&material);
+    return found != m_blocks.end() && !found->second.material.expired() ? &found->second : nullptr;
+}
+
+auto MaterialBlockTable::find(const assets::Material& material) const -> const Block*
+{
+    const auto found = m_blocks.find(&material);
+    return found != m_blocks.end() && !found->second.material.expired() ? &found->second : nullptr;
+}
+
+auto MaterialBlockTable::add(const std::shared_ptr<const assets::Material>& material, rhi::BufferHandle buffer,
+    rhi::DeviceAddress address, std::size_t stride, std::uint32_t framesInFlight) -> std::optional<rhi::BufferHandle>
+{
+    assert(material && !find(*material));
+    Block block{
+        .material = material,
+        .buffer = buffer,
+        .address = address,
+        .stride = stride,
+        .written = std::vector<std::optional<std::uint64_t>>(framesInFlight),
+    };
+    const auto [entry, inserted] = m_blocks.try_emplace(material.get(), std::move(block));
+    if (inserted)
+        return std::nullopt;
+    // The block of a material that died at this address, which dropExpired has not removed yet
+    const auto replaced = entry->second.buffer;
+    entry->second = std::move(block);
+    return replaced;
+}
+
+auto MaterialBlockTable::claimSlot(Block& block, std::uint64_t changeCount, std::uint32_t frameIndex) -> bool
+{
+    auto& written = block.written.at(frameIndex);
+    if (written == changeCount)
+        return false;
+    written = changeCount;
+    return true;
+}
+
+auto MaterialBlockTable::dropExpired() -> std::vector<rhi::BufferHandle>
+{
+    std::vector<rhi::BufferHandle> buffers;
+    std::erase_if(m_blocks, [&](const auto& entry) {
+        if (!entry.second.material.expired())
+            return false;
+        buffers.push_back(entry.second.buffer);
+        return true;
+    });
+    return buffers;
+}
+
+auto MaterialBlockTable::dropAll() -> std::vector<rhi::BufferHandle>
+{
+    std::vector<rhi::BufferHandle> buffers;
+    buffers.reserve(m_blocks.size());
+    for (const auto& [material, block] : m_blocks)
+        buffers.push_back(block.buffer);
+    m_blocks.clear();
+    return buffers;
+}
 }
 }

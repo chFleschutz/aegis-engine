@@ -77,7 +77,6 @@ public:
     struct Desc
     {
         rhi::Device& device;
-        std::uint32_t framesInFlight;
         /// @brief Bakes the environments it loads (the engine creates it); empty: environment files fail to load and
         ///        get the black environment.
         EnvironmentBaker bakeEnvironment;
@@ -103,7 +102,7 @@ public:
     /// @brief A library without a device, for code that needs no GPU asset (the unit tests): it scans 'sources' and
     ///        loads scene files, audio clips and the types registered with registerLoader as one with a device does.
     ///        The GPU types (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model)
-    ///        fail to load, with no fallback; createMaterial and copyMaterial fail, defaults() is empty and
+    ///        fail to load, with no fallback; defaults() is empty, so createMaterial and copyMaterial fail without a template, and
     ///        defaultEnvironment() has no maps. 'jobs' is Desc::jobs.
     /// @return ReadFailed if the sources cannot be scanned.
     [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>;
@@ -245,13 +244,13 @@ public:
     }
 
     /// @brief A new instance of 'materialTemplate' (by default the PBR template).
-    /// @return CreateFailed if the device cannot make its resources (out of memory, say).
+    /// @return CreateFailed if there is no template: none given, in a library without a device (no defaults()).
     [[nodiscard]] auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate = nullptr)
         -> std::expected<assets::AssetRef<assets::Material>, AssetLibraryError>;
 
     /// @brief A copy of 'material' (its template and parameters) under a new ID, for an object that changes
     ///        its material without changing the shared one. A null 'material' gives a new PBR material.
-    /// @return CreateFailed if the device cannot make the copy's resources.
+    /// @return CreateFailed if 'material' is null in a library without a device (createMaterial).
     [[nodiscard]] auto copyMaterial(const assets::AssetRef<assets::Material>& material)
         -> std::expected<assets::AssetRef<assets::Material>, AssetLibraryError>;
 

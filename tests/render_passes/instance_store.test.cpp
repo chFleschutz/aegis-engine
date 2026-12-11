@@ -6,13 +6,14 @@ import aegis.math;
 import aegis.render_passes;
 import aegis.rhi;
 
-// Meshes and materials need a device, so these instances have neither, only a model matrix and a variant:
+// Meshes need a device, so these instances have none, and no material either, only a model matrix and a variant:
 // the store compares and counts them by pointer and never dereferences them.
 
 namespace
 {
 namespace math = aegis::math;
 using aegis::assets::BoundingSphere;
+using aegis::assets::Material;
 using aegis::assets::MaterialTemplate;
 using aegis::assets::MaterialVariant;
 using aegis::render_passes::DirtyRange;
@@ -766,5 +767,116 @@ TEST_SUITE("render_passes::detail::worldBoundingSphere")
         const auto sphere = worldBoundingSphere(model, local);
         CHECK(sphere.center.y == doctest::Approx(worldBoundingSphere(rotated(), local).center.y));
         CHECK(sphere.radius == doctest::Approx(2.0f));
+    }
+}
+
+TEST_SUITE("render_passes::detail::materialBlockStride")
+{
+    TEST_CASE("is the parameter block rounded up to 16 bytes, and 16 for an empty one")
+    {
+        using aegis::render_passes::detail::materialBlockStride;
+        MaterialTemplate empty;
+        CHECK(materialBlockStride(empty) == 16);
+
+        MaterialTemplate twenty;
+        REQUIRE(twenty.addParameter("a", math::Float4{}).has_value());
+        REQUIRE(twenty.addParameter("b", 0.0f).has_value());
+        CHECK(materialBlockStride(twenty) == 32);
+    }
+}
+
+TEST_SUITE("render_passes::detail::MaterialBlockTable")
+{
+    using aegis::render_passes::detail::MaterialBlockTable;
+    using aegis::rhi::BufferHandle;
+
+    auto makeMaterial() -> std::shared_ptr<Material>
+    {
+        return Material::create(std::make_shared<const MaterialTemplate>());
+    }
+
+    TEST_CASE("a material has no block until one is added, then frame slots it has not written")
+    {
+        MaterialBlockTable table;
+        const auto material = makeMaterial();
+        CHECK(table.find(*material) == nullptr);
+
+        CHECK(!table.add(material, BufferHandle{ 1, 0 }, 4096, 16, 2).has_value());
+        auto* block = table.find(*material);
+        REQUIRE(block != nullptr);
+        CHECK(block->buffer == BufferHandle{ 1, 0 });
+        CHECK(block->address == 4096);
+        CHECK(block->written.size() == 2);
+        CHECK(table.size() == 1);
+    }
+
+    TEST_CASE("a slot is written once per change count")
+    {
+        MaterialBlockTable table;
+        const auto material = makeMaterial();
+        (void)table.add(material, BufferHandle{ 1, 0 }, 4096, 16, 2);
+        auto& block = *table.find(*material);
+
+        CHECK(MaterialBlockTable::claimSlot(block, material->changeCount(), 0));
+        CHECK(!MaterialBlockTable::claimSlot(block, material->changeCount(), 0));
+        CHECK(MaterialBlockTable::claimSlot(block, material->changeCount(), 1)); // Each slot on its own
+
+        material->setAlphaMode(aegis::assets::AlphaMode::Blend);
+        CHECK(MaterialBlockTable::claimSlot(block, material->changeCount(), 0));
+        CHECK(MaterialBlockTable::claimSlot(block, material->changeCount(), 1));
+        CHECK(!MaterialBlockTable::claimSlot(block, material->changeCount(), 1));
+    }
+
+    TEST_CASE("drops the blocks of materials that died, keeping the others")
+    {
+        MaterialBlockTable table;
+        auto dying = makeMaterial();
+        const auto living = makeMaterial();
+        (void)table.add(dying, BufferHandle{ 1, 0 }, 4096, 16, 2);
+        (void)table.add(living, BufferHandle{ 2, 0 }, 8192, 16, 2);
+
+        CHECK(table.dropExpired().empty());
+        dying.reset();
+        CHECK(table.dropExpired() == std::vector{ BufferHandle{ 1, 0 } });
+        CHECK(table.size() == 1);
+        CHECK(table.find(*living) != nullptr);
+        CHECK(table.dropExpired().empty());
+    }
+
+    TEST_CASE("a new material at a dead one's address gets a block of its own")
+    {
+        // Two owners of one Material object stand for two materials at the same address: the table tells them apart
+        // by the owner its weak_ptr watches, as it would a material allocated where a dead one was.
+        const auto object = makeMaterial();
+        MaterialBlockTable table;
+        auto first = std::shared_ptr<const Material>{ std::make_shared<int>(), object.get() };
+        (void)table.add(first, BufferHandle{ 1, 0 }, 4096, 16, 2);
+        REQUIRE(table.find(*object) != nullptr);
+        (void)MaterialBlockTable::claimSlot(*table.find(*object), 0, 0);
+
+        first.reset();
+        CHECK(table.find(*object) == nullptr); // Not the dead one's block
+
+        const auto second = std::shared_ptr<const Material>{ std::make_shared<int>(), object.get() };
+        CHECK(table.add(second, BufferHandle{ 2, 0 }, 8192, 16, 2) == BufferHandle{ 1, 0 });
+        const auto* block = table.find(*object);
+        REQUIRE(block != nullptr);
+        CHECK(block->buffer == BufferHandle{ 2, 0 });
+        CHECK(!block->written[0].has_value());
+        CHECK(table.size() == 1);
+    }
+
+    TEST_CASE("dropAll empties the table and returns every buffer")
+    {
+        MaterialBlockTable table;
+        const auto a = makeMaterial();
+        const auto b = makeMaterial();
+        (void)table.add(a, BufferHandle{ 1, 0 }, 4096, 16, 2);
+        (void)table.add(b, BufferHandle{ 2, 0 }, 8192, 16, 2);
+
+        auto buffers = table.dropAll();
+        std::ranges::sort(buffers, {}, &BufferHandle::value);
+        CHECK(buffers == std::vector{ BufferHandle{ 1, 0 }, BufferHandle{ 2, 0 } });
+        CHECK(table.size() == 0);
     }
 }

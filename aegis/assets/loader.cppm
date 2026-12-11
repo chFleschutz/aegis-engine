@@ -1,7 +1,6 @@
 export module aegis.assets:loader;
 import std;
 import :defaults;
-import :material;
 import :static_mesh;
 import aegis.assets.data;
 import aegis.math;
@@ -48,7 +47,6 @@ public:
         ///        of modelMaterialModes. Primitives without a material share one new instance of
         ///        DefaultAssets::createPbrMaterial per load.
         const DefaultAssets& defaults;
-        std::uint32_t framesInFlight;
         /// @brief The texture of an external image (ModelImage::uri set), the asset library's texture of the image's
         ///        own asset. None, or a null texture, leaves the image out of its materials.
         std::function<std::shared_ptr<Texture>(const ModelImage&)> externalTexture{};

@@ -5,7 +5,7 @@ import aegis.math;
 
 namespace aegis::assets
 {
-auto DefaultAssets::create(rhi::Device& device, std::uint32_t framesInFlight, const EngineTemplates& templates)
+auto DefaultAssets::create(rhi::Device& device, const EngineTemplates& templates)
     -> std::expected<DefaultAssets, Error>
 {
     DefaultAssets defaults;
@@ -47,7 +47,7 @@ auto DefaultAssets::create(rhi::Device& device, std::uint32_t framesInFlight, co
             return makeError(ErrorCode::InvalidData, std::format("{}: has no parameter '{}', which the engine sets (assets::pbr)", templates.pbr.name, name));
     }
 
-    auto material = defaults.createPbrMaterial(device, framesInFlight);
+    auto material = defaults.createPbrMaterial();
     if (!material)
         return std::unexpected{ material.error() };
     defaults.pbrMaterial = std::move(*material);
@@ -55,13 +55,10 @@ auto DefaultAssets::create(rhi::Device& device, std::uint32_t framesInFlight, co
     return defaults;
 }
 
-auto DefaultAssets::createPbrMaterial(rhi::Device& device, std::uint32_t framesInFlight) const
-    -> std::expected<std::shared_ptr<Material>, Error>
+auto DefaultAssets::createPbrMaterial() const -> std::expected<std::shared_ptr<Material>, Error>
 {
-    auto material = Material::create(device, pbrTemplate, framesInFlight);
-    if (!material)
-        return std::unexpected{ material.error() };
-    if (auto set = (*material)->setParameter(pbr::albedo, math::Float3{ 0.8f, 0.8f, 0.9f }); !set)
+    auto material = Material::create(pbrTemplate);
+    if (auto set = material->setParameter(pbr::albedo, math::Float3{ 0.8f, 0.8f, 0.9f }); !set)
         return std::unexpected{ set.error() };
     return material;
 }

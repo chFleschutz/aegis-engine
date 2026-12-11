@@ -38,7 +38,6 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::op
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
     AssetLibrary::Desc desc{
         .device = device,
-        .framesInFlight = renderer::Renderer::maxFramesInFlight,
         .bakeEnvironment = [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
             auto cube = ibl->cubeFromEquirectangular(equirect);
             if (!cube)
@@ -69,7 +68,7 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
     auto templates = loadEngineTemplates(paths::content(), paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
-    auto defaults = assets::DefaultAssets::create(*m_device, framesInFlight, *templates);
+    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
     if (auto result = flushAndWait(); !result)
@@ -101,10 +100,38 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         return std::unexpected{ std::format("Default white texture reads back as {}", white) };
 
     auto& material = *defaults->pbrMaterial;
-    for (std::uint32_t frame = 0; frame < framesInFlight; ++frame)
-        material.update(frame);
-    if (material.parameterAddress(0) == 0 || material.parameterAddress(1) == material.parameterAddress(0))
-        return std::unexpected{ "Material parameter blocks are null or shared between frames" };
+    // The parameter blocks: a buffer per drawn material, a block per frame, freed once the material is gone.
+    {
+        render_passes::InstanceStore store;
+        const auto updateAll = [&]() -> std::expected<void, std::string> {
+            for (std::uint32_t frame = 0; frame < framesInFlight; ++frame)
+            {
+                if (auto updated = store.updateMaterials(*m_device, frame, framesInFlight); !updated)
+                    return std::unexpected{ std::format("Updating the materials: {}", render_graph::describe(updated.error())) };
+            }
+            return {};
+        };
+        const auto buffersBefore = m_device->liveResources().buffers;
+        auto drawn = defaults->createPbrMaterial();
+        if (!drawn)
+            return std::unexpected{ std::format("createPbrMaterial: {}", assets::describe(drawn.error())) };
+        const auto variant = (*drawn)->variant();
+        const auto id = store.add({ .material = std::move(*drawn) }, variant, false);
+        if (!id)
+            return std::unexpected{ std::format("Adding an instance: {}", render_graph::describe(id.error())) };
+        if (auto updated = updateAll(); !updated)
+            return updated;
+        const auto& held = *store.get(*id).material;
+        if (store.parameterAddress(held, 0) == 0 || store.parameterAddress(held, 1) == store.parameterAddress(held, 0))
+            return std::unexpected{ "Material parameter blocks are null or shared between frames" };
+        if (m_device->liveResources().buffers != buffersBefore + 1)
+            return std::unexpected{ "A drawn material must get one parameter buffer" };
+        store.remove(*id); // The material's last holder
+        if (auto updated = updateAll(); !updated)
+            return updated;
+        if (m_device->liveResources().buffers != buffersBefore)
+            return std::unexpected{ "A material that is gone must have its parameter buffer freed" };
+    }
 
     // Caller bugs come back as errors instead of corrupting a parameter block or over-reading.
     const auto rejected = [](const auto& result) {
@@ -139,7 +166,6 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
     const assets::Loader::Desc loaderDesc{
         .device = *m_device,
         .defaults = *defaults,
-        .framesInFlight = framesInFlight,
     };
     // Each load gets its own default material: editing one model's must not change another's (E-CONTENT-04).
     {

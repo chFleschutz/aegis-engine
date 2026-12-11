@@ -133,7 +133,7 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
             .flags = gpuTransform.flags,
             .camera = context.camera,
             .mesh = instance.mesh->meshDataAddress(),
-            .material = instance.material->parameterAddress(context.frameIndex),
+            .material = instances.parameterAddress(*instance.material, context.frameIndex),
             .previousModel = context.previousModels != 0 ? context.previousModels + sizeof(math::Float3x4) * index : 0,
         };
         if (m_technique == Technique::Forward)

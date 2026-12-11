@@ -128,11 +128,8 @@ auto ModelUpload::uploadTexture(std::size_t index) -> std::expected<void, Error>
 auto ModelUpload::uploadMaterial(std::size_t index) -> std::expected<void, Error>
 {
     const auto& data = m_prepared.model.materials[index];
-    auto material = Material::create(m_desc.device, m_desc.defaults.pbrTemplate, m_desc.framesInFlight);
-    if (!material)
-        return std::unexpected{ material.error() };
-
-    auto& instance = **material;
+    auto material = Material::create(m_desc.defaults.pbrTemplate);
+    auto& instance = *material;
     struct Override
     {
         const char* name;
@@ -166,7 +163,7 @@ auto ModelUpload::uploadMaterial(std::size_t index) -> std::expected<void, Error
     instance.setAlphaMode(modes.alphaMode);
     instance.setCullMode(modes.cullMode);
 
-    m_materials.emplace_back(std::move(*material));
+    m_materials.emplace_back(std::move(material));
     return {};
 }
 
@@ -177,7 +174,7 @@ auto ModelUpload::materialFor(const ModelPrimitive& primitive) -> std::expected<
     // One default material per load, created when the first primitive needs it.
     if (!m_defaultMaterial)
     {
-        auto material = m_desc.defaults.createPbrMaterial(m_desc.device, m_desc.framesInFlight);
+        auto material = m_desc.defaults.createPbrMaterial();
         if (!material)
             return std::unexpected{ material.error() };
         m_defaultMaterial = std::move(*material);

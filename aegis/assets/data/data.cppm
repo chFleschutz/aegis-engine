@@ -16,6 +16,7 @@ export import :external_images;
 export import :gpu_types;
 export import :image_data;
 export import :import_cache;
+export import :material;
 export import :material_desc;
 export import :mesh_blob;
 export import :mesh_data;
