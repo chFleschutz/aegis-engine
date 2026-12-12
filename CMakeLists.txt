@@ -77,6 +77,11 @@ if(AEGIS_BUILD_BENCHMARKS)
     add_subdirectory(tools/bench_math)
 endif()
 
+# The icon converter (tools/make_icon): aegis_add_game builds a game's Windows .ico with it.
+if(WIN32)
+    add_subdirectory(tools/make_icon)
+endif()
+
 if(BUILD_EXAMPLES AND PROJECT_IS_TOP_LEVEL)
     add_subdirectory(games)
 endif()

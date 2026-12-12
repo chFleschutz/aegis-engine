@@ -80,8 +80,11 @@ my_game/
   without a search, a folder can't hold two, and renaming a game doesn't rename the file. It holds
   the committed settings in sections; `config/` takes sections over only when they outgrow one file
   (per-platform overrides, files tools rewrite often), a versioned migration like any format change.
-  Today it holds only the `input` section, the input map (`ProjectFile`, `aegis/engine/project_file.cppm`),
-  and has no version yet; a project without one has the defaults.
+  Today it holds the game's `name`, `version` and `icon` (a PNG in `content/`), and the `input` and
+  `physics` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
+  own yet; a project without one has the defaults. The name is the window title and the icon the
+  window's icon; on Windows `aegis_add_game` also reads the file at configure time and compiles the
+  icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into both executables.
 - **`CMakeLists.txt` is at the root,** where presets, `cmake -S .` and IDEs look. The engine does
   the work through `aegis_add_game`, so the file stays a few lines:
 
@@ -749,5 +752,3 @@ accidental format change then fails CI instead of breaking a project.
 - Game shaders: content (imported and compiled by the asset pipeline, as material shaders would be)
   or source (`src/`, compiled by CMake through `aegis_add_shaders`, as the engine's are). The engine
   templates' surface shaders are source for now (#252); #372 decides the run-time path.
-- Export metadata (window title, version, executable icon) in `project.aegis`, the icon in
-  `content/`; the Windows icon is needed at build time, so the build reads the project file.
