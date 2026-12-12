@@ -388,3 +388,162 @@ TEST_SUITE("assets::MeshPreprocessor")
         }
     }
 }
+
+TEST_SUITE("assets::MeshPreprocessor skin weights")
+{
+    using aegis::assets::SkinWeights;
+
+    // The weights a test gives the vertex at 'position': a joint of its own, so each vertex's are told apart.
+    auto weightsAt(math::Float3 position) -> SkinWeights
+    {
+        const auto joint = static_cast<std::uint16_t>(position.x + 16.0f * position.y);
+        return { .joints = { joint, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } };
+    }
+
+    TEST_CASE("a static mesh has no skin weights")
+    {
+        auto mesh = MeshPreprocessor::process(quad());
+        REQUIRE(mesh.has_value());
+        CHECK(mesh->skinWeights.empty());
+    }
+
+    TEST_CASE("reordering the vertices keeps each vertex's weights")
+    {
+        // A 12 x 12 grid whose triangles are listed backwards, so the optimizations reorder its vertices
+        constexpr std::uint32_t side{ 12 };
+        MeshPreprocessor::Input input;
+        for (std::uint32_t y = 0; y < side; ++y)
+        {
+            for (std::uint32_t x = 0; x < side; ++x)
+            {
+                const math::Float3 position{ static_cast<float>(x), static_cast<float>(y), 0.0f };
+                input.positions.push_back(position);
+                input.normals.push_back({ 0, 0, 1 });
+                input.skinWeights.push_back(weightsAt(position));
+            }
+        }
+        for (std::uint32_t y = side - 1; y-- > 0;)
+        {
+            for (std::uint32_t x = side - 1; x-- > 0;)
+            {
+                const auto corner = y * side + x;
+                input.indices.insert(input.indices.end(), { corner, corner + 1, corner + side, corner + side, corner + 1, corner + side + 1 });
+            }
+        }
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        REQUIRE(mesh->skinWeights.size() == mesh->vertices.size());
+        CHECK(mesh->vertices.size() == side * side);
+        bool reordered{ false };
+        for (std::size_t i = 0; i < mesh->vertices.size(); ++i)
+        {
+            const auto& position = mesh->vertices[i].position;
+            CHECK(mesh->skinWeights[i] == weightsAt(position));
+            reordered = reordered || position != input.positions[i];
+        }
+        CHECK(reordered); // Else the test proves nothing
+    }
+
+    TEST_CASE("vertices that differ only in their weights stay apart")
+    {
+        auto input = quad();
+        input.skinWeights.assign(input.positions.size(), SkinWeights{ .joints = { 1, 0, 0, 0 }, .weights = { 65535, 0, 0, 0 } });
+        input.skinWeights[3].joints[0] = 2; // Corner 3 is where corner 0 is
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        CHECK(mesh->vertices.size() == 5);
+        REQUIRE(mesh->skinWeights.size() == 5);
+        CHECK(std::ranges::count_if(mesh->skinWeights, [](const SkinWeights& w) { return w.joints[0] == 2; }) == 1);
+    }
+
+    TEST_CASE("generated normals keep each corner's weights")
+    {
+        auto input = quad();
+        input.normals.clear();
+        input.indices = { 0, 1, 2, 3, 4, 5 };
+        for (const auto& position : input.positions)
+            input.skinWeights.push_back(weightsAt(position));
+
+        auto mesh = MeshPreprocessor::process(input);
+        REQUIRE(mesh.has_value());
+        REQUIRE(mesh->skinWeights.size() == mesh->vertices.size());
+        for (std::size_t i = 0; i < mesh->vertices.size(); ++i)
+            CHECK(mesh->skinWeights[i] == weightsAt(mesh->vertices[i].position));
+    }
+
+    TEST_CASE("a skin weight count other than the position count is rejected")
+    {
+        auto input = quad();
+        input.skinWeights.resize(2);
+        auto result = MeshPreprocessor::process(input);
+        REQUIRE(!result.has_value());
+        CHECK(result.error().code == ErrorCode::InvalidData);
+    }
+}
+
+TEST_SUITE("assets::quantizeSkinWeights")
+{
+    using aegis::assets::JointWeight;
+    using aegis::assets::quantizeSkinWeights;
+    using aegis::assets::SkinWeights;
+    using Slots = std::array<std::uint16_t, 4>;
+
+    auto sum(const SkinWeights& w) -> std::uint32_t
+    {
+        return std::uint32_t{ w.weights[0] } + w.weights[1] + w.weights[2] + w.weights[3];
+    }
+
+    TEST_CASE("normalizes the weights to sum 65535, largest first")
+    {
+        const std::array influences{ JointWeight{ 3, 0.1f }, JointWeight{ 5, 0.3f } };
+        const auto w = quantizeSkinWeights(influences);
+        CHECK(w.joints == Slots{ 5, 3, 0, 0 });
+        CHECK(w.weights == Slots{ 49151, 16384, 0, 0 });
+        CHECK(sum(w) == 65535);
+    }
+
+    TEST_CASE("the rounding error goes to the largest weight")
+    {
+        // 2/7, 2/7 and 3/7 round to 18724, 18724 and 28086, one short of 65535
+        const std::array oneShort{ JointWeight{ 1, 2.0f }, JointWeight{ 2, 2.0f }, JointWeight{ 3, 3.0f } };
+        const auto w = quantizeSkinWeights(oneShort);
+        CHECK(w.joints == Slots{ 3, 1, 2, 0 });
+        CHECK(w.weights == Slots{ 28087, 18724, 18724, 0 });
+
+        // Two halves round to 32768 each, one over
+        const std::array halves{ JointWeight{ 1, 1.0f }, JointWeight{ 2, 1.0f } };
+        CHECK(quantizeSkinWeights(halves).weights == Slots{ 32767, 32768, 0, 0 });
+    }
+
+    TEST_CASE("keeps the four largest of more")
+    {
+        const std::array influences{ JointWeight{ 1, 0.05f }, JointWeight{ 2, 0.3f }, JointWeight{ 3, 0.05f }, JointWeight{ 4, 0.2f },
+            JointWeight{ 5, 0.1f }, JointWeight{ 6, 0.25f }, JointWeight{ 7, 0.05f }, JointWeight{ 8, 0.0f } };
+        const auto w = quantizeSkinWeights(influences);
+        CHECK(w.joints == Slots{ 2, 6, 4, 5 });
+        CHECK(sum(w) == 65535);
+        CHECK(w.weights[0] > w.weights[1]);
+        CHECK(w.weights[1] > w.weights[2]);
+        CHECK(w.weights[2] > w.weights[3]);
+    }
+
+    TEST_CASE("leaves out weights that are not positive and finite")
+    {
+        const std::array influences{ JointWeight{ 1, -1.0f }, JointWeight{ 2, std::numeric_limits<float>::quiet_NaN() },
+            JointWeight{ 3, std::numeric_limits<float>::infinity() }, JointWeight{ 4, 0.5f } };
+        const auto w = quantizeSkinWeights(influences);
+        CHECK(w.joints == Slots{ 4, 0, 0, 0 });
+        CHECK(w.weights == Slots{ 65535, 0, 0, 0 });
+    }
+
+    TEST_CASE("without a positive weight the first joint gets the whole weight")
+    {
+        const std::array influences{ JointWeight{ 7, 0.0f }, JointWeight{ 2, 0.0f } };
+        const auto w = quantizeSkinWeights(influences);
+        CHECK(w.joints == Slots{ 7, 0, 0, 0 });
+        CHECK(w.weights == Slots{ 65535, 0, 0, 0 });
+        CHECK(quantizeSkinWeights({}).weights == Slots{ 65535, 0, 0, 0 });
+    }
+}

@@ -30,6 +30,9 @@ public:
         /// are generated: MikkTSpace ones from the uvs, or without uvs any unit tangent perpendicular to the normal.
         /// Ignored when normals are missing (glTF's rule: they belong to the authored normals).
         std::vector<math::Float4> tangents;
+        /// Optional, one per position, for a skinned mesh: deduplication keeps vertices that differ only in their weights
+        /// apart, and they are reordered with the vertices (MeshData::skinWeights).
+        std::vector<SkinWeights> skinWeights;
         std::vector<std::uint32_t> indices; // Optional; empty means the vertices in order
         Topology topology{ Topology::TriangleList };
 
@@ -43,7 +46,7 @@ public:
 
     /// @brief Gives every vertex a normal and a tangent, deduplicates vertices, optimizes for vertex cache / overdraw /
     ///        fetch, computes bounds, and builds meshlets.
-    /// @return ErrorCode::InvalidData for missing positions, a normal or tangent count that is neither 0 nor the position count, an out-of-range
+    /// @return ErrorCode::InvalidData for missing positions, a normal, tangent or skin weight count that is neither 0 nor the position count, an out-of-range
     ///         index, a vertex or index count that is not a whole number of triangles (a list
     ///         count not a multiple of 3, a strip or fan with fewer than 3), or meshlet limits the
     ///         mesh shader cannot hold.

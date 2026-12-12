@@ -642,8 +642,8 @@ auto formatVec(std::span<const float> values) -> std::string
 auto dumpMesh(std::string& out, std::span<const std::byte> blob, const MeshBlobHeader& header) -> void
 {
     std::format_to(std::back_inserter(out), "  header: magic AEGM, type {}, version {}, key {}\n", header.type, header.version, keyText(header.key));
-    std::format_to(std::back_inserter(out), "  counts: {} vertices, {} indices, {} meshlets, {} meshlet vertices, {} meshlet primitive bytes\n",
-        header.vertexCount, header.indexCount, header.meshletCount, header.meshletVertexCount, header.meshletPrimitiveBytes);
+    std::format_to(std::back_inserter(out), "  counts: {} vertices, {} skin weights, {} indices, {} meshlets, {} meshlet vertices, {} meshlet primitive bytes\n",
+        header.vertexCount, header.skinWeightCount, header.indexCount, header.meshletCount, header.meshletVertexCount, header.meshletPrimitiveBytes);
     std::format_to(std::back_inserter(out), "  bounds: center {}, radius {:g}\n", formatVec(std::array{ header.bounds.center.x, header.bounds.center.y, header.bounds.center.z }),
         header.bounds.radius);
 

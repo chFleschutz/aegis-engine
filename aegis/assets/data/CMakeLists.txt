@@ -56,6 +56,7 @@ target_sources(
         material.cpp
         material_desc.cpp
         mesh_blob.cpp
+        mesh_data.cpp
         mesh_preprocessor.cpp
         model_import.cpp
         obj_import.cpp
