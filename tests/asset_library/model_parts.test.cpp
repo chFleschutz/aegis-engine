@@ -37,6 +37,15 @@ TEST_SUITE("detail::modelShape")
         CHECK(shape.meshes[0].fileMaterial == std::vector<bool>{ true, false });
         CHECK(shape.meshes[1].name == "Visor");
         CHECK(shape.meshes[1].fileMaterial == std::vector<bool>{ true });
+        CHECK(shape.skeletons.empty());
+    }
+
+    TEST_CASE("names the skeletons in order")
+    {
+        aegis::assets::ModelData model;
+        model.skeletons.push_back({ .name = "Body", .joints = {} });
+        model.skeletons.push_back({ .name = "", .joints = {} });
+        CHECK(modelShape(model).skeletons == Strings{ "Body", "" });
     }
 }
 
@@ -68,6 +77,21 @@ TEST_SUITE("detail::modelPartKeys")
         REQUIRE(parts);
         CHECK(parts->defaultMaterial == std::string{ SubAssetKeys::defaultMaterial });
         CHECK(parts->materials == Strings{ "Material/Body" });
+    }
+
+    TEST_CASE("names each skeleton after the meshes, unnamed ones by their position")
+    {
+        ModelShape shape;
+        shape.meshes = { mesh("Body", { true }) };
+        shape.skeletons = { "Rig", "", "Rig" };
+        SubAssetKeys keys;
+        const auto parts = modelPartKeys({}, shape, keys);
+        REQUIRE(parts);
+        REQUIRE(parts->skeletons.size() == 3);
+        CHECK(parts->skeletons[0] == "Skeleton/Rig");
+        CHECK(parts->skeletons[1] == "Skeleton/#1");
+        CHECK(parts->skeletons[2] == "Skeleton/Rig#1");
+        CHECK(parts->meshes[0] == Strings{ "StaticMesh/Body/0" });
     }
 
     TEST_CASE("keeps the embedded images' keys that are not empty, in order")

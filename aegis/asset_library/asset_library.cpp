@@ -158,6 +158,7 @@ public:
             }),
             m_cache.registerLoader<assets::AudioClip>(audioClipLoader()), // A missing clip is silent
             m_cache.registerLoader<assets::CollisionMesh>(collisionMeshLoader()),
+            m_cache.registerLoader<assets::Skeleton>(skeletonLoader()),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
             // file's scene was logged by its model.
             m_cache.registerLoader<serialize::Scene>({
@@ -327,6 +328,10 @@ private:
     {
         return modelPartLoader<assets::CollisionMesh>(assets::AssetTypeName<assets::StaticMesh>::value, "mesh part",
             [this](const ModelPartSource& source) { return prepareCollisionMesh(source); });
+    }
+    auto skeletonLoader() -> AssetLoader<assets::Skeleton>
+    {
+        return modelPartLoader<assets::Skeleton>(assets::Skeleton::assetType, "skeleton", [this](const ModelPartSource& source) { return prepareSkeleton(source); });
     }
 
     // The loader of T, a part of a model file whose parts of 'type' it loads from ('what' names them in messages), made
@@ -668,6 +673,19 @@ private:
         return std::unexpected{ std::format("'{}' has no mesh '{}'", source.part.path, source.part.key) };
     }
 
+    // A skin's skeleton, found by its key.
+    auto prepareSkeleton(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::Skeleton>>
+    {
+        auto imported = importParts(source);
+        if (!imported)
+            return std::unexpected{ std::move(imported.error()) };
+        const auto& skeletonKeys = imported->keys.skeletons;
+        const auto found = std::ranges::find(skeletonKeys, source.part.key);
+        if (found == skeletonKeys.end())
+            return std::unexpected{ std::format("'{}' has no skeleton '{}'", source.part.path, source.part.key) };
+        return std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+    }
+
     // A scene file, or a model file's scene, read against the types loadScene was given.
     auto loadSceneAsset(AssetId id) -> Loaded<serialize::Scene>
     {
@@ -934,16 +952,20 @@ private:
         }
         // Of the load's default material, if a primitive has no material of the file
         const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
+        // The parts the load fills; the skeletons get their IDs here but load from the import on their own (no device)
+        const auto filledCount = parts.size();
+        for (const auto& key : partKeys->skeletons)
+            addPart(key);
 
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
         if (auto added = m_database.addSubAssets(entry.root, entry.path, parts); !added)
             return std::unexpected{ std::move(added.error()) };
 
-        // While a reload runs, it learns which parts the new load has
+        // While a reload runs, it learns which parts the new load has; the skeletons reload on their own
         if (m_filledParts)
         {
-            for (const auto& [key, id] : parts)
-                m_filledParts->insert(id);
+            for (std::size_t i = 0; i < filledCount; ++i)
+                m_filledParts->insert(parts[i].second);
         }
         for (std::size_t i = 0; i < model.textures.size(); ++i)
             m_cache.fill<assets::Texture>(textureIds[i], model.textures[i].texture);

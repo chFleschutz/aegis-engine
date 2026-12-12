@@ -16,6 +16,8 @@ auto modelShape(const assets::ModelData& model) -> ModelShape
         for (const auto& primitive : mesh.primitives)
             meshShape.fileMaterial.push_back(primitive.material.has_value());
     }
+    for (const auto& skeleton : model.skeletons)
+        shape.skeletons.push_back(skeleton.name);
     return shape;
 }
 
@@ -49,6 +51,13 @@ auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& sha
             if (!result.defaultMaterial && !mesh.fileMaterial[j])
                 result.defaultMaterial = std::string{ assets::SubAssetKeys::defaultMaterial };
         }
+    }
+    for (std::size_t i = 0; i < shape.skeletons.size(); ++i)
+    {
+        auto key = keys.name(assets::Skeleton::assetType, shape.skeletons[i], i);
+        if (!key)
+            return std::unexpected{ std::move(key.error()) };
+        result.skeletons.push_back(std::move(*key));
     }
     return result;
 }
