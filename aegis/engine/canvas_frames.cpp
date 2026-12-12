@@ -1,0 +1,100 @@
+module aegis.engine;
+
+import std;
+import aegis.assets;
+import aegis.math;
+import aegis.render_passes;
+import aegis.rhi;
+import aegis.ui;
+import aegis.ui.render;
+import aegis.world;
+import :canvas_frames;
+
+namespace aegis
+{
+auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::ViewPlan& views, rhi::Extent2D output, float contentScale)
+    -> const ui::CanvasFrame&
+{
+    m_frame.views.clear();
+    m_frame.textures.clear();
+    m_used = 0;
+
+    struct Shown
+    {
+        std::int32_t sortOrder;
+        std::underlying_type_t<entt::entity> entity;
+        ui::ControlTree* tree;
+    };
+    std::vector<Shown> shown;
+    for (auto&& [entity, canvas] : registry.view<UiCanvas>().each())
+    {
+        if (canvas.visible && canvas.tree())
+            shown.push_back({ .sortOrder = canvas.sortOrder, .entity = std::to_underlying(entity), .tree = canvas.tree() });
+    }
+    if (shown.empty())
+        return m_frame;
+    std::ranges::sort(shown, {}, [](const Shown& each) { return std::pair{ each.sortOrder, each.entity }; });
+
+    const auto all = views.views();
+    for (std::uint32_t index = 0; index < all.size(); ++index)
+    {
+        if (all[index].kind != render_passes::ViewKind::Main)
+            continue;
+        const auto extent = all[index].extent.value_or(output);
+        const math::Float2 size{ static_cast<float>(extent.x), static_cast<float>(extent.y) };
+        auto& lists = m_frame.views[index];
+        for (const auto& canvas : shown)
+        {
+            // Laid out per view, so each view draws the tree at its own extent
+            canvas.tree->layout(size, contentScale);
+            auto& list = nextList();
+            canvas.tree->draw(list);
+            if (list.commands().empty())
+                continue;
+            addTextures(list);
+            lists.push_back(&list);
+        }
+    }
+    return m_frame;
+}
+
+auto CanvasFrameBuilder::nextList() -> ui::DrawList&
+{
+    if (m_used == m_lists.size())
+    {
+        // KeepAspect and Center texture rects need the texture's size, which only the device knows
+        m_lists.push_back(std::make_unique<ui::DrawList>([device = m_device](const assets::AssetRef<assets::Texture>& texture) -> std::optional<math::Float2> {
+            const auto* loaded = texture.get();
+            if (!loaded)
+                return std::nullopt;
+            const auto extent = device->get(loaded->image()).extent();
+            return math::Float2{ static_cast<float>(extent.x), static_cast<float>(extent.y) };
+        }));
+    }
+    auto& list = *m_lists[m_used++];
+    list.clear();
+    return list;
+}
+
+void CanvasFrameBuilder::addTextures(const ui::DrawList& list)
+{
+    for (const auto& command : list.commands())
+    {
+        const assets::Texture* texture = nullptr;
+        if (const auto* drawn = std::get_if<ui::DrawTexture>(&command))
+            texture = drawn->texture.get();
+        else if (const auto* box = std::get_if<ui::DrawStyleBox>(&command))
+        {
+            if (const auto* textured = std::get_if<ui::TextureStyleBox>(&box->box))
+                texture = textured->texture.get();
+        }
+        if (!texture || m_frame.textures.contains(texture))
+            continue;
+        const auto extent = m_device->get(texture->image()).extent();
+        m_frame.textures.emplace(texture, ui::CanvasTexture{
+                                              .descriptor = texture->sampledDescriptor(),
+                                              .size = { static_cast<float>(extent.x), static_cast<float>(extent.y) },
+                                          });
+    }
+}
+}

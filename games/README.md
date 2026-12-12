@@ -14,6 +14,11 @@ cmake --build --preset windows-clang-debug --target Examples
 build\windows-clang-debug\games\examples\Examples.exe --scene scenes/sponza.scene
 ```
 
+A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
+(`GameModule`), and the world, scripts, assets and UI. It names neither the device nor the frame
+graph, so an edit to the render modules rebuilds no game. A game that wants its own passes imports
+`aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
+
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and
 reports stderr's `[error]` lines.

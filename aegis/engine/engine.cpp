@@ -17,6 +17,7 @@ import aegis.render_passes;
 import aegis.scripting;
 import aegis.ui;
 import aegis.ui.render;
+import :canvas_frames;
 
 namespace aegis
 {
@@ -200,11 +201,6 @@ auto savePipelineCache(const rhi::Device& device) -> void
 auto makeError(EngineErrorCode code, std::string message) -> EngineError
 {
     return EngineError{ .code = code, .message = std::move(message) };
-}
-
-auto describe(const EngineError& error) -> std::string
-{
-    return error.message;
 }
 
 auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
@@ -466,6 +462,14 @@ void Engine::takePublishedAssets()
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     for (auto* each : m_worlds.all())
         (void)serialize::placePendingInstances(each->registry(), m_types, prepare);
+}
+
+void Engine::buildScene(const std::function<void(SceneContext& context)>& initialize)
+{
+    resetWorld();
+    SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
+    initialize(context);
+    m_assets->collect(); // After its requests: the assets it shares with the old scene stay loaded
 }
 
 void Engine::newScene()

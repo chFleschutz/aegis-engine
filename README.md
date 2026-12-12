@@ -195,9 +195,9 @@ public:
     }
 };
 
-auto onStartup(aegis::Engine& engine) -> std::expected<void, aegis::EngineError>
+auto onStartup(aegis::GameContext& context) -> std::expected<void, aegis::EngineError>
 {
-    engine.loadScene<MyScene>();
+    context.loadScene<MyScene>();
     return {};
 }
 }

@@ -106,8 +106,9 @@ through commands and actions. Menus, toolbar buttons and keyboard shortcuts all 
 
 The engine has one extension point (R4, [#83]). A **shell** decides, each frame, what the app shows around
 the game: its UI, which worlds update and render, and who receives input. The launcher picks it: the
-runtime flavor keeps `GameShell` (the engine's default), the editor flavor installs `editor::EditorShell`
-with `Engine::setShell` before `run()`. `Shell`, `GameShell` and `FrameContext` live in `aegis.engine`,
+runtime flavor keeps `GameShell` (the engine's default, `runGame`), the editor flavor installs
+`editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) with `Engine::setShell` before the game's
+`onStartup`. `Shell`, `GameShell` and `FrameContext` live in `aegis.engine`,
 next to `Engine` (`aegis/engine/engine.cppm`).
 
 ```cpp
