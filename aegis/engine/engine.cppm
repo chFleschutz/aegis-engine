@@ -384,8 +384,8 @@ public:
     ///        their pointer from; none when the game has no pointer (none by default). Asked after onFrame, before the
     ///        worlds update.
     [[nodiscard]] virtual auto gameCursor() const -> std::optional<math::Float2> { return std::nullopt; }
-    /// @brief Whether the shown world's canvases draw this frame (true by default); asked after the worlds update. A
-    ///        hidden canvas still takes input, if the shell gives it any.
+    /// @brief Whether the shown world's canvases draw this frame (true by default); asked after the worlds update. Hidden,
+    ///        they are neither laid out nor drawn, so give them no input meanwhile (EditorShell hides them only in edit mode).
     [[nodiscard]] virtual auto showsCanvases() const -> bool { return true; }
     /// @brief The views to render, each into a target of its own; none renders the main camera onto the window (or,
     ///        headless, the offscreen target). Asked before onFrame for the frame graph, which is rebuilt when the list
