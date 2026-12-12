@@ -223,12 +223,16 @@ _Avoid_: app, application
 A game's code as the launcher sees it: a `GameModule`, defined once with `AEGIS_GAME_MODULE` and statically linked.
 _Avoid_: game plugin, game DLL
 
+**Game context**:
+What a game's code sees of the engine: a `GameContext`, which the engine implements and the launcher hands to the game module's `onStartup` and `setupWorld`. It names no render type, so a game rebuilds only when what it sees changes.
+_Avoid_: engine handle, game API
+
 **Flavor**:
 One of a game's two executables: the runtime `<Name>`, or the editor `<Name>-Editor`, the only one that links the editor.
 _Avoid_: build type, target
 
 **Launcher**:
-The engine's `main()`, `aegis/launch/main.cpp`, shared by both flavors of every game.
+The engine's `main()`, `aegis/launch/main.cpp`, shared by both flavors of every game: it hands the game module to `runGame`, or to `editor::runGame` in the editor flavor.
 _Avoid_: bootstrap, game main
 
 **Shell**:
