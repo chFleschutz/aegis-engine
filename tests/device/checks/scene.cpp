@@ -635,7 +635,7 @@ private:
     {
         auto& registry = frame.world.registry();
         const auto& camera = registry.get<GlobalTransform>(m_viewCamera);
-        auto unlitCreated = frame.assets.createMaterial(frame.assets.defaults().unlitTemplate);
+        auto unlitCreated = frame.assets.createMaterial(frame.assets.templates().unlit);
         if (!unlitCreated)
             return std::unexpected{ describe(unlitCreated.error()) };
         auto& unlit = *unlitCreated;
@@ -816,7 +816,7 @@ private:
         if (!camera)
             return std::unexpected{ "the scene has no camera" };
 
-        auto unlitCreated = frame.assets.createMaterial(frame.assets.defaults().unlitTemplate);
+        auto unlitCreated = frame.assets.createMaterial(frame.assets.templates().unlit);
         if (!unlitCreated)
             return std::unexpected{ describe(unlitCreated.error()) };
         auto& unlit = *unlitCreated;
@@ -859,7 +859,7 @@ private:
             return std::unexpected{ "the scene has no main camera" };
         const auto camera = registry.get<GlobalTransform>(mainCamera);
 
-        auto created = frame.assets.createMaterial(frame.assets.defaults().unlitTemplate);
+        auto created = frame.assets.createMaterial(frame.assets.templates().unlit);
         if (!created)
             return std::unexpected{ describe(created.error()) };
         auto& material = *created;

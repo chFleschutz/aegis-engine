@@ -59,7 +59,7 @@ in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones calle
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
 engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
-`assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (as `checks/assets.cpp` does
+`assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (`aegis.asset_library.gpu`; as `checks/assets.cpp` does
 with a samples model). A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs

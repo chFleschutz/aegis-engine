@@ -1,10 +1,9 @@
 export module aegis.asset_library;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.core;
 import aegis.reflect;
-import aegis.rhi;
 import aegis.serialize;
 import aegis.world;
 
@@ -15,12 +14,17 @@ export import :model_parts;
 
 export namespace aegis
 {
-/// @brief Reads the engine content's material templates (pbr.template and unlit.template in 'engineContent') with
-///        their surface shaders' parameter blocks, which the build reflects into 'shaders'
-///        (surfaces/<surface>.layout.json): what assets::DefaultAssets::create builds the default templates from.
-/// @return The file that could not be read or parsed, and why (AssetLibraryErrorCode::ReadFailed).
-[[nodiscard]] auto loadEngineTemplates(const std::filesystem::path& engineContent, const std::filesystem::path& shaders)
-    -> std::expected<assets::EngineTemplates, AssetLibraryError>;
+/// @brief The engine's material templates (content/pbr.template and content/unlit.template): what the GPU assets
+///        (registerGpuAssets, aegis.asset_library.gpu) give the library. Null in a library without them.
+struct MaterialTemplates
+{
+    /// @brief The parameters named in the pbr namespace: what createMaterial and material files default to.
+    std::shared_ptr<assets::MaterialTemplate> pbr;
+    /// @brief A colour the lighting pass passes through, unlit.
+    std::shared_ptr<assets::MaterialTemplate> unlit;
+};
+
+class AssetLoaderContext;
 
 /// @brief What AssetLibrary::reload changed, or what AssetLibrary::takeReadied found ready.
 struct ReloadResult
@@ -37,9 +41,11 @@ struct ReloadResult
 ///
 /// Where an ID lives comes from the AssetDatabase (the project's assets and the engine content): foreign files
 /// load through their importers, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
-/// type loads through its asset loader in the library's AssetCache: the library registers the engine's types
-/// (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model, assets::AudioClip,
-/// assets::CollisionMesh and serialize::Scene), a game registers its own (registerLoader). A load returns a ready or
+/// type loads through its asset loader in the library's AssetCache: the library registers the engine's types that need
+/// no device (assets::Material, assets::AudioClip, assets::CollisionMesh and serialize::Scene); the GPU types
+/// (assets::Texture, assets::StaticMesh, assets::Environment, assets::Model) come from registerGpuAssets
+/// (aegis.asset_library.gpu), which the engine calls with its device; a game registers its own (registerLoader).
+/// Without the GPU types' loaders, their loads fail with no fallback. A load returns a ready or
 /// failed AssetRef. A request returns at once: with a job system (Desc::jobs), an unknown asset comes back pending,
 /// its CPU work runs as a job, and update() publishes it at the frame's safe point; without one, a request is a load.
 /// A failed or missing asset is logged once and replaced by engine content (the checker texture, the default cube, a
@@ -69,43 +75,28 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
-    /// @brief Makes an environment from its equirectangular texture: the cube and its lighting maps, baked on the
-    ///        GPU (render_passes::Ibl, in the render passes the library doesn't link). The message says why it failed.
-    using EnvironmentBaker = std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>(const assets::Texture& equirect)>;
-
-    /// @brief What a library with a device is created from.
+    /// @brief What a library is created from.
     struct Desc
     {
-        rhi::Device& device;
-        /// @brief Bakes the environments it loads (the engine creates it); empty: environment files fail to load and
-        ///        get the black environment.
-        EnvironmentBaker bakeEnvironment;
         Sources sources{ Sources::standard() };
         /// @brief Loads requested assets in the background and runs the parts of a model's import in parallel (the
         ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its
         ///        jobs still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as
         ///        the engine's does).
         core::JobSystem* jobs{ nullptr };
-        /// @brief The bytes update() uploads per call at most: it stops publishing requests once the uploads it queued
-        ///        reach it (rhi::Device::queuedUploadBytes, the staging bytes, so it is the same on every machine), and
-        ///        the rest go on in the next update. A model uploads part by part (assets::ModelUpload) and publishes
-        ///        once its last part is done. A part larger than the budget still uploads whole, in an update of its
-        ///        own if it comes first. waitForAssets() and a load ignore it. The default is the staging ring's size.
-        std::uint64_t uploadBudget{ 64ull * 1024 * 1024 };
     };
 
-    /// @brief Scans the sources and creates the default assets.
-    /// @return ReadFailed if the sources cannot be scanned or the engine templates read, CreateFailed if the default
-    ///         assets cannot be created.
+    /// @brief Scans the sources and registers the loaders of the engine's types that need no device. Until
+    ///        registerGpuAssets gives it the GPU types, those fail to load, with no fallback, templates() is empty, so
+    ///        createMaterial and copyMaterial fail without a template, and defaultEnvironment() holds none.
+    /// @return ReadFailed if the sources cannot be scanned.
     [[nodiscard]] static auto create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>;
 
-    /// @brief A library without a device, for code that needs no GPU asset (the unit tests): it scans 'sources' and
-    ///        loads scene files, audio clips and the types registered with registerLoader as one with a device does.
-    ///        The GPU types (assets::Texture, assets::StaticMesh, assets::Material, assets::Environment, assets::Model)
-    ///        fail to load, with no fallback; defaults() is empty, so createMaterial and copyMaterial fail without a template, and
-    ///        defaultEnvironment() has no maps. 'jobs' is Desc::jobs.
-    /// @return ReadFailed if the sources cannot be scanned.
-    [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>;
+    /// @brief create with 'sources' and 'jobs' (Desc).
+    [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
+    {
+        return create(Desc{ .sources = sources, .jobs = jobs });
+    }
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
     ///        with '/') and a sub-asset key ("" for the file's main asset).
@@ -140,9 +131,9 @@ public:
     }
 
     /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
-    ///        holds any more (AssetCache::update); takeReadied then reports what published. With a device it uploads
-    ///        no more than Desc::uploadBudget per call, resuming a model's upload where the last call stopped. The
-    ///        engine calls it at the frame's safe point.
+    ///        holds any more (AssetCache::update); takeReadied then reports what published. With the GPU assets it
+    ///        uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget), resuming a model's
+    ///        upload where the last call stopped. The engine calls it at the frame's safe point.
     auto update() -> void;
 
     /// @brief Publishes every request, waiting for their jobs, regardless of the upload budget: what a headless run
@@ -244,13 +235,13 @@ public:
     }
 
     /// @brief A new instance of 'materialTemplate' (by default the PBR template).
-    /// @return CreateFailed if there is no template: none given, in a library without a device (no defaults()).
+    /// @return CreateFailed if there is no template: none given, in a library without the GPU assets (no templates()).
     [[nodiscard]] auto createMaterial(std::shared_ptr<const assets::MaterialTemplate> materialTemplate = nullptr)
         -> std::expected<assets::AssetRef<assets::Material>, AssetLibraryError>;
 
     /// @brief A copy of 'material' (its template and parameters) under a new ID, for an object that changes
     ///        its material without changing the shared one. A null 'material' gives a new PBR material.
-    /// @return CreateFailed if 'material' is null in a library without a device (createMaterial).
+    /// @return CreateFailed if 'material' is null in a library without the GPU assets (createMaterial).
     [[nodiscard]] auto copyMaterial(const assets::AssetRef<assets::Material>& material)
         -> std::expected<assets::AssetRef<assets::Material>, AssetLibraryError>;
 
@@ -299,7 +290,7 @@ public:
     /// @brief Releases the assets that only the library still holds (AssetCache::collect): their slots go, and their
     ///        GPU objects are freed once their last user lets go (deferred), so call it once what referenced them is gone
     ///        (Engine::newScene, after the old world is reset). The library's own references go first when nothing
-    ///        else uses them (the fallback material); defaultEnvironment() and the default assets (defaults()) stay.
+    ///        else uses them (the fallback material); defaultEnvironment() and the GPU assets' defaults stay.
     ///        A collected ID loads again on its next load, under the same ID.
     /// @return How many slots it erased.
     auto collect() -> std::size_t;
@@ -310,25 +301,138 @@ public:
     ///        slots nothing filled.
     [[nodiscard]] auto pendingCount() const -> std::size_t { return m_cache->pendingCount(); }
 
-    [[nodiscard]] auto defaults() const -> const assets::DefaultAssets& { return *m_defaults; }
+    /// @brief The engine's material templates, from registerGpuAssets; null without it.
+    [[nodiscard]] auto templates() const -> const MaterialTemplates&;
     [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return *m_database; }
     [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return *m_importCache; }
 
-    /// @brief A black sky; scenes replace it with an environment loaded by ID. Its slot is never collected.
+    /// @brief A black sky; scenes replace it with an environment loaded by ID. Its slot is never collected. It is
+    ///        ready from the start, under its own ID; registerGpuAssets gives it its maps, and it holds none (null)
+    ///        until then.
     [[nodiscard]] auto defaultEnvironment() -> assets::AssetRef<assets::Environment>;
+
+    /// @brief What the loaders of the GPU types (registerGpuAssets) build on: the library's bookkeeping, which a
+    ///        game never calls.
+    [[nodiscard]] auto loaders() -> AssetLoaderContext;
 
     AssetLibrary(AssetLibrary&&) noexcept;
     auto operator=(AssetLibrary&&) noexcept -> AssetLibrary&;
     ~AssetLibrary();
 
 private:
+    friend class AssetLoaderContext;
     class Impl;
     explicit AssetLibrary(std::unique_ptr<Impl> impl);
 
     std::unique_ptr<Impl> m_impl;
     AssetCache* m_cache;
-    const assets::DefaultAssets* m_defaults;
     const assets::AssetDatabase* m_database;
     const assets::ImportCache* m_importCache;
+};
+
+/// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
+///        calls: its cache, the entries a load or an upload step finds, a model file's sidecar and the registration of
+///        its parts, and the hooks a device gives the library. It refers to the library's state, which stays where it is
+///        when the library moves, so a loader may keep it; it must not outlive the library. Main thread only, like the
+///        library's slot writes (docs/adr/0014-main-thread-owns-the-device.md).
+class AssetLoaderContext
+{
+public:
+    /// @brief The sidecar of a model file, and why writing it back would lose something (empty if it would not).
+    struct ModelSidecar
+    {
+        assets::Sidecar sidecar;
+        std::string keepReason;
+    };
+
+    /// @brief What a device gives the library (install).
+    struct Gpu
+    {
+        MaterialTemplates templates;
+        /// @brief A new instance of the PBR template with the default material's look: what the fallback material
+        ///        (the checker) starts from.
+        std::function<std::shared_ptr<assets::Material>()> createDefaultMaterial;
+        /// @brief Called once per update(): what it gives is asked before each upload whether the update may go on
+        ///        (AssetCache::update's 'withinBudget'). Empty: no budget.
+        std::function<std::function<bool()>()> beginUpdate;
+        /// @brief Called before a reload swaps loaded assets, once, if anything loaded is affected: no frame may still
+        ///        draw what is swapped out (the device idles).
+        std::function<void()> beforeReload;
+    };
+
+    explicit AssetLoaderContext(AssetLibrary::Impl& impl, AssetCache& cache) :
+        m_impl{ &impl },
+        m_cache{ &cache }
+    {
+    }
+
+    /// @brief Gives the library what a device provides; replaces what an earlier call gave.
+    auto install(Gpu gpu) -> void;
+
+    [[nodiscard]] auto cache() const -> AssetCache& { return *m_cache; }
+    [[nodiscard]] auto sources() const -> const AssetLibrary::Sources&;
+    [[nodiscard]] auto database() const -> const assets::AssetDatabase&;
+    [[nodiscard]] auto importCache() const -> const assets::ImportCache&;
+    /// @brief The library's job system (Desc::jobs), or null.
+    [[nodiscard]] auto jobs() const -> core::JobSystem*;
+
+    /// @brief The entry of 'id' for an upload step, which finds it again: it fails if the entry left the database
+    ///        since the request.
+    [[nodiscard]] auto uploadEntry(assets::AssetId id) const -> std::expected<assets::AssetEntry, std::string>;
+    /// @brief The main entry of the file 'id' if 'importer' imports it, or why it is none ('what' names the kind of
+    ///        file).
+    [[nodiscard]] auto fileEntry(assets::AssetId id, std::string_view importer, std::string_view what) const
+        -> std::expected<assets::AssetEntry, std::string>;
+    /// @brief Whether 'entry' is the main asset of a .gltf, .glb or .obj file, which loads as a Model and as a Scene.
+    [[nodiscard]] static auto isModelFile(const assets::AssetEntry& entry) -> bool;
+
+    /// @brief A part of a model file (a mesh, a material or an embedded texture) as a T: its slot, filled by loading
+    ///        the model. While a reload runs, only the parts its new load filled are there. 'what' names the kind of part.
+    template<Asset T>
+    auto loadPart(assets::AssetId id, std::string_view what) -> Loaded<T>
+    {
+        auto entry = loadOwner(id, what);
+        if (!entry)
+            return std::unexpected{ std::move(entry.error()) };
+        if (auto ref = m_cache->find<T>(id); ref && partFilled(id))
+            return ref->shared();
+        return std::unexpected{ std::format("'{}' has no {} '{}'", entry->path, what, entry->key) };
+    }
+
+    /// @brief A request's prepare step of a part of a model file: it requests its model, whose request reserves its
+    ///        parts' slots and whose upload fills them, so the cache then returns the part's slot. Anything else (an
+    ///        unknown ID, a part the model's sidecar does not list) loads at once.
+    template<Asset T>
+    auto requestPart(assets::AssetId id) -> std::expected<AssetJob<T>, std::string>
+    {
+        requestOwner(id);
+        return AssetJob<T>{};
+    }
+
+    /// @brief Reads the sidecar registerModelParts adds new parts to. It is rewritten only when it is in the exact
+    ///        form assets::writeSidecar gives (line endings aside): comments, unknown keys and hand edits are never
+    ///        lost, and an unreadable sidecar is never replaced by a fresh one.
+    [[nodiscard]] auto modelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar;
+
+    /// @brief Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
+    ///        recorded in it), fills their slots, and points the model's primitives at those slots. 'keys' already has
+    ///        the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys); 'shape' is the import's
+    ///        (detail::modelShape), which the parts' keys depend on.
+    [[nodiscard]] auto registerModelParts(const assets::AssetEntry& entry, ModelSidecar sidecar, assets::SubAssetKeys& keys,
+        std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>;
+
+    /// @brief Resolves the external images of the model file 'entry' to their textures' IDs (assets::resolveExternalImages).
+    auto resolveExternalImages(const assets::AssetEntry& entry, assets::ModelData& model) const -> void;
+
+private:
+    // Loads the model file the part 'id' belongs to; its entry, or why it is no part.
+    auto loadOwner(assets::AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>;
+    // Requests the model file the part 'id' belongs to, if it is one.
+    auto requestOwner(assets::AssetId id) -> void;
+    // Whether a part's slot has its contents: always, but while a reload runs, only if its model's new load filled it.
+    [[nodiscard]] auto partFilled(assets::AssetId id) const -> bool;
+
+    AssetLibrary::Impl* m_impl;
+    AssetCache* m_cache;
 };
 }

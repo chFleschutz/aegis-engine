@@ -8,6 +8,7 @@ aegis_add_test(
         model_parts.test.cpp
     LIBS
         aegis-asset-library
+        aegis-asset-library-gpu # loadEngineTemplates
         aegis-audio # AudioSource, whose clip a scene's components name
         aegis-core
         aegis-paths # The engine content and the compiled shaders' layouts

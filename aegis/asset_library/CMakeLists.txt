@@ -1,12 +1,12 @@
-# The asset library: loads assets by ID on a device. Its own target so aegis-test can check it without the engine.
+# The asset library: loads assets by ID. Its own target so aegis-test can check it without the engine. It needs no
+# device: the GPU asset types come from aegis.asset_library.gpu (gpu/).
 add_library(aegis-asset-library STATIC)
 target_link_libraries(
     aegis-asset-library
     PUBLIC
-        aegis-assets
+        aegis-assets-data
         aegis-core # AssetCache checks its thread with core::ThreadCheck
         aegis-reflect
-        aegis-rhi
         aegis-rhi-types # rhi::CullMode of a prepared material file
         aegis-serialize # AssetLibraryError carries serialize::Error
         aegis-world
@@ -27,3 +27,5 @@ target_sources(
                 model_parts.cppm
     PRIVATE asset_cache.cpp asset_library.cpp material_file.cpp model_parts.cpp
 )
+
+add_subdirectory(gpu)

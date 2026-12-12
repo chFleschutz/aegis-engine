@@ -1,7 +1,7 @@
 export module aegis.asset_library:material_file;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.serialize;

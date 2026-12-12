@@ -449,8 +449,8 @@ they hold.
   sub-assets. `ModelData` exists only inside the importer.
 - The BRDF LUT doesn't depend on the environment: it is engine content (or renderer-owned), not part
   of `Environment`.
-- Environment baking needs the GPU (`render_passes::Ibl`). The engine hands it to the asset library as
-  `AssetLibrary::Desc::bakeEnvironment`, so loading assets doesn't link the render passes. It stays at
+- Environment baking needs the GPU (`render_passes::Ibl`). The engine hands it to the GPU assets as
+  `GpuAssetsDesc::bakeEnvironment`, so loading assets doesn't link the render passes. It stays at
   load time for now and can move into the editor's import later; the type doesn't change.
 
 **Not assets:** the project file, save games and editor settings (user data), engine shaders (built
@@ -495,12 +495,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Asset types and their loaders:** each asset type (a C++ type with `static constexpr std::string_view
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
-  holds. The library registers the engine's types; a new type is one `AssetLibrary::registerLoader<T>` call
+  holds. The library registers the engine's types that need no device (`Material`, `AudioClip`, `CollisionMesh`,
+  `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it (a game still does through
+  `aegis.engine` until #699). The GPU types
+  (`Texture`, `StaticMesh`, `Environment`, `Model`) come from `registerGpuAssets` (`aegis/asset_library/gpu/`, module
+  `aegis.asset_library.gpu`), which the engine calls with its device: it creates the `DefaultAssets`, registers their
+  loaders, which build on the library's bookkeeping through `AssetLibrary::loaders()` (`AssetLoaderContext`: a model's
+  sidecar and parts, a part's owner), and gives the library its material templates (`templates()`), the fallback
+  material's look, the black default environment, the upload budget and the device's idle before a reload. A new type
+  is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
   of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
-  default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`,
-  `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the import cache, decoding) on copies of the
+  default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`, the
+  GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the import cache, decoding) on copies of the
   entry, its path and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
@@ -521,7 +529,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
     never published with some of its textures missing.
-  - *Upload budget (#598):* one `update()` uploads up to `AssetLibrary::Desc::uploadBudget` bytes (default 64 MB,
+  - *Upload budget (#598):* one `update()` uploads up to `GpuAssetsDesc::uploadBudget` bytes (default 64 MB,
     the staging ring's size). It counts the staging bytes it queued (`rhi::Device::queuedUploadBytes`), not time, so
     the result is the same on every machine. Once the budget is reached it stops, and the jobs left go on in the next
     update. A model uploads one part per `AssetUpload::stage` call (`assets::ModelUpload`: its textures, then its

@@ -1,7 +1,7 @@
 export module aegis.asset_library:error;
 
 import std;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.serialize;
 
 export namespace aegis

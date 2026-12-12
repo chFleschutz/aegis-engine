@@ -7,7 +7,7 @@ export module aegis.scene_description;
 
 import std;
 import aegis.asset_library;
-import aegis.assets;
+import aegis.assets.data;
 import aegis.world;
 import aegis.reflect;
 

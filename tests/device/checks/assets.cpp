@@ -2,6 +2,7 @@ module aegis.test;
 
 import std;
 import aegis.asset_library;
+import aegis.asset_library.gpu;
 import aegis.assets;
 import aegis.core;
 import aegis.paths;
@@ -36,7 +37,10 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::op
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    AssetLibrary::Desc desc{
+    auto library = AssetLibrary::create({ .sources = AssetLibrary::Sources::standard(), .jobs = jobs });
+    if (!library)
+        return std::unexpected{ describe(library.error()) };
+    GpuAssetsDesc desc{
         .device = device,
         .bakeEnvironment = [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
             auto cube = ibl->cubeFromEquirectangular(equirect);
@@ -47,13 +51,11 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::op
                 return std::unexpected{ render_graph::describe(environment.error()) };
             return std::move(*environment);
         },
-        .jobs = jobs,
     };
     if (uploadBudget)
         desc.uploadBudget = *uploadBudget;
-    auto library = AssetLibrary::create(desc);
-    if (!library)
-        return std::unexpected{ describe(library.error()) };
+    if (auto registered = registerGpuAssets(*library, desc); !registered)
+        return std::unexpected{ describe(registered.error()) };
     return std::move(*library);
 }
 }
@@ -186,6 +188,11 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
 
     std::size_t meshes{ 0 };
     std::size_t texturedMaterials{ 0 };
+    // The library's white texture: the PBR template's default albedo map
+    const auto* albedoDefault = library->templates().pbr->parameter("albedoMap");
+    const auto* libraryWhite = albedoDefault ? std::get_if<std::shared_ptr<assets::Texture>>(&albedoDefault->defaultValue) : nullptr;
+    if (!libraryWhite || !*libraryWhite)
+        return std::unexpected{ "The PBR template has no default albedo map" };
     for (auto&& [entity, renderer] : models.registry().view<aegis::MeshRenderer>().each())
     {
         if (!renderer.mesh || renderer.mesh->indexCount() == 0 || renderer.mesh->meshDataAddress() == 0)
@@ -196,7 +203,7 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         if (!albedoMap || !*albedoMap)
             return std::unexpected{ "A loaded material has no albedo map" };
         const auto& albedo = *albedoMap;
-        if (albedo != library->defaults().white)
+        if (albedo != *libraryWhite)
         {
             // The helmet's albedo: decoded at full size, with GPU-generated mips.
             const auto& image = m_device->get(albedo->image());
