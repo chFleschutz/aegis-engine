@@ -51,4 +51,9 @@ struct PickIcon
 
 /// @brief The icon closest to 'cursor' among those it is within the radius of, or none.
 [[nodiscard]] auto pickIcon(const math::Float2& cursor, std::span<const PickIcon> icons) -> std::optional<StableId>;
+
+/// @brief 'cursor' on an image drawn at 'imageMin' with 'imageSize' (both in screen pixels), in the pixels of the
+///        view of 'viewSize' that the image shows stretched over it; none when the cursor is outside the image.
+[[nodiscard]] auto cursorInView(const math::Float2& cursor, const math::Float2& imageMin, const math::Float2& imageSize, const math::Float2& viewSize)
+    -> std::optional<math::Float2>;
 }

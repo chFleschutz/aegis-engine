@@ -191,3 +191,40 @@ TEST_SUITE("editor::enclose")
         CHECK(enclose(large, large).radius == doctest::Approx(5.0f));
     }
 }
+
+TEST_SUITE("editor::cursorInView")
+{
+    using aegis::editor::cursorInView;
+
+    TEST_CASE("maps the image's corner to the view's origin")
+    {
+        const auto cursor = cursorInView({ 100.0f, 50.0f }, { 100.0f, 50.0f }, { 400.0f, 300.0f }, { 400.0f, 300.0f });
+        REQUIRE(cursor);
+        CHECK(cursor->x == doctest::Approx(0.0f));
+        CHECK(cursor->y == doctest::Approx(0.0f));
+    }
+
+    TEST_CASE("scales the offset by the view's size over the image's")
+    {
+        // The view renders at twice the image's size, as while a new panel size settles
+        const auto cursor = cursorInView({ 300.0f, 200.0f }, { 100.0f, 50.0f }, { 400.0f, 300.0f }, { 800.0f, 600.0f });
+        REQUIRE(cursor);
+        CHECK(cursor->x == doctest::Approx(400.0f));
+        CHECK(cursor->y == doctest::Approx(300.0f));
+    }
+
+    TEST_CASE("is none left of, above, right of and below the image")
+    {
+        const math::Float2 min{ 100.0f, 50.0f };
+        const math::Float2 size{ 400.0f, 300.0f };
+        CHECK_FALSE(cursorInView({ 99.0f, 100.0f }, min, size, size));
+        CHECK_FALSE(cursorInView({ 200.0f, 49.0f }, min, size, size));
+        CHECK_FALSE(cursorInView({ 500.0f, 100.0f }, min, size, size));
+        CHECK_FALSE(cursorInView({ 200.0f, 350.0f }, min, size, size));
+    }
+
+    TEST_CASE("is none on an empty image")
+    {
+        CHECK_FALSE(cursorInView({ 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 400.0f, 300.0f }));
+    }
+}
