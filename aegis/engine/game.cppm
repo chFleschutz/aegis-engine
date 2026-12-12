@@ -75,10 +75,10 @@ public:
     template<SceneDescriptionDerived T, typename... Args>
     void loadScene(Args&&... args)
     {
-        newScene();
-        T description{ std::forward<Args>(args)... };
-        SceneContext context{ .scene = world(), .types = types(), .assets = assets() };
-        description.initialize(context);
+        buildScene([&args...](SceneContext& context) {
+            T description{ std::forward<Args>(args)... };
+            description.initialize(context);
+        });
     }
 
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
@@ -96,8 +96,9 @@ protected:
     GameContext() = default;
     ~GameContext() = default;
 
-    /// @brief Empties the main world for a new scene that has no file yet (what loadScene starts with).
-    virtual void newScene() = 0;
+    /// @brief The scene-from-a-description loadScene's: empties the main world, calls 'initialize' with it, then
+    ///        releases the assets nothing holds any more (after the new scene's requests, so the ones it shares stay).
+    virtual void buildScene(const std::function<void(SceneContext& context)>& initialize) = 0;
 };
 
 /// @brief A game as the launcher sees it. AEGIS_GAME_MODULE (`aegis/launch/game_module.h`) defines the one

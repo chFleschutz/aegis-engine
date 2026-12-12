@@ -5,14 +5,15 @@ import :error;
 
 export namespace aegis::ui
 {
-// What a font renders its glyph atlas with: the one place these constants live. The canvas shader's smoothing derives
-// from the spread.
+// What a font renders its glyph atlas with: the one place these constants live. The canvas shader antialiases by the
+// distance field's screen-space slope, so it reads neither; the spread only caps how far an outline reaches.
 struct FontSettings
 {
     // The size the glyphs are rendered at, in pixels per em; text of any size scales them.
     float baseSize{ 48.0f };
     // How far the distance field reaches past a glyph's edge, in pixels at the base size: a texel there or further out
-    // is 0, the edge is 128 and as far inside is 255. Each glyph is padded by it.
+    // is 0, the edge is 128 and as far inside is 255. Each glyph is padded by it. An outline ends where the field does:
+    // spread / baseSize ems past the edge (1/6 em by default), whatever its outlineSize.
     float spread{ 8.0f };
     // The atlas's size before it first grows, in pixels.
     std::int32_t atlasWidth{ 1024 };

@@ -59,13 +59,28 @@ auto ModelUpload::step() -> void
 {
     if (done())
         return;
+    // Each part's CPU data goes once it is uploaded (staged), so a model spread over frames does not keep all of it
     const auto uploaded = [this] {
-        const auto images = m_prepared.model.images.size();
-        if (m_next < images)
-            return uploadTexture(m_next);
-        const auto part = m_next - images;
+        auto& data = m_prepared.model;
+        if (m_next < data.images.size())
+        {
+            auto result = uploadTexture(m_next);
+            if (m_next < m_prepared.textures.size())
+                m_prepared.textures[m_next].reset();
+            auto& image = data.images[m_next];
+            image.data = {};
+            image.encoded = {};
+            return result;
+        }
+        const auto part = m_next - data.images.size();
         if (part < m_meshParts.size())
-            return uploadMesh(m_meshParts[part]);
+        {
+            const auto& meshPart = m_meshParts[part];
+            auto result = uploadMesh(meshPart);
+            auto& primitive = data.meshes[meshPart.mesh].primitives[meshPart.primitive];
+            primitive.mesh = {};
+            return result;
+        }
         return uploadMaterial(part - m_meshParts.size());
     }();
     if (!uploaded)

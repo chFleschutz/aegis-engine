@@ -527,7 +527,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     database), and its upload fills them; a part it leaves pending fails with its fallback. Requesting a part requests
     its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
     and names it, and the upload runs once those have published. A model's external textures are requested that way,
-    so its upload keeps today's meshes-first order (`assets::Loader`) and finds its textures published.
+    so its upload (`assets::ModelUpload`: textures, then meshes, then materials) finds them published.
   - *Material files:* the job reads and parses the file, resolves its template and converts its values
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
@@ -542,6 +542,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
+  - *Scene switches:* `Engine::loadScene` resets the world, instantiates the new scene (which requests its assets)
+    and only then collects, so the assets both scenes use keep their slots and are not loaded again; what only the
+    old scene used goes. `Engine::newScene` (an empty scene) collects right after the reset.
   - *Model scenes (#650):* a model file's scene (a `SceneInstance` of a `.gltf`, `.glb` or `.obj`) is requested too.
     Its job does nothing; its upload's `request` step requests the model, and its upload builds the scene from the
     published model (`serialize::modelScene`), so the scene publishes right after the model's last part. Meanwhile its

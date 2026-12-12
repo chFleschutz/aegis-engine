@@ -101,6 +101,16 @@ TEST_SUITE("core::JobSystem")
         CHECK(ran.load() == 16);
     }
 
+    TEST_CASE("a finished job frees what its closure captured, while its handle and the system still keep the job")
+    {
+        JobSystem jobs{ { .threads = 1 } };
+        auto captured = std::make_shared<int>(7);
+        const auto handle = jobs.submit([captured] { (void)*captured; });
+        jobs.wait(handle);
+        CHECK(handle.done());
+        CHECK(captured.use_count() == 1);
+    }
+
     TEST_CASE("parallelFor runs every index exactly once")
     {
         JobSystem jobs{ { .threads = 3 } };

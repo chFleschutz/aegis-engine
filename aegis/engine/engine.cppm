@@ -492,7 +492,9 @@ public:
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
     ///        published (serialize::PendingInstance). A headless run calls waitForAssets() after it, so its frames
-    ///        see every asset and entity. The world begins with its next update.
+    ///        see every asset and entity. The world begins with its next update. Once the scene's assets are requested,
+    ///        the assets nothing holds any more are released (AssetLibrary::collect): what only the old scene used, so
+    ///        what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
@@ -505,7 +507,7 @@ public:
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
     ///        more (AssetLibrary::collect): what only the old scene used. It begins with its next update.
-    void newScene() override;
+    void newScene();
 
     /// @brief Sets the window's title; headless, nothing.
     void setTitle(std::string_view title);
@@ -587,6 +589,10 @@ private:
 
     explicit Engine(const AppDesc& desc);
 
+    /// @brief GameContext::loadScene's: empties the main world, lets 'initialize' create the scene, then releases the
+    ///        assets nothing holds any more, after its requests, so the assets it shares with the old scene stay loaded.
+    void buildScene(const std::function<void(SceneContext& context)>& initialize) override;
+
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
     /// @brief Reads the project file and hands its input map to the input (or the headless state), and its name to the
@@ -613,7 +619,8 @@ private:
     void captureInput();
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
     ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
-    ///        view that shows the game ('views', as updateCameraAspect picks it).
+    ///        view that shows the game ('views', as updateCameraAspect picks it). A frame from the platform's input
+    ///        captures what the canvases consume once they routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);

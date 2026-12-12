@@ -52,7 +52,7 @@ paragraph under "Decouple the editor from the renderer" should say so. Its cost 
 
 | # | Principle | State here | Verdict and action |
 |---|---|---|---|
-| 1 | Responsiveness | Missing. `AssetLibrary` loads synchronously, so opening Sponza, dropping a model and Rescan freeze the editor, with no progress. Shaders compile at build time (slangc), so that part doesn't apply. Per-frame UI cost grows with the world (see UX-5) | Background loading ([#259], [#260]) is L, `needs-design` and waits for [#154]; too big to pull forward for the editor alone. Now: UX-5. After #260: UX-11 |
+| 1 | Responsiveness | Missing. `AssetLibrary` loads synchronously, so opening Sponza, dropping a model and Rescan freeze the editor, with no progress. Shaders compile at build time (slangc), so that part doesn't apply. Per-frame UI cost grows with the world (see UX-5) | Background loading ([#259], [#260]) is L, `needs-design` and waits for [#154]; too big to pull forward for the editor alone. Now: UX-5. After #260: UX-11. *Since then:* M29 delivered it ([#154] fixed), and the editor keeps drawing while a scene's assets load |
 | 2 | Undo for everything | Done for every scene edit: fields, whole components, add/remove, attach/detach, rename, reparent and reorder, create, destroy, duplicate, instantiate. Drags coalesce, the saved marker is the dirty flag, Edit → Undo names the entry. Missing: one entry for several edits; the gizmo writes `Transform` outside `setField` | UX-1, UX-2. Selection and preferences stay out of the history, as in most editors. Asset edits ([#141]) will add their own edit kinds |
 | 3 | Direct manipulation | Gizmo (move, rotate, scale, local/world, snap), drag to reorder and reparent, assets onto the viewport, the hierarchy and asset slots, hierarchy rows onto entity slots, drag-scrubbing on every number. Missing: multi-selection; exact picking (a ray against bounding spheres, so a large mesh's sphere takes clicks meant for what is inside it) | UX-4 first. UX-17 for exact picking |
 | 4 | Navigation and discoverability | One `ActionRegistry` feeds menus, tooltips and shortcuts; search in the hierarchy, assets, Add menu and asset picker; context menus on hierarchy rows and component headers. Missing: a palette; context menus on asset rows, the viewport and console lines; custom shortcuts; inspector search | UX-6, UX-7. Custom shortcuts: defer (one user, and chords are already data in the registry, so a bindings file later costs little). Inspector search: defer with UX-14, components are short |
@@ -105,7 +105,7 @@ paragraph under "Decouple the editor from the renderer" should say so. Its cost 
 | 4. Viewport panel | Done ([#200]); selection highlight missing (UX-8, UX-17) |
 | 5. Outliner and asset browser | Done ([#202], [#273]); virtualized lists missing (UX-5) |
 | 6. Command palette and shortcuts | Shortcuts done ([#223]); palette missing (UX-6) |
-| 7. Background jobs and progress UI | Planned in M14 ([#259], [#260]); UI is UX-11 |
+| 7. Background jobs and progress UI | Planned in M14 ([#259], [#260]), delivered by M29; UI is UX-11 |
 | 8. Autosave and crash recovery | Missing (UX-3) |
 | 9. Polish: theme, icons, DPI, multi-viewport | Done except multi-viewport (deferred) |
 
