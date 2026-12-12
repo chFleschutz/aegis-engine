@@ -1,4 +1,6 @@
 module;
+#include <cassert>
+
 #include "GLFW/glfw3.h"
 
 module aegis.platform;
@@ -106,6 +108,16 @@ auto Window::setTitle(std::string_view title) -> void
 {
     m_title = title; // Also the null-terminated string GLFW reads
     glfwSetWindowTitle(m_window, m_title.c_str());
+}
+
+auto Window::setIcon(std::uint32_t width, std::uint32_t height, std::span<const std::byte> rgba) -> void
+{
+    assert(width > 0 && height > 0 && rgba.size() == std::size_t{ width } * height * 4);
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
+        return; // GLFW would report it as an error; the compositor takes the icon from the desktop entry
+    // GLFW copies the pixels before it returns and never writes them
+    const GLFWimage image{ .width = static_cast<int>(width), .height = static_cast<int>(height), .pixels = reinterpret_cast<unsigned char*>(const_cast<std::byte*>(rgba.data())) };
+    glfwSetWindowIcon(m_window, 1, &image);
 }
 
 auto Window::close() -> void

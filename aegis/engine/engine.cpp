@@ -634,6 +634,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
     m_gpu = std::move(*gpu);
     if (auto created = createAssets(); !created)
         return created;
+    showProjectIcon();
     m_mainWorld = &createWorld();
     auto presentation = Presentation::create({
         .window = m_platform->window.get(),
@@ -959,7 +960,45 @@ auto Engine::loadProjectFile() -> std::expected<void, EngineError>
     else
         m_platform->headlessInput.setMap(std::move(file->input));
     m_collisionLayers = std::move(file->physics);
+    m_projectIcon = std::move(file->icon);
+    // The game's code can still change it, and the editor does
+    if (m_platform->window && !file->name.empty())
+        m_platform->window->setTitle(file->name);
     return {};
+}
+
+void Engine::showProjectIcon()
+{
+    if (!m_platform->window || m_projectIcon.empty())
+        return;
+    const auto id = m_assets->id(m_projectIcon);
+    if (!id)
+    {
+        log::warn("The project's icon is not shown: {}", describe(id.error()));
+        return;
+    }
+    const auto& database = m_assets->database();
+    const auto* entry = database.find(*id);
+    if (!entry || !entry->key.empty() || assets::importerFor(entry->path) != "texture")
+    {
+        log::warn("The project's icon '{}' is not shown: it is not an image file", m_projectIcon);
+        return;
+    }
+    // The texture asset's import, mip 0 of which is the image as it is
+    auto loaded = m_assets->importCache().loadTextureFile(database.absolutePath(*entry), { .name = entry->path, .srgb = assets::textureSrgb(entry->settings, true) });
+    if (!loaded)
+    {
+        log::warn("The project's icon is not shown: {}", assets::describe(loaded.error()));
+        return;
+    }
+    const auto& texture = loaded->texture;
+    if (texture.format == assets::TextureFormat::RGBA32Float)
+    {
+        log::warn("The project's icon '{}' is not shown: it is an HDR image", m_projectIcon);
+        return;
+    }
+    const auto size = std::size_t{ texture.width } * texture.height * assets::bytesPerTexel(texture.format);
+    m_platform->window->setIcon(texture.width, texture.height, std::span{ texture.pixels }.first(size));
 }
 
 auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::expected<std::unique_ptr<Gpu>, EngineError>
