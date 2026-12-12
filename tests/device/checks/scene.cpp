@@ -1507,7 +1507,8 @@ private:
 
     // --unload: a third of the way in, the main world switches to an empty scene (Engine::newScene), which must release
     // what the scene loaded: the asset library holds as many slots as before the scene loaded. At two thirds the scene
-    // loads again under the same IDs, into as many slots as the first time, and renders to the last frame, which the
+    // loads again under the same IDs, into as many slots as the first time, and at five sixths it loads over itself,
+    // keeping the slots of the assets it shares with itself; it renders to the last frame, which the
     // offscreen frame check reads back (and --compare, if given). The frames between render the empty world. Called once per
     // frame at the safe point, before the world's update; without a frame count (a windowed run until closed) nothing
     // switches.
@@ -1544,6 +1545,34 @@ private:
             if (slots != m_loadedSlots)
                 return std::unexpected{ std::format("the scene loaded again into {} asset slots, the first time into {}", slots, m_loadedSlots) };
             std::println("Asset reload verified: the scene loaded again into {} asset slots", slots);
+        }
+        if (m_frame == 5 * m_options.frames / 6 && m_frame != 2 * m_options.frames / 3)
+        {
+            // The scene loads over itself: the assets both scenes use keep their slots instead of loading again. A
+            // weak reference leaves the slot to the library's collect.
+            std::weak_ptr<const void> meshSlot;
+            assets::AssetId meshId;
+            for (auto&& [entity, renderer] : m_engine->world().registry().view<MeshRenderer>().each())
+            {
+                if (renderer.mesh.slot())
+                {
+                    meshSlot = renderer.mesh.slot();
+                    meshId = renderer.mesh.id();
+                    break;
+                }
+            }
+            if (meshSlot.expired())
+                return std::unexpected{ "the scene has no mesh renderer with a mesh to watch over a reload" };
+            const auto scene = m_engine->assets().find(m_options.sceneFile);
+            if (!scene)
+                return std::unexpected{ std::format("{} is not in the sample project", m_options.sceneFile) };
+            if (auto loaded = m_engine->loadScene(*scene); !loaded)
+                return std::unexpected{ std::format("loading the scene over itself: {}", describe(loaded.error())) };
+            m_helmet = {};
+            m_engine->waitForAssets();
+            if (m_engine->assets().loadMesh(meshId).slot() != meshSlot.lock())
+                return std::unexpected{ std::format("the mesh {} was loaded again into a new slot when the scene loaded over itself", meshId) };
+            std::println("Asset sharing verified: the scene loaded over itself kept the slot of mesh {}", meshId);
         }
         return {};
     }

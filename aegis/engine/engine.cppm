@@ -507,10 +507,11 @@ public:
     template<SceneDescriptionDerived T, typename... Args>
     void loadScene(Args&&... args)
     {
-        newScene();
+        resetWorld();
         T description{ std::forward<Args>(args)... };
         SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
         description.initialize(context);
+        m_assets->collect(); // After its requests: the assets it shares with the old scene stay loaded
     }
 
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
@@ -518,7 +519,9 @@ public:
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
     ///        published (serialize::PendingInstance). A headless run calls waitForAssets() after it, so its frames
-    ///        see every asset and entity. The world begins with its next update.
+    ///        see every asset and entity. The world begins with its next update. Once the scene's assets are requested,
+    ///        the assets nothing holds any more are released (AssetLibrary::collect): what only the old scene used, so
+    ///        what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError>;
