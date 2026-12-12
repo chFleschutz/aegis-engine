@@ -75,4 +75,15 @@ auto pickIcon(const math::Float2& cursor, std::span<const PickIcon> icons) -> st
     }
     return nearest;
 }
+
+auto cursorInView(const math::Float2& cursor, const math::Float2& imageMin, const math::Float2& imageSize, const math::Float2& viewSize)
+    -> std::optional<math::Float2>
+{
+    if (imageSize.x <= 0.0f || imageSize.y <= 0.0f)
+        return std::nullopt;
+    const math::Float2 offset = cursor - imageMin;
+    if (offset.x < 0.0f || offset.y < 0.0f || offset.x >= imageSize.x || offset.y >= imageSize.y)
+        return std::nullopt;
+    return math::Float2{ offset.x / imageSize.x * viewSize.x, offset.y / imageSize.y * viewSize.y };
+}
 }
