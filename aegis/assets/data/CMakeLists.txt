@@ -42,6 +42,7 @@ target_sources(
                 model.cppm
                 model_data.cppm
                 sidecar.cppm
+                skeleton.cppm
                 sub_asset_key.cppm
                 texture_blob.cppm
                 texture_data.cppm
