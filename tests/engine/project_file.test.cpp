@@ -90,7 +90,40 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(file->input.empty());
             CHECK(file->input.deadZone() == platform::InputMap::DEFAULT_DEAD_ZONE);
             CHECK(file->physics == physics::CollisionLayers{});
+            CHECK(file->name.empty());
+            CHECK(file->version.empty());
+            CHECK(file->icon.empty());
         }
+    }
+
+    TEST_CASE("reads the name, version and icon")
+    {
+        const auto file = parseProjectFile(R"({ "name": "Marble Run", "version": "1.2.0-beta", "icon": "ui/icon.png" })");
+        REQUIRE(file.has_value());
+        CHECK(file->name == "Marble Run");
+        CHECK(file->version == "1.2.0-beta");
+        CHECK(file->icon == "ui/icon.png");
+    }
+
+    TEST_CASE("rejects a name, version or icon that is not a string with its line")
+    {
+        for (const std::string_view key : { "name", "version", "icon" })
+        {
+            const auto error = parseError(std::format("{{\n  \"{}\": 1 }}", key));
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(std::format("'{}'", key)));
+            CHECK(error.message.contains("a string"));
+            CHECK(error.line == 2);
+        }
+    }
+
+    TEST_CASE("rejects an empty icon path")
+    {
+        const auto error = parseError(R"({ "icon": "" })");
+        CHECK(error.code == serialize::ErrorCode::InvalidData);
+        CHECK(error.message.contains("'icon'"));
+        // An empty name or version is the same as none
+        CHECK(parseProjectFile(R"({ "name": "", "version": "" })").has_value());
     }
 
     TEST_CASE("rejects text that is not JSON")
