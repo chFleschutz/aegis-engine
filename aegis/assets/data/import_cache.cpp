@@ -13,7 +13,7 @@ namespace aegis::assets
 namespace
 {
 /// Bumped when the model entry's or the manifest's JSON changes shape; one of another version is a miss.
-constexpr std::uint32_t modelEntryVersion{ 2 };
+constexpr std::uint32_t modelEntryVersion{ 3 };
 constexpr std::uint32_t manifestVersion{ 1 };
 constexpr std::string_view modelEntryFile{ "model.json" };
 constexpr std::string_view textureEntryFile{ "texture.ktx2" };
@@ -38,6 +38,25 @@ struct NodeEntry
     std::array<float, 3> scale{ 1.0f, 1.0f, 1.0f };
     std::optional<std::uint32_t> mesh;
     std::optional<std::uint32_t> parent;
+    std::optional<std::uint32_t> skeleton;
+    bool joint{ false };
+};
+
+struct JointEntry
+{
+    std::string name;
+    std::optional<std::uint32_t> parent;
+    std::array<float, 3> translation{};
+    std::array<float, 4> rotation{ 0.0f, 0.0f, 0.0f, 1.0f };
+    std::array<float, 3> scale{ 1.0f, 1.0f, 1.0f };
+    std::array<float, 16> inverseBind{}; // Row by row
+    float radius{ 0.0f };
+};
+
+struct SkeletonEntry
+{
+    std::string name;
+    std::vector<JointEntry> joints;
 };
 
 struct MaterialEntry
@@ -100,6 +119,7 @@ struct ModelEntry
     std::vector<MaterialEntry> materials;
     std::vector<ImageEntry> images;
     std::vector<NodeEntry> nodes;
+    std::vector<SkeletonEntry> skeletons;
 };
 
 }
@@ -110,7 +130,22 @@ struct glz::meta<aegis::assets::NodeEntry>
 {
     using T = aegis::assets::NodeEntry;
     static constexpr auto value = object("name", &T::name, "translation", &T::translation, "rotation", &T::rotation, "scale", &T::scale,
-        "mesh", &T::mesh, "parent", &T::parent);
+        "mesh", &T::mesh, "parent", &T::parent, "skeleton", &T::skeleton, "joint", &T::joint);
+};
+
+template<>
+struct glz::meta<aegis::assets::JointEntry>
+{
+    using T = aegis::assets::JointEntry;
+    static constexpr auto value = object("name", &T::name, "parent", &T::parent, "translation", &T::translation, "rotation", &T::rotation,
+        "scale", &T::scale, "inverseBind", &T::inverseBind, "radius", &T::radius);
+};
+
+template<>
+struct glz::meta<aegis::assets::SkeletonEntry>
+{
+    using T = aegis::assets::SkeletonEntry;
+    static constexpr auto value = object("name", &T::name, "joints", &T::joints);
 };
 
 template<>
@@ -158,7 +193,7 @@ struct glz::meta<aegis::assets::ModelEntry>
     using T = aegis::assets::ModelEntry;
     static constexpr auto value = object("version", &T::version, "importer", &T::importer, "key", &T::key, "dependencies", &T::dependencies,
         "name", &T::name, "rootRotation", &T::rootRotation, "rootMesh", &T::rootMesh, "meshes", &T::meshes, "materials", &T::materials,
-        "images", &T::images, "nodes", &T::nodes);
+        "images", &T::images, "nodes", &T::nodes, "skeletons", &T::skeletons);
 };
 
 template<>
@@ -526,7 +561,29 @@ auto readModel(const ModelEntry& entry, const std::filesystem::path& directory, 
             .scale = { n.scale[0], n.scale[1], n.scale[2] },
             .mesh = n.mesh,
             .parent = n.parent,
+            .skeleton = n.skeleton,
+            .joint = n.joint,
         });
+    }
+
+    for (const auto& s : entry.skeletons)
+    {
+        auto& skeleton = model.skeletons.emplace_back(Skeleton{ .name = s.name, .joints = {} });
+        for (const auto& j : s.joints)
+        {
+            auto inverseBind = math::Float4x4::identity();
+            for (std::size_t i = 0; i < j.inverseBind.size(); ++i)
+                inverseBind[i / 4, i % 4] = j.inverseBind[i];
+            skeleton.joints.push_back(Joint{
+                .name = j.name,
+                .parent = j.parent,
+                .translation = { j.translation[0], j.translation[1], j.translation[2] },
+                .rotation = toQuat(j.rotation),
+                .scale = { j.scale[0], j.scale[1], j.scale[2] },
+                .inverseBind = inverseBind,
+                .radius = j.radius,
+            });
+        }
     }
     return model;
 }
@@ -618,7 +675,28 @@ auto writeModel(const ModelData& model, const std::filesystem::path& directory, 
             .scale = { n.scale.x, n.scale.y, n.scale.z },
             .mesh = n.mesh,
             .parent = n.parent,
+            .skeleton = n.skeleton,
+            .joint = n.joint,
         });
+    }
+
+    for (const auto& s : model.skeletons)
+    {
+        auto& skeleton = entry.skeletons.emplace_back(SkeletonEntry{ .name = s.name, .joints = {} });
+        for (const auto& j : s.joints)
+        {
+            JointEntry out{
+                .name = j.name,
+                .parent = j.parent,
+                .translation = { j.translation.x, j.translation.y, j.translation.z },
+                .rotation = toEntry(j.rotation),
+                .scale = { j.scale.x, j.scale.y, j.scale.z },
+                .radius = j.radius,
+            };
+            for (std::size_t i = 0; i < out.inverseBind.size(); ++i)
+                out.inverseBind[i] = j.inverseBind[i / 4, i % 4];
+            skeleton.joints.push_back(std::move(out));
+        }
     }
 
     if (!writeBytes(directory / usedFile, {}))
@@ -642,8 +720,8 @@ auto formatVec(std::span<const float> values) -> std::string
 auto dumpMesh(std::string& out, std::span<const std::byte> blob, const MeshBlobHeader& header) -> void
 {
     std::format_to(std::back_inserter(out), "  header: magic AEGM, type {}, version {}, key {}\n", header.type, header.version, keyText(header.key));
-    std::format_to(std::back_inserter(out), "  counts: {} vertices, {} indices, {} meshlets, {} meshlet vertices, {} meshlet primitive bytes\n",
-        header.vertexCount, header.indexCount, header.meshletCount, header.meshletVertexCount, header.meshletPrimitiveBytes);
+    std::format_to(std::back_inserter(out), "  counts: {} vertices, {} skin weights, {} indices, {} meshlets, {} meshlet vertices, {} meshlet primitive bytes\n",
+        header.vertexCount, header.skinWeightCount, header.indexCount, header.meshletCount, header.meshletVertexCount, header.meshletPrimitiveBytes);
     std::format_to(std::back_inserter(out), "  bounds: center {}, radius {:g}\n", formatVec(std::array{ header.bounds.center.x, header.bounds.center.y, header.bounds.center.z }),
         header.bounds.radius);
 
@@ -962,8 +1040,8 @@ auto ImportCache::dump(const std::filesystem::path& source, const ImportSettings
         std::format_to(std::back_inserter(out), "  version {}, importer '{}', key {}, platform {}\n", entry->version, entry->importer, entry->key, importPlatform);
         std::format_to(std::back_inserter(out), "  dependencies: {}\n", entry->dependencies.empty() ? std::string{ "none" } : std::format("{}", entry->dependencies));
         const auto embedded = std::ranges::count_if(entry->images, [](const ImageEntry& image) { return !image.embedded.empty(); });
-        std::format_to(std::back_inserter(out), "  '{}': {} nodes, {} meshes, {} materials, {} images ({} embedded)\n", entry->name, entry->nodes.size(),
-            entry->meshes.size(), entry->materials.size(), entry->images.size(), embedded);
+        std::format_to(std::back_inserter(out), "  '{}': {} nodes, {} meshes, {} materials, {} images ({} embedded), {} skeletons\n", entry->name, entry->nodes.size(),
+            entry->meshes.size(), entry->materials.size(), entry->images.size(), embedded, entry->skeletons.size());
     }
 
     for (std::size_t m = 0; m < entry->meshes.size(); ++m)

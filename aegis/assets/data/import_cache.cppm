@@ -13,7 +13,7 @@ import aegis.core;
 // the file is and whichever asset it is, and switching a file back to an earlier version finds that version's entry:
 //
 //   <key>/model.json                the model entry: its key, the files it depends on, the node tree, materials,
-//                                   images and the blob of each primitive
+//                                   images, skeletons and the blob of each primitive
 //   <key>/mesh-<m>-<p>.mesh         the mesh blob (see :mesh_blob) of primitive p of mesh m
 //   <key>/image-<i>.bin             the encoded bytes of embedded image i; an external image is an asset of its own
 //                                   and only its URI is kept
@@ -35,7 +35,7 @@ export namespace aegis::assets
 {
 /// @brief The version of the model importer, part of every model's cache key: bump it when importing the same file
 ///        gives other data (a new vertex attribute, other meshlet limits), so every entry is made again.
-inline constexpr std::uint32_t modelImporterVersion{ 3 };
+inline constexpr std::uint32_t modelImporterVersion{ 4 };
 
 /// @brief The version of the texture importer, part of every texture's cache key: bump it when the same image gives
 ///        other data (other mips, another format), so every texture entry is made again.

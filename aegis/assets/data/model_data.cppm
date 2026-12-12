@@ -5,6 +5,7 @@ import :error;
 import :image_data;
 import :mesh_data;
 import :sidecar;
+import :skeleton;
 import aegis.core;
 import aegis.math;
 
@@ -122,6 +123,10 @@ struct ModelNode
     math::Float3 scale{ 1.0f };
     std::optional<std::uint32_t> mesh;   // Index into ModelData::meshes
     std::optional<std::uint32_t> parent; // Index into ModelData::nodes; none for a root. Always lower than this node's own index.
+    /// @brief Index into ModelData::skeletons of the skeleton that deforms its mesh; none for a node without a skinned mesh.
+    std::optional<std::uint32_t> skeleton;
+    /// @brief Whether it is a joint of one of ModelData::skeletons.
+    bool joint{ false };
 };
 
 /// @brief Everything a model file holds, decoded and converted to the engine's conventions (plain values,
@@ -139,6 +144,8 @@ struct ModelData
     std::vector<ModelImage> images;
     /// @brief The nodes of one scene in depth-first preorder, so a parent precedes its children.
     std::vector<ModelNode> nodes;
+    /// @brief The skeletons of the file's skins that a node's mesh is skinned with, in file order.
+    std::vector<Skeleton> skeletons;
     /// @brief Files besides the model file whose contents the import depends on, relative to its directory with
     ///        '/': a glTF's external buffers. The import cache hashes them into its key, so changing one reimports
     ///        the model. External images are assets of their own and not listed.
@@ -158,9 +165,15 @@ struct ModelData
 ///       Warnings, the import carrying on: a texture that reads a TEXCOORD other than 0 (it is read with TEXCOORD_0),
 ///       a sampler whose wrapS and wrapT differ (rhi samplers wrap all axes alike; wrapS is used), an image read
 ///       through textures with different samplers.
+///       Skins: the skins the scene's meshes are skinned with become ModelData::skeletons, their joints reordered so a
+///       parent precedes its children and the JOINTS_n indices remapped to that order. A mesh's weights are read for the
+///       skin of the first node that skins it (a warning if another node skins it with another one,
+///       and that node names the first skin's skeleton too); a mesh no node skins
+///       imports static. A primitive with more than one JOINTS_n set keeps each vertex's four largest weights (a warning).
 /// @return ErrorCode::DecodeFailed if the document cannot be parsed, ErrorCode::UnsupportedFormat for an
 ///         unsupported topology, ErrorCode::InvalidData for inconsistent data (no scenes, a missing node,
-///         a node reached twice, an accessor of the wrong type, no POSITION).
+///         a node reached twice, an accessor of the wrong type, no POSITION, a skin joint outside the scene or listed
+///         twice, a weighted joint index past its skin's joints).
 [[nodiscard]] auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory = {},
     std::string_view name = {}, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 
