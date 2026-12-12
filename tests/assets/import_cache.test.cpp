@@ -1,3 +1,5 @@
+#include "skinned_gltf.h"
+
 #include <doctest/doctest.h>
 
 import std;
@@ -243,6 +245,52 @@ TEST_SUITE("assets::ImportCache")
         CHECK(b.nodes[0].translation.y == 2.0f);
         CHECK(b.nodes[0].translation.z == 3.0f);
         CHECK(b.nodes[0].mesh == std::optional<std::uint32_t>{ 0 });
+    }
+
+    TEST_CASE("a skinned model's skeletons, weights and joint nodes survive the cache")
+    {
+        const Fixture fixture;
+        fixture.write("skinned.gltf", skinnedGltf);
+        const auto path = fixture.root / "assets" / "skinned.gltf";
+        const auto first = fixture.cache.loadModel(path, {});
+        REQUIRE(first);
+        CHECK_FALSE(first->cached);
+        const auto second = fixture.cache.loadModel(path, {});
+        REQUIRE(second);
+        CHECK(second->cached);
+
+        const auto& a = first->model;
+        const auto& b = second->model;
+        REQUIRE(a.skeletons.size() == 1);
+        REQUIRE(b.skeletons.size() == 1);
+        CHECK(b.skeletons[0].name == "rig");
+        REQUIRE(b.skeletons[0].joints.size() == a.skeletons[0].joints.size());
+        for (std::size_t i = 0; i < a.skeletons[0].joints.size(); ++i)
+        {
+            const auto& x = a.skeletons[0].joints[i];
+            const auto& y = b.skeletons[0].joints[i];
+            CAPTURE(x.name);
+            CHECK(y.name == x.name);
+            CHECK(y.parent == x.parent);
+            CHECK(y.translation == x.translation);
+            CHECK(y.rotation == x.rotation);
+            CHECK(y.scale == x.scale);
+            CHECK(y.inverseBind == x.inverseBind);
+            CHECK(y.radius == x.radius);
+        }
+        CHECK(b.skeletons[0].joints[1].radius > 0.0f);
+        REQUIRE(b.nodes.size() == a.nodes.size());
+        for (std::size_t i = 0; i < a.nodes.size(); ++i)
+        {
+            CHECK(b.nodes[i].skeleton == a.nodes[i].skeleton);
+            CHECK(b.nodes[i].joint == a.nodes[i].joint);
+        }
+        CHECK(b.nodes[0].skeleton == 0u);
+        CHECK(b.nodes[1].joint);
+        const auto& mesh = b.meshes.at(0).primitives.at(0).mesh;
+        CHECK_FALSE(mesh.skinWeights.empty());
+        CHECK(mesh.skinWeights == a.meshes.at(0).primitives.at(0).mesh.skinWeights);
+        CHECK(sameMesh(mesh, a.meshes.at(0).primitives.at(0).mesh));
     }
 
     TEST_CASE("embedded and external images survive the cache")

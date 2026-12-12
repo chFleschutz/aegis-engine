@@ -181,6 +181,13 @@ public:
             return std::unexpected{ std::move(error) };
         }
 
+        if (auto skins = importSkins(*walk); !skins)
+        {
+            auto error = std::move(skins.error());
+            error.message = std::format("{}: '{}'", error.message, m_name);
+            return std::unexpected{ std::move(error) };
+        }
+
         classifyImages();
         m_meshIndices.assign(m_gltf.meshes.size(), std::nullopt);
         m_materialIndices.assign(m_gltf.materials.size(), std::nullopt);
@@ -202,10 +209,11 @@ public:
             // Options::DecomposeNodeMatrices turns every matrix into TRS.
             const auto& trs = std::get<fastgltf::TRS>(node.transform);
             ModelNode out{
-                .name = node.name.empty() ? std::format("Node_{}", i) : std::string{ node.name },
+                .name = nodeName(i),
                 .translation = { trs.translation.x(), trs.translation.y(), trs.translation.z() },
                 .rotation = math::Quat::fromXyzw(trs.rotation.x(), trs.rotation.y(), trs.rotation.z(), trs.rotation.w()),
                 .scale = { trs.scale.x(), trs.scale.y(), trs.scale.z() },
+                .joint = m_jointNodes[i],
             };
             if (parent != noParent)
                 out.parent = static_cast<std::uint32_t>(parent);
@@ -215,11 +223,14 @@ public:
                 if (!mesh)
                     return std::unexpected{ mesh.error() };
                 out.mesh = *mesh;
+                if (node.skinIndex)
+                    out.skeleton = m_skins[*m_meshSkins[*node.meshIndex]]->skeleton; // The one its weights index
             }
             m_model.nodes.push_back(std::move(out));
         }
         if (auto processed = processMeshes(); !processed)
             return std::unexpected{ std::move(processed.error()) };
+        measureJointRadii();
         return std::move(m_model);
     }
 
@@ -230,6 +241,20 @@ private:
         std::size_t parent; // Position of the parent in the walk, or noParent for a scene root
     };
     static constexpr auto noParent = std::numeric_limits<std::size_t>::max();
+
+    // An imported skin: its skeleton, and where each of its joints, in the file's order (the order JOINTS_n index), is
+    // in the skeleton's.
+    struct SkinImport
+    {
+        std::uint32_t skeleton; // Index into ModelData::skeletons
+        std::vector<std::uint16_t> palette;
+    };
+
+    auto nodeName(std::size_t node) const -> std::string
+    {
+        const auto& name = m_gltf.nodes[node].name;
+        return name.empty() ? std::format("Node_{}", node) : std::string{ name };
+    }
 
     /// @brief Appends every element of an accessor to 'out', converted by 'convert'. fastgltf asserts that
     ///        the accessor type matches T (and misreads in release), so a mismatch is checked here and
@@ -259,8 +284,9 @@ private:
 
     /// @brief Primitive 'primitiveIndex' of 'mesh', which becomes ModelData::meshes['modelMesh']: its material now,
     ///        its mesh data by processMeshes, from the vertex streams read here.
-    auto importPrimitive(const fastgltf::Mesh& mesh, std::size_t primitiveIndex, std::uint32_t modelMesh) -> std::expected<ModelPrimitive, Error>
+    auto importPrimitive(std::size_t meshIndex, std::size_t primitiveIndex, std::uint32_t modelMesh) -> std::expected<ModelPrimitive, Error>
     {
+        const auto& mesh = m_gltf.meshes[meshIndex];
         const auto& primitive = mesh.primitives[primitiveIndex];
         const auto name = std::format("{}_{}", mesh.name, primitiveIndex);
 
@@ -323,6 +349,13 @@ private:
                 return std::unexpected{ read.error() };
         }
 
+        // A mesh no node skins is static: its weights would index no skeleton.
+        if (const auto& skin = m_meshSkins[meshIndex])
+        {
+            if (auto read = readSkinWeights(primitive, name, *m_skins[*skin], input); !read)
+                return std::unexpected{ read.error() };
+        }
+
         m_pendingMeshes.push_back({
             .mesh = modelMesh,
             .primitive = static_cast<std::uint32_t>(primitiveIndex),
@@ -356,7 +389,7 @@ private:
         ModelMesh result{ .name = std::string{ mesh.name } };
         for (std::size_t i = 0; i < mesh.primitives.size(); ++i)
         {
-            auto primitive = importPrimitive(mesh, i, static_cast<std::uint32_t>(m_model.meshes.size()));
+            auto primitive = importPrimitive(meshIndex, i, static_cast<std::uint32_t>(m_model.meshes.size()));
             if (!primitive)
                 return std::unexpected{ primitive.error() };
             result.primitives.push_back(std::move(*primitive));
@@ -366,6 +399,232 @@ private:
         m_model.meshes.push_back(std::move(result));
         m_meshIndices[meshIndex] = index;
         return index;
+    }
+
+    /// @brief Reads a primitive's JOINTS_n / WEIGHTS_n sets into the skin weights of 'input', its joints as indices into
+    ///        the skeleton of 'skin'. With more than one set each vertex keeps its four largest weights, with a warning.
+    ///        A primitive without JOINTS_0 is left static.
+    auto readSkinWeights(const fastgltf::Primitive& primitive, std::string_view name, const SkinImport& skin, MeshPreprocessor::Input& input) const
+        -> std::expected<void, Error>
+    {
+        const auto vertexCount = input.positions.size();
+        std::vector<std::vector<JointWeight>> sets; // Per set, four per vertex
+        while (true)
+        {
+            const auto jointsName = std::format("JOINTS_{}", sets.size());
+            const auto weightsName = std::format("WEIGHTS_{}", sets.size());
+            const auto* joints = primitive.findAttribute(jointsName);
+            if (joints == primitive.attributes.end())
+                break;
+            const auto* weights = primitive.findAttribute(weightsName);
+            if (weights == primitive.attributes.end())
+                return makeError(ErrorCode::InvalidData, std::format("glTF primitive '{}' has {} but no {}", name, jointsName, weightsName));
+
+            std::vector<fastgltf::math::u16vec4> jointValues;
+            std::vector<fastgltf::math::fvec4> weightValues;
+            if (auto read = readAccessor<fastgltf::math::u16vec4>(joints->accessorIndex, name, jointsName, jointValues, std::identity{}); !read)
+                return std::unexpected{ read.error() };
+            if (auto read = readAccessor<fastgltf::math::fvec4>(weights->accessorIndex, name, weightsName, weightValues, std::identity{}); !read)
+                return std::unexpected{ read.error() };
+            if (jointValues.size() != vertexCount || weightValues.size() != vertexCount)
+            {
+                return makeError(ErrorCode::InvalidData, std::format("glTF primitive '{}' has {} {} and {} {} for {} positions", name,
+                                                             jointValues.size(), jointsName, weightValues.size(), weightsName, vertexCount));
+            }
+
+            auto& set = sets.emplace_back();
+            set.reserve(4 * vertexCount);
+            for (std::size_t v = 0; v < vertexCount; ++v)
+            {
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    const auto joint = jointValues[v][k];
+                    const auto weight = weightValues[v][k];
+                    // A joint without weight does not matter; glTF still asks for a valid one, but exporters pad with anything
+                    if (joint >= skin.palette.size() && weight > 0.0f)
+                    {
+                        return makeError(ErrorCode::InvalidData, std::format("glTF primitive '{}': {} names joint {} of a skin with {} joints",
+                                                                     name, jointsName, joint, skin.palette.size()));
+                    }
+                    set.push_back({ .joint = joint < skin.palette.size() ? skin.palette[joint] : std::uint16_t{ 0 }, .weight = weight });
+                }
+            }
+        }
+        if (sets.empty())
+            return {};
+        if (sets.size() > 1)
+            log::warn("glTF primitive '{}' has {} sets of joints; each vertex keeps its four largest weights", name, sets.size());
+
+        input.skinWeights.reserve(vertexCount);
+        std::vector<JointWeight> influences;
+        for (std::size_t v = 0; v < vertexCount; ++v)
+        {
+            influences.clear();
+            for (const auto& set : sets)
+                influences.insert(influences.end(), set.begin() + static_cast<std::ptrdiff_t>(4 * v), set.begin() + static_cast<std::ptrdiff_t>(4 * v + 4));
+            input.skinWeights.push_back(quantizeSkinWeights(influences));
+        }
+        return {};
+    }
+
+    /// @brief Imports the skins the walked nodes' meshes use, in file order, as skeletons without their radii (see
+    ///        measureJointRadii), and picks the skin each glTF mesh's weights are read for: that of the first node that
+    ///        skins it.
+    auto importSkins(const std::vector<SceneNode>& walk) -> std::expected<void, Error>
+    {
+        std::vector<std::optional<std::size_t>> positions(m_gltf.nodes.size()); // Per glTF node, its position in the walk
+        for (std::size_t i = 0; i < walk.size(); ++i)
+            positions[walk[i].node] = i;
+
+        m_meshSkins.assign(m_gltf.meshes.size(), std::nullopt);
+        std::vector<bool> used(m_gltf.skins.size(), false);
+        for (const auto& sceneNode : walk)
+        {
+            const auto& node = m_gltf.nodes[sceneNode.node];
+            if (!node.skinIndex || !node.meshIndex)
+                continue;
+            const auto skin = *node.skinIndex;
+            if (skin >= m_gltf.skins.size())
+                return makeError(ErrorCode::InvalidData, std::format("glTF node {} refers to missing skin {}", sceneNode.node, skin));
+            used[skin] = true;
+            if (*node.meshIndex >= m_gltf.meshes.size())
+                continue; // importMesh reports it
+            auto& meshSkin = m_meshSkins[*node.meshIndex];
+            if (!meshSkin)
+                meshSkin = skin;
+            else if (*meshSkin != skin)
+                log::warn("glTF mesh {} is skinned with skins {} and {}; its weights are read for skin {}, whose skeleton both nodes name: '{}'", *node.meshIndex, *meshSkin, skin, *meshSkin, m_name);
+        }
+
+        m_skins.assign(m_gltf.skins.size(), std::nullopt);
+        m_jointNodes.assign(m_gltf.nodes.size(), false);
+        for (std::size_t skin = 0; skin < m_gltf.skins.size(); ++skin)
+        {
+            if (!used[skin])
+                continue;
+            if (auto imported = importSkin(skin, walk, positions); !imported)
+                return std::unexpected{ std::move(imported.error()) };
+        }
+        return {};
+    }
+
+    /// @brief Adds the skeleton of glTF skin 'skinIndex' to the model: its joints in the order of the walk, so a parent
+    ///        precedes its children, each joint's parent its nearest ancestor among them.
+    auto importSkin(std::size_t skinIndex, const std::vector<SceneNode>& walk, std::span<const std::optional<std::size_t>> positions)
+        -> std::expected<void, Error>
+    {
+        const auto& skin = m_gltf.skins[skinIndex];
+        const auto count = skin.joints.size();
+        if (count == 0)
+            return makeError(ErrorCode::InvalidData, std::format("glTF skin {} has no joints", skinIndex));
+        if (count > std::size_t{ std::numeric_limits<std::uint16_t>::max() } + 1)
+            return makeError(ErrorCode::InvalidData, std::format("glTF skin {} has {} joints; at most 65536 are supported", skinIndex, count));
+
+        std::vector<std::size_t> jointPositions; // Per joint in the file's order, its node's position in the walk
+        for (const auto node : skin.joints)
+        {
+            if (node >= positions.size() || !positions[node])
+                return makeError(ErrorCode::InvalidData, std::format("glTF skin {} has joint node {}, which is not in the imported scene", skinIndex, node));
+            jointPositions.push_back(*positions[node]);
+        }
+        std::vector<std::size_t> order(count); // The file's joints in walk order
+        std::ranges::iota(order, std::size_t{ 0 });
+        std::ranges::sort(order, {}, [&](std::size_t joint) { return jointPositions[joint]; });
+        for (std::size_t i = 1; i < count; ++i)
+        {
+            if (jointPositions[order[i]] == jointPositions[order[i - 1]])
+                return makeError(ErrorCode::InvalidData, std::format("glTF skin {} lists joint node {} twice", skinIndex, skin.joints[order[i]]));
+        }
+
+        std::vector<math::Float4x4> inverseBinds(count, math::Float4x4::identity());
+        if (skin.inverseBindMatrices)
+        {
+            const auto accessorIndex = *skin.inverseBindMatrices;
+            if (accessorIndex >= m_gltf.accessors.size())
+                return makeError(ErrorCode::InvalidData, std::format("glTF skin {} refers to missing accessor {}", skinIndex, accessorIndex));
+            const auto& accessor = m_gltf.accessors[accessorIndex];
+            if (accessor.type != fastgltf::AccessorType::Mat4 || accessor.count < count)
+            {
+                return makeError(ErrorCode::InvalidData, std::format("glTF skin {}: its inverse bind matrices are {} {}, expected {} MAT4", skinIndex,
+                                                             accessor.count, fastgltf::getAccessorTypeName(accessor.type), count));
+            }
+            std::size_t joint{ 0 };
+            fastgltf::iterateAccessor<fastgltf::math::fmat4x4>(m_gltf, accessor, [&](const fastgltf::math::fmat4x4& m) {
+                if (joint < count) // glTF column-major, as fromColumns takes it
+                {
+                    inverseBinds[joint] = math::Float4x4::fromColumns(math::Float4{ m[0][0], m[0][1], m[0][2], m[0][3] },
+                        math::Float4{ m[1][0], m[1][1], m[1][2], m[1][3] }, math::Float4{ m[2][0], m[2][1], m[2][2], m[2][3] },
+                        math::Float4{ m[3][0], m[3][1], m[3][2], m[3][3] });
+                }
+                ++joint;
+            });
+        }
+
+        const auto skeletonIndex = static_cast<std::uint32_t>(m_model.skeletons.size());
+        SkinImport imported{ .skeleton = skeletonIndex, .palette = std::vector<std::uint16_t>(count) };
+        std::vector<std::optional<std::uint32_t>> jointAt(walk.size()); // Per walk position, its joint in the skeleton
+        Skeleton skeleton{ .name = std::string{ skin.name }, .joints = {} };
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto fileJoint = order[i];
+            const auto node = skin.joints[fileJoint];
+            imported.palette[fileJoint] = static_cast<std::uint16_t>(i);
+            jointAt[jointPositions[fileJoint]] = static_cast<std::uint32_t>(i);
+            m_jointNodes[node] = true;
+
+            const auto& trs = std::get<fastgltf::TRS>(m_gltf.nodes[node].transform);
+            Joint joint{
+                .name = nodeName(node),
+                .parent = std::nullopt,
+                .translation = { trs.translation.x(), trs.translation.y(), trs.translation.z() },
+                .rotation = math::Quat::fromXyzw(trs.rotation.x(), trs.rotation.y(), trs.rotation.z(), trs.rotation.w()),
+                .scale = { trs.scale.x(), trs.scale.y(), trs.scale.z() },
+                .inverseBind = inverseBinds[fileJoint],
+            };
+            // Ancestors come earlier in the walk, so theirs are already in jointAt
+            for (auto ancestor = walk[jointPositions[fileJoint]].parent; ancestor != noParent && !joint.parent; ancestor = walk[ancestor].parent)
+                joint.parent = jointAt[ancestor];
+            skeleton.joints.push_back(std::move(joint));
+        }
+        m_model.skeletons.push_back(std::move(skeleton));
+        m_skins[skinIndex] = std::move(imported);
+        return {};
+    }
+
+    /// @brief Gives each joint its radius: how far the vertices it weights are from its bind position, over every mesh a
+    ///        node skins with its skeleton.
+    auto measureJointRadii() -> void
+    {
+        std::vector<std::vector<math::Float3>> bindPositions;
+        for (const auto& skeleton : m_model.skeletons)
+        {
+            auto& positions = bindPositions.emplace_back();
+            for (const auto& joint : skeleton.joints)
+                positions.push_back(math::inverse(joint.inverseBind).column(3).xyz());
+        }
+        for (const auto& node : m_model.nodes)
+        {
+            if (!node.mesh || !node.skeleton)
+                continue;
+            auto& joints = m_model.skeletons[*node.skeleton].joints;
+            const auto& positions = bindPositions[*node.skeleton];
+            for (const auto& primitive : m_model.meshes[*node.mesh].primitives)
+            {
+                const auto& mesh = primitive.mesh;
+                for (std::size_t v = 0; v < mesh.skinWeights.size(); ++v)
+                {
+                    const auto& weights = mesh.skinWeights[v];
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        const auto joint = weights.joints[k];
+                        // A mesh skinned with two skins has the first one's joints (see importSkins)
+                        if (weights.weights[k] == 0 || joint >= joints.size())
+                            continue;
+                        joints[joint].radius = std::max(joints[joint].radius, math::length(mesh.vertices[v].position - positions[joint]));
+                    }
+                }
+            }
+        }
     }
 
     /// @brief Preprocesses the meshes of the primitives importPrimitive read, in parallel, and gives each primitive its
@@ -705,6 +964,9 @@ private:
     std::vector<bool> m_imageAttempted;                                    // Per glTF image
     std::vector<bool> m_samplerConflictWarned;                             // Per glTF image
     std::vector<std::optional<ModelSampler>> m_samplers;                   // Per glTF sampler, once converted
+    std::vector<std::optional<SkinImport>> m_skins;                        // Per glTF skin, if a walked node's mesh uses it
+    std::vector<std::optional<std::size_t>> m_meshSkins;                   // Per glTF mesh, the glTF skin its weights are read for
+    std::vector<bool> m_jointNodes;                                        // Per glTF node, whether it is a joint of an imported skin
 };
 }
 

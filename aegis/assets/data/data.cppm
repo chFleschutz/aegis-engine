@@ -24,6 +24,7 @@ export import :mesh_preprocessor;
 export import :model;
 export import :model_data;
 export import :sidecar;
+export import :skeleton;
 export import :sub_asset_key;
 export import :texture_blob;
 export import :texture_data;

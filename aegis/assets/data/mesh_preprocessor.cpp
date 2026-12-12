@@ -51,6 +51,11 @@ auto validate(const MeshPreprocessor::Input& input) -> std::expected<void, Error
         return makeError(ErrorCode::InvalidData,
             std::format("Mesh has {} tangents for {} positions", input.tangents.size(), input.positions.size()));
     }
+    if (!input.skinWeights.empty() && input.skinWeights.size() != input.positions.size())
+    {
+        return makeError(ErrorCode::InvalidData,
+            std::format("Mesh has {} skin weights for {} positions", input.skinWeights.size(), input.positions.size()));
+    }
 
     const auto indexCount = input.indices.empty() ? input.positions.size() : input.indices.size();
     if (input.topology == MeshPreprocessor::Topology::TriangleList && indexCount % 3 != 0)
@@ -115,6 +120,7 @@ auto unindex(MeshPreprocessor::Input& input) -> void
     input.uvs = expand(input.uvs, math::Float2{ 0.0f });
     input.colors = expand(input.colors, math::Float3{ 1.0f });
     input.tangents = expand(input.tangents, math::Float4{ 0.0f });
+    input.skinWeights = expand(input.skinWeights, SkinWeights{});
     input.indices.clear();
 }
 
@@ -257,30 +263,49 @@ auto MeshPreprocessor::process(Input input) -> std::expected<MeshData, Error>
         generateTangents(input);
 
     auto vertices = interleave(input);
+    auto skinWeights = std::move(input.skinWeights);
+    const bool skinned = !skinWeights.empty();
     const auto initialVertexCount = vertices.size();
     const bool hasIndices = !input.indices.empty();
     const auto indexCount = hasIndices ? input.indices.size() : initialVertexCount;
 
-    // Vertex deduplication: remap, then rewrite both streams through the remap table.
+    // Rewrites the vertex streams through a remap table, keeping 'count' vertices (~0u in it marks one left out).
+    const auto remapVertices = [&](const std::vector<std::uint32_t>& remap, std::size_t count) {
+        meshopt_remapVertexBuffer(vertices.data(), vertices.data(), vertices.size(), sizeof(Vertex), remap.data());
+        vertices.resize(count);
+        if (skinned)
+        {
+            meshopt_remapVertexBuffer(skinWeights.data(), skinWeights.data(), skinWeights.size(), sizeof(SkinWeights), remap.data());
+            skinWeights.resize(count);
+        }
+    };
 
+    // Vertex deduplication: remap, then rewrite the indices and the vertex streams through the remap table. Vertices
+    // that differ only in their skin weights stay apart.
+
+    const std::array streams{
+        meshopt_Stream{ vertices.data(), sizeof(Vertex), sizeof(Vertex) },
+        meshopt_Stream{ skinWeights.data(), sizeof(SkinWeights), sizeof(SkinWeights) },
+    };
     std::vector<std::uint32_t> remap(initialVertexCount);
-    const auto vertexCount = meshopt_generateVertexRemap(remap.data(),
-        hasIndices ? input.indices.data() : nullptr, indexCount, vertices.data(), initialVertexCount,
-        sizeof(Vertex));
+    const auto vertexCount = meshopt_generateVertexRemapMulti(remap.data(), hasIndices ? input.indices.data() : nullptr, indexCount,
+        initialVertexCount, streams.data(), skinned ? streams.size() : std::size_t{ 1 });
 
     std::vector<std::uint32_t> indices(indexCount);
     meshopt_remapIndexBuffer(indices.data(), hasIndices ? input.indices.data() : nullptr, indexCount,
         remap.data());
-    meshopt_remapVertexBuffer(vertices.data(), vertices.data(), initialVertexCount, sizeof(Vertex), remap.data());
-    vertices.resize(vertexCount);
+    remapVertices(remap, vertexCount);
 
     // Optimizations
 
     meshopt_optimizeVertexCache(indices.data(), indices.data(), indices.size(), vertices.size());
     meshopt_optimizeOverdraw(indices.data(), indices.data(), indices.size(), &vertices[0].position.x,
         vertices.size(), sizeof(Vertex), input.overdrawThreshold);
-    meshopt_optimizeVertexFetch(vertices.data(), indices.data(), indices.size(), vertices.data(), vertices.size(),
-        sizeof(Vertex));
+    // The order meshopt_optimizeVertexFetch gives, as a remap the skin weights follow too
+    std::vector<std::uint32_t> fetchRemap(vertices.size());
+    const auto fetchedCount = meshopt_optimizeVertexFetchRemap(fetchRemap.data(), indices.data(), indices.size(), vertices.size());
+    meshopt_remapIndexBuffer(indices.data(), indices.data(), indices.size(), fetchRemap.data());
+    remapVertices(fetchRemap, fetchedCount);
 
     // Bounds
 
@@ -334,6 +359,7 @@ auto MeshPreprocessor::process(Input input) -> std::expected<MeshData, Error>
 
     return MeshData{
         .vertices = std::move(vertices),
+        .skinWeights = std::move(skinWeights),
         .indices = std::move(indices),
         .meshlets = std::move(meshlets),
         .meshletVertices = std::move(meshletVertices),

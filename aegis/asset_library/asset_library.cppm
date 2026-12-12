@@ -42,7 +42,7 @@ struct ReloadResult
 /// Where an ID lives comes from the AssetDatabase (the project's assets and the engine content): foreign files
 /// load through their importers, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
 /// type loads through its asset loader in the library's AssetCache: the library registers the engine's types that need
-/// no device (assets::Material, assets::AudioClip, assets::CollisionMesh and serialize::Scene); the GPU types
+/// no device (assets::Material, assets::AudioClip, assets::CollisionMesh, assets::Skeleton and serialize::Scene); the GPU types
 /// (assets::Texture, assets::StaticMesh, assets::Environment, assets::Model) come from registerGpuAssets
 /// (aegis.asset_library.gpu), which the engine calls with its device; a game registers its own (registerLoader).
 /// Without the GPU types' loaders, their loads fail with no fallback. A load returns a ready or
@@ -109,7 +109,8 @@ public:
     /// @brief The asset 'id' names, loaded on first use by the asset loader of T: assets::Texture, assets::StaticMesh,
     ///        assets::Material (a part of a model file, or a material file), assets::Environment, assets::Model,
     ///        assets::AudioClip, assets::CollisionMesh (a mesh part's triangles on the CPU, by the part's ID, with or
-    ///        without a device), or a type registered with registerLoader. A serialize::Scene loads only through
+    ///        without a device), assets::Skeleton (a skin of a model file, with or without a device), or a type
+    ///        registered with registerLoader. A serialize::Scene loads only through
     ///        instantiateScene and resolve, which name the types its components need. A T without a loader fails.
     ///        An asset that was requested and has not published yet is waited for and published at once.
     template<Asset T>

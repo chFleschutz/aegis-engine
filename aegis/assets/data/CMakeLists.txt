@@ -42,6 +42,7 @@ target_sources(
                 model.cppm
                 model_data.cppm
                 sidecar.cppm
+                skeleton.cppm
                 sub_asset_key.cppm
                 texture_blob.cppm
                 texture_data.cppm
@@ -56,6 +57,7 @@ target_sources(
         material.cpp
         material_desc.cpp
         mesh_blob.cpp
+        mesh_data.cpp
         mesh_preprocessor.cpp
         model_import.cpp
         obj_import.cpp

@@ -223,7 +223,7 @@ The sidecar's `id` is the file's main asset (a glTF's `Scene`, a PNG's `Texture`
 rejects a file; it warns.
 - A key is `<Type>/<name>`, plus `/<index>` for parts that are positions inside another part (a glTF
   primitive: `StaticMesh/<mesh name>/<primitive index>`).
-- Embedded images use their glTF image name.
+- Embedded images use their glTF image name; a glTF skin is `Skeleton/<skin name>`.
 - A duplicate name gets `#<n>` by order of appearance (`Cube`, `Cube#1`), with a warning that
   references follow file order until the parts are renamed. An unnamed part is `#<index>` among its
   type (`Texture/#3`), with the same warning.
@@ -438,7 +438,8 @@ they hold.
 | Type | From | Notes |
 |---|---|---|
 | `Texture` | `.png` `.jpg` `.hdr`, later `.ktx2`, or an embedded image | 2D and cube; sidecar (or the model's entry) holds sRGB, mips, sampler |
-| `StaticMesh` | sub-asset of `.gltf` `.glb` `.obj` | vertices, indices, meshlets; `SkinnedMesh` later |
+| `StaticMesh` | sub-asset of `.gltf` `.glb` `.obj` | vertices, indices, meshlets; a skinned mesh's vertices also carry four joints and weights each (`MeshData::skinWeights`) |
+| `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
 | `Material` | `.material`, or a glTF sub-asset | parameter values for a template (today's `MaterialInstance`) |
 | `MaterialTemplate` | `.template` in engine content (PBR, unlit) | its surface shader and parameter list, checked against the shader's reflected block (`shaders/modules/README.md`); no project templates until game shaders are content (#372) |
 | `Environment` | `.hdr` with the environment importer (the `.hdr` default) | sky cube, irradiance, prefiltered maps |
@@ -461,7 +462,7 @@ from `shaders/`), C++ scripts (attached by registered name).
 
 **Later, with their features:** `Shader` (`.slang`, compiled by the asset pipeline: #372),
 `Script` (a VM language, with a sidecar), `Font` (`.ttf`, to an atlas),
-`Skeleton` and `AnimationClip` (glTF sub-assets), `InputMap` (`.input`, from `KeyBindings`).
+`AnimationClip` (glTF sub-assets), `InputMap` (`.input`, from `KeyBindings`).
 
 ## Code structure
 
@@ -499,7 +500,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
   holds. The library registers the engine's types that need no device (`Material`, `AudioClip`, `CollisionMesh`,
-  `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it (a game still does through
+  `Skeleton`, `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it (a game still does through
   `aegis.engine` until #699). The GPU types
   (`Texture`, `StaticMesh`, `Environment`, `Model`) come from `registerGpuAssets` (`aegis/asset_library/gpu/`, module
   `aegis.asset_library.gpu`), which the engine calls with its device: it creates the `DefaultAssets`, registers their
@@ -625,8 +626,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   `<build>/.aegis/imported/` (`paths::cache()`). The index is still `.aegis/index`.
 - **Layout (#137, by key in #238):** `.aegis/cache/imported/<key>/`, one folder per import result
   named by its key (#137 named it by asset ID, one version per file): `model.json` (the key, the
-  files the import read besides the source, the node tree, materials, images and the blob of each
-  primitive), `mesh-<m>-<p>.mesh` per primitive, `image-<i>.bin` with an embedded image's encoded
+  files the import read besides the source, the node tree, materials, images, skeletons and the blob of
+  each primitive), `mesh-<m>-<p>.mesh` per primitive, `image-<i>.bin` with an embedded image's encoded
   bytes and the empty use marker `used`; a texture entry holds `texture.ktx2` and `used`; an audio entry
   holds the source's bytes unchanged as `audio.bin` and `used` (#465: no transcoding yet); the
   manifests are in `manifests/<source key>.json`. Switching branches back and forth reimports nothing, and two checkouts that point

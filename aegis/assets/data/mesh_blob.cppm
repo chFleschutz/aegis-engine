@@ -14,8 +14,8 @@ export namespace aegis::assets
 inline constexpr std::array<char, 4> meshBlobMagic{ 'A', 'E', 'G', 'M' };
 /// @brief MeshBlobHeader::type of a StaticMesh.
 inline constexpr std::uint32_t meshBlobTypeStaticMesh{ 1 };
-/// @brief Bumped on every change to the layout or to Vertex / Meshlet; a blob of another version is not read.
-inline constexpr std::uint32_t meshBlobVersion{ 2 };
+/// @brief Bumped on every change to the layout or to Vertex / SkinWeights / Meshlet; a blob of another version is not read.
+inline constexpr std::uint32_t meshBlobVersion{ 3 };
 /// @brief Every array starts at a multiple of this from the blob's start.
 inline constexpr std::size_t meshBlobAlignment{ 16 };
 
@@ -31,7 +31,7 @@ struct MeshBlobHeader
     std::uint32_t meshletCount{ 0 };
     std::uint32_t meshletVertexCount{ 0 };
     std::uint32_t meshletPrimitiveBytes{ 0 }; // 3 per triangle
-    std::uint32_t reserved2{ 0 };
+    std::uint32_t skinWeightCount{ 0 };       // vertexCount for a skinned mesh, else 0
     BoundingSphere bounds;
 };
 static_assert(sizeof(MeshBlobHeader) == 64);
@@ -40,6 +40,7 @@ static_assert(sizeof(MeshBlobHeader) == 64);
 struct MeshBlobLayout
 {
     std::size_t vertices{ 0 };
+    std::size_t skinWeights{ 0 };
     std::size_t indices{ 0 };
     std::size_t meshlets{ 0 };
     std::size_t meshletVertices{ 0 };
@@ -55,7 +56,8 @@ struct MeshBlobLayout
 
 /// @brief The header of a mesh blob, checked: magic, type and version, and a size that holds every array.
 /// @return ErrorCode::DecodeFailed for a short blob or another magic or type, ErrorCode::UnsupportedFormat for
-///         another version, ErrorCode::InvalidData for a size that does not match the counts.
+///         another version, ErrorCode::InvalidData for a size that does not match the counts or a skin weight count
+///         that is neither 0 nor the vertex count.
 [[nodiscard]] auto readMeshBlobHeader(std::span<const std::byte> blob) -> std::expected<MeshBlobHeader, Error>;
 
 /// @brief The mesh a blob holds. The errors of readMeshBlobHeader.

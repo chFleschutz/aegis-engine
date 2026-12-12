@@ -1,3 +1,5 @@
+#include "../assets/skinned_gltf.h"
+
 #include <doctest/doctest.h>
 
 import std;
@@ -32,6 +34,9 @@ constexpr AssetId boxMaterialId{ 0x00000000000000b2 };
 constexpr AssetId cubeId{ 0x00000000000000c0 };
 constexpr AssetId cubeMeshId{ 0x00000000000000c1 };
 constexpr AssetId cubeMaterialId{ 0x00000000000000c2 };
+constexpr AssetId skinnedId{ 0x00000000000000d0 };
+constexpr AssetId rigId{ 0x00000000000000d1 };
+constexpr AssetId bodyMeshId{ 0x00000000000000d2 };
 
 // A component of a game whose asset references are no engine component's.
 struct ClipHolder
@@ -200,6 +205,18 @@ public:
         write("models/cube.obj.meta", assets::writeSidecar(sidecar));
     }
 
+    // models/skinned.gltf (tests/assets/skinned_gltf.h), whose sidecar records the IDs of its skeleton and its mesh.
+    void writeSkinned(std::string_view gltf = skinnedGltf) const
+    {
+        write("models/skinned.gltf", gltf);
+        assets::Sidecar sidecar;
+        sidecar.id = skinnedId;
+        sidecar.importer = "model";
+        sidecar.subAssets.emplace("Skeleton/rig", rigId);
+        sidecar.subAssets.emplace("StaticMesh/body/0", bodyMeshId);
+        write("models/skinned.gltf.meta", assets::writeSidecar(sidecar));
+    }
+
     [[nodiscard]] auto sources() const -> AssetLibrary::Sources
     {
         return { .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = {} };
@@ -242,6 +259,14 @@ auto stableId(world::Registry& registry, world::Entity entity) -> std::uint64_t
 auto contains(const std::vector<std::string>& messages, std::string_view part) -> bool
 {
     return std::ranges::any_of(messages, [part](const std::string& message) { return message.contains(part); });
+}
+
+// 'text' with 'from', which must be in it, replaced by 'to'.
+auto replaced(std::string text, std::string_view from, std::string_view to) -> std::string
+{
+    const auto at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    return text.replace(at, from.size(), to);
 }
 
 // Whether 'mesh' has whole triangles whose indices are all below its positions' count.
@@ -484,6 +509,64 @@ TEST_SUITE("AssetLibrary::load")
         const auto unknown = library.load<assets::CollisionMesh>(AssetId{ 0x0123456789abcdefULL });
         CHECK(unknown.state() == AssetState::Failed);
         CHECK(unknown.slot()->message == "no asset has this ID");
+    }
+
+    TEST_CASE("a skin's skeleton loads by its part's ID without a device")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE_MESSAGE(skeleton.state() == AssetState::Ready, skeleton.slot()->message);
+        CHECK(skeleton->name == "rig");
+        REQUIRE(skeleton->joints.size() == 3);
+        CHECK(skeleton->joints[0].name == "root");
+        CHECK(skeleton->joints[2].parent == 1u);
+        CHECK(skeleton->joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
+        CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get());
+        CHECK(library.database().find(rigId)->type == assets::Skeleton::assetType);
+    }
+
+    TEST_CASE("a skeleton is read from the import cache's entry")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto sources = project.sources();
+        sources.importCache = project.root() / "imported";
+        {
+            auto first = AssetLibrary::create(sources);
+            REQUIRE(first);
+            REQUIRE(first->load<assets::Skeleton>(rigId).state() == AssetState::Ready);
+        }
+        auto library = AssetLibrary::create(sources);
+        REQUIRE(library);
+        const auto cached = library->importCache().loadModel(project.content() / "models/skinned.gltf", library->database().find(skinnedId)->settings);
+        REQUIRE(cached);
+        CHECK(cached->cached);
+        const auto skeleton = library->load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->joints.size() == 3);
+    }
+
+    TEST_CASE("a skeleton fails for a mesh part, a file and a key the model has no skin for, naming what the ID is")
+    {
+        TempProject project;
+        project.writeSkinned(replaced(skinnedGltf, R"("name": "rig")", R"("name": "other")"));
+        auto library = project.library();
+
+        const auto mesh = library.load<assets::Skeleton>(bodyMeshId);
+        CHECK(mesh.state() == AssetState::Failed);
+        CHECK(mesh.slot()->message.contains("'models/skinned.gltf' / StaticMesh/body/0 is a StaticMesh part, not a skeleton"));
+
+        const auto file = library.load<assets::Skeleton>(skinnedId);
+        CHECK(file.state() == AssetState::Failed);
+        CHECK(file.slot()->message.contains("'models/skinned.gltf' is a file, not a skeleton"));
+
+        // The skin is now called "other", so the sidecar's Skeleton/rig names no part
+        const auto renamed = library.load<assets::Skeleton>(rigId);
+        CHECK(renamed.state() == AssetState::Failed);
+        CHECK(renamed.slot()->message.contains("'models/skinned.gltf' has no skeleton 'Skeleton/rig'"));
     }
 
     TEST_CASE("a collision mesh field picks from the mesh parts and loads as a component joins its entity")
@@ -1161,6 +1244,24 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(mesh->positions.size() == 3);
         CHECK(validTriangles(*mesh));
         CHECK(std::ranges::contains(mesh->positions, math::Float3{ 2.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("a loaded skeleton gets the new joints of its model file")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(skeleton->joints[0].name == "root");
+
+        project.write("models/skinned.gltf", replaced(skinnedGltf, R"("name": "root")", R"("name": "hips")"));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, rigId));
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->joints[0].name == "hips");
     }
 }
 

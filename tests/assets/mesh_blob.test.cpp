@@ -72,6 +72,44 @@ TEST_SUITE("assets::MeshBlob")
         CHECK(layout.size >= layout.meshletPrimitives + 3);
     }
 
+    TEST_CASE("a skinned mesh's weights round-trip, after the vertices")
+    {
+        auto mesh = quad();
+        for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+        {
+            const auto joint = static_cast<std::uint16_t>(i);
+            mesh.skinWeights.push_back({ .joints = { joint, 7, 0, 0 }, .weights = { 60000, 5535, 0, 0 } });
+        }
+        const auto blob = assets::writeMeshBlob(mesh, 3);
+        const auto header = assets::readMeshBlobHeader(blob);
+        REQUIRE(header);
+        CHECK(header->skinWeightCount == mesh.vertices.size());
+        const auto layout = assets::meshBlobLayout(*header);
+        CHECK(layout.skinWeights % assets::meshBlobAlignment == 0);
+        CHECK(layout.skinWeights >= layout.vertices + mesh.vertices.size() * sizeof(assets::Vertex));
+        CHECK(layout.indices >= layout.skinWeights + mesh.vertices.size() * sizeof(assets::SkinWeights));
+
+        const auto read = assets::readMeshBlob(blob);
+        REQUIRE(read);
+        CHECK(read->skinWeights == mesh.skinWeights);
+        CHECK(sameBytes(read->vertices, mesh.vertices));
+        CHECK(read->indices == mesh.indices);
+    }
+
+    TEST_CASE("a static mesh has no skin weights in its blob")
+    {
+        const auto blob = assets::writeMeshBlob(quad(), 3);
+        CHECK(assets::readMeshBlobHeader(blob)->skinWeightCount == 0);
+        CHECK(assets::readMeshBlob(blob)->skinWeights.empty());
+    }
+
+    TEST_CASE("a skin weight count other than the vertex count is rejected")
+    {
+        auto mesh = quad();
+        mesh.skinWeights.resize(mesh.vertices.size() - 1);
+        CHECK(assets::readMeshBlob(assets::writeMeshBlob(mesh, 1)).error().code == ErrorCode::InvalidData);
+    }
+
     TEST_CASE("writing the same mesh gives the same bytes")
     {
         const auto mesh = quad();
