@@ -165,11 +165,14 @@ public:
         (void)typeEntry<T>();
     }
 
-    /// @brief Whether any asset type has a slot of 'id' that is ready or failed, or a job of 'id' in flight: what a
-    ///        reload of it would touch.
+    /// @brief Whether any asset type has a slot of 'id' that is ready or failed, or a load in flight fills a slot of
+    ///        'id' (its own, or a part it fills): what a reload of it would touch.
     [[nodiscard]] auto loaded(assets::AssetId id) const -> bool
     {
-        if (std::ranges::any_of(m_inFlight, [id](const auto& entry) { return entry->asset.id == id; }))
+        const auto fills = [id](const auto& entry) {
+            return entry->asset.id == id || std::ranges::contains(entry->fills, id, &TypedAssetId::id);
+        };
+        if (std::ranges::any_of(m_inFlight, fills))
             return true;
         return std::ranges::any_of(m_types, [id](const auto& type) {
             const auto slot = type.second.slots.find(id);

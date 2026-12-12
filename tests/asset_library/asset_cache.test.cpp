@@ -761,6 +761,7 @@ TEST_SUITE("AssetCache::request")
         CHECK(lost.state() == assets::AssetState::Pending);
         CHECK(cache.jobsInFlight() == 1);
         CHECK(cache.pendingCount() == 3);
+        CHECK(cache.loaded(firstPage)); // A reload of a part the book's load fills waits for it
 
         cache.waitForAll();
         CHECK(cache.jobsInFlight() == 0);
