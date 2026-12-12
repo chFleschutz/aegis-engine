@@ -325,7 +325,44 @@ private:
     }
     auto collisionMeshLoader() -> AssetLoader<assets::CollisionMesh>
     {
-        return { .load = [this](AssetId id) { return loadCollisionMesh(id); }, .prepare = [this](AssetId id) { return requestCollisionMesh(id); } };
+        return modelPartLoader<assets::CollisionMesh>(assets::AssetTypeName<assets::StaticMesh>::value, "mesh part",
+            [this](const ModelPartSource& source) { return prepareCollisionMesh(source); });
+    }
+
+    // The loader of T, a part of a model file whose parts of 'type' it loads from ('what' names them in messages), made
+    // by 'prepare' from the model's import (the import cache's entry if there is one): no device, and none of the
+    // model's GPU parts are made. A request prepares it in a job.
+    template<class T, class Prepare>
+    auto modelPartLoader(std::string_view type, std::string_view what, Prepare prepare) -> AssetLoader<T>
+    {
+        return {
+            .load = [this, type, what, prepare](AssetId id) -> Loaded<T> {
+                const auto source = modelPartSource(id, type, what);
+                if (!source)
+                    return std::unexpected{ source.error() };
+                return prepare(*source);
+            },
+            .prepare = [this, type, what, prepare](AssetId id) -> std::expected<AssetJob<T>, std::string> {
+                auto source = modelPartSource(id, type, what);
+                if (!source)
+                    return std::unexpected{ std::move(source.error()) };
+                return AssetJob<T>{
+                    .run = [this, id, prepare, source = std::make_shared<ModelPartSource>(std::move(*source))]() -> std::expected<AssetUpload<T>, std::string> {
+                        auto part = prepare(*source);
+                        if (!part)
+                            return std::unexpected{ std::move(part.error()) };
+                        return AssetUpload<T>{
+                            // A pass-through: 'prepare' made the part
+                            .upload = [this, id, part = std::move(*part)]() -> Loaded<T> {
+                                if (const auto found = uploadEntry(id); !found)
+                                    return std::unexpected{ found.error() };
+                                return part;
+                            },
+                        };
+                    },
+                };
+            },
+        };
     }
 
     // The model files with a loaded asset whose import read one of 'files' (assets::SourceChanges::files), found through
@@ -498,27 +535,6 @@ private:
         };
     }
 
-    auto requestCollisionMesh(AssetId id) -> std::expected<AssetJob<assets::CollisionMesh>, std::string>
-    {
-        auto source = collisionSource(id);
-        if (!source)
-            return std::unexpected{ std::move(source.error()) };
-        return AssetJob<assets::CollisionMesh>{
-            .run = [this, id, source = std::make_shared<CollisionSource>(std::move(*source))]() -> std::expected<AssetUpload<assets::CollisionMesh>, std::string> {
-                auto collision = prepareCollisionMesh(source->part, source->owner, source->ownerPath, source->sidecar);
-                if (!collision)
-                    return std::unexpected{ std::move(collision.error()) };
-                return AssetUpload<assets::CollisionMesh>{
-                    .upload = [this, id, collision = std::move(*collision)]() -> Loaded<assets::CollisionMesh> {
-                        if (const auto found = uploadEntry(id); !found)
-                            return std::unexpected{ found.error() };
-                        return uploadCollisionMesh(collision);
-                    },
-                };
-            },
-        };
-    }
-
     // Loads the model file the part 'id' belongs to, which fills the slots of all its parts (AssetLoaderContext::loadPart).
     auto loadOwner(AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>
     {
@@ -580,21 +596,8 @@ private:
         return clip;
     }
 
-    // A mesh part's triangles, read from its model's import (the import cache's entry if there is one) and found by
-    // the key its StaticMesh has: no device, and none of the model's GPU parts are made.
-    auto loadCollisionMesh(AssetId id) -> Loaded<assets::CollisionMesh>
-    {
-        const auto source = collisionSource(id);
-        if (!source)
-            return std::unexpected{ source.error() };
-        auto collision = prepareCollisionMesh(source->part, source->owner, source->ownerPath, source->sidecar);
-        if (!collision)
-            return std::unexpected{ std::move(collision.error()) };
-        return uploadCollisionMesh(std::move(*collision));
-    }
-
-    // What prepareCollisionMesh reads: copies of the mesh part's entry, its model file's and its sidecar.
-    struct CollisionSource
+    // What a model part's loader reads (see modelPartLoader): copies of the part's entry, its model file's and its sidecar.
+    struct ModelPartSource
     {
         assets::AssetEntry part;
         assets::AssetEntry owner;
@@ -602,45 +605,59 @@ private:
         assets::Sidecar sidecar;
     };
 
-    auto collisionSource(AssetId id) const -> std::expected<CollisionSource, std::string>
+    auto modelPartSource(AssetId id, std::string_view type, std::string_view what) const -> std::expected<ModelPartSource, std::string>
     {
         const auto* found = m_database.find(id);
         if (!found)
             return std::unexpected{ "no asset has this ID" };
         const auto& part = *found;
         if (part.key.empty())
-            return std::unexpected{ std::format("'{}' is a file, not a mesh part", part.path) };
-        if (part.type != assets::AssetTypeName<assets::StaticMesh>::value)
-            return std::unexpected{ std::format("'{}' / {} is a {} part, not a mesh part", part.path, part.key, part.type) };
+            return std::unexpected{ std::format("'{}' is a file, not a {}", part.path, what) };
+        if (part.type != type)
+            return std::unexpected{ std::format("'{}' / {} is a {} part, not a {}", part.path, part.key, part.type, what) };
         const auto ownerId = m_database.find(part.root, part.path);
         const auto* owner = ownerId ? m_database.find(*ownerId) : nullptr;
         if (!owner || !isModelFile(*owner))
             return std::unexpected{ std::format("'{}' is not a model file", part.path) };
-        return CollisionSource{ .part = part, .owner = *owner, .ownerPath = m_database.absolutePath(*owner), .sidecar = readModelSidecar(*owner).sidecar };
+        return ModelPartSource{ .part = part, .owner = *owner, .ownerPath = m_database.absolutePath(*owner), .sidecar = readModelSidecar(*owner).sidecar };
     }
 
-    // The whole load of the mesh part 'part' of the model file 'owner' at 'ownerPath', whose sidecar is 'sidecar': a
-    // collision mesh has no GPU objects.
-    auto prepareCollisionMesh(assets::AssetEntry part, assets::AssetEntry owner, std::filesystem::path ownerPath, const assets::Sidecar& sidecar) const
-        -> Prepared<std::shared_ptr<assets::CollisionMesh>>
+    // The import of the model file of 'source' and the keys the library gives its parts.
+    struct ImportedParts
     {
-        auto imported = m_importCache.loadModel(ownerPath, owner.settings, m_jobs);
+        assets::ModelData model;
+        detail::ModelPartKeys keys;
+    };
+
+    auto importParts(const ModelPartSource& source) const -> Prepared<ImportedParts>
+    {
+        auto imported = m_importCache.loadModel(source.ownerPath, source.owner.settings, m_jobs);
         if (!imported)
             return std::unexpected{ assets::describe(imported.error()) };
         // The keys loadModel gives the parts, named by its sidecar's settings as it reads them
-        assets::SubAssetKeys keys{ sidecar.settings.strictNames };
+        assets::SubAssetKeys keys{ source.sidecar.settings.strictNames };
         auto imageKeys = assets::embeddedImageKeys(imported->model, keys);
         if (!imageKeys)
             return std::unexpected{ assets::describe(imageKeys.error()) };
         auto partKeys = detail::modelPartKeys(*imageKeys, detail::modelShape(imported->model), keys);
         if (!partKeys)
             return std::unexpected{ assets::describe(partKeys.error()) };
-        for (std::size_t i = 0; i < partKeys->meshes.size(); ++i)
+        return ImportedParts{ .model = std::move(imported->model), .keys = std::move(*partKeys) };
+    }
+
+    // A mesh part's triangles, found by the key its StaticMesh has.
+    auto prepareCollisionMesh(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::CollisionMesh>>
+    {
+        const auto imported = importParts(source);
+        if (!imported)
+            return std::unexpected{ imported.error() };
+        const auto& meshKeys = imported->keys.meshes;
+        for (std::size_t i = 0; i < meshKeys.size(); ++i)
         {
-            const auto primitive = std::ranges::find(partKeys->meshes[i], part.key);
-            if (primitive == partKeys->meshes[i].end())
+            const auto primitive = std::ranges::find(meshKeys[i], source.part.key);
+            if (primitive == meshKeys[i].end())
                 continue;
-            const auto& mesh = imported->model.meshes[i].primitives[static_cast<std::size_t>(primitive - partKeys->meshes[i].begin())].mesh;
+            const auto& mesh = imported->model.meshes[i].primitives[static_cast<std::size_t>(primitive - meshKeys[i].begin())].mesh;
             auto collision = std::make_shared<assets::CollisionMesh>();
             collision->positions.reserve(mesh.vertices.size());
             for (const auto& vertex : mesh.vertices)
@@ -648,13 +665,7 @@ private:
             collision->indices = mesh.indices;
             return collision;
         }
-        return std::unexpected{ std::format("'{}' has no mesh '{}'", part.path, part.key) };
-    }
-
-    // A pass-through: prepareCollisionMesh made the collision mesh.
-    static auto uploadCollisionMesh(std::shared_ptr<assets::CollisionMesh> collision) -> Loaded<assets::CollisionMesh>
-    {
-        return collision;
+        return std::unexpected{ std::format("'{}' has no mesh '{}'", source.part.path, source.part.key) };
     }
 
     // A scene file, or a model file's scene, read against the types loadScene was given.
