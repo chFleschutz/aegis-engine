@@ -257,6 +257,8 @@ void UiCanvasSystem::routeInput(world::Registry& registry)
         std::visit([&registry](auto& each) { registry.events().emit(std::move(each)); }, event);
     m_input->consumed = { .pointerConsumed = routed.pointerConsumed, .keyboardConsumed = routed.keyboardConsumed };
     m_input->target = nullptr;
+    if (m_input->routed)
+        m_input->routed();
 }
 
 void UiCanvasSystem::build(UiCanvas& canvas, const serialize::UiDocument& document)

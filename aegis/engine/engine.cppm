@@ -639,7 +639,8 @@ private:
     void captureInput();
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
     ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
-    ///        view that shows the game ('views', as updateCameraAspect picks it).
+    ///        view that shows the game ('views', as updateCameraAspect picks it). A frame from the platform's input
+    ///        captures what the canvases consume once they routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);

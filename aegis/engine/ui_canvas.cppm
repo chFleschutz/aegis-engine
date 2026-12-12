@@ -143,8 +143,9 @@ struct CanvasInputResult
 [[nodiscard]] auto controlPath(const ui::Control& control) -> std::string;
 
 /// @brief The game's input for one world's canvases this frame, and what they consumed. The engine fills it before the
-///        worlds update and keeps what the canvases consumed from the scripts (Shell::inputCapture's merge); the canvas
-///        system of the world it names routes it (routeCanvasInput) and emits the events.
+///        worlds update; the canvas system of the world it names routes it (routeCanvasInput), emits the events and
+///        calls 'routed', with which the engine keeps what the canvases consumed from that update's scripts
+///        (Shell::inputCapture's merge).
 struct CanvasInput
 {
     /// @brief The world whose canvases take the input this frame (the shown world, when it plays), by its registry;
@@ -157,6 +158,9 @@ struct CanvasInput
     /// @brief What the canvases consumed when they last took input (its events stay empty); the engine clears it in a
     ///        frame in which no canvas takes input.
     CanvasInputResult consumed;
+    /// @brief Called by the canvas system once it routed the frame and set 'consumed', before the scripts of its world
+    ///        update, so they don't see this frame's input that a canvas took; empty for none.
+    std::function<void()> routed;
 };
 
 /// @brief Registers UiCanvas (see world::registerComponent), so a scene file saves it and the editor shows it.
