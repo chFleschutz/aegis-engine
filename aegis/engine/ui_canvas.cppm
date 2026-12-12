@@ -1,9 +1,9 @@
-// aegis.engine:ui_canvas: UI documents on screen (docs/adr/0016-own-retained-ui-for-games-and-editor.md). The UiCanvas
+// aegis.game:ui_canvas: UI documents on screen (docs/adr/0016-own-retained-ui-for-games-and-editor.md). The UiCanvas
 // component names a UI document, the canvas system makes its control tree, and the engine lays the trees out and draws
 // them on every main view through the canvas pass. The engine also routes the game's input to the canvases of the world
 // it shows (routeCanvasInput), and the canvas system turns what the controls did into world events for scripts (the
 // ControlPressed family). aegis.ui stays free of the world; the engine joins the two.
-export module aegis.engine:ui_canvas;
+export module aegis.game:ui_canvas;
 
 import std;
 import aegis.asset_library;

@@ -1,15 +1,10 @@
+// aegis.engine: the engine as the launcher, the editor and the tests see it: Engine, its shells and how it presents
+// a frame. It re-exports aegis.game, what a game sees of it (GameContext, which Engine implements).
 export module aegis.engine;
 
 import std;
-export import aegis.asset_library;
 export import aegis.assets;
-export import aegis.audio;
-export import aegis.reflect;
-export import aegis.scene_description;
-export import aegis.world;
-import aegis.core;
-import aegis.math;
-import aegis.physics;
+export import aegis.game;
 import aegis.serialize;
 import aegis.platform;
 import aegis.render_bridge;
@@ -17,11 +12,7 @@ import aegis.render_graph;
 import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
-import aegis.scripting;
-import aegis.ui;
 import aegis.ui.render;
-
-export import :ui_canvas;
 
 namespace aegis
 {
@@ -92,33 +83,11 @@ struct AppDesc
     std::vector<ShellOption> shellOptions;
 };
 
-enum class EngineErrorCode
-{
-    InvalidArguments,
-    WindowFailed,
-    DeviceFailed,
-    RendererFailed,
-    AssetsFailed,
-    TypesFailed,
-    FrameGraphFailed,
-    SceneFailed,
-    ProjectFailed,
-    AudioFailed,
-};
-
-struct EngineError
-{
-    EngineErrorCode code;
-    std::string message;
-};
-
 /// @brief What 'main' returns: run() succeeded, run() or Engine::create failed (an error, a failed
 ///        screenshot or a validation error), or the command line was wrong. 'aegis-test' uses the same codes.
 inline constexpr int exitSuccess{ 0 };
 inline constexpr int exitFailure{ 1 };
 inline constexpr int exitUsage{ 2 };
-
-[[nodiscard]] auto describe(const EngineError& error) -> std::string;
 
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
 ///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
@@ -149,30 +118,6 @@ inline constexpr int exitUsage{ 2 };
 [[nodiscard]] auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>;
 
 class Engine;
-
-/// @brief A game as the launcher sees it. AEGIS_GAME_MODULE (`aegis/launch/game_module.h`) defines the one
-///        function that returns it; the launcher (`<Game>` and `<Game>-Editor`, see aegis_add_game) calls it.
-struct GameModule
-{
-    /// @brief The game's name, also the window title.
-    std::string_view name;
-    /// @brief The scene file the launcher loads after onStartup, by its path in the project; empty for none.
-    ///        --scene replaces it.
-    std::string_view startupScene;
-    /// @brief Registers the game's components and scripts in the engine's types; null for none.
-    auto (*registerTypes)(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>{ nullptr };
-    /// @brief Adds the game's systems to each world, after the engine's (Engine::setWorldSetup); null for none.
-    auto (*setupWorld)(Engine& engine, world::World& world) -> void{ nullptr };
-    /// @brief Runs once the engine is created and the types are registered, e.g. to load the first scene;
-    ///        null for none.
-    auto (*onStartup)(Engine& engine) -> std::expected<void, EngineError>{ nullptr };
-    /// @brief Declares the passes that render a main view's scene into "Final"; null for the engine's
-    ///        (render_passes::addScenePasses). Shadow views always get the engine's (render_passes::addShadowPasses), and so does a main view's "DirectionalShadowMap" (render_passes::addDirectionalShadowMapPass). A game adds its passes around those (calling addScenePasses itself) or
-    ///        replaces them; the shell's passes and the output passes (UI, present) follow (buildFrameGraph). Runs on
-    ///        every rebuild of the frame graph, once per main view in its scope ('view'): it only declares passes and keeps
-    ///        no state.
-    auto (*buildGraph)(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) -> void{ nullptr };
-};
 
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
 struct InputCapture
@@ -398,7 +343,7 @@ public:
     ///        of the views the UI makes applies from the next frame, so the graph's textures the UI shows stay valid
     ///        until they are drawn. Keep an extent steady while a panel is being dragged.
     [[nodiscard]] virtual auto renderViews() const -> std::vector<RenderView> { return {}; }
-    /// @brief Declares the shell's passes for one main view ('view'), after the game's (GameModule::buildGraph) and
+    /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and
     ///        before the output passes (UI, present), so they can draw onto the view's "Final", such as the editor's
     ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
     ///        changing): it only declares passes and keeps no state.
@@ -421,7 +366,7 @@ private:
     const Engine* m_engine{ nullptr }; // From onStartup
 };
 
-/// @brief Declares the passes that render the scene, in place of the engine's (GameModule::buildGraph).
+/// @brief Declares the passes that render the scene, in place of the engine's (Engine::setGraphBuild).
 using GraphBuild = std::function<void(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)>;
 
 /// @brief What the canvas passes (ui::CanvasPass) draw from: both belong to whoever builds the graph and outlive it.
@@ -445,7 +390,36 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
 ///        are left to the shell's onStartup.
 [[nodiscard]] auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>;
 
-class Engine
+/// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
+///        editor::runGame installs the editor's shell.
+struct LaunchFlavor
+{
+    /// @brief What --help says the executable is.
+    std::string overview;
+    /// @brief The shell's options, for the help text.
+    std::span<const OptionHelp> shellOptions;
+    /// @brief Checks the shell's options before the engine starts, so a bad one fails at once (the shell reads them
+    ///        again in its onStartup); null rejects any (rejectShellOptions).
+    std::function<std::expected<void, EngineError>(std::span<const ShellOption> options)> checkShellOptions;
+    /// @brief The shell to install before the game's onStartup; null keeps GameShell.
+    std::function<std::unique_ptr<Shell>()> createShell;
+    /// @brief Runs once the startup scene file (GameModule::startupScene, or --scene) has loaded, with its ID; null
+    ///        for nothing.
+    std::function<void(assets::AssetId scene)> onStartupScene;
+};
+
+/// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
+///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
+///        creates the engine and the flavor's shell, registers the game's types and world setup, runs its onStartup,
+///        loads its startup scene and runs the engine. A failure is logged.
+/// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
+///         Engine::run's.
+[[nodiscard]] auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const LaunchFlavor& flavor) -> int;
+
+/// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
+///        game. A game sees it as its GameContext.
+class Engine final : public GameContext
 {
 public:
     static constexpr std::uint32_t FRAMES_IN_FLIGHT{ aegis::renderer::Renderer::maxFramesInFlight };
@@ -465,7 +439,7 @@ public:
 
     /// @brief The registered components and scripts, the built-in ones included. Register a game's
     ///        components (world::registerComponent) and scripts (scripting::registerScript) here before loadScene.
-    [[nodiscard]] auto types() -> reflect::TypeRegistry& { return m_types; }
+    [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
     /// @brief Starts the shell, builds the frame graph (buildFrameGraph) and runs until the window closes or
     ///        AppDesc::frames have rendered.
@@ -475,17 +449,17 @@ public:
 
     /// @brief The audio every world plays through: a device when windowed, none when headless (the mix advances by
     ///        frame time; see audio::AudioEngine::Desc::device). Its stats count the sounds started and playing.
-    [[nodiscard]] auto audio() -> audio::AudioEngine& { return *m_platform->audio; }
+    [[nodiscard]] auto audio() -> audio::AudioEngine& override { return *m_platform->audio; }
 
     /// @brief Finds assets by path and loads them by ID.
-    [[nodiscard]] auto assets() -> AssetLibrary& { return *m_assets; }
+    [[nodiscard]] auto assets() -> AssetLibrary& override { return *m_assets; }
 
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph the engine builds shares.
     [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return m_presentation->pipelines(); }
 
     /// @brief The main world: scenes load into it (loadScene), and it renders unless the shell renders another
     ///        (FrameContext::render). It exists from create() on and is never destroyed.
-    [[nodiscard]] auto world() -> world::World& { return *m_mainWorld; }
+    [[nodiscard]] auto world() -> world::World& override { return *m_mainWorld; }
 
     /// @brief A new, empty world beside the main one (a play-in-editor copy, a menu beside a level), with the engine's
     ///        systems and the game's (setWorldSetup), a clock of its own (a fixed step when headless) and instances
@@ -502,21 +476,14 @@ public:
     ///        scene loads; the launcher sets GameModule::setupWorld.
     void setWorldSetup(std::function<void(world::World& world)> setup);
 
-    /// @brief Replaces the passes that render the scene with the game's (see GameModule::buildGraph, which the
-    ///        launcher sets); empty for the engine's. Set it before run(), which builds the frame graph.
+    /// @brief Replaces the passes that render the scene with the game's: once per main view, on every rebuild of the
+    ///        frame graph, it declares the passes that render the view's scene into "Final" (buildFrameGraph); empty for
+    ///        the engine's (render_passes::addScenePasses). A game sets it from its onStartup, in a file that imports
+    ///        aegis.engine (see GameContext). Set it before run(), which builds the frame graph.
     void setGraphBuild(GraphBuild build) { m_graphBuild = std::move(build); }
 
-    /// @brief Replaces the main world's entities with a scene from a description. The assets it requested load in the
-    ///        background, as for the scene file overload. It begins with its next update.
-    /// @tparam T Description of the scene (Derived from SceneDescription)
-    template<SceneDescriptionDerived T, typename... Args>
-    void loadScene(Args&&... args)
-    {
-        newScene();
-        T description{ std::forward<Args>(args)... };
-        SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
-        description.initialize(context);
-    }
+    /// @brief A scene from a description (GameContext::loadScene), beside the scene file overload below.
+    using GameContext::loadScene;
 
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
     ///        and scripts the file gives them. Register the game's types first (types()). It returns once the entities
@@ -526,7 +493,7 @@ public:
     ///        see every asset and entity. The world begins with its next update.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
-    [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError>;
+    [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
@@ -536,7 +503,7 @@ public:
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
     ///        more (AssetLibrary::collect): what only the old scene used. It begins with its next update.
-    void newScene();
+    void newScene() override;
 
     /// @brief Sets the window's title; headless, nothing.
     void setTitle(std::string_view title);
@@ -558,7 +525,7 @@ public:
     void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
 
     /// @brief Ends run() after this frame, without asking the shell (Shell::canClose).
-    void quit() { m_quit = true; }
+    void quit() override { m_quit = true; }
 
     /// @brief The last frame's image of the view 'name' (FrameContext::views) as RGBA8 rows, its "Final" rounded,
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.

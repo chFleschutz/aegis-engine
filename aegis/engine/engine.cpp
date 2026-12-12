@@ -203,11 +203,6 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError
     return EngineError{ .code = code, .message = std::move(message) };
 }
 
-auto describe(const EngineError& error) -> std::string
-{
-    return error.message;
-}
-
 auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
 {
     AppDesc desc;

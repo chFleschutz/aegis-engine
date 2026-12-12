@@ -1,15 +1,18 @@
 // aegis.game: what a game's code uses, in one import.
 //
-// The engine as a game sees it (Engine, GameModule), the world and its components, scripts, physics, reflection, the
-// asset library and assets, scene descriptions and their defaults, UI controls, math and logging. A game's sources write
-// `import aegis.game;`; the launcher, the editor and the tests import the modules they use themselves.
+// The engine as a game sees it (GameContext, GameModule, runGame), the world and its components, scripts, physics,
+// audio, reflection, the asset library and asset data, scene descriptions and their defaults, UI controls and canvases,
+// math and logging. A game's sources write `import aegis.game;`. Nothing here names the device or the frame graph, so an
+// edit to the render modules rebuilds no game: the launcher, the editor and the tests import aegis.engine, which
+// re-exports this module, for the render API.
 export module aegis.game;
 
+import std;
 export import aegis.asset_library;
 export import aegis.assets.data;
+export import aegis.audio;
 export import aegis.core;
 export import aegis.defaults;
-export import aegis.engine;
 export import aegis.math;
 export import aegis.physics;
 export import aegis.reflect;
@@ -17,3 +20,109 @@ export import aegis.scene_description;
 export import aegis.scripting;
 export import aegis.ui;
 export import aegis.world;
+
+export import :ui_canvas;
+
+export namespace aegis
+{
+enum class EngineErrorCode
+{
+    InvalidArguments,
+    WindowFailed,
+    DeviceFailed,
+    RendererFailed,
+    AssetsFailed,
+    TypesFailed,
+    FrameGraphFailed,
+    SceneFailed,
+    ProjectFailed,
+    AudioFailed,
+};
+
+struct EngineError
+{
+    EngineErrorCode code;
+    std::string message;
+};
+
+[[nodiscard]] auto describe(const EngineError& error) -> std::string;
+
+/// @brief What a game sees of the engine (the glossary's Game context): the launcher passes the engine as one to the
+///        game's onStartup and setupWorld (GameModule). It grows only when a game needs more.
+/// @note A game that wants its own passes imports aegis.engine in one file and, from onStartup, casts its context to
+///       the Engine it is (`static_cast<Engine&>(context)`) to reach the render API (Engine::setGraphBuild).
+class GameContext
+{
+public:
+    GameContext(const GameContext&) = delete;
+    GameContext(GameContext&&) = delete;
+
+    auto operator=(const GameContext&) -> GameContext& = delete;
+    auto operator=(GameContext&&) -> GameContext& = delete;
+
+    /// @brief The main world: scenes load into it (loadScene). It exists for the engine's lifetime.
+    [[nodiscard]] virtual auto world() -> world::World& = 0;
+    /// @brief Finds assets by path and loads them by ID.
+    [[nodiscard]] virtual auto assets() -> AssetLibrary& = 0;
+    /// @brief The registered components and scripts, the built-in ones and the game's (GameModule::registerTypes).
+    [[nodiscard]] virtual auto types() -> reflect::TypeRegistry& = 0;
+    /// @brief The audio every world plays through.
+    [[nodiscard]] virtual auto audio() -> audio::AudioEngine& = 0;
+
+    /// @brief Replaces the main world's entities with a scene from a description. The assets it requested load in the
+    ///        background, as for the scene file overload. It begins with its next update.
+    /// @tparam T Description of the scene (Derived from SceneDescription)
+    template<SceneDescriptionDerived T, typename... Args>
+    void loadScene(Args&&... args)
+    {
+        newScene();
+        T description{ std::forward<Args>(args)... };
+        SceneContext context{ .scene = world(), .types = types(), .assets = assets() };
+        description.initialize(context);
+    }
+
+    /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
+    ///        and scripts the file gives them. Register the game's types first. It returns once the entities exist:
+    ///        the assets they reference are requested and publish at the frame's safe point as they finish, and until
+    ///        then their users skip them. The world begins with its next update.
+    /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
+    ///         then empty.
+    [[nodiscard]] virtual auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> = 0;
+
+    /// @brief Ends the run after this frame.
+    virtual void quit() = 0;
+
+protected:
+    GameContext() = default;
+    ~GameContext() = default;
+
+    /// @brief Empties the main world for a new scene that has no file yet (what loadScene starts with).
+    virtual void newScene() = 0;
+};
+
+/// @brief A game as the launcher sees it. AEGIS_GAME_MODULE (`aegis/launch/game_module.h`) defines the one
+///        function that returns it; the launcher (`<Game>` and `<Game>-Editor`, see aegis_add_game) hands it to runGame
+///        (or, in the editor flavor, editor::runGame).
+struct GameModule
+{
+    /// @brief The game's name, also the window title.
+    std::string_view name;
+    /// @brief The scene file the launcher loads after onStartup, by its path in the project; empty for none.
+    ///        --scene replaces it.
+    std::string_view startupScene;
+    /// @brief Registers the game's components and scripts in the engine's types; null for none.
+    auto (*registerTypes)(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>{ nullptr };
+    /// @brief Adds the game's systems to each world, after the engine's; null for none.
+    auto (*setupWorld)(GameContext& context, world::World& world) -> void{ nullptr };
+    /// @brief Runs once the engine is created and the types are registered, e.g. to load the first scene;
+    ///        null for none.
+    auto (*onStartup)(GameContext& context) -> std::expected<void, EngineError>{ nullptr };
+};
+
+/// @brief The runtime flavor's launcher: parses the command line, creates the engine with its GameShell and runs 'game'
+///        in it, after its types, its onStartup and its startup scene (or the scene --scene names). 'configuredProject'
+///        is the project folder compiled into a development build (AEGIS_GAME_PROJECT_DIR), empty for none: --project
+///        and `project/` beside the executable come first.
+/// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
+[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject = {}) -> int;
+}

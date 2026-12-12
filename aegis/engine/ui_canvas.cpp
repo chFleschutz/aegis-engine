@@ -1,4 +1,4 @@
-module aegis.engine;
+module aegis.game;
 
 import std;
 import aegis.asset_library;
