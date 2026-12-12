@@ -487,7 +487,11 @@ private:
             cache.fail<T>(id, loaded.error(), std::move(fallback), loader->logFailures);
             return std::move(loaded.error());
         };
-        entry->job = m_jobs->submit([result, run = std::move(job.run)] { *result = run(); });
+        // What the job logs is about 'id', on a worker or on a thread that runs it while it waits
+        entry->job = m_jobs->submit([result, id, run = std::move(job.run)] {
+            const log::SubjectScope subject{ log::Subject::asset(id.value) };
+            *result = run();
+        });
         m_inFlight.push_back(std::move(entry));
         return assets::AssetRef<T>{ id, slot };
     }
