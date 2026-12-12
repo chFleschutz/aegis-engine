@@ -23,6 +23,11 @@ import aegis.ui.render;
 
 export import :ui_canvas;
 
+namespace aegis
+{
+class CanvasFrameBuilder; // The engine's own (:canvas_frames)
+}
+
 export namespace aegis
 {
 class Presentation;

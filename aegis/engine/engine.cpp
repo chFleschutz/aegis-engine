@@ -17,6 +17,7 @@ import aegis.render_passes;
 import aegis.scripting;
 import aegis.ui;
 import aegis.ui.render;
+import :canvas_frames;
 
 namespace aegis
 {

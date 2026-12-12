@@ -41,6 +41,7 @@ target_link_libraries(
 target_sources(
     aegis-engine
     PRIVATE
+        canvas_frames.cpp
         engine.cpp
         presentation.cpp
         project_file.cpp
@@ -50,6 +51,7 @@ target_sources(
     PUBLIC
         FILE_SET CXX_MODULES
             FILES
+                canvas_frames.cppm
                 engine.cppm
                 game.cppm
                 project_file.cppm
