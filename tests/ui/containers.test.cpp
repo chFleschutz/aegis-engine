@@ -203,3 +203,24 @@ TEST_SUITE("ui::Center")
         checkRect(a, 80.0f, 40.0f, 40.0f, 20.0f);
     }
 }
+
+TEST_SUITE("ui::Control::placesChildren")
+{
+    TEST_CASE("is true for the containers and false for the other built-in controls")
+    {
+        CHECK(Row{}.placesChildren());
+        CHECK(Column{}.placesChildren());
+        CHECK(Grid{}.placesChildren());
+        CHECK(Margin{}.placesChildren());
+        CHECK(Center{}.placesChildren());
+
+        CHECK_FALSE(Control{}.placesChildren());
+        CHECK_FALSE(Label{}.placesChildren());
+        CHECK_FALSE(Button{}.placesChildren());
+        CHECK_FALSE(CheckBox{}.placesChildren());
+        CHECK_FALSE(Slider{}.placesChildren());
+        CHECK_FALSE(Box{}.placesChildren());
+        CHECK_FALSE(TextureRect{}.placesChildren());
+        CHECK_FALSE(ProgressBar{}.placesChildren());
+    }
+}
