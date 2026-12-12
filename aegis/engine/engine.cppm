@@ -478,8 +478,10 @@ public:
 
     /// @brief Replaces the passes that render the scene with the game's: once per main view, on every rebuild of the
     ///        frame graph, it declares the passes that render the view's scene into "Final" (buildFrameGraph); empty for
-    ///        the engine's (render_passes::addScenePasses). A game sets it from its onStartup, in a file that imports
-    ///        aegis.engine (see GameContext). Set it before run(), which builds the frame graph.
+    ///        the engine's (render_passes::addScenePasses). Shadow views and a main view's "DirectionalShadowMap" always
+    ///        get the engine's passes; a game adds its passes around addScenePasses (calling it itself) or replaces it,
+    ///        and keeps no state in it. A game sets it from its onStartup, in a file that imports aegis.engine (see
+    ///        GameContext). Set it before run(), which builds the frame graph.
     void setGraphBuild(GraphBuild build) { m_graphBuild = std::move(build); }
 
     /// @brief A scene from a description (GameContext::loadScene), beside the scene file overload below.
