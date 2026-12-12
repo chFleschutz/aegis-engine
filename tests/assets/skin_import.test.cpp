@@ -185,6 +185,30 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(weightsAt(*model, { 0, 2, 0 }).joints == Slots{ 2, 2, 0, 0 });
     }
 
+    TEST_CASE("a node that skins a mesh with a second skin names the skeleton its weights index")
+    {
+        LogCapture log;
+        // Node 5, "copy", skins the mesh with a skin of root alone
+        auto text = skinned(R"("joints": [3, 1, 2] } ])", R"("joints": [3, 1, 2] }, { "name": "other", "joints": [1] } ])");
+        const auto replace = [&text](std::string_view from, std::string_view to) {
+            const auto at = text.find(from);
+            REQUIRE(at != std::string::npos);
+            text.replace(at, from.size(), to);
+        };
+        replace(R"({ "name": "helper", "children": [3] })", R"({ "name": "helper", "children": [3] }, { "name": "copy", "mesh": 0, "skin": 1 })");
+        replace(R"("nodes": [0, 1] })", R"("nodes": [0, 1, 5] })");
+        const auto model = import(text);
+        REQUIRE(model);
+        CHECK(log.mentions("skinned with skins 0 and 1"));
+        REQUIRE(model->skeletons.size() == 2);
+        const auto copy = std::ranges::find(model->nodes, std::string{ "copy" }, &assets::ModelNode::name);
+        REQUIRE(copy != model->nodes.end());
+        CHECK(copy->skeleton == 0u);
+        // The weights are measured against the first skin's joints only
+        CHECK(model->skeletons[1].joints.at(0).radius == 0.0f);
+        CHECK(model->skeletons[0].joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
+    }
+
     TEST_CASE("a joint outside the imported scene is an error")
     {
         const auto model = import(skinned(R"("scenes": [ { "nodes": [0, 1] } ])", R"("scenes": [ { "nodes": [0] } ])"));

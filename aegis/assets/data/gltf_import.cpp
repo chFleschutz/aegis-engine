@@ -224,7 +224,7 @@ public:
                     return std::unexpected{ mesh.error() };
                 out.mesh = *mesh;
                 if (node.skinIndex)
-                    out.skeleton = m_skins[*node.skinIndex]->skeleton;
+                    out.skeleton = m_skins[*m_meshSkins[*node.meshIndex]]->skeleton; // The one its weights index
             }
             m_model.nodes.push_back(std::move(out));
         }
@@ -493,7 +493,7 @@ private:
             if (!meshSkin)
                 meshSkin = skin;
             else if (*meshSkin != skin)
-                log::warn("glTF mesh {} is skinned with skins {} and {}; its weights are read for skin {}: '{}'", *node.meshIndex, *meshSkin, skin, *meshSkin, m_name);
+                log::warn("glTF mesh {} is skinned with skins {} and {}; its weights are read for skin {}, whose skeleton both nodes name: '{}'", *node.meshIndex, *meshSkin, skin, *meshSkin, m_name);
         }
 
         m_skins.assign(m_gltf.skins.size(), std::nullopt);

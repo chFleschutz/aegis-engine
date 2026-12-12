@@ -167,7 +167,8 @@ struct ModelData
 ///       through textures with different samplers.
 ///       Skins: the skins the scene's meshes are skinned with become ModelData::skeletons, their joints reordered so a
 ///       parent precedes its children and the JOINTS_n indices remapped to that order. A mesh's weights are read for the
-///       skin of the first node that skins it (a warning if another node skins it with another one); a mesh no node skins
+///       skin of the first node that skins it (a warning if another node skins it with another one,
+///       and that node names the first skin's skeleton too); a mesh no node skins
 ///       imports static. A primitive with more than one JOINTS_n set keeps each vertex's four largest weights (a warning).
 /// @return ErrorCode::DecodeFailed if the document cannot be parsed, ErrorCode::UnsupportedFormat for an
 ///         unsupported topology, ErrorCode::InvalidData for inconsistent data (no scenes, a missing node,
