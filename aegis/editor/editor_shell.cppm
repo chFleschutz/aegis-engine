@@ -3,6 +3,7 @@ import std;
 import aegis.core;
 import aegis.editor.core;
 import aegis.engine;
+import aegis.math;
 import aegis.world;
 import :actions;
 import :palette;
@@ -58,8 +59,14 @@ public:
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs).
     void onFrame(FrameContext& frame) override;
     /// @brief The input the editor's UI or the viewport's camera uses (as of the last frame); the game doesn't see it.
-    ///        While the game has the input (the focused viewport, in play), only an editor chord's key until it is released.
+    ///        While the game has the input (the focused viewport, in play), only an editor chord's key until it is released;
+    ///        in play without it, all of it, so neither the scripts nor the canvases get any.
     [[nodiscard]] auto inputCapture() const -> InputCapture override;
+    /// @brief While the game has the input, the cursor on the viewport's image in the pixels of the view it shows
+    ///        (Viewport::viewCursor); otherwise none, so the canvases get no pointer, as the game gets no input.
+    [[nodiscard]] auto gameCursor() const -> std::optional<math::Float2> override;
+    /// @brief In play mode always; in edit mode while the viewport's "Show UI" is on.
+    [[nodiscard]] auto showsCanvases() const -> bool override;
     /// @brief The viewport's view while it is open: the editor camera at the panel's settled size.
     [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.

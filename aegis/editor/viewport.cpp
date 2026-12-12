@@ -210,10 +210,20 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
             acceptDrop(editor, frame, rect);
         }
         drawContextMenus(actions, editor, frame);
+
+        // Mapped onto the view the image shows (stretched while a new size settles), whose pixels the canvases lay out in
+        m_viewCursor.reset();
+        if (m_hovered && !ImGui::IsAnyItemHovered() && !frame.views.empty())
+        {
+            const auto extent = frame.views.front().extent;
+            m_viewCursor = cursorInView({ cursor.x, cursor.y }, { rect.x, rect.y }, { rect.width, rect.height },
+                { static_cast<float>(extent.x), static_cast<float>(extent.y) });
+        }
     }
     else
     {
         m_imageRect.reset();
+        m_viewCursor.reset();
         m_hovered = false;
         m_focused = false;
         m_flying = m_orbiting = m_panning = false;
@@ -527,6 +537,11 @@ void Viewport::drawToolbar(EditorContext& editor, const Rect& rect)
     if (theme::iconButton(showIcons ? theme::icons::shown : theme::icons::hidden, "icons"))
         showIcons = !showIcons;
     ImGui::SetItemTooltip("Light and camera icons: %s, click to %s them", showIcons ? "shown" : "hidden", showIcons ? "hide" : "show");
+    ImGui::SameLine();
+    if (theme::iconButton(theme::icons::canvases, "canvases", m_showCanvases))
+        m_showCanvases = !m_showCanvases;
+    ImGui::SetItemTooltip("Show UI: the game's canvases are %s in edit mode, click to %s them. Play mode always shows them.", m_showCanvases ? "shown" : "hidden",
+        m_showCanvases ? "hide" : "show");
 }
 
 void Viewport::drawOverlayCluster(EditorContext& editor, const FrameContext& frame, const Rect& rect)

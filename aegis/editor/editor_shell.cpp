@@ -254,8 +254,20 @@ auto EditorShell::inputCapture() const -> InputCapture
     // The play world's game has it, but for the key of an editor chord until it is released
     if (m_viewport.givesInputToGame())
         return { .keyboard = m_actions.chordHeld() };
+    if (m_context.playing())
+        return { .keyboard = true, .mouse = true };
     const bool viewport = m_viewport.capturesInput();
     return { .keyboard = io.WantCaptureKeyboard || viewport, .mouse = io.WantCaptureMouse || viewport };
+}
+
+auto EditorShell::gameCursor() const -> std::optional<math::Float2>
+{
+    return m_viewport.givesInputToGame() ? m_viewport.viewCursor() : std::nullopt;
+}
+
+auto EditorShell::showsCanvases() const -> bool
+{
+    return m_context.playing() || m_viewport.showsCanvases();
 }
 
 void EditorShell::onFrame(FrameContext& frame)

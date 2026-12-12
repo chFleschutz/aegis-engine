@@ -19,6 +19,8 @@ inline constexpr const char* world = lucide::globe;
 inline constexpr const char* snap = lucide::magnet;
 inline constexpr const char* shown = lucide::eye;
 inline constexpr const char* hidden = lucide::eyeOff;
+// The viewport's toggle of the game's UI canvases in edit mode.
+inline constexpr const char* canvases = lucide::layoutDashboard;
 // The viewport's stats overlay toggle, and the mark of its camera speed field.
 inline constexpr const char* stats = lucide::barChart3;
 inline constexpr const char* speed = lucide::gauge;

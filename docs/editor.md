@@ -122,6 +122,10 @@ public:
     virtual void onFrame(FrameContext& frame) = 0;
     // The input the game doesn't see this frame, asked before the input is read.
     virtual auto inputCapture() const -> InputCapture;
+    // The cursor in the pixels of the view that shows the game, which its canvases point with; none by default.
+    virtual auto gameCursor() const -> std::optional<math::Float2>;
+    // Whether the shown world's canvases draw this frame; true by default.
+    virtual auto showsCanvases() const -> bool;
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
     virtual void onShutdown();
 };
@@ -204,6 +208,11 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   entities, draw batches and instances, and the main view's drawn instances of its drawn and culled ones ("–" when
   it had no camera; the panel lists every view's). Every overlay is an ImGui item, so a click on one neither picks nor
   starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
+- **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
+  button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
+  them, so a play session shows what the game shows. While the game has the input, `EditorShell::gameCursor()` maps
+  the cursor on the image (`Viewport::imageRect()`) into the view's pixels, stretched as the image is while a new size
+  settles; off the image, under a window over it or on a button drawn on it, the canvases get no pointer.
 - **Gizmos:** ImGuizmo, drawn into the viewport window's draw list and clipped to the image rect. It has
   translate, rotate and scale, a local/world toggle, and per-mode snap values from the editor
   preferences (Ctrl inverts snapping, and the snap button lights while snapping is in effect). W/E/R/Q work only while the viewport is focused. One drag is one
@@ -226,7 +235,8 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   modifier run in the editor (plain keys are the game's), and the key of one is kept from the game from
   the frame it is pressed (the engine asks for the capture again after the shell's frame) until it is
   released. Holding Ctrl alone still reaches the game, which may use it (the movement controller's slow
-  walk).
+  walk). In play mode without the input the shell keeps all of it, so neither the scripts nor the canvases get
+  any: no hover, no presses, no keys.
 
 ### Reading and modifying data (the technical UI side)
 
@@ -745,5 +755,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#325]: https://github.com/chFleschutz/aegis-engine/issues/325
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
+[#676]: https://github.com/chFleschutz/aegis-engine/issues/676
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

@@ -17,7 +17,8 @@ export namespace aegis::editor
 ///        around the one under the cursor. A right click (a right press released with no drag or fly input, FlyClick) picks too and opens the
 ///        entity's menu (drawEntityMenu), keeping a selection the entity belongs to, or the Create menu on empty space. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
 ///        Overlays sit on the image: the tool buttons top left; top right the camera speed and the stats toggle, the navigation
-///        gizmo below them, and the stats box below that while it is on; none of them in the game view. EditorShell owns it.
+///        gizmo below them, and the stats box below that while it is on; none of them in the game view. The "Show UI" tool button
+///        hides the game's canvases in edit mode (showsCanvases); in play mode they always show. EditorShell owns it.
 class Viewport
 {
 public:
@@ -52,6 +53,13 @@ public:
     [[nodiscard]] auto gameView() const -> bool { return m_gameView; }
     /// @brief Where the image is on screen, as of this frame's draw; none while the panel is hidden.
     [[nodiscard]] auto imageRect() const -> std::optional<Rect> { return m_imageRect; }
+    /// @brief The cursor in the pixels of the view the image shows, as of this frame's draw: what the game's canvases
+    ///        point with while the game has the input (EditorShell::gameCursor). None while the cursor is off the image,
+    ///        under a window over it, or on a button drawn on it.
+    [[nodiscard]] auto viewCursor() const -> std::optional<math::Float2> { return m_viewCursor; }
+    /// @brief Whether the "Show UI" tool button is on (it is at startup, and not saved): the game's canvases show in
+    ///        edit mode.
+    [[nodiscard]] auto showsCanvases() const -> bool { return m_showCanvases; }
     /// @brief Takes the input back from the game: the viewport loses its focus until it is clicked again.
     void releaseInput();
     /// @brief Records the gizmo drag still going, if any, as one undo entry: when the gizmo is released, or before the
@@ -137,7 +145,8 @@ private:
     SettledExtent m_extent;
     GizmoMode m_gizmoMode{ GizmoMode::Translate };
     GizmoSpace m_gizmoSpace{ GizmoSpace::Local };
-    bool m_snap{ false }; // Ctrl inverts it
+    bool m_snap{ false };        // Ctrl inverts it
+    bool m_showCanvases{ true }; // Per session: not saved
     bool m_gameView{ false };
     bool m_fullWindow{ false };
     bool m_moveFocus{ false };   // The window the image is drawn in takes the focus next frame
@@ -166,8 +175,9 @@ private:
         std::vector<GizmoRoot> roots;
         TransformDrag transforms; // Writes the roots' Transforms and records them as one undo entry
     };
-    std::optional<GizmoDrag> m_gizmoDrag; // Recorded when the gizmo is released
-    std::optional<Rect> m_imageRect;      // As of the last draw
+    std::optional<GizmoDrag> m_gizmoDrag;     // Recorded when the gizmo is released
+    std::optional<Rect> m_imageRect;          // As of the last draw
+    std::optional<math::Float2> m_viewCursor; // As of the last draw
     std::string m_releaseHint;
 };
 }
