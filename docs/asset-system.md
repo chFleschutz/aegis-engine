@@ -444,7 +444,7 @@ they hold.
 | `Environment` | `.hdr` with the environment importer (the `.hdr` default) | sky cube, irradiance, prefiltered maps |
 | `Scene` | `.scene`, or a glTF/OBJ import (the file's main asset) | entities; also prefabs and models |
 | `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load; no fallback, a missing clip is silent |
-| `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `aegis.engine` (`registerUiAssetLoaders`) |
+| `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`) |
 | `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names |
 | `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas) on load; a broken font falls back to the engine content's Inter |
 
@@ -499,8 +499,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
   holds. The library registers the engine's types that need no device (`Material`, `AudioClip`, `CollisionMesh`,
-  `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it (a game still does through
-  `aegis.engine` until #699). The GPU types
+  `Scene`) and needs no device itself, so its importers don't import `aegis.rhi` through it, a game included (it
+  imports only `aegis.game`). The GPU types
   (`Texture`, `StaticMesh`, `Environment`, `Model`) come from `registerGpuAssets` (`aegis/asset_library/gpu/`, module
   `aegis.asset_library.gpu`), which the engine calls with its device: it creates the `DefaultAssets`, registers their
   loaders, which build on the library's bookkeeping through `AssetLibrary::loaders()` (`AssetLoaderContext`: a model's
