@@ -108,13 +108,6 @@ void Control::emit(std::vector<ControlEvent>& events, ControlEventKind kind, flo
     events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });
 }
 
-void Control::insertChild(std::size_t index, std::unique_ptr<Control> child)
-{
-    child->m_parent = this;
-    const auto at = m_children.begin() + static_cast<std::ptrdiff_t>(std::min(index, m_children.size()));
-    m_children.insert(at, std::move(child));
-}
-
 void Control::placeChildren(float scale)
 {
     const Rect& parent = m_rect;
