@@ -612,8 +612,12 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Reads the project file and hands its input map to the input (or the headless state).
+    /// @brief Reads the project file and hands its input map to the input (or the headless state), and its name to the
+    ///        window's title.
     auto loadProjectFile() -> std::expected<void, EngineError>;
+    /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
+    ///        logs a warning and leaves the platform's icon. Headless, nothing.
+    void showProjectIcon();
     bool resize();
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
     ///        without a camera of its own, or the window.
@@ -716,6 +720,7 @@ private:
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
+    std::string m_projectIcon;                                                  // The project file's icon, by its path in the content
     physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own

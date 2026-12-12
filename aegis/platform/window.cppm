@@ -52,6 +52,9 @@ public:
 
     [[nodiscard]] auto title() const -> std::string_view { return m_title; }
     auto setTitle(std::string_view title) -> void;
+    /// @brief Shows 'rgba' as the window's icon (title bar and taskbar): 'width' x 'height' texels of 8-bit RGBA, rows
+    ///        tightly packed, top row first. Nothing where the platform has no window icons (Wayland).
+    auto setIcon(std::uint32_t width, std::uint32_t height, std::span<const std::byte> rgba) -> void;
 
     /// @brief Asks 'canClose' when the user closes the window; false keeps it open, e.g. to ask about
     /// unsaved changes first. Without a handler the window closes. Runs inside update() and waitEvents().

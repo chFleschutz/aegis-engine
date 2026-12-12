@@ -12,6 +12,9 @@
 # - <Name>: the runtime executable, the launcher (aegis/launch/main.cpp, the only main()) plus the game.
 #   It doesn't link aegis-editor.
 # - <Name>-Editor: the same with the editor's shell (editor::EditorShell) installed.
+# On Windows both also carry the project's metadata (project.aegis, aegis.project_file): its 'icon' as the executable's
+# icon, converted at build time by aegis-make-icon (tools/make_icon), and its 'name' and 'version' as the file's version
+# resource where 'version' is "a.b.c" or "a.b.c.d". Configure reads project.aegis and runs again when it changes.
 # Both look up the project as paths::locate does: --project, then project/ next to the executable, then PROJECT
 # (compiled in as AEGIS_GAME_PROJECT_DIR, development builds only). The shaders and the engine content are
 # looked up the same way (paths::shaders, paths::content). Nothing is copied: a development build has nothing
@@ -20,6 +23,123 @@
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# Writes <build>/<name>-resources/<name>.rc from the project file of 'project' (see aegis_add_game) and sets 'out_rc' to
+# it, or to nothing when the file names neither an icon nor an "a.b.c[.d]" version. With an icon it also adds
+# <name>-icon, the target that builds the .ico the .rc names.
+function(_aegis_game_resources name project out_rc)
+    set(${out_rc} "" PARENT_SCOPE)
+    set(project_file "${project}/project.aegis")
+    if(NOT EXISTS "${project_file}")
+        return()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${project_file}")
+    file(READ "${project_file}" text)
+    # string(JSON) reads comments as the project file allows them. A malformed file fails when the game starts, with
+    # the engine's message.
+    string(JSON kind ERROR_VARIABLE error TYPE "${text}")
+    if(error OR NOT kind STREQUAL "OBJECT")
+        message(
+            WARNING
+            "aegis_add_game(${name}): ${project_file} is no JSON object, so the executables get no icon"
+        )
+        return()
+    endif()
+    foreach(key IN ITEMS name version icon)
+        string(JSON project_${key} ERROR_VARIABLE error GET "${text}" ${key})
+        if(error)
+            set(project_${key} "")
+        endif()
+    endforeach()
+
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/${name}-resources")
+    set(content "#pragma code_page(65001)\n")
+    set(resources FALSE)
+    if(project_icon)
+        set(image "${project}/content/${project_icon}")
+        if(EXISTS "${image}")
+            set(ico "${dir}/${name}.ico")
+            add_custom_command(
+                OUTPUT "${ico}"
+                COMMAND aegis-make-icon "${image}" "${ico}"
+                DEPENDS aegis-make-icon "${image}"
+                COMMENT "Building ${name}.ico from ${project_icon}"
+                VERBATIM
+            )
+            add_custom_target(${name}-icon DEPENDS "${ico}")
+            string(APPEND content "1 ICON \"${ico}\"\n")
+            set(resources TRUE)
+        else()
+            message(
+                WARNING
+                "aegis_add_game(${name}): the icon '${project_icon}' of ${project_file} is not in ${project}/content"
+            )
+        endif()
+    endif()
+
+    if(project_version MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)(\\.([0-9]+))?$")
+        set(parts ${CMAKE_MATCH_1} ${CMAKE_MATCH_2} ${CMAKE_MATCH_3} 0)
+        if(CMAKE_MATCH_5)
+            set(parts ${CMAKE_MATCH_1} ${CMAKE_MATCH_2} ${CMAKE_MATCH_3} ${CMAKE_MATCH_5})
+        endif()
+        set(fits TRUE)
+        foreach(part IN LISTS parts)
+            if(part GREATER 65535)
+                set(fits FALSE)
+            endif()
+        endforeach()
+        if(fits)
+            list(JOIN parts "," numbers)
+            # A quote in a resource string is doubled
+            string(REPLACE "\"" "\"\"" quoted_version "${project_version}")
+            string(REPLACE "\"" "\"\"" quoted_name "${project_name}")
+            string(
+                APPEND content
+                "1 VERSIONINFO\n"
+                "FILEVERSION ${numbers}\n"
+                "PRODUCTVERSION ${numbers}\n"
+                "FILEOS 0x40004\n"
+                "FILETYPE 0x1\n"
+                "BEGIN\n"
+                "  BLOCK \"StringFileInfo\"\n"
+                "  BEGIN\n"
+                "    BLOCK \"040904b0\"\n"
+                "    BEGIN\n"
+                "      VALUE \"FileVersion\", \"${quoted_version}\"\n"
+                "      VALUE \"ProductVersion\", \"${quoted_version}\"\n"
+            )
+            if(project_name)
+                string(
+                    APPEND content
+                    "      VALUE \"FileDescription\", \"${quoted_name}\"\n"
+                    "      VALUE \"ProductName\", \"${quoted_name}\"\n"
+                )
+            endif()
+            string(
+                APPEND content
+                "    END\n"
+                "  END\n"
+                "  BLOCK \"VarFileInfo\"\n"
+                "  BEGIN\n"
+                "    VALUE \"Translation\", 0x409, 1200\n"
+                "  END\n"
+                "END\n"
+            )
+            set(resources TRUE)
+        endif()
+    endif()
+
+    if(NOT resources)
+        return()
+    endif()
+    # Through a copy that changes only with the text, so an unchanged project file rebuilds nothing
+    file(WRITE "${dir}/${name}.rc.in" "${content}")
+    configure_file("${dir}/${name}.rc.in" "${dir}/${name}.rc" COPYONLY)
+    if(TARGET ${name}-icon)
+        set_source_files_properties("${dir}/${name}.rc" PROPERTIES OBJECT_DEPENDS "${ico}")
+    endif()
+    set(${out_rc} "${dir}/${name}.rc" PARENT_SCOPE)
+endfunction()
+
 function(aegis_add_game name)
     cmake_parse_arguments(G "" "PROJECT;EDITOR_SELECT" "SOURCES;SCENES" ${ARGN})
     if(NOT G_SOURCES OR NOT G_PROJECT)
@@ -39,6 +159,18 @@ function(aegis_add_game name)
     endforeach()
     target_link_libraries(${name}-Editor PRIVATE aegis-editor)
     target_compile_definitions(${name}-Editor PRIVATE AEGIS_LAUNCH_EDITOR)
+
+    if(WIN32)
+        _aegis_game_resources(${name} "${G_PROJECT}" rc)
+        if(rc)
+            foreach(target IN ITEMS ${name} ${name}-Editor)
+                target_sources(${target} PRIVATE "${rc}")
+                if(TARGET ${name}-icon)
+                    add_dependencies(${target} ${name}-icon)
+                endif()
+            endforeach()
+        endif()
+    endif()
 
     # Each test renders headless for a fixed number of frames; the exit code fails on a startup error, a render
     # error, a validation error or an asset that failed to load. The `gpu` lock keeps device runs from

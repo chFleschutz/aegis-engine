@@ -142,6 +142,13 @@ auto readInput(const Node& input) -> Result<platform::InputMap>
     return map;
 }
 
+auto readString(const Node& node, std::string_view what) -> Result<std::string>
+{
+    if (auto kind = expectKind(node, Node::Kind::String, what); !kind)
+        return std::unexpected{ std::move(kind.error()) };
+    return node.text;
+}
+
 auto readLayerName(const Node& node, std::string_view what) -> Result<std::string_view>
 {
     if (auto kind = expectKind(node, Node::Kind::String, what); !kind)
@@ -210,10 +217,22 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         return std::unexpected{ std::move(root.error()) };
     if (auto kind = expectKind(*root, Node::Kind::Object, "the project file"); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(*root, "the project file", { "input", "physics" }); !keys)
+    if (auto keys = checkKeys(*root, "the project file", { "name", "version", "icon", "input", "physics" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
 
     ProjectFile file;
+    for (auto [key, value] : { std::pair{ "name", &file.name }, std::pair{ "version", &file.version }, std::pair{ "icon", &file.icon } })
+    {
+        const auto* node = root->find(key);
+        if (!node)
+            continue;
+        auto text = readString(*node, std::format("'{}'", key));
+        if (!text)
+            return std::unexpected{ std::move(text.error()) };
+        *value = std::move(*text);
+    }
+    if (const auto* icon = root->find("icon"); icon && file.icon.empty())
+        return makeError(ErrorCode::InvalidData, "'icon' needs a path in the content", icon->line);
     if (const auto* input = root->find("input"))
     {
         auto map = readInput(*input);
