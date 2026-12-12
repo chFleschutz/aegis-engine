@@ -72,17 +72,23 @@ struct UiDocument
 // The file of `document`: the same input gives the same bytes.
 [[nodiscard]] auto writeUiDocument(const UiDocument& document) -> std::string;
 
-// Creates the document's controls as a control tree, with its root as the tree's root: each by its registered type
-// (its ui::ControlFactory), with its control ID and name, its fields set through reflection in registration order, its
-// theme overrides (their font and texture references by ID only), and its children in order. Fails with UnknownType
-// for a type that cannot be created and InvalidValue for a value its field's setter refuses, at the control's or the
-// field's line.
+// Creates `control` and its subtree: each control by its registered type (the ui::ControlFactory of UiControl::type),
+// with its control ID and name, its fields set through reflection in registration order, its theme overrides (their
+// font and texture references by ID only), and its children in order. Fails with UnknownType for a type that cannot be
+// created and InvalidValue for a value its field's setter refuses, at the control's or the field's line.
+[[nodiscard]] auto instantiateControl(const UiControl& control, const reflect::TypeRegistry& types)
+    -> std::expected<std::unique_ptr<ui::Control>, Error>;
+
+// Creates the document's controls as a control tree, with its root as the tree's root (instantiateControl).
 [[nodiscard]] auto instantiate(const UiDocument& document, const reflect::TypeRegistry& types) -> std::expected<ui::ControlTree, Error>;
 
-// Captures `tree` as the UI document `id`: each control by its registered type (that of the control object itself),
-// its control ID, name, active fields, theme overrides and children. Fails with UnknownType for a control whose type
-// is not registered as a control, InvalidData for a zero control ID or a bad name and DuplicateControl for an ID or a
-// sibling name used twice: what parseUiDocument would refuse.
+// Captures `control` and its subtree: each control by its registered type (that of the control object itself), its
+// control ID, name, active fields, theme overrides and children. Fails with UnknownType for a control whose type is not
+// registered as a control, InvalidData for a zero control ID or a bad name and DuplicateControl for an ID used twice in
+// the subtree or a sibling name used twice: what parseUiDocument would refuse.
+[[nodiscard]] auto saveControl(const ui::Control& control, const reflect::TypeRegistry& types) -> std::expected<UiControl, Error>;
+
+// Captures `tree` as the UI document `id`, its root and the root's subtree by saveControl.
 [[nodiscard]] auto saveUiDocument(const ui::ControlTree& tree, const reflect::TypeRegistry& types, std::uint64_t id)
     -> std::expected<UiDocument, Error>;
 }
