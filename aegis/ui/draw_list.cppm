@@ -31,10 +31,11 @@ struct DrawGlyphs
     assets::AssetRef<Font> font;
     // Their rectangles in pixels, and where their distance fields are in the font's atlas
     std::vector<GlyphQuad> glyphs;
-    // The em size in pixels, which the distance field's smoothing follows
+    // The em size in pixels
     float fontSize{ 0.0f };
     math::Float4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
-    // An outline around each glyph, `outlineSize` pixels wide; none at 0
+    // An outline around each glyph, `outlineSize` pixels wide, up to the reach of the font's distance field
+    // (FontSettings::spread); none at 0
     math::Float4 outlineColor{ 0.0f, 0.0f, 0.0f, 0.0f };
     float outlineSize{ 0.0f };
 };

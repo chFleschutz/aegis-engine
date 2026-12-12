@@ -824,7 +824,7 @@ auto Engine::run() -> int
         const auto views = m_shell->renderViews();
         updateCameraAspect(views);
         // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
-        // from the game from the next frame on (captureInput).
+        // from those scripts in the same update (captureInput, through CanvasInput::routed).
         prepareCanvasInput(views);
         // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
         // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
@@ -1088,6 +1088,7 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 
     const auto extent = gameViewExtent(views);
     m_canvasInput.viewSize = { static_cast<float>(extent.x), static_cast<float>(extent.y) };
+    m_canvasInput.routed = nullptr;
     if (feed)
         m_canvasInput.frame = *feed;
     else
@@ -1098,6 +1099,8 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         input.setCaptured(shell.keyboard, shell.mouse);
         m_canvasInput.frame = canvasFrame(input.state(), m_shell->gameCursor());
         captureInput();
+        // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
+        m_canvasInput.routed = [this] { captureInput(); };
     }
     m_canvasInput.target = &shown.registry();
 }
