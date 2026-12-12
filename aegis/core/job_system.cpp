@@ -17,9 +17,15 @@ struct JobHandle::Job final : enki::ITaskSet
     {
     }
 
-    auto ExecuteRange(enki::TaskSetPartition /*range*/, std::uint32_t /*threadNum*/) -> void override { m_function(); }
+    // The closure goes once it returned: the system keeps a finished job until a later submit, and a handle keeps it as
+    // long as it lives, so what the closure captured (a load's prepared data) must not live with it.
+    auto ExecuteRange(enki::TaskSetPartition /*range*/, std::uint32_t /*threadNum*/) -> void override
+    {
+        const auto function = std::exchange(m_function, nullptr);
+        function();
+    }
 
-    std::function<void()> m_function;
+    std::function<void()> m_function; // Empty once it ran
 };
 
 namespace

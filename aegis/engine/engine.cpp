@@ -435,8 +435,11 @@ auto FrameContext::instances(const world::World& world) const -> const render_pa
 
 auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError>
 {
-    newScene();
-    if (auto created = m_assets->instantiateScene(world(), m_types, scene); !created)
+    resetWorld();
+    auto created = m_assets->instantiateScene(world(), m_types, scene);
+    // After the new scene's requests: the assets it shares with the old one stay loaded
+    m_assets->collect();
+    if (!created)
         return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
     return {};
 }
