@@ -52,6 +52,7 @@ void World::restoreTime(const Time& time, double stepRemainder)
 
 void World::begin(UpdateMode mode)
 {
+    m_registry.m_time.mode = mode;
     for (auto& system : m_systems)
     {
         if (runs(*system, mode))
@@ -74,6 +75,7 @@ void World::update(float deltaSeconds, UpdateMode mode)
     time.elapsedSeconds += scaledSeconds;
     ++time.frame;
     time.fixedStepSeconds = m_fixedStep.step();
+    time.mode = mode;
     const bool stepping = mode == UpdateMode::Play && m_timeScale > 0.0f;
     const auto steps = stepping ? m_fixedStep.advance(scaledSeconds) : 0;
     time.alpha = m_fixedStep.alpha();
