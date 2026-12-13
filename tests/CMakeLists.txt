@@ -264,6 +264,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A script saves the test scene's world to a save slot and loads it back, through the engine's save games.
+    aegis_add_device_test(
+        aegis-test-scene-save-game
+        ARGS --headless --scene --save-game --frames 30
+    )
+
     # An empty scene releases the test scene's assets, which load again after it, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-unload

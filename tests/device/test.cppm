@@ -77,6 +77,8 @@ struct Options
     // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
     bool resetDuringLoad{ false };
     bool spawn{ false };        // With --scene: a script spawns the engine's cube and destroys it again (see SceneShell::checkSpawn)
+    bool saveGame{ false };     // With --scene: a script saves the world, the shell changes it and the script loads it back
+                                // (see SceneShell::checkSaveGame)
     bool lateReady{ false };    // With --scene: a static renderer whose mesh slot is reserved pending is drawn once the slot
                                 // fills, frames later (see SceneShell::checkLateReady)
     bool culling{ false };      // With --scene: a cube added behind the main camera is counted culled in the main view, not

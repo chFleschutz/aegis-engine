@@ -499,6 +499,25 @@ public:
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
+    /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
+    ///        (serialize::snapshot) in `<project>/.aegis/saved/<slot>.save` (paths::saved), the folder created if
+    ///        needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
+    ///        deferred command at the start of the world's update (World::defer), where a script's saveGame runs it.
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
+    ///         can't take, or a file that can't be written; the slot's file is then as it was.
+    [[nodiscard]] auto saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
+
+    /// @brief Replaces the entities of 'world', one of the engine's, with the save game in the save slot 'slot': reads
+    ///        and checks the file first, then empties the world and sets it up again with the engine's and the game's
+    ///        systems, restores the save game (serialize::restore) and releases the assets nothing holds any more
+    ///        (AssetLibrary::collect). The assets it names load in the background, as after loadScene. The saves its
+    ///        scripts had queued, which the reset throws away, are answered as dropped
+    ///        (scripting::SaveGames::dropQueuedSaves). Before run() or at the frame's safe point (Shell::onFrame).
+    /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
+    ///         registered types: the world is then as it was. A restore that fails after the world was emptied leaves
+    ///         it empty.
+    [[nodiscard]] auto loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
+
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
     ///        pending get their entities (serialize::placePendingInstances). What a headless run calls after loading
@@ -630,6 +649,11 @@ private:
     void setUpWorld(world::World& world);
     /// @brief Empties the main world and sets it up again, ready for a scene's entities.
     void resetWorld();
+    /// @brief The file of the save slot 'slot' (checked) in the project's saved folder.
+    [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
+    /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
+    ///        with a SaveGameFinished in its world.
+    void runLoadRequests();
     /// @brief Takes the assets that published since the last call (AssetLibrary::takeReadied): the worlds read their
     ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
     ///        their entities.
@@ -707,6 +731,7 @@ private:
     std::string m_projectIcon;                                                  // The project file's icon, by its path in the content
     physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
+    std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
