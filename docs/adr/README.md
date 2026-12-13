@@ -14,7 +14,7 @@ issues and commits still resolve through the last column.
 | [0006](0006-preserve-mirrored-transforms.md) | Preserve mirrored transforms | Accepted | D6 |
 | [0007](0007-engine-hosts-the-game.md) | Game-usage model: the engine hosts the game | Accepted | D7 |
 | [0008](0008-asset-sources-and-import-cache.md) | Asset system: sources in the project, imported data in a cache | Accepted | D8 |
-| [0009](0009-keep-cpu-geometry-path.md) | Keep the CPU geometry path | Accepted | |
+| [0009](0009-keep-cpu-geometry-path.md) | Keep the CPU geometry path | Superseded by [0018](0018-device-picks-geometry-path-settings-pick-effects.md) | |
 | [0010](0010-local-reference-images.md) | Reference images: local comparison | Accepted | |
 | [0011](0011-subproject-safe-paths.md) | Subproject use | Accepted | |
 | [0012](0012-views-as-scoped-subgraphs.md) | Views render as scoped subgraphs of one frame graph, culling per view | Accepted | |
@@ -23,3 +23,4 @@ issues and commits still resolve through the last column.
 | [0015](0015-resource-state-is-access-and-stages.md) | A resource state is one access kind and a set of shader stages | Accepted | |
 | [0016](0016-own-retained-ui-for-games-and-editor.md) | An own retained UI library serves games and, later, the editor | Accepted | |
 | [0017](0017-joints-are-pose-data-not-entities.md) | A skeleton's joints are data in a pose, not entities | Accepted | |
+| [0018](0018-device-picks-geometry-path-settings-pick-effects.md) | The device picks the geometry path; graphics settings and presets pick the rest | Accepted | |

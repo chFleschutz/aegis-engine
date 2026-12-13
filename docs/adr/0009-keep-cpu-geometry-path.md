@@ -1,5 +1,7 @@
 # Keep the CPU geometry path
 
+Superseded by [`0018-device-picks-geometry-path-settings-pick-effects.md`](0018-device-picks-geometry-path-settings-pick-effects.md).
+
 Decided 2026-10-17.
 
 Keep it as the fallback for devices without mesh shaders (and the

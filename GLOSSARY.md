@@ -167,6 +167,26 @@ _Avoid_: HZB culling
 One cell of a main view's frustum, a screen tile by a depth slice, with the point and spot lights that reach it.
 _Avoid_: froxel, light tile
 
+**Geometry path**:
+How a view draws its opaque geometry, picked by the device rather than a setting. The GPU-driven path culls instances and issues their draws on the GPU; the CPU-driven path culls on the CPU and issues a draw per visible instance.
+_Avoid_: render path
+
+**Modern tier** / **Baseline tier**:
+The devices that draw with the GPU-driven path (they have mesh shaders) and the devices that fall back to the CPU-driven path. The modern tier is the target; the baseline tier draws everything a scene holds but may run lower graphics presets.
+_Avoid_: hardware tier, legacy path
+
+**Effect method**:
+One way of producing an effect, interchangeable with the effect's other methods because all write the same output: shadow maps or ray-traced shadows, screen-space or ray-traced AO.
+_Avoid_: technique, effect variant
+
+**Graphics setting**:
+A player-facing choice of an effect's quality or effect method, offering only what the device can run; it sets one or more pass settings.
+_Avoid_: video option, quality option
+
+**Graphics preset**:
+A named set of graphics settings, from Low to Ultra, whose top preset defines the engine's intended look.
+_Avoid_: quality level, quality tier
+
 ### World
 
 **Stable ID**:
