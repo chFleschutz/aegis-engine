@@ -1,0 +1,35 @@
+module aegis.animation;
+
+import std;
+import aegis.assets.data;
+import aegis.reflect;
+import aegis.world;
+
+namespace aegis::animation
+{
+auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+{
+    auto pose = world::registerComponent<Pose>(types, "Pose");
+    if (!pose)
+        return std::unexpected{ pose.error() };
+    pose->category("Animation").field("skeleton", &Pose::skeleton, { .tooltip = "The skeleton whose joints it poses" });
+    if (auto status = pose->status(); !status)
+        return status;
+
+    auto animator = world::registerComponent<Animator>(types, "Animator");
+    if (!animator)
+        return std::unexpected{ animator.error() };
+    animator->category("Animation")
+        .field("clip", &Animator::clip, { .tooltip = "The animation clip it plays" })
+        .field("speed", &Animator::speed, { .step = 0.05, .tooltip = "1 plays the clip at its own speed, negative backwards" })
+        .field("loop", &Animator::loop, { .tooltip = "Starts over at the end instead of stopping there" })
+        .field("playOnBegin", &Animator::playOnBegin, { .tooltip = "Starts playing when the world begins playing" })
+        .field("time", &Animator::time, { .unit = "s" })
+        .state()
+        .field("playing", &Animator::playing)
+        .state()
+        .field("stateSet", &Animator::stateSet)
+        .state();
+    return animator->status();
+}
+}

@@ -16,13 +16,6 @@ enum class Phase
     LateUpdate   ///< After the derived data: what reads it (camera matrices)
 };
 
-/// @brief How a world runs: the game plays, or an editor edits it
-enum class UpdateMode
-{
-    Play, ///< Every system runs: scripts, gameplay and what derives from them
-    Edit  ///< Only the systems that opt in (runsInEdit) run, so entities move when edited and nothing plays
-};
-
 class System
 {
 public:

@@ -23,6 +23,7 @@ function(aegis_add_test module)
     )
 endfunction()
 
+add_subdirectory(animation)
 add_subdirectory(asset_library)
 add_subdirectory(assets)
 add_subdirectory(audio)

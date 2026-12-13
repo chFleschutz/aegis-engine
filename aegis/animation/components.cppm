@@ -1,0 +1,75 @@
+export module aegis.animation:components;
+
+import std;
+import aegis.assets.data;
+import aegis.math;
+import aegis.reflect;
+
+export namespace aegis::animation
+{
+/// @brief A joint's local transform in its parent joint's space (or the Pose entity's, for a root joint)
+struct JointTransform
+{
+    math::Float3 translation{ 0.0f };
+    math::Quat rotation = math::Quat::identity();
+    math::Float3 scale{ 1.0f };
+};
+
+/// @brief An entity's pose of a Skeleton: each joint's local transform and its matrix in the entity's space. Joints are
+///        data here, not entities: a character adds one entity, and its pose is a dense array in the skeleton's order.
+///        An Animator at or above the entity moves it (AnimationSystem).
+/// @note Only 'skeleton' is saved. The other members are run-time state, never saved: the AnimationSystem sets them to
+///       the skeleton's bind pose whenever they don't match it (a new world such as the editor's play copy, a changed or
+///       reloaded skeleton) and recomputes the matrices each update. They are empty while the skeleton isn't loaded.
+struct Pose
+{
+    assets::AssetRef<assets::Skeleton> skeleton;
+
+    /// @brief Each joint's local transform, in Skeleton::joints order
+    std::vector<JointTransform> joints;
+    /// @brief Each joint's matrix in the Pose entity's space: its parent's matrix times its local transform's
+    std::vector<math::Float4x4> matrices;
+    /// @brief The matrices of the update before, for motion vectors (the same as 'matrices' after a rebuild)
+    std::vector<math::Float4x4> previousMatrices;
+    /// @brief The skeleton the members above were built for
+    std::shared_ptr<assets::Skeleton> builtFor;
+};
+
+/// @brief Plays an animation clip on the Poses at or below its entity and on the entities below it that the clip's
+///        channels name (AnimationSystem)
+struct Animator
+{
+    assets::AssetRef<assets::AnimationClip> clip;
+    /// @brief How fast the clip plays: 1 at its own speed, negative backwards
+    float speed{ 1.0f };
+    /// @brief Starts over at the end (or at the start, playing backwards) instead of stopping there
+    bool loop{ true };
+    /// @brief Starts playing when the world begins playing
+    bool playOnBegin{ true };
+
+    // State fields (saved in save games, not scene files)
+    /// @brief The seconds into the clip it is at
+    float time{ 0.0f };
+    /// @brief Whether it advances; a stopped Animator holds its pose
+    bool playing{ false };
+    /// @brief Whether 'playing' holds a saved state: the next begin keeps it instead of applying playOnBegin, and clears
+    ///        the flag (AnimationSystem::onSnapshot sets it)
+    bool stateSet{ false };
+
+    // Run-time state of a cross-fade (AnimationSystem::crossFade), never saved: a restored save game shows the clip it
+    // fades to, at once
+    /// @brief The clip it fades from; none when it isn't fading
+    assets::AssetRef<assets::AnimationClip> fadeFrom;
+    /// @brief The seconds into 'fadeFrom' it is at
+    float fadeFromTime{ 0.0f };
+    /// @brief The seconds of the fade gone and in all
+    float fadeElapsed{ 0.0f };
+    float fadeDuration{ 0.0f };
+};
+
+/// @brief Registers Pose and Animator (see world::registerComponent), so a scene file saves them and the editor shows
+///        them: a Pose's skeleton, and an Animator's clip, speed, loop and playOnBegin. An Animator's time, playing and
+///        stateSet are state fields (reflect::TypeBuilder::state): save games keep them, scene files don't. The rest is
+///        run-time state that nothing saves.
+auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
+}

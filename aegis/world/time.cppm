@@ -4,6 +4,13 @@ import std;
 
 export namespace aegis::world
 {
+/// @brief How a world runs: the game plays, or an editor edits it
+enum class UpdateMode
+{
+    Play, ///< Every system runs: scripts, gameplay and what derives from them
+    Edit  ///< Only the systems that opt in (runsInEdit) run, so entities move when edited and nothing plays
+};
+
 /// @brief Splits a world's frame time into steps of a fixed length: an accumulator gathers the frames' deltas,
 ///        and each update runs as many whole steps as it holds, at most maxSteps.
 /// @note A frame worth more steps than the cap drops the whole steps beyond it and keeps the fraction, so a
@@ -58,5 +65,6 @@ struct Time
     double elapsedSeconds{ 0.0 };                          ///< The sum of the scaled frame deltas so far
     std::uint64_t frame{ 0 };                              ///< The updates so far, this one included
     std::uint64_t steps{ 0 };                              ///< The fixed steps so far; within one, it counts that one too
+    UpdateMode mode{ UpdateMode::Play };                   ///< How the world runs in this update (or the begin before it)
 };
 }

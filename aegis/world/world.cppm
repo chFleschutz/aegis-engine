@@ -91,7 +91,7 @@ public:
     ///       there would change what the other systems iterate. The commands run in order, before any system.
     void defer(std::function<void(Registry&)> command) { m_deferred.push_back(std::move(command)); }
 
-    /// @brief Starts the systems that run in 'mode'
+    /// @brief Starts the systems that run in 'mode', which Time::mode then reads
     void begin(UpdateMode mode = UpdateMode::Play);
 
     /// @brief Swaps the event queues, applies the deferred commands, advances the time, then runs the systems of

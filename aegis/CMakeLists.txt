@@ -5,6 +5,7 @@ add_subdirectory(engine)
 add_subdirectory(asset_library)
 add_subdirectory(render_bridge)
 
+add_subdirectory(animation)
 add_subdirectory(core)
 add_subdirectory(paths)
 add_subdirectory(physics)
