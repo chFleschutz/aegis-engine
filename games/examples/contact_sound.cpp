@@ -30,8 +30,8 @@ public:
             const auto other = contact.a == context.entity() ? contact.b : contact.a;
             if (!registry.valid(other) || !registry.has<aegis::physics::RigidBody>(other) || registry.get<aegis::physics::RigidBody>(other).motionType != aegis::physics::MotionType::Dynamic)
                 continue;
-            if (auto played = aegis::audio::play(registry, context.entity()); !played)
-                aegis::log::warn("ContactSound on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(played.error()));
+            if (auto started = aegis::audio::play(registry, context.entity()); !started)
+                aegis::log::warn("ContactSound on '{}' can't play: {}", context.get<aegis::Name>().name, aegis::audio::describe(started.error()));
             played = true;
             return;
         }
