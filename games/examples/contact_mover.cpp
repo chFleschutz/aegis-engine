@@ -13,10 +13,11 @@ class ContactMover : public aegis::scripting::Script
 public:
     aegis::EntityRef target;                 // The entity to move, a registered field
     math::Float3 offset{ 0.0f, 0.0f, 1.0f }; // Meters added to the target's location, a registered field
+    bool moved{ false };                     // It moved the target: a state field, so a restored save game doesn't move it again
 
     void onUpdate(aegis::scripting::ScriptContext& context, float) override
     {
-        if (m_moved)
+        if (moved)
             return;
         auto& registry = context.registry();
         for (const auto& contact : context.events<aegis::physics::ContactBegin>())
@@ -26,7 +27,7 @@ public:
             const auto other = contact.a == context.entity() ? contact.b : contact.a;
             if (!registry.valid(other) || !registry.has<aegis::physics::RigidBody>(other) || registry.get<aegis::physics::RigidBody>(other).motionType != aegis::physics::MotionType::Dynamic)
                 continue;
-            m_moved = true;
+            moved = true;
             move(context);
             return;
         }
@@ -46,8 +47,6 @@ private:
         if (!registry.has<aegis::DynamicTag>(entity))
             registry.markStaticDirty(entity);
     }
-
-    bool m_moved{ false };
 };
 }
 
@@ -56,7 +55,7 @@ namespace examples
 auto registerContactMover(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
 {
     return aegis::scripting::registerScript<ContactMover>(types, "ContactMover").and_then([](auto builder) {
-        return builder.field("target", &ContactMover::target).field("offset", &ContactMover::offset).status();
+        return builder.field("target", &ContactMover::target).field("offset", &ContactMover::offset).field("moved", &ContactMover::moved).state().status();
     });
 }
 }

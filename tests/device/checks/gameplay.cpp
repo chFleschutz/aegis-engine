@@ -8,6 +8,7 @@ import std;
 import aegis.core;
 import aegis.engine;
 import aegis.math;
+import aegis.paths;
 import aegis.physics;
 import aegis.platform;
 import aegis.ui;
@@ -91,6 +92,26 @@ constexpr std::uint32_t resumedFrame{ 6 };      // The PauseMenu script read it 
 constexpr std::uint32_t pausedUpdates{ 4 };
 // How far the ball may move over the paused updates, in meters: nothing steps, so this only allows for rounding
 constexpr float pausedTolerance{ 1e-5f };
+
+// The save-and-load run, after the others: the QuickSave script saves the world to this slot on F5 and loads it on F9
+constexpr int saveLoadRate{ 60 };
+constexpr std::string_view quickSaveSlot{ "quick" };
+// F5 goes down before the first frame whose start has the fixed steps at or past this: the ball was launched at 2 s
+// and is short of the Ghost, so it overlaps no sensor and the restore begins no contact twice
+constexpr double quickSaveSeconds{ 2.1 };
+// F9 goes down then: the ball has reached the Goal Zone, the Gate has risen, and restoreCompareSteps after the save
+// have run
+constexpr double quickLoadSeconds{ 4.5 };
+// The frames the load may take: it runs at the safe point of the frame F9 is seen in
+constexpr std::uint32_t restoreFrames{ 5 };
+// The fixed steps after the save at which the restored ball is compared with the saved run's
+constexpr std::uint64_t restoreCompareSteps{ 120 };
+// How far apart they may lie, in meters: the restored world creates the spawned crate's body at another time, so
+// Jolt's body IDs differ, and starts without the solver's warm start, and the ball rolls on the Floor meanwhile
+constexpr float restoreTolerance{ 0.01f };
+// The frames of the run: up to the load, the restored world playing from the save to the load's time again, and a
+// second more
+constexpr std::uint32_t saveLoadFrames{ static_cast<std::uint32_t>((2.0 * quickLoadSeconds - quickSaveSeconds + 1.0) * saveLoadRate + 0.5) };
 
 // An input event at a time of the simulation, in seconds.
 struct TimedInput
@@ -517,14 +538,212 @@ private:
     bool m_clicked{ false };
 };
 
-// Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds of simulation and the paused
-// updates, saving the last frame to 'screenshot' (none when empty).
-auto runOnce(int rate, [[maybe_unused]] const std::filesystem::path& screenshot) -> GameplayRun
+// The sounds the engine started over a run, and the ones that still play after it
+struct SoundCounts
 {
-    GameplayRun run{ .rate = rate };
+    std::uint64_t started{ 0 };
+    std::uint64_t playing{ 0 };
+};
+
+// What the save-and-load run found.
+struct SaveLoadRun
+{
+    std::optional<math::Float3> gateStart;      // The Gate's location before the first update
+    bool saved{ false };                        // F5 was pressed
+    bool goalBeforeLoad{ false };               // The ball reached the Goal Zone before F9
+    std::optional<math::Float3> gateBeforeLoad; // The Gate's global location when F9 was pressed
+    std::uint64_t soundsBeforeLoad{ 0 };        // The sounds started by then
+    std::optional<std::uint64_t> restoredSteps; // The fixed steps of the restored world
+    std::optional<math::Float3> gateAfterLoad;  // The Gate's location in the restored world, before its first update
+    std::optional<float> restoredDistance;      // How far the ball lay from its saved run, restoreCompareSteps after the save
+    bool goalAfterLoad{ false };                // The ball reached the Goal Zone in the restored world
+    std::optional<math::Float3> gateEnd;        // The Gate's global location after the last update
+    SoundCounts sounds;                         // Over the whole run
+    std::vector<std::string> errors;
+};
+
+// Quick-saves the gameplay scene with F5 and loads it back with F9, through the QuickSave script, and watches the
+// restored world play on as the saved one did (see runSaveLoad).
+class SaveLoadShell final : public Shell
+{
+public:
+    explicit SaveLoadShell(SaveLoadRun& run) :
+        m_run{ run }
+    {
+    }
+
+    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    {
+        m_engine = &engine;
+        m_input = engine.headlessInput();
+        if (!m_input)
+            return std::unexpected{ EngineError{ .code = EngineErrorCode::InvalidArguments, .message = "--gameplay needs the headless input" } };
+        return {};
+    }
+
+    void onFrame(FrameContext& frame) override
+    {
+        auto& registry = frame.world.registry();
+        // The simulation's time as of the last update: its fixed steps so far, which a restore sets back
+        const auto& time = registry.time();
+        const double now = static_cast<double>(time.steps) * time.fixedStepSeconds;
+        m_input->beginFrame();
+        if (m_frame == 0)
+        {
+            find(registry);
+            if (m_gate)
+                m_run.gateStart = registry.get<Transform>(m_gate).location;
+        }
+        else if (m_loadFrame && !m_run.restoredSteps && time.steps < m_lastSteps)
+            restored(registry, now);
+        m_lastSteps = time.steps;
+        readContacts(registry);
+
+        for (; m_next < timeline.size() && timeline[m_next].seconds <= now + timelineEpsilon; ++m_next)
+            m_input->apply(timeline[m_next].event);
+        quickKeys(frame, now);
+        if (m_ball)
+            watchBall(registry, time.steps);
+
+        frame.update(frame.world, world::UpdateMode::Play);
+        ++m_frame;
+    }
+
+    void onShutdown() override
+    {
+        if (!m_engine)
+            return;
+        auto& registry = m_engine->world().registry();
+        if (m_gate && registry.valid(m_gate) && registry.has<GlobalTransform>(m_gate))
+            m_run.gateEnd = registry.get<GlobalTransform>(m_gate).location();
+    }
+
+private:
+    // The entities the run watches, by name: again after the restore, which replaces their handles
+    void find(world::Registry& registry)
+    {
+        m_ball = findByName(registry, ballName);
+        m_goal = findByName(registry, goalName);
+        m_gate = findByName(registry, gateName);
+        if (!m_ball || !m_goal || !m_gate || !registry.has<Transform>(m_ball) || !registry.has<Transform>(m_gate))
+        {
+            error(std::format("the scene has no '{}', '{}' and '{}' with a Transform", ballName, goalName, gateName));
+            m_ball = m_goal = m_gate = {};
+        }
+    }
+
+    void readContacts(world::Registry& registry)
+    {
+        if (!m_ball)
+            return;
+        for (const auto& contact : registry.events().read<physics::ContactBegin>())
+        {
+            if (pairs(contact, m_ball, m_goal))
+                (m_run.restoredSteps ? m_run.goalAfterLoad : m_run.goalBeforeLoad) = true;
+        }
+    }
+
+    // F5 once the ball was launched and before it reaches the Ghost, F9 after it reached the Goal Zone, each released
+    // in the frame after
+    void quickKeys(FrameContext& frame, double now)
+    {
+        if (!m_saveFrame && now + timelineEpsilon >= quickSaveSeconds)
+        {
+            m_saveFrame = m_frame;
+            m_input->apply(key(platform::Key::F5, platform::KeyAction::Press));
+            m_run.saved = true;
+        }
+        else if (m_saveFrame && m_frame == *m_saveFrame + 1)
+            m_input->apply(key(platform::Key::F5, platform::KeyAction::Release));
+
+        if (!m_loadFrame && !m_run.restoredSteps && now + timelineEpsilon >= quickLoadSeconds)
+        {
+            // As the saved run left it, before the load
+            auto& registry = frame.world.registry();
+            m_run.soundsBeforeLoad = frame.engine.audio().stats().started;
+            if (m_gate && registry.has<GlobalTransform>(m_gate))
+                m_run.gateBeforeLoad = registry.get<GlobalTransform>(m_gate).location();
+            m_loadFrame = m_frame;
+            m_input->apply(key(platform::Key::F9, platform::KeyAction::Press));
+        }
+        else if (m_loadFrame && m_frame == *m_loadFrame + 1)
+            m_input->apply(key(platform::Key::F9, platform::KeyAction::Release));
+        else if (m_loadFrame && !m_run.restoredSteps && m_frame == *m_loadFrame + restoreFrames)
+            error(std::format("F9 restored no world in {} frames", restoreFrames));
+    }
+
+    // The first frame of the restored world, before its first update and after the input's beginFrame
+    void restored(world::Registry& registry, double now)
+    {
+        m_run.restoredSteps = registry.time().steps;
+        find(registry);
+        if (m_gate)
+            m_run.gateAfterLoad = registry.get<Transform>(m_gate).location;
+        // The timeline plays on from the restored time, so the restored world gets the input the saved one got: the
+        // keys held then go down again (the load came after the timeline's last event, so every key is up)
+        std::map<platform::Key, bool> held;
+        m_next = 0;
+        for (; m_next < timeline.size() && timeline[m_next].seconds <= now + timelineEpsilon; ++m_next)
+        {
+            if (const auto* event = std::get_if<platform::KeyEvent>(&timeline[m_next].event))
+                held.insert_or_assign(event->key, event->action == platform::KeyAction::Press);
+        }
+        for (const auto& [heldKey, down] : held)
+        {
+            if (down)
+                m_input->apply(key(heldKey, platform::KeyAction::Press));
+        }
+    }
+
+    // The ball's location at each fixed step from F5 to F9, and in the restored world the step restoreCompareSteps
+    // after the save: the same step of the saved run
+    void watchBall(world::Registry& registry, std::uint64_t steps)
+    {
+        const auto location = registry.get<Transform>(m_ball).location;
+        if (!m_run.restoredSteps)
+        {
+            if (m_saveFrame && !m_loadFrame)
+                m_track.insert_or_assign(steps, location);
+            return;
+        }
+        if (steps != *m_run.restoredSteps + restoreCompareSteps || m_run.restoredDistance)
+            return;
+        if (!m_track.contains(*m_run.restoredSteps))
+            error(std::format("the restored world is at step {}, which the run never reached between F5 and F9", *m_run.restoredSteps));
+        else if (const auto saved = m_track.find(steps); saved == m_track.end())
+            error(std::format("the run did not reach step {} between F5 and F9", steps));
+        else
+            m_run.restoredDistance = math::length(location - saved->second);
+    }
+
+    void error(std::string message)
+    {
+        if (std::ranges::find(m_run.errors, message) == m_run.errors.end() && m_run.errors.size() < 10)
+            m_run.errors.push_back(std::move(message));
+    }
+
+    SaveLoadRun& m_run;
+    Engine* m_engine{ nullptr };
+    platform::InputState* m_input{ nullptr };
+    std::uint32_t m_frame{ 0 };
+    std::size_t m_next{ 0 };                       // The first event of the timeline not applied yet
+    std::uint64_t m_lastSteps{ 0 };                // The fixed steps in the frame before: a restore sets them back
+    std::optional<std::uint32_t> m_saveFrame;      // The frame F5 was applied in
+    std::optional<std::uint32_t> m_loadFrame;      // ... and F9
+    std::map<std::uint64_t, math::Float3> m_track; // The ball's location by fixed step, from F5 to F9
+    world::Entity m_ball;
+    world::Entity m_goal;
+    world::Entity m_gate;
+};
+
+// Runs the gameplay scene for 'frames' frames, its world's clock fixed at 1/rate s, with the shell 'makeShell' makes for
+// the engine, saving the last frame to 'screenshot' (none when empty). What fails goes to 'errors'.
+auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::filesystem::path& screenshot,
+    [[maybe_unused]] const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors) -> SoundCounts
+{
+    SoundCounts sounds;
 #ifdef AEGIS_TEST_EXAMPLES
     const auto frameSeconds = 1.0f / static_cast<float>(rate);
-    const auto frames = static_cast<std::uint32_t>(std::lround(gameplaySeconds * rate)) + pausedUpdates;
     auto engine = Engine::create({
         .title = "aegis-test",
         .width = gameplayExtent.x,
@@ -536,8 +755,8 @@ auto runOnce(int rate, [[maybe_unused]] const std::filesystem::path& screenshot)
     });
     if (!engine)
     {
-        run.errors.push_back(std::format("failed to create the engine: {}", describe(engine.error())));
-        return run;
+        errors.push_back(std::format("failed to create the engine: {}", describe(engine.error())));
+        return sounds;
     }
 
     // The game's types before its scene loads, and its systems in every world, as the launcher does
@@ -547,39 +766,107 @@ auto runOnce(int rate, [[maybe_unused]] const std::filesystem::path& screenshot)
         auto& types = (*engine)->types();
         if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
         {
-            run.errors.push_back(std::format("registering the {} game's types failed: {}", game.name, reflect::describe(registered.error())));
-            return run;
+            errors.push_back(std::format("registering the {} game's types failed: {}", game.name, reflect::describe(registered.error())));
+            return sounds;
         }
     }
     if (game.setupWorld)
         (*engine)->setWorldSetup([&engine = **engine, setup = game.setupWorld](world::World& world) { setup(engine, world); });
 
-    auto shell = std::make_unique<GameplayShell>(run, frames);
-    shell->setWorld((*engine)->world());
-    (*engine)->setShell(std::move(shell));
+    (*engine)->setShell(makeShell(**engine));
     (*engine)->world().clock() = core::FrameClock::fixed(frameSeconds);
 
     const auto scene = (*engine)->assets().find(gameplaySceneFile);
     if (!scene)
     {
-        run.errors.push_back(std::format("'{}' is not in the sample project", gameplaySceneFile));
-        return run;
+        errors.push_back(std::format("'{}' is not in the sample project", gameplaySceneFile));
+        return sounds;
     }
     if (auto loaded = (*engine)->loadScene(*scene); !loaded)
     {
-        run.errors.push_back(describe(loaded.error()));
-        return run;
+        errors.push_back(describe(loaded.error()));
+        return sounds;
     }
     (*engine)->waitForAssets();
     if ((*engine)->run() != exitSuccess)
-        run.errors.push_back("the engine's run failed (see the log)");
-    run.soundsStarted = (*engine)->audio().stats().started;
-    run.soundsPlaying = (*engine)->audio().stats().playing;
+        errors.push_back("the engine's run failed (see the log)");
+    sounds = { .started = (*engine)->audio().stats().started, .playing = (*engine)->audio().stats().playing };
     engine->reset(); // The shell has finished with the run
 #else
-    run.errors.push_back("aegis-test was built without the Examples game (the samples are not checked out)");
+    errors.push_back("aegis-test was built without the Examples game (the samples are not checked out)");
 #endif
+    return sounds;
+}
+
+// Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds of simulation and the paused
+// updates, saving the last frame to 'screenshot' (none when empty).
+auto runOnce(int rate, const std::filesystem::path& screenshot) -> GameplayRun
+{
+    GameplayRun run{ .rate = rate };
+    const auto frames = static_cast<std::uint32_t>(std::lround(gameplaySeconds * rate)) + pausedUpdates;
+    const auto sounds = playGameplay(rate, frames, screenshot, [&](Engine& engine) {
+        auto shell = std::make_unique<GameplayShell>(run, frames);
+        shell->setWorld(engine.world());
+        return shell; }, run.errors);
+    run.soundsStarted = sounds.started;
+    run.soundsPlaying = sounds.playing;
     return run;
+}
+
+// Plays the gameplay scene at 1/saveLoadRate s, quick-saving it with F5 and loading it back with F9 (SaveLoadShell).
+// The save goes to the sample project's quick slot, which is removed afterwards unless it was there before.
+auto runSaveLoad() -> SaveLoadRun
+{
+    SaveLoadRun run;
+    const auto file = paths::saved(paths::project()) / std::format("{}.save", quickSaveSlot);
+    std::error_code ignored;
+    const bool existed = std::filesystem::exists(file, ignored);
+    run.sounds = playGameplay(saveLoadRate, saveLoadFrames, {}, [&](Engine&) { return std::make_unique<SaveLoadShell>(run); }, run.errors);
+    if (!existed)
+        std::filesystem::remove(file, ignored);
+    return run;
+}
+
+auto checkSaveLoad(const SaveLoadRun& run) -> std::vector<std::string>
+{
+    auto errors = run.errors;
+    const auto atLocation = [](const std::optional<math::Float3>& location, const math::Float3& expected) {
+        return location && math::length(*location - expected) <= gateTolerance;
+    };
+    if (!run.saved)
+        errors.push_back("F5 was never pressed");
+    if (!run.gateStart)
+        return errors; // The shell reported the missing entities
+
+    // The saved run, before the load
+    const auto raised = *run.gateStart + gateRise;
+    if (!run.goalBeforeLoad || !atLocation(run.gateBeforeLoad, raised))
+        errors.push_back(std::format("before F9 the ball had {}reached '{}' and '{}' was {}raised", run.goalBeforeLoad ? "" : "not ", goalName, gateName,
+            atLocation(run.gateBeforeLoad, raised) ? "" : "not "));
+    if (run.soundsBeforeLoad != 2)
+        errors.push_back(std::format("{} sounds started before F9, expected 2: the Ambient Hum on begin and the character's first push", run.soundsBeforeLoad));
+
+    // The restored world
+    if (!run.restoredSteps)
+    {
+        errors.push_back("F9 restored no world");
+        return errors;
+    }
+    if (!atLocation(run.gateAfterLoad, *run.gateStart))
+        errors.push_back(std::format("the restored '{}' is not back at its start", gateName));
+    if (!run.restoredDistance)
+        errors.push_back(std::format("the restored '{}' was not compared {} steps after the save", ballName, restoreCompareSteps));
+    else if (*run.restoredDistance > restoreTolerance)
+        errors.push_back(std::format("{} steps after the save the restored '{}' lies {:.4f} m from the saved run's, more than {} m", restoreCompareSteps, ballName,
+            *run.restoredDistance, restoreTolerance));
+    if (!run.goalAfterLoad)
+        errors.push_back(std::format("the restored '{}' never reached '{}'", ballName, goalName));
+    if (!atLocation(run.gateEnd, raised))
+        errors.push_back(std::format("after the restored ball reached '{}' '{}' is not raised once", goalName, gateName));
+    // The load sets the world up anew: the hum plays again, the character's ContactSound doesn't
+    if (run.sounds.started != run.soundsBeforeLoad + 1)
+        errors.push_back(std::format("{} sounds started after F9, expected 1: the Ambient Hum again", run.sounds.started - run.soundsBeforeLoad));
+    return errors;
 }
 
 // The checks of one run on its own.
@@ -758,6 +1045,19 @@ auto runGameplay(const Options& options) -> int
     compare(&GameplayRun::bodies);
     if (exitCode == exitSuccess)
         std::println("Gameplay verified: the boxes, the ball and the vase rest at most {:.5f} m apart at 1/30, 1/60 and 1/144 s", worst);
+
+    // Quick save and quick load, through the keys and the QuickSave script
+    const auto saveLoad = runSaveLoad();
+    const auto errors = checkSaveLoad(saveLoad);
+    for (const auto& message : errors)
+        std::println("Gameplay save and load check failed: {}", message);
+    if (!errors.empty())
+        exitCode = exitFailure;
+    else
+        std::println("Gameplay save and load verified at 1/{} s: F5 saved and F9 restored the world at step {}, the gate went back down, "
+                     "{} steps after the save the ball lay {:.5f} m from the saved run's, it reached the goal zone again and raised the "
+                     "gate once, and only the ambient hum started again",
+            saveLoadRate, *saveLoad.restoredSteps, restoreCompareSteps, *saveLoad.restoredDistance);
     return exitCode;
 }
 }
