@@ -26,8 +26,10 @@
 //   :editor_camera  EditorCamera: the viewport's camera (fly, orbit, pan, dolly, focus), never an entity.
 //   :material_document MaterialDocuments: the material files the Material panel edits, their parameters' values and
 //                   saved state, and new material files' names.
+//   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
+//                   ControlSelection and the rules of a control's name.
 //   :edits          The edits the editor makes (fields, components, scripts, names, hierarchy, subtrees, material
-//                   parameters) and applyEdit.
+//                   parameters, controls' fields and names) and applyEdit.
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
 //   :undo_stack     UndoStack: the history of edits (merged drags, the saved marker).
 //   :commands       The structural edits (create, destroy, duplicate, move, ...), applied and recorded.
@@ -67,4 +69,5 @@ export import :scene_file;
 export import :selection;
 export import :side_rail;
 export import :settled_extent;
+export import :ui_document;
 export import :undo_stack;

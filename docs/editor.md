@@ -79,6 +79,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 ├─ play_session     Edit -> Playing <-> Paused -> Edit, step
 ├─ editor_camera    fly/orbit/pan/dolly/focus math -> view, projection and picking rays
 ├─ picking          ray against bounding spheres, icon hits in screen space
+├─ ui_document      the edited UI documents as live control trees (never drawn here), their saved text,
+│                   the selected controls and the rules of a control's name
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)

@@ -29,6 +29,9 @@ auto errorCodeName(ErrorCode code) noexcept -> std::string_view
     case ErrorCode::AssetFailed: return "AssetFailed";
     case ErrorCode::MissingMaterial: return "MissingMaterial";
     case ErrorCode::InstanceCycle: return "InstanceCycle";
+    case ErrorCode::MissingDocument: return "MissingDocument";
+    case ErrorCode::MissingControl: return "MissingControl";
+    case ErrorCode::InvalidName: return "InvalidName";
     }
     return "Unknown";
 }

@@ -1,0 +1,484 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.editor.core;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.ui;
+import aegis.world;
+
+namespace
+{
+using aegis::editor::applyEdit;
+using aegis::editor::applyEdits;
+using aegis::editor::checkControlName;
+using aegis::editor::ControlFieldEdit;
+using aegis::editor::ControlRenameEdit;
+using aegis::editor::ControlSelection;
+using aegis::editor::Edit;
+using aegis::editor::EditedUiDocument;
+using aegis::editor::EditedUiDocuments;
+using aegis::editor::EditSide;
+using aegis::editor::editTitle;
+using aegis::editor::EditWorld;
+using aegis::editor::ErrorCode;
+using aegis::editor::UndoStack;
+using aegis::reflect::TypeRegistry;
+using aegis::reflect::Value;
+using aegis::ui::ControlId;
+using aegis::ui::Label;
+using aegis::world::World;
+
+constexpr std::uint64_t hud{ 0x4f1a9c0e7b2d5836 };
+constexpr std::uint64_t pause{ 0x2c7e91d04b6a3f15 };
+constexpr ControlId root{ 1 };
+constexpr ControlId hudRow{ 2 };
+constexpr ControlId score{ 3 };
+constexpr ControlId best{ 4 };
+
+// A sparse, hand-written document, as the samples' hud.ui is: few fields, keys left out
+constexpr std::string_view hudText = R"({
+  "type": "UiDocument",
+  "id": "4f1a9c0e7b2d5836",
+  "version": 1,
+  "types": { "Control": 1, "Label": 1 },
+  "root": {
+    "id": "0000000000000001",
+    "name": "Root",
+    "type": "Control",
+    "children": [
+      {
+        "id": "0000000000000002",
+        "name": "Hud",
+        "type": "Control",
+        "children": [
+          { "id": "0000000000000003", "name": "Score", "type": "Label", "fields": { "text": "0" } },
+          { "id": "0000000000000004", "name": "Best", "type": "Label", "fields": { "text": "99" } }
+        ]
+      }
+    ]
+  }
+})";
+
+auto controlTypes() -> TypeRegistry
+{
+    TypeRegistry types;
+    REQUIRE(aegis::ui::registerControls(types).has_value());
+    return types;
+}
+
+auto parse(std::string_view text, const TypeRegistry& types) -> aegis::serialize::UiDocument
+{
+    auto document = aegis::serialize::parseUiDocument(text, types);
+    REQUIRE(document.has_value());
+    return std::move(*document);
+}
+
+auto openHud(const TypeRegistry& types) -> EditedUiDocument
+{
+    auto document = EditedUiDocument::create(hud, "ui/hud.ui", parse(hudText, types), types);
+    REQUIRE(document.has_value());
+    return std::move(*document);
+}
+
+auto labelText(const EditedUiDocument& document, ControlId id) -> std::string
+{
+    const auto* label = dynamic_cast<const Label*>(document.tree().find(id));
+    REQUIRE(label);
+    return label->text();
+}
+
+auto nameOf(const EditedUiDocument& document, ControlId id) -> std::string
+{
+    const auto* control = document.tree().find(id);
+    REQUIRE(control);
+    return control->name();
+}
+
+auto textEdit(std::string_view oldText, std::string_view newText) -> ControlFieldEdit
+{
+    return ControlFieldEdit{
+        .document = hud,
+        .file = "hud.ui",
+        .control = score,
+        .name = "Score",
+        .type = "Label",
+        .field = "text",
+        .oldValue = Value{ std::string{ oldText } },
+        .newValue = Value{ std::string{ newText } },
+    };
+}
+
+auto renameEdit(ControlId control, std::string_view oldName, std::string_view newName) -> ControlRenameEdit
+{
+    return ControlRenameEdit{ .document = hud, .file = "hud.ui", .control = control, .oldName = std::string{ oldName }, .newName = std::string{ newName } };
+}
+
+// The editor's documents and history around one open hud.ui
+struct Fixture
+{
+    World world;
+    TypeRegistry types{ controlTypes() };
+    EditedUiDocuments documents;
+    EditWorld edits{ .types = types, .registry = world.registry(), .uiDocuments = &documents };
+    UndoStack history;
+
+    Fixture() { REQUIRE(documents.open(hud, "ui/hud.ui", parse(hudText, types), types).has_value()); }
+
+    auto document() -> EditedUiDocument& { return *documents.find(hud); }
+
+    // Applies 'edit' and records it, as the panels do
+    void perform(Edit edit, bool continuous = false)
+    {
+        REQUIRE(applyEdit(edits, edit, EditSide::New).has_value());
+        history.record(std::move(edit), continuous);
+    }
+    void undo() { REQUIRE(applyEdits(edits, history.undo(), EditSide::Old).empty()); }
+    void redo() { REQUIRE(applyEdits(edits, history.redo(), EditSide::New).empty()); }
+};
+}
+
+TEST_SUITE("editor::EditedUiDocument")
+{
+    TEST_CASE("opens a sparse file clean, with its canonical text as the saved one")
+    {
+        const auto types = controlTypes();
+        const auto document = openHud(types);
+        CHECK(document.asset() == hud);
+        CHECK(document.path() == "ui/hud.ui");
+        CHECK(document.fileName() == "hud.ui");
+        CHECK(labelText(document, score) == "0");
+        CHECK(document.savedText() != hudText);
+        CHECK_FALSE(document.dirty(types));
+    }
+
+    TEST_CASE("text of an unedited document is the bytes writeUiDocument wrote")
+    {
+        const auto types = controlTypes();
+        const auto tree = aegis::serialize::instantiate(parse(hudText, types), types);
+        REQUIRE(tree.has_value());
+        const auto saved = aegis::serialize::saveUiDocument(*tree, types, hud);
+        REQUIRE(saved.has_value());
+        const std::string written = aegis::serialize::writeUiDocument(*saved);
+
+        auto document = EditedUiDocument::create(hud, "hud.ui", parse(written, types), types);
+        REQUIRE(document.has_value());
+        const auto text = document->text(types);
+        REQUIRE(text.has_value());
+        CHECK(*text == written);
+        CHECK(document->savedText() == written);
+    }
+
+    TEST_CASE("is dirty after a change to its tree and clean when it is changed back or saved")
+    {
+        const auto types = controlTypes();
+        auto document = openHud(types);
+        dynamic_cast<Label*>(document.tree().find(score))->setText("10");
+        document.markChanged();
+        CHECK(document.dirty(types));
+
+        dynamic_cast<Label*>(document.tree().find(score))->setText("0");
+        document.markChanged();
+        CHECK_FALSE(document.dirty(types));
+
+        dynamic_cast<Label*>(document.tree().find(score))->setText("10");
+        document.markChanged();
+        const auto text = document.text(types);
+        REQUIRE(text.has_value());
+        document.markSaved(*text);
+        CHECK_FALSE(document.dirty(types));
+    }
+
+    TEST_CASE("revert restores the saved tree")
+    {
+        const auto types = controlTypes();
+        auto document = openHud(types);
+        dynamic_cast<Label*>(document.tree().find(score))->setText("10");
+        document.tree().find(best)->setName("Highscore");
+        document.markChanged();
+
+        const auto reverted = document.revert(types);
+        REQUIRE(reverted.has_value());
+        CHECK(*reverted);
+        CHECK(labelText(document, score) == "0");
+        CHECK(nameOf(document, best) == "Best");
+        CHECK_FALSE(document.dirty(types));
+
+        const auto again = document.revert(types);
+        REQUIRE(again.has_value());
+        CHECK_FALSE(*again);
+    }
+
+    TEST_CASE("a reload replaces the tree and the saved text")
+    {
+        const auto types = controlTypes();
+        auto document = openHud(types);
+        dynamic_cast<Label*>(document.tree().find(score))->setText("10");
+        document.markChanged();
+
+        std::string changed{ hudText };
+        changed.replace(changed.find(R"("99")"), 4, R"("42")");
+        REQUIRE(document.reload(parse(changed, types), types).has_value());
+        CHECK(labelText(document, score) == "0");
+        CHECK(labelText(document, best) == "42");
+        CHECK_FALSE(document.dirty(types));
+    }
+}
+
+TEST_SUITE("editor::EditedUiDocuments")
+{
+    TEST_CASE("keeps a document's edits when it is opened again")
+    {
+        const auto types = controlTypes();
+        EditedUiDocuments documents;
+        auto opened = documents.open(hud, "ui/hud.ui", parse(hudText, types), types);
+        REQUIRE(opened.has_value());
+        dynamic_cast<Label*>((*opened)->tree().find(score))->setText("10");
+        (*opened)->markChanged();
+
+        auto again = documents.open(hud, "ui/hud.ui", parse(hudText, types), types);
+        REQUIRE(again.has_value());
+        CHECK(*again == *opened);
+        CHECK(labelText(**again, score) == "10");
+        CHECK(documents.find(hud) == *opened);
+        CHECK_FALSE(documents.find(pause));
+    }
+
+    TEST_CASE("lists and reverts the documents with unsaved changes")
+    {
+        const auto types = controlTypes();
+        EditedUiDocuments documents;
+        auto opened = documents.open(hud, "ui/hud.ui", parse(hudText, types), types);
+        REQUIRE(opened.has_value());
+        REQUIRE(documents.open(pause, "ui/pause.ui", parse(hudText, types), types).has_value());
+        CHECK_FALSE(documents.dirty(types));
+
+        (*opened)->tree().find(score)->setName("Points");
+        (*opened)->markChanged();
+        CHECK(documents.dirty(types));
+        REQUIRE(documents.unsaved(types).size() == 1);
+        CHECK(documents.unsaved(types).front()->asset() == hud);
+
+        const auto reverted = documents.revert(types);
+        REQUIRE(reverted.has_value());
+        CHECK(*reverted == std::vector<std::uint64_t>{ hud });
+        CHECK_FALSE(documents.dirty(types));
+        CHECK(nameOf(**opened, score) == "Score");
+    }
+
+    TEST_CASE("refuses a document that does not instantiate")
+    {
+        // A tree saveUiDocument refuses (two controls with one ID) can't be captured as the saved text
+        const auto types = controlTypes();
+        std::string text{ hudText };
+        auto document = parse(text, types);
+        document.root.children.front().children.back().id = 3;
+        EditedUiDocuments documents;
+        const auto opened = documents.open(hud, "ui/hud.ui", document, types);
+        REQUIRE_FALSE(opened.has_value());
+        CHECK(opened.error().code == ErrorCode::SerializeFailed);
+        CHECK_FALSE(documents.find(hud));
+    }
+}
+
+TEST_SUITE("editor::ControlFieldEdit")
+{
+    TEST_CASE("a field edit and a rename apply, undo and redo")
+    {
+        Fixture f;
+        f.perform(textEdit("0", "10"));
+        f.perform(renameEdit(score, "Score", "Points"));
+        CHECK(labelText(f.document(), score) == "10");
+        CHECK(nameOf(f.document(), score) == "Points");
+        CHECK(f.document().dirty(f.types));
+
+        f.undo();
+        CHECK(nameOf(f.document(), score) == "Score");
+        CHECK(labelText(f.document(), score) == "10");
+        f.undo();
+        CHECK(labelText(f.document(), score) == "0");
+        CHECK_FALSE(f.document().dirty(f.types));
+        CHECK_FALSE(f.history.canUndo());
+
+        f.redo();
+        f.redo();
+        CHECK(labelText(f.document(), score) == "10");
+        CHECK(nameOf(f.document(), score) == "Points");
+        CHECK(f.document().dirty(f.types));
+    }
+
+    TEST_CASE("a drag's continuous field edits merge into one entry")
+    {
+        Fixture f;
+        const auto offset = [](float from, float to) {
+            return ControlFieldEdit{
+                .document = hud,
+                .file = "hud.ui",
+                .control = best,
+                .name = "Best",
+                .type = "Label",
+                .field = "offsetLeft",
+                .oldValue = Value{ from },
+                .newValue = Value{ to },
+            };
+        };
+        f.perform(offset(0.0f, 4.0f), true);
+        f.perform(offset(4.0f, 8.0f), true);
+        f.perform(offset(8.0f, 12.0f), true);
+        f.history.seal();
+        CHECK(f.document().tree().find(best)->offsets().left == 12.0f);
+
+        const auto entry = f.history.nextUndo();
+        REQUIRE(entry.size() == 1);
+        const auto& merged = std::get<ControlFieldEdit>(entry.front());
+        CHECK(merged.oldValue == Value{ 0.0f });
+        CHECK(merged.newValue == Value{ 12.0f });
+
+        f.undo();
+        CHECK(f.document().tree().find(best)->offsets().left == 0.0f);
+        CHECK_FALSE(f.history.canUndo());
+        CHECK_FALSE(f.document().dirty(f.types));
+    }
+
+    TEST_CASE("typing a name merges into one rename")
+    {
+        Fixture f;
+        f.perform(renameEdit(score, "Score", "P"), true);
+        f.perform(renameEdit(score, "P", "Po"), true);
+        f.perform(renameEdit(score, "Po", "Points"), false);
+        const auto entry = f.history.nextUndo();
+        REQUIRE(entry.size() == 1);
+        CHECK(std::get<ControlRenameEdit>(entry.front()).oldName == "Score");
+        f.undo();
+        CHECK(nameOf(f.document(), score) == "Score");
+    }
+
+    TEST_CASE("a rename that would break the name rules fails to apply")
+    {
+        Fixture f;
+        f.perform(renameEdit(score, "Score", "Points"));
+        f.undo();
+        // Best took the name since: renaming Score to it again (a redo) would give two siblings one name
+        f.perform(renameEdit(best, "Best", "Points"));
+        const ControlRenameEdit clash = renameEdit(score, "Score", "Points");
+        const auto applied = applyEdit(f.edits, clash, EditSide::New);
+        REQUIRE_FALSE(applied.has_value());
+        CHECK(applied.error().code == ErrorCode::InvalidName);
+        CHECK(nameOf(f.document(), score) == "Score");
+    }
+
+    TEST_CASE("refuses a document that is not open, a missing control and an unknown field")
+    {
+        Fixture f;
+        auto edit = textEdit("0", "10");
+        edit.document = pause;
+        CHECK(applyEdit(f.edits, edit, EditSide::New).error().code == ErrorCode::MissingDocument);
+
+        edit = textEdit("0", "10");
+        edit.control = ControlId{ 77 };
+        CHECK(applyEdit(f.edits, edit, EditSide::New).error().code == ErrorCode::MissingControl);
+
+        edit = textEdit("0", "10");
+        edit.field = "colour";
+        CHECK(applyEdit(f.edits, edit, EditSide::New).error().code == ErrorCode::UnknownField);
+
+        const EditWorld noDocuments{ .types = f.types, .registry = f.world.registry() };
+        CHECK(applyEdit(noDocuments, textEdit("0", "10"), EditSide::New).error().code == ErrorCode::MissingDocument);
+        CHECK_FALSE(f.document().dirty(f.types));
+    }
+
+    TEST_CASE("titles a control edit by the names it recorded")
+    {
+        World world;
+        CHECK(editTitle(textEdit("0", "10"), world.registry()) == "Edit Label.text 'Score'");
+        CHECK(editTitle(renameEdit(score, "Score", "Points"), world.registry()) == "Rename 'Score'");
+        CHECK(aegis::editor::describe(Edit{ textEdit("0", "10") }) == "the edit of Label.text in 'hud.ui'");
+        CHECK(aegis::editor::describe(Edit{ renameEdit(score, "Score", "Points") }) == "renaming 'Score' to 'Points' in 'hud.ui'");
+    }
+
+    TEST_CASE("an edit that changes nothing is not recorded")
+    {
+        Fixture f;
+        f.history.record(textEdit("0", "0"));
+        f.history.record(renameEdit(score, "Score", "Score"));
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::checkControlName")
+{
+    TEST_CASE("refuses an empty name, a slash and a sibling's name")
+    {
+        const auto types = controlTypes();
+        const auto document = openHud(types);
+        const auto& control = *document.tree().find(score);
+        CHECK(checkControlName(control, "Points").has_value());
+        CHECK(checkControlName(control, "Score").has_value());
+        CHECK(checkControlName(control, "").error().code == ErrorCode::InvalidName);
+        CHECK(checkControlName(control, "Hud/Points").error().code == ErrorCode::InvalidName);
+        CHECK(checkControlName(control, "Best").error().code == ErrorCode::InvalidName);
+        // A name used elsewhere in the tree is no sibling's
+        CHECK(checkControlName(control, "Hud").has_value());
+        CHECK(checkControlName(*document.tree().find(root), "Anything").has_value());
+    }
+}
+
+TEST_SUITE("editor::ControlSelection")
+{
+    TEST_CASE("selects, adds, toggles and keeps the active control last")
+    {
+        ControlSelection selection;
+        CHECK(selection.empty());
+        CHECK_FALSE(selection.active());
+
+        selection.select(hud, score);
+        selection.add(hud, best);
+        selection.add(hud, score);
+        CHECK(std::ranges::equal(selection.controls(), std::array{ best, score }));
+        CHECK(selection.active() == score);
+
+        selection.toggle(hud, score);
+        CHECK(selection.active() == best);
+        selection.toggle(hud, hudRow);
+        CHECK(selection.contains(hud, hudRow));
+        CHECK_FALSE(selection.contains(pause, hudRow));
+
+        selection.remove(pause, best);
+        CHECK(selection.contains(hud, best));
+        selection.remove(hud, best);
+        CHECK_FALSE(selection.contains(hud, best));
+
+        selection.assign(hud, std::array{ score, best, score });
+        CHECK(std::ranges::equal(selection.controls(), std::array{ best, score }));
+        selection.clear();
+        CHECK(selection.empty());
+        CHECK(selection.document() == 0);
+    }
+
+    TEST_CASE("selecting in another document starts a new selection")
+    {
+        ControlSelection selection;
+        selection.select(hud, score);
+        selection.add(hud, best);
+        selection.add(pause, score);
+        CHECK(selection.document() == pause);
+        CHECK(std::ranges::equal(selection.controls(), std::array{ score }));
+        selection.toggle(hud, best);
+        CHECK(selection.document() == hud);
+        CHECK(std::ranges::equal(selection.controls(), std::array{ best }));
+    }
+
+    TEST_CASE("prune drops a control that is no longer in the tree")
+    {
+        const auto types = controlTypes();
+        auto document = openHud(types);
+        ControlSelection selection;
+        selection.assign(hud, std::array{ score, best, ControlId{ 77 } });
+        auto* row = document.tree().find(hudRow);
+        REQUIRE(row);
+        const auto removed = row->removeChild(*document.tree().find(best));
+        REQUIRE(removed);
+        selection.prune(document.tree());
+        CHECK(std::ranges::equal(selection.controls(), std::array{ score }));
+    }
+}

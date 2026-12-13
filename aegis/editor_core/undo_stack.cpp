@@ -10,7 +10,8 @@ namespace aegis::editor
 {
 namespace
 {
-// Field, component, override and rename edits merge while continuous; they have an 'open' flag and a target.
+// Field, component, override, rename, material, control field and control rename edits merge while continuous; they
+// have an 'open' flag and a target.
 template<class T>
 concept Mergeable = requires(T edit) {
     { edit.open } -> std::convertible_to<bool>;
@@ -33,6 +34,14 @@ void extendWith(RenameEdit& edit, RenameEdit&& next)
 void extendWith(MaterialEdit& edit, MaterialEdit&& next)
 {
     edit.newValue = std::move(next.newValue);
+}
+void extendWith(ControlFieldEdit& edit, ControlFieldEdit&& next)
+{
+    edit.newValue = std::move(next.newValue);
+}
+void extendWith(ControlRenameEdit& edit, ControlRenameEdit&& next)
+{
+    edit.newName = std::move(next.newName);
 }
 void extendWith(OverrideEdit& edit, OverrideEdit&& next)
 {
@@ -87,6 +96,10 @@ auto changesNothing(const Edit& edit) -> bool
         return modes->oldAlphaMode == modes->newAlphaMode && modes->oldCullMode == modes->newCullMode;
     if (const auto* overrideEdit = std::get_if<OverrideEdit>(&edit))
         return sameValues(overrideEdit->oldValues, overrideEdit->newValues) && overrideEdit->oldOverridden == overrideEdit->newOverridden;
+    if (const auto* controlField = std::get_if<ControlFieldEdit>(&edit))
+        return sameValue(controlField->oldValue, controlField->newValue);
+    if (const auto* controlRename = std::get_if<ControlRenameEdit>(&edit))
+        return controlRename->oldName == controlRename->newName;
     if (const auto* move = std::get_if<MoveEdit>(&edit))
         return move->oldPlace.parent == move->newPlace.parent && (!move->newPlace.parent || move->oldPlace.index == move->newPlace.index);
     return false;
