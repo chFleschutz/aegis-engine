@@ -26,6 +26,11 @@ struct GpuAssetsDesc
     ///        publishes once its last part is done. A part larger than the budget still uploads whole, in an update of
     ///        its own if it comes first. waitForAssets() and a load ignore it. The default is the staging ring's size.
     std::uint64_t uploadBudget{ 64ull * 1024 * 1024 };
+    /// @brief The time AssetLibrary::update() spends uploading per call at most: it also stops publishing requests once
+    ///        it has run this long (wall-clock: the byte budget doesn't bound the CPU time of the uploads it lets
+    ///        through), and the rest go on in the next update. The first upload of an update still goes, however long
+    ///        it takes. waitForAssets() and a load ignore it, as they ignore the byte budget.
+    std::chrono::microseconds uploadTime{ std::chrono::milliseconds{ 4 } };
 };
 
 /// @brief Reads the engine content's material templates (pbr.template and unlit.template in 'engineContent') with

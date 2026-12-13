@@ -32,6 +32,7 @@ struct TextureUser : scripting::Script
 struct UploadBudget
 {
     std::optional<std::uint64_t> bytes;
+    std::optional<std::chrono::microseconds> time;
 };
 
 // An asset library on 'device' that bakes environments with Ibl, as the engine's does; with 'jobs', requests load in
@@ -60,6 +61,8 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const U
     };
     if (budget.bytes)
         desc.uploadBudget = *budget.bytes;
+    if (budget.time)
+        desc.uploadTime = *budget.time;
     if (auto registered = registerGpuAssets(*library, desc); !registered)
         return std::unexpected{ describe(registered.error()) };
     return std::move(*library);
@@ -525,10 +528,20 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (!byBytes)
         return std::unexpected{ byBytes.error() };
 
+    // With no upload time, an update uploads only its first part, whatever the byte budget (the default, which holds
+    // the whole model): the time limit alone spreads the model over updates.
+    auto timed = createLibrary(*m_device, &jobs, { .time = std::chrono::microseconds{ 0 } });
+    if (!timed)
+        return std::unexpected{ std::format("Asset library with no upload time: {}", timed.error()) };
+    const auto byTime = uploadPartByPart(*timed, "no upload time");
+    if (!byTime)
+        return std::unexpected{ byTime.error() };
+
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
                  "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
-                 "published after its texture, a model under a 1 MB upload budget published after {} updates of its parts",
-        parts, *byBytes + 1);
+                 "published after its texture, a model published after {} updates of its parts under a 1 MB upload budget and "
+                 "after {} with no upload time",
+        parts, *byBytes + 1, *byTime + 1);
     return {};
 }
 }

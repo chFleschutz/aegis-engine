@@ -533,13 +533,15 @@ slot; a **request** returns at once and the asset is **published** into its slot
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
     never published with some of its textures missing.
-  - *Upload budget (#598):* one `update()` uploads up to `GpuAssetsDesc::uploadBudget` bytes (default 64 MB,
-    the staging ring's size). It counts the staging bytes it queued (`rhi::Device::queuedUploadBytes`), not time, so
-    the result is the same on every machine. Once the budget is reached it stops, and the jobs left go on in the next
-    update. A model uploads one part per `AssetUpload::stage` call (`assets::ModelUpload`: its textures, then its
-    meshes, then its materials, one at a time). It resumes where it stopped and publishes once its last part is done,
-    so its slots leave Pending together. The first upload of an update goes whatever its size: a part larger than the
-    budget uploads whole, and is logged at info. `load` and `waitForAssets()` ignore the budget.
+  - *Upload budget (#598, #784):* one `update()` uploads up to `GpuAssetsDesc::uploadBudget` bytes (default 64 MB,
+    the staging ring's size), counting the staging bytes it queued (`rhi::Device::queuedUploadBytes`), and for up to
+    `GpuAssetsDesc::uploadTime` (default 4 ms, wall-clock), since the bytes don't bound the CPU time of the uploads
+    they let through. Once either is reached it stops, and the jobs left go on in the next update. A model uploads one
+    part per `AssetUpload::stage` call (`assets::ModelUpload`: its textures, then its meshes, then its materials, one
+    at a time). It resumes where it stopped and publishes once its last part is done, so its slots leave Pending
+    together. The first upload of an update goes whatever its size and time: a part larger than the budget uploads
+    whole, and is logged at info. `load` and `waitForAssets()` ignore both limits, so headless runs and reference
+    images are the same on every machine.
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
