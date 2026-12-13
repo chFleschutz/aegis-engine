@@ -478,6 +478,96 @@ TEST_SUITE("animation")
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
     }
 
+    TEST_CASE("JointAttachment follows its joint along a clip with an offset and no frame of lag")
+    {
+        Fixture fixture;
+        fixture.world.addSystem<world::TransformSystem>();
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.registry().get<Transform>(root).location = { 10.0f, 0.0f, 0.0f };
+        const auto sword = fixture.registry().create("Sword");
+        REQUIRE(fixture.registry().setParent(sword, root));
+        const animation::JointAttachment attachment{ .joint = "spine", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        fixture.registry().add<animation::JointAttachment>(sword, attachment);
+        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        fixture.world.begin();
+
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            fixture.run(1, 0.25f);
+            // In the same update the pose moved in, both its Transform and its global transform
+            const auto& spine = fixture.registry().get<Pose>(root).matrices.at(1);
+            CHECK(near(fixture.registry().get<Transform>(sword).matrix(), spine * offset));
+            CHECK(near(fixture.registry().get<GlobalTransform>(sword).matrix, fixture.registry().get<Transform>(root).matrix() * spine * offset));
+        }
+
+        // At 0.75 s the hip is at x = 1.5 and the spine, half a meter above it, is turned by 67.5 degrees
+        const auto& transform = fixture.registry().get<Transform>(sword);
+        const float angle = math::radians(67.5f);
+        CHECK(near(transform.location, { 1.5f + std::cos(angle), std::sin(angle), 1.5f }));
+        CHECK(near(transform.rotation, aroundZ(157.5f)));
+        CHECK(fixture.registry().has<DynamicTag>(sword));
+    }
+
+    TEST_CASE("JointAttachment below another entity follows the Pose above its parent")
+    {
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        // A scaled, raised and turned holder between the Pose and the attached entity
+        const auto holder = fixture.registry().create("Holder");
+        const auto shield = fixture.registry().create("Shield");
+        REQUIRE(fixture.registry().setParent(holder, root));
+        REQUIRE(fixture.registry().setParent(shield, holder));
+        fixture.registry().get<Transform>(holder) = Transform{ .location = { 0.0f, 0.0f, 3.0f }, .rotation = aroundZ(30.0f), .scale = math::Float3{ 2.0f } };
+        fixture.registry().add<animation::JointAttachment>(shield, animation::JointAttachment{ .joint = "hip" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        const auto& hip = fixture.registry().get<Pose>(root).matrices.at(0);
+        CHECK(near(fixture.registry().get<Transform>(holder).matrix() * fixture.registry().get<Transform>(shield).matrix(), hip));
+        CHECK(near(math::Float3{ hip.column(3) }, { 1.0f, 0.0f, 1.0f }));
+    }
+
+    TEST_CASE("JointAttachment without its joint or a Pose stays put and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        const auto tail = fixture.registry().create("Tail");
+        REQUIRE(fixture.registry().setParent(tail, root));
+        fixture.registry().get<Transform>(tail).location = { 7.0f, 0.0f, 0.0f };
+        fixture.registry().add<animation::JointAttachment>(tail, animation::JointAttachment{ .joint = "tail" });
+        const auto loose = fixture.registry().create("Loose");
+        fixture.registry().get<Transform>(loose).location = { 0.0f, 8.0f, 0.0f };
+        fixture.registry().add<animation::JointAttachment>(loose, animation::JointAttachment{ .joint = "hip" });
+        fixture.world.begin();
+        fixture.run(3, 0.25f);
+
+        CHECK(near(fixture.registry().get<Transform>(tail).location, { 7.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.registry().get<Transform>(loose).location, { 0.0f, 8.0f, 0.0f }));
+        CHECK_FALSE(fixture.registry().has<DynamicTag>(tail));
+        const auto count = [&](std::string_view text) { return std::ranges::count_if(capture.warnings, [&](const std::string& warning) { return warning.contains(text); }); };
+        CHECK(count("'Tail' to the joint 'tail'") == 1);
+        CHECK(count("'Loose' to the joint 'hip'") == 1);
+
+        // Naming a joint the Pose has makes it follow
+        fixture.registry().get<animation::JointAttachment>(tail).joint = "hip";
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(tail).location, fixture.joint(root, 0).translation));
+    }
+
+    TEST_CASE("JointAttachment in edit mode follows the pose the game starts with, untagged")
+    {
+        Fixture fixture;
+        const auto root = fixture.addCharacter(makeClip({ translation("hip", { 5.0f, 0.0f, 1.0f }, { 7.0f, 0.0f, 1.0f }) }));
+        const auto prop = fixture.child(root, "prop");
+        fixture.registry().add<animation::JointAttachment>(prop, animation::JointAttachment{ .joint = "spine" });
+        fixture.world.begin(world::UpdateMode::Edit);
+        fixture.run(2, 0.1f, world::UpdateMode::Edit);
+
+        CHECK(near(fixture.registry().get<Transform>(prop).location, { 5.0f, 0.0f, 1.5f }));
+        CHECK_FALSE(fixture.registry().has<DynamicTag>(prop));
+    }
+
     TEST_CASE("Animation components register with their state fields")
     {
         reflect::TypeRegistry types;
@@ -497,5 +587,13 @@ TEST_SUITE("animation")
         REQUIRE(pose);
         REQUIRE(pose->fields.size() == 1);
         CHECK(pose->fields[0].name == "skeleton");
+        const auto* attachment = types.find("JointAttachment");
+        REQUIRE(attachment);
+        for (const auto* name : { "joint", "translation", "rotation", "scale" })
+        {
+            const auto* field = attachment->findField(name);
+            REQUIRE(field);
+            CHECK_FALSE(field->state);
+        }
     }
 }

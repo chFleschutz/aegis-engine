@@ -30,6 +30,18 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .state()
         .field("stateSet", &Animator::stateSet)
         .state();
-    return animator->status();
+    if (auto status = animator->status(); !status)
+        return status;
+
+    auto attachment = world::registerComponent<JointAttachment>(types, "JointAttachment");
+    if (!attachment)
+        return std::unexpected{ attachment.error() };
+    attachment->displayName("Joint Attachment")
+        .category("Animation")
+        .field("joint", &JointAttachment::joint, { .tooltip = "The joint it follows, of the nearest Pose at or above its parent" })
+        .field("translation", &JointAttachment::translation, { .step = 0.01, .unit = "m", .tooltip = "The offset from the joint, in the joint's space" })
+        .field("rotation", &JointAttachment::rotation)
+        .field("scale", &JointAttachment::scale, { .step = 0.01 });
+    return attachment->status();
 }
 }
