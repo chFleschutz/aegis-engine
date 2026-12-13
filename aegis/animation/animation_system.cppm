@@ -21,11 +21,15 @@ export namespace aegis::animation
 ///   bound entities' Transforms; during a cross-fade it samples the clip it fades from first and blends towards the new
 ///   one (lerp, slerp for rotations), by the share of the fade gone. Then it computes every Pose's matrices down the
 ///   joint hierarchy, keeping the last ones for motion vectors.
+/// - Right after, it writes each JointAttachment's Transform from its joint's new matrix (see JointAttachment), parents
+///   before children, so an attached entity never lags its joint. A playing world tags it and everything below it with
+///   DynamicTag. A joint the Pose doesn't have, or no Pose at or above the parent, leaves the Transform alone, with one
+///   warning per entity and joint.
 /// - A Pose's run-time members are set to its skeleton's bind pose whenever they don't match it (see Pose).
 /// - In UpdateMode::Edit it runs too, without advancing: each Animator's clip is sampled at its time, so the editor's
 ///   world (where an Animator's time is 0) shows the pose the game starts with, and a paused play world holds its pose.
-///   It writes node-animated Transforms there too, and marks the static ones dirty when they change, without tagging
-///   them: the channels own those fields, so an inspector edit to them is overwritten.
+///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
+///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
 ///   (Animator::stateSet).
 /// @note It makes itself the registry's context (world::Registry::setContext), where scripts find it. A script's play,
