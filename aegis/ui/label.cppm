@@ -11,8 +11,8 @@ export namespace aegis::ui
 // A control that shows text, laid out in its rectangle, in its theme's font, `fontColor` and outline (`fontOutlineColor`,
 // `outlineSize`), at its own font size or else the theme's.
 // Its minimum size is its text's measured size: without wrapping or ellipsis all of it; when it wraps, the height its
-// text wraps to at the width the last layout gave it (unwrapped before the first) and no width; with ellipsis, one
-// line's height and no width, since the ellipsis cuts what does not fit. An empty label is one line high.
+// text wraps to at the width layout places it at and no width; with ellipsis, one line's height and no width, since the
+// ellipsis cuts what does not fit. An empty label is one line high.
 class Label : public Control
 {
 public:
