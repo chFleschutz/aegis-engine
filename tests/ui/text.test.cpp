@@ -418,12 +418,42 @@ TEST_SUITE("ui::Label")
         label.setAnchors(AnchorPreset::TopWide);
         label.setOffsets({ .left = 0.0f, .top = 0.0f, .right = -700.0f, .bottom = 0.0f });
         tree.layout({ 800.0f, 600.0f });
-        // The second layout wraps at the width the first gave it
-        tree.layout({ 800.0f, 600.0f });
 
         CHECK(label.minimumSize().x == 0.0f);
         CHECK(label.rect().size.x == doctest::Approx(100.0f));
         CHECK(label.textLayout().lineCount > 1);
         CHECK(label.minimumSize().y == doctest::Approx(label.textLayout().size.y));
+    }
+
+    TEST_CASE("in a Column has the height of its text wrapped at the width it is placed at, after one layout")
+    {
+        const auto& font = ControlTree::defaultFont();
+        REQUIRE(font);
+        const std::string text = "one two three four five";
+        constexpr float fontSize = 16.0f;
+        const TextLayout narrow = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { 100.0f, 0.0f }, .wrap = true });
+        const TextLayout wide = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { 300.0f, 0.0f }, .wrap = true });
+        REQUIRE(narrow.lineCount == 3);
+        REQUIRE(wide.lineCount < narrow.lineCount);
+
+        ControlTree tree{ ScaleSettings{ .mode = ScaleMode::Dpi } };
+        auto& column = tree.root().emplaceChild<Column>();
+        column.setAnchors(AnchorPreset::FullRect);
+        auto& label = column.emplaceChild<Label>(text);
+        label.setFontSize(fontSize);
+        label.setWrap(true);
+        auto& below = column.emplaceChild<Control>();
+        below.setCustomMinimumSize({ 0.0f, 10.0f });
+
+        tree.layout({ 100.0f, 600.0f });
+        CHECK(label.minimumSize().y == doctest::Approx(narrow.size.y));
+        CHECK(label.rect().size.y == doctest::Approx(narrow.size.y));
+        CHECK(below.rect().position.y == doctest::Approx(narrow.size.y));
+
+        // A resize to a wider target gives the new height in the same call
+        tree.layout({ 300.0f, 600.0f });
+        CHECK(label.minimumSize().y == doctest::Approx(wide.size.y));
+        CHECK(label.rect().size.y == doctest::Approx(wide.size.y));
+        CHECK(below.rect().position.y == doctest::Approx(wide.size.y));
     }
 }

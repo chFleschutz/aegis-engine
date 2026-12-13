@@ -276,8 +276,8 @@ private:
     auto detachChild(const Control& child) -> std::unique_ptr<Control>;
     // Clears the hover, press and focus of the control and its subtree
     void clearInputState();
-    // The minimum sizes of the visible subtree, children first.
-    void updateMinimumSizes();
+    // The minimum sizes of the visible subtree, children first; whether any of them changed.
+    auto updateMinimumSizes() -> bool;
     // Places the visible subtree below the control, whose own rectangle is set.
     void layoutChildren(float scale);
 
