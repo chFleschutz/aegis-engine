@@ -311,6 +311,77 @@ auto updateUntilPublished(AssetLibrary& library, const AssetRef<T>& ref) -> bool
     }
     return ref.state() != AssetState::Pending;
 }
+
+// An asset store of files in memory, which a shipped game's store stands in for: native files and audio files, read as
+// they are. It imports nothing.
+class MemoryStore final : public assets::AssetStore
+{
+public:
+    auto add(assets::AssetEntry entry, std::string bytes) -> void
+    {
+        m_files.insert_or_assign(entry.id, std::move(bytes));
+        m_entries.push_back(std::move(entry));
+        std::ranges::sort(m_entries, {}, &assets::AssetEntry::id);
+    }
+
+    [[nodiscard]] auto find(AssetId id) const -> const assets::AssetEntry* override
+    {
+        const auto found = std::ranges::find(m_entries, id, &assets::AssetEntry::id);
+        return found != m_entries.end() ? &*found : nullptr;
+    }
+    [[nodiscard]] auto find(std::size_t root, std::string_view path, std::string_view key) const -> std::optional<AssetId> override
+    {
+        const auto found = std::ranges::find_if(m_entries, [&](const assets::AssetEntry& entry) { return entry.root == root && entry.path == path && entry.key == key; });
+        return found != m_entries.end() ? std::optional{ found->id } : std::nullopt;
+    }
+    [[nodiscard]] auto entries() const -> std::span<const assets::AssetEntry> override { return m_entries; }
+
+    [[nodiscard]] auto loadModel(const assets::AssetEntry& entry, core::JobSystem*) const -> std::expected<assets::ModelLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
+    [[nodiscard]] auto loadTexture(const assets::AssetEntry& entry, const assets::TextureImport&) const -> std::expected<assets::TextureLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
+    [[nodiscard]] auto loadEmbeddedTexture(std::span<const std::byte>, const assets::TextureImport& import, const assets::ImageData*) const
+        -> std::expected<assets::TextureLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", import.name));
+    }
+    [[nodiscard]] auto loadAudio(const assets::AssetEntry& entry) const -> std::expected<assets::AudioLoad, assets::Error> override
+    {
+        auto bytes = read(entry);
+        if (!bytes)
+            return std::unexpected{ std::move(bytes.error()) };
+        const auto span = std::as_bytes(std::span{ *bytes });
+        return assets::AudioLoad{ .bytes = { span.begin(), span.end() }, .cached = true };
+    }
+    [[nodiscard]] auto read(const assets::AssetEntry& entry) const -> std::expected<std::string, assets::Error> override
+    {
+        const auto found = m_files.find(entry.id);
+        if (found == m_files.end())
+            return assets::makeError(assets::ErrorCode::FileNotFound, std::format("'{}' is not in the memory store", entry.path));
+        return found->second;
+    }
+    [[nodiscard]] auto sidecar(const assets::AssetEntry&) const -> std::optional<std::string> override { return std::nullopt; }
+
+private:
+    std::vector<assets::AssetEntry> m_entries; // Sorted by ID
+    std::map<AssetId, std::string> m_files;
+};
+
+constexpr AssetId toneId{ 0x00000000000000a7 };
+
+// A memory store with the prop scene and the tone, at the paths a project has them.
+auto memoryStore() -> std::unique_ptr<MemoryStore>
+{
+    auto store = std::make_unique<MemoryStore>();
+    store->add({ .id = propId, .path = "scenes/prop.scene", .type = "Scene" },
+        sceneText(propId, { entityText(1, "Lamp", R"(, "children": ["0000000000000002"])"), entityText(2, "Bulb") }));
+    store->add({ .id = toneId, .path = "sounds/tone.wav", .type = std::string{ assets::typeOfImporter("audio") } }, toneWav());
+    return store;
+}
 }
 
 TEST_SUITE("AssetLibrary::create")
@@ -331,6 +402,45 @@ TEST_SUITE("AssetLibrary::create")
         // New foreign sources get a sidecar
         CHECK(std::filesystem::exists(project.content() / "sounds/tone.wav.meta"));
         CHECK_FALSE(library.templates().pbr);
+    }
+
+    TEST_CASE("a library on another store finds and loads its assets through it, with no development store")
+    {
+        auto library = AssetLibrary::create(memoryStore());
+        REQUIRE(library);
+        CHECK_FALSE(library->projectStore());
+        CHECK(library->find("sounds/tone.wav") == toneId);
+        CHECK(library->store().find(propId)->path == "scenes/prop.scene");
+
+        world::World world;
+        const auto holder = library->instantiateScene(world, componentTypes(), propId, world::Entity{});
+        REQUIRE(holder);
+        CHECK(world.registry().get<Name>(*holder).name == "prop");
+        CHECK(world.registry().find(StableId{ serialize::deriveEntityId(stableId(world.registry(), *holder), 2) }));
+        CHECK(library->loadAudioClip(toneId).state() == AssetState::Ready);
+        const auto bytes = library->read(propId);
+        REQUIRE(bytes);
+        CHECK(bytes->contains("Lamp"));
+        CHECK(library->read(AssetId{ 0x1234 }).error().code == AssetLibraryErrorCode::NotFound);
+    }
+
+    TEST_CASE("a library on another store neither rescans, adds files nor reloads")
+    {
+        auto library = AssetLibrary::create(memoryStore());
+        REQUIRE(library);
+        const auto rescanned = library->rescan();
+        REQUIRE_FALSE(rescanned);
+        CHECK(rescanned.error().code == AssetLibraryErrorCode::Unsupported);
+        const auto added = library->addFile("scenes/new.scene");
+        REQUIRE_FALSE(added);
+        CHECK(added.error().code == AssetLibraryErrorCode::Unsupported);
+        library->beginRescan();
+        CHECK_FALSE(library->rescanPending());
+        CHECK_FALSE(library->finishRescan());
+
+        REQUIRE(library->loadAudioClip(toneId).state() == AssetState::Ready);
+        const auto reloaded = library->reload({ .changed = { { .root = 0, .path = "sounds/tone.wav" } } });
+        CHECK(reloaded.reloaded.empty());
     }
 
     TEST_CASE("a project without a content folder fails with ReadFailed")
