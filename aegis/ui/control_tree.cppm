@@ -96,16 +96,15 @@ public:
     [[nodiscard]] auto scaleSettings() const -> const ScaleSettings& { return m_settings; }
     void setScaleSettings(const ScaleSettings& settings) { m_settings = settings; }
 
-    // The default theme's font: the one the host gave (setDefaultFont) once it is ready, else the engine content's
-    // Inter (fonts/Inter-Regular.ttf), read through aegis.paths the first time it is asked for. Shared by every tree;
-    // null, with a warning logged once, when Inter can't be read. Only the main thread uses it, as its atlas grows
-    // when text asks for a new glyph.
+    // The default theme's font: the one the host gave (setDefaultFont) once it is ready, else null, so text shows
+    // nothing. Shared by every tree. Only the main thread uses it, as its atlas grows when text asks for a new glyph.
     [[nodiscard]] static auto defaultFont() -> std::shared_ptr<Font>;
-    // The same as an asset reference: the host's, or a ready reference without an ID to the font read from the content.
+    // The same as an asset reference: the host's, empty without one.
     [[nodiscard]] static auto defaultFontAsset() -> assets::AssetRef<Font>;
-    // Gives the default theme `font` (the engine's asset of Inter, so its hot reload reaches the default theme and a
-    // theme naming that asset shares its atlas) and rebuilds the default theme; an empty reference goes back to the
-    // font read from the content. A tree with no host (a unit test) never calls it. Only the main thread calls it.
+    // Gives the default theme `font` (the engine's asset of Inter, assets::engine::defaultFont, so its hot reload
+    // reaches the default theme and a theme naming that asset shares its atlas) and rebuilds the default theme; an empty
+    // reference takes it back. The engine calls it at startup; a test that measures text gives the content's Inter.
+    // Only the main thread calls it.
     static void setDefaultFont(assets::AssetRef<Font> font);
 
     // The theme every control falls back to after its own overrides and its ancestors' themes: makeDefaultTheme(),

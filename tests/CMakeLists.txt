@@ -7,6 +7,11 @@ include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
 add_library(aegis-test-main STATIC test_main.cpp)
 target_link_libraries(aegis-test-main PUBLIC doctest::doctest)
 
+# The engine content's Inter as the UI's default font (default_font.cpp), for the tests that measure text. An object
+# library, so its initializer is linked even though nothing names it.
+add_library(aegis-test-default-font OBJECT default_font.cpp)
+target_link_libraries(aegis-test-default-font PUBLIC aegis-assets-data aegis-paths aegis-ui)
+
 # aegis_add_test(<module> SOURCES <a.cpp> ... LIBS <lib> ...)
 # Builds one executable per module linking only that module's library, then registers its
 # cases with CTest so `ctest` aggregates across every executable. Each case is labelled with its
