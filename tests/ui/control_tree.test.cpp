@@ -214,6 +214,66 @@ TEST_SUITE("ui::scaleFactor")
     }
 }
 
+TEST_SUITE("ui::Control::insertChild")
+{
+    // A parent with the children "a", "b" and "c", in that order.
+    struct Siblings
+    {
+        Control parent;
+
+        Siblings()
+        {
+            for (const char* name : { "a", "b", "c" })
+                parent.emplaceChild<Control>().setName(name);
+        }
+
+        [[nodiscard]] auto order() const -> std::string
+        {
+            std::string names;
+            for (const auto& child : parent.children())
+                names += child->name();
+            return names;
+        }
+    };
+
+    auto named(std::string name) -> std::unique_ptr<Label>
+    {
+        auto label = std::make_unique<Label>();
+        label->setName(std::move(name));
+        return label;
+    }
+
+    TEST_CASE("inserts at the front, in the middle and past the end")
+    {
+        Siblings front;
+        Label& first = front.parent.insertChild(0, named("x"));
+        CHECK(front.order() == "xabc");
+        CHECK(first.parent() == &front.parent);
+        CHECK(front.parent.children()[0].get() == &first);
+
+        Siblings middle;
+        Label& between = middle.parent.insertChild(2, named("x"));
+        CHECK(middle.order() == "abxc");
+        CHECK(between.parent() == &middle.parent);
+
+        Siblings past;
+        Label& last = past.parent.insertChild(99, named("x"));
+        CHECK(past.order() == "abcx");
+        CHECK(last.parent() == &past.parent);
+        CHECK(past.parent.children()[3].get() == &last);
+    }
+
+    TEST_CASE("inserts a subtree with its children")
+    {
+        Siblings siblings;
+        auto subtree = named("x");
+        Control& grandchild = subtree->emplaceChild<Control>();
+        Label& inserted = siblings.parent.insertChild(1, std::move(subtree));
+        CHECK(siblings.order() == "axbc");
+        CHECK(grandchild.parent() == &inserted);
+    }
+}
+
 TEST_SUITE("ui::ControlTree::moveControl")
 {
     TEST_CASE("moves a control with its subtree to another parent at an index")

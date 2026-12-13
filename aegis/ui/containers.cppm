@@ -16,6 +16,8 @@ public:
     [[nodiscard]] auto separation() const -> float { return m_separation; }
     void setSeparation(float separation) { m_separation = separation; }
 
+    [[nodiscard]] auto placesChildren() const -> bool override { return true; }
+
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
     void placeChildren(float scale) override;
@@ -32,6 +34,8 @@ public:
     // The space between two children, in UI units.
     [[nodiscard]] auto separation() const -> float { return m_separation; }
     void setSeparation(float separation) { m_separation = separation; }
+
+    [[nodiscard]] auto placesChildren() const -> bool override { return true; }
 
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
@@ -58,6 +62,8 @@ public:
     [[nodiscard]] auto verticalSeparation() const -> float { return m_verticalSeparation; }
     void setVerticalSeparation(float separation) { m_verticalSeparation = separation; }
 
+    [[nodiscard]] auto placesChildren() const -> bool override { return true; }
+
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
     void placeChildren(float scale) override;
@@ -76,6 +82,8 @@ public:
     [[nodiscard]] auto margins() const -> const Sides& { return m_margins; }
     void setMargins(const Sides& margins) { m_margins = margins; }
 
+    [[nodiscard]] auto placesChildren() const -> bool override { return true; }
+
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
     void placeChildren(float scale) override;
@@ -87,6 +95,9 @@ private:
 // Places each visible child at its minimum size in the middle of its rectangle, whatever its size flags.
 class Center : public Control
 {
+public:
+    [[nodiscard]] auto placesChildren() const -> bool override { return true; }
+
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
     void placeChildren(float scale) override;

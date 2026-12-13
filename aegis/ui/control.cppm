@@ -112,6 +112,10 @@ public:
     // Whether the control can take the focus, by a click or by Tab: a rule of its control type. No by default.
     [[nodiscard]] virtual auto focusable() const -> bool { return false; }
 
+    // Whether the control places its children itself (a container), so their anchors and offsets are ignored: a rule
+    // of its control type. No by default; Row, Column, Grid, Margin and Center say yes.
+    [[nodiscard]] virtual auto placesChildren() const -> bool { return false; }
+
     // The input state ControlTree::handleInput left: the pointer is over the control (the topmost hit target, or the
     // one held down); the primary button went down on it and is held, wherever the pointer is now; it has the focus.
     // A control loses all three when it becomes invisible or disabled, or is removed.
@@ -205,9 +209,18 @@ public:
     template<std::derived_from<Control> T>
     auto addChild(std::unique_ptr<T> child) -> T&
     {
-        T& added = *child;
-        insertChild(m_children.size(), std::move(child));
-        return added;
+        return insertChild(m_children.size(), std::move(child));
+    }
+
+    // Inserts `child` before the child at `index`, or appends it for an index past the end, and returns it; the
+    // control then owns it.
+    template<std::derived_from<Control> T>
+    auto insertChild(std::size_t index, std::unique_ptr<T> child) -> T&
+    {
+        T& inserted = *child;
+        static_cast<Control&>(inserted).m_parent = this;
+        m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(std::min(index, m_children.size())), std::move(child));
+        return inserted;
     }
 
     // Creates a T from `args` and appends it.
@@ -228,7 +241,8 @@ protected:
 
     // Gives each visible child its rectangle in pixels, within rect(); `scale` is pixels per UI unit. The default
     // places each by its anchors and offsets, grown to its minimum size towards the right and the bottom. A container
-    // overrides it to place its children itself.
+    // overrides it to place its children itself, and overrides placesChildren() to say so; a control that only adds to
+    // the default (a hook that calls it) does not.
     virtual void placeChildren(float scale);
 
     // What ControlTree::handleInput calls on an enabled control, which adds the control events the input causes to
@@ -258,7 +272,6 @@ private:
     friend class ControlTree;
     friend class InputWalk;
 
-    void insertChild(std::size_t index, std::unique_ptr<Control> child);
     // Takes `child` out, keeping its input state; null when it is not a child of this one
     auto detachChild(const Control& child) -> std::unique_ptr<Control>;
     // Clears the hover, press and focus of the control and its subtree

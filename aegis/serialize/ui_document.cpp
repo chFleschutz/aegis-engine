@@ -132,42 +132,8 @@ auto controlNode(const UiControl& control) -> Node
     return node;
 }
 
-auto createControl(const UiControl& saved) -> std::expected<std::unique_ptr<ui::Control>, Error>
-{
-    const auto* factory = saved.type->attachment<ui::ControlFactory>();
-    if (!factory)
-        return makeError(ErrorCode::UnknownType, std::format("the control type '{}' cannot be created by name", saved.type->name), saved.line);
-    std::unique_ptr<ui::Control> control = factory->create();
-    control->setId(ui::ControlId{ saved.id });
-    control->setName(saved.name);
-    control->themeOverrides() = saved.themeOverrides;
-
-    // The fields' accessors take the registered type, which the factory created: the most derived object
-    void* object = dynamic_cast<void*>(control.get());
-    for (const reflect::FieldInfo& field : saved.type->fields)
-    {
-        const Node* value = saved.fields.find(field.name);
-        if (!value)
-            continue;
-        const std::uint32_t line = value->line > 0 ? value->line : saved.line;
-        auto read = reflect::fromNode(field.kind, *value, field.enumEntries);
-        if (!read)
-            return makeError(ErrorCode::InvalidValue, read.error(), std::format("bad value for '{}.{}'", saved.type->name, field.name), line);
-        if (auto set = field.setter(object, *read); !set)
-            return makeError(ErrorCode::InvalidValue, set.error(), std::format("bad value for '{}.{}'", saved.type->name, field.name), line);
-    }
-
-    for (const UiControl& savedChild : saved.children)
-    {
-        auto child = createControl(savedChild);
-        if (!child)
-            return std::unexpected{ child.error() };
-        control->addChild(std::move(*child));
-    }
-    return control;
-}
-
-auto saveControl(const ui::Control& control, const reflect::TypeRegistry& types) -> std::expected<UiControl, Error>
+// saveControl without its identity check, which runs once on the whole subtree.
+auto captureControl(const ui::Control& control, const reflect::TypeRegistry& types) -> std::expected<UiControl, Error>
 {
     const reflect::TypeInfo* type = types.find(std::type_index{ typeid(control) });
     if (!type || type->category != reflect::TypeCategory::Control)
@@ -181,13 +147,59 @@ auto saveControl(const ui::Control& control, const reflect::TypeRegistry& types)
     };
     for (const auto& child : control.children())
     {
-        auto savedChild = saveControl(*child, types);
+        auto savedChild = captureControl(*child, types);
         if (!savedChild)
             return std::unexpected{ savedChild.error() };
         saved.children.push_back(std::move(*savedChild));
     }
     return saved;
 }
+}
+
+auto instantiateControl(const UiControl& control, const reflect::TypeRegistry& types) -> std::expected<std::unique_ptr<ui::Control>, Error>
+{
+    const auto* factory = control.type->attachment<ui::ControlFactory>();
+    if (!factory)
+        return makeError(ErrorCode::UnknownType, std::format("the control type '{}' cannot be created by name", control.type->name), control.line);
+    std::unique_ptr<ui::Control> created = factory->create();
+    created->setId(ui::ControlId{ control.id });
+    created->setName(control.name);
+    created->themeOverrides() = control.themeOverrides;
+
+    // The fields' accessors take the registered type, which the factory created: the most derived object
+    void* object = dynamic_cast<void*>(created.get());
+    for (const reflect::FieldInfo& field : control.type->fields)
+    {
+        const Node* value = control.fields.find(field.name);
+        if (!value)
+            continue;
+        const std::uint32_t line = value->line > 0 ? value->line : control.line;
+        auto read = reflect::fromNode(field.kind, *value, field.enumEntries);
+        if (!read)
+            return makeError(ErrorCode::InvalidValue, read.error(), std::format("bad value for '{}.{}'", control.type->name, field.name), line);
+        if (auto set = field.setter(object, *read); !set)
+            return makeError(ErrorCode::InvalidValue, set.error(), std::format("bad value for '{}.{}'", control.type->name, field.name), line);
+    }
+
+    for (const UiControl& savedChild : control.children)
+    {
+        auto child = instantiateControl(savedChild, types);
+        if (!child)
+            return std::unexpected{ child.error() };
+        created->addChild(std::move(*child));
+    }
+    return created;
+}
+
+auto saveControl(const ui::Control& control, const reflect::TypeRegistry& types) -> std::expected<UiControl, Error>
+{
+    auto saved = captureControl(control, types);
+    if (!saved)
+        return std::unexpected{ saved.error() };
+    std::unordered_set<std::uint64_t> ids;
+    if (auto checked = checkIdentity(*saved, ids); !checked)
+        return std::unexpected{ checked.error() };
+    return saved;
 }
 
 auto parseUiDocument(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<UiDocument, Error>
@@ -246,9 +258,9 @@ auto writeUiDocument(const UiDocument& document) -> std::string
     return writeJson(root);
 }
 
-auto instantiate(const UiDocument& document, const reflect::TypeRegistry&) -> std::expected<ui::ControlTree, Error>
+auto instantiate(const UiDocument& document, const reflect::TypeRegistry& types) -> std::expected<ui::ControlTree, Error>
 {
-    auto root = createControl(document.root);
+    auto root = instantiateControl(document.root, types);
     if (!root)
         return std::unexpected{ root.error() };
     return ui::ControlTree{ std::move(*root) };
@@ -259,10 +271,6 @@ auto saveUiDocument(const ui::ControlTree& tree, const reflect::TypeRegistry& ty
     auto root = saveControl(tree.root(), types);
     if (!root)
         return std::unexpected{ root.error() };
-    UiDocument document{ .id = id, .root = std::move(*root) };
-    std::unordered_set<std::uint64_t> ids;
-    if (auto checked = checkIdentity(document.root, ids); !checked)
-        return std::unexpected{ checked.error() };
-    return document;
+    return UiDocument{ .id = id, .root = std::move(*root) };
 }
 }

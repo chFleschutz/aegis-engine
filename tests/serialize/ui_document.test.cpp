@@ -262,6 +262,104 @@ TEST_SUITE("serialize::ui_document")
     }
 }
 
+TEST_SUITE("serialize::ui_document subtrees")
+{
+    // The file of `control` as a document's root, to compare subtrees by: UiControl has no operator==.
+    auto subtreeText(const aegis::serialize::UiControl& control) -> std::string
+    {
+        aegis::serialize::UiControl root = control;
+        return aegis::serialize::writeUiDocument(UiDocument{ .id = 0xaa, .root = std::move(root) });
+    }
+
+    // saveControl, then instantiateControl, then saveControl again: both saves give the same file
+    void checkRoundTrip(const Control& subtree, const TypeRegistry& types)
+    {
+        auto saved = aegis::serialize::saveControl(subtree, types);
+        REQUIRE(saved.has_value());
+        CHECK(saved->id == subtree.id().value);
+        CHECK(saved->name == subtree.name());
+        auto created = aegis::serialize::instantiateControl(*saved, types);
+        REQUIRE(created.has_value());
+        const Control& made = **created;
+        CHECK(typeid(made) == typeid(subtree));
+        CHECK(made.parent() == nullptr);
+        auto again = aegis::serialize::saveControl(made, types);
+        REQUIRE(again.has_value());
+        CHECK(subtreeText(*again) == subtreeText(*saved));
+    }
+
+    TEST_CASE("a subtree round-trips through saveControl and instantiateControl to identical bytes")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(golden(), types);
+        REQUIRE(document.has_value());
+        auto tree = aegis::serialize::instantiate(*document, types);
+        REQUIRE(tree.has_value());
+
+        const Control* hud = tree->find("Hud");
+        REQUIRE(hud != nullptr);
+        checkRoundTrip(*hud, types);
+        auto saved = aegis::serialize::saveControl(*hud, types);
+        REQUIRE(saved.has_value());
+        REQUIRE(saved->children.size() == 1);
+        CHECK(saved->children[0].name == "Bar");
+        CHECK(saved->children[0].children.size() == 2);
+
+        // A leaf and a subtree with theme overrides
+        checkRoundTrip(*tree->find("Hud/Bar/Score"), types);
+        ControlTree themed = themedTree();
+        checkRoundTrip(*themed.find("Bar"), types);
+    }
+
+    TEST_CASE("saveControl checks IDs within the subtree only")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree = themedTree();
+        // The title takes the root's ID, which is outside the Bar's subtree
+        tree.find("Bar/Title")->setId(ControlId{ 1 });
+        CHECK(aegis::serialize::saveControl(*tree.find("Bar"), types).has_value());
+        CHECK_FALSE(aegis::serialize::saveControl(tree.root(), types).has_value());
+    }
+
+    TEST_CASE("saveControl refuses a subtree with a duplicate ID or a sibling name used twice")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+
+        // A Row "Panel" (ID 10) with the children A (ID 11) and B (ID 12), and C (ID 13) below A
+        auto panel = [] {
+            auto row = std::make_unique<Row>();
+            row->setName("Panel");
+            row->setId(ControlId{ 10 });
+            auto& a = row->emplaceChild<Control>();
+            a.setName("A");
+            a.setId(ControlId{ 11 });
+            auto& b = row->emplaceChild<Control>();
+            b.setName("B");
+            b.setId(ControlId{ 12 });
+            auto& c = a.emplaceChild<Control>();
+            c.setName("C");
+            c.setId(ControlId{ 13 });
+            return row;
+        };
+        REQUIRE(aegis::serialize::saveControl(*panel(), types).has_value());
+
+        auto duplicateId = panel();
+        duplicateId->children()[0]->children()[0]->setId(ControlId{ 12 });
+        auto saved = aegis::serialize::saveControl(*duplicateId, types);
+        REQUIRE_FALSE(saved.has_value());
+        CHECK(saved.error().code == ErrorCode::DuplicateControl);
+
+        auto duplicateName = panel();
+        duplicateName->children()[1]->setName("A");
+        saved = aegis::serialize::saveControl(*duplicateName, types);
+        REQUIRE_FALSE(saved.has_value());
+        CHECK(saved.error().code == ErrorCode::DuplicateControl);
+    }
+}
+
 TEST_SUITE("serialize::ui_document theme overrides")
 {
     TEST_CASE("round-trips theme overrides on a nested control to identical bytes")
