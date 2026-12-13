@@ -320,8 +320,6 @@ public:
     ///        editor and hot reload use.
     [[nodiscard]] auto projectStore() -> assets::ProjectStore* { return m_project; }
     [[nodiscard]] auto projectStore() const -> const assets::ProjectStore* { return m_project; }
-    /// @brief The project's database (projectStore()); the editor's until it moves to projectStore().
-    [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return m_project->database(); }
 
     /// @brief The bytes of the asset 'id' as the store holds them (assets::AssetStore::read): a native file (a scene,
     ///        material, UI document or theme) or a file the engine reads as it is (a font).

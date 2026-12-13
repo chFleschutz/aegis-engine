@@ -6,6 +6,10 @@ import aegis.engine;
 
 export namespace aegis::editor
 {
+/// @brief The project's database (AssetLibrary::projectStore): the editor's view of the project's files. The editor
+///        runs on the development store only, so a library without one is a bug (an assert).
+[[nodiscard]] auto projectDatabase(const AssetLibrary& library) -> const assets::AssetDatabase&;
+
 /// @brief The ImGui name that identifies the window titled 'title'. ImGui identifies a window by the part of its label
 ///        from "###" on, so a lookup by name (FindWindowByName, the dock builder, the layout file) uses this one.
 inline auto windowName(std::string_view title) -> std::string

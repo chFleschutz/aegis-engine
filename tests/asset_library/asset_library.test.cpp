@@ -321,11 +321,11 @@ TEST_SUITE("AssetLibrary::create")
         writeLevel(project);
         const auto library = project.library();
 
-        const auto* level = library.database().find(levelId);
+        const auto* level = library.store().find(levelId);
         REQUIRE(level);
         CHECK(level->root == 0);
         CHECK(level->path == "scenes/level.scene");
-        const auto* checker = library.database().find(assets::engine::checker);
+        const auto* checker = library.store().find(assets::engine::checker);
         REQUIRE(checker);
         CHECK(checker->root == 1);
         // New foreign sources get a sidecar
@@ -543,7 +543,7 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(skeleton->joints[2].parent == 1u);
         CHECK(skeleton->joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
         CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get());
-        CHECK(library.database().find(rigId)->type == assets::Skeleton::assetType);
+        CHECK(library.store().find(rigId)->type == assets::Skeleton::assetType);
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
@@ -600,7 +600,7 @@ TEST_SUITE("AssetLibrary::load")
         REQUIRE(walk->channels.size() == 3);
         CHECK(walk->channels[0].target == "tip");
         CHECK(library.load<assets::AnimationClip>(walkId).get() == walk.get());
-        CHECK(library.database().find(walkId)->type == assets::AnimationClip::assetType);
+        CHECK(library.store().find(walkId)->type == assets::AnimationClip::assetType);
 
         const auto unnamed = library.load<assets::AnimationClip>(unnamedClipId);
         REQUIRE_MESSAGE(unnamed.state() == AssetState::Ready, unnamed.slot()->message);
@@ -725,7 +725,7 @@ TEST_SUITE("AssetLibrary::add")
         CHECK(first.id() != second.id());
         CHECK(library.load<Dialogue>(first.id()).get() == first.get());
         // It is no file: nothing in the database names it
-        CHECK(library.database().find(first.id()) == nullptr);
+        CHECK(library.store().find(first.id()) == nullptr);
     }
 }
 

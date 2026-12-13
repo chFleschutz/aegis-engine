@@ -787,7 +787,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         editor.select(entity);
         editor.requestFocus();
     };
-    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select);
+    drawPropertyGrid(type, object, readOnly, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select);
 }
 }
 

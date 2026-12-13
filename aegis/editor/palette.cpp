@@ -141,7 +141,7 @@ void CommandPalette::refresh(FrameContext& frame)
                 id);
         }
     }
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     for (const auto& entry : database.entries())
     {
         const auto kind = assetKind(entry.type, entry.path);

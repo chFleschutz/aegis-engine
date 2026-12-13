@@ -264,7 +264,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     std::size_t parts{ 0 };
     for (const auto& primitive : model.meshes.front().primitives)
     {
-        const auto* entry = library->database().find(primitive.mesh.id());
+        const auto* entry = library->store().find(primitive.mesh.id());
         if (!entry || entry->key.empty() || entry->path != "models/damaged_helmet/DamagedHelmet.gltf")
             return fail("A primitive's mesh has no sub-asset ID in the database");
         if (library->loadMesh(primitive.mesh.id()).get() != primitive.mesh.get())
@@ -301,7 +301,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     for (const auto id : { assets::engine::white, assets::engine::black, assets::engine::normal, assets::engine::checker })
     {
         const auto texture = library->loadTexture(id);
-        const auto* entry = library->database().find(id);
+        const auto* entry = library->store().find(id);
         if (texture.state() != assets::AssetState::Ready || !entry || entry->root != 1)
             return fail("An engine content texture is missing or not in the engine content root");
     }
