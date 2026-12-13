@@ -542,6 +542,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     together. The first upload of an update goes whatever its size and time: a part larger than the budget uploads
     whole, and is logged at info. `load` and `waitForAssets()` ignore both limits, so headless runs and reference
     images are the same on every machine.
+  - *Worker threads:* the engine's `core::JobSystem` has one worker fewer than `core::defaultJobThreads()` (at least
+    one), so the main thread keeps a core while a load runs (#784).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
