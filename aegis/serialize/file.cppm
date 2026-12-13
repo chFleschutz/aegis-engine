@@ -1,0 +1,12 @@
+export module aegis.serialize:file;
+import std;
+import :error;
+
+export namespace aegis::serialize
+{
+/// @brief Writes 'text' to 'file' through a temp file next to it, `.<name>.tmp` (a dot-file, which the asset scan
+///        skips), renamed over 'file' once written and closed. On failure the temp file is removed and 'file' is as
+///        it was.
+/// @return ErrorCode::FileFailed when the temp file cannot be written or cannot replace 'file'.
+[[nodiscard]] auto writeFileAtomically(const std::filesystem::path& file, std::string_view text) -> std::expected<void, Error>;
+}

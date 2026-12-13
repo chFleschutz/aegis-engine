@@ -488,9 +488,9 @@ auto EditorShell::saveMaterials(FrameContext& frame) -> bool
             saved = false;
             continue;
         }
-        if (auto written = writeFileAtomically(database.absolutePath(*entry), serialize::writeMaterial(document->file())); !written)
+        if (auto written = serialize::writeFileAtomically(database.absolutePath(*entry), serialize::writeMaterial(document->file())); !written)
         {
-            log::warn("Cannot save '{}': {}", document->path(), describe(written.error()));
+            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(written.error()));
             saved = false;
             continue;
         }
