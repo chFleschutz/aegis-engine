@@ -51,6 +51,34 @@ auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Tra
     return StableId{ holderId };
 }
 
+auto ScriptContext::saveGame(std::string_view slot) const -> void
+{
+    auto refuse = [&](std::string message) {
+        m_registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = false, .ok = false, .message = std::move(message) });
+    };
+    if (auto checked = checkSlotName(slot); !checked)
+        return refuse(std::move(checked.error()));
+    auto* owner = m_registry.context<world::World>();
+    auto* saves = m_registry.context<SaveGames>();
+    if (!owner || !saves)
+        return refuse("the world cannot save games");
+    saves->queueSave(*owner, std::string{ slot });
+}
+
+auto ScriptContext::loadGame(std::string_view slot) const -> void
+{
+    auto refuse = [&](std::string message) {
+        m_registry.events().emit(SaveGameFinished{ .slot = std::string{ slot }, .load = true, .ok = false, .message = std::move(message) });
+    };
+    if (auto checked = checkSlotName(slot); !checked)
+        return refuse(std::move(checked.error()));
+    auto* owner = m_registry.context<world::World>();
+    auto* saves = m_registry.context<SaveGames>();
+    if (!owner || !saves)
+        return refuse("the world cannot load games");
+    saves->requestLoad(*owner, std::string{ slot });
+}
+
 auto ScriptContext::setTimeScale(float scale) const -> void
 {
     auto* owner = m_registry.context<world::World>();

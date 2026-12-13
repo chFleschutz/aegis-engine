@@ -75,6 +75,28 @@ private:
     const reflect::TypeRegistry& m_types;
 };
 
+// What ScriptContext::saveGame saves through: the engine's saveGame. The engine runs the loads itself
+// (Engine::runLoadRequests).
+class EngineSaveGames final : public scripting::SaveGames
+{
+public:
+    explicit EngineSaveGames(Engine& engine) :
+        m_engine(engine)
+    {
+    }
+
+    auto save(world::World& world, std::string_view slot) -> std::expected<void, std::string> override
+    {
+        auto saved = m_engine.saveGame(world, slot);
+        if (!saved)
+            return std::unexpected{ describe(saved.error()) };
+        return {};
+    }
+
+private:
+    Engine& m_engine;
+};
+
 constexpr std::uint32_t DEFAULT_HEADLESS_FRAMES{ 600 };
 
 // parseArgs's options, for helpText
@@ -440,6 +462,81 @@ auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError
     return {};
 }
 
+auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
+{
+    if (auto checked = scripting::checkSlotName(slot); !checked)
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
+    const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
+    return paths::saved(project) / std::format("{}.save", slot);
+}
+
+auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
+{
+    assert(m_worlds.contains(world) && "Engine::saveGame: not one of the engine's worlds");
+    const auto failed = [slot](std::string why) {
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to save the game to slot '{}': {}", slot, why)) };
+    };
+    auto file = saveGameFile(slot);
+    if (!file)
+        return std::unexpected{ std::move(file.error()) };
+    auto saveGame = serialize::snapshot(world, m_types);
+    if (!saveGame)
+        return failed(serialize::describe(saveGame.error()));
+    std::error_code error;
+    std::filesystem::create_directories(file->parent_path(), error);
+    if (error)
+        return failed(std::format("cannot create '{}': {}", file->parent_path().string(), error.message()));
+    if (auto written = serialize::writeFileAtomically(*file, serialize::writeSaveGame(*saveGame)); !written)
+        return failed(serialize::describe(written.error()));
+    return {};
+}
+
+auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
+{
+    assert(m_worlds.contains(world) && "Engine::loadGame: not one of the engine's worlds");
+    const auto failed = [slot](std::string why) {
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("Failed to load the game from slot '{}': {}", slot, why)) };
+    };
+    auto file = saveGameFile(slot);
+    if (!file)
+        return std::unexpected{ std::move(file.error()) };
+    // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
+    std::ifstream stream{ *file, std::ios::binary };
+    if (!stream)
+        return failed(std::format("cannot open '{}'", file->string()));
+    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    if (stream.bad())
+        return failed(std::format("cannot read '{}'", file->string()));
+    auto saveGame = serialize::parseSaveGame(text, m_types);
+    if (!saveGame)
+        return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
+
+    m_worlds.reset(world);
+    const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
+    auto restored = serialize::restore(world, m_types, *saveGame, prepare);
+    // After the save game's requests: the assets it shares with the world it replaced stay loaded
+    m_assets->collect();
+    // The reset threw away the saves its scripts had queued
+    m_saveGames->dropQueuedSaves(world);
+    if (!restored)
+        return failed(serialize::describe(restored.error()));
+    return {};
+}
+
+void Engine::runLoadRequests()
+{
+    for (auto& request : m_saveGames->takeLoads())
+    {
+        auto loaded = loadGame(*request.world, request.slot);
+        request.world->registry().events().emit(scripting::SaveGameFinished{
+            .slot = std::move(request.slot),
+            .load = true,
+            .ok = loaded.has_value(),
+            .message = loaded ? std::string{} : describe(loaded.error()),
+        });
+    }
+}
+
 void Engine::waitForAssets()
 {
     // The entities placed for a pending instance may request assets of their own: those are waited for too
@@ -523,6 +620,8 @@ void Engine::destroyWorld(world::World& world)
         m_renderRequest = nullptr;
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
+    if (m_saveGames)
+        m_saveGames->forget(world); // Its requests are dropped without an answer
     m_worlds.destroy(world);
 }
 
@@ -549,6 +648,8 @@ void Engine::setUpWorld(world::World& world)
     world.addSystem<world::CameraSystem>();
     if (m_spawner)
         world.registry().setContext<scripting::Spawner>(*m_spawner);
+    if (m_saveGames)
+        world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
     if (m_worldSetup)
         m_worldSetup(world);
@@ -556,6 +657,8 @@ void Engine::setUpWorld(world::World& world)
 
 void Engine::resetWorld()
 {
+    if (m_saveGames)
+        m_saveGames->forget(world()); // A new scene: the requests of the old one's scripts go with it
     m_worlds.reset(world());
 }
 
@@ -821,8 +924,10 @@ auto Engine::run() -> int
         }
         if (timer)
             timer->mark(FrameTimer::Mark::Events);
-        // The safe point: the shell's UI and edits come before the update, so an edit shows this frame. The shell
-        // also picks the worlds that update and the one that renders.
+        // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
+        // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
+        // shell also picks the worlds that update and the one that renders.
+        runLoadRequests();
         runShell(frameTimeSec);
         if (timer)
             timer->mark(FrameTimer::Mark::Shell);
@@ -1054,6 +1159,7 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     if (auto registered = registerGpuAssets(*m_assets, { .device = *m_gpu->device, .bakeEnvironment = std::move(*bakeEnvironment) }); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
     m_spawner = std::make_unique<AssetSpawner>(*m_assets, m_types);
+    m_saveGames = std::make_unique<EngineSaveGames>(*this);
     if (auto registered = registerUiAssetLoaders(*m_assets, m_types); !registered)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(registered.error())) };
     // The default theme's text shares the asset's atlas with the themes that name it, and follows its hot reload

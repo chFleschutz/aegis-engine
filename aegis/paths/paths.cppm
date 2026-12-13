@@ -41,6 +41,10 @@ struct Lookup
 ///        scans. Asset paths are relative to it.
 [[nodiscard]] auto projectContent(const std::filesystem::path& project) -> std::filesystem::path;
 
+/// @brief The folder of 'project' that development runs write to, `<project>/.aegis/saved`: save games among them
+///        (docs/asset-system.md). Nobody creates it before the first write.
+[[nodiscard]] auto saved(const std::filesystem::path& project) -> std::filesystem::path;
+
 /// @brief The engine content: normal assets (default textures, the fallback checker and cube) with their
 ///        sidecars, in the engine repository's `content/` folder. Read-only.
 [[nodiscard]] auto content() -> const std::filesystem::path&;

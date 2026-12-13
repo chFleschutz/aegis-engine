@@ -145,6 +145,11 @@ auto projectContent(const std::filesystem::path& project) -> std::filesystem::pa
     return project / "content";
 }
 
+auto saved(const std::filesystem::path& project) -> std::filesystem::path
+{
+    return project / ".aegis" / "saved";
+}
+
 auto content() -> const std::filesystem::path&
 {
     static const auto dir = find("AEGIS_CONTENT_DIR", "content", u8"" AEGIS_CONTENT_DIR);

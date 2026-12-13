@@ -449,6 +449,10 @@ _Avoid_: break prefab, make local
 A file that holds a whole running world: every entity by stable ID with its state fields, the entities of scene instances included, and the world's time. User data, not an asset. *Snapshot* captures one from a world; *restore* brings it back into an empty world.
 _Avoid_: savestate, save file, checkpoint
 
+**Save slot**:
+The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder and never a path.
+_Avoid_: save file, save name, save path
+
 ### UI
 
 **Control**:
