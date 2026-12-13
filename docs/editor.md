@@ -343,10 +343,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file or a material file (in the Material panel) or shows a model's parts. A right click opens a menu:
-  Open (a scene or material file, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, a material file (in the Material panel) or a UI document (in the UI Document panel), or shows a
+  model's parts. A right click opens a menu: Open (a scene, material or UI document file, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
-  Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
+  Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
+  New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
   dropping it on an asset slot assigns it (type-checked), and dropping a `Scene` or model on the
   viewport or hierarchy instantiates it (`AssetLibrary::instantiateScene` with a parent; models
   become scenes in [#140]).
@@ -362,6 +363,21 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. A model's materials and engine content don't open for editing: "Extract material" is [#245].
+- **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
+  opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
+  icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
+  (`ControlSelection`). A document opens from a double click in Content, New UI Document, or the Edit button of a
+  canvas's `document` slot. `EditedUiDocuments` (editor core) keeps each as a live control tree with its edits, which
+  stay when another scene opens. The inspector shows the selection that changed last (`EditorContext::inspected`):
+  for controls, a header with the name (`ControlRenameEdit`, refused by `checkControlName` with the reason shown), the
+  type and the control ID in its tooltip, then the property grid of their type, or of `Control` for several types,
+  mixed values shown. Field edits (`ControlFieldEdit`) go on the one undo history, also while playing (into the play
+  history, which Stop drops; the document keeps them). Once a frame in which a tree changed, the shell puts it in the
+  document's asset slot (`AssetLibrary::fill`), so every canvas rebuilds its tree before Save, in edit and play mode,
+  dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
+  save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
+  them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
+  published over it and warns. Adding, deleting and moving controls is [#793]; the viewport's UI mode [#794].
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
@@ -759,5 +775,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [#676]: https://github.com/chFleschutz/aegis-engine/issues/676
+[#792]: https://github.com/chFleschutz/aegis-engine/issues/792
+[#793]: https://github.com/chFleschutz/aegis-engine/issues/793
+[#794]: https://github.com/chFleschutz/aegis-engine/issues/794
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

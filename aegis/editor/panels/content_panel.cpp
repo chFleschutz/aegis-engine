@@ -321,6 +321,7 @@ private:
         Nothing,
         Scene,
         Material,
+        UiDocument,
     };
 
     // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
@@ -405,7 +406,7 @@ private:
         return std::nullopt;
     }
 
-    // Rescan, New Material, the type filter, the view buttons and the search.
+    // Rescan, New Material, New UI Document, the type filter, the view buttons and the search.
     void drawToolbar(EditorContext& editor, FrameContext& frame)
     {
         if (theme::iconButton(theme::icons::rescan, "rescan"))
@@ -421,6 +422,12 @@ private:
             createMaterial(editor, frame);
         ImGui::EndDisabled();
         ImGui::SetItemTooltip("%s", projectFolder ? "New Material: a material file in this folder, opened in the Material panel" : "New Material: open a folder of the project first");
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::BeginDisabled(!projectFolder);
+        if (theme::iconButton(theme::icons::newUiDocument, "newUiDocument"))
+            createUiDocument(editor, frame);
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("%s", projectFolder ? "New UI Document: a UI document in this folder, opened in the UI Document panel" : "New UI Document: open a folder of the project first");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f * theme::scale());
@@ -654,6 +661,39 @@ private:
         editor.requestOpenMaterial(added->value);
     }
 
+    // Writes "New UI Document.ui" (numbered while taken) into the open folder of the project, atomically: a root Control
+    // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in the UI Document panel.
+    void createUiDocument(EditorContext& editor, FrameContext& frame)
+    {
+        const auto& database = frame.assets.database();
+        const auto& root = database.roots().front().path;
+        const auto fileOf = [&root](std::string_view path) { return root / std::filesystem::path{ std::u8string{ path.begin(), path.end() } }; };
+        const auto path = newUiDocumentPath(m_folder, [&fileOf](std::string_view candidate) {
+            std::error_code error;
+            return std::filesystem::exists(fileOf(candidate), error) || error;
+        });
+        const auto text = newUiDocumentText(assets::AssetId::generate().value, frame.types);
+        if (!text)
+        {
+            log::warn("Cannot create '{}': {}", path, describe(text.error()));
+            return;
+        }
+        if (auto written = serialize::writeFileAtomically(fileOf(path), *text); !written)
+        {
+            log::warn("Cannot create '{}': {}", path, serialize::describe(written.error()));
+            return;
+        }
+        auto added = frame.assets.addFile(path);
+        if (!added)
+        {
+            log::warn("'{}' was written, but the asset database does not take it: {}", path, describe(added.error()));
+            return;
+        }
+        rebuild(database);
+        m_selected = std::format("f0/{}", path);
+        editor.requestOpenUiDocument(added->value);
+    }
+
     // Whether the line is a material that is part of a model, which the Material panel cannot open.
     [[nodiscard]] static auto modelMaterial(const LineView& view) -> bool
     {
@@ -668,6 +708,8 @@ private:
             return Opens::Scene;
         if (view.item->type == assets::Material::assetType && view.item->key.empty())
             return Opens::Material;
+        if (view.item->type == serialize::UiDocument::assetType)
+            return Opens::UiDocument;
         return Opens::Nothing;
     }
 
@@ -677,10 +719,12 @@ private:
             editor.requestOpenScene(asset);
         else if (what == Opens::Material)
             editor.requestOpenMaterial(asset);
+        else if (what == Opens::UiDocument)
+            editor.requestOpenUiDocument(asset);
     }
 
-    // A double click on a line: a folder opens, a scene file opens in the editor, a material file in the Material panel,
-    // a model shows or hides its parts.
+    // A double click on a line: a folder opens, a scene file opens in the editor, a material file in the Material panel, a
+    // UI document in the UI Document panel, a model shows or hides its parts.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)

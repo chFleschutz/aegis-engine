@@ -22,7 +22,7 @@ export namespace aegis::editor
 ///        read and edit it at the frame's safe point. Play runs a copy of it in a world of its own (the play world),
 ///        which the panels then show and edit, until Stop discards it; the UI is tinted meanwhile. The command palette
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
-///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel), and reopens the project's recent ones (kept in
+///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
@@ -102,6 +102,26 @@ private:
     [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;
     /// @brief Reverts the material files with unsaved changes and their loaded materials to the files as saved (Don't Save).
     void revertMaterials(FrameContext& frame);
+    /// @brief Opens the UI document file 'asset' (EditorContext::requestOpenUiDocument): reads and parses it against the
+    ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), then shows it
+    ///        in the UI Document panel. A file that can't be read or parsed is logged (with its line) and not opened.
+    void openUiDocument(std::uint64_t asset, FrameContext& frame);
+    /// @brief Puts the tree of each UI document that changed this frame (an edit, undo, redo or revert, or a reload over
+    ///        unsaved edits) in its asset slot (AssetLibrary::fill), once a frame: every canvas that shows the document
+    ///        rebuilds its tree, in the edit and the play world (UiCanvasSystem).
+    void publishUiDocuments(FrameContext& frame);
+    /// @brief The open UI documents among the reloaded 'documents': one without unsaved edits takes the reloaded document
+    ///        from its slot; one with them keeps them, is published over the reloaded file and warns. Prunes the control
+    ///        selection.
+    void reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents);
+    /// @brief Writes the UI documents with unsaved changes (EditedUiDocuments::unsaved), atomically, in their canonical
+    ///        layout; false if one failed (logged; it stays dirty).
+    [[nodiscard]] auto saveUiDocuments(FrameContext& frame) -> bool;
+    /// @brief Reverts the UI documents with unsaved changes to their files as saved (Don't Save); publishUiDocuments
+    ///        shows the reverted trees.
+    void revertUiDocuments(FrameContext& frame);
+    /// @brief Drops the selected controls that are no longer in their document.
+    void pruneControlSelection();
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
     void drawFileMenu(FrameContext& frame);

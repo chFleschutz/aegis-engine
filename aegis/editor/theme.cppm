@@ -87,8 +87,26 @@ inline constexpr const char* gridView = lucide::layoutGrid;
 inline constexpr const char* up = lucide::arrowUp;
 inline constexpr const char* showParts = lucide::chevronRight;
 inline constexpr const char* hideParts = lucide::chevronLeft;
-// Its toolbar's New Material.
+// Its toolbar's New Material and New UI Document.
 inline constexpr const char* newMaterial = lucide::filePlus;
+inline constexpr const char* newUiDocument = lucide::layoutPanelTop;
+
+// The UI Document panel's tab, and its rows' controls by their type; a control the editor has no icon for (a game's).
+inline constexpr const char* uiDocument = lucide::layoutTemplate;
+inline constexpr const char* control = lucide::square;
+inline constexpr const char* rowControl = lucide::columns3;
+inline constexpr const char* columnControl = lucide::rows2;
+inline constexpr const char* gridControl = lucide::layoutGrid;
+inline constexpr const char* marginControl = lucide::squareSquare;
+inline constexpr const char* centerControl = lucide::alignCenter;
+inline constexpr const char* labelControl = lucide::type;
+inline constexpr const char* boxControl = lucide::rectangleHorizontal;
+inline constexpr const char* textureRectControl = lucide::image;
+inline constexpr const char* progressBarControl = lucide::loader;
+inline constexpr const char* buttonControl = lucide::mousePointerClick;
+inline constexpr const char* checkBoxControl = lucide::checkSquare;
+inline constexpr const char* sliderControl = lucide::slidersHorizontal;
+inline constexpr const char* genericControl = lucide::puzzle;
 
 // The kinds of assets in the asset list (the mesh above is the static mesh).
 inline constexpr const char* material = lucide::palette;
