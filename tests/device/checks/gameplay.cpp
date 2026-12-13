@@ -706,6 +706,14 @@ private:
                 m_track.insert_or_assign(steps, location);
             return;
         }
+        // TEMPORARY diagnostic for PR #816's CI failure: how the restored ball drifts from the saved run
+        if (const auto saved = m_track.find(steps); saved != m_track.end() && steps <= *m_run.restoredSteps + restoreCompareSteps)
+        {
+            const auto offset = steps - *m_run.restoredSteps;
+            if (offset <= 3 || offset % 10 == 0)
+                std::println("DIAG step {} (+{}): ball ({:.5f}, {:.5f}, {:.5f}) saved ({:.5f}, {:.5f}, {:.5f}) distance {:.5f}", steps, offset, location.x, location.y, location.z,
+                    saved->second.x, saved->second.y, saved->second.z, math::length(location - saved->second));
+        }
         if (steps != *m_run.restoredSteps + restoreCompareSteps || m_run.restoredDistance)
             return;
         if (!m_track.contains(*m_run.restoredSteps))
