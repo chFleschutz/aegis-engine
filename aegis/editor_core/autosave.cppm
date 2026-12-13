@@ -24,7 +24,7 @@ export namespace aegis::editor
     -> std::optional<std::filesystem::file_time_type>;
 
 /// @brief Writes the scene file of 'registry' as the scene 'id' (sceneText) to the autosave 'file', creating its
-///        folder, atomically (writeFileAtomically).
+///        folder, atomically (serialize::writeFileAtomically).
 [[nodiscard]] auto writeAutosave(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id,
     const std::filesystem::path& file) -> std::expected<void, Error>;
 

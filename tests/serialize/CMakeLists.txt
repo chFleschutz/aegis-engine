@@ -1,6 +1,7 @@
 aegis_add_test(
     serialize
     SOURCES
+        file.test.cpp
         json.test.cpp
         material.test.cpp
         material_template.test.cpp

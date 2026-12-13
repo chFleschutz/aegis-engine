@@ -18,6 +18,7 @@ target_sources(
                 serialize.cppm
                 document.cppm
                 error.cppm
+                file.cppm
                 json.cppm
                 material.cppm
                 material_template.cppm
@@ -30,6 +31,7 @@ target_sources(
     PRIVATE
         document.cpp
         error.cpp
+        file.cpp
         json.cpp
         material.cpp
         material_template.cpp

@@ -11,12 +11,8 @@ export namespace aegis::editor
 [[nodiscard]] auto sceneText(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id)
     -> std::expected<std::string, Error>;
 
-/// @brief Writes 'text' to 'file' through a temp file next to it, `.<name>.tmp` (a dot-file, which the asset scan
-///        skips), renamed over 'file' once written and closed. On failure the temp file is removed and 'file' is as
-///        it was.
-[[nodiscard]] auto writeFileAtomically(const std::filesystem::path& file, std::string_view text) -> std::expected<void, Error>;
-
-/// @brief Writes the scene file of 'registry' (sceneText) to 'file', replacing it atomically (writeFileAtomically).
+/// @brief Writes the scene file of 'registry' (sceneText) to 'file', replacing it atomically
+///        (serialize::writeFileAtomically, whose error is the cause of a SerializeFailed).
 [[nodiscard]] auto writeSceneFile(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id,
     const std::filesystem::path& file) -> std::expected<void, Error>;
 

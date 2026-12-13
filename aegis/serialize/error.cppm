@@ -19,6 +19,7 @@ enum class ErrorCode
     MissingScene,       // A scene instance whose scene did not load
     DuplicateControl,   // A control ID used twice in a UI document, or a name twice among sibling controls
     NotEmpty,           // A save game restored into a world that already has entities
+    FileFailed,         // A file could not be written or replaced (writeFileAtomically)
 };
 
 struct Error
