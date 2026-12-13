@@ -133,8 +133,8 @@ public:
 
     /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
     ///        holds any more (AssetCache::update); takeReadied then reports what published. With the GPU assets it
-    ///        uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget), resuming a model's
-    ///        upload where the last call stopped. The engine calls it at the frame's safe point.
+    ///        uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget and uploadTime), resuming a
+    ///        model's upload where the last call stopped. The engine calls it at the frame's safe point.
     auto update() -> void;
 
     /// @brief Publishes every request, waiting for their jobs, regardless of the upload budget: what a headless run

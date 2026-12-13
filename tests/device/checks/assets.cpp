@@ -28,9 +28,16 @@ struct TextureUser : scripting::Script
     void onCreate(scripting::ScriptContext&) override { loadedAtCreate = texture.state() == assets::AssetState::Ready; }
 };
 
+// The upload budget of a library createLibrary makes; empty: GpuAssetsDesc's default
+struct UploadBudget
+{
+    std::optional<std::uint64_t> bytes;
+    std::optional<std::chrono::microseconds> time;
+};
+
 // An asset library on 'device' that bakes environments with Ibl, as the engine's does; with 'jobs', requests load in
 // the background
-auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::optional<std::uint64_t> uploadBudget = std::nullopt)
+auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const UploadBudget& budget = {})
     -> std::expected<AssetLibrary, std::string>
 {
     auto created = render_passes::Ibl::create(device);
@@ -52,8 +59,10 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, std::op
             return std::move(*environment);
         },
     };
-    if (uploadBudget)
-        desc.uploadBudget = *uploadBudget;
+    if (budget.bytes)
+        desc.uploadBudget = *budget.bytes;
+    if (budget.time)
+        desc.uploadTime = *budget.time;
     if (auto registered = registerGpuAssets(*library, desc); !registered)
         return std::unexpected{ describe(registered.error()) };
     return std::move(*library);
@@ -450,71 +459,89 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (auto result = flushAndWait(); !result)
         return result;
 
-    // Under a 1 MB upload budget a requested model uploads part by part, one update and flush per frame, and its parts
-    // stay Pending until the update that publishes the whole model.
-    auto budgeted = createLibrary(*m_device, &jobs, 1024 * 1024);
+    // Under an upload budget ('budget' names it) a requested model uploads part by part, one update and flush per frame,
+    // and its parts stay Pending until the update that publishes the whole model.
+    // @return The updates that uploaded a part of it and published nothing.
+    constexpr std::string_view spheresPath{ "models/metal_rough_spheres/MetalRoughSpheres.gltf" };
+    const auto uploadPartByPart = [&](AssetLibrary& budgeted, std::string_view budget) -> std::expected<std::size_t, std::string> {
+        const auto spheresFile = budgeted.find(spheresPath);
+        if (!spheresFile)
+            return std::unexpected{ std::format("'{}' has no ID in the database", spheresPath) };
+        (void)budgeted.takeReadied();
+        const auto spheres = budgeted.request<assets::Model>(*spheresFile);
+        // The mesh and material parts its sidecar names, which the request reserved
+        std::vector<std::pair<assets::AssetId, std::function<assets::AssetState()>>> spheresParts;
+        for (const auto& entry : budgeted.database().entries())
+        {
+            if (entry.path != spheresPath || entry.key.empty())
+                continue;
+            if (entry.type == assets::StaticMesh::assetType)
+                spheresParts.emplace_back(entry.id, [part = budgeted.reserve<assets::StaticMesh>(entry.id)] { return part.state(); });
+            else if (entry.type == assets::Material::assetType)
+                spheresParts.emplace_back(entry.id, [part = budgeted.reserve<assets::Material>(entry.id)] { return part.state(); });
+        }
+        if (spheresParts.size() < 2)
+            return std::unexpected{ std::format("The sidecar of '{}' must name its mesh and material parts", spheresPath) };
+        std::size_t partialUpdates{ 0 };             // Updates that queued uploads and published nothing: a part of the model
+        std::optional<rhi::TimelineValue> lastBatch; // Of the last flush that submitted a batch
+        const auto spheresDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
+        while (budgeted.jobsInFlight() != 0)
+        {
+            if (std::chrono::steady_clock::now() > spheresDeadline)
+                return std::unexpected{ std::format("A requested model under {} did not publish within 60 s", budget) };
+            const auto before = m_device->queuedUploadBytes();
+            budgeted.update();
+            const auto queued = m_device->queuedUploadBytes() - before;
+            auto flushed = m_device->flushUploads();
+            if (!flushed)
+                return std::unexpected{ std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())) };
+            if (*flushed)
+                lastBatch = **flushed;
+            const auto readied = budgeted.takeReadied().reloaded;
+            const bool published = std::ranges::contains(readied, *spheresFile);
+            if (!published && spheres.state() != assets::AssetState::Pending)
+                return std::unexpected{ std::format("A model under {} must stay Pending until the update that publishes it", budget) };
+            for (const auto& [id, state] : spheresParts)
+            {
+                if (!published && state() != assets::AssetState::Pending)
+                    return std::unexpected{ std::format("A part of a model under {} must stay Pending until the model publishes", budget) };
+                if (published && (state() != assets::AssetState::Ready || !std::ranges::contains(readied, id)))
+                    return std::unexpected{ std::format("A part of a model under {} must turn ready in the update that publishes the model", budget) };
+            }
+            if (!published && readied.empty() && queued != 0)
+                ++partialUpdates;
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        if (spheres.state() != assets::AssetState::Ready)
+            return std::unexpected{ std::format("A requested model under {} must turn ready: {}", budget, spheres.slot()->message) };
+        if (partialUpdates == 0)
+            return std::unexpected{ std::format("A requested model under {} must upload over more than one update", budget) };
+        if (lastBatch)
+            (void)m_device->graphicsQueue().wait(*lastBatch);
+        return partialUpdates;
+    };
+
+    auto budgeted = createLibrary(*m_device, &jobs, { .bytes = 1024 * 1024 });
     if (!budgeted)
         return std::unexpected{ std::format("Asset library with a 1 MB upload budget: {}", budgeted.error()) };
-    constexpr std::string_view spheresPath{ "models/metal_rough_spheres/MetalRoughSpheres.gltf" };
-    const auto spheresFile = budgeted->find(spheresPath);
-    if (!spheresFile)
-        return fail(std::format("'{}' has no ID in the database", spheresPath));
-    (void)budgeted->takeReadied();
-    const auto spheres = budgeted->request<assets::Model>(*spheresFile);
-    // The mesh and material parts its sidecar names, which the request reserved
-    std::vector<std::pair<assets::AssetId, std::function<assets::AssetState()>>> spheresParts;
-    for (const auto& entry : budgeted->database().entries())
-    {
-        if (entry.path != spheresPath || entry.key.empty())
-            continue;
-        if (entry.type == assets::StaticMesh::assetType)
-            spheresParts.emplace_back(entry.id, [part = budgeted->reserve<assets::StaticMesh>(entry.id)] { return part.state(); });
-        else if (entry.type == assets::Material::assetType)
-            spheresParts.emplace_back(entry.id, [part = budgeted->reserve<assets::Material>(entry.id)] { return part.state(); });
-    }
-    if (spheresParts.size() < 2)
-        return fail(std::format("The sidecar of '{}' must name its mesh and material parts", spheresPath));
-    std::size_t partialUpdates{ 0 };             // Updates that queued uploads and published nothing: a part of the model
-    std::optional<rhi::TimelineValue> lastBatch; // Of the last flush that submitted a batch
-    const auto spheresDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
-    while (budgeted->jobsInFlight() != 0)
-    {
-        if (std::chrono::steady_clock::now() > spheresDeadline)
-            return fail("A requested model under an upload budget did not publish within 60 s");
-        const auto before = m_device->queuedUploadBytes();
-        budgeted->update();
-        const auto queued = m_device->queuedUploadBytes() - before;
-        auto flushed = m_device->flushUploads();
-        if (!flushed)
-            return fail(std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())));
-        if (*flushed)
-            lastBatch = **flushed;
-        const auto readied = budgeted->takeReadied().reloaded;
-        const bool published = std::ranges::contains(readied, *spheresFile);
-        if (!published && spheres.state() != assets::AssetState::Pending)
-            return fail("A model under an upload budget must stay Pending until the update that publishes it");
-        for (const auto& [id, state] : spheresParts)
-        {
-            if (!published && state() != assets::AssetState::Pending)
-                return fail("A part of a model under an upload budget must stay Pending until the model publishes");
-            if (published && (state() != assets::AssetState::Ready || !std::ranges::contains(readied, id)))
-                return fail("A part of a model under an upload budget must turn ready in the update that publishes the model");
-        }
-        if (!published && readied.empty() && queued != 0)
-            ++partialUpdates;
-        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
-    }
-    if (spheres.state() != assets::AssetState::Ready)
-        return fail(std::format("A requested model under an upload budget must turn ready: {}", spheres.slot()->message));
-    if (partialUpdates == 0)
-        return fail("A requested model under a 1 MB upload budget must upload over more than one update");
-    if (lastBatch)
-        (void)m_device->graphicsQueue().wait(*lastBatch);
+    const auto byBytes = uploadPartByPart(*budgeted, "a 1 MB upload budget");
+    if (!byBytes)
+        return std::unexpected{ byBytes.error() };
+
+    // With no upload time, an update uploads only its first part, whatever the byte budget (the default, which holds
+    // the whole model): the time limit alone spreads the model over updates.
+    auto timed = createLibrary(*m_device, &jobs, { .time = std::chrono::microseconds{ 0 } });
+    if (!timed)
+        return std::unexpected{ std::format("Asset library with no upload time: {}", timed.error()) };
+    const auto byTime = uploadPartByPart(*timed, "no upload time");
+    if (!byTime)
+        return std::unexpected{ byTime.error() };
 
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
                  "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
-                 "published after its texture, a model under a 1 MB upload budget published after {} updates of its parts",
-        parts, partialUpdates + 1);
+                 "published after its texture, a model published after {} updates of its parts under a 1 MB upload budget and "
+                 "after {} with no upload time",
+        parts, *byBytes + 1, *byTime + 1);
     return {};
 }
 }

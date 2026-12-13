@@ -53,12 +53,13 @@ public:
     using Prepared = std::expected<T, std::string>;
 
     GpuLoaders(AssetLoaderContext context, rhi::Device& device, assets::DefaultAssets defaults, EnvironmentBaker bakeEnvironment,
-        std::uint64_t uploadBudget) :
+        std::uint64_t uploadBudget, std::chrono::microseconds uploadTime) :
         m_context{ context },
         m_device{ device },
         m_defaults{ std::move(defaults) },
         m_bakeEnvironment{ std::move(bakeEnvironment) },
-        m_uploadBudget{ uploadBudget }
+        m_uploadBudget{ uploadBudget },
+        m_uploadTime{ uploadTime }
     {
     }
 
@@ -108,13 +109,15 @@ public:
         });
     }
 
-    // Allows the uploads one update() queues up to the budget. The first upload goes whatever its size, so a part
-    // larger than the budget still makes progress.
+    // Allows the uploads one update() queues up to the byte budget and for up to the upload time. The first upload
+    // goes whatever its size and time, so a part larger than the budget still makes progress.
     auto withinBudget() const -> std::function<bool()>
     {
-        return [this, start = m_device.queuedUploadBytes()] {
+        return [this, start = m_device.queuedUploadBytes(), started = std::chrono::steady_clock::now(), first = true] mutable {
+            if (std::exchange(first, false))
+                return true;
             const auto queued = m_device.queuedUploadBytes() - start;
-            return queued == 0 || queued < m_uploadBudget;
+            return (queued == 0 || queued < m_uploadBudget) && std::chrono::steady_clock::now() - started < m_uploadTime;
         };
     }
 
@@ -423,8 +426,9 @@ private:
     AssetLoaderContext m_context;
     rhi::Device& m_device;
     assets::DefaultAssets m_defaults;
-    EnvironmentBaker m_bakeEnvironment; // Empty without a baker
-    std::uint64_t m_uploadBudget;       // GpuAssetsDesc::uploadBudget
+    EnvironmentBaker m_bakeEnvironment;     // Empty without a baker
+    std::uint64_t m_uploadBudget;           // GpuAssetsDesc::uploadBudget
+    std::chrono::microseconds m_uploadTime; // GpuAssetsDesc::uploadTime
 };
 }
 
@@ -472,7 +476,7 @@ auto registerGpuAssets(AssetLibrary& library, const GpuAssetsDesc& desc) -> std:
     if (!defaults)
         return makeError(AssetLibraryErrorCode::CreateFailed, defaults.error(), "failed to create the default assets");
 
-    auto loaders = std::make_shared<GpuLoaders>(context, desc.device, std::move(*defaults), desc.bakeEnvironment, desc.uploadBudget);
+    auto loaders = std::make_shared<GpuLoaders>(context, desc.device, std::move(*defaults), desc.bakeEnvironment, desc.uploadBudget, desc.uploadTime);
     if (auto registered = GpuLoaders::registerLoaders(loaders); !registered)
         return std::unexpected{ std::move(registered.error()) };
 
