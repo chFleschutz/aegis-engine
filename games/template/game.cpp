@@ -26,9 +26,9 @@ auto registerTypes([[maybe_unused]] aegis::reflect::TypeRegistry& types) -> std:
     return {};
 }
 
-auto onStartup(aegis::Engine& engine) -> std::expected<void, aegis::EngineError>
+auto onStartup(aegis::GameContext& context) -> std::expected<void, aegis::EngineError>
 {
-    engine.loadScene<TemplateScene>();
+    context.loadScene<TemplateScene>();
     return {};
 }
 }

@@ -37,6 +37,7 @@ target_sources(
                 edits.cppm
                 editor.cppm
                 editor_shell.cppm
+                launch.cppm
                 lucide.cppm
                 options.cppm
                 palette.cppm
@@ -53,6 +54,7 @@ target_sources(
         edits.cpp
         editor_shell.cpp
         hint.cpp
+        launch.cpp
         options.cpp
         palette.cpp
         panels/about_panel.cpp

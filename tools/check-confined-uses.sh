@@ -4,8 +4,8 @@
 #   - glm, the oracle of aegis.math (docs/adr/0013-own-generic-row-major-math-library.md): included
 #     only in tests/math/ and tools/bench_math/, and linked (glm::glm) only by their targets.
 #   - std::print / std::println in the engine library: library code reports through aegis::log, so
-#     under aegis/ only the log's own stderr sink (aegis/core/log.cpp) and the launcher's --help
-#     (aegis/launch/) print.
+#     under aegis/ only the log's own stderr sink (aegis/core/log.cpp) and the launcher's --help and
+#     --dump-asset output (aegis/launch/, and launchGame in aegis/engine/launch.cpp) print.
 #
 #   tools/check-confined-uses.sh
 #
@@ -22,7 +22,7 @@ glm=$({
     git grep -nE '#[[:space:]]*include[[:space:]]*[<"]glm/' -- "${glm_places[@]}" || true
     git grep -nE 'glm::glm' -- '*CMakeLists.txt' '*.cmake' "${glm_places[@]}" || true
 })
-print=$(git grep -nE 'std::print(ln)?[[:space:]]*\(' -- 'aegis/' ':!aegis/core/log.cpp' ':!aegis/launch/' || true)
+print=$(git grep -nE 'std::print(ln)?[[:space:]]*\(' -- 'aegis/' ':!aegis/core/log.cpp' ':!aegis/launch/' ':!aegis/engine/launch.cpp' || true)
 
 status=0
 if [[ -n "$glm" ]]; then

@@ -67,8 +67,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   changes the BMI: a function body (its ODR hash stays in the reduced BMI), moved lines, a new
   declaration. That cascades: a BMI that names a changed module's declarations changes with it,
   and one that re-exports it changes its 20-byte signature, so a new `rhi::Device` member changes
-  `aegis.engine.pcm` and `aegis.game.pcm`. Only an importer whose interface uses none of its names
-  keeps its bytes.
+  `aegis.engine.pcm`. Only an importer whose interface uses none of its names keeps its bytes, which is
+  why `aegis.game` imports no render module and doesn't re-export `aegis.engine` (#699): games and the
+  launcher import only it, and keep their objects after an rhi edit.
 - **Test configure with `--fresh` after CMake changes.** A warm cache hides ordering bugs: `slangc` was
   looked up after the subdirectory that used it, and only a fresh configure showed it.
 - **Release builds are a separate check.** `assert` compiles to nothing there, so code that only
