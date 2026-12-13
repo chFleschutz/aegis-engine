@@ -527,6 +527,24 @@ TEST_SUITE("animation")
         CHECK(near(math::Float3{ hip.column(3) }, { 1.0f, 0.0f, 1.0f }));
     }
 
+    TEST_CASE("JointAttachment below another composes with its new Transform")
+    {
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        // The child is created first, so it isn't first in the registry's order by chance
+        const auto gem = fixture.registry().create("Gem");
+        const auto shield = fixture.registry().create("Shield");
+        REQUIRE(fixture.registry().setParent(shield, root));
+        REQUIRE(fixture.registry().setParent(gem, shield));
+        fixture.registry().add<animation::JointAttachment>(gem, animation::JointAttachment{ .joint = "spine" });
+        fixture.registry().add<animation::JointAttachment>(shield, animation::JointAttachment{ .joint = "hip" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        const auto& spine = fixture.registry().get<Pose>(root).matrices.at(1);
+        CHECK(near(fixture.registry().get<Transform>(shield).matrix() * fixture.registry().get<Transform>(gem).matrix(), spine));
+    }
+
     TEST_CASE("JointAttachment without its joint or a Pose stays put and warns once")
     {
         LogCapture capture;
