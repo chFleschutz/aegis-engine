@@ -13,8 +13,17 @@ class Oscillator : public aegis::scripting::Script
 public:
     math::Float3 offset{ 0.0f, 0.0f, 1.0f }; // The farthest it moves from its start, a registered field
     float period{ 4.0f };                    // Seconds, a registered field
+    math::Float3 center{ 0.0f };             // Where it starts, which it moves around: a state field, since a restored
+                                             // save game finds the entity mid-way
+    bool centerSet{ false };                 // 'center' is set: a state field
 
-    void onCreate(aegis::scripting::ScriptContext& context) override { m_start = context.get<aegis::Transform>().location; }
+    void onCreate(aegis::scripting::ScriptContext& context) override
+    {
+        if (centerSet)
+            return;
+        center = context.get<aegis::Transform>().location;
+        centerSet = true;
+    }
 
     void onFixedUpdate(aegis::scripting::ScriptContext& context, float) override
     {
@@ -24,11 +33,8 @@ public:
         const auto& time = context.time();
         const auto seconds = static_cast<double>(time.steps) * time.fixedStepSeconds;
         const auto phase = static_cast<float>(std::fmod(seconds / period, 1.0)) * 2.0f * std::numbers::pi_v<float>;
-        context.get<aegis::Transform>().location = m_start + offset * std::sin(phase);
+        context.get<aegis::Transform>().location = center + offset * std::sin(phase);
     }
-
-private:
-    math::Float3 m_start{ 0.0f };
 };
 }
 
@@ -37,7 +43,13 @@ namespace examples
 auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>
 {
     return aegis::scripting::registerScript<Oscillator>(types, "Oscillator").and_then([](auto builder) {
-        return builder.field("offset", &Oscillator::offset).field("period", &Oscillator::period).status();
+        return builder.field("offset", &Oscillator::offset)
+            .field("period", &Oscillator::period)
+            .field("center", &Oscillator::center)
+            .state()
+            .field("centerSet", &Oscillator::centerSet)
+            .state()
+            .status();
     });
 }
 }
