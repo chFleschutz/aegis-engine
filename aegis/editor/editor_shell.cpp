@@ -1184,7 +1184,9 @@ auto EditorShell::selectionLabel() const -> std::string
 void EditorShell::buildActions()
 {
     const auto chord = [](Key key, bool ctrl = true, bool shift = false, bool alt = false) { return Chord{ .key = key, .ctrl = ctrl, .shift = shift, .alt = alt }; };
-    const auto hasSelection = [this] { return static_cast<bool>(m_context.selectedEntity()); };
+    // The entity actions act on the entities only while the inspector shows them: with controls inspected, Delete or
+    // Duplicate would reach entities out of view
+    const auto hasSelection = [this] { return m_context.inspected() == Inspected::Entities && static_cast<bool>(m_context.selectedEntity()); };
 
     m_actions.add({ .id = "file.new",
         .label = "New",
@@ -1254,14 +1256,14 @@ void EditorShell::buildActions()
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
-        .enabled = [this] { return canUnpackSelected(m_context); },
+        .enabled = [this] { return m_context.inspected() == Inspected::Entities && canUnpackSelected(m_context); },
         .run = [this](FrameContext& frame) { unpackSelected(m_context, frame); } });
     m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .icon = theme::icons::preferences, .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
     m_actions.add({ .id = "edit.rename",
         .label = "Rename",
         .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
-        .enabled = hasSelection,
+        .enabled = [this, hasSelection] { return hasSelection() || (m_context.inspected() == Inspected::Controls && m_context.controlSelection().controls().size() == 1); },
         .run = [this](FrameContext&) { m_context.requestRename(); } });
     m_actions.add({ .id = "edit.focus",
         .label = "Focus",
