@@ -15,15 +15,6 @@ namespace aegis
 {
 namespace
 {
-// The bytes of the asset 'id' (AssetLibrary::read), or why it can't be read
-auto readAsset(const AssetLibrary& assets, assets::AssetId id) -> std::expected<std::string, std::string>
-{
-    auto bytes = assets.read(id);
-    if (!bytes)
-        return std::unexpected{ describe(bytes.error()) };
-    return std::move(*bytes);
-}
-
 // Requests the fonts and textures 'states' name by an ID without a slot
 void requestStateAssets(AssetLibrary& assets, ui::ThemeStates& states)
 {
@@ -161,9 +152,9 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
 {
     auto documents = assets.registerLoader<serialize::UiDocument>({
         .load = [&assets, &types](assets::AssetId id) -> Loaded<serialize::UiDocument> {
-            auto text = readAsset(assets, id);
+            auto text = assets.read(id);
             if (!text)
-                return std::unexpected{ std::move(text.error()) };
+                return std::unexpected{ describe(text.error()) };
             auto document = serialize::parseUiDocument(*text, types);
             if (!document)
                 return std::unexpected{ std::format("cannot read UI document {}: {}", id, serialize::describe(document.error())) };
@@ -175,9 +166,9 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
 
     auto themes = assets.registerLoader<ui::Theme>({
         .load = [&assets](assets::AssetId id) -> Loaded<ui::Theme> {
-            auto text = readAsset(assets, id);
+            auto text = assets.read(id);
             if (!text)
-                return std::unexpected{ std::move(text.error()) };
+                return std::unexpected{ describe(text.error()) };
             auto file = serialize::parseTheme(*text);
             if (!file)
                 return std::unexpected{ std::format("cannot read theme {}: {}", id, serialize::describe(file.error())) };
@@ -191,9 +182,9 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
 
     return assets.registerLoader<ui::Font>({
         .load = [&assets](assets::AssetId id) -> Loaded<ui::Font> {
-            auto bytes = readAsset(assets, id);
+            auto bytes = assets.read(id);
             if (!bytes)
-                return std::unexpected{ std::move(bytes.error()) };
+                return std::unexpected{ describe(bytes.error()) };
             std::vector<std::byte> ttf(bytes->size());
             std::ranges::transform(*bytes, ttf.begin(), [](char c) { return static_cast<std::byte>(c); });
             auto font = ui::Font::create(std::move(ttf));
