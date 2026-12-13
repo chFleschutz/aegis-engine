@@ -59,8 +59,10 @@ in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones calle
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
 wait), `flushAndWait` (queued uploads), `halfToFloat` and `readRgba16f` (`checks/ibl.cpp`). The
 engine's own `content/` needs no samples: `paths::content() / "cube.obj"` loads through
-`assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (`aegis.asset_library.gpu`; as `checks/assets.cpp` does
-with a samples model). A graph texture reads back through a pass that references it with
+`assets::Loader` with `DefaultAssets` built from `loadEngineTemplates` (`aegis.asset_library.gpu`, given an
+`assets::ProjectStore` of the content folder; as `checks/assets.cpp` does with a samples model). Text is measured in
+the UI's default font, which the engine gives at startup: a test executable without an engine links
+`aegis-test-default-font` (`tests/default_font.cpp`), which gives the content's Inter before `main`. A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs
 passes. The world is z-up, so a camera looking along z has no view matrix (`math::viewMatrix`

@@ -430,6 +430,10 @@ _Avoid_: asset kind, asset class
 What the library knows about one asset type: how to make an asset of it from its `AssetId`, and what a failed one holds instead.
 _Avoid_: importer (decodes a source file), asset factory
 
+**Asset store**:
+Where the library finds an asset by its `AssetId` and reads its imported data. The *development store* is the scanned project and engine content with the import cache; a shipped game's store holds cooked assets.
+_Avoid_: asset source, asset provider, asset database (the development store's index alone)
+
 **Request**:
 Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
 _Avoid_: async load, prefetch
