@@ -41,7 +41,7 @@ struct AnimationChannel
 
 /// @brief An animation of a model file, imported from a glTF animation: a part of its model file with the sub-asset key
 ///        `AnimationClip/<animation name>`. Its keys are node-local; the model's root rotation stays on its root entity
-///        and is not baked into them. The asset library loads it from the model's import (ImportCache::loadModel), with
+///        and is not baked into them. The asset library loads it from the model's import (AssetStore::loadModel), with
 ///        no device.
 struct AnimationClip
 {

@@ -6,7 +6,7 @@ export namespace aegis::assets
 {
 /// @brief The triangles of one mesh part of a model on the CPU, for physics: its positions and indices, in the mesh's
 ///        own space like its StaticMesh. It has the part's ID, the one its StaticMesh has, and the asset library reads
-///        it from the model's import (ImportCache::loadModel), so it loads without a device.
+///        it from the model's import (AssetStore::loadModel), so it loads without a device.
 struct CollisionMesh
 {
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)
