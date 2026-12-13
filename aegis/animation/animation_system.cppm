@@ -1,0 +1,83 @@
+export module aegis.animation:animation_system;
+
+import std;
+import aegis.assets.data;
+import aegis.math;
+import aegis.world;
+import :components;
+
+export namespace aegis::animation
+{
+/// @brief Plays each Animator's clip on the Poses at or below its entity and on the entities below it that the clip's
+///        channels name, in Phase::PreUpdate with the world's scaled delta (a paused world or a time scale of 0 holds).
+///
+/// - Once per clip (again when the hierarchy or the set of Poses changes) it binds each of the clip's channels: to the
+///   joint of the channel's name in every Pose at or below the Animator's entity, else to the first entity below the
+///   Animator's entity, depth first, whose Name is the channel's (node animation). A playing world tags that entity and
+///   everything below it with DynamicTag. A channel that binds to nothing, or whose keys don't fit it (isValid), is
+///   left out, with one warning per clip and channel.
+/// - Each update it advances a playing Animator's time by the delta times its speed: wrapped when it loops, else stopped
+///   at the clip's end (or its start, playing backwards). It samples the clip at that time into the bound joints and the
+///   bound entities' Transforms; during a cross-fade it samples the clip it fades from first and blends towards the new
+///   one (lerp, slerp for rotations), by the share of the fade gone. Then it computes every Pose's matrices down the
+///   joint hierarchy, keeping the last ones for motion vectors.
+/// - A Pose's run-time members are set to its skeleton's bind pose whenever they don't match it (see Pose).
+/// - In UpdateMode::Edit it runs too, without advancing: each Animator's clip is sampled at its time, so the editor's
+///   world (where an Animator's time is 0) shows the pose the game starts with, and a paused play world holds its pose.
+///   It writes node-animated Transforms there too, and marks the static ones dirty when they change, without tagging
+///   them: the channels own those fields, so an inspector edit to them is overwritten.
+/// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
+///   (Animator::stateSet).
+/// @note It makes itself the registry's context (world::Registry::setContext), where scripts find it. A script's play,
+///       stop, setClip or crossFade shows from the next update: the system runs before scripts (Phase::Update).
+///       Entities added below a node-animated entity later aren't tagged, and renaming an entity rebinds only at the
+///       next change of the hierarchy.
+class AnimationSystem : public world::System
+{
+public:
+    AnimationSystem();
+    AnimationSystem(const AnimationSystem&) = delete;
+    AnimationSystem(AnimationSystem&&) = delete;
+    ~AnimationSystem() override;
+
+    auto operator=(const AnimationSystem&) -> AnimationSystem& = delete;
+    auto operator=(AnimationSystem&&) -> AnimationSystem& = delete;
+
+    /// @brief Before the fixed steps, so attached colliders follow the pose physics steps with
+    [[nodiscard]] auto phase() const -> world::Phase override { return world::Phase::PreUpdate; }
+    /// @brief The editor shows the pose the game starts with
+    [[nodiscard]] auto runsInEdit() const -> bool override { return true; }
+
+    void onAttach(world::Registry& registry) override;
+    void onDetach(world::Registry& registry) override;
+    void onBegin(world::Registry& registry) override;
+    void onUpdate(world::Registry& registry, float deltaSeconds) override;
+    /// @brief Sets each Animator's stateSet, so a world restored from the save game keeps whether it plays
+    void onSnapshot(world::Registry& registry) override;
+
+    // For scripts: each returns false, doing nothing, for an entity without an Animator.
+
+    /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over
+    auto play(world::Entity entity) -> bool;
+    /// @brief Stops the Animator: its pose holds where it is
+    auto stop(world::Entity entity) -> bool;
+    /// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
+    auto setClip(world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+    /// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without
+    ///        a clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
+    ///        from its new clip, dropping the old one.
+    auto crossFade(world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
+
+    /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
+    ///        joint's in the world), as of the last update; none without a Pose, a loaded skeleton or such a joint
+    [[nodiscard]] auto jointMatrix(world::Entity entity, std::string_view joint) const -> std::optional<math::Float4x4>;
+
+private:
+    struct Impl;
+
+    void onPoseChanged(entt::registry& registry, entt::entity entity);
+
+    world::Registry* m_registry{ nullptr };
+    std::unique_ptr<Impl> m_impl;
+};
+}

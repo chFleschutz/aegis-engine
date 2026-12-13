@@ -1,0 +1,18 @@
+add_library(aegis-animation STATIC)
+
+target_sources(
+    aegis-animation
+    PUBLIC
+        FILE_SET CXX_MODULES
+            BASE_DIRS "${AEGIS_MODULE_ROOT}"
+            FILES animation.cppm animation_system.cppm components.cppm sampling.cppm
+    PRIVATE animation_system.cpp components.cpp sampling.cpp
+)
+
+# PUBLIC: the module interfaces import aegis.assets.data, aegis.math, aegis.reflect and aegis.world.
+# PRIVATE: only the .cpp files log through aegis.core.
+target_link_libraries(
+    aegis-animation
+    PUBLIC aegis-assets-data aegis-math aegis-reflect aegis-world
+    PRIVATE aegis-core
+)
