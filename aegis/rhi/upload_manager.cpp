@@ -55,6 +55,38 @@ auto planImageUpload(Extent3D extent, Format format, std::uint32_t mipLevels, st
         .generateMips = generateMips && mipLevels > 1,
     };
 }
+
+auto planRegionUpload(Extent3D extent, Format format, std::uint32_t mipLevels, std::uint32_t arrayLayers,
+    const ImageRegion& region, std::size_t dataSize) -> std::expected<BufferImageCopy, Error>
+{
+    // Caller bugs, not backpressure, as in planImageUpload.
+    const auto texelSize = bytesPerTexel(format);
+    if (texelSize == 0)
+        return makeError(ErrorCode::FormatNotSupported);
+    if (region.mip >= mipLevels || region.layer >= arrayLayers)
+        return makeError(ErrorCode::InvalidArgument);
+
+    const auto mip = mipExtent(extent, region.mip);
+    // offset + extent <= mip, per axis, written so the sum can't wrap.
+    const auto fits = [](std::uint32_t offset, std::uint32_t size, std::uint32_t limit) {
+        return size > 0 && offset <= limit && size <= limit - offset;
+    };
+    if (!fits(region.offset.x, region.extent.x, mip.x) || !fits(region.offset.y, region.extent.y, mip.y) || !fits(region.offset.z, region.extent.z, mip.z))
+        return makeError(ErrorCode::InvalidArgument);
+
+    const auto size = std::size_t{ region.extent.x } * region.extent.y * region.extent.z * texelSize;
+    if (dataSize != size)
+        return makeError(ErrorCode::InvalidArgument);
+
+    return BufferImageCopy{
+        .bufferOffset = 0,
+        .mipLevel = region.mip,
+        .baseArrayLayer = region.layer,
+        .arrayLayerCount = 1,
+        .extent = region.extent,
+        .imageOffset = region.offset,
+    };
+}
 }
 
 namespace aegis::rhi
@@ -205,6 +237,31 @@ auto UploadManager::upload(ImageHandle dst, std::span<const std::byte> data, boo
     if (finalState)
         cmd.transitionImageLayout(dst, plan->generateMips ? ResourceState::copySrc : ResourceState::copyDst, *finalState);
 
+    return {};
+}
+
+auto UploadManager::uploadRegion(ImageHandle dst, const ImageRegion& region, std::span<const std::byte> data,
+    ResourceState current, ResourceState finalState) -> std::expected<void, Error>
+{
+    const auto& image = m_device->get(dst);
+    auto copy = detail::planRegionUpload(image.extent(), image.format(), image.mipLevels(), image.arrayLayers(), region,
+        data.size());
+    if (!copy)
+        return std::unexpected{ copy.error() };
+
+    auto staging = stage(data.size(), detail::copyAlignment(image.format()));
+    if (!staging)
+        return std::unexpected{ staging.error() };
+
+    std::memcpy(staging->data, data.data(), data.size());
+    copy->bufferOffset = staging->offset;
+
+    // From the caller's state, not unknown: a transition from layout Undefined would discard the texels the copy
+    // keeps. Its source stage also orders the copy after earlier submissions' reads of the image.
+    auto& cmd = openBatch();
+    cmd.transitionImageLayout(dst, current, ResourceState::copyDst);
+    cmd.copyBufferToImage(staging->buffer, dst, std::span{ &*copy, 1 });
+    cmd.transitionImageLayout(dst, ResourceState::copyDst, finalState);
     return {};
 }
 

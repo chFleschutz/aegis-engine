@@ -342,6 +342,16 @@ struct Extent3D
     [[nodiscard]] constexpr auto toExtent2D() const noexcept -> Extent2D { return { x, y }; }
 };
 
+/// @brief A texel position in an image: its corner nearest the origin.
+struct Offset3D
+{
+    std::uint32_t x{ 0 };
+    std::uint32_t y{ 0 };
+    std::uint32_t z{ 0 };
+
+    constexpr auto operator==(const Offset3D&) const -> bool = default;
+};
+
 struct ClearColor
 {
     float r{ 0.0f };
