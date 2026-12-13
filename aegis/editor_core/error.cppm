@@ -21,7 +21,7 @@ enum class ErrorCode
     FileExists,         // Save As's file exists already
     FileFailed,         // A file or folder could not be opened, read, created, written or replaced
     JsonFailed,         // JSON that does not parse or cannot be written (preferences, recent scenes, copied fields)
-    SerializeFailed,    // Capturing or instantiating a scene failed; the cause is in Error::serialize
+    SerializeFailed,    // Capturing or instantiating a scene, or writing its file, failed; the cause is in Error::serialize
     ReflectFailed,      // The type registry refused; the cause is in Error::reflect
     HierarchyFailed,    // The hierarchy refused a change; the cause is in Error::hierarchy
     AssetFailed,        // The asset library refused; its text is in Error::assets
@@ -33,7 +33,7 @@ struct Error
 {
     ErrorCode code;
     std::string message;
-    std::optional<serialize::Error> serialize;      // Set when a scene capture or instantiation is the cause
+    std::optional<serialize::Error> serialize;      // Set when a scene capture, instantiation or file write is the cause
     std::optional<reflect::Error> reflect;          // Set when the type registry is the cause
     std::optional<world::HierarchyError> hierarchy; // Set when the hierarchy is the cause
     std::string assets;                             // The asset library's error text, until it returns a typed error (#342)
@@ -44,7 +44,7 @@ struct Error
     return std::unexpected{ Error{ .code = code, .message = std::move(message) } };
 }
 
-/// @brief Wraps a failed scene capture or instantiation; the code is ErrorCode::SerializeFailed.
+/// @brief Wraps a failed scene capture, instantiation or file write; the code is ErrorCode::SerializeFailed.
 [[nodiscard]] inline auto makeError(const serialize::Error& cause, std::string message) -> std::unexpected<Error>
 {
     return std::unexpected{ Error{ .code = ErrorCode::SerializeFailed, .message = std::move(message), .serialize = cause } };

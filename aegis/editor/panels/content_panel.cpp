@@ -638,9 +638,9 @@ private:
             return std::filesystem::exists(fileOf(candidate), error) || error;
         });
         const serialize::MaterialFile material{ .id = assets::AssetId::generate().value, .templateId = assets::engine::pbrTemplate.value };
-        if (auto written = writeFileAtomically(fileOf(path), serialize::writeMaterial(material)); !written)
+        if (auto written = serialize::writeFileAtomically(fileOf(path), serialize::writeMaterial(material)); !written)
         {
-            log::warn("Cannot create '{}': {}", path, describe(written.error()));
+            log::warn("Cannot create '{}': {}", path, serialize::describe(written.error()));
             return;
         }
         auto added = frame.assets.addFile(path);
