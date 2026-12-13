@@ -2,6 +2,7 @@
 // data they produce. It imports aegis.rhi.types but not aegis.rhi, so none of it is rebuilt when an rhi interface
 // changes, and nothing here may import aegis.rhi. aegis.assets re-exports it and adds what needs a device.
 export module aegis.assets.data;
+export import :animation_clip;
 export import :asset_database;
 export import :audio_clip;
 export import :collision_mesh;

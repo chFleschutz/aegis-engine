@@ -231,6 +231,12 @@ public:
         if (auto processed = processMeshes(); !processed)
             return std::unexpected{ std::move(processed.error()) };
         measureJointRadii();
+        if (auto animations = importAnimations(*walk); !animations)
+        {
+            auto error = std::move(animations.error());
+            error.message = std::format("{}: '{}'", error.message, m_name);
+            return std::unexpected{ std::move(error) };
+        }
         return std::move(m_model);
     }
 
@@ -625,6 +631,111 @@ private:
                 }
             }
         }
+    }
+
+    /// @brief Imports every animation of the file as an AnimationClip, its channels in file order. A channel on a node
+    ///        outside the walked scene is left out with a warning, morph-target weights channels with one warning per
+    ///        clip, and a channel without a node (KHR_animation_pointer) silently, as glTF asks.
+    auto importAnimations(const std::vector<SceneNode>& walk) -> std::expected<void, Error>
+    {
+        std::vector<bool> inScene(m_gltf.nodes.size(), false);
+        for (const auto& sceneNode : walk)
+            inScene[sceneNode.node] = true;
+
+        for (std::size_t a = 0; a < m_gltf.animations.size(); ++a)
+        {
+            const auto& animation = m_gltf.animations[a];
+            const auto clipName = animation.name.empty() ? std::format("#{}", a) : std::string{ animation.name };
+            AnimationClip clip{ .name = std::string{ animation.name }, .duration = 0.0f, .channels = {} };
+            bool weightsWarned{ false };
+            for (std::size_t c = 0; c < animation.channels.size(); ++c)
+            {
+                const auto& channel = animation.channels[c];
+                if (!channel.nodeIndex)
+                    continue;
+                if (channel.path == fastgltf::AnimationPath::Weights)
+                {
+                    if (!std::exchange(weightsWarned, true))
+                        log::warn("glTF animation '{}' drives morph-target weights, which are not imported; those channels are left out: '{}'", clipName, m_name);
+                    continue;
+                }
+                const auto node = *channel.nodeIndex;
+                if (node >= inScene.size() || !inScene[node])
+                {
+                    log::warn("glTF animation '{}': channel {} drives node {}, which is not in the imported scene; it is left out: '{}'", clipName, c, node, m_name);
+                    continue;
+                }
+                if (channel.samplerIndex >= animation.samplers.size())
+                    return makeError(ErrorCode::InvalidData, std::format("glTF animation '{}': channel {} refers to missing sampler {}", clipName, c, channel.samplerIndex));
+
+                auto imported = importChannel(animation.samplers[channel.samplerIndex], channel.path, std::format("glTF animation '{}', channel {}", clipName, c));
+                if (!imported)
+                    return std::unexpected{ std::move(imported.error()) };
+                imported->target = nodeName(node);
+                clip.duration = std::max(clip.duration, imported->times.back());
+                clip.channels.push_back(std::move(*imported));
+            }
+            m_model.animations.push_back(std::move(clip));
+        }
+        return {};
+    }
+
+    /// @brief The keys of 'sampler' for a channel that drives 'path' (translation, rotation or scale), without its
+    ///        target. 'what' names the channel in errors.
+    auto importChannel(const fastgltf::AnimationSampler& sampler, fastgltf::AnimationPath path, std::string_view what) const
+        -> std::expected<AnimationChannel, Error>
+    {
+        AnimationChannel channel;
+        switch (sampler.interpolation)
+        {
+        case fastgltf::AnimationInterpolation::Step: channel.interpolation = AnimationInterpolation::Step; break;
+        case fastgltf::AnimationInterpolation::Linear: channel.interpolation = AnimationInterpolation::Linear; break;
+        case fastgltf::AnimationInterpolation::CubicSpline: channel.interpolation = AnimationInterpolation::CubicSpline; break;
+        }
+
+        if (sampler.inputAccessor >= m_gltf.accessors.size() || sampler.outputAccessor >= m_gltf.accessors.size())
+            return makeError(ErrorCode::InvalidData, std::format("{} refers to a missing accessor", what));
+        const auto& input = m_gltf.accessors[sampler.inputAccessor];
+        if (input.type != fastgltf::AccessorType::Scalar || input.componentType != fastgltf::ComponentType::Float)
+            return makeError(ErrorCode::InvalidData, std::format("{}: its key times are not float scalars", what));
+        if (input.count == 0)
+            return makeError(ErrorCode::InvalidData, std::format("{} has no keys", what));
+        channel.times.reserve(input.count);
+        fastgltf::iterateAccessor<float>(m_gltf, input, [&](float time) { channel.times.push_back(time); });
+        for (std::size_t i = 0; i < channel.times.size(); ++i)
+        {
+            if (!std::isfinite(channel.times[i]) || channel.times[i] < 0.0f || (i > 0 && channel.times[i] < channel.times[i - 1]))
+                return makeError(ErrorCode::InvalidData, std::format("{}: its key times decrease or are negative (key {} is {})", what, i, channel.times[i]));
+        }
+
+        const auto& output = m_gltf.accessors[sampler.outputAccessor];
+        const auto perKey = channel.interpolation == AnimationInterpolation::CubicSpline ? std::size_t{ 3 } : std::size_t{ 1 };
+        const auto expected = input.count * perKey;
+        const auto rotation = path == fastgltf::AnimationPath::Rotation;
+        const auto wanted = rotation ? fastgltf::AccessorType::Vec4 : fastgltf::AccessorType::Vec3;
+        if (output.type != wanted || output.count != expected)
+        {
+            return makeError(ErrorCode::InvalidData, std::format("{}: its values are {} {}, expected {} {}", what, output.count,
+                                                         fastgltf::getAccessorTypeName(output.type), expected, fastgltf::getAccessorTypeName(wanted)));
+        }
+        if (rotation)
+        {
+            channel.property = AnimationProperty::Rotation;
+            channel.rotations.reserve(expected);
+            // A normalized integer accessor (KHR_mesh_quantization) reads as floats in [-1, 1]
+            fastgltf::iterateAccessor<fastgltf::math::fvec4>(m_gltf, output, [&](fastgltf::math::fvec4 q) {
+                channel.rotations.push_back(math::Quat::fromXyzw(q.x(), q.y(), q.z(), q.w()));
+            });
+        }
+        else
+        {
+            channel.property = path == fastgltf::AnimationPath::Scale ? AnimationProperty::Scale : AnimationProperty::Translation;
+            channel.vectors.reserve(expected);
+            fastgltf::iterateAccessor<fastgltf::math::fvec3>(m_gltf, output, [&](fastgltf::math::fvec3 v) {
+                channel.vectors.push_back(math::Float3{ v.x(), v.y(), v.z() });
+            });
+        }
+        return channel;
     }
 
     /// @brief Preprocesses the meshes of the primitives importPrimitive read, in parallel, and gives each primitive its

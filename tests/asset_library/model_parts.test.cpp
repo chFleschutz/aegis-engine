@@ -40,6 +40,14 @@ TEST_SUITE("detail::modelShape")
         CHECK(shape.skeletons.empty());
     }
 
+    TEST_CASE("names the animation clips in order")
+    {
+        aegis::assets::ModelData model;
+        model.animations.push_back({ .name = "Walk", .duration = 1.0f, .channels = {} });
+        model.animations.push_back({ .name = "", .duration = 0.0f, .channels = {} });
+        CHECK(modelShape(model).clips == Strings{ "Walk", "" });
+    }
+
     TEST_CASE("names the skeletons in order")
     {
         aegis::assets::ModelData model;
@@ -92,6 +100,18 @@ TEST_SUITE("detail::modelPartKeys")
         CHECK(parts->skeletons[1] == "Skeleton/#1");
         CHECK(parts->skeletons[2] == "Skeleton/Rig#1");
         CHECK(parts->meshes[0] == Strings{ "StaticMesh/Body/0" });
+    }
+
+    TEST_CASE("names each animation clip after the skeletons, unnamed ones by their position")
+    {
+        ModelShape shape;
+        shape.skeletons = { "Rig" };
+        shape.clips = { "Walk", "", "Walk" };
+        SubAssetKeys keys;
+        const auto parts = modelPartKeys({}, shape, keys);
+        REQUIRE(parts);
+        CHECK(parts->skeletons == Strings{ "Skeleton/Rig" });
+        CHECK(parts->clips == Strings{ "AnimationClip/Walk", "AnimationClip/#1", "AnimationClip/Walk#1" });
     }
 
     TEST_CASE("keeps the embedded images' keys that are not empty, in order")

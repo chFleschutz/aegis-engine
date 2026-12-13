@@ -159,6 +159,7 @@ public:
             m_cache.registerLoader<assets::AudioClip>(audioClipLoader()), // A missing clip is silent
             m_cache.registerLoader<assets::CollisionMesh>(collisionMeshLoader()),
             m_cache.registerLoader<assets::Skeleton>(skeletonLoader()),
+            m_cache.registerLoader<assets::AnimationClip>(animationClipLoader()),
             // A failure of a scene file is not logged: instantiating an instance of it returns it. One of a model
             // file's scene was logged by its model.
             m_cache.registerLoader<serialize::Scene>({
@@ -326,17 +327,22 @@ private:
     }
     auto collisionMeshLoader() -> AssetLoader<assets::CollisionMesh>
     {
-        return modelPartLoader<assets::CollisionMesh>(assets::AssetTypeName<assets::StaticMesh>::value, "mesh part",
+        return modelPartLoader<assets::CollisionMesh>(assets::AssetTypeName<assets::StaticMesh>::value, "a mesh part",
             [this](const ModelPartSource& source) { return prepareCollisionMesh(source); });
     }
     auto skeletonLoader() -> AssetLoader<assets::Skeleton>
     {
-        return modelPartLoader<assets::Skeleton>(assets::Skeleton::assetType, "skeleton", [this](const ModelPartSource& source) { return prepareSkeleton(source); });
+        return modelPartLoader<assets::Skeleton>(assets::Skeleton::assetType, "a skeleton", [this](const ModelPartSource& source) { return prepareSkeleton(source); });
+    }
+    auto animationClipLoader() -> AssetLoader<assets::AnimationClip>
+    {
+        return modelPartLoader<assets::AnimationClip>(assets::AnimationClip::assetType, "an animation clip",
+            [this](const ModelPartSource& source) { return prepareAnimationClip(source); });
     }
 
-    // The loader of T, a part of a model file whose parts of 'type' it loads from ('what' names them in messages), made
-    // by 'prepare' from the model's import (the import cache's entry if there is one): no device, and none of the
-    // model's GPU parts are made. A request prepares it in a job.
+    // The loader of T, a part of a model file whose parts of 'type' it loads from ('what' names one in messages, with
+    // its article), made by 'prepare' from the model's import (the import cache's entry if there is one): no device,
+    // and none of the model's GPU parts are made. A request prepares it in a job.
     template<class T, class Prepare>
     auto modelPartLoader(std::string_view type, std::string_view what, Prepare prepare) -> AssetLoader<T>
     {
@@ -617,9 +623,9 @@ private:
             return std::unexpected{ "no asset has this ID" };
         const auto& part = *found;
         if (part.key.empty())
-            return std::unexpected{ std::format("'{}' is a file, not a {}", part.path, what) };
+            return std::unexpected{ std::format("'{}' is a file, not {}", part.path, what) };
         if (part.type != type)
-            return std::unexpected{ std::format("'{}' / {} is a {} part, not a {}", part.path, part.key, part.type, what) };
+            return std::unexpected{ std::format("'{}' / {} is a {} part, not {}", part.path, part.key, part.type, what) };
         const auto ownerId = m_database.find(part.root, part.path);
         const auto* owner = ownerId ? m_database.find(*ownerId) : nullptr;
         if (!owner || !isModelFile(*owner))
@@ -684,6 +690,19 @@ private:
         if (found == skeletonKeys.end())
             return std::unexpected{ std::format("'{}' has no skeleton '{}'", source.part.path, source.part.key) };
         return std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+    }
+
+    // An animation of the model file, found by its key.
+    auto prepareAnimationClip(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::AnimationClip>>
+    {
+        auto imported = importParts(source);
+        if (!imported)
+            return std::unexpected{ std::move(imported.error()) };
+        const auto& clipKeys = imported->keys.clips;
+        const auto found = std::ranges::find(clipKeys, source.part.key);
+        if (found == clipKeys.end())
+            return std::unexpected{ std::format("'{}' has no animation clip '{}'", source.part.path, source.part.key) };
+        return std::make_shared<assets::AnimationClip>(std::move(imported->model.animations[static_cast<std::size_t>(found - clipKeys.begin())]));
     }
 
     // A scene file, or a model file's scene, read against the types loadScene was given.
@@ -952,16 +971,18 @@ private:
         }
         // Of the load's default material, if a primitive has no material of the file
         const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
-        // The parts the load fills; the skeletons get their IDs here but load from the import on their own (no device)
+        // The parts the load fills; the skeletons and clips get their IDs here but load from the import on their own (no device)
         const auto filledCount = parts.size();
         for (const auto& key : partKeys->skeletons)
+            addPart(key);
+        for (const auto& key : partKeys->clips)
             addPart(key);
 
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
         if (auto added = m_database.addSubAssets(entry.root, entry.path, parts); !added)
             return std::unexpected{ std::move(added.error()) };
 
-        // While a reload runs, it learns which parts the new load has; the skeletons reload on their own
+        // While a reload runs, it learns which parts the new load has; the skeletons and clips reload on their own
         if (m_filledParts)
         {
             for (std::size_t i = 0; i < filledCount; ++i)
