@@ -142,8 +142,10 @@ public:
     [[nodiscard]] auto scale() const -> float { return m_scale; }
 
     // Lays the whole tree out for a target of `targetSize` pixels on a display of content scale `contentScale`, in
-    // two passes: minimum sizes bottom-up, then rectangles top-down. A target with a side at or below zero (a
-    // minimized window) or an invisible root changes nothing, keeping the last rectangles and scale.
+    // two passes: minimum sizes bottom-up, then rectangles top-down. The minimum sizes are then computed again, and when
+    // one changed (a wrapping Label's height at its new width) the tree is placed once more, never more. A target with a
+    // side at or below zero (a minimized window) or an invisible root changes nothing, keeping the last rectangles and
+    // scale.
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
 
     // Adds what the visible tree shows to `list` after its commands, with the scale of the last layout: each control's

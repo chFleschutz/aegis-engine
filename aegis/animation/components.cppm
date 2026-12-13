@@ -67,9 +67,24 @@ struct Animator
     float fadeDuration{ 0.0f };
 };
 
-/// @brief Registers Pose and Animator (see world::registerComponent), so a scene file saves them and the editor shows
-///        them: a Pose's skeleton, and an Animator's clip, speed, loop and playOnBegin. An Animator's time, playing and
-///        stateSet are state fields (reflect::TypeBuilder::state): save games keep them, scene files don't. The rest is
-///        run-time state that nothing saves.
+/// @brief Makes its entity follow one joint of the nearest Pose at or above its parent, at an offset from the joint: how a
+///        prop sits in a hand or a collider follows a limb (AnimationSystem)
+/// @note The AnimationSystem writes the entity's Transform (the joint's matrix times the offset, in the parent's space)
+///       each update, right after it computes the pose, so the entity never lags the joint; the Transform's own value
+///       is overwritten. Without such a joint or a Pose above, the entity stays where its Transform puts it.
+struct JointAttachment
+{
+    /// @brief The name of the joint it follows, as the Pose's skeleton names it
+    std::string joint;
+    /// @brief The offset from the joint, in the joint's space
+    math::Float3 translation{ 0.0f };
+    math::Quat rotation = math::Quat::identity();
+    math::Float3 scale{ 1.0f };
+};
+
+/// @brief Registers Pose, Animator and JointAttachment (see world::registerComponent), so a scene file saves them and the
+///        editor shows them: a Pose's skeleton, an Animator's clip, speed, loop and playOnBegin, and a JointAttachment's
+///        joint and offset. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
+///        save games keep them, scene files don't. The rest is run-time state that nothing saves.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

@@ -137,14 +137,19 @@ void Control::fitChild(Control& child, const Rect& slot, float scale)
     child.m_rect = Rect{ .position = { x, y }, .size = { width, height } };
 }
 
-void Control::updateMinimumSizes()
+auto Control::updateMinimumSizes() -> bool
 {
+    bool changed = false;
     for (const auto& child : m_children)
     {
-        if (child->m_visible)
-            child->updateMinimumSizes();
+        if (child->m_visible && child->updateMinimumSizes())
+            changed = true;
     }
-    m_minimumSize = math::max(m_customMinimumSize, contentMinimumSize());
+    const math::Float2 minimum = math::max(m_customMinimumSize, contentMinimumSize());
+    if (minimum != m_minimumSize)
+        changed = true;
+    m_minimumSize = minimum;
+    return changed;
 }
 
 void Control::layoutChildren(float scale)

@@ -195,6 +195,10 @@ void ControlTree::layout(math::Float2 targetSize, float contentScale)
     m_root->updateMinimumSizes();
     m_root->m_rect = Rect{ .position = {}, .size = targetSize };
     m_root->layoutChildren(m_scale);
+    // A wrapping label measures at the width the placement gave it; its height follows its width but its width never
+    // follows its height, so a second placement settles
+    if (m_root->updateMinimumSizes())
+        m_root->layoutChildren(m_scale);
 }
 
 void ControlTree::draw(DrawList& list) const

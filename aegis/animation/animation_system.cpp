@@ -32,6 +32,13 @@ struct Binding
     std::vector<Target> targets;
 };
 
+// The entity's parent, or a null Entity for a root
+auto parentOf(const world::Registry& registry, world::Entity entity) -> world::Entity
+{
+    const auto parent = registry.get<Parent>(entity).entity;
+    return registry.valid(parent) ? parent : world::Entity{};
+}
+
 // Calls 'visit' for 'root' and every entity below it, depth first, parents before their children
 template<typename Visit>
 void forEachInSubtree(const world::Registry& registry, world::Entity root, Visit&& visit)
@@ -48,6 +55,28 @@ void forEachInSubtree(const world::Registry& registry, world::Entity root, Visit
             children.push_back(child);
         stack.insert(stack.end(), children.rbegin(), children.rend());
     }
+}
+
+// After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
+// dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
+// instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
+void moved(world::Registry& registry, world::Entity entity, const Transform& before, bool edit)
+{
+    if (!edit)
+    {
+        if (!registry.has<DynamicTag>(entity))
+        {
+            forEachInSubtree(registry, entity, [&](world::Entity below) {
+                if (!registry.has<DynamicTag>(below))
+                    registry.add<DynamicTag>(below);
+            });
+        }
+        return;
+    }
+    const auto& transform = registry.get<Transform>(entity);
+    const bool changed = before.location != transform.location || before.rotation != transform.rotation || before.scale != transform.scale;
+    if (changed && !registry.has<DynamicTag>(entity))
+        registry.markStaticDirty(entity);
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
@@ -87,6 +116,8 @@ struct AnimationSystem::Impl
     std::uint64_t poseVersion{ 0 };
     // The channels warned about, by clip and target, so each warns once
     std::set<std::pair<const AnimationClip*, std::string>> warned;
+    // The JointAttachments warned about, by entity and joint, so each warns once
+    std::set<std::pair<entt::entity, std::string>> warnedAttachments;
 
     void warnOnce(const AnimationClip& clip, const AnimationChannel& channel, std::string_view why)
     {
@@ -179,9 +210,7 @@ struct AnimationSystem::Impl
         return binding;
     }
 
-    // Blends the bound clip at 'seconds' into its targets by 'weight'. A playing world tags a node target and everything
-    // below it dynamic (checked each time, so a binding made in edit mode, a paused play world's, is tagged once it plays);
-    // edit mode instead marks a static node target dirty when its Transform changed.
+    // Blends the bound clip at 'seconds' into its targets by 'weight', tagging or marking the node targets it moved
     static void sample(world::Registry& registry, const Binding& binding, float seconds, float weight, bool edit)
     {
         if (!binding.clip)
@@ -204,19 +233,72 @@ struct AnimationSystem::Impl
                 apply(channel, seconds, weight, joint.translation, joint.rotation, joint.scale);
                 continue;
             }
-            if (!edit && !registry.has<DynamicTag>(entity))
-            {
-                forEachInSubtree(registry, entity, [&](world::Entity below) {
-                    if (!registry.has<DynamicTag>(below))
-                        registry.add<DynamicTag>(below);
-                });
-            }
             auto& transform = registry.get<Transform>(entity);
             const auto before = transform;
             apply(channel, seconds, weight, transform.location, transform.rotation, transform.scale);
-            const bool changed = before.location != transform.location || before.rotation != transform.rotation || before.scale != transform.scale;
-            if (edit && changed && !registry.has<DynamicTag>(entity))
-                registry.markStaticDirty(entity);
+            moved(registry, entity, before, edit);
+        }
+    }
+
+    void warnOnce(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, std::string_view why)
+    {
+        if (warnedAttachments.emplace(entity.id(), attachment.joint).second)
+            log::warn("AnimationSystem: the JointAttachment of '{}' to the joint '{}' {}; it stays where its Transform puts it", registry.get<Name>(entity).name, attachment.joint, why);
+    }
+
+    // Writes each JointAttachment's Transform: its joint's matrix times its offset, in its parent's space. Parents go
+    // before their children, so an attachment below another composes with the other's new Transform.
+    void attach(world::Registry& registry, bool edit)
+    {
+        std::vector<std::pair<std::size_t, world::Entity>> attached;
+        for (auto&& [id, attachment] : registry.view<JointAttachment>().each())
+        {
+            const world::Entity entity{ id };
+            std::size_t depth = 0;
+            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+                ++depth;
+            attached.emplace_back(depth, entity);
+        }
+        std::ranges::sort(attached, {}, [](const auto& entry) { return entry.first; });
+
+        for (const auto& [depth, entity] : attached)
+        {
+            const auto& attachment = registry.get<JointAttachment>(entity);
+            // The nearest Pose at or above the parent, and the parent's matrix in that Pose entity's space
+            world::Entity poseEntity;
+            auto parentInPose = math::Float4x4::identity();
+            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+            {
+                if (registry.has<Pose>(above))
+                {
+                    poseEntity = above;
+                    break;
+                }
+                parentInPose = registry.get<Transform>(above).matrix() * parentInPose;
+            }
+            if (!poseEntity)
+            {
+                warnOnce(registry, entity, attachment, "has no Pose at or above its parent");
+                continue;
+            }
+            const auto& pose = registry.get<Pose>(poseEntity);
+            // A skeleton still loading has no joints yet
+            if (!pose.builtFor)
+                continue;
+            const auto& joints = pose.builtFor->joints;
+            const auto found = std::ranges::find(joints, attachment.joint, &assets::Joint::name);
+            const auto index = static_cast<std::size_t>(found - joints.begin());
+            if (found == joints.end() || index >= pose.matrices.size())
+            {
+                warnOnce(registry, entity, attachment, std::format("names no joint of the Pose on '{}'", registry.get<Name>(poseEntity).name));
+                continue;
+            }
+
+            const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+            auto& transform = registry.get<Transform>(entity);
+            const auto before = transform;
+            transform = world::detail::toLocal(GlobalTransform{ .matrix = parentInPose }, pose.matrices[index] * offset);
+            moved(registry, entity, before, edit);
         }
     }
 };
@@ -343,6 +425,8 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         pose.previousMatrices = pose.matrices;
         Impl::computeMatrices(pose);
     }
+
+    impl.attach(registry, edit);
 }
 
 void AnimationSystem::onSnapshot(world::Registry& registry)
