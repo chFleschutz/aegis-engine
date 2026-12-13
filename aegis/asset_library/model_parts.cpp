@@ -18,6 +18,8 @@ auto modelShape(const assets::ModelData& model) -> ModelShape
     }
     for (const auto& skeleton : model.skeletons)
         shape.skeletons.push_back(skeleton.name);
+    for (const auto& clip : model.animations)
+        shape.clips.push_back(clip.name);
     return shape;
 }
 
@@ -58,6 +60,13 @@ auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& sha
         if (!key)
             return std::unexpected{ std::move(key.error()) };
         result.skeletons.push_back(std::move(*key));
+    }
+    for (std::size_t i = 0; i < shape.clips.size(); ++i)
+    {
+        auto key = keys.name(assets::AnimationClip::assetType, shape.clips[i], i);
+        if (!key)
+            return std::unexpected{ std::move(key.error()) };
+        result.clips.push_back(std::move(*key));
     }
     return result;
 }

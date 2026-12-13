@@ -13,7 +13,7 @@ namespace aegis::assets
 namespace
 {
 /// Bumped when the model entry's or the manifest's JSON changes shape; one of another version is a miss.
-constexpr std::uint32_t modelEntryVersion{ 3 };
+constexpr std::uint32_t modelEntryVersion{ 4 };
 constexpr std::uint32_t manifestVersion{ 1 };
 constexpr std::string_view modelEntryFile{ "model.json" };
 constexpr std::string_view textureEntryFile{ "texture.ktx2" };
@@ -57,6 +57,22 @@ struct SkeletonEntry
 {
     std::string name;
     std::vector<JointEntry> joints;
+};
+
+struct ChannelEntry
+{
+    std::string target;
+    std::uint32_t property{ 0 };      // AnimationProperty
+    std::uint32_t interpolation{ 0 }; // AnimationInterpolation
+    std::vector<float> times;
+    std::vector<float> values; // Three floats per Float3, four per Quat [x, y, z, w]
+};
+
+struct AnimationEntry
+{
+    std::string name;
+    float duration{ 0.0f };
+    std::vector<ChannelEntry> channels;
 };
 
 struct MaterialEntry
@@ -120,6 +136,7 @@ struct ModelEntry
     std::vector<ImageEntry> images;
     std::vector<NodeEntry> nodes;
     std::vector<SkeletonEntry> skeletons;
+    std::vector<AnimationEntry> animations;
 };
 
 }
@@ -139,6 +156,21 @@ struct glz::meta<aegis::assets::JointEntry>
     using T = aegis::assets::JointEntry;
     static constexpr auto value = object("name", &T::name, "parent", &T::parent, "translation", &T::translation, "rotation", &T::rotation,
         "scale", &T::scale, "inverseBind", &T::inverseBind, "radius", &T::radius);
+};
+
+template<>
+struct glz::meta<aegis::assets::ChannelEntry>
+{
+    using T = aegis::assets::ChannelEntry;
+    static constexpr auto value = object("target", &T::target, "property", &T::property, "interpolation", &T::interpolation, "times", &T::times,
+        "values", &T::values);
+};
+
+template<>
+struct glz::meta<aegis::assets::AnimationEntry>
+{
+    using T = aegis::assets::AnimationEntry;
+    static constexpr auto value = object("name", &T::name, "duration", &T::duration, "channels", &T::channels);
 };
 
 template<>
@@ -193,7 +225,7 @@ struct glz::meta<aegis::assets::ModelEntry>
     using T = aegis::assets::ModelEntry;
     static constexpr auto value = object("version", &T::version, "importer", &T::importer, "key", &T::key, "dependencies", &T::dependencies,
         "name", &T::name, "rootRotation", &T::rootRotation, "rootMesh", &T::rootMesh, "meshes", &T::meshes, "materials", &T::materials,
-        "images", &T::images, "nodes", &T::nodes, "skeletons", &T::skeletons);
+        "images", &T::images, "nodes", &T::nodes, "skeletons", &T::skeletons, "animations", &T::animations);
 };
 
 template<>
@@ -585,6 +617,33 @@ auto readModel(const ModelEntry& entry, const std::filesystem::path& directory, 
             });
         }
     }
+
+    for (const auto& a : entry.animations)
+    {
+        auto& clip = model.animations.emplace_back(AnimationClip{ .name = a.name, .duration = a.duration, .channels = {} });
+        for (const auto& c : a.channels)
+        {
+            AnimationChannel channel{
+                .target = c.target,
+                .property = static_cast<AnimationProperty>(c.property),
+                .interpolation = static_cast<AnimationInterpolation>(c.interpolation),
+                .times = c.times,
+                .vectors = {},
+                .rotations = {},
+            };
+            if (channel.property == AnimationProperty::Rotation)
+            {
+                for (std::size_t i = 0; i + 3 < c.values.size(); i += 4)
+                    channel.rotations.push_back(math::Quat::fromXyzw(c.values[i], c.values[i + 1], c.values[i + 2], c.values[i + 3]));
+            }
+            else
+            {
+                for (std::size_t i = 0; i + 2 < c.values.size(); i += 3)
+                    channel.vectors.push_back(math::Float3{ c.values[i], c.values[i + 1], c.values[i + 2] });
+            }
+            clip.channels.push_back(std::move(channel));
+        }
+    }
     return model;
 }
 
@@ -696,6 +755,27 @@ auto writeModel(const ModelData& model, const std::filesystem::path& directory, 
             for (std::size_t i = 0; i < out.inverseBind.size(); ++i)
                 out.inverseBind[i] = j.inverseBind[i / 4, i % 4];
             skeleton.joints.push_back(std::move(out));
+        }
+    }
+
+    for (const auto& a : model.animations)
+    {
+        auto& clip = entry.animations.emplace_back(AnimationEntry{ .name = a.name, .duration = a.duration, .channels = {} });
+        for (const auto& c : a.channels)
+        {
+            ChannelEntry out{
+                .target = c.target,
+                .property = static_cast<std::uint32_t>(c.property),
+                .interpolation = static_cast<std::uint32_t>(c.interpolation),
+                .times = c.times,
+                .values = {},
+            };
+            out.values.reserve(c.vectors.size() * 3 + c.rotations.size() * 4);
+            for (const auto& v : c.vectors)
+                out.values.insert(out.values.end(), { v.x, v.y, v.z });
+            for (const auto& q : c.rotations)
+                out.values.insert(out.values.end(), { q.x, q.y, q.z, q.w });
+            clip.channels.push_back(std::move(out));
         }
     }
 
@@ -1040,8 +1120,8 @@ auto ImportCache::dump(const std::filesystem::path& source, const ImportSettings
         std::format_to(std::back_inserter(out), "  version {}, importer '{}', key {}, platform {}\n", entry->version, entry->importer, entry->key, importPlatform);
         std::format_to(std::back_inserter(out), "  dependencies: {}\n", entry->dependencies.empty() ? std::string{ "none" } : std::format("{}", entry->dependencies));
         const auto embedded = std::ranges::count_if(entry->images, [](const ImageEntry& image) { return !image.embedded.empty(); });
-        std::format_to(std::back_inserter(out), "  '{}': {} nodes, {} meshes, {} materials, {} images ({} embedded), {} skeletons\n", entry->name, entry->nodes.size(),
-            entry->meshes.size(), entry->materials.size(), entry->images.size(), embedded, entry->skeletons.size());
+        std::format_to(std::back_inserter(out), "  '{}': {} nodes, {} meshes, {} materials, {} images ({} embedded), {} skeletons, {} animations\n", entry->name,
+            entry->nodes.size(), entry->meshes.size(), entry->materials.size(), entry->images.size(), embedded, entry->skeletons.size(), entry->animations.size());
     }
 
     for (std::size_t m = 0; m < entry->meshes.size(); ++m)

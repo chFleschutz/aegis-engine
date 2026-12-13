@@ -1,6 +1,7 @@
 aegis_add_test(
     assets
     SOURCES
+        animation_import.test.cpp
         asset_database.test.cpp
         asset_id.test.cpp
         asset_ref.test.cpp

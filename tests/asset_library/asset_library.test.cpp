@@ -1,3 +1,4 @@
+#include "../assets/animated_gltf.h"
 #include "../assets/skinned_gltf.h"
 
 #include <doctest/doctest.h>
@@ -37,6 +38,10 @@ constexpr AssetId cubeMaterialId{ 0x00000000000000c2 };
 constexpr AssetId skinnedId{ 0x00000000000000d0 };
 constexpr AssetId rigId{ 0x00000000000000d1 };
 constexpr AssetId bodyMeshId{ 0x00000000000000d2 };
+constexpr AssetId animatedId{ 0x00000000000000e0 };
+constexpr AssetId walkId{ 0x00000000000000e1 };
+constexpr AssetId unnamedClipId{ 0x00000000000000e2 };
+constexpr AssetId animatedRigId{ 0x00000000000000e3 };
 
 // A component of a game whose asset references are no engine component's.
 struct ClipHolder
@@ -215,6 +220,19 @@ public:
         sidecar.subAssets.emplace("Skeleton/rig", rigId);
         sidecar.subAssets.emplace("StaticMesh/body/0", bodyMeshId);
         write("models/skinned.gltf.meta", assets::writeSidecar(sidecar));
+    }
+
+    // models/animated.gltf (tests/assets/animated_gltf.h), whose sidecar records the IDs of its clips and its skeleton.
+    void writeAnimated(std::string_view gltf = animatedGltf) const
+    {
+        write("models/animated.gltf", gltf);
+        assets::Sidecar sidecar;
+        sidecar.id = animatedId;
+        sidecar.importer = "model";
+        sidecar.subAssets.emplace("AnimationClip/walk", walkId);
+        sidecar.subAssets.emplace("AnimationClip/#1", unnamedClipId);
+        sidecar.subAssets.emplace("Skeleton/rig", animatedRigId);
+        write("models/animated.gltf.meta", assets::writeSidecar(sidecar));
     }
 
     [[nodiscard]] auto sources() const -> AssetLibrary::Sources
@@ -567,6 +585,68 @@ TEST_SUITE("AssetLibrary::load")
         const auto renamed = library.load<assets::Skeleton>(rigId);
         CHECK(renamed.state() == AssetState::Failed);
         CHECK(renamed.slot()->message.contains("'models/skinned.gltf' has no skeleton 'Skeleton/rig'"));
+    }
+
+    TEST_CASE("a model's animation clips load by their parts' IDs without a device")
+    {
+        TempProject project;
+        project.writeAnimated();
+        auto library = project.library();
+
+        const auto walk = library.load<assets::AnimationClip>(walkId);
+        REQUIRE_MESSAGE(walk.state() == AssetState::Ready, walk.slot()->message);
+        CHECK(walk->name == "walk");
+        CHECK(walk->duration == 2.0f);
+        REQUIRE(walk->channels.size() == 3);
+        CHECK(walk->channels[0].target == "tip");
+        CHECK(library.load<assets::AnimationClip>(walkId).get() == walk.get());
+        CHECK(library.database().find(walkId)->type == assets::AnimationClip::assetType);
+
+        const auto unnamed = library.load<assets::AnimationClip>(unnamedClipId);
+        REQUIRE_MESSAGE(unnamed.state() == AssetState::Ready, unnamed.slot()->message);
+        CHECK(unnamed->name.empty());
+        CHECK(unnamed->channels.size() == 1);
+
+        const auto skeleton = library.load<assets::Skeleton>(animatedRigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->joints.size() == 3);
+    }
+
+    TEST_CASE("an animation clip is read from the import cache's entry")
+    {
+        TempProject project;
+        project.writeAnimated();
+        auto sources = project.sources();
+        sources.importCache = project.root() / "imported";
+        {
+            auto first = AssetLibrary::create(sources);
+            REQUIRE(first);
+            REQUIRE(first->load<assets::AnimationClip>(walkId).state() == AssetState::Ready);
+        }
+        auto library = AssetLibrary::create(sources);
+        REQUIRE(library);
+        const auto cached = library->importCache().loadModel(project.content() / "models/animated.gltf", library->database().find(animatedId)->settings);
+        REQUIRE(cached);
+        CHECK(cached->cached);
+        const auto walk = library->load<assets::AnimationClip>(walkId);
+        REQUIRE(walk.state() == AssetState::Ready);
+        CHECK(walk->channels.size() == 3);
+    }
+
+    TEST_CASE("an animation clip fails for a skeleton part and a key the model has no animation for")
+    {
+        TempProject project;
+        project.writeAnimated(replaced(animatedGltf, R"("name": "walk")", R"("name": "run")"));
+        auto library = project.library();
+
+        const auto skeleton = library.load<assets::AnimationClip>(animatedRigId);
+        CHECK(skeleton.state() == AssetState::Failed);
+        CHECK(skeleton.slot()->message.contains("'models/animated.gltf' / Skeleton/rig is a Skeleton part, not an animation clip"));
+
+        // The animation is now called "run", so the sidecar's AnimationClip/walk names no part
+        const auto renamed = library.load<assets::AnimationClip>(walkId);
+        CHECK(renamed.state() == AssetState::Failed);
+        CHECK(renamed.slot()->message.contains("'models/animated.gltf' has no animation clip 'AnimationClip/walk'"));
     }
 
     TEST_CASE("a collision mesh field picks from the mesh parts and loads as a component joins its entity")
@@ -1262,6 +1342,24 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(std::ranges::contains(reloaded.reloaded, rigId));
         REQUIRE(skeleton.state() == AssetState::Ready);
         CHECK(skeleton->joints[0].name == "hips");
+    }
+
+    TEST_CASE("a loaded animation clip gets the new keys of its model file")
+    {
+        TempProject project;
+        project.writeAnimated();
+        auto library = project.library();
+        const auto walk = library.load<assets::AnimationClip>(walkId);
+        REQUIRE(walk.state() == AssetState::Ready);
+        REQUIRE(walk->channels[0].interpolation == assets::AnimationInterpolation::Step);
+
+        project.write("models/animated.gltf", replaced(animatedGltf, R"("interpolation": "STEP")", R"("interpolation": "LINEAR")"));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, walkId));
+        REQUIRE(walk.state() == AssetState::Ready);
+        CHECK(walk->channels[0].interpolation == assets::AnimationInterpolation::Linear);
     }
 }
 

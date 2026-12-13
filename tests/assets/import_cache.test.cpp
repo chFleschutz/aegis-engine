@@ -1,3 +1,4 @@
+#include "animated_gltf.h"
 #include "skinned_gltf.h"
 
 #include <doctest/doctest.h>
@@ -291,6 +292,48 @@ TEST_SUITE("assets::ImportCache")
         CHECK_FALSE(mesh.skinWeights.empty());
         CHECK(mesh.skinWeights == a.meshes.at(0).primitives.at(0).mesh.skinWeights);
         CHECK(sameMesh(mesh, a.meshes.at(0).primitives.at(0).mesh));
+    }
+
+    TEST_CASE("a model's animation clips survive the cache")
+    {
+        const Fixture fixture;
+        fixture.write("animated.gltf", animatedGltf);
+        const auto path = fixture.root / "assets" / "animated.gltf";
+        const auto first = fixture.cache.loadModel(path, {});
+        REQUIRE(first);
+        CHECK_FALSE(first->cached);
+        const auto second = fixture.cache.loadModel(path, {});
+        REQUIRE(second);
+        CHECK(second->cached);
+
+        const auto& a = first->model.animations;
+        const auto& b = second->model.animations;
+        REQUIRE(a.size() == 2);
+        REQUIRE(b.size() == a.size());
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            CAPTURE(i);
+            CHECK(b[i].name == a[i].name);
+            CHECK(b[i].duration == a[i].duration);
+            REQUIRE(b[i].channels.size() == a[i].channels.size());
+            for (std::size_t c = 0; c < a[i].channels.size(); ++c)
+            {
+                const auto& x = a[i].channels[c];
+                const auto& y = b[i].channels[c];
+                CAPTURE(x.target);
+                CHECK(y.target == x.target);
+                CHECK(y.property == x.property);
+                CHECK(y.interpolation == x.interpolation);
+                CHECK(y.times == x.times);
+                CHECK(y.vectors == x.vectors);
+                CHECK(y.rotations == x.rotations);
+            }
+        }
+        CHECK(b[0].name == "walk");
+        CHECK(b[0].channels.at(2).vectors.size() == 6);
+        // The skeleton and the skinned mesh come along
+        CHECK(second->model.skeletons.size() == 1);
+        CHECK_FALSE(second->model.meshes.at(0).primitives.at(0).mesh.skinWeights.empty());
     }
 
     TEST_CASE("embedded and external images survive the cache")

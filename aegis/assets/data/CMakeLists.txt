@@ -19,6 +19,7 @@ target_sources(
     PUBLIC
         FILE_SET CXX_MODULES
             FILES
+                animation_clip.cppm
                 asset_database.cppm
                 audio_clip.cppm
                 collision_mesh.cppm

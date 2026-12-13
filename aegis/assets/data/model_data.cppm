@@ -1,5 +1,6 @@
 export module aegis.assets.data:model_data;
 import std;
+import :animation_clip;
 import :asset_id;
 import :error;
 import :image_data;
@@ -146,6 +147,8 @@ struct ModelData
     std::vector<ModelNode> nodes;
     /// @brief The skeletons of the file's skins that a node's mesh is skinned with, in file order.
     std::vector<Skeleton> skeletons;
+    /// @brief The file's animations, in file order. A channel names its node by name (ModelNode::name).
+    std::vector<AnimationClip> animations;
     /// @brief Files besides the model file whose contents the import depends on, relative to its directory with
     ///        '/': a glTF's external buffers. The import cache hashes them into its key, so changing one reimports
     ///        the model. External images are assets of their own and not listed.
@@ -170,10 +173,14 @@ struct ModelData
 ///       skin of the first node that skins it (a warning if another node skins it with another one,
 ///       and that node names the first skin's skeleton too); a mesh no node skins
 ///       imports static. A primitive with more than one JOINTS_n set keeps each vertex's four largest weights (a warning).
+///       Animations: every animation of the file becomes one of ModelData::animations, its keys as the file stores them.
+///       A channel on a node outside the imported scene is left out with a warning, and a clip's morph-target weights
+///       channels with one warning per clip; a channel without a node (KHR_animation_pointer) is left out.
 /// @return ErrorCode::DecodeFailed if the document cannot be parsed, ErrorCode::UnsupportedFormat for an
 ///         unsupported topology, ErrorCode::InvalidData for inconsistent data (no scenes, a missing node,
 ///         a node reached twice, an accessor of the wrong type, no POSITION, a skin joint outside the scene or listed
-///         twice, a weighted joint index past its skin's joints).
+///         twice, a weighted joint index past its skin's joints, an animation sampler whose key times are no floats, negative or
+///         decreasing, or whose values don't match its times or property).
 [[nodiscard]] auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory = {},
     std::string_view name = {}, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 
