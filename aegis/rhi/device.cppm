@@ -288,8 +288,8 @@ public:
     [[nodiscard]] auto uploadRegion(ImageHandle dst, ImageRegion region, std::span<const std::byte> data,
         ResourceState current, ResourceState finalState) -> std::expected<void, Error>;
 
-    /// @brief The bytes queued through upload since the device was created: the sum of the 'data' sizes of the uploads
-    ///        that returned success. A caller that spreads its uploads over frames reads it before and after a step
+    /// @brief The bytes queued through upload and uploadRegion since the device was created: the sum of the 'data' sizes
+    ///        of the uploads that returned success. A caller that spreads its uploads over frames reads it before and after a step
     ///        (the asset library's upload budget); flushUploads doesn't reset it.
     [[nodiscard]] auto queuedUploadBytes() const noexcept -> std::uint64_t { return m_queuedUploadBytes; }
 

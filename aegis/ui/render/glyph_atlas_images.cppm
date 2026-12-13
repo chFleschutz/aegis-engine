@@ -32,9 +32,8 @@ public:
     // Gives every font that 'drawLists' draw glyphs of an image of its atlas, before the graph records: a font new to
     // it, or whose atlas grew since, gets a new image with the whole atlas, and the old one is freed once the GPU is
     // done with it; a font whose atlas changed (GlyphAtlas::takeChangedRegion) gets that region uploaded into its image.
-    // Frees the images of fonts that are gone. What it uploads
-    // is submitted before it returns (Device::flushUploads), so the frame recorded next samples it. Binds to the
-    // device of its first call; every later one passes the same.
+    // Frees the images of fonts that are gone. What it uploads is submitted before it returns (Device::flushUploads), so
+    // the frame recorded next samples it. Binds to the device of its first call; every later one passes the same.
     [[nodiscard]] auto update(rhi::Device& device, std::span<const DrawList* const> drawLists) -> std::expected<void, render_graph::Error>;
 
     // The image of 'font''s atlas; none before update gave it one.
