@@ -5,6 +5,7 @@ import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 
 namespace aegis::editor
@@ -407,6 +408,105 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
     for (auto& edit : edits)
         history.record(std::move(edit));
     return copies;
+}
+
+namespace
+{
+// The control 'control' of the open UI document 'document'.
+auto findEditedControl(const EditWorld& world, std::uint64_t document, ui::ControlId control) -> std::expected<std::pair<EditedUiDocument*, ui::Control*>, Error>
+{
+    auto* edited = world.uiDocuments ? world.uiDocuments->find(document) : nullptr;
+    if (!edited)
+        return makeError(ErrorCode::MissingDocument, std::format("the UI document {:016x} is not open in the editor", document));
+    auto* found = edited->tree().find(control);
+    if (!found)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), control.value));
+    return std::pair{ edited, found };
+}
+
+// The registered field 'field' of the control's own type (that of the control object, as ControlFieldEdit writes it).
+auto controlField(const reflect::TypeRegistry& types, const ui::Control& control, std::string_view field)
+    -> std::expected<std::pair<const reflect::TypeInfo*, const reflect::FieldInfo*>, Error>
+{
+    const auto* type = types.find(std::type_index{ typeid(control) });
+    if (!type || type->category != reflect::TypeCategory::Control)
+        return makeError(ErrorCode::UnknownType, std::format("the control '{}' is of a type that is not registered as a control", control.name()));
+    const auto* info = type->findField(field);
+    if (!info)
+        return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type->name, field));
+    return std::pair{ type, info };
+}
+
+// Edits the field of one control, as editControlFields does; 'changed' names the elements of 'value' to write.
+auto editControlField(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string_view field,
+    const reflect::Value& value, MixedElements changed, bool continuous) -> Result
+{
+    const auto found = findEditedControl(world, document, control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto [edited, object] = *found;
+    const auto typed = controlField(world.types, *object, field);
+    if (!typed)
+        return std::unexpected{ typed.error() };
+    const auto [type, info] = *typed;
+    auto oldValue = info->getter(dynamic_cast<const void*>(object)); // The accessors take the most derived object
+    auto newValue = replaceElements(oldValue, value, changed);
+    return perform(world, history,
+        ControlFieldEdit{
+            .document = document,
+            .file = std::string{ edited->fileName() },
+            .control = control,
+            .name = object->name(),
+            .type = type->name,
+            .field = info->name,
+            .oldValue = std::move(oldValue),
+            .newValue = std::move(newValue),
+        },
+        continuous);
+}
+}
+
+auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls,
+    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+{
+    if (controls.empty())
+        return {};
+    // The elements the first control's value shares with 'value' are those the edit leaves alone; a color is picked as a
+    // whole (its mixed state shows no channels), so it is written whole
+    const auto first = findEditedControl(world, document, controls.front());
+    if (!first)
+        return std::unexpected{ first.error() };
+    const auto typed = controlField(world.types, *first->second, field);
+    if (!typed)
+        return std::unexpected{ typed.error() };
+    const auto* info = typed->second;
+    const bool whole = controls.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
+    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(dynamic_cast<const void*>(first->second)), value);
+
+    std::optional<UndoGroup> group;
+    if (controls.size() > 1)
+        group.emplace(history, std::format("Edit {} on {} controls", field, controls.size()), continuous);
+    Result result;
+    for (const auto control : controls)
+    {
+        if (auto done = editControlField(world, history, document, control, field, value, changed, continuous); !done && result)
+            result = std::move(done);
+    }
+    return result;
+}
+
+auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string name, bool continuous)
+    -> std::expected<void, Error>
+{
+    const auto found = findEditedControl(world, document, control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto [edited, object] = *found;
+    if (auto checked = checkControlName(*object, name); !checked)
+        return checked;
+    return perform(world, history,
+        ControlRenameEdit{ .document = document, .file = std::string{ edited->fileName() }, .control = control, .oldName = object->name(), .newName = std::move(name) },
+        continuous);
 }
 
 auto renameEntity(const EditWorld& world, UndoStack& history, world::Entity entity, std::string name, bool continuous)

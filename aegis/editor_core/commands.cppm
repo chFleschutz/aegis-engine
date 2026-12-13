@@ -4,6 +4,7 @@ import aegis.assets.data;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 import :edits;
 import :error;
@@ -97,6 +98,21 @@ auto editMaterial(const EditWorld& world, UndoStack& history, std::uint64_t mate
 /// @return MissingMaterial if the file is not open, or why the loaded material refused it (nothing changed then)
 auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t material, assets::AlphaMode alphaMode,
     rhi::CullMode cullMode) -> std::expected<void, Error>;
+
+/// @brief Gives the field 'field' of each of 'controls' (of the UI document 'document', open in EditWorld::uiDocuments)
+///        'value', through the setter of the control's own registered type (ControlFieldEdit). Of several controls, the
+///        elements of a vector the edit leaves alone (those 'value' shares with the first control's) keep each control's
+///        value, and the edits are one undo entry. With 'continuous' (a drag) the next edit of the same field extends it.
+/// @return MissingDocument or MissingControl for a document or control that is gone, or why a control refused it (the
+///         controls before it keep the value then)
+auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls,
+    std::string_view field, const reflect::Value& value, bool continuous = false) -> std::expected<void, Error>;
+
+/// @brief Renames the control 'control' of the UI document 'document' (open in EditWorld::uiDocuments). With 'continuous'
+///        (the name is still being typed) the next rename extends this one.
+/// @return InvalidName for a name checkControlName refuses, MissingDocument or MissingControl (nothing changed then)
+auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string name,
+    bool continuous = false) -> std::expected<void, Error>;
 
 /// @brief Renames 'entity'. With 'continuous' (the name is still being typed) the next rename extends this one.
 auto renameEntity(const EditWorld& world, UndoStack& history, world::Entity entity, std::string name, bool continuous = false)

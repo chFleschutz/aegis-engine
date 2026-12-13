@@ -1,14 +1,23 @@
 export module aegis.editor.core:context;
 import std;
+import aegis.reflect;
 import aegis.world;
 import :console;
 import :material_document;
 import :preferences;
 import :selection;
+import :ui_document;
 import :undo_stack;
 
 export namespace aegis::editor
 {
+/// @brief What the inspector shows: the selection that changed last (EditorContext::inspected).
+enum class Inspected
+{
+    Entities, ///< The selected entities (Selection)
+    Controls, ///< The selected controls of a UI document (ControlSelection)
+};
+
 /// @brief What the editor's panels share: the world they show and edit, and the selection. Panels never
 ///        call each other; they read and change this.
 class EditorContext
@@ -33,6 +42,16 @@ public:
     [[nodiscard]] auto selection() -> Selection& { return m_selection; }
     [[nodiscard]] auto selection() const -> const Selection& { return m_selection; }
 
+    /// @brief The selected controls of the open UI documents (the UI Document panel's rows).
+    [[nodiscard]] auto controlSelection() -> ControlSelection& { return m_controlSelection; }
+    [[nodiscard]] auto controlSelection() const -> const ControlSelection& { return m_controlSelection; }
+    /// @brief Which selection the inspector shows: the one changed last (Selection::stamp, ControlSelection::stamp), the
+    ///        entities while neither changed yet. Pruning changes neither.
+    [[nodiscard]] auto inspected() const -> Inspected
+    {
+        return m_controlSelection.stamp() > m_selection.stamp() ? Inspected::Controls : Inspected::Entities;
+    }
+
     /// @brief The history of edits of the world the panels show (while playing, the play world's); the edit world's
     ///        saved marker is the scene's dirty flag (unsaved).
     [[nodiscard]] auto undoStack() -> UndoStack& { return m_undo; }
@@ -48,9 +67,24 @@ public:
     [[nodiscard]] auto materials() -> MaterialDocuments& { return m_materials; }
     [[nodiscard]] auto materials() const -> const MaterialDocuments& { return m_materials; }
 
+    /// @brief The UI document files opened in the editor, with their edits.
+    [[nodiscard]] auto uiDocuments() -> EditedUiDocuments& { return m_uiDocuments; }
+    [[nodiscard]] auto uiDocuments() const -> const EditedUiDocuments& { return m_uiDocuments; }
+    /// @brief The asset ID of the UI document the UI Document panel shows; 0 for none.
+    [[nodiscard]] auto shownUiDocument() const -> std::uint64_t { return m_shownUiDocument; }
+    void showUiDocument(std::uint64_t document) { m_shownUiDocument = document; }
+
+    /// @brief The game's type registry, which the UI documents are captured and compared through; the shell sets it at
+    ///        startup. Without it, unsaved() leaves the UI documents out.
+    void setTypes(const reflect::TypeRegistry& types) { m_types = &types; }
+    [[nodiscard]] auto types() const -> const reflect::TypeRegistry* { return m_types; }
+
     /// @brief Whether there are changes that are not saved: the edit world's (the edit history's saved marker, also while
-    ///        playing) or a material file's (MaterialDocuments::dirty), which Save writes too.
-    [[nodiscard]] auto unsaved() const -> bool { return historyUnsaved() || m_materials.dirty(); }
+    ///        playing), a material file's (MaterialDocuments::dirty) or a UI document's (uiDocumentsUnsaved), which Save
+    ///        writes too.
+    [[nodiscard]] auto unsaved() const -> bool { return historyUnsaved() || m_materials.dirty() || uiDocumentsUnsaved(); }
+    /// @brief Whether a UI document has unsaved changes (EditedUiDocuments::dirty); false before setTypes.
+    [[nodiscard]] auto uiDocumentsUnsaved() const -> bool { return m_types && m_uiDocuments.dirty(*m_types); }
     /// @brief Whether the edit history is away from its saved marker (also while playing): the world's edits, and the
     ///        material edits recorded there.
     [[nodiscard]] auto historyUnsaved() const -> bool { return playing() ? m_editUndo.dirty() : m_undo.dirty(); }
@@ -76,6 +110,13 @@ public:
     [[nodiscard]] auto materialRequested() const -> bool { return m_materialRequest.has_value(); }
     /// @brief The requested material, once; none if nothing was requested since.
     [[nodiscard]] auto takeMaterialRequest() -> std::optional<std::uint64_t> { return std::exchange(m_materialRequest, std::nullopt); }
+
+    /// @brief Asks the shell to open the UI document file 'document' (an asset ID) and show it in the UI Document panel:
+    ///        a double click in the content browser, a canvas's Edit button, or a new document. A later request this
+    ///        frame replaces it.
+    void requestOpenUiDocument(std::uint64_t document) { m_uiDocumentRequest = document; }
+    /// @brief The requested UI document, once; none if nothing was requested since.
+    [[nodiscard]] auto takeUiDocumentRequest() -> std::optional<std::uint64_t> { return std::exchange(m_uiDocumentRequest, std::nullopt); }
 
     /// @brief Asks the Content panel to show the asset 'asset' (an asset ID) at its next draw: the shell opens its drawer,
     ///        and the panel goes to the asset's folder, selects its line and scrolls to it (the command palette's '#'). A
@@ -127,9 +168,14 @@ private:
     ConsoleBuffer m_console;
     EditorPreferences m_preferences;
     MaterialDocuments m_materials;
+    EditedUiDocuments m_uiDocuments;
+    ControlSelection m_controlSelection;
+    std::uint64_t m_shownUiDocument{ 0 };
+    const reflect::TypeRegistry* m_types{ nullptr };
     std::optional<std::uint64_t> m_scene;
     std::optional<std::uint64_t> m_sceneRequest;
     std::optional<std::uint64_t> m_materialRequest;
+    std::optional<std::uint64_t> m_uiDocumentRequest;
     std::optional<std::uint64_t> m_revealRequest;
     bool m_renameRequest{ false };
     bool m_focusRequest{ false };
