@@ -1,4 +1,4 @@
-# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, and the material files the Material panel edits. No ImGui, no GPU; tested by aegis-tests-editor.
+# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the Material panel edits, and the UI documents' controls. No ImGui, no GPU; tested by aegis-tests-editor.
 add_library(aegis-editor-core STATIC)
 
 target_link_libraries(
@@ -10,6 +10,7 @@ target_link_libraries(
         aegis-reflect
         aegis-rhi-types # CullMode of material files and their edits
         aegis-serialize # Subtree snapshots of the structural edits, the play copy and scene files
+        aegis-ui # The control trees of the edited UI documents, which the editor edits as data and never draws
         aegis-world
     PRIVATE
         aegis-scripting # Attaching and detaching scripts
@@ -50,6 +51,7 @@ target_sources(
                 selection.cppm
                 side_rail.cppm
                 settled_extent.cppm
+                ui_document.cppm
                 undo_stack.cppm
     PRIVATE
         asset_browser.cpp
@@ -80,5 +82,6 @@ target_sources(
         selection.cpp
         side_rail.cpp
         settled_extent.cpp
+        ui_document.cpp
         undo_stack.cpp
 )

@@ -1,0 +1,244 @@
+module aegis.editor.core;
+import std;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.ui;
+
+namespace aegis::editor
+{
+namespace
+{
+// The tree of 'document' and the text of the file it captures back to.
+struct Instantiated
+{
+    ui::ControlTree tree;
+    std::string text;
+};
+
+auto canonicalText(const ui::ControlTree& tree, const reflect::TypeRegistry& types, std::uint64_t asset) -> std::expected<std::string, Error>
+{
+    auto saved = serialize::saveUiDocument(tree, types, asset);
+    if (!saved)
+        return makeError(saved.error(), "cannot capture the UI document");
+    return serialize::writeUiDocument(*saved);
+}
+
+auto instantiateDocument(const serialize::UiDocument& document, const reflect::TypeRegistry& types, std::uint64_t asset) -> std::expected<Instantiated, Error>
+{
+    auto tree = serialize::instantiate(document, types);
+    if (!tree)
+        return makeError(tree.error(), "cannot instantiate the UI document");
+    auto text = canonicalText(*tree, types, asset);
+    if (!text)
+        return std::unexpected{ text.error() };
+    return Instantiated{ .tree = std::move(*tree), .text = std::move(*text) };
+}
+}
+
+EditedUiDocument::EditedUiDocument(std::uint64_t asset, std::string path, ui::ControlTree tree, std::string saved) :
+    m_asset{ asset },
+    m_path{ std::move(path) },
+    m_tree{ std::move(tree) },
+    m_saved{ std::move(saved) }
+{
+}
+
+auto EditedUiDocument::create(std::uint64_t asset, std::string path, const serialize::UiDocument& document, const reflect::TypeRegistry& types)
+    -> std::expected<EditedUiDocument, Error>
+{
+    auto instantiated = instantiateDocument(document, types, asset);
+    if (!instantiated)
+        return std::unexpected{ instantiated.error() };
+    return EditedUiDocument{ asset, std::move(path), std::move(instantiated->tree), std::move(instantiated->text) };
+}
+
+auto EditedUiDocument::fileName() const -> std::string_view
+{
+    const auto slash = m_path.rfind('/');
+    return slash == std::string::npos ? std::string_view{ m_path } : std::string_view{ m_path }.substr(slash + 1);
+}
+
+auto EditedUiDocument::text(const reflect::TypeRegistry& types) const -> std::expected<std::string, Error>
+{
+    if (!m_text)
+    {
+        auto text = canonicalText(m_tree, types, m_asset);
+        if (!text)
+            return std::unexpected{ text.error() };
+        m_text = std::move(*text);
+    }
+    return *m_text;
+}
+
+auto EditedUiDocument::dirty(const reflect::TypeRegistry& types) const -> bool
+{
+    const auto current = text(types);
+    return !current || *current != m_saved;
+}
+
+void EditedUiDocument::markSaved(std::string text)
+{
+    m_saved = std::move(text);
+}
+
+auto EditedUiDocument::reload(const serialize::UiDocument& document, const reflect::TypeRegistry& types) -> std::expected<void, Error>
+{
+    auto instantiated = instantiateDocument(document, types, m_asset);
+    if (!instantiated)
+        return std::unexpected{ instantiated.error() };
+    m_tree = std::move(instantiated->tree);
+    m_text = instantiated->text;
+    m_saved = std::move(instantiated->text);
+    return {};
+}
+
+auto EditedUiDocument::revert(const reflect::TypeRegistry& types) -> std::expected<bool, Error>
+{
+    if (!dirty(types))
+        return false;
+    auto document = serialize::parseUiDocument(m_saved, types);
+    if (!document)
+        return makeError(document.error(), std::format("cannot read the saved text of '{}'", fileName()));
+    auto tree = serialize::instantiate(*document, types);
+    if (!tree)
+        return makeError(tree.error(), std::format("cannot instantiate the saved text of '{}'", fileName()));
+    m_tree = std::move(*tree);
+    m_text = m_saved;
+    return true;
+}
+
+auto EditedUiDocuments::open(std::uint64_t asset, std::string path, const serialize::UiDocument& document, const reflect::TypeRegistry& types)
+    -> std::expected<EditedUiDocument*, Error>
+{
+    if (auto* opened = find(asset))
+        return opened;
+    auto created = EditedUiDocument::create(asset, std::move(path), document, types);
+    if (!created)
+        return std::unexpected{ created.error() };
+    return &m_documents.try_emplace(asset, std::move(*created)).first->second;
+}
+
+auto EditedUiDocuments::find(std::uint64_t asset) -> EditedUiDocument*
+{
+    const auto found = m_documents.find(asset);
+    return found == m_documents.end() ? nullptr : &found->second;
+}
+
+auto EditedUiDocuments::find(std::uint64_t asset) const -> const EditedUiDocument*
+{
+    const auto found = m_documents.find(asset);
+    return found == m_documents.end() ? nullptr : &found->second;
+}
+
+auto EditedUiDocuments::dirty(const reflect::TypeRegistry& types) const -> bool
+{
+    return std::ranges::any_of(m_documents, [&types](const auto& entry) { return entry.second.dirty(types); });
+}
+
+auto EditedUiDocuments::unsaved(const reflect::TypeRegistry& types) -> std::vector<EditedUiDocument*>
+{
+    std::vector<EditedUiDocument*> documents;
+    for (auto& [asset, document] : m_documents)
+    {
+        if (document.dirty(types))
+            documents.push_back(&document);
+    }
+    return documents;
+}
+
+auto EditedUiDocuments::revert(const reflect::TypeRegistry& types) -> std::expected<std::vector<std::uint64_t>, Error>
+{
+    std::vector<std::uint64_t> reverted;
+    for (auto& [asset, document] : m_documents)
+    {
+        auto changed = document.revert(types);
+        if (!changed)
+            return std::unexpected{ changed.error() };
+        if (*changed)
+            reverted.push_back(asset);
+    }
+    return reverted;
+}
+
+void ControlSelection::select(std::uint64_t document, ui::ControlId control)
+{
+    m_document = document;
+    m_controls.assign(1, control);
+}
+
+void ControlSelection::add(std::uint64_t document, ui::ControlId control)
+{
+    if (document != m_document)
+    {
+        select(document, control);
+        return;
+    }
+    std::erase(m_controls, control);
+    m_controls.push_back(control);
+}
+
+void ControlSelection::remove(std::uint64_t document, ui::ControlId control)
+{
+    if (document == m_document)
+        std::erase(m_controls, control);
+}
+
+void ControlSelection::toggle(std::uint64_t document, ui::ControlId control)
+{
+    if (contains(document, control))
+        remove(document, control);
+    else
+        add(document, control);
+}
+
+void ControlSelection::assign(std::uint64_t document, std::span<const ui::ControlId> controls)
+{
+    m_document = document;
+    m_controls.clear();
+    for (const auto control : controls)
+    {
+        std::erase(m_controls, control);
+        m_controls.push_back(control);
+    }
+}
+
+void ControlSelection::clear()
+{
+    m_document = 0;
+    m_controls.clear();
+}
+
+auto ControlSelection::contains(std::uint64_t document, ui::ControlId control) const -> bool
+{
+    return document == m_document && std::ranges::contains(m_controls, control);
+}
+
+auto ControlSelection::active() const -> std::optional<ui::ControlId>
+{
+    if (m_controls.empty())
+        return std::nullopt;
+    return m_controls.back();
+}
+
+void ControlSelection::prune(const ui::ControlTree& tree)
+{
+    std::erase_if(m_controls, [&tree](ui::ControlId control) { return !tree.find(control); });
+}
+
+auto checkControlName(const ui::Control& control, std::string_view name) -> std::expected<void, Error>
+{
+    if (name.empty())
+        return makeError(ErrorCode::InvalidName, "a control's name can't be empty");
+    if (name.contains('/'))
+        return makeError(ErrorCode::InvalidName, std::format("the control name '{}' has a '/'", name));
+    if (const auto* parent = control.parent())
+    {
+        for (const auto& sibling : parent->children())
+        {
+            if (sibling.get() != &control && sibling->name() == name)
+                return makeError(ErrorCode::InvalidName, std::format("a sibling is named '{}' already", name));
+        }
+    }
+    return {};
+}
+}

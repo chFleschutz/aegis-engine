@@ -56,7 +56,8 @@ the editor's property model and undo stack work on reflected types, not entities
   the editor stays on ImGui, and `aegis.ui` remains the games' UI. Only after it do the remaining panels, docking
   and the gizmo move, and ImGui is deleted.
 - **During the migration:** ImGui and `aegis.ui` share the editor's window and its input. `aegis-editor-core` stays
-  free of both. Until then "the UI" in the engine's presentation code means the shell's ImGui.
+  free of both as UI: it draws nothing, though it holds `aegis.ui` controls as the data it edits (a UI document's
+  control tree, #790). Until then "the UI" in the engine's presentation code means the shell's ImGui.
 - **Instances, not documents:** a control tree is an instance. Scripts change the tree and never the document, and
   a hot reload of a document rebuilds its trees, dropping changes made at run time.
 - **Left for later:** text shaping beyond Latin-1, accessibility (a retained tree keeps it possible), world-space and

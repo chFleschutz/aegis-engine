@@ -27,6 +27,9 @@ enum class ErrorCode
     AssetFailed,        // The asset library refused; its text is in Error::assets
     MissingMaterial,    // A material file an edit names is not open in the editor (MaterialDocuments)
     InstanceCycle,      // An instance that would hold the scene it is part of, directly or through its own instances
+    MissingDocument,    // A UI document an edit names is not open in the editor (EditedUiDocuments)
+    MissingControl,     // A control an edit names by its control ID is not in its UI document
+    InvalidName,        // A control name that is empty, has a '/' or is a sibling's (checkControlName)
 };
 
 struct Error

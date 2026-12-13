@@ -4,10 +4,12 @@ import aegis.assets.data;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 import :error;
 import :inspector;
 import :material_document;
+import :ui_document;
 
 export namespace aegis::editor
 {
@@ -165,9 +167,43 @@ struct UnpackEdit
     std::vector<UnpackedMember> members;
 };
 
+/// @brief One field of a control of a UI document, written through the setter of the control's registered type (that of
+///        the control object, as serialize::saveUiDocument finds it). It changes the editor's copy of the document
+///        (EditedUiDocuments), not the world; Save writes the file.
+struct ControlFieldEdit
+{
+    std::uint64_t document{ 0 }; ///< The UI document's asset ID
+    std::string file;            ///< The file's name, for messages ("hud.ui")
+    ui::ControlId control;
+    std::string name;  ///< The control's name when the edit was recorded, for titles
+    std::string type;  ///< The control's type name when the edit was recorded, for titles
+    std::string field; ///< The field's name
+    reflect::Value oldValue;
+    reflect::Value newValue;
+    bool open{ false }; ///< A continuous edit (a drag) that the next edit of the same field extends
+
+    [[nodiscard]] auto sameTarget(const ControlFieldEdit& other) const -> bool
+    {
+        return document == other.document && control == other.control && field == other.field;
+    }
+};
+
+/// @brief A control of a UI document renamed. Applying it fails for a name checkControlName refuses.
+struct ControlRenameEdit
+{
+    std::uint64_t document{ 0 }; ///< The UI document's asset ID
+    std::string file;            ///< The file's name, for messages ("hud.ui")
+    ui::ControlId control;
+    std::string oldName;
+    std::string newName;
+    bool open{ false }; ///< Still being typed: the next rename of the same control extends it
+
+    [[nodiscard]] auto sameTarget(const ControlRenameEdit& other) const -> bool { return document == other.document && control == other.control; }
+};
+
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide
@@ -179,15 +215,17 @@ enum class EditSide
 /// @brief Gives a loaded material the parameters of its edited file (the asset library's applyMaterialFile).
 using ApplyMaterial = std::function<std::expected<void, Error>(const MaterialDocument& document)>;
 
-/// @brief The world edits apply to, with the type registry they are recorded through, and the material files they edit.
+/// @brief The world edits apply to, with the type registry they are recorded through, and the material files and UI
+///        documents they edit.
 struct EditWorld
 {
     const reflect::TypeRegistry& types;
     world::Registry& registry;
-    PrepareField prepare{};                  ///< Finishes a written or created component (the asset library resolves its references)
-    MaterialDocuments* materials{ nullptr }; ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
-    ApplyMaterial applyMaterial{};           ///< Shows a changed material file in its loaded material; none changes only the file
-    std::uint64_t scene{ 0 };                ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
+    PrepareField prepare{};                    ///< Finishes a written or created component (the asset library resolves its references)
+    MaterialDocuments* materials{ nullptr };   ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
+    ApplyMaterial applyMaterial{};             ///< Shows a changed material file in its loaded material; none changes only the file
+    EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents a ControlFieldEdit or ControlRenameEdit changes; none refuses them
+    std::uint64_t scene{ 0 };                  ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
 };
 
 /// @brief What 'edit' does, for messages: "Health.value", "add Health", "destroy 'Lamp'".

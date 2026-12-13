@@ -30,6 +30,7 @@ aegis_add_test(
         selection.test.cpp
         side_rail.test.cpp
         settled_extent.test.cpp
+        ui_document.test.cpp
         undo_stack.test.cpp
     LIBS
         aegis-editor-core
@@ -40,6 +41,7 @@ aegis_add_test(
         aegis-rhi-types
         aegis-scripting
         aegis-serialize
+        aegis-ui
         aegis-world
 )
 

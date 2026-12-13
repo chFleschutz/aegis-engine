@@ -5,6 +5,7 @@ import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 
 namespace aegis::editor
@@ -386,6 +387,10 @@ auto describe(const Edit& edit) -> std::string
                 return std::format("{} '{}'", entry.destroy ? "destroying" : "creating", rootName(entry));
             else if constexpr (std::same_as<T, OverrideEdit>)
                 return std::format("{} {}", entry.newOverridden.empty() ? "the revert of" : "the override of", entry.type);
+            else if constexpr (std::same_as<T, ControlFieldEdit>)
+                return std::format("the edit of {}.{} in '{}'", entry.type, entry.field, entry.file);
+            else if constexpr (std::same_as<T, ControlRenameEdit>)
+                return std::format("renaming '{}' to '{}' in '{}'", entry.oldName, entry.newName, entry.file);
             else
                 return std::format("unpacking the instance {:016x}", entry.holder.value);
         },
@@ -438,6 +443,10 @@ auto editTitle(const Edit& edit, const world::Registry& registry) -> std::string
                     return std::format("Edit {}.{}{}", entry.type, field, name);
                 return std::format("Edit {}{}", entry.type, name);
             }
+            else if constexpr (std::same_as<T, ControlFieldEdit>)
+                return std::format("Edit {}.{}{}", entry.type, entry.field, nameSuffix(entry.name));
+            else if constexpr (std::same_as<T, ControlRenameEdit>)
+                return std::format("Rename{}", nameSuffix(entry.oldName));
             else
                 return std::format("Unpack{}", nameSuffix(registry, entry.holder));
         },
@@ -515,6 +524,59 @@ auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit,
 }
 }
 
+namespace
+{
+// The control 'control' of the open UI document 'document', for an edit of 'file'.
+auto findControl(const EditWorld& world, std::uint64_t document, std::string_view file, ui::ControlId control)
+    -> std::expected<std::pair<EditedUiDocument*, ui::Control*>, Error>
+{
+    auto* edited = world.uiDocuments ? world.uiDocuments->find(document) : nullptr;
+    if (!edited)
+        return makeError(ErrorCode::MissingDocument, std::format("'{}' is not open in the editor", file));
+    auto* found = edited->tree().find(control);
+    if (!found)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", file, control.value));
+    return std::pair{ edited, found };
+}
+
+// Writes one side of a control field edit through the setter of the control's registered type.
+auto applyControlField(const EditWorld& world, const ControlFieldEdit& edit, EditSide side) -> Result
+{
+    const auto found = findControl(world, edit.document, edit.file, edit.control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    auto [document, control] = *found;
+    const auto* type = world.types.find(std::type_index{ typeid(*control) });
+    if (!type || type->category != reflect::TypeCategory::Control)
+        return makeError(ErrorCode::UnknownType, std::format("the control '{}' is of a type that is not registered as a control", control->name()));
+    const auto* field = type->findField(edit.field);
+    if (!field)
+        return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type->name, edit.field));
+    // The accessors take the registered type: the most derived object
+    if (auto written = field->setter(dynamic_cast<void*>(control), side == EditSide::Old ? edit.oldValue : edit.newValue); !written)
+        return makeError(written.error(), std::format("cannot write {}.{}", type->name, edit.field));
+    document->markChanged();
+    return {};
+}
+
+// Renames a control, if the name is still one its siblings allow.
+auto applyControlRename(const EditWorld& world, const ControlRenameEdit& edit, EditSide side) -> Result
+{
+    const auto found = findControl(world, edit.document, edit.file, edit.control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    auto [document, control] = *found;
+    const std::string& name = side == EditSide::Old ? edit.oldName : edit.newName;
+    if (control->name() == name)
+        return {};
+    if (auto checked = checkControlName(*control, name); !checked)
+        return checked;
+    control->setName(name);
+    document->markChanged();
+    return {};
+}
+}
+
 auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::expected<void, Error>
 {
     return std::visit(
@@ -540,6 +602,10 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
                 return applySubtree(world, entry, side);
             else if constexpr (std::same_as<T, OverrideEdit>)
                 return applyOverride(world, entry, side);
+            else if constexpr (std::same_as<T, ControlFieldEdit>)
+                return applyControlField(world, entry, side);
+            else if constexpr (std::same_as<T, ControlRenameEdit>)
+                return applyControlRename(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },
