@@ -39,8 +39,9 @@ struct ReloadResult
 ///        same asset and the parts of a model file (its meshes, materials, textures) are shared with
 ///        anything that loads them by their own ID.
 ///
-/// Where an ID lives comes from the AssetDatabase (the project's assets and the engine content): foreign files
-/// load through their importers, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
+/// Where an ID lives, and its imported data, come from the library's assets::AssetStore: the development store
+/// (assets::ProjectStore: the project's assets and the engine content, imported on a miss) unless another store is given.
+/// Foreign files load from their imports, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
 /// type loads through its asset loader in the library's AssetCache: the library registers the engine's types that need
 /// no device (assets::Material, assets::AudioClip, assets::CollisionMesh, assets::Skeleton, assets::AnimationClip and serialize::Scene); the GPU types
 /// (assets::Texture, assets::StaticMesh, assets::Environment, assets::Model) come from registerGpuAssets
@@ -62,7 +63,7 @@ struct ReloadResult
 class AssetLibrary
 {
 public:
-    /// @brief The folders the library reads.
+    /// @brief The folders the development store reads.
     struct Sources
     {
         std::filesystem::path project;       // Its content/ folder is scanned; sidecars are created for new sources
@@ -75,7 +76,7 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
-    /// @brief What a library is created from.
+    /// @brief What a library on the development store is created from.
     struct Desc
     {
         Sources sources{ Sources::standard() };
@@ -86,11 +87,18 @@ public:
         core::JobSystem* jobs{ nullptr };
     };
 
-    /// @brief Scans the sources and registers the loaders of the engine's types that need no device. Until
-    ///        registerGpuAssets gives it the GPU types, those fail to load, with no fallback, templates() is empty, so
-    ///        createMaterial and copyMaterial fail without a template, and defaultEnvironment() holds none.
+    /// @brief Opens the development store of the sources (assets::ProjectStore: it scans them) and creates the library
+    ///        on it (see the overload below).
     /// @return ReadFailed if the sources cannot be scanned.
     [[nodiscard]] static auto create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>;
+
+    /// @brief A library that loads from 'store' (a shipped game's), with 'jobs' as Desc::jobs. It registers the loaders
+    ///        of the engine's types that need no device. Until registerGpuAssets gives it the GPU types, those fail to
+    ///        load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail without a template,
+    ///        and defaultEnvironment() holds none. Without the development store, projectStore() is null: rescan and
+    ///        addFile fail with Unsupported, and beginRescan, finishRescan and reload do nothing.
+    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs = nullptr)
+        -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief create with 'sources' and 'jobs' (Desc).
     [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
@@ -186,8 +194,9 @@ public:
     auto loadAudioClip(assets::AssetId id) -> assets::AssetRef<assets::AudioClip>;
 
     /// @brief Adds the file at 'path' in the project's content folder, written after the scan (a scene the editor
-    ///        saved under a new name), to the database, or reads it again if it was there.
-    /// @return The ID of its main asset, or why the file is no asset (ReadFailed, with assets::AssetDatabase::addFile's error).
+    ///        saved under a new name), to the development store's database, or reads it again if it was there.
+    /// @return The ID of its main asset, or why the file is no asset (ReadFailed, with assets::AssetDatabase::addFile's
+    ///         error); Unsupported without the development store.
     [[nodiscard]] auto addFile(std::string_view path) -> std::expected<assets::AssetId, AssetLibraryError>;
 
     /// @brief Reads the scene file 'scene' (or a model file's scene, see below) and creates its entities in 'world'
@@ -255,15 +264,15 @@ public:
     ///         template does not take; the material is unchanged then.
     [[nodiscard]] auto applyMaterialFile(assets::AssetId material, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>;
 
-    /// @brief Scans the asset folders again, picking up files added, changed or removed since (new sources get
-    ///        sidecars). Assets already loaded stay as they are until reload is given the changes; on failure the
-    ///        database is unchanged. Cheap enough to poll (assets::AssetDatabase::rescan).
-    /// @return The sources changed, added or removed since the last scan.
+    /// @brief Scans the asset folders of the development store again, picking up files added, changed or removed since
+    ///        (new sources get sidecars). Assets already loaded stay as they are until reload is given the changes; on
+    ///        failure the database is unchanged. Cheap enough to poll (assets::AssetDatabase::rescan).
+    /// @return The sources changed, added or removed since the last scan; Unsupported without the development store.
     [[nodiscard]] auto rescan() -> std::expected<assets::SourceChanges, AssetLibraryError>;
 
     /// @brief Begins a rescan whose walk of the asset folders (assets::AssetDatabase::walk) runs as a job of the
     ///        library's job system (on the calling thread without one), so a poll costs the main thread only
-    ///        finishRescan. Does nothing while one is pending.
+    ///        finishRescan. Does nothing while one is pending, and without the development store.
     auto beginRescan() -> void;
 
     /// @brief Whether a rescan that beginRescan began waits for finishRescan.
@@ -284,7 +293,7 @@ public:
     ///        mesh or material gets a new object (see ReloadResult::resync). A source with nothing loaded only updates the
     ///        index. A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as
     ///        the import cache's manifests list them; a moved source keeps its slots as they are (its IDs stay) and
-    ///        reloads only if it changed too. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
+    ///        reloads only if it changed too. Does nothing without the development store. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
     ///        freed once their last user lets go (deferred). A model file's scene (its node tree) is not read again, so
     ///        new instances of it keep the old tree, and placed scenes are not updated entity by entity.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
@@ -305,8 +314,19 @@ public:
 
     /// @brief The engine's material templates, from registerGpuAssets; null without it.
     [[nodiscard]] auto templates() const -> const MaterialTemplates&;
-    [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return *m_database; }
-    [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return *m_importCache; }
+    /// @brief Where the library finds assets by ID and reads them: what game code looks entries up in (find, entries).
+    [[nodiscard]] auto store() const -> const assets::AssetStore& { return *m_store; }
+    /// @brief The development store (the project's database and import cache), or null for another store: what the
+    ///        editor and hot reload use.
+    [[nodiscard]] auto projectStore() -> assets::ProjectStore* { return m_project; }
+    [[nodiscard]] auto projectStore() const -> const assets::ProjectStore* { return m_project; }
+    /// @brief The project's database (projectStore()); the editor's until it moves to projectStore().
+    [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return m_project->database(); }
+
+    /// @brief The bytes of the asset 'id' as the store holds them (assets::AssetStore::read): a native file (a scene,
+    ///        material, UI document or theme) or a file the engine reads as it is (a font).
+    /// @return NotFound for an unknown ID, ReadFailed if it cannot be read.
+    [[nodiscard]] auto read(assets::AssetId id) const -> std::expected<std::string, AssetLibraryError>;
 
     /// @brief A black sky; scenes replace it with an environment loaded by ID. Its slot is never collected. It is
     ///        ready from the start, under its own ID; registerGpuAssets gives it its maps, and it holds none (null)
@@ -328,12 +348,12 @@ private:
 
     std::unique_ptr<Impl> m_impl;
     AssetCache* m_cache;
-    const assets::AssetDatabase* m_database;
-    const assets::ImportCache* m_importCache;
+    const assets::AssetStore* m_store;
+    assets::ProjectStore* m_project; // Null for another store
 };
 
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
-///        calls: its cache, the entries a load or an upload step finds, a model file's sidecar and the registration of
+///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of
 ///        its parts, and the hooks a device gives the library. It refers to the library's state, which stays where it is
 ///        when the library moves, so a loader may keep it; it must not outlive the library. Main thread only, like the
 ///        library's slot writes (docs/adr/0014-main-thread-owns-the-device.md).
@@ -372,9 +392,8 @@ public:
     auto install(Gpu gpu) -> void;
 
     [[nodiscard]] auto cache() const -> AssetCache& { return *m_cache; }
-    [[nodiscard]] auto sources() const -> const AssetLibrary::Sources&;
-    [[nodiscard]] auto database() const -> const assets::AssetDatabase&;
-    [[nodiscard]] auto importCache() const -> const assets::ImportCache&;
+    /// @brief The library's store, which the loaders read their entries and imports from.
+    [[nodiscard]] auto store() const -> const assets::AssetStore&;
     /// @brief The library's job system (Desc::jobs), or null.
     [[nodiscard]] auto jobs() const -> core::JobSystem*;
 

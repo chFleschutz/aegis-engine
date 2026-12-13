@@ -90,7 +90,10 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
     constexpr rhi::Extent2D extent{ 67, 45 };
     const auto mipExtents = render_passes::detail::depthPyramidExtents(extent);
 
-    auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
+    if (!content)
+        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
+    auto templates = loadEngineTemplates(**content, paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
     auto defaults = assets::DefaultAssets::create(*m_device, *templates);

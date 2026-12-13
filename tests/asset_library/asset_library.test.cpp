@@ -500,7 +500,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/cube.obj", library->database().find(cubeId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(cubeId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto mesh = library->load<assets::CollisionMesh>(cubeMeshId);
@@ -559,7 +559,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/skinned.gltf", library->database().find(skinnedId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(skinnedId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto skeleton = library->load<assets::Skeleton>(rigId);
@@ -625,7 +625,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/animated.gltf", library->database().find(animatedId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(animatedId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto walk = library->load<assets::AnimationClip>(walkId);
@@ -1607,9 +1607,9 @@ TEST_SUITE("AssetLibrary::defaultEnvironment")
     }
 }
 
-TEST_SUITE("AssetLibrary::importCache")
+TEST_SUITE("AssetLibrary::projectStore")
 {
-    TEST_CASE("is the import cache of the sources, which a load fills")
+    TEST_CASE("is the development store of the sources, whose import cache a load fills")
     {
         TempProject project;
         writeLevel(project);
@@ -1621,13 +1621,15 @@ TEST_SUITE("AssetLibrary::importCache")
         REQUIRE(tone);
         REQUIRE(library->loadAudioClip(*tone).state() == AssetState::Ready);
 
-        const auto cached = library->importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        REQUIRE(library->projectStore());
+        const auto& importCache = library->projectStore()->importCache();
+        const auto cached = importCache.loadAudioFile(project.content() / "sounds/tone.wav");
         REQUIRE(cached);
         CHECK(cached->cached);
-        CHECK_FALSE(library->importCache().loadAudioFile(project.content() / "sounds/missing.wav"));
+        CHECK_FALSE(importCache.loadAudioFile(project.content() / "sounds/missing.wav"));
     }
 
-    TEST_CASE("is a cache that keeps nothing without a folder")
+    TEST_CASE("has an import cache that keeps nothing without a folder")
     {
         TempProject project;
         writeLevel(project);
@@ -1635,17 +1637,28 @@ TEST_SUITE("AssetLibrary::importCache")
         const auto tone = library.find("sounds/tone.wav");
         REQUIRE(tone);
         REQUIRE(library.loadAudioClip(*tone).state() == AssetState::Ready);
-        const auto again = library.importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        const auto again = library.store().loadAudio(*library.store().find(*tone));
         REQUIRE(again);
         CHECK_FALSE(again->cached);
     }
+}
+
+namespace
+{
+// A store of the folder 'root' alone, as the engine content.
+auto folderStore(const std::filesystem::path& root) -> std::unique_ptr<assets::ProjectStore>
+{
+    auto store = assets::ProjectStore::open({ .scan = { .roots = { { root, true } } } });
+    REQUIRE(store);
+    return std::move(*store);
+}
 }
 
 TEST_SUITE("loadEngineTemplates")
 {
     TEST_CASE("reads the PBR and unlit templates of the engine content")
     {
-        const auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+        const auto templates = loadEngineTemplates(*folderStore(paths::content()), paths::shaders());
         REQUIRE(templates);
         CHECK(templates->pbr.name == "pbr.template");
         CHECK(templates->unlit.name == "unlit.template");
@@ -1656,12 +1669,12 @@ TEST_SUITE("loadEngineTemplates")
     TEST_CASE("a folder without the templates or their layouts fails with ReadFailed naming the file")
     {
         TempProject project;
-        const auto noTemplates = loadEngineTemplates(project.root(), paths::shaders());
+        const auto noTemplates = loadEngineTemplates(*folderStore(project.root()), paths::shaders());
         REQUIRE_FALSE(noTemplates);
         CHECK(noTemplates.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(noTemplates.error().message.contains("pbr.template"));
 
-        const auto noLayouts = loadEngineTemplates(paths::content(), project.root());
+        const auto noLayouts = loadEngineTemplates(*folderStore(paths::content()), project.root());
         REQUIRE_FALSE(noLayouts);
         CHECK(noLayouts.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(noLayouts.error().message.contains("pbr.layout.json"));

@@ -8,14 +8,14 @@ namespace aegis::assets
 {
 namespace
 {
-// The pixels of an embedded image with all its mips: its texture entry in 'importCache', else made from the decoded
-// pixels.
-auto textureData(const ModelImage& image, bool srgb, const ImportCache* importCache) -> std::expected<TextureData, Error>
+// The pixels of an embedded image with all its mips: from 'store' (AssetStore::loadEmbeddedTexture), else made from
+// the decoded pixels.
+auto textureData(const ModelImage& image, bool srgb, const AssetStore* store) -> std::expected<TextureData, Error>
 {
-    if (!importCache)
+    if (!store)
         return textureFromImage(image.data, { .srgb = srgb });
     const auto* decoded = image.data.pixels.empty() ? nullptr : &image.data;
-    auto loaded = importCache->loadTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
+    auto loaded = store->loadEmbeddedTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
     if (!loaded)
         return std::unexpected{ std::move(loaded.error()) };
     return std::move(loaded->texture);
@@ -293,7 +293,7 @@ auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::e
     return upload(withFiles, std::move(*model));
 }
 
-auto Loader::prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>
+auto Loader::prepare(ModelData model, const AssetStore* store) -> std::expected<PreparedModel, Error>
 {
     PreparedModel prepared{ .model = std::move(model), .textures = {} };
     prepared.textures.reserve(prepared.model.images.size());
@@ -305,7 +305,7 @@ auto Loader::prepare(ModelData model, const ImportCache* importCache) -> std::ex
             continue;
         }
         // Color data is sRGB; normal, metal/roughness and occlusion data are linear, unless the image's settings say otherwise.
-        auto data = textureData(image, textureSrgb(image.settings, image.srgb), importCache);
+        auto data = textureData(image, textureSrgb(image.settings, image.srgb), store);
         if (!data)
         {
             log::warn("The texture '{}' is left out ({})", image.name, describe(data.error()));

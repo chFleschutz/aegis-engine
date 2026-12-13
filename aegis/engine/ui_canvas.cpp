@@ -15,17 +15,13 @@ namespace aegis
 {
 namespace
 {
-// The file of the asset 'id' as bytes, or why it can't be read
+// The bytes of the asset 'id' (AssetLibrary::read), or why it can't be read
 auto readAsset(const AssetLibrary& assets, assets::AssetId id) -> std::expected<std::string, std::string>
 {
-    const auto* entry = assets.database().find(id);
-    if (!entry)
-        return std::unexpected{ std::format("asset {} is not in the asset database", id) };
-    const auto path = assets.database().absolutePath(*entry);
-    std::ifstream file{ path, std::ios::binary };
-    if (!file)
-        return std::unexpected{ std::format("cannot open '{}'", path.generic_string()) };
-    return std::string{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+    auto bytes = assets.read(id);
+    if (!bytes)
+        return std::unexpected{ describe(bytes.error()) };
+    return std::move(*bytes);
 }
 
 // Requests the fonts and textures 'states' name by an ID without a slot

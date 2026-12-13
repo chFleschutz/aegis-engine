@@ -9,6 +9,7 @@ using namespace aegis;
 using assets::AssetId;
 using assets::ImportCache;
 using assets::Loader;
+using assets::ProjectStore;
 
 // A 2x2 RGBA PNG (the one image_data.test.cpp decodes).
 constexpr std::array<std::uint8_t, 80> pngBytes{ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
@@ -86,12 +87,14 @@ auto imported() -> assets::ModelData
     return std::move(*model);
 }
 
-// A folder with the triangle model and an import cache folder, removed on destruction.
+// A folder with the triangle model and an import cache folder, removed on destruction, and a development store of
+// that cache (with no roots: Loader::prepare reads only its embedded textures).
 struct Fixture
 {
     std::filesystem::path root;
     std::filesystem::path model;
     ImportCache cache;
+    std::unique_ptr<ProjectStore> store;
 
     Fixture()
     {
@@ -100,6 +103,9 @@ struct Fixture
         std::filesystem::create_directories(root / "assets");
         model = root / "assets" / "tri.gltf";
         cache = ImportCache{ root / "cache" };
+        auto opened = ProjectStore::open({ .importCache = root / "cache" });
+        REQUIRE(opened);
+        store = std::move(*opened);
         std::ofstream{ model, std::ios::binary } << triangleGltf();
     }
     ~Fixture()
@@ -139,7 +145,7 @@ TEST_SUITE("assets::Loader::prepare")
     TEST_CASE("with an import cache an embedded image's texture data is its texture entry")
     {
         const Fixture fixture;
-        const auto prepared = Loader::prepare(imported(), &fixture.cache);
+        const auto prepared = Loader::prepare(imported(), fixture.store.get());
         REQUIRE(prepared.has_value());
         checkEmbedded(*prepared);
         const auto& image = prepared->model.images[0];
@@ -160,7 +166,7 @@ TEST_SUITE("assets::Loader::prepare")
         REQUIRE(cached->model.images.size() == 2);
         REQUIRE(cached->model.images[0].data.pixels.empty());
 
-        const auto prepared = Loader::prepare(std::move(cached->model), &fixture.cache);
+        const auto prepared = Loader::prepare(std::move(cached->model), fixture.store.get());
         REQUIRE(prepared.has_value());
         checkEmbedded(*prepared);
         const auto uncached = Loader::prepare(imported(), nullptr);

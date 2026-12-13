@@ -15,6 +15,7 @@ enum class AssetLibraryErrorCode
     InstantiateFailed, // A scene could not be loaded or its entities could not be created
     InvalidValue,      // A value an asset cannot take: a material parameter the template lacks or of another kind
     AlreadyRegistered, // An asset type already has an asset loader, or its name belongs to another C++ type
+    Unsupported,       // The asset store cannot do this: a rescan or an added file without the development store
 };
 
 struct AssetLibraryError
@@ -52,6 +53,7 @@ struct AssetLibraryError
     case AssetLibraryErrorCode::InstantiateFailed: return "InstantiateFailed";
     case AssetLibraryErrorCode::InvalidValue: return "InvalidValue";
     case AssetLibraryErrorCode::AlreadyRegistered: return "AlreadyRegistered";
+    case AssetLibraryErrorCode::Unsupported: return "Unsupported";
     }
     return "Unknown";
 }

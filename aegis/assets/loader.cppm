@@ -60,12 +60,13 @@ public:
     /// @return The model. GPU uploads are queued; they complete with the next Device::flushUploads.
     [[nodiscard]] static auto load(const Desc& desc, const std::filesystem::path& path) -> std::expected<Model, Error>;
 
-    /// @brief The CPU work of uploading an imported model (importModel, ImportCache::loadModel): the pixels of each
-    ///        embedded image with all its mips, read from 'importCache' (ImportCache::loadTexture, by the image's
-    ///        encoded bytes, writing the entry if there is none) or, without one, made from the decoded pixels. An
+    /// @brief The CPU work of uploading an imported model (importModel, AssetStore::loadModel): the pixels of each
+    ///        embedded image with all its mips, read from 'store' (AssetStore::loadEmbeddedTexture, by the image's
+    ///        encoded bytes; the development store writes the import cache's entry if there is none) or, without
+    ///        one, made from the decoded pixels. An
     ///        image that cannot be decoded is logged and left out of its materials. Touches no device, so it runs
     ///        on any thread.
-    [[nodiscard]] static auto prepare(ModelData model, const ImportCache* importCache) -> std::expected<PreparedModel, Error>;
+    [[nodiscard]] static auto prepare(ModelData model, const AssetStore* store) -> std::expected<PreparedModel, Error>;
 
     /// @brief Uploads the meshes, textures and materials of a prepared model (ModelUpload, whole): device work only,
     ///        apart from what Desc::externalTexture does for an external image (Loader::load's default reads its file).

@@ -26,6 +26,7 @@ target_sources(
                 asset_id.cppm
                 asset_key.cppm
                 asset_ref.cppm
+                asset_store.cppm
                 asset_types.cppm
                 data.cppm
                 embedded_images.cppm
@@ -42,6 +43,7 @@ target_sources(
                 mesh_preprocessor.cppm
                 model.cppm
                 model_data.cppm
+                project_store.cppm
                 sidecar.cppm
                 skeleton.cppm
                 sub_asset_key.cppm
@@ -62,6 +64,7 @@ target_sources(
         mesh_preprocessor.cpp
         model_import.cpp
         obj_import.cpp
+        project_store.cpp
         sidecar.cpp
         sub_asset_key.cpp
         texture_blob.cpp
