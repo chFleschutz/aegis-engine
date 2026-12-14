@@ -9,6 +9,7 @@ module;
 module aegis.engine;
 
 import std;
+import aegis.animation;
 import aegis.asset_library.gpu;
 import aegis.paths;
 import aegis.physics;
@@ -727,6 +728,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
                           .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
                           .and_then([this] { return audio::registerComponents(m_types); })
                           .and_then([this] { return physics::registerComponents(m_types); })
+                          .and_then([this] { return animation::registerComponents(m_types); }) // A skinned model's scene names them
                           .and_then([this] { return ui::registerControls(m_types); })
                           .and_then([this] { return registerUiCanvas(m_types); })
                           .and_then([this] { return m_types.validate(); })

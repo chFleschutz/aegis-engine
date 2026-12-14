@@ -32,6 +32,7 @@ target_link_libraries(
 target_link_libraries(
     aegis-engine
     PRIVATE
+        aegis-animation # Engine registers the animation components, which a skinned model's scene names
         aegis-asset-library-gpu # Engine::createAssets registers the GPU asset types
         aegis-paths # launchGame locates the project
         imgui::imgui # Presentation: the ImGui context and its GLFW backend
