@@ -43,8 +43,11 @@ struct InputResult
     // The pointer is the UI's: it is over a hit target, a press is held, or the tree is modal. The host hides the
     // pointer's buttons from scripts then.
     bool pointerConsumed{ false };
-    // The keyboard is the UI's: a control has the focus, or the tree is modal. The host hides the keys from scripts then.
+    // The whole keyboard is the UI's: the tree is modal. The host hides every key from scripts then.
     bool keyboardConsumed{ false };
+    // The keys the UI reads while a control has the focus (Tab with Shift, Enter, Space, Left and Right; not Escape),
+    // modal or not; none without the focus. The host hides these keys from scripts and leaves them the others.
+    InputKey keysConsumed{ InputKey::None };
     // What the controls did this frame, in the order it happened.
     std::vector<ControlEvent> events;
 };
@@ -135,7 +138,7 @@ public:
     //  - The keyboard: Tab moves the focus to the next visible, enabled control of focus mode All in tree order,
     //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left
     //    and Right go to the focused control (Control::keyPressed). Escape adds a Cancel event for the root while the
-    //    tree is modal or holds the focus, and is not consumed otherwise.
+    //    tree is modal; in a tree that is not, it drops the focus, and is not consumed.
     auto handleInput(const InputFrame& frame) -> InputResult;
 
     // The pixels per UI unit of the last layout; 1 before the first.

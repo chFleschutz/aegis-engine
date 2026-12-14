@@ -317,29 +317,47 @@ auto GameShell::gameCursor() const -> std::optional<math::Float2>
     return m_engine ? m_engine->windowCursor() : std::nullopt;
 }
 
+namespace
+{
+// The platform keys of the canvases' keys
+struct CanvasKey
+{
+    platform::Key key;
+    ui::InputKey uiKey;
+    bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
+};
+constexpr std::array<CanvasKey, 7> CANVAS_KEYS{ {
+    { platform::Key::Tab, ui::InputKey::Tab, true },
+    { platform::Key::Enter, ui::InputKey::Enter, false },
+    { platform::Key::KeyPadEnter, ui::InputKey::Enter, false },
+    { platform::Key::Space, ui::InputKey::Space, false },
+    { platform::Key::Left, ui::InputKey::Left, true },
+    { platform::Key::Right, ui::InputKey::Right, true },
+    { platform::Key::Escape, ui::InputKey::Escape, false },
+} };
+}
+
 auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture
 {
-    return { .keyboard = shell.keyboard || canvases.keyboardConsumed, .mouse = shell.mouse || canvases.pointerConsumed };
+    InputCapture capture{
+        .keyboard = shell.keyboard || canvases.keyboardConsumed,
+        .mouse = shell.mouse || canvases.pointerConsumed,
+        .keys = std::move(shell.keys),
+    };
+    for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
+    {
+        if (core::hasFlag(canvases.keysConsumed, uiKey))
+            capture.keys.push_back(key);
+    }
+    // Shift+Tab moves the focus back
+    if (core::hasFlag(canvases.keysConsumed, ui::InputKey::Tab))
+        capture.keys.insert(capture.keys.end(), { platform::Key::LeftShift, platform::Key::RightShift });
+    return capture;
 }
 
 auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
 {
     using platform::Key;
-    struct KeyMapping
-    {
-        Key key;
-        ui::InputKey uiKey;
-        bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
-    };
-    constexpr std::array<KeyMapping, 7> keys{ {
-        { Key::Tab, ui::InputKey::Tab, true },
-        { Key::Enter, ui::InputKey::Enter, false },
-        { Key::KeyPadEnter, ui::InputKey::Enter, false },
-        { Key::Space, ui::InputKey::Space, false },
-        { Key::Left, ui::InputKey::Left, true },
-        { Key::Right, ui::InputKey::Right, true },
-        { Key::Escape, ui::InputKey::Escape, false },
-    } };
     ui::InputFrame frame{
         .cursor = cursor,
         .primaryDown = state.mouseDown(platform::MouseButton::Left),
@@ -347,7 +365,7 @@ auto canvasInputFrame(const platform::InputState& state, std::optional<math::Flo
         .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
         .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
     };
-    for (const auto& [key, uiKey, repeats] : keys)
+    for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
     {
         if (state.keyPressed(key) || (repeats && state.keyRepeated(key)))
             frame.keysPressed |= uiKey;
@@ -1149,7 +1167,7 @@ bool Engine::resize()
 void Engine::captureInput()
 {
     const auto capture = withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed);
-    m_platform->input->setCaptured(capture.keyboard, capture.mouse);
+    m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys);
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
@@ -1175,7 +1193,7 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         // The canvases read past what they consumed themselves, but not past what the shell keeps
         auto& input = *m_platform->input;
         const auto shell = m_shell->inputCapture();
-        input.setCaptured(shell.keyboard, shell.mouse);
+        input.setCaptured(shell.keyboard, shell.mouse, shell.keys);
         m_canvasInput.frame = canvasInputFrame(input.state(), m_shell->gameCursor());
         captureInput();
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
