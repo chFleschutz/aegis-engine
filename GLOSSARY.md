@@ -434,6 +434,10 @@ _Avoid_: importer (decodes a source file), asset factory
 Where the library finds an asset by its `AssetId` and reads its imported data. The *development store* is the scanned project and engine content with the import cache; a shipped game's store holds cooked assets.
 _Avoid_: asset source, asset provider, asset database (the development store's index alone)
 
+**Pak**:
+The one file that holds a shipped game's cooked assets (`<Name>.pak`): their entries sorted by `AssetId`, a table of their paths and their blobs, as the import cache holds them. `PakWriter` writes it; `PakStore` is the asset store that reads it.
+_Avoid_: archive, package, bundle
+
 **Request**:
 Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
 _Avoid_: async load, prefetch

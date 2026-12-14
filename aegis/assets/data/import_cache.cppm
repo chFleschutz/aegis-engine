@@ -68,6 +68,25 @@ struct ImportCacheKeyDesc
 /// @brief The cache key: an XXH3-64 hash of every field of 'desc', so changing any of them gives another key.
 [[nodiscard]] auto importCacheKey(const ImportCacheKeyDesc& desc) -> std::uint64_t;
 
+/// @brief Reads a file of a model entry by the name the entry gives it (a mesh blob, an embedded image's file); none if
+///        it cannot be read.
+using ModelEntryFileReader = std::function<std::optional<std::vector<std::byte>>(std::string_view name)>;
+
+/// @brief The files the model entry 'json' (a `model.json`) names besides itself, in order: the mesh blob of each
+///        primitive, mesh by mesh, then the file of each embedded image. A pak keeps a model's blobs in this order.
+///        'name' names the entry in messages.
+/// @return ErrorCode::DecodeFailed if 'json' is no model entry, ErrorCode::UnsupportedFormat if it is of another
+///         version.
+[[nodiscard]] auto modelEntryFiles(std::span<const std::byte> json, std::string_view name) -> std::expected<std::vector<std::string>, Error>;
+
+/// @brief The model the model entry 'json' holds, its mesh blobs and embedded images' files read with 'readFile':
+///        how the import cache reads a folder's entry and a pak a model's blobs. ModelImage::encoded holds what the
+///        image's file holds.
+/// @return The errors of modelEntryFiles; ErrorCode::FileNotFound for a file 'readFile' cannot read, the mesh blobs'
+///         read errors, or ErrorCode::InvalidData for a mesh blob of another import (another key).
+[[nodiscard]] auto readModelEntry(std::span<const std::byte> json, std::string_view name, const ModelEntryFileReader& readFile)
+    -> std::expected<ModelData, Error>;
+
 class ImportCache
 {
 public:

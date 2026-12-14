@@ -43,6 +43,7 @@ target_sources(
                 mesh_preprocessor.cppm
                 model.cppm
                 model_data.cppm
+                pak.cppm
                 project_store.cppm
                 sidecar.cppm
                 skeleton.cppm
@@ -64,6 +65,7 @@ target_sources(
         mesh_preprocessor.cpp
         model_import.cpp
         obj_import.cpp
+        pak.cpp
         project_store.cpp
         sidecar.cpp
         sub_asset_key.cpp

@@ -257,8 +257,17 @@ marks its key as extracted; it is an idea, not planned (#245).
   native file) is a move (`SourceChanges::moved`): the index takes the new path and the IDs stay. Files that are no
   asset source (a glTF's `.bin`) are stamped too, in memory only, and reported as `SourceChanges::files`. Every entry
   carries its asset type: from the sidecar's importer, the sub-asset key prefix or the native header.
-- *Shipping:* the cook writes a sorted ID table into the pak; no scan, no paths. Godot
-  (`uid_cache.bin`), Unity (`Library/`) and Unreal (`AssetRegistry.bin`) do the same.
+- *Shipping:* the cook writes a sorted ID table into the pak; no scan. Godot
+  (`uid_cache.bin`), Unity (`Library/`) and Unreal (`AssetRegistry.bin`) do the same. The pak
+  (`assets::PakWriter` and `assets::PakStore`, `aegis/assets/data/pak.cppm`, which has the layout) is one
+  `<Name>.pak` beside the executable: a header, the entries sorted by ID (each with its type, root, path
+  hint, key, its file's sidecar and its blobs), a sorted `{root, path, key}` table so lookups by path work
+  as in development, a blob table and a string block, then the blobs, uncompressed and 16-byte aligned.
+  A blob is what the import cache's entry holds (a model file's `model.json` followed by its mesh blobs
+  and its embedded images' texture blobs, a texture's KTX2, an audio clip's or a native file's bytes);
+  a model's parts have entries without blobs. Named blobs outside any root (`project.aegis`) sit in the
+  path table under root `meta`. The tables are read once at open; each blob is a positioned read of its
+  own, so any worker may load.
 - The index (where every asset is) is separate from the library's cache (assets now loaded). An
   unknown ID is an error naming the ID and the reference's path hint, if any.
 
@@ -733,7 +742,7 @@ linked `PRIVATE`, all usable without exceptions:
 | Decoding | stb_image, fastgltf, tinyobjloader (kept; importers only, so they leave shipped games) |
 | Audio | miniaudio (device, mixing, WAV), with stb_vorbis for Ogg Vorbis; in `aegis.audio`, which also decodes clips at load |
 
-No library for random IDs (`std::mt19937_64`), the pak (a sorted table plus memory-mapped reads) or a
+No library for random IDs (`std::mt19937_64`), the pak (a sorted table plus positioned reads) or a
 job system (not before loading goes async). First check: one `.cpp` that includes glaze and does
 `import std;` builds on `windows-clang` and `linux-clang` (libstdc++ 15).
 
@@ -768,7 +777,6 @@ accidental format change then fails CI instead of breaking a project.
 ## TBD (cheap to change, decided when built)
 
 - Blob formats other than meshes.
-- The pak format and its ID table.
 - Blob compression settings; where per-platform texture compression runs (import or cook).
 - The library's internals and when loading becomes async.
 - glaze or the yyjson fallback (the files stay JSON either way).
