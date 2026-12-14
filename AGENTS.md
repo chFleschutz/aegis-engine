@@ -175,7 +175,7 @@ CMake or CI). Docs-only changes may be committed to `main` directly: a change th
 checks (how to push one from a worktree: `docs/agent-notes.md`).
 
 **Planned work:** GitHub issues are the work items, grouped into milestones, with "Blocked by"
-relations; an open issue with no milestone is in the backlog (there is no backlog milestone); `/implement <issue>` takes one to an open PR, and `/report-issue` and `/plan-milestone`
+relations; an open issue with no milestone is in the backlog (there is no backlog milestone); `/implement <issue>` takes one to an open PR, `/start-milestone` runs a whole milestone, and `/report-issue` and `/plan-milestone`
 file them. **The assignee is the status:** whoever starts an item assigns it (`gh issue edit <n>
 --add-assignee @me`), and an assigned issue is taken. Leave `needs-design` (an open decision) and
 `idea` issues alone unless the owner asks; never run two items with the same `area/*` label in
@@ -208,7 +208,16 @@ a bare number.
    with new commits; never force-push a PR under review.
 6. **The owner merges.** Agents never merge a PR or enable auto-merge; they stop once CI is green and
    the PR is ready. PRs land as merge commits, so commit hashes survive: report the hashes of
-   mechanical commits for `.git-blame-ignore-revs`.
+   mechanical commits for `.git-blame-ignore-revs`. The one exception is a milestone branch (below).
+
+**Milestone branches:** `/start-milestone` runs a whole milestone unattended, one milestone at a time.
+Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
+there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
+owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and
+the four builds with `ctest -LE device`, no lavapipe shards); the milestone PR into main stays a
+draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
+milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
+for the owner and the questions still parked.
 
 ## Unit tests
 doctest covers **pure, GPU-independent logic** (no live `rhi::Device`), one executable per module,
