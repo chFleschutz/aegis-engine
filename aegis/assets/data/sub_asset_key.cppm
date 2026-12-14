@@ -42,6 +42,10 @@ public:
     /// @brief The key of a model's root entity, which no node name can produce (see defaultMaterial).
     static constexpr std::string_view rootEntity{ "Entity/#root" };
 
+    /// @brief The type of the keys of a model's Pose entities (`Entity/#pose/<skeleton name>`), one per skeleton when
+    ///        several share the node they sit on: entity keys (isEntityKey) that no node name can produce.
+    static constexpr std::string_view poseEntityType{ "Entity/#pose" };
+
     /// @brief True for the key of a model's entity (see entityType).
     [[nodiscard]] static auto isEntityKey(std::string_view key) -> bool;
 

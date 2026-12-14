@@ -107,6 +107,11 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   need an `extern "C++" { }` block too, or Clang fails with "declaration of 'f' in module aegis.assets
   follows declaration in the global module". Keep free functions outside the block: those are
   attached to `aegis.assets`.
+- **A partition interface that imports both `aegis.world` and `aegis.reflect` can break `std` for
+  the module's importers** (Clang 22): `std::string == std::string_view` and `std::ranges::find` of a
+  string member by a view stop compiling in units that import the module, while the partition itself
+  compiles. Import order doesn't help. Put the part that needs `aegis.world` in a partition of its own
+  without `aegis.reflect` (`aegis.animation`'s `:skinned_mesh_renderer`, #734).
 - **The facade's "log, assert, return `T{}`" helper needs a default-constructible `T`.**
   `render_passes::Ibl` isn't one, so it is created explicitly.
 

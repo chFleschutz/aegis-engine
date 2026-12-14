@@ -18,6 +18,7 @@ aegis_add_test(
         ui_document.test.cpp
     LIBS
         aegis-serialize
+        aegis-animation
         aegis-scripting
         aegis-ui
         aegis-world

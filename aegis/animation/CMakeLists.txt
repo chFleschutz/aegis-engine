@@ -5,7 +5,12 @@ target_sources(
     PUBLIC
         FILE_SET CXX_MODULES
             BASE_DIRS "${AEGIS_MODULE_ROOT}"
-            FILES animation.cppm animation_system.cppm components.cppm sampling.cppm
+            FILES
+                animation.cppm
+                animation_system.cppm
+                components.cppm
+                sampling.cppm
+                skinned_mesh_renderer.cppm
     PRIVATE animation_system.cpp components.cpp sampling.cpp
 )
 

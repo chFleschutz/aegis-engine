@@ -126,8 +126,8 @@ struct ModelNode
     std::optional<std::uint32_t> parent; // Index into ModelData::nodes; none for a root. Always lower than this node's own index.
     /// @brief Index into ModelData::skeletons of the skeleton that deforms its mesh; none for a node without a skinned mesh.
     std::optional<std::uint32_t> skeleton;
-    /// @brief Whether it is a joint of one of ModelData::skeletons.
-    bool joint{ false };
+    /// @brief Index into ModelData::skeletons of the first skeleton it is a joint of; none for a node that is no joint.
+    std::optional<std::uint32_t> joint;
 };
 
 /// @brief Everything a model file holds, decoded and converted to the engine's conventions (plain values,
@@ -147,6 +147,9 @@ struct ModelData
     std::vector<ModelNode> nodes;
     /// @brief The skeletons of the file's skins that a node's mesh is skinned with, in file order.
     std::vector<Skeleton> skeletons;
+    /// @brief Per skeleton, the node of each of its joints (index into nodes), in Skeleton::joints order. A node that is a
+    ///        joint of several skeletons is in each one's list.
+    std::vector<std::vector<std::uint32_t>> skeletonJointNodes;
     /// @brief The file's animations, in file order. A channel names its node by name (ModelNode::name).
     std::vector<AnimationClip> animations;
     /// @brief Files besides the model file whose contents the import depends on, relative to its directory with

@@ -19,11 +19,23 @@ using ModelEntityId = std::function<std::uint64_t(const std::string& key)>;
 // `<name>_Submesh_<index>`. Every entity has a Transform, and a mesh entity a MeshRenderer naming the
 // primitive's mesh and material by ID.
 //
+// A skinned model's joints are no entities (docs/adr/0017-joints-are-pose-data-not-entities.md). Each skeleton gets
+// an animation::Pose on the entity of the node that parents its root joints (the model's root when they have no
+// parent), or on a child entity of it named after the skeleton when several skeletons share that node; the root gets
+// an animation::Animator without a clip, which drives them all. A skinned mesh's primitives get an
+// animation::SkinnedMeshRenderer naming its skeleton's Pose entity instead of a MeshRenderer. A node below a joint
+// that is no joint (a prop in a hand) becomes a child of the joint's Pose entity with an animation::JointAttachment to
+// the joint, offset by the node's transform; its own children stay below it. A joint with a mesh gets an entity for
+// the mesh, attached to the joint with no offset.
+//
 // Entities are keyed like sub-assets (assets::SubAssetKeys): `Entity/<node name>` (the root:
-// SubAssetKeys::rootEntity), plus `/<index>` for a primitive's entity. `entityId` gives each key's local ID, so
-// IDs read from the sidecar survive reimports. An unnamed or repeated node name warns, or with `strictNames`
-// fails with InvalidData. Fails with UnknownType if `types` lacks Transform or MeshRenderer
-// (world::registerComponents), and with DuplicateEntity if `entityId` gives an ID twice.
+// SubAssetKeys::rootEntity), plus `/<index>` for a primitive's entity, and `Entity/#pose/<skeleton name>` for a
+// Pose's own entity (SubAssetKeys::poseEntityType). `entityId` gives each key's local ID, so IDs read from the
+// sidecar survive reimports. An unnamed or repeated node or skeleton name warns, or with `strictNames` fails with
+// InvalidData. Fails with UnknownType if `types` lacks Transform or MeshRenderer (world::registerComponents) or, for a
+// skinned model, Pose, Animator, SkinnedMeshRenderer or JointAttachment (animation::registerComponents); with
+// InvalidData if a skeleton's root joints have different parent nodes or one that is a joint of another skeleton; and
+// with DuplicateEntity if `entityId` gives an ID twice.
 [[nodiscard]] auto modelScene(const assets::Model& model, std::uint64_t id, const reflect::TypeRegistry& types, const ModelEntityId& entityId,
     bool strictNames = false) -> std::expected<Scene, Error>;
 }

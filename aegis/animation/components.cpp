@@ -42,6 +42,17 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("translation", &JointAttachment::translation, { .step = 0.01, .unit = "m", .tooltip = "The offset from the joint, in the joint's space" })
         .field("rotation", &JointAttachment::rotation)
         .field("scale", &JointAttachment::scale, { .step = 0.01 });
-    return attachment->status();
+    if (auto status = attachment->status(); !status)
+        return status;
+
+    auto renderer = world::registerComponent<SkinnedMeshRenderer>(types, "SkinnedMeshRenderer");
+    if (!renderer)
+        return std::unexpected{ renderer.error() };
+    renderer->displayName("Skinned Mesh Renderer")
+        .category("Animation")
+        .field("mesh", &SkinnedMeshRenderer::mesh)
+        .field("material", &SkinnedMeshRenderer::material)
+        .field("pose", &SkinnedMeshRenderer::pose, { .tooltip = "The entity whose Pose moves the mesh's joints" });
+    return renderer->status();
 }
 }

@@ -13,7 +13,7 @@ namespace aegis::assets
 namespace
 {
 /// Bumped when the model entry's or the manifest's JSON changes shape; one of another version is a miss.
-constexpr std::uint32_t modelEntryVersion{ 4 };
+constexpr std::uint32_t modelEntryVersion{ 5 };
 constexpr std::uint32_t manifestVersion{ 1 };
 constexpr std::string_view modelEntryFile{ "model.json" };
 constexpr std::string_view textureEntryFile{ "texture.ktx2" };
@@ -39,7 +39,7 @@ struct NodeEntry
     std::optional<std::uint32_t> mesh;
     std::optional<std::uint32_t> parent;
     std::optional<std::uint32_t> skeleton;
-    bool joint{ false };
+    std::optional<std::uint32_t> joint;
 };
 
 struct JointEntry
@@ -57,6 +57,7 @@ struct SkeletonEntry
 {
     std::string name;
     std::vector<JointEntry> joints;
+    std::vector<std::uint32_t> nodes; // ModelData::skeletonJointNodes
 };
 
 struct ChannelEntry
@@ -177,7 +178,7 @@ template<>
 struct glz::meta<aegis::assets::SkeletonEntry>
 {
     using T = aegis::assets::SkeletonEntry;
-    static constexpr auto value = object("name", &T::name, "joints", &T::joints);
+    static constexpr auto value = object("name", &T::name, "joints", &T::joints, "nodes", &T::nodes);
 };
 
 template<>
@@ -611,6 +612,7 @@ auto readModel(const ModelEntry& entry, const ModelEntryFileReader& readFile, st
     for (const auto& s : entry.skeletons)
     {
         auto& skeleton = model.skeletons.emplace_back(Skeleton{ .name = s.name, .joints = {} });
+        model.skeletonJointNodes.push_back(s.nodes);
         for (const auto& j : s.joints)
         {
             auto inverseBind = math::Float4x4::identity();
@@ -749,9 +751,10 @@ auto writeModel(const ModelData& model, const std::filesystem::path& directory, 
         });
     }
 
-    for (const auto& s : model.skeletons)
+    for (std::size_t index = 0; index < model.skeletons.size(); ++index)
     {
-        auto& skeleton = entry.skeletons.emplace_back(SkeletonEntry{ .name = s.name, .joints = {} });
+        const auto& s = model.skeletons[index];
+        auto& skeleton = entry.skeletons.emplace_back(SkeletonEntry{ .name = s.name, .joints = {}, .nodes = model.skeletonJointNodes.at(index) });
         for (const auto& j : s.joints)
         {
             JointEntry out{
