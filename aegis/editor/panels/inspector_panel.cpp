@@ -17,6 +17,7 @@ import aegis.math;
 import aegis.reflect;
 import aegis.scripting;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 import :edits;
 import :panels;
@@ -432,8 +433,10 @@ auto pickerRow(const SlotAsset& asset, bool selected, float height) -> bool
 // The asset in the slot by its icon and short name, and a picker of the assets of the field's type (and None): a search
 // that takes the keyboard and stays in place above the list, Enter picking the first match, and the list by name, opened
 // at the asset in the slot. An 'editable' slot takes an asset of its type dragged from the content browser. A 'mixed'
-// slot shows "Mixed" (its picker opens at the reference's asset).
-auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable, bool mixed) -> std::optional<reflect::Value>
+// slot shows "Mixed" (its picker opens at the reference's asset). A slot of a UI document that names one has an Edit
+// button after it while 'openDocument' is set, which opens the document with it.
+auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable, bool mixed,
+    const std::function<void(std::uint64_t document)>& openDocument) -> std::optional<reflect::Value>
 {
     static std::string s_filter;
     static PickerList s_list;
@@ -441,6 +444,10 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
     const SlotAsset shown = mixed ? SlotAsset{ .name = mixedText } : slotAsset(database, current);
     const ImGuiStyle& style = ImGui::GetStyle();
     const float fontSize = ImGui::GetFontSize();
+    const bool editButton = openDocument && !mixed && current != 0 && row.field->assetType == serialize::UiDocument::assetType;
+    constexpr const char* editLabel = "Edit";
+    if (editButton)
+        ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - ImGui::CalcTextSize(editLabel).x - 2.0f * style.FramePadding.x - style.ItemSpacing.x);
 
     // The slot draws its own preview over an empty one: ImGui's is text of one color
     ImDrawList* slotDrawList = ImGui::GetWindowDrawList();
@@ -537,6 +544,13 @@ auto drawAssetSlot(const PropertyRow& row, const reflect::Value& value, const as
         ImGui::SetItemTooltip("No %s", row.field->assetType.c_str());
     else
         ImGui::SetItemTooltip("%s\n%s", shown.location.c_str(), shown.missing ? row.field->assetType.c_str() : shown.type.c_str());
+    if (editButton)
+    {
+        ImGui::SameLine();
+        if (ImGui::Button(editLabel))
+            openDocument(current);
+        ImGui::SetItemTooltip("Open the UI document in the UI Document panel");
+    }
     return edited;
 }
 
@@ -721,7 +735,8 @@ auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, cons
 
 // The row's widget for 'value', showing the 'mixed' elements as mixed; the new value when it was edited this frame.
 auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable,
-    MixedElements mixed = 0, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {}) -> std::optional<reflect::Value>
+    MixedElements mixed = 0, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
+    const std::function<void(std::uint64_t document)>& openDocument = {}) -> std::optional<reflect::Value>
 {
     switch (row.widget)
     {
@@ -741,7 +756,7 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
     case PropertyWidget::Rotation: return drawRotation(row, value, mixed != 0);
     case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
     case PropertyWidget::Text: return drawText(value, mixed != 0);
-    case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0);
+    case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0, openDocument);
     case PropertyWidget::EntitySlot: return drawEntitySlot(value, editable, mixed != 0, registry, select);
     }
     return std::nullopt;
@@ -787,7 +802,9 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
         editor.select(entity);
         editor.requestFocus();
     };
-    drawPropertyGrid(type, object, readOnly, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select);
+    // A canvas's document opens in the UI Document panel
+    const auto openDocument = [&editor](std::uint64_t document) { editor.requestOpenUiDocument(document); };
+    drawPropertyGrid(type, object, readOnly, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select, openDocument);
 }
 }
 
@@ -800,7 +817,8 @@ auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, co
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
-    std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select)
+    std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select,
+    const std::function<void(std::uint64_t document)>& openDocument)
 {
     // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
     auto rows = drawOrder(propertyRows(type));
@@ -887,7 +905,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
         ImGui::BeginDisabled((readOnly || row.readOnly) && row.widget != PropertyWidget::EntitySlot);
         const auto current = row.field->getter(object);
         const auto mix = std::ranges::find(mixed, row.field->name, &MixedField::field);
-        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 }, registry, select);
+        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 }, registry, select, openDocument);
         const bool active = ImGui::IsItemActive();
         const bool deactivated = ImGui::IsItemDeactivated();
         ImGui::EndDisabled();
@@ -1105,6 +1123,7 @@ auto drawSection(const reflect::TypeInfo& type, void* object, const SectionTarge
 // The selected entity: its name (the ID in a tooltip), its registered components and its scripts, each generated from
 // the type registry, and the Add menu. Of several selected entities, the components they share, with the fields whose
 // values differ shown as mixed, edited on all of them. Edits apply directly: the panel runs at the frame's safe point.
+// While the selected controls of a UI document changed last (EditorContext::inspected), it shows them instead.
 class InspectorPanel final : public Panel
 {
 public:
@@ -1116,6 +1135,11 @@ public:
 
     void draw(EditorContext& editor, FrameContext& frame) override
     {
+        if (editor.inspected() == Inspected::Controls)
+        {
+            drawControls(editor, frame);
+            return;
+        }
         const auto entity = editor.selectedEntity();
         if (!entity)
         {
@@ -1149,6 +1173,126 @@ public:
     }
 
 private:
+    // The selected controls of a UI document: a header, and the property grid of their type (of the registered Control
+    // type for several types), the fields whose values differ shown as mixed. Edits are recorded as control field edits,
+    // a drag over several controls one undo entry.
+    void drawControls(EditorContext& editor, FrameContext& frame)
+    {
+        const auto& selection = editor.controlSelection();
+        auto* document = editor.uiDocuments().find(selection.document());
+        const auto active = selection.active();
+        ui::Control* activeControl = document && active ? document->tree().find(*active) : nullptr;
+        if (!activeControl)
+        {
+            (void)editor.takeRenameRequest(); // No name to edit
+            drawCenteredHint("Select a control in the UI Document panel");
+            return;
+        }
+        // The selected controls that exist, the active one first: the reference for the values shown
+        std::vector<ui::Control*> controls{ activeControl };
+        std::vector<ui::ControlId> ids{ *active };
+        for (const auto id : selection.controls())
+        {
+            if (auto* control = document->tree().find(id); control && control != activeControl)
+            {
+                controls.push_back(control);
+                ids.push_back(id);
+            }
+        }
+
+        // Of one type, that type's fields read from the control object itself; of several, the Control type's, which
+        // takes each as a ui::Control*
+        const auto typeOf = [&frame](const ui::Control& control) { return frame.types.find(std::type_index{ typeid(control) }); };
+        const reflect::TypeInfo* own = typeOf(*activeControl);
+        const bool oneType = std::ranges::all_of(controls, [&](const ui::Control* control) { return typeOf(*control) == own; });
+        const reflect::TypeInfo* type = oneType ? own : frame.types.find<ui::Control>();
+
+        ImGui::PushID(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(document->asset() ^ active->value)));
+        if (controls.size() > 1)
+            drawControlsHeader(controls.size(), type);
+        else
+            drawControlHeader(*document, *activeControl, own, editor, frame);
+        if (!type || type->category != reflect::TypeCategory::Control)
+        {
+            ImGui::TextWrapped("The control's type is not registered as a control: its fields can't be shown.");
+            ImGui::PopID();
+            return;
+        }
+
+        std::vector<const void*> objects;
+        for (const auto* control : controls)
+            objects.push_back(oneType ? dynamic_cast<const void*>(control) : static_cast<const void*>(control));
+        const auto mixed = mixedFields(*type, objects);
+        const auto inactive = inactiveFields(*type, objects);
+        const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool widgetActive) {
+            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, widgetActive); !written)
+                log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
+        };
+        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive);
+        ImGui::PopID();
+    }
+
+    // "N controls" in the read-only name field, and the type whose fields the grid shows.
+    static void drawControlsHeader(std::size_t count, const reflect::TypeInfo* type)
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::packed(theme::textMuted));
+        ImGui::TextUnformatted(theme::icons::group);
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        const std::string typeName = type ? type->name : std::string{};
+        ImGui::SetNextItemWidth(-(ImGui::CalcTextSize(typeName.c_str()).x + ImGui::GetStyle().ItemSpacing.x));
+        ImGui::BeginDisabled();
+        std::string label = std::format("{} controls", count);
+        ImGui::InputText("##name", &label, ImGuiInputTextFlags_ReadOnly);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", typeName.c_str());
+        ImGui::Separator();
+    }
+
+    // The control's icon, its name field (a name checkControlName refuses is not taken, and why shows below it) and its
+    // type; the control ID shows when the name is hovered.
+    void drawControlHeader(EditedUiDocument& document, ui::Control& control, const reflect::TypeInfo* type, EditorContext& editor, FrameContext& frame)
+    {
+        const bool rename = editor.takeRenameRequest();
+        const std::string typeName = type ? type->name : std::string{ "Unregistered" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::packed(theme::textDim));
+        ImGui::TextUnformatted(controlIcon(typeName));
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-(ImGui::CalcTextSize(typeName.c_str()).x + ImGui::GetStyle().ItemSpacing.x));
+        if (rename)
+            ImGui::SetKeyboardFocusHere(); // F2: the name field gets the keyboard, with its text selected
+        std::string name = control.name();
+        if (ImGui::InputText("##name", &name, rename ? ImGuiInputTextFlags_AutoSelectAll : ImGuiInputTextFlags_None))
+        {
+            // Typing the name is one entry; a name the rules refuse leaves the control's as it was
+            auto renamed = renameControl(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), std::move(name), ImGui::IsItemActive());
+            m_renameError = renamed ? std::string{} : describe(renamed.error());
+            m_renameErrorControl = control.id();
+        }
+        if (ImGui::IsItemDeactivated())
+            editor.undoStack().seal();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && ImGui::BeginTooltip())
+        {
+            {
+                const theme::MonospaceScope mono; // Popped before EndTooltip: the font stack is per window
+                ImGui::Text("ID %016llx", static_cast<unsigned long long>(control.id().value));
+            }
+            ImGui::EndTooltip();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", typeName.c_str());
+        if (m_renameErrorControl == control.id() && !m_renameError.empty())
+            ImGui::TextColored(theme::error, "%s", m_renameError.c_str());
+        ImGui::Separator();
+    }
+
+    std::string m_renameError;            // Why the last name typed was refused; empty if it was taken
+    ui::ControlId m_renameErrorControl{}; // The control it was typed for
+
     // "N entities" in the read-only name field, and what the scene instances among them allow.
     static void drawSeveralHeader(const SectionTarget& target, EditorContext& editor)
     {

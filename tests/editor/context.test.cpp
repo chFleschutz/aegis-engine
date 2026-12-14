@@ -2,12 +2,15 @@
 
 import std;
 import aegis.editor.core;
+import aegis.ui;
 import aegis.world;
 
 namespace
 {
 using aegis::StableId;
 using aegis::editor::EditorContext;
+using aegis::editor::Inspected;
+using aegis::ui::ControlId;
 using aegis::world::World;
 }
 
@@ -194,5 +197,76 @@ TEST_SUITE("editor::EditorContext saving")
         context.requestFocus();
         CHECK(context.takeFocusRequest());
         CHECK_FALSE(context.takeFocusRequest());
+    }
+}
+
+TEST_SUITE("editor::EditorContext inspected")
+{
+    constexpr std::uint64_t hud{ 0x4f1a9c0e7b2d5836 };
+
+    TEST_CASE("shows the entities until a control is selected")
+    {
+        EditorContext context;
+        CHECK(context.inspected() == Inspected::Entities);
+        context.controlSelection().select(hud, ControlId{ 3 });
+        CHECK(context.inspected() == Inspected::Controls);
+    }
+
+    TEST_CASE("shows the selection that changed last")
+    {
+        World world;
+        EditorContext context;
+        context.setWorld(world);
+        const auto lamp = world.registry().create("Lamp");
+        const auto helmet = world.registry().create("Helmet");
+
+        context.select(lamp);
+        context.controlSelection().select(hud, ControlId{ 3 });
+        CHECK(context.inspected() == Inspected::Controls);
+
+        // Selecting an entity again shows it, also the one that was selected already
+        context.select(lamp);
+        CHECK(context.inspected() == Inspected::Entities);
+        context.controlSelection().toggle(hud, ControlId{ 4 });
+        CHECK(context.inspected() == Inspected::Controls);
+        context.selection().add(world.registry().get<StableId>(helmet));
+        CHECK(context.inspected() == Inspected::Entities);
+        context.controlSelection().assign(hud, std::array{ ControlId{ 3 }, ControlId{ 4 } });
+        CHECK(context.inspected() == Inspected::Controls);
+
+        // Clearing the entities (a click on no row) shows them too: the inspector's empty state
+        context.selection().clear();
+        CHECK(context.inspected() == Inspected::Entities);
+    }
+
+    TEST_CASE("pruning either selection doesn't switch it")
+    {
+        World world;
+        EditorContext context;
+        context.setWorld(world);
+        const auto lamp = world.registry().create("Lamp");
+        context.select(lamp);
+        context.controlSelection().select(hud, ControlId{ 3 });
+
+        // The selected entity is destroyed (a script in play mode): the controls stay inspected
+        world.registry().destroy(lamp);
+        context.selection().prune(world.registry());
+        CHECK(context.selection().empty());
+        CHECK(context.inspected() == Inspected::Controls);
+
+        context.select(world.registry().create("Helmet"));
+        context.controlSelection().prune(aegis::ui::ControlTree{});
+        CHECK(context.controlSelection().empty());
+        CHECK(context.inspected() == Inspected::Entities);
+    }
+
+    TEST_CASE("hands out a UI document request once, the last one of the frame")
+    {
+        EditorContext context;
+        CHECK_FALSE(context.takeUiDocumentRequest());
+        context.requestOpenUiDocument(7);
+        context.requestOpenUiDocument(hud);
+        CHECK(context.takeUiDocumentRequest() == hud);
+        CHECK_FALSE(context.takeUiDocumentRequest());
     }
 }

@@ -37,11 +37,12 @@ constexpr float columnWidth = 360.0f;
 constexpr float railWidth = 32.0f;
 
 // The default layout in the dockspace 'dockspace' of 'size': one column on the right over the full height, the
-// column panels 'above' (the hierarchy) over 'below' (the inspector), and the viewport in the rest. The column is about
-// 360 px wide (scaled, at most 30% of the window) and keeps that width when the window is resized: ImGui gives the
-// change to the central node. The drawer panels (assets, console, the debug panels) have no node: they open in the
-// drawer, and a node below the viewport is split off when one is pinned (Workspace::pinNode).
-void buildDefaultLayout(ImGuiID dockspace, ImVec2 size, const Panel* above, const Panel* below)
+// column panels 'above' (the hierarchy) over 'below' (the inspector), the other column panels ('tabs') as tabs beside
+// 'above', and the viewport in the rest. The column is about 360 px wide (scaled, at most 30% of the window) and keeps
+// that width when the window is resized: ImGui gives the change to the central node. The drawer panels (assets,
+// console, the debug panels) have no node: they open in the drawer, and a node below the viewport is split off when one
+// is pinned (Workspace::pinNode).
+void buildDefaultLayout(ImGuiID dockspace, ImVec2 size, const Panel* above, const Panel* below, std::span<const Panel* const> tabs)
 {
     constexpr float maxColumnShare = 0.3f;
     constexpr float hierarchyShare = 0.4f; // Of the column's height
@@ -59,8 +60,10 @@ void buildDefaultLayout(ImGuiID dockspace, ImVec2 size, const Panel* above, cons
         ImGui::DockBuilderDockWindow(window.c_str(), node);
         ImGui::DockBuilderGetNode(node)->SelectedTabId = ImGui::GetID(window.c_str());
     };
+    for (const auto* tab : tabs)
+        ImGui::DockBuilderDockWindow(windowName(tab->title()).c_str(), hierarchy);
     if (above)
-        dock(windowName(above->title()), hierarchy);
+        dock(windowName(above->title()), hierarchy); // Its tab is the one shown
     if (below)
         dock(windowName(below->title()), inspector);
     dock("Viewport", center); // Its tab bar is hidden: no label of its own
@@ -387,15 +390,15 @@ void Workspace::drawDockspace()
     ImGui::SetCursorPos(ImVec2{ 0.0f, menuBar });
     if (std::exchange(m_resetLayout, false) || !ImGui::DockBuilderGetNode(id))
     {
-        // The column panels top to bottom, in the order they were added
-        std::array<const Panel*, 2> column{};
-        auto next = column.begin();
+        // The column panels top to bottom, in the order they were added; the others are tabs beside the first
+        std::vector<const Panel*> column;
         for (const auto& panel : m_panels)
         {
-            if (panel->placement() == Placement::Column && next != column.end())
-                *next++ = panel.get();
+            if (panel->placement() == Placement::Column)
+                column.push_back(panel.get());
         }
-        buildDefaultLayout(id, size, column[0], column[1]);
+        column.resize(std::max(column.size(), std::size_t{ 2 }));
+        buildDefaultLayout(id, size, column[0], column[1], std::span{ column }.subspan(2));
     }
     dockPinned(); // Before the dockspace lays out its nodes, so a pinned panel shows docked at once
     // The panels' tabs have their own close buttons, and the View menu lists them: no window menu or close-all per node
@@ -598,6 +601,14 @@ void Workspace::drawPinned(Panel& panel, FrameContext& frame)
 void Workspace::drawColumnPanel(Panel& panel, FrameContext& frame)
 {
     const std::string title{ panel.title() };
+    // A column panel a layout file doesn't know yet (one kept from before the panel existed) docks as a tab beside the
+    // first column panel, as the default layout puts it
+    const auto first = std::ranges::find_if(m_panels, [](const auto& other) { return other->placement() == Placement::Column; });
+    if (first != m_panels.end() && first->get() != &panel)
+    {
+        if (const ImGuiID beside = dockIdOf((*first)->title()); beside != 0)
+            ImGui::SetNextWindowDockID(beside, ImGuiCond_FirstUseEver);
+    }
     // Folded: submitted empty, off screen, so it keeps its dock node; the flyout draws its contents
     const bool folded = inFoldedColumn(title);
     if (ImGui::Begin(panel.label().c_str()) && !folded)

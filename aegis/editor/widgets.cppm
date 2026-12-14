@@ -28,6 +28,10 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 /// @brief The icon of the component or script 'type' (the inspector's sections, the Add menu).
 [[nodiscard]] auto componentIcon(const reflect::TypeInfo& type) -> const char*;
 
+/// @brief The icon of a control of the registered control type 'type' (the UI Document panel's rows, the inspector's
+///        header): aegis.ui's types by name, a game's control type the generic one.
+[[nodiscard]] auto controlIcon(std::string_view type) -> const char*;
+
 /// @brief The registered fields of 'object' (an instance of 'type') as a two-column property grid, one row per field
 ///        (propertyRows): the inspector's sections and the renderer panel's pass settings. 'edit' gets each field edited
 ///        this frame, its new value and whether its widget is still active (being dragged or typed in); 'released', if
@@ -41,10 +45,13 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        default on 'object' or is mixed.
 ///        Entity slots name, pick and take dropped hierarchy rows of the entities of 'registry' (the edited world), and
 ///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
+///        An asset slot of a UI document has an Edit button while it names one, which calls 'openDocument' with it
+///        (EditorContext::requestOpenUiDocument); none without it.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released = {}, std::span<const std::string> overridden = {}, std::span<const MixedField> mixed = {},
-    std::span<const std::string> inactive = {}, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {});
+    std::span<const std::string> inactive = {}, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
+    const std::function<void(std::uint64_t document)>& openDocument = {});
 
 /// @brief The widget of the property grid's row 'row' (of a field of 'type') showing 'value': for a grid of the panel's own
 ///        (the Material panel's). The new value when it was edited this frame; ImGui's last item is the widget.

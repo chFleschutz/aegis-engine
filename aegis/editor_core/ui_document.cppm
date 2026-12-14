@@ -27,12 +27,22 @@ public:
     /// @brief The document's controls. Whoever changes them through the mutable tree calls markChanged() after.
     [[nodiscard]] auto tree() const -> const ui::ControlTree& { return m_tree; }
     [[nodiscard]] auto tree() -> ui::ControlTree& { return m_tree; }
-    /// @brief The tree changed: text() and dirty() write the file again the next time they are asked.
-    void markChanged() { m_text.reset(); }
+    /// @brief The tree changed: capture(), text() and dirty() capture it again the next time they are asked, and it is
+    ///        unpublished.
+    void markChanged();
 
-    /// @brief The file of the tree as it is now (serialize::saveUiDocument, writeUiDocument); written once per change.
+    /// @brief The document of the tree as it is now (serialize::saveUiDocument): what the asset slot gets when the
+    ///        tree is published. Captured once per change; the object is never changed after, so a slot may share it.
     /// @return SerializeFailed if the tree can't be captured (a name or control ID saveUiDocument refuses)
+    [[nodiscard]] auto capture(const reflect::TypeRegistry& types) const -> std::expected<std::shared_ptr<serialize::UiDocument>, Error>;
+    /// @brief The file of the tree as it is now (writeUiDocument of capture()); written once per change.
+    /// @return SerializeFailed if the tree can't be captured
     [[nodiscard]] auto text(const reflect::TypeRegistry& types) const -> std::expected<std::string, Error>;
+    /// @brief Whether the tree changed (an edit, a revert) since the document's asset slot last got it (markPublished),
+    ///        so the canvases that show it don't show it yet.
+    [[nodiscard]] auto unpublished() const -> bool { return m_unpublished; }
+    /// @brief The asset slot got capture() of the tree as it is now.
+    void markPublished() { m_unpublished = false; }
     /// @brief The text of the file as last read or saved.
     [[nodiscard]] auto savedText() const -> const std::string& { return m_saved; }
     /// @brief Whether text() differs from the saved text, by value; true for a tree that can't be captured.
@@ -40,10 +50,12 @@ public:
     /// @brief 'text' was written to the file: it is the saved text from now on.
     void markSaved(std::string text);
     /// @brief The file changed on disk and was read again as 'document' (a hot reload): its tree and its canonical text
-    ///        are the tree and the saved text from now on. Edits not saved are lost, so the editor keeps a dirty
-    ///        document as it is instead. On a failure nothing changes.
+    ///        are the tree and the saved text from now on, and it counts as published (the slot holds the reloaded
+    ///        document). Edits not saved are lost, so the editor keeps a dirty document as it is instead. On a failure
+    ///        nothing changes.
     auto reload(const serialize::UiDocument& document, const reflect::TypeRegistry& types) -> std::expected<void, Error>;
-    /// @brief Back to the saved text (the unsaved-changes prompt's Don't Save): the tree is instantiated from it again.
+    /// @brief Back to the saved text (the unsaved-changes prompt's Don't Save): the tree is instantiated from it again,
+    ///        unpublished.
     /// @return Whether the tree changed; SerializeFailed if the saved text no longer reads (nothing changes then)
     auto revert(const reflect::TypeRegistry& types) -> std::expected<bool, Error>;
 
@@ -54,7 +66,9 @@ private:
     std::string m_path;
     ui::ControlTree m_tree;
     std::string m_saved;
-    mutable std::optional<std::string> m_text; ///< text() of the tree, until it changes
+    mutable std::shared_ptr<serialize::UiDocument> m_captured; ///< capture() of the tree, until it changes
+    mutable std::optional<std::string> m_text;                 ///< text() of the tree, until it changes
+    bool m_unpublished{ false };
 };
 
 /// @brief The UI document files the editor has opened in this session, each with its edits, by asset ID. They outlive
@@ -69,6 +83,8 @@ public:
     /// @return Null if 'asset' was not opened.
     [[nodiscard]] auto find(std::uint64_t asset) -> EditedUiDocument*;
     [[nodiscard]] auto find(std::uint64_t asset) const -> const EditedUiDocument*;
+    /// @brief Every open file, by asset ID.
+    [[nodiscard]] auto all() -> std::vector<EditedUiDocument*>;
 
     /// @brief Whether any file has unsaved changes (EditedUiDocument::dirty).
     [[nodiscard]] auto dirty(const reflect::TypeRegistry& types) const -> bool;
@@ -109,16 +125,31 @@ public:
     /// @brief The last selected control, or none.
     [[nodiscard]] auto active() const -> std::optional<ui::ControlId>;
 
-    /// @brief Drops the controls that are no longer in 'tree', the document's control tree.
+    /// @brief Drops the controls that are no longer in 'tree', the document's control tree. Not a change stamp()
+    ///        counts: nobody selected.
     void prune(const ui::ControlTree& tree);
+
+    /// @brief When select, add, remove, toggle, assign or clear last changed the selection, on the clock it shares with
+    ///        the entities' Selection (Selection::stamp); 0 if none of them ran yet.
+    [[nodiscard]] auto stamp() const -> std::uint64_t { return m_stamp; }
 
 private:
     std::uint64_t m_document{ 0 };
     std::vector<ui::ControlId> m_controls;
+    std::uint64_t m_stamp{ 0 };
 };
 
 /// @brief Checks 'name' as the new name of 'control': not empty, no '/', and no sibling of that name (the rules
 ///        serialize::parseUiDocument checks).
 /// @return InvalidName with the rule it breaks
 [[nodiscard]] auto checkControlName(const ui::Control& control, std::string_view name) -> std::expected<void, Error>;
+
+/// @brief The path of a new UI document file in 'folder' (with '/', empty for the root): "New UI Document.ui", or
+///        "New UI Document 2.ui" and up while 'taken' says the path is in use.
+[[nodiscard]] auto newUiDocumentPath(std::string_view folder, const std::function<bool(std::string_view path)>& taken) -> std::string;
+
+/// @brief The text of a new UI document file with the asset ID 'asset': its root is a Control named "Root" with
+///        FullRect anchors and a new random control ID.
+/// @return SerializeFailed if 'types' has no Control type (ui::registerControls)
+[[nodiscard]] auto newUiDocumentText(std::uint64_t asset, const reflect::TypeRegistry& types) -> std::expected<std::string, Error>;
 }

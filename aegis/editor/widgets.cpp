@@ -164,6 +164,28 @@ auto componentIcon(const reflect::TypeInfo& type) -> const char*
     return it != icons.end() ? it->second : theme::icons::genericComponent;
 }
 
+auto controlIcon(std::string_view type) -> const char*
+{
+    // aegis.ui's control types by their registered names (ui::registerControls); a game's get the generic icon
+    static constexpr std::array<std::pair<std::string_view, const char*>, 13> icons{ {
+        { "Control", theme::icons::control },
+        { "Row", theme::icons::rowControl },
+        { "Column", theme::icons::columnControl },
+        { "Grid", theme::icons::gridControl },
+        { "Margin", theme::icons::marginControl },
+        { "Center", theme::icons::centerControl },
+        { "Label", theme::icons::labelControl },
+        { "Box", theme::icons::boxControl },
+        { "TextureRect", theme::icons::textureRectControl },
+        { "ProgressBar", theme::icons::progressBarControl },
+        { "Button", theme::icons::buttonControl },
+        { "CheckBox", theme::icons::checkBoxControl },
+        { "Slider", theme::icons::sliderControl },
+    } };
+    const auto it = std::ranges::find(icons, type, [](const auto& entry) { return entry.first; });
+    return it != icons.end() ? it->second : theme::icons::genericControl;
+}
+
 auto assetIcon(AssetKind kind) -> const char*
 {
     switch (kind)

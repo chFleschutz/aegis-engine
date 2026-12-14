@@ -51,6 +51,7 @@ auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld
                 return makeAssetError(describe(applied.error()), std::format("cannot show the edit of '{}'", document.fileName()));
             return {};
         },
+        .uiDocuments = &editor.uiDocuments(),
         .scene = editor.scene().value_or(0),
     };
 }

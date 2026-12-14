@@ -16,12 +16,16 @@ using aegis::editor::ControlFieldEdit;
 using aegis::editor::ControlRenameEdit;
 using aegis::editor::ControlSelection;
 using aegis::editor::Edit;
+using aegis::editor::editControlFields;
 using aegis::editor::EditedUiDocument;
 using aegis::editor::EditedUiDocuments;
 using aegis::editor::EditSide;
 using aegis::editor::editTitle;
 using aegis::editor::EditWorld;
 using aegis::editor::ErrorCode;
+using aegis::editor::newUiDocumentPath;
+using aegis::editor::newUiDocumentText;
+using aegis::editor::renameControl;
 using aegis::editor::UndoStack;
 using aegis::reflect::TypeRegistry;
 using aegis::reflect::Value;
@@ -480,5 +484,176 @@ TEST_SUITE("editor::ControlSelection")
         REQUIRE(removed);
         selection.prune(document.tree());
         CHECK(std::ranges::equal(selection.controls(), std::array{ score }));
+    }
+}
+
+TEST_SUITE("editor::EditedUiDocument publishing")
+{
+    TEST_CASE("is unpublished after a change or a revert, and published once marked or reloaded")
+    {
+        Fixture f;
+        CHECK_FALSE(f.document().unpublished());
+
+        f.perform(textEdit("0", "10"));
+        CHECK(f.document().unpublished());
+        const auto captured = f.document().capture(f.types);
+        REQUIRE(captured.has_value());
+        f.document().markPublished();
+        CHECK_FALSE(f.document().unpublished());
+        // The published object stays as it is: the next change captures a new one
+        f.perform(textEdit("10", "20"));
+        const auto again = f.document().capture(f.types);
+        REQUIRE(again.has_value());
+        CHECK(*again != *captured);
+        CHECK(*f.document().capture(f.types) == *again);
+        f.document().markPublished();
+
+        REQUIRE(f.document().revert(f.types) == true);
+        CHECK(f.document().unpublished());
+        f.document().markPublished();
+        f.perform(textEdit("0", "30"));
+        REQUIRE(f.document().reload(parse(hudText, f.types), f.types).has_value());
+        CHECK_FALSE(f.document().unpublished());
+    }
+
+    TEST_CASE("the capture is the document the text is written from")
+    {
+        Fixture f;
+        f.perform(textEdit("0", "10"));
+        const auto captured = f.document().capture(f.types);
+        REQUIRE(captured.has_value());
+        CHECK(f.document().text(f.types) == aegis::serialize::writeUiDocument(**captured));
+        CHECK((*captured)->id == hud);
+    }
+
+    TEST_CASE("the context's unsaved changes include a dirty UI document once it has the types")
+    {
+        const auto types = controlTypes();
+        World world;
+        aegis::editor::EditorContext context;
+        context.setWorld(world);
+        REQUIRE(context.uiDocuments().open(hud, "ui/hud.ui", parse(hudText, types), types).has_value());
+        auto* label = dynamic_cast<Label*>(context.uiDocuments().find(hud)->tree().find(score));
+        REQUIRE(label);
+        label->setText("10");
+        context.uiDocuments().find(hud)->markChanged();
+
+        CHECK_FALSE(context.unsaved()); // No types to compare with
+        context.setTypes(types);
+        CHECK(context.uiDocumentsUnsaved());
+        CHECK(context.unsaved());
+        CHECK_FALSE(context.historyUnsaved());
+    }
+}
+
+TEST_SUITE("editor::editControlFields")
+{
+    TEST_CASE("edits one control through its own type, undoably")
+    {
+        Fixture f;
+        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score }, "text", Value{ std::string{ "10" } }).has_value());
+        CHECK(labelText(f.document(), score) == "10");
+        CHECK(f.document().unpublished());
+        CHECK(editTitle(f.history.nextUndo().front(), f.world.registry()) == "Edit Label.text 'Score'");
+        f.undo();
+        CHECK(labelText(f.document(), score) == "0");
+    }
+
+    TEST_CASE("edits a field of controls of several types as one entry")
+    {
+        Fixture f;
+        // A Label and a plain Control share Control's fields
+        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, hudRow }, "visible", Value{ false }).has_value());
+        CHECK_FALSE(f.document().tree().find(score)->visible());
+        CHECK_FALSE(f.document().tree().find(hudRow)->visible());
+        CHECK(f.history.nextUndo().size() == 2);
+        CHECK(f.history.nextUndoTitle() == "Edit visible on 2 controls");
+
+        f.undo();
+        CHECK(f.document().tree().find(score)->visible());
+        CHECK(f.document().tree().find(hudRow)->visible());
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("a drag over several controls is one entry")
+    {
+        Fixture f;
+        for (const auto* text : { "1", "2", "3" })
+            REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, best }, "text", Value{ std::string{ text } }, true).has_value());
+        f.history.seal();
+        CHECK(labelText(f.document(), best) == "3");
+        f.undo();
+        CHECK(labelText(f.document(), score) == "0");
+        CHECK(labelText(f.document(), best) == "99");
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("refuses a field the control's type lacks, a missing control and a document that is not open")
+    {
+        Fixture f;
+        CHECK(editControlFields(f.edits, f.history, hud, std::array{ hudRow }, "text", Value{ std::string{ "10" } }).error().code == ErrorCode::UnknownField);
+        CHECK(editControlFields(f.edits, f.history, pause, std::array{ score }, "text", Value{ std::string{ "10" } }).error().code == ErrorCode::MissingDocument);
+        CHECK(editControlFields(f.edits, f.history, hud, std::array{ ControlId{ 77 } }, "visible", Value{ false }).error().code == ErrorCode::MissingControl);
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::renameControl")
+{
+    TEST_CASE("renames a control undoably, and typing merges")
+    {
+        Fixture f;
+        REQUIRE(renameControl(f.edits, f.history, hud, score, "P", true).has_value());
+        REQUIRE(renameControl(f.edits, f.history, hud, score, "Points", true).has_value());
+        f.history.seal();
+        CHECK(nameOf(f.document(), score) == "Points");
+        f.undo();
+        CHECK(nameOf(f.document(), score) == "Score");
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("refuses a name checkControlName refuses, recording nothing")
+    {
+        Fixture f;
+        const auto taken = renameControl(f.edits, f.history, hud, score, "Best");
+        REQUIRE_FALSE(taken.has_value());
+        CHECK(taken.error().code == ErrorCode::InvalidName);
+        CHECK(renameControl(f.edits, f.history, hud, score, "").error().code == ErrorCode::InvalidName);
+        CHECK(nameOf(f.document(), score) == "Score");
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::newUiDocument")
+{
+    TEST_CASE("numbers the path while it is taken")
+    {
+        const std::set<std::string, std::less<>> taken{ "ui/New UI Document.ui", "ui/New UI Document 2.ui" };
+        const auto isTaken = [&taken](std::string_view path) { return taken.contains(path); };
+        CHECK(newUiDocumentPath("ui", isTaken) == "ui/New UI Document 3.ui");
+        CHECK(newUiDocumentPath("", isTaken) == "New UI Document.ui");
+    }
+
+    TEST_CASE("writes a root Control named Root over the whole canvas, which reads back")
+    {
+        const auto types = controlTypes();
+        const auto text = newUiDocumentText(hud, types);
+        REQUIRE(text.has_value());
+        const auto document = parse(*text, types);
+        CHECK(document.id == hud);
+        auto tree = aegis::serialize::instantiate(document, types);
+        REQUIRE(tree.has_value());
+        const auto& root = tree->root();
+        CHECK(root.name() == "Root");
+        CHECK(root.id().isValid());
+        CHECK(root.children().empty());
+        aegis::ui::Control fullRect;
+        fullRect.setAnchors(aegis::ui::AnchorPreset::FullRect);
+        CHECK(root.anchors() == fullRect.anchors());
+
+        // A new document opens clean
+        const auto opened = EditedUiDocument::create(hud, "New UI Document.ui", document, types);
+        REQUIRE(opened.has_value());
+        CHECK_FALSE(opened->dirty(types));
     }
 }

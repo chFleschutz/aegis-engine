@@ -20,6 +20,7 @@ target_link_libraries(
         aegis-rhi
         aegis-scripting
         aegis-serialize # InstanceMember
+        aegis-ui # The controls of the UI documents the panels show and edit
         aegis-world
         imgui::imgui
         imguizmo
@@ -69,6 +70,7 @@ target_sources(
         panels/scene_panel.cpp
         panels/shortcuts_panel.cpp
         panels/statistics_panel.cpp
+        panels/ui_document_panel.cpp
         statistics.cpp
         theme.cpp
         viewport.cpp

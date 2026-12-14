@@ -1,5 +1,6 @@
 module aegis.editor.core;
 import std;
+import aegis.assets.data;
 import aegis.reflect;
 import aegis.serialize;
 import aegis.ui;
@@ -58,14 +59,33 @@ auto EditedUiDocument::fileName() const -> std::string_view
     return slash == std::string::npos ? std::string_view{ m_path } : std::string_view{ m_path }.substr(slash + 1);
 }
 
+void EditedUiDocument::markChanged()
+{
+    m_captured.reset();
+    m_text.reset();
+    m_unpublished = true;
+}
+
+auto EditedUiDocument::capture(const reflect::TypeRegistry& types) const -> std::expected<std::shared_ptr<serialize::UiDocument>, Error>
+{
+    if (!m_captured)
+    {
+        auto saved = serialize::saveUiDocument(m_tree, types, m_asset);
+        if (!saved)
+            return makeError(saved.error(), "cannot capture the UI document");
+        m_captured = std::make_shared<serialize::UiDocument>(std::move(*saved));
+    }
+    return m_captured;
+}
+
 auto EditedUiDocument::text(const reflect::TypeRegistry& types) const -> std::expected<std::string, Error>
 {
     if (!m_text)
     {
-        auto text = canonicalText(m_tree, types, m_asset);
-        if (!text)
-            return std::unexpected{ text.error() };
-        m_text = std::move(*text);
+        const auto captured = capture(types);
+        if (!captured)
+            return std::unexpected{ captured.error() };
+        m_text = serialize::writeUiDocument(**captured);
     }
     return *m_text;
 }
@@ -87,8 +107,10 @@ auto EditedUiDocument::reload(const serialize::UiDocument& document, const refle
     if (!instantiated)
         return std::unexpected{ instantiated.error() };
     m_tree = std::move(instantiated->tree);
+    m_captured.reset();
     m_text = instantiated->text;
     m_saved = std::move(instantiated->text);
+    m_unpublished = false;
     return {};
 }
 
@@ -103,7 +125,9 @@ auto EditedUiDocument::revert(const reflect::TypeRegistry& types) -> std::expect
     if (!tree)
         return makeError(tree.error(), std::format("cannot instantiate the saved text of '{}'", fileName()));
     m_tree = std::move(*tree);
+    m_captured.reset();
     m_text = m_saved;
+    m_unpublished = true;
     return true;
 }
 
@@ -128,6 +152,14 @@ auto EditedUiDocuments::find(std::uint64_t asset) const -> const EditedUiDocumen
 {
     const auto found = m_documents.find(asset);
     return found == m_documents.end() ? nullptr : &found->second;
+}
+
+auto EditedUiDocuments::all() -> std::vector<EditedUiDocument*>
+{
+    std::vector<EditedUiDocument*> documents;
+    for (auto& [asset, document] : m_documents)
+        documents.push_back(&document);
+    return documents;
 }
 
 auto EditedUiDocuments::dirty(const reflect::TypeRegistry& types) const -> bool
@@ -164,6 +196,7 @@ void ControlSelection::select(std::uint64_t document, ui::ControlId control)
 {
     m_document = document;
     m_controls.assign(1, control);
+    m_stamp = nextSelectionStamp();
 }
 
 void ControlSelection::add(std::uint64_t document, ui::ControlId control)
@@ -175,12 +208,14 @@ void ControlSelection::add(std::uint64_t document, ui::ControlId control)
     }
     std::erase(m_controls, control);
     m_controls.push_back(control);
+    m_stamp = nextSelectionStamp();
 }
 
 void ControlSelection::remove(std::uint64_t document, ui::ControlId control)
 {
     if (document == m_document)
         std::erase(m_controls, control);
+    m_stamp = nextSelectionStamp();
 }
 
 void ControlSelection::toggle(std::uint64_t document, ui::ControlId control)
@@ -200,12 +235,14 @@ void ControlSelection::assign(std::uint64_t document, std::span<const ui::Contro
         std::erase(m_controls, control);
         m_controls.push_back(control);
     }
+    m_stamp = nextSelectionStamp();
 }
 
 void ControlSelection::clear()
 {
     m_document = 0;
     m_controls.clear();
+    m_stamp = nextSelectionStamp();
 }
 
 auto ControlSelection::contains(std::uint64_t document, ui::ControlId control) const -> bool
@@ -240,5 +277,24 @@ auto checkControlName(const ui::Control& control, std::string_view name) -> std:
         }
     }
     return {};
+}
+
+auto newUiDocumentPath(std::string_view folder, const std::function<bool(std::string_view path)>& taken) -> std::string
+{
+    const std::string prefix = folder.empty() ? std::string{} : std::format("{}/", folder);
+    std::string path = std::format("{}New UI Document.ui", prefix);
+    for (int number = 2; taken(path); ++number)
+        path = std::format("{}New UI Document {}.ui", prefix, number);
+    return path;
+}
+
+auto newUiDocumentText(std::uint64_t asset, const reflect::TypeRegistry& types) -> std::expected<std::string, Error>
+{
+    ui::ControlTree tree;
+    auto& root = tree.root();
+    root.setName("Root");
+    root.setId(ui::ControlId{ assets::AssetId::generate().value }); // A random 64-bit value, as an asset ID is
+    root.setAnchors(ui::AnchorPreset::FullRect);
+    return canonicalText(tree, types, asset);
 }
 }

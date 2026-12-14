@@ -150,6 +150,7 @@ EditorShell::EditorShell()
 
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
+    m_workspace.add(makeUiDocumentPanel()); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
@@ -175,6 +176,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     if (!options)
         return std::unexpected{ options.error() };
     m_engine = &engine;
+    m_context.setTypes(engine.types()); // The UI documents' unsaved changes are compared through them
     theme::loadFonts(paths::content() / "fonts");
     // A drag in a window's body is the viewport's (orbit, gizmo), not a window move
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
@@ -284,10 +286,12 @@ void EditorShell::onFrame(FrameContext& frame)
     // Before the panels draw, so they show what was reloaded
     pollAssets(frame);
     m_context.selection().prune(m_context.world()->registry());
+    pruneControlSelection();
     if (m_document.update(std::chrono::steady_clock::now()))
         autosave(frame);
 
     drawUi(frame);
+    publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
     updateWorlds(frame);
     if (m_statisticsCheck)
         m_statisticsCheck->onFrame(m_context, frame);
@@ -325,6 +329,8 @@ void EditorShell::drawUi(FrameContext& frame)
         m_workspace.reveal(panels::material); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::material).c_str());
     }
+    if (const auto document = m_context.takeUiDocumentRequest())
+        openUiDocument(*document, frame);
     if (m_context.revealRequested())
     {
         m_workspace.reveal(panels::content);     // Out of full viewport, which hides the drawer
@@ -446,6 +452,7 @@ void EditorShell::pollAssets(FrameContext& frame)
         }
     }
     reloadMaterialDocuments(frame, reloaded.reloaded);
+    reloadUiDocuments(frame, reloaded.reloaded);
 }
 
 void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
@@ -519,9 +526,144 @@ void EditorShell::revertMaterials(FrameContext& frame)
     }
 }
 
+void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
+{
+    auto& documents = m_context.uiDocuments();
+    if (!documents.find(asset))
+    {
+        const log::SubjectScope subject{ log::Subject::asset(asset) };
+        const auto& database = projectDatabase(frame.assets);
+        const auto* entry = database.find(assets::AssetId{ asset });
+        if (!entry || entry->type != serialize::UiDocument::assetType)
+        {
+            log::warn("Cannot open the UI document {}: the project has no such file", assets::AssetId{ asset });
+            return;
+        }
+        const auto text = readTextFile(database.absolutePath(*entry));
+        if (!text)
+        {
+            log::warn("Cannot open '{}': the file cannot be read", entry->path);
+            return;
+        }
+        // Against the game's types, which its controls may be of
+        const auto parsed = serialize::parseUiDocument(*text, frame.types);
+        if (!parsed)
+        {
+            log::warn("Cannot open '{}': {}", entry->path, serialize::describe(parsed.error()));
+            return;
+        }
+        if (auto opened = documents.open(asset, entry->path, *parsed, frame.types); !opened)
+        {
+            log::warn("Cannot open '{}': {}", entry->path, describe(opened.error()));
+            return;
+        }
+    }
+    m_context.showUiDocument(asset);
+    m_workspace.reveal(panels::uiDocument);
+    ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
+}
+
+void EditorShell::publishUiDocuments(FrameContext& frame)
+{
+    for (auto* document : m_context.uiDocuments().all())
+    {
+        if (!document->unpublished())
+            continue;
+        // Said once per change, not every frame: the canvases keep showing the tree as last published
+        document->markPublished();
+        auto captured = document->capture(frame.types);
+        if (!captured)
+        {
+            log::warn("Cannot show the edits of '{}': {}", document->path(), describe(captured.error()));
+            continue;
+        }
+        (void)frame.assets.fill<serialize::UiDocument>(assets::AssetId{ document->asset() }, std::move(*captured));
+    }
+}
+
+void EditorShell::reloadUiDocuments(FrameContext& frame, std::span<const assets::AssetId> documents)
+{
+    for (const auto asset : documents)
+    {
+        auto* document = m_context.uiDocuments().find(asset.value);
+        if (!document)
+            continue;
+        if (document->dirty(frame.types))
+        {
+            // The slot holds the file's document now: the edits go back over it
+            document->markChanged();
+            log::warn("'{}' changed on disk; the UI Document panel keeps its unsaved edits, which Save writes over the change", document->path());
+            continue;
+        }
+        const auto reloaded = frame.assets.load<serialize::UiDocument>(asset);
+        if (reloaded.state() != assets::AssetState::Ready || !reloaded.get())
+        {
+            log::warn("'{}' changed on disk and cannot be read again; the UI Document panel shows it as it was", document->path());
+            continue;
+        }
+        if (auto done = document->reload(*reloaded.get(), frame.types); !done)
+            log::warn("'{}' changed on disk and cannot be shown ({}); the UI Document panel shows it as it was", document->path(), describe(done.error()));
+    }
+    pruneControlSelection();
+}
+
+auto EditorShell::saveUiDocuments(FrameContext& frame) -> bool
+{
+    const auto& database = projectDatabase(frame.assets);
+    bool saved = true;
+    for (auto* document : m_context.uiDocuments().unsaved(frame.types))
+    {
+        const auto* entry = database.find(assets::AssetId{ document->asset() });
+        if (!entry)
+        {
+            log::warn("Cannot save '{}': the file is no longer in the project", document->path());
+            saved = false;
+            continue;
+        }
+        auto text = document->text(frame.types);
+        if (!text)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), describe(text.error()));
+            saved = false;
+            continue;
+        }
+        if (auto written = serialize::writeFileAtomically(database.absolutePath(*entry), *text); !written)
+        {
+            log::warn("Cannot save '{}': {}", document->path(), serialize::describe(written.error()));
+            saved = false;
+            continue;
+        }
+        document->markSaved(std::move(*text));
+        // The database records the file as written, so the next poll does not reload what the canvases already show
+        // (addFile adds to the project's content, root 0)
+        if (entry->root != 0)
+            continue;
+        if (auto added = frame.assets.addFile(entry->path); !added)
+            log::warn("'{}' was saved, but the asset database does not take it: {}", document->path(), describe(added.error()));
+    }
+    return saved;
+}
+
+void EditorShell::revertUiDocuments(FrameContext& frame)
+{
+    if (auto reverted = m_context.uiDocuments().revert(frame.types); !reverted)
+        log::warn("Cannot revert the UI documents: {}", describe(reverted.error()));
+    pruneControlSelection();
+}
+
+void EditorShell::pruneControlSelection()
+{
+    auto& selection = m_context.controlSelection();
+    if (const auto* document = m_context.uiDocuments().find(selection.document()))
+        selection.prune(document->tree());
+}
+
 void EditorShell::save(FrameContext& frame)
 {
-    if (!saveMaterials(frame))
+    // Every file is tried, so one that fails doesn't keep the others unsaved
+    const bool materials = saveMaterials(frame);
+    const bool documents = saveUiDocuments(frame);
+    if (!materials || !documents)
     {
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
@@ -696,13 +838,16 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
         ImGui::OpenPopup("Unsaved Changes");
     if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    std::string materials;
+    // The files Save writes besides the scene: the material files, then the UI documents
+    std::string files;
     for (const auto* document : m_context.materials().unsaved())
-        materials += std::format("{}{}", materials.empty() ? "" : ", ", document->fileName());
-    if (materials.empty())
+        files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
+    for (const auto* document : m_context.uiDocuments().unsaved(frame.types))
+        files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
+    if (files.empty())
         ImGui::TextUnformatted("The scene has unsaved changes. Save them first?");
     else
-        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_context.historyUnsaved() ? "the scene, " : "", materials.c_str());
+        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_context.historyUnsaved() ? "the scene, " : "", files.c_str());
     ImGui::Spacing();
     if (ImGui::Button("Save"))
     {
@@ -713,7 +858,8 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
     if (ImGui::Button("Don't Save"))
     {
         ImGui::CloseCurrentPopup();
-        revertMaterials(frame); // The loaded materials show their files again
+        revertMaterials(frame);   // The loaded materials show their files again
+        revertUiDocuments(frame); // And the canvases their documents, once published
         m_document.discard();
     }
     ImGui::SameLine();
@@ -1045,7 +1191,9 @@ auto EditorShell::selectionLabel() const -> std::string
 void EditorShell::buildActions()
 {
     const auto chord = [](Key key, bool ctrl = true, bool shift = false, bool alt = false) { return Chord{ .key = key, .ctrl = ctrl, .shift = shift, .alt = alt }; };
-    const auto hasSelection = [this] { return static_cast<bool>(m_context.selectedEntity()); };
+    // The entity actions act on the entities only while the inspector shows them: with controls inspected, Delete or
+    // Duplicate would reach entities out of view
+    const auto hasSelection = [this] { return m_context.inspected() == Inspected::Entities && static_cast<bool>(m_context.selectedEntity()); };
 
     m_actions.add({ .id = "file.new",
         .label = "New",
@@ -1115,14 +1263,14 @@ void EditorShell::buildActions()
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
-        .enabled = [this] { return canUnpackSelected(m_context); },
+        .enabled = [this] { return m_context.inspected() == Inspected::Entities && canUnpackSelected(m_context); },
         .run = [this](FrameContext& frame) { unpackSelected(m_context, frame); } });
     m_actions.add({ .id = "edit.preferences", .label = "Preferences...", .icon = theme::icons::preferences, .run = [this](FrameContext&) { m_workspace.open(panels::preferences); } });
     m_actions.add({ .id = "edit.rename",
         .label = "Rename",
         .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
-        .enabled = hasSelection,
+        .enabled = [this, hasSelection] { return hasSelection() || (m_context.inspected() == Inspected::Controls && m_context.controlSelection().controls().size() == 1); },
         .run = [this](FrameContext&) { m_context.requestRename(); } });
     m_actions.add({ .id = "edit.focus",
         .label = "Focus",
