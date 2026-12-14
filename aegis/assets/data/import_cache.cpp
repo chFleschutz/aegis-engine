@@ -490,27 +490,37 @@ auto toQuat(const std::array<float, 4>& a) -> math::Quat
     return math::Quat::fromXyzw(a[0], a[1], a[2], a[3]);
 }
 
+// The model entry 'bytes' (a `model.json`), named 'name' in messages.
+auto parseEntry(std::span<const std::byte> bytes, std::string_view name) -> std::expected<ModelEntry, Error>
+{
+    const std::string_view json{ reinterpret_cast<const char*>(bytes.data()), bytes.size() };
+    ModelEntry entry;
+    if (const auto result = glz::read<readOptions>(entry, json); result)
+        return makeError(ErrorCode::DecodeFailed, std::format("Cache entry '{}': {}", name, glz::format_error(result, json)));
+    if (entry.version != modelEntryVersion || entry.importer != "model")
+        return makeError(ErrorCode::UnsupportedFormat, std::format("Cache entry '{}' is version {} of importer '{}'", name, entry.version, entry.importer));
+    return entry;
+}
+
 auto readEntry(const std::filesystem::path& directory) -> std::expected<ModelEntry, Error>
 {
     const auto path = directory / modelEntryFile;
     const auto bytes = readBytes(path);
     if (!bytes)
         return makeError(ErrorCode::FileNotFound, std::format("No cache entry '{}'", path.generic_string()));
-    const std::string_view json{ reinterpret_cast<const char*>(bytes->data()), bytes->size() };
-    ModelEntry entry;
-    if (const auto result = glz::read<readOptions>(entry, json); result)
-        return makeError(ErrorCode::DecodeFailed, std::format("Cache entry '{}': {}", path.generic_string(), glz::format_error(result, json)));
-    if (entry.version != modelEntryVersion || entry.importer != "model")
-    {
-        return makeError(ErrorCode::UnsupportedFormat,
-            std::format("Cache entry '{}' is version {} of importer '{}'", path.generic_string(), entry.version, entry.importer));
-    }
-    return entry;
+    return parseEntry(*bytes, path.generic_string());
 }
 
-// The model an entry holds, with its meshes and the encoded bytes of its embedded images read (their pixels are in
-// texture entries of their own, see ImportCache::loadTexture); any failure makes the entry a miss.
-auto readModel(const ModelEntry& entry, const std::filesystem::path& directory, std::uint64_t key) -> std::expected<ModelData, Error>
+// The files of a folder's entry, by the names the entry gives them.
+auto folderFiles(const std::filesystem::path& directory) -> ModelEntryFileReader
+{
+    return [directory](std::string_view name) { return readBytes(directory / utf8Path(std::string{ name })); };
+}
+
+// The model an entry holds, with its meshes and the bytes of its embedded images read through 'readFile' (in the
+// import cache their encoded bytes, whose pixels are in texture entries of their own, see ImportCache::loadTexture);
+// any failure makes the entry a miss.
+auto readModel(const ModelEntry& entry, const ModelEntryFileReader& readFile, std::uint64_t key) -> std::expected<ModelData, Error>
 {
     ModelData model{
         .name = entry.name,
@@ -524,7 +534,7 @@ auto readModel(const ModelEntry& entry, const std::filesystem::path& directory, 
         auto& mesh = model.meshes.emplace_back(ModelMesh{ .name = meshEntry.name });
         for (const auto& primitive : meshEntry.primitives)
         {
-            const auto bytes = readBytes(directory / primitive.blob);
+            const auto bytes = readFile(primitive.blob);
             if (!bytes)
                 return makeError(ErrorCode::FileNotFound, std::format("Missing mesh blob '{}'", primitive.blob));
             const auto header = readMeshBlobHeader(*bytes);
@@ -576,7 +586,7 @@ auto readModel(const ModelEntry& entry, const std::filesystem::path& directory, 
         // An external image is an asset of its own, not part of the entry.
         if (!image.embedded.empty())
         {
-            auto bytes = readBytes(directory / image.embedded);
+            auto bytes = readFile(image.embedded);
             if (!bytes)
                 return makeError(ErrorCode::FileNotFound, std::format("Missing image '{}'", image.embedded));
             out.encoded = std::move(*bytes);
@@ -828,6 +838,37 @@ auto dumpMesh(std::string& out, std::span<const std::byte> blob, const MeshBlobH
 }
 }
 
+auto modelEntryFiles(std::span<const std::byte> json, std::string_view name) -> std::expected<std::vector<std::string>, Error>
+{
+    const auto entry = parseEntry(json, name);
+    if (!entry)
+        return std::unexpected{ entry.error() };
+    std::vector<std::string> files;
+    for (const auto& mesh : entry->meshes)
+    {
+        for (const auto& primitive : mesh.primitives)
+            files.push_back(primitive.blob);
+    }
+    for (const auto& image : entry->images)
+    {
+        if (!image.embedded.empty())
+            files.push_back(image.embedded);
+    }
+    return files;
+}
+
+auto readModelEntry(std::span<const std::byte> json, std::string_view name, const ModelEntryFileReader& readFile) -> std::expected<ModelData, Error>
+{
+    const auto entry = parseEntry(json, name);
+    if (!entry)
+        return std::unexpected{ entry.error() };
+    std::uint64_t key{ 0 };
+    const auto* end = entry->key.data() + entry->key.size();
+    if (const auto [last, error] = std::from_chars(entry->key.data(), end, key, 16); error != std::errc{} || last != end || entry->key.size() != 16)
+        return makeError(ErrorCode::DecodeFailed, std::format("Cache entry '{}' has the key '{}', not 16 hex digits", name, entry->key));
+    return readModel(*entry, readFile, key);
+}
+
 auto importCacheKey(const ImportCacheKeyDesc& desc) -> std::uint64_t
 {
     auto* state = XXH3_createState();
@@ -914,7 +955,7 @@ auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSet
         const auto directory = m_directory / keyText(key);
         if (const auto entry = readEntry(directory); entry && entry->key == keyText(key))
         {
-            if (auto model = readModel(*entry, directory, key))
+            if (auto model = readModel(*entry, folderFiles(directory), key))
             {
                 touch(directory / usedFile);
                 touch(manifest);
