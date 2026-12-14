@@ -9,6 +9,23 @@ import aegis.ui;
 
 namespace aegis::ui
 {
+namespace
+{
+// Queues an upload through 'queue'. When the staging ring is full, submits what it holds, which frees space once the
+// GPU is done, and tries once more.
+auto queueUpload(rhi::Device& device, std::invocable auto queue) -> std::expected<void, rhi::Error>
+{
+    auto queued = queue();
+    if (queued || queued.error().code != rhi::ErrorCode::NotReady)
+        return queued;
+    if (auto flushed = device.flushUploads(); !flushed)
+        return std::unexpected{ flushed.error() };
+    return queue();
+}
+
+constexpr auto atlasState = rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
+}
+
 GlyphAtlasImages::~GlyphAtlasImages()
 {
     for (auto& [font, entry] : m_images)
@@ -47,12 +64,22 @@ auto GlyphAtlasImages::update(rhi::Device& device, std::span<const DrawList* con
             if (added)
                 entry.font = font;
             // A new image holds the whole atlas, so what changed before it doesn't matter.
-            const bool changed = atlas.takeChangedRegion().has_value();
+            const auto changed = atlas.takeChangedRegion();
             const bool grew = atlas.width() != entry.image.width || atlas.height() != entry.image.height;
-            if (!added && !changed && !grew)
+            if (added || grew)
+            {
+                if (auto done = upload(*font, entry); !done)
+                    return done;
+            }
+            else if (changed && !changed->isEmpty())
+            {
+                if (auto done = uploadRegion(*font, entry, *changed); !done)
+                    return done;
+            }
+            else
+            {
                 continue;
-            if (auto done = upload(*font, entry); !done)
-                return done;
+            }
             uploaded = true;
         }
     }
@@ -87,21 +114,9 @@ auto GlyphAtlasImages::upload(Font& font, Entry& entry) -> std::expected<void, r
         return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed,
             std::format("The {}x{} image of a glyph atlas", atlas.width(), atlas.height()), texture.error());
 
-    // A new image each time rather than an upload into the old one: a frame in flight may still sample that, and the
-    // upload's copy would race it. The old one is freed once the GPU is done with it.
+    // The old image, if any, is freed once the GPU is done with it.
     const auto pixels = std::as_bytes(atlas.pixels());
-    const auto finalState = rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
-    auto queued = m_device->upload(texture->image, pixels, false, finalState);
-    if (!queued && queued.error().code == rhi::ErrorCode::NotReady)
-    {
-        // The staging ring is full: submit what it holds, which frees space once the GPU is done, and try once more.
-        if (auto flushed = m_device->flushUploads(); !flushed)
-        {
-            rhi::freeTexture(*m_device, *texture);
-            return render_graph::makeError(flushed.error(), "Submitting uploads to make room for a glyph atlas");
-        }
-        queued = m_device->upload(texture->image, pixels, false, finalState);
-    }
+    auto queued = queueUpload(*m_device, [&] { return m_device->upload(texture->image, pixels, false, atlasState); });
     if (!queued)
     {
         rhi::freeTexture(*m_device, *texture);
@@ -114,6 +129,33 @@ auto GlyphAtlasImages::upload(Font& font, Entry& entry) -> std::expected<void, r
     free(entry);
     entry.texture = *texture;
     entry.image = AtlasImage{ .descriptor = *descriptor, .width = atlas.width(), .height = atlas.height() };
+    return {};
+}
+
+auto GlyphAtlasImages::uploadRegion(const Font& font, const Entry& entry, const AtlasRect& region) -> std::expected<void, render_graph::Error>
+{
+    const GlyphAtlas& atlas = font.atlas();
+    assert(region.x >= 0 && region.y >= 0 && region.x + region.width <= atlas.width() && region.y + region.height <= atlas.height() && "A changed region lies in its atlas");
+
+    // The region's rows, tightly packed.
+    const auto width = static_cast<std::size_t>(region.width);
+    const auto stride = static_cast<std::size_t>(atlas.width());
+    const auto pixels = std::as_bytes(atlas.pixels());
+    std::vector<std::byte> texels;
+    texels.reserve(width * static_cast<std::size_t>(region.height));
+    for (std::int32_t row = region.y; row < region.y + region.height; ++row)
+        std::ranges::copy(pixels.subspan(static_cast<std::size_t>(row) * stride + static_cast<std::size_t>(region.x), width), std::back_inserter(texels));
+
+    // Into the live image: the transition from the fragment reads orders the copy after those of the frames in flight,
+    // which went to the same queue before it, and the frame recorded next samples the new texels.
+    const rhi::ImageRegion target{
+        .offset = { static_cast<std::uint32_t>(region.x), static_cast<std::uint32_t>(region.y), 0 },
+        .extent = { static_cast<std::uint32_t>(region.width), static_cast<std::uint32_t>(region.height), 1 },
+    };
+    auto queued = queueUpload(*m_device, [&] { return m_device->uploadRegion(entry.texture.image, target, texels, atlasState, atlasState); });
+    if (!queued)
+        return render_graph::makeError(render_graph::ErrorCode::ResourceCreationFailed,
+            std::format("Uploading the {}x{} region at ({}, {}) of a glyph atlas", region.width, region.height, region.x, region.y), queued.error());
     return {};
 }
 

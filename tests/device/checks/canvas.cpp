@@ -36,6 +36,11 @@ constexpr float smallTextSize{ 16.0f };
 // A white box much larger than its clip: only the clip's part shows.
 constexpr ui::Rect clipRect{ .position = { 340.0f, 200.0f }, .size = { 110.0f, 80.0f } };
 constexpr ui::Rect clippedRect{ .position = { 320.0f, 180.0f }, .size = { 160.0f, 130.0f } };
+// A line added halfway through the run, of glyphs outside Latin-1 (which the font renders when it's made), so the atlas
+// changes after its image was uploaded.
+constexpr std::string_view lateText{ "ĀĒĪŌŪ āēīōū" };
+constexpr math::Float2 lateTextOrigin{ 24.0f, 270.0f };
+constexpr float lateTextSize{ 32.0f };
 
 auto sliceTexture(rhi::Device& device) -> std::expected<std::shared_ptr<assets::Texture>, std::string>
 {
@@ -228,6 +233,11 @@ auto checkPixels(std::span<const std::byte> pixels, rhi::Extent2D extent) -> std
     if (large < 1500 || small < 150 || small >= large)
         return std::unexpected{ std::format("The text lines have {} (large) and {} (small) white pixels, want over 1500 and over 150, fewer in the small one", large, small) };
 
+    // The late line, drawn from glyphs added to the atlas after its image was made.
+    const int late = image.countBright(lateTextOrigin.x, lateTextOrigin.y, lateTextOrigin.x + 280.0f, lateTextOrigin.y + lateTextSize * 1.3f, 220);
+    if (late < 300)
+        return std::unexpected{ std::format("The late text line has {} white pixels, want over 300", late) };
+
     // The clipped box: white inside its clip, the background where the box reaches past it.
     const float clipX = clipRect.position.x + clipRect.size.x * 0.5f;
     const float clipY = clipRect.position.y + clipRect.size.y * 0.5f;
@@ -312,6 +322,12 @@ auto runCanvas(const Options& options) -> int
             return 1;
         }
 
+        // Halfway through, a line of glyphs the atlas doesn't have yet: the atlas image must take only their region.
+        const std::uint32_t lateFrame = options.frames / 2;
+        const auto atlasBytes = static_cast<std::uint64_t>(font->atlas().width()) * static_cast<std::uint64_t>(font->atlas().height());
+        std::optional<ui::AtlasImage> imageBefore;
+        std::uint64_t bytesBefore{ 0 };
+
         std::uint32_t lastFrame{ 0 };
         for (std::uint32_t i = 0; i < options.frames; ++i)
         {
@@ -321,12 +337,36 @@ auto runCanvas(const Options& options) -> int
                 result = 1;
                 break;
             }
+            if (i == lateFrame)
+            {
+                imageBefore = atlases.find(*font);
+                bytesBefore = (*device)->queuedUploadBytes();
+                const auto late = ui::TextLayout::create(*font, { .text = std::string{ lateText }, .fontSize = lateTextSize });
+                list.addText(lateTextOrigin, late, font, lateTextSize, { 1.0f, 1.0f, 1.0f, 1.0f });
+            }
             const auto bound = source.bind(frame);
             if (auto prepared = (*graph)->prepare(); !prepared)
             {
                 std::println("Preparing a frame failed: {}", render_graph::describe(prepared.error()));
                 result = 1;
                 break;
+            }
+            if (i == lateFrame)
+            {
+                const auto imageAfter = atlases.find(*font);
+                const auto uploadedBytes = (*device)->queuedUploadBytes() - bytesBefore;
+                if (!imageBefore || !imageAfter || imageAfter->descriptor.index != imageBefore->descriptor.index)
+                {
+                    std::println("Canvas check failed: adding glyphs to the atlas made it a new image, want the region uploaded into the old one");
+                    result = 1;
+                    break;
+                }
+                if (uploadedBytes == 0 || uploadedBytes >= atlasBytes)
+                {
+                    std::println("Canvas check failed: adding glyphs uploaded {} bytes of the {}-byte atlas, want only their region", uploadedBytes, atlasBytes);
+                    result = 1;
+                    break;
+                }
             }
             auto rendered = renderer.renderFrame([&](const renderer::Renderer::FrameInfo& frameInfo) {
                 lastFrame = frameInfo.frameIndex;
@@ -384,7 +424,7 @@ auto runCanvas(const Options& options) -> int
                 }
                 else
                 {
-                    std::println("Canvas verified: a rounded box with a border and a shadow, a nine-slice box, two text sizes and a clipped box");
+                    std::println("Canvas verified: a rounded box with a border and a shadow, a nine-slice box, two text sizes, a line of glyphs added to the atlas as a region and a clipped box");
                 }
             }
         }

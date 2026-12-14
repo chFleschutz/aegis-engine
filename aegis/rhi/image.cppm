@@ -115,6 +115,16 @@ struct SubresourceFootprint
 
 export namespace aegis::rhi
 {
+/// @brief A box of texels in one subresource of an image: 'extent' texels from 'offset', in mip 'mip' of layer
+///        'layer'.
+struct ImageRegion
+{
+    Offset3D offset{};
+    Extent3D extent{ 1, 1, 1 };
+    std::uint32_t mip{ 0 };
+    std::uint32_t layer{ 0 };
+};
+
 class Image
 {
     friend Device;

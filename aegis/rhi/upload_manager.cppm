@@ -109,6 +109,18 @@ public:
     [[nodiscard]] auto upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips = false,
         std::optional<ResourceState> finalState = std::nullopt) -> std::expected<void, Error>;
 
+    /// @brief Stages 'data' and records a copy into 'region' of 'dst', keeping the rest of the image. Never blocks.
+    ///
+    /// 'data' holds the region's texels tightly packed, row by row. The batch transitions all of 'dst' from 'current',
+    /// the state the caller left it in (not ResourceState::unknown, which would discard the rest), to
+    /// ResourceState::copyDst, copies, and transitions it to 'finalState'.
+    ///
+    /// @return Same contract as the buffer overload: ErrorCode::NotReady means flush and retry.
+    ///         ErrorCode::InvalidArgument if 'region' is not in the image or 'data' does not match it
+    ///         (detail::planRegionUpload).
+    [[nodiscard]] auto uploadRegion(ImageHandle dst, const ImageRegion& region, std::span<const std::byte> data,
+        ResourceState current, ResourceState finalState) -> std::expected<void, Error>;
+
     /// @brief Submits the currently open batch and reclaims completed staging memory.
     /// @return The timeline value the submitted batch signals, or nullopt if nothing was submitted.
     ///         The queue's submit error if the submission failed; the batch is dropped then.
@@ -169,4 +181,13 @@ struct ImageUploadPlan
 ///         ErrorCode::FormatNotSupported if 'format' cannot be copied from a buffer.
 [[nodiscard]] auto planImageUpload(Extent3D extent, Format format, std::uint32_t mipLevels,
     std::uint32_t arrayLayers, bool generateMips, std::size_t dataSize) -> std::expected<ImageUploadPlan, Error>;
+
+/// @brief Plans an upload of 'dataSize' bytes into 'region' of an image, without a Device.
+/// @param mipLevels The image's mip count (resolved, not Image::fullMipChain).
+/// @return The copy, with bufferOffset relative to the staging allocation (copyAlignment).
+///         ErrorCode::InvalidArgument if 'region' is empty, names a mip or layer the image doesn't have or reaches past
+///         its mip, or 'dataSize' is not the region's tightly packed size; ErrorCode::FormatNotSupported if 'format'
+///         cannot be copied from a buffer.
+[[nodiscard]] auto planRegionUpload(Extent3D extent, Format format, std::uint32_t mipLevels, std::uint32_t arrayLayers,
+    const ImageRegion& region, std::size_t dataSize) -> std::expected<BufferImageCopy, Error>;
 }

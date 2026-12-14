@@ -529,7 +529,11 @@ auto toVulkanRegions(std::span<const BufferImageCopy> regions, vk::ImageAspectFl
                 .baseArrayLayer = region.baseArrayLayer,
                 .layerCount = region.arrayLayerCount,
             },
-            .imageOffset = vk::Offset3D{ 0, 0, 0 },
+            .imageOffset = vk::Offset3D{
+                static_cast<std::int32_t>(region.imageOffset.x),
+                static_cast<std::int32_t>(region.imageOffset.y),
+                static_cast<std::int32_t>(region.imageOffset.z),
+            },
             .imageExtent = toVulkan(region.extent),
         };
     });

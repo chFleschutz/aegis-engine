@@ -371,6 +371,16 @@ auto Device::upload(ImageHandle dst, std::span<const std::byte> data, bool gener
     return uploaded;
 }
 
+auto Device::uploadRegion(ImageHandle dst, ImageRegion region, std::span<const std::byte> data,
+    ResourceState current, ResourceState finalState) -> std::expected<void, Error>
+{
+    m_mainThread.assertSameThread();
+    auto uploaded = m_uploadManager->uploadRegion(dst, region, data, current, finalState);
+    if (uploaded)
+        m_queuedUploadBytes += data.size();
+    return uploaded;
+}
+
 auto Device::flushUploads() -> std::expected<std::optional<TimelineValue>, Error>
 {
     m_mainThread.assertSameThread();

@@ -279,8 +279,17 @@ public:
     [[nodiscard]] auto upload(ImageHandle dst, std::span<const std::byte> data, bool generateMips = false,
         std::optional<ResourceState> finalState = std::nullopt) -> std::expected<void, Error>;
 
-    /// @brief The bytes queued through upload since the device was created: the sum of the 'data' sizes of the uploads
-    ///        that returned success. A caller that spreads its uploads over frames reads it before and after a step
+    /// @brief Stages 'data', the texels of 'region' tightly packed, and records a copy into that region of the live
+    ///        image 'dst', which keeps the rest of its texels. Never blocks.
+    /// @param current The state 'dst' is in when the batch runs (rhi doesn't track image states); the batch leaves it
+    ///        in 'finalState'. See UploadManager::uploadRegion.
+    /// @return ErrorCode::NotReady if the staging ring cannot fit it right now: flushUploads() and retry.
+    ///         ErrorCode::InvalidArgument for a region outside the image, or data that does not match it.
+    [[nodiscard]] auto uploadRegion(ImageHandle dst, ImageRegion region, std::span<const std::byte> data,
+        ResourceState current, ResourceState finalState) -> std::expected<void, Error>;
+
+    /// @brief The bytes queued through upload and uploadRegion since the device was created: the sum of the 'data' sizes
+    ///        of the uploads that returned success. A caller that spreads its uploads over frames reads it before and after a step
     ///        (the asset library's upload budget); flushUploads doesn't reset it.
     [[nodiscard]] auto queuedUploadBytes() const noexcept -> std::uint64_t { return m_queuedUploadBytes; }
 
