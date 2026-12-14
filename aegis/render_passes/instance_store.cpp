@@ -19,7 +19,73 @@ auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 
 auto worldBounds(const Instance& instance) -> assets::BoundingSphere
 {
+    if (instance.skeleton && instance.palette.size() == instance.skeleton->joints.size())
+    {
+        if (const auto skinned = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton))
+            return detail::worldBoundingSphere(instance.model, *skinned);
+    }
     return detail::worldBoundingSphere(instance.model, instance.mesh ? instance.mesh->bounds() : assets::BoundingSphere{});
+}
+
+// The point 'rows' (detail::toModelRows) moves 'point' to.
+auto transformPoint(const math::Float3x4& rows, const math::Float3& point) -> math::Float3
+{
+    const math::Float4 homogeneous{ point, 1.0f };
+    return { math::dot(rows.row(0), homogeneous), math::dot(rows.row(1), homogeneous), math::dot(rows.row(2), homogeneous) };
+}
+
+// The longest column of the 3x3 part of 'rows': how much it grows a sphere's radius at most.
+auto largestScale(const math::Float3x4& rows) -> float
+{
+    const math::Float3x3 linear{ rows };
+    return std::max({ math::length(linear.column(0)), math::length(linear.column(1)), math::length(linear.column(2)) });
+}
+}
+
+namespace detail
+{
+auto jointPalette(std::span<const math::Float4x4> joints, const assets::Skeleton& skeleton) -> std::vector<math::Float3x4>
+{
+    assert(joints.size() == skeleton.joints.size() && "A joint palette needs one matrix per joint");
+    std::vector<math::Float3x4> palette;
+    palette.reserve(joints.size());
+    for (std::size_t joint = 0; joint < joints.size(); ++joint)
+        palette.push_back(toModelRows(joints[joint] * skeleton.joints[joint].inverseBind));
+    return palette;
+}
+
+auto skinnedBoundingSphere(std::span<const math::Float3x4> palette, const assets::Skeleton& skeleton)
+    -> std::optional<assets::BoundingSphere>
+{
+    assert(palette.size() == skeleton.joints.size() && "A skinned instance's palette needs one matrix per joint");
+
+    // The joints' spheres, then a sphere around them, centred in their box.
+    std::vector<assets::BoundingSphere> spheres;
+    spheres.reserve(palette.size());
+    math::Float3 low{ std::numeric_limits<float>::max() };
+    math::Float3 high{ std::numeric_limits<float>::lowest() };
+    for (std::size_t index = 0; index < palette.size(); ++index)
+    {
+        const auto& joint = skeleton.joints[index];
+        if (joint.radius <= 0.0f)
+            continue;
+        // The joint's bind position is where the inverse of its inverse bind matrix puts the origin.
+        const math::Float3 bindPosition{ math::affineInverse(joint.inverseBind).column(3) };
+        const assets::BoundingSphere sphere{
+            .center = transformPoint(palette[index], bindPosition),
+            .radius = joint.radius * largestScale(palette[index]),
+        };
+        low = math::min(low, sphere.center - math::Float3{ sphere.radius });
+        high = math::max(high, sphere.center + math::Float3{ sphere.radius });
+        spheres.push_back(sphere);
+    }
+    if (spheres.empty())
+        return std::nullopt;
+
+    assets::BoundingSphere bounds{ .center = (low + high) * 0.5f, .radius = 0.0f };
+    for (const auto& sphere : spheres)
+        bounds.radius = std::max(bounds.radius, math::length(sphere.center - bounds.center) + sphere.radius);
+    return bounds;
 }
 }
 
@@ -43,6 +109,7 @@ auto InstanceStore::add(Instance instance, const assets::MaterialVariant& varian
     }
 
     instance.previousModel = instance.model;
+    instance.previousPalette = instance.palette;
     joinBatch(id, instance, *batch);
     addMaterial(instance.material, variant);
     const auto transform = detail::toGpuTransform(instance.model);
@@ -95,6 +162,23 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
     {
         current.mesh = std::move(instance.mesh);
         markDirty(set(dynamic).dirty, position);
+        boundsChanged = true;
+    }
+    if (instance.skeleton != current.skeleton)
+    {
+        current.skeleton = std::move(instance.skeleton);
+        markDirty(set(dynamic).dirty, position);
+        boundsChanged = true;
+    }
+    if (instance.palette != current.palette)
+    {
+        // previousPalette stays the palette of the frame's start until endFrame, unless the palette has another size
+        // now (another skeleton): that one has no motion.
+        current.palette = std::move(instance.palette);
+        if (current.previousPalette.size() != current.palette.size())
+            current.previousPalette = current.palette;
+        markDirty(set(dynamic).dirty, position);
+        m_moved.push_back(id);
         boundsChanged = true;
     }
     if (!detail::sameModel(instance.model, current.model))
@@ -240,9 +324,10 @@ auto InstanceStore::endFrame() noexcept -> void
         const auto [dynamic, position] = location(id);
         auto& target = set(dynamic);
         auto& instance = target.instances[position];
-        if (detail::sameModel(instance.previousModel, instance.model))
+        if (detail::sameModel(instance.previousModel, instance.model) && instance.previousPalette == instance.palette)
             continue;
         instance.previousModel = instance.model;
+        instance.previousPalette = instance.palette;
         markDirty(target.dirty, position);
     }
     m_moved.clear();
@@ -255,7 +340,10 @@ auto InstanceStore::markAllDirty() noexcept -> void
     for (auto* target : { &m_static, &m_dynamic })
     {
         for (auto& instance : target->instances)
+        {
             instance.previousModel = instance.model;
+            instance.previousPalette = instance.palette;
+        }
     }
     m_moved.clear();
 }

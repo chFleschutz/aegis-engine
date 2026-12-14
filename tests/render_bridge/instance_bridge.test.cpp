@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.animation;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.render_bridge;
@@ -232,6 +233,44 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.disconnect();
         CHECK(!scene.has<aegis::RenderInstance>(entity));
         CHECK(store.instanceCount() == 0);
+    }
+
+    TEST_CASE("a skinned mesh renderer carries a SkinnedRenderInstance while it exists and until disconnect")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        const auto before = scene.create();
+        scene.add<aegis::animation::SkinnedMeshRenderer>(before);
+        bridge.connect(scene);
+        CHECK(scene.has<aegis::SkinnedRenderInstance>(before));
+
+        const auto after = scene.create();
+        scene.add<aegis::animation::SkinnedMeshRenderer>(after);
+        CHECK(scene.has<aegis::SkinnedRenderInstance>(after));
+        scene.remove<aegis::animation::SkinnedMeshRenderer>(after);
+        CHECK(!scene.has<aegis::SkinnedRenderInstance>(after));
+
+        bridge.disconnect();
+        CHECK(!scene.has<aegis::SkinnedRenderInstance>(before));
+    }
+
+    TEST_CASE("a skinned mesh renderer without a mesh, material or built pose adds no instance")
+    {
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+
+        // A Pose entity (with the GlobalTransform every entity has) whose pose was never built, as no AnimationSystem
+        // ran, and a renderer naming it.
+        const auto rig = scene.create();
+        scene.add<aegis::animation::Pose>(rig);
+        const auto body = scene.create();
+        scene.add<aegis::animation::SkinnedMeshRenderer>(body).pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
+        bridge.sync();
+        CHECK(store.instanceCount() == 0);
+        CHECK(!scene.get<aegis::SkinnedRenderInstance>(body).id);
     }
 
     TEST_CASE("a disconnected bridge no longer reports changes")

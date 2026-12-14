@@ -9,7 +9,11 @@ target_link_libraries(
         aegis-render-passes # FrameScene and InstanceStore
         aegis-world
         EnTT::EnTT # Follows the world's component signals
-    PRIVATE aegis-core aegis-math aegis-rhi
+    PRIVATE
+        aegis-animation # SkinnedMeshRenderer and the Pose it reads
+        aegis-core
+        aegis-math
+        aegis-rhi
 )
 target_sources(
     aegis-render-bridge

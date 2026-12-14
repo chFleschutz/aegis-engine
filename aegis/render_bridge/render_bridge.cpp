@@ -9,6 +9,7 @@ module;
 
 module aegis.render_bridge;
 import std;
+import aegis.animation;
 import aegis.assets;
 import aegis.core;
 import aegis.math;
@@ -50,10 +51,15 @@ auto InstanceBridge::connect(world::Registry& registry) -> void
 
     for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
         registry.getOrAdd<RenderInstance>(world::Entity{ entity }) = {};
+    for (auto&& [entity, renderer] : registry.view<animation::SkinnedMeshRenderer>().each())
+        registry.getOrAdd<SkinnedRenderInstance>(world::Entity{ entity }) = {};
 
     registry.onConstruct<MeshRenderer>().connect<&InstanceBridge::onRendererConstruct>(this);
     registry.onDestroy<MeshRenderer>().connect<&InstanceBridge::onRendererDestroy>(this);
     registry.onDestroy<RenderInstance>().connect<&InstanceBridge::onInstanceDestroy>(this);
+    registry.onConstruct<animation::SkinnedMeshRenderer>().connect<&InstanceBridge::onSkinnedConstruct>(this);
+    registry.onDestroy<animation::SkinnedMeshRenderer>().connect<&InstanceBridge::onSkinnedDestroy>(this);
+    registry.onDestroy<SkinnedRenderInstance>().connect<&InstanceBridge::onSkinnedInstanceDestroy>(this);
     registry.onConstruct<DynamicTag>().connect<&InstanceBridge::onDynamicConstruct>(this);
     registry.onDestroy<DynamicTag>().connect<&InstanceBridge::onDynamicDestroy>(this);
     registry.invalidateStatic();
@@ -67,6 +73,9 @@ auto InstanceBridge::disconnect() -> void
     m_registry->onConstruct<MeshRenderer>().disconnect(this);
     m_registry->onDestroy<MeshRenderer>().disconnect(this);
     m_registry->onDestroy<RenderInstance>().disconnect(this);
+    m_registry->onConstruct<animation::SkinnedMeshRenderer>().disconnect(this);
+    m_registry->onDestroy<animation::SkinnedMeshRenderer>().disconnect(this);
+    m_registry->onDestroy<SkinnedRenderInstance>().disconnect(this);
     m_registry->onConstruct<DynamicTag>().disconnect(this);
     m_registry->onDestroy<DynamicTag>().disconnect(this);
 
@@ -76,6 +85,11 @@ auto InstanceBridge::disconnect() -> void
         tracked.push_back(entity);
     for (const auto entity : tracked)
         m_registry->remove<RenderInstance>(world::Entity{ entity });
+    tracked.clear();
+    for (auto&& [entity, instance] : m_registry->view<SkinnedRenderInstance>().each())
+        tracked.push_back(entity);
+    for (const auto entity : tracked)
+        m_registry->remove<SkinnedRenderInstance>(world::Entity{ entity });
     m_store.clear();
     m_dirty.clear();
     m_registry = nullptr;
@@ -126,6 +140,8 @@ auto InstanceBridge::sync() -> void
     auto dynamics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform, DynamicTag>();
     for (auto&& [entity, instance, renderer, transform] : dynamics.each())
         refresh(instance, renderer, transform, true);
+    for (auto&& [entity, instance] : m_registry->view<SkinnedRenderInstance>().each())
+        refreshSkinned(instance, entity);
 
     if (auto synced = m_store.syncVariants(); !synced)
         warnOnce(synced.error());
@@ -153,21 +169,54 @@ auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& rende
             return;
     }
 
-    const auto variant = renderer.material->variant();
+    store(instance.id,
+        render_passes::Instance{
+            .model = model,
+            .mesh = renderer.mesh.shared(),
+            .material = renderer.material.shared(),
+        },
+        renderer.material->variant(), dynamic);
+}
 
-    render_passes::Instance drawn{
-        .model = model,
-        .mesh = renderer.mesh.shared(),
-        .material = renderer.material.shared(),
-    };
-    std::expected<void, render_graph::Error> stored;
-    if (instance.id)
+auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entity entity) -> void
+{
+    const auto& renderer = m_registry->get<animation::SkinnedMeshRenderer>(world::Entity{ entity });
+    const auto poseEntity = m_registry->find(renderer.pose);
+    const auto* pose = poseEntity && m_registry->has<animation::Pose, GlobalTransform>(poseEntity)
+                           ? &m_registry->get<animation::Pose>(poseEntity)
+                           : nullptr;
+    // A pose is built for its skeleton by the AnimationSystem's update, before the sync.
+    const bool posed = pose && pose->builtFor && pose->matrices.size() == pose->builtFor->joints.size();
+    if (!renderer.mesh || !renderer.material || !posed)
     {
-        stored = m_store.update(*instance.id, std::move(drawn), variant);
+        if (instance.id)
+            m_store.remove(*instance.id);
+        instance.id.reset();
+        return;
+    }
+
+    store(instance.id,
+        render_passes::Instance{
+            .model = render_passes::detail::toModelRows(m_registry->get<GlobalTransform>(poseEntity).matrix),
+            .mesh = renderer.mesh.shared(),
+            .material = renderer.material.shared(),
+            .skeleton = pose->builtFor,
+            .palette = render_passes::detail::jointPalette(pose->matrices, *pose->builtFor),
+        },
+        renderer.material->variant(), true);
+}
+
+auto InstanceBridge::store(std::optional<render_passes::InstanceId>& id, render_passes::Instance drawn,
+    const assets::MaterialVariant& variant, bool dynamic) -> void
+{
+    std::expected<void, render_graph::Error> stored;
+    if (id)
+    {
+        stored = m_store.update(*id, std::move(drawn), variant);
     }
     else if (auto added = m_store.add(std::move(drawn), variant, dynamic))
     {
-        instance.id = *added;
+        id = *added;
     }
     else
     {
@@ -218,6 +267,24 @@ auto InstanceBridge::onRendererDestroy(entt::registry& registry, entt::entity en
 auto InstanceBridge::onInstanceDestroy(entt::registry& registry, entt::entity entity) -> void
 {
     if (const auto& id = registry.get<RenderInstance>(entity).id)
+        m_store.remove(*id);
+}
+
+auto InstanceBridge::onSkinnedConstruct(entt::registry& registry, entt::entity entity) -> void
+{
+    // Dynamic: the next sync() adds it, as every sync reads it.
+    registry.emplace<SkinnedRenderInstance>(entity);
+}
+
+auto InstanceBridge::onSkinnedDestroy(entt::registry& registry, entt::entity entity) -> void
+{
+    // Removing it removes the instance (onSkinnedInstanceDestroy), as for a MeshRenderer.
+    registry.remove<SkinnedRenderInstance>(entity);
+}
+
+auto InstanceBridge::onSkinnedInstanceDestroy(entt::registry& registry, entt::entity entity) -> void
+{
+    if (const auto& id = registry.get<SkinnedRenderInstance>(entity).id)
         m_store.remove(*id);
 }
 
