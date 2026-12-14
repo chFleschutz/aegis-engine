@@ -109,8 +109,10 @@ public:
     [[nodiscard]] auto mouseFilter() const -> MouseFilter { return m_mouseFilter; }
     void setMouseFilter(MouseFilter filter) { m_mouseFilter = filter; }
 
-    // Whether the control can take the focus, by a click or by Tab: a rule of its control type. No by default.
-    [[nodiscard]] virtual auto focusable() const -> bool { return false; }
+    // What gives the control the focus: a click, Tab, or nothing. None by default; Button, CheckBox and Slider start
+    // with All.
+    [[nodiscard]] auto focusMode() const -> FocusMode { return m_focusMode; }
+    void setFocusMode(FocusMode mode) { m_focusMode = mode; }
 
     // Whether the control places its children itself (a container), so their anchors and offsets are ignored: a rule
     // of its control type. No by default; Row, Column, Grid, Margin and Center say yes.
@@ -286,6 +288,7 @@ private:
     bool m_visible{ true };
     bool m_disabled{ false };
     MouseFilter m_mouseFilter{ MouseFilter::Ignore };
+    FocusMode m_focusMode{ FocusMode::None };
     Sides m_anchors;
     Sides m_offsets;
     math::Float2 m_customMinimumSize;

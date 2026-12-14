@@ -10,7 +10,7 @@ export namespace aegis::ui
 {
 // The base of the controls a press activates (Button, CheckBox): an abstract control with one line of text. It is
 // activated when the primary button goes down and up on it, or by Enter or Space while it has the focus; a press
-// dragged off it is released over it to count. It is focusable and starts with mouse filter Stop. It is not
+// dragged off it is released over it to count. It starts with focus mode All and mouse filter Stop. It is not
 // registered, so a UI document can't hold one, and its theme type is its derived control's.
 class BaseButton : public Control
 {
@@ -18,8 +18,6 @@ public:
     // UTF-8, one line.
     [[nodiscard]] auto text() const -> const std::string& { return m_text; }
     void setText(std::string text) { m_text = std::move(text); }
-
-    [[nodiscard]] auto focusable() const -> bool override { return true; }
 
 protected:
     BaseButton();
@@ -99,8 +97,8 @@ private:
 // minimum and the maximum, and emits ValueChanged when the value changes; the setters take any value.
 // It draws its theme's `slider` style box as a track of the `trackHeight` constant across its middle, the
 // `grabberArea` style box over the track's part up to the value, and the `grabber` style box as a square of the
-// `grabberSize` constant at the value, the `focus` style box on top while it has the focus. It is focusable and starts
-// with mouse filter Stop.
+// `grabberSize` constant at the value, the `focus` style box on top while it has the focus. It starts with focus mode
+// All and mouse filter Stop.
 class Slider : public Control
 {
 public:
@@ -120,7 +118,6 @@ public:
     // The value's place between the minimum and the maximum, from 0 to 1; 0 when the maximum is not above the minimum.
     [[nodiscard]] auto ratio() const -> float;
 
-    [[nodiscard]] auto focusable() const -> bool override { return true; }
     [[nodiscard]] auto themeType() const -> std::string_view override { return "Slider"; }
     void draw(DrawList& list) const override;
 

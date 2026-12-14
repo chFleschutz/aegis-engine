@@ -41,6 +41,7 @@ void drawFocus(const Control& control, DrawList& list)
 BaseButton::BaseButton()
 {
     setMouseFilter(MouseFilter::Stop);
+    setFocusMode(FocusMode::All);
 }
 
 BaseButton::BaseButton(std::string text) :
@@ -161,6 +162,7 @@ void CheckBox::activate(std::vector<ControlEvent>& events)
 Slider::Slider()
 {
     setMouseFilter(MouseFilter::Stop);
+    setFocusMode(FocusMode::All);
 }
 
 auto Slider::ratio() const -> float

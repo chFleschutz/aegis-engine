@@ -275,7 +275,7 @@ TEST_SUITE("ui::ControlTree input")
         ControlTree tree = makeTree();
         Control& root = tree.root();
         auto& first = placed(root.emplaceChild<Button>("A"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
-        placed(root.emplaceChild<Label>("Not focusable"), 9, 0.0f, 30.0f, 50.0f, 20.0f);
+        placed(root.emplaceChild<Label>("Focus mode None"), 9, 0.0f, 30.0f, 50.0f, 20.0f);
         auto& column = root.emplaceChild<Column>();
         auto& second = column.emplaceChild<Slider>();
         auto& disabled = column.emplaceChild<Button>("Disabled");
@@ -304,7 +304,7 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.focused() == &second);
     }
 
-    TEST_CASE("Shift+Tab with no focus focuses the last focusable control")
+    TEST_CASE("Shift+Tab with no focus focuses the last control of focus mode All")
     {
         ControlTree tree = makeTree();
         placed(tree.root().emplaceChild<Button>("A"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
@@ -314,7 +314,7 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.focused() == &last);
     }
 
-    TEST_CASE("Tab with nothing focusable leaves the keyboard to the game")
+    TEST_CASE("Tab with no control of focus mode All leaves the keyboard to the game")
     {
         ControlTree tree = makeTree();
         placed(tree.root().emplaceChild<Label>("Score"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
@@ -341,7 +341,7 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.handleInput(keys(InputKey::Space)).events == std::vector{ pressedEvent(2) });
     }
 
-    TEST_CASE("a click focuses a focusable control and a click elsewhere clears the focus")
+    TEST_CASE("a click focuses a control of focus mode All and a click on no hit target clears the focus")
     {
         ControlTree tree = makeTree();
         auto& button = placed(tree.root().emplaceChild<Button>("Play"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
@@ -351,10 +351,87 @@ TEST_SUITE("ui::ControlTree input")
 
         static_cast<void>(click(tree, 50.0f, 30.0f));
         CHECK(button.hasFocus());
-        static_cast<void>(click(tree, 250.0f, 30.0f)); // A hit target that is not focusable
-        CHECK(tree.focused() == nullptr);
-        static_cast<void>(click(tree, 50.0f, 30.0f));
+        static_cast<void>(click(tree, 250.0f, 30.0f)); // A hit target of focus mode None keeps the focus where it was
+        CHECK(button.hasFocus());
         static_cast<void>(click(tree, 500.0f, 500.0f)); // Nothing
+        CHECK(tree.focused() == nullptr);
+    }
+
+    TEST_CASE("a Button of focus mode None is pressed by a click without taking the focus")
+    {
+        ControlTree tree = makeTree();
+        auto& button = placed(tree.root().emplaceChild<Button>("Jump"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
+        CHECK(button.focusMode() == FocusMode::All);
+        button.setFocusMode(FocusMode::None);
+        layout(tree);
+
+        const InputResult pressed = tree.handleInput(press(50.0f, 30.0f));
+        CHECK(pressed.pointerConsumed);
+        CHECK_FALSE(pressed.keyboardConsumed);
+        const InputResult released = tree.handleInput(release(50.0f, 30.0f));
+        CHECK(released.events == std::vector{ pressedEvent(2) });
+        CHECK_FALSE(released.keyboardConsumed);
+        CHECK(tree.focused() == nullptr);
+        // The tree leaves the keyboard to the game: no Tab stop, Enter presses nothing, Escape is no Cancel
+        const InputResult typed = tree.handleInput(keys(InputKey::Tab | InputKey::Enter | InputKey::Escape));
+        CHECK(typed.events.empty());
+        CHECK_FALSE(typed.keyboardConsumed);
+        CHECK(tree.focused() == nullptr);
+    }
+
+    TEST_CASE("a control of focus mode Click takes the focus by a click and Tab skips it")
+    {
+        ControlTree tree = makeTree();
+        auto& first = placed(tree.root().emplaceChild<Button>("A"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
+        auto& clicked = placed(tree.root().emplaceChild<Slider>(), 3, 0.0f, 30.0f, 50.0f, 20.0f);
+        clicked.setFocusMode(FocusMode::Click);
+        auto& last = placed(tree.root().emplaceChild<CheckBox>("C"), 4, 0.0f, 60.0f, 50.0f, 20.0f);
+        layout(tree);
+
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &first);
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &last);
+
+        static_cast<void>(click(tree, 25.0f, 40.0f));
+        CHECK(tree.focused() == &clicked);
+        CHECK(tree.handleInput(keys(InputKey::Right)).keyboardConsumed);
+        // Tab moves on from it in tree order, and Shift+Tab back
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &last);
+        static_cast<void>(click(tree, 25.0f, 40.0f));
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab, true)));
+        CHECK(tree.focused() == &first);
+    }
+
+    TEST_CASE("Tab cycles only the controls of focus mode All")
+    {
+        ControlTree tree = makeTree();
+        Control& root = tree.root();
+        auto& first = placed(root.emplaceChild<Button>("A"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
+        placed(root.emplaceChild<Button>("None"), 3, 0.0f, 30.0f, 50.0f, 20.0f).setFocusMode(FocusMode::None);
+        placed(root.emplaceChild<Slider>(), 4, 0.0f, 60.0f, 50.0f, 20.0f).setFocusMode(FocusMode::Click);
+        auto& panel = placed(root.emplaceChild<Box>(), 5, 0.0f, 90.0f, 50.0f, 20.0f);
+        panel.setFocusMode(FocusMode::All); // Any control takes the focus by its mode
+        layout(tree);
+
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &first);
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &panel);
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        CHECK(tree.focused() == &first);
+    }
+
+    TEST_CASE("a focused control whose focus mode becomes None loses the focus")
+    {
+        ControlTree tree = makeTree();
+        auto& button = placed(tree.root().emplaceChild<Button>("A"), 2, 0.0f, 0.0f, 50.0f, 20.0f);
+        layout(tree);
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        REQUIRE(button.hasFocus());
+        button.setFocusMode(FocusMode::None);
+        CHECK_FALSE(tree.handleInput(InputFrame{}).keyboardConsumed);
         CHECK_FALSE(button.hasFocus());
     }
 

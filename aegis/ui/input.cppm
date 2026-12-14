@@ -42,4 +42,12 @@ enum class MouseFilter : std::uint8_t
     Stop,   // A hit target: it takes the pointer, and the controls below it and the game don't see it
     Ignore, // The pointer passes to the controls below it, and past the UI to the game
 };
+
+// What gives a control the focus (the glossary's Focus mode), as Godot's Control.focus_mode.
+enum class FocusMode : std::uint8_t
+{
+    None,  // Never takes the focus: a press presses it and leaves the focus where it was
+    Click, // Takes the focus when the primary button goes down on it; Tab skips it
+    All,   // Takes the focus by a click and by Tab
+};
 }
