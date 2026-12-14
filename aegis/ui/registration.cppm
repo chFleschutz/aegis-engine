@@ -71,6 +71,16 @@ struct aegis::reflect::EnumNames<aegis::ui::MouseFilter>
     });
 };
 
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::FocusMode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::FocusMode>>({
+        { "None", aegis::ui::FocusMode::None },
+        { "Click", aegis::ui::FocusMode::Click },
+        { "All", aegis::ui::FocusMode::All },
+    });
+};
+
 export namespace aegis::ui
 {
 // Creates a control of a registered type; registerControl attaches it to the type's TypeInfo. (TypeInfo::construct
@@ -107,7 +117,7 @@ void addSideFields(reflect::TypeBuilder<T>& builder, std::string_view prefix, Ge
     }
 }
 
-// Registers Control's own fields on a control type's builder: its visibility, whether it is disabled, its mouse filter,
+// Registers Control's own fields on a control type's builder: its visibility, whether it is disabled, its mouse filter, focus mode,
 // anchors, offsets, custom minimum size, size flags, stretch ratio, clipping and theme. The name and the control ID are the control's identity, not fields.
 template<std::derived_from<Control> T>
 void addControlFields(reflect::TypeBuilder<T>& builder)
@@ -126,6 +136,11 @@ void addControlFields(reflect::TypeBuilder<T>& builder)
         [](const T& control) { return control.mouseFilter(); },
         [](T& control, MouseFilter filter) { control.setMouseFilter(filter); },
         { .tooltip = "Stop takes the pointer over its rectangle; Ignore lets it pass to the controls below and the game", .group = "Input" });
+    builder.property(
+        "focusMode",
+        [](const T& control) { return control.focusMode(); },
+        [](T& control, FocusMode mode) { control.setFocusMode(mode); },
+        { .tooltip = "What gives it the focus: All a click and Tab, Click a click only, None nothing", .group = "Input" });
     addSideFields(
         builder, "anchor",
         [](const T& control) { return control.anchors(); },
