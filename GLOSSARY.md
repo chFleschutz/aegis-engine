@@ -19,7 +19,7 @@ The thread that creates the `Device` and runs the frame loop; the only thread th
 _Avoid_: render thread, owner thread
 
 **Job**:
-A piece of CPU work the engine's job system runs on a worker thread; it touches no device, asset slot or profiler.
+A piece of CPU work the engine's job system runs, on a worker thread or on the thread that waits for it; it touches no device, asset slot or profiler.
 _Avoid_: task, work item
 
 **Log subject**:
