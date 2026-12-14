@@ -471,9 +471,12 @@ from `shaders/`), C++ scripts (attached by registered name).
 - **Import** (CPU, no rhi, no scene): source bytes → `ImageData`, `ModelData`. Tested with doctest.
 - **Database** (CPU, development builds): scans the project and engine content, owns sidecars, the
   index and the import cache.
+- **Store** (`assets::AssetStore`, `aegis.assets.data`): where the library finds an asset by ID and reads
+  its imported data (`ModelData`, `TextureData`, audio bytes) and its native files' bytes. The development
+  store (`assets::ProjectStore`) is the database plus the import cache; a shipped game's is the pak (#747).
 - **Library** (`AssetLibrary`, runtime): `load<T>(AssetId)` → `AssetRef<T>`, deduplicated by ID,
-  creating GPU objects from imported data. Its source is the project (importing on a miss) or, in a
-  shipped game, the pak.
+  creating GPU objects from imported data. It reads every asset through its store: the project
+  (importing on a miss) or, in a shipped game, the pak.
 
 **`AssetRef<T>`**, not `AssetHandle` (`…Handle` means a pooled rhi resource): the ID plus a shared
 slot `{state, T}`, pending, ready or failed. The serializer writes only the ID, and the cook step finds
@@ -495,9 +498,17 @@ slot; a **request** returns at once and the asset is **published** into its slot
 
 - **Where things live:** `aegis::AssetLibrary` (`aegis/asset_library/asset_library.*`, target
   `aegis-asset-library`) loads assets by `AssetId` and caches them by ID; components store
-  `AssetRef<T>` (`MeshRenderer`, `Sky`). It scans two roots through `assets::AssetDatabase`: the project
-  content (`paths::projectContent`, the samples for now, the only project folder scanned; dot-files and
-  dot-folders are skipped) and the engine content (named in code as `assets::engine::white`, ...).
+  `AssetRef<T>` (`MeshRenderer`, `Sky`). It finds and reads assets through its `assets::AssetStore`
+  (`AssetLibrary::store()`), by default the development store (`assets::ProjectStore`, `AssetLibrary::projectStore()`),
+  whose `assets::AssetDatabase` scans two roots: the project content (`paths::projectContent`, the samples for now, the
+  only project folder scanned; dot-files and dot-folders are skipped; `AssetStore::projectRoot`) and the engine content
+  (named in code as `assets::engine::white`, ...; `AssetStore::engineRoot`). Nothing but the development store and the
+  editor reads an asset's file by its path or uses the `ImportCache`: native files are read with `AssetLibrary::read(id)`
+  (`AssetStore::read`), the material templates by their IDs (`loadEngineTemplates`), and the UI's default font is the
+  engine's font asset (`assets::engine::defaultFont`), which the engine gives `ui::ControlTree::setDefaultFont`. The
+  editor's operations (rescan, `addFile`, a model's new parts, sidecar writes, a model's dependencies for hot reload,
+  `--dump-asset`'s `ProjectStore::dump`) are the development store's: with another store (`AssetLibrary::create(store)`)
+  `projectStore()` is null, `rescan` and `addFile` fail with `Unsupported`, and the rest do nothing.
 - **Asset types and their loaders:** each asset type (a C++ type with `static constexpr std::string_view
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
   (`aegis/asset_library/asset_cache.cppm`): `load` makes the asset from its ID, `fallback` is what a failed one
@@ -514,8 +525,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
   of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
   default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`, the
-  GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the import cache, decoding) on copies of the
-  entry, its path and a model's sidecar, and never calls the device, fills a slot or writes the database or a
+  GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
+  entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
@@ -592,12 +603,13 @@ slot; a **request** returns at once and the asset is **published** into its slot
   synchronously.
   `aegis-test --hot-reload` checks it on a temporary project.
 - **Testing it:** `AssetLibrary::create(sources)` makes a library with no device: scene files, audio clips and a
-  game's types load as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
+  game's types load as usual, the GPU types fail with no fallback. `AssetLibrary::create(store)` makes one on another
+  store (the tests' `MemoryStore`). `tests/asset_library/asset_library.test.cpp`
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
   `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
   goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
 - **Two modules, two targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
-  the CPU side: IDs, the database, sidecars, importers, the import cache, material template files, the loaded
+  the CPU side: IDs, the asset store and the development store, the database, sidecars, importers, the import cache, material template files, the loaded
   `Model` and their data. It imports `aegis.rhi.types` (target `aegis-rhi-types`), never `aegis.rhi`, so rhi
   edits don't rebuild it and it links no GPU library. `aegis.assets` (`aegis/assets/`, `aegis-assets`)
   re-exports it and adds what needs a device (`Texture`, `StaticMesh`, `Material`, the loader). New code that

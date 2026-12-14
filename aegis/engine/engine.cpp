@@ -355,58 +355,15 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     if (!id)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--dump-asset needs an asset ID (16 lowercase hex digits), got '{}'", desc.dumpAsset)) };
 
+    // The development store, scanned as the library's but writing nothing: no sidecars, no evicted entries
     const auto sources = assetSources(desc);
-    const auto database = assets::AssetDatabase::scan({
-        .roots = { { paths::projectContent(sources.project) }, { sources.engineContent, true } },
-        .indexFile = sources.indexFile,
+    const auto store = assets::ProjectStore::open({
+        .scan = { .roots = { { paths::projectContent(sources.project) }, { sources.engineContent, true } }, .indexFile = sources.indexFile },
+        .importCache = sources.importCache,
     });
-    if (!database)
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to scan the assets: {}", assets::describe(database.error()))) };
-    const auto* entry = database->find(*id);
-    if (!entry)
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("No asset has the ID {}", *id)) };
-
-    const assets::ImportCache cache{ sources.importCache };
-    const auto importer = assets::importerFor(entry->path);
-    if (entry->key.empty() && (importer == "texture" || importer == "environment"))
-    {
-        // A texture entry is found by the image's bytes and settings.
-        std::ifstream file{ database->absolutePath(*entry), std::ios::binary };
-        if (!file)
-            return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Cannot read '{}'", entry->path)) };
-        const std::string bytes{ std::istreambuf_iterator<char>{ file }, {} };
-        auto text = cache.dumpTexture(std::as_bytes(std::span{ bytes }),
-            { .name = entry->path, .srgb = assets::textureSrgb(entry->settings, true), .environment = importer == "environment" });
-        if (!text)
-            return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, assets::describe(text.error())) };
-        return std::move(*text);
-    }
-
-    // A mesh or an embedded texture is a part of its model file's entry; a texture's settings are in the model's sidecar.
-    auto model = *id;
-    std::string_view partKey;
-    assets::ImportSettings partSettings;
-    if (!entry->key.empty())
-    {
-        const auto owner = database->find(entry->root, entry->path);
-        if ((entry->type != "StaticMesh" && entry->type != "Texture") || !owner)
-            return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("{} is '{}' of '{}'; only models, their meshes and textures are cached", *id, entry->key, entry->path)) };
-        model = *owner;
-        partKey = entry->key;
-        std::ifstream file{ assets::sidecarPath(database->absolutePath(*entry)) };
-        if (const auto sidecar = assets::parseSidecar(std::string{ std::istreambuf_iterator<char>{ file }, {} }))
-        {
-            if (const auto found = sidecar->partSettings.find(entry->key); found != sidecar->partSettings.end())
-                partSettings = found->second;
-        }
-    }
-    else if (importer != "model")
-    {
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("{} is '{}'; only models, their meshes and textures are cached", *id, entry->path)) };
-    }
-
-    const auto* modelEntry = database->find(model);
-    auto text = cache.dump(database->absolutePath(*modelEntry), modelEntry->settings, partKey, partSettings);
+    if (!store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to scan the assets: {}", assets::describe(store.error()))) };
+    auto text = (*store)->dump(*id);
     if (!text)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, assets::describe(text.error())) };
     return std::move(*text);
@@ -1095,15 +1052,15 @@ void Engine::showProjectIcon()
         log::warn("The project's icon is not shown: {}", describe(id.error()));
         return;
     }
-    const auto& database = m_assets->database();
-    const auto* entry = database.find(*id);
+    const auto& store = m_assets->store();
+    const auto* entry = store.find(*id);
     if (!entry || !entry->key.empty() || assets::importerFor(entry->path) != "texture")
     {
         log::warn("The project's icon '{}' is not shown: it is not an image file", m_projectIcon);
         return;
     }
     // The texture asset's import, mip 0 of which is the image as it is
-    auto loaded = m_assets->importCache().loadTextureFile(database.absolutePath(*entry), { .name = entry->path, .srgb = assets::textureSrgb(entry->settings, true) });
+    auto loaded = store.loadTexture(*entry, { .name = entry->path, .srgb = assets::textureSrgb(entry->settings, true) });
     if (!loaded)
     {
         log::warn("The project's icon is not shown: {}", assets::describe(loaded.error()));

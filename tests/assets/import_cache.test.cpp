@@ -118,7 +118,7 @@ struct Fixture
         std::ofstream{ root / "assets" / file, std::ios::binary } << bytes;
     }
 
-    auto load(const assets::ImportSettings& settings = {}) const -> ImportCache::ModelLoad
+    auto load(const assets::ImportSettings& settings = {}) const -> assets::ModelLoad
     {
         auto loaded = cache.loadModel(model, settings);
         REQUIRE(loaded);

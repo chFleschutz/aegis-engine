@@ -19,7 +19,7 @@ The thread that creates the `Device` and runs the frame loop; the only thread th
 _Avoid_: render thread, owner thread
 
 **Job**:
-A piece of CPU work the engine's job system runs on a worker thread; it touches no device, asset slot or profiler.
+A piece of CPU work the engine's job system runs, on a worker thread or on the thread that waits for it; it touches no device, asset slot or profiler.
 _Avoid_: task, work item
 
 **Log subject**:
@@ -429,6 +429,10 @@ _Avoid_: asset kind, asset class
 **Asset loader**:
 What the library knows about one asset type: how to make an asset of it from its `AssetId`, and what a failed one holds instead.
 _Avoid_: importer (decodes a source file), asset factory
+
+**Asset store**:
+Where the library finds an asset by its `AssetId` and reads its imported data. The *development store* is the scanned project and engine content with the import cache; a shipped game's store holds cooked assets.
+_Avoid_: asset source, asset provider, asset database (the development store's index alone)
 
 **Request**:
 Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.

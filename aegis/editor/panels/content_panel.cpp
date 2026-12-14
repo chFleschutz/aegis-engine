@@ -255,7 +255,7 @@ public:
     void draw(EditorContext& editor, FrameContext& frame) override
     {
         // Importing a model adds its parts to the database, so it changes outside a rescan too
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         if (!m_built || database.size() != m_builtSize || editor.assetsVersion() != m_builtVersion)
         {
             rebuild(database);
@@ -414,7 +414,7 @@ private:
         ImGui::SetItemTooltip("Rescan: scan the asset folders again for added, changed and removed files now");
 
         // Only into the project's content folder, the first root: the asset database adds files there
-        const auto& roots = frame.assets.database().roots();
+        const auto& roots = projectDatabase(frame.assets).roots();
         const bool projectFolder = m_root == 0 && !roots.empty() && !roots.front().readOnly;
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::BeginDisabled(!projectFolder);
@@ -637,7 +637,7 @@ private:
     // parameters set. Selects it and opens it in the Material panel.
     void createMaterial(EditorContext& editor, FrameContext& frame)
     {
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         const auto& root = database.roots().front().path;
         const auto fileOf = [&root](std::string_view path) { return root / std::filesystem::path{ std::u8string{ path.begin(), path.end() } }; };
         const auto path = newMaterialPath(m_folder, [&fileOf](std::string_view candidate) {
@@ -665,7 +665,7 @@ private:
     // named "Root" over the whole canvas, with a new asset ID. Selects it and opens it in the UI Document panel.
     void createUiDocument(EditorContext& editor, FrameContext& frame)
     {
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         const auto& root = database.roots().front().path;
         const auto fileOf = [&root](std::string_view path) { return root / std::filesystem::path{ std::u8string{ path.begin(), path.end() } }; };
         const auto path = newUiDocumentPath(m_folder, [&fileOf](std::string_view candidate) {

@@ -4,8 +4,8 @@ import std;
 export namespace aegis::assets
 {
 /// @brief A sound decoded into memory: interleaved 32-bit float samples at the source's own sample rate and channel
-///        count. Made from a `.wav` or `.ogg` file by audio::decodeClip when the asset library loads it; the import
-///        cache keeps the file's bytes unchanged (ImportCache::loadAudioFile).
+///        count. Made from a `.wav` or `.ogg` file by audio::decodeClip when the asset library loads it from its store; the
+///        store holds the file's bytes unchanged (AssetStore::loadAudio).
 struct AudioClip
 {
     /// @brief The asset type's name, for the editor (reflect::FieldInfo::assetType)

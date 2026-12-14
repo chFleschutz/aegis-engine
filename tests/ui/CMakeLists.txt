@@ -14,6 +14,7 @@ aegis_add_test(
         aegis-math
         aegis-paths # The engine content's fonts
         aegis-reflect
+        aegis-test-default-font # The default theme's font
 )
 
 # The UI core builds without the GPU stack: drawing lives in a module of its own.

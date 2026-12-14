@@ -108,8 +108,7 @@ inline constexpr int exitUsage{ 2 };
 /// @brief For a shell that takes no options (GameShell): EngineErrorCode::InvalidArguments naming the first one, if any.
 [[nodiscard]] auto rejectShellOptions(std::span<const ShellOption> options) -> std::expected<void, EngineError>;
 
-/// @brief The import cache entry of the asset AppDesc::dumpAsset names, as text (assets::ImportCache::dump and
-///        dumpTexture): a model file's entry, one mesh blob of it for the ID of a model's mesh, or the texture entry
+/// @brief The import cache entry of the asset AppDesc::dumpAsset names, as text (assets::ProjectStore::dump): a model file's entry, one mesh blob of it for the ID of a model's mesh, or the texture entry
 ///        of a texture or environment file or of a model's embedded texture. Reads the project's asset index; needs
 ///        no device.
 /// @return EngineErrorCode::InvalidArguments for a malformed ID, EngineErrorCode::AssetsFailed for an unknown ID, an

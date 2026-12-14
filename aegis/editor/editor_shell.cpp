@@ -28,6 +28,13 @@ import :widgets;
 
 namespace aegis::editor
 {
+auto projectDatabase(const AssetLibrary& library) -> const assets::AssetDatabase&
+{
+    const auto* project = library.projectStore();
+    assert(project && "the editor runs on the development store");
+    return project->database();
+}
+
 namespace
 {
 // How often the editor looks for changed asset files (hot reload): polling is portable, and a rescan rereads only
@@ -216,8 +223,8 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
             m_context.preferences().addRecentProject(engine.project());
         savePreferencesIfChanged();
     }
-    rememberScene(engine.assets().database());
-    offerRecovery(engine.assets().database());
+    rememberScene(projectDatabase(engine.assets()));
+    offerRecovery(projectDatabase(engine.assets()));
     updateStyle();
     return {};
 }
@@ -398,9 +405,9 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
         break;
     }
     m_document.opened(opened);
-    rememberScene(frame.assets.database());
+    rememberScene(projectDatabase(frame.assets));
     m_viewport.resetCamera();
-    offerRecovery(frame.assets.database());
+    offerRecovery(projectDatabase(frame.assets));
 }
 
 auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
@@ -450,7 +457,7 @@ void EditorShell::pollAssets(FrameContext& frame)
 
 void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
 {
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     for (const auto material : materials)
     {
         auto* document = m_context.materials().find(material.value);
@@ -484,7 +491,7 @@ void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const a
 
 auto EditorShell::saveMaterials(FrameContext& frame) -> bool
 {
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     bool saved = true;
     for (auto* document : m_context.materials().unsaved())
     {
@@ -525,7 +532,7 @@ void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
     if (!documents.find(asset))
     {
         const log::SubjectScope subject{ log::Subject::asset(asset) };
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         const auto* entry = database.find(assets::AssetId{ asset });
         if (!entry || entry->type != serialize::UiDocument::assetType)
         {
@@ -602,7 +609,7 @@ void EditorShell::reloadUiDocuments(FrameContext& frame, std::span<const assets:
 
 auto EditorShell::saveUiDocuments(FrameContext& frame) -> bool
 {
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     bool saved = true;
     for (auto* document : m_context.uiDocuments().unsaved(frame.types))
     {
@@ -662,10 +669,10 @@ void EditorShell::save(FrameContext& frame)
         return;
     }
     const auto scene = currentScene();
-    const auto* entry = scene ? frame.assets.database().find(*scene) : nullptr;
+    const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
     if (!m_document.save(entry != nullptr))
         return;
-    const auto file = frame.assets.database().absolutePath(*entry);
+    const auto file = projectDatabase(frame.assets).absolutePath(*entry);
     if (auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, scene->value, file); !written)
     {
         log::warn("Cannot save the scene: {}", describe(written.error()));
@@ -680,7 +687,7 @@ void EditorShell::save(FrameContext& frame)
         if (auto added = frame.assets.addFile(entry->path); !added)
             log::warn("The scene was saved, but the asset database does not take it: {}", describe(added.error()));
     }
-    rememberScene(frame.assets.database());
+    rememberScene(projectDatabase(frame.assets));
 }
 
 auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>
@@ -688,7 +695,7 @@ auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::ex
     const auto path = sceneFilePath(typed);
     if (!path)
         return std::unexpected{ path.error() };
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     const auto file = database.roots().front().path / std::filesystem::path{ std::u8string{ path->begin(), path->end() } };
     std::error_code error;
     if (std::filesystem::exists(file, error))
@@ -710,7 +717,7 @@ auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::ex
 auto EditorShell::sceneFileName() const -> std::string
 {
     const auto scene = currentScene();
-    const auto* entry = scene && m_engine ? m_engine->assets().database().find(*scene) : nullptr;
+    const auto* entry = scene && m_engine ? projectDatabase(m_engine->assets()).find(*scene) : nullptr;
     return entry ? std::filesystem::path{ entry->path }.filename().string() : std::string{ "Untitled" };
 }
 
@@ -743,7 +750,7 @@ void EditorShell::drawFileMenu(FrameContext& frame)
 
 void EditorShell::drawOpenRecentMenu(FrameContext& frame)
 {
-    const auto& database = frame.assets.database();
+    const auto& database = projectDatabase(frame.assets);
     if (m_recent.prune([&database](std::string_view path) { return findProjectScene(database, path).has_value(); }))
         saveRecentScenes();
     if (!ImGui::BeginMenu("Open Recent", !m_recent.paths.empty()))
@@ -794,7 +801,7 @@ void EditorShell::drawSaveAsPopup(FrameContext& frame)
     if (m_document.waiting() == SceneDocument::Wait::SaveAs && !ImGui::IsPopupOpen("Save Scene As"))
     {
         const auto scene = currentScene();
-        const auto* entry = scene ? frame.assets.database().find(*scene) : nullptr;
+        const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
         m_saveAsPath = entry ? entry->path : "scenes/untitled.scene";
         m_fileError.clear();
         ImGui::OpenPopup("Save Scene As");

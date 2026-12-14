@@ -1,5 +1,6 @@
 export module aegis.assets.data:import_cache;
 import std;
+import :asset_store;
 import :error;
 import :image_data;
 import :model_data;
@@ -67,16 +68,6 @@ struct ImportCacheKeyDesc
 /// @brief The cache key: an XXH3-64 hash of every field of 'desc', so changing any of them gives another key.
 [[nodiscard]] auto importCacheKey(const ImportCacheKeyDesc& desc) -> std::uint64_t;
 
-/// @brief How an image becomes a texture entry. With the image's encoded bytes, it makes the entry's key.
-struct TextureImport
-{
-    std::string_view name; // Names the image in messages
-    /// @brief LDR data is color data (sRGB) or linear (see textureSrgb); mips average it accordingly.
-    bool srgb{ false };
-    /// @brief An environment map (`.hdr`): RGBA32F with mip 0 only, which render_passes::Ibl turns into a cube.
-    bool environment{ false };
-};
-
 class ImportCache
 {
 public:
@@ -86,12 +77,6 @@ public:
     {
     }
 
-    struct ModelLoad
-    {
-        ModelData model;
-        bool cached{ false }; // Read from the cache; false if the file was imported
-    };
-
     /// @brief The model file 'source', imported with 'settings': read from the entry of its current key if there is
     ///        one, else imported (importModel) and written to that entry. An entry that cannot be read is imported
     ///        again; one that cannot be written is logged and the import is returned. An import runs its parts on
@@ -99,12 +84,6 @@ public:
     /// @return The errors of importModel.
     [[nodiscard]] auto loadModel(const std::filesystem::path& source, const ImportSettings& settings, core::JobSystem* jobs = nullptr) const
         -> std::expected<ModelLoad, Error>;
-
-    struct TextureLoad
-    {
-        TextureData texture;
-        bool cached{ false }; // Read from the cache; false if the image was decoded
-    };
 
     /// @brief The texture of the encoded image 'encoded' (PNG, JPEG, Radiance HDR, ...): read from the entry of its
     ///        key if there is one, else decoded (or made from 'decoded', the pixels an import already has), given a
@@ -118,12 +97,6 @@ public:
     /// @return ErrorCode::FileNotFound if 'source' does not exist, or the errors of loadTexture.
     [[nodiscard]] auto loadTextureFile(const std::filesystem::path& source, const TextureImport& import) const
         -> std::expected<TextureLoad, Error>;
-
-    struct AudioLoad
-    {
-        std::vector<std::byte> bytes; // The file's bytes as they are, for audio::decodeClip
-        bool cached{ false };         // Read from the cache; false if the file was copied into it
-    };
 
     /// @brief The audio file 'source' (`.wav`, `.ogg`): read from the entry of its key if there is one, else copied
     ///        into that entry unchanged. An entry that cannot be read is copied again; one that cannot be written is

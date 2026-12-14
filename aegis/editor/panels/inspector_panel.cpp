@@ -804,7 +804,7 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
     };
     // A canvas's document opens in the UI Document panel
     const auto openDocument = [&editor](std::uint64_t document) { editor.requestOpenUiDocument(document); };
-    drawPropertyGrid(type, object, readOnly, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select, openDocument);
+    drawPropertyGrid(type, object, readOnly, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, overridden, mixed, inactive, &editor.world()->registry(), select, openDocument);
 }
 }
 
@@ -1228,7 +1228,7 @@ private:
             if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, widgetActive); !written)
                 log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
         };
-        drawPropertyGrid(*type, objects.front(), false, frame.assets.database(), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive);
+        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive);
         ImGui::PopID();
     }
 
