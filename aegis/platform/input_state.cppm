@@ -84,7 +84,7 @@ private:
 /// @brief What the keyboard, mouse and gamepad did, as a plain value built from events: no window, no GLFW.
 ///
 /// Call beginFrame once per frame, then apply the frame's events. Keys and buttons are "down" while held;
-/// "pressed" and "released" are true only for the frame in which they happened. While captured (e.g. by
+/// "pressed", "repeated" and "released" are true only for the frame in which they happened. While captured (e.g. by
 /// a UI that has the focus) the keyboard or mouse queries report nothing, so game code sees no input; the
 /// cursor position stays readable. The raw state is still tracked, so releasing the capture
 /// does not lose a key that is held. The gamepad counts as captured with the keyboard (a UI navigates with it).
@@ -101,6 +101,7 @@ public:
         m_buttonsDownBefore = m_buttonsDown;
         m_gamepadBefore = m_gamepad;
         m_keysPressed.reset();
+        m_keysRepeated.reset();
         m_keysReleased.reset();
         m_buttonsPressed.reset();
         m_buttonsReleased.reset();
@@ -135,8 +136,11 @@ public:
 
     /// @brief True while 'key' is held. Key::Unknown and keys the backend does not know are never down.
     [[nodiscard]] auto keyDown(Key key) const -> bool { return keyboardBit(m_keysDown, key); }
-    /// @brief True in the frame 'key' went down (a repeat does not count)
+    /// @brief True in the frame 'key' went down (a repeat does not count: keyRepeated)
     [[nodiscard]] auto keyPressed(Key key) const -> bool { return keyboardBit(m_keysPressed, key); }
+    /// @brief True in a frame in which held 'key' sent a repeat, at the platform's repeat rate (none in the frame it
+    ///        went down)
+    [[nodiscard]] auto keyRepeated(Key key) const -> bool { return keyboardBit(m_keysRepeated, key); }
     /// @brief True in the frame 'key' went up
     [[nodiscard]] auto keyReleased(Key key) const -> bool { return keyboardBit(m_keysReleased, key); }
 
@@ -235,6 +239,10 @@ private:
             m_keysDown.set(*i);
             m_keysPressed.set(*i);
         }
+        else if (e.action == KeyAction::Repeat)
+        {
+            m_keysRepeated.set(*i);
+        }
         else if (e.action == KeyAction::Release)
         {
             m_keysDown.reset(*i);
@@ -285,6 +293,7 @@ private:
     std::bitset<KEY_COUNT> m_keysDown;
     std::bitset<KEY_COUNT> m_keysDownBefore; // As the frame started, for the input actions' edges
     std::bitset<KEY_COUNT> m_keysPressed;
+    std::bitset<KEY_COUNT> m_keysRepeated;
     std::bitset<KEY_COUNT> m_keysReleased;
     std::bitset<BUTTON_COUNT> m_buttonsDown;
     std::bitset<BUTTON_COUNT> m_buttonsDownBefore;

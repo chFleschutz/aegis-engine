@@ -83,7 +83,7 @@ TEST_SUITE("platform::InputState")
         CHECK_FALSE(state.keyReleased(Key::W));
     }
 
-    TEST_CASE("does not count a key repeat as a press")
+    TEST_CASE("counts a key repeat as a repeat, not as a press")
     {
         InputState state;
         state.beginFrame();
@@ -93,6 +93,38 @@ TEST_SUITE("platform::InputState")
 
         CHECK(state.keyDown(Key::W));
         CHECK_FALSE(state.keyPressed(Key::W));
+        CHECK(state.keyRepeated(Key::W));
+    }
+
+    TEST_CASE("reports a key repeat only in the frame it came")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(down(Key::W));
+        CHECK_FALSE(state.keyRepeated(Key::W));
+
+        state.beginFrame();
+        state.apply(repeat(Key::W));
+        CHECK(state.keyRepeated(Key::W));
+        CHECK_FALSE(state.keyRepeated(Key::S));
+
+        state.beginFrame();
+        CHECK(state.keyDown(Key::W));
+        CHECK_FALSE(state.keyRepeated(Key::W));
+    }
+
+    TEST_CASE("reports no key repeat while the keyboard is captured")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(down(Key::W));
+        state.beginFrame();
+        state.apply(repeat(Key::W));
+        state.setCaptured(true, false);
+
+        CHECK_FALSE(state.keyRepeated(Key::W));
+        state.setCaptured(false, false);
+        CHECK(state.keyRepeated(Key::W));
     }
 
     TEST_CASE("sees a key pressed and released within one frame")

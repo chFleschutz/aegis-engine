@@ -3,6 +3,7 @@
 import std;
 import aegis.engine;
 import aegis.math;
+import aegis.platform;
 import aegis.ui;
 import aegis.world;
 
@@ -274,5 +275,60 @@ TEST_SUITE("engine canvas input")
         const auto shellAlone = withCanvasCapture({ .mouse = true }, none);
         CHECK(shellAlone.mouse);
         CHECK_FALSE(shellAlone.keyboard);
+    }
+
+    TEST_CASE("held Tab, Left and Right repeat in the canvases' input, Enter, Space and Escape don't")
+    {
+        using platform::Key;
+        using platform::KeyAction;
+        struct Case
+        {
+            Key key;
+            ui::InputKey pressed;  // The canvases' key when it goes down
+            ui::InputKey repeated; // ... and when it repeats
+        };
+        constexpr std::array<Case, 7> cases{ {
+            { Key::Tab, ui::InputKey::Tab, ui::InputKey::Tab },
+            { Key::Left, ui::InputKey::Left, ui::InputKey::Left },
+            { Key::Right, ui::InputKey::Right, ui::InputKey::Right },
+            { Key::Enter, ui::InputKey::Enter, ui::InputKey::None },
+            { Key::KeyPadEnter, ui::InputKey::Enter, ui::InputKey::None },
+            { Key::Space, ui::InputKey::Space, ui::InputKey::None },
+            { Key::Escape, ui::InputKey::Escape, ui::InputKey::None },
+        } };
+        for (const auto& [key, pressed, repeated] : cases)
+        {
+            CAPTURE(static_cast<int>(key));
+            platform::InputState state;
+            state.beginFrame();
+            state.apply(platform::KeyEvent{ key, KeyAction::Press });
+            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == pressed);
+
+            state.beginFrame();
+            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == ui::InputKey::None);
+
+            state.beginFrame();
+            state.apply(platform::KeyEvent{ key, KeyAction::Repeat });
+            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == repeated);
+        }
+    }
+
+    TEST_CASE("the canvases' input carries the cursor, the primary button and Shift")
+    {
+        using platform::Key;
+        platform::InputState state;
+        state.beginFrame();
+        state.apply(platform::MouseButtonEvent{ platform::MouseButton::Left, platform::KeyAction::Press });
+        state.apply(platform::KeyEvent{ Key::LeftShift, platform::KeyAction::Press });
+        state.apply(platform::KeyEvent{ Key::KeyPadEnter, platform::KeyAction::Press });
+
+        const auto frame = canvasInputFrame(state, math::Float2{ 3.0f, 4.0f });
+        REQUIRE(frame.cursor);
+        CHECK((*frame.cursor)[0] == 3.0f);
+        CHECK(frame.primaryDown);
+        CHECK(frame.primaryPressed);
+        CHECK_FALSE(frame.primaryReleased);
+        CHECK(frame.shiftDown);
+        CHECK(frame.keysPressed == ui::InputKey::Enter);
     }
 }
