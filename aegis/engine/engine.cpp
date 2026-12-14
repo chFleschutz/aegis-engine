@@ -23,34 +23,6 @@ namespace aegis
 {
 namespace
 {
-// The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'
-auto canvasFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
-{
-    using platform::Key;
-    constexpr std::array<std::pair<Key, ui::InputKey>, 7> keys{ {
-        { Key::Tab, ui::InputKey::Tab },
-        { Key::Enter, ui::InputKey::Enter },
-        { Key::KeyPadEnter, ui::InputKey::Enter },
-        { Key::Space, ui::InputKey::Space },
-        { Key::Left, ui::InputKey::Left },
-        { Key::Right, ui::InputKey::Right },
-        { Key::Escape, ui::InputKey::Escape },
-    } };
-    ui::InputFrame frame{
-        .cursor = cursor,
-        .primaryDown = state.mouseDown(platform::MouseButton::Left),
-        .primaryPressed = state.mousePressed(platform::MouseButton::Left),
-        .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
-        .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
-    };
-    for (const auto& [key, uiKey] : keys)
-    {
-        if (state.keyPressed(key))
-            frame.keysPressed |= uiKey;
-    }
-    return frame;
-}
-
 // What ScriptContext::spawn instantiates through: the engine's asset library and types.
 class AssetSpawner final : public scripting::Spawner
 {
@@ -347,6 +319,39 @@ auto GameShell::gameCursor() const -> std::optional<math::Float2>
 auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture
 {
     return { .keyboard = shell.keyboard || canvases.keyboardConsumed, .mouse = shell.mouse || canvases.pointerConsumed };
+}
+
+auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
+{
+    using platform::Key;
+    struct KeyMapping
+    {
+        Key key;
+        ui::InputKey uiKey;
+        bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
+    };
+    constexpr std::array<KeyMapping, 7> keys{ {
+        { Key::Tab, ui::InputKey::Tab, true },
+        { Key::Enter, ui::InputKey::Enter, false },
+        { Key::KeyPadEnter, ui::InputKey::Enter, false },
+        { Key::Space, ui::InputKey::Space, false },
+        { Key::Left, ui::InputKey::Left, true },
+        { Key::Right, ui::InputKey::Right, true },
+        { Key::Escape, ui::InputKey::Escape, false },
+    } };
+    ui::InputFrame frame{
+        .cursor = cursor,
+        .primaryDown = state.mouseDown(platform::MouseButton::Left),
+        .primaryPressed = state.mousePressed(platform::MouseButton::Left),
+        .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
+        .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
+    };
+    for (const auto& [key, uiKey, repeats] : keys)
+    {
+        if (state.keyPressed(key) || (repeats && state.keyRepeated(key)))
+            frame.keysPressed |= uiKey;
+    }
+    return frame;
 }
 
 auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
@@ -1169,7 +1174,7 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         auto& input = *m_platform->input;
         const auto shell = m_shell->inputCapture();
         input.setCaptured(shell.keyboard, shell.mouse);
-        m_canvasInput.frame = canvasFrame(input.state(), m_shell->gameCursor());
+        m_canvasInput.frame = canvasInputFrame(input.state(), m_shell->gameCursor());
         captureInput();
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
         m_canvasInput.routed = [this] { captureInput(); };

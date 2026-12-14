@@ -129,6 +129,11 @@ struct InputCapture
 ///        they last took input ('canvases'), the pointer as the mouse.
 [[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
+/// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'. Tab, Left and Right
+///        count as pressed when they went down or repeated this frame, so holding them keeps moving the focus or a
+///        Slider; Enter, Space and Escape only when they went down.
+[[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame;
+
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
 {
