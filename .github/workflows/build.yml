@@ -10,7 +10,9 @@ on:
       - "docs/**"
       - "**/*.md"
       - ".claude/**"
+  # ready_for_review: a milestone PR skips every job while it is a draft and runs them once marked ready.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -31,9 +33,14 @@ env:
   CLANG_FORMAT_VERSION: 22.1.8
   GERSEMI_VERSION: 0.29.2
 
+# Milestone branches (AGENTS.md): the milestone PR into main stays a draft while issues merge into its
+# branch, so every job is skipped until it is marked ready (each job's `if`). PRs into a milestone
+# branch run the light CI: format and the four builds with their unit tests, no lavapipe shards
+# (`device-shards`).
 jobs:
   format:
     name: Format
+    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,8 +73,47 @@ jobs:
         if: ${{ !cancelled() }}
         run: tools/check-confined-uses.sh
 
+  # The `linux` job's four more debug builds that run the device tests on Mesa's lavapipe, a software
+  # Vulkan driver, under validation; none on PRs into a milestone branch. Not `dev`: lavapipe and the
+  # validation layer take nearly all the test time, so its optimisation saved none and its builds took
+  # ~2.5 min longer. The tests share a `gpu` resource lock and run one at a time, so they are split
+  # over four jobs that run in parallel: `games`; `scenes-long`, aegis-test's runs of 40 s or more
+  # (label `long`); and the rest of aegis-test's runs split by geometry path into `scenes-cpu` and
+  # `scenes-gpu-driven` (the `mesh-shaders` label every GPU-driven run carries). Each builds only the
+  # targets its tests run (`targets`); a test whose executable isn't built fails as Not Run. Not
+  # required checks (yet).
+  device-shards:
+    name: Pick device test shards
+    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          LIGHT: ${{ startsWith(github.base_ref, 'milestone/') }}
+          SHARDS: >-
+            [
+            {"config": "debug", "lavapipe": true, "shard": "games",
+             "ctest_filter": "-L game -LE slow",
+             "targets": "Examples Examples-Editor Template Template-Editor"},
+            {"config": "debug", "lavapipe": true, "shard": "scenes-long",
+             "ctest_filter": "-L long -LE \"golden|game\"",
+             "targets": "aegis-test"},
+            {"config": "debug", "lavapipe": true, "shard": "scenes-cpu",
+             "ctest_filter": "-L device -LE \"golden|game|mesh-shaders|long\"",
+             "targets": "aegis-test"},
+            {"config": "debug", "lavapipe": true, "shard": "scenes-gpu-driven",
+             "ctest_filter": "-L mesh-shaders -LE \"golden|game|long\"",
+             "targets": "aegis-test"}
+            ]
+        run: |
+          if [[ "$LIGHT" == true ]]; then shards='[]'; else shards=$SHARDS; fi
+          echo "include=$(jq -c . <<< "$shards")" >> "$GITHUB_OUTPUT"
+
   linux:
     name: ${{ matrix.lavapipe && format('Linux device tests (lavapipe, {0})', matrix.shard) || format('Linux ({0})', matrix.config) }}
+    needs: device-shards
     # Ubuntu 26.04 ships Clang 22 and libstdc++ 15 with a working libstdc++.modules.json (earlier
     # releases point it at the wrong std.cc path, which breaks `import std`). Public preview for now.
     runs-on: ubuntu-26.04
@@ -76,36 +122,8 @@ jobs:
       matrix:
         config: [debug, release]
         lavapipe: [false]
-        # Four more debug builds that run the device tests on Mesa's lavapipe, a software Vulkan
-        # driver, under validation. Not `dev`: lavapipe and the validation layer take nearly all the
-        # test time, so its optimisation saved none and its builds took ~2.5 min longer. The tests
-        # share a `gpu` resource lock and run one at a time, so they are split over four jobs that run
-        # in parallel: `games`; `scenes-long`, aegis-test's runs of 40 s or more (label `long`); and
-        # the rest of aegis-test's runs split by geometry path into `scenes-cpu` and
-        # `scenes-gpu-driven` (the `mesh-shaders` label every GPU-driven run carries). Each builds
-        # only the targets its tests run (`targets`); a test whose executable isn't built fails as Not
-        # Run. Not required checks (yet).
-        include:
-          - config: debug
-            lavapipe: true
-            shard: games
-            ctest_filter: -L game -LE slow
-            targets: Examples Examples-Editor Template Template-Editor
-          - config: debug
-            lavapipe: true
-            shard: scenes-long
-            ctest_filter: -L long -LE "golden|game"
-            targets: aegis-test
-          - config: debug
-            lavapipe: true
-            shard: scenes-cpu
-            ctest_filter: -L device -LE "golden|game|mesh-shaders|long"
-            targets: aegis-test
-          - config: debug
-            lavapipe: true
-            shard: scenes-gpu-driven
-            ctest_filter: -L mesh-shaders -LE "golden|game|long"
-            targets: aegis-test
+        # The lavapipe device-test builds, from `device-shards`.
+        include: ${{ fromJSON(needs.device-shards.outputs.include) }}
     env:
       PRESET: linux-clang-${{ matrix.config }}
     steps:
@@ -208,6 +226,7 @@ jobs:
 
   windows:
     name: Windows (${{ matrix.config }})
+    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
