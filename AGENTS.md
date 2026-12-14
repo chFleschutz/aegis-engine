@@ -203,14 +203,15 @@ a bare number.
 4. **Verify each commit:** it builds clean and `ctest -LE device` passes. **Before pushing**, and for
    any change to device code, run the full `ctest -LE flaky` *including* the `device` tests (`flaky`
    marks tests that fail on an untouched main), and look at the `--screenshot` output after render
-   changes. Across worktrees, run one `ctest` with device tests at a time per machine.
+   changes. Device `ctest` runs from several worktrees may overlap (`docs/agent-notes.md`).
 5. **Push and open the PR** with `gh pr create`; the body says `Closes #<issue>`. Fix CI failures
    with new commits; never force-push a PR under review.
 6. **The owner merges.** Agents never merge a PR or enable auto-merge; they stop once CI is green and
    the PR is ready. PRs land as merge commits, so commit hashes survive: report the hashes of
    mechanical commits for `.git-blame-ignore-revs`. The one exception is a milestone branch (below).
 
-**Milestone branches:** `/start-milestone` runs a whole milestone unattended, one milestone at a time.
+**Milestone branches:** `/start-milestone` runs a whole milestone unattended, one milestone at a time
+and up to two of its issues at once.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
 owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and

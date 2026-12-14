@@ -171,6 +171,14 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   `AEGIS_CACHE_DIR` pointing at a new empty folder each time, or delete both `build/<preset>/.aegis` and
   the game project's own `<project>/.aegis` (the samples': `games/examples/project/.aegis`). In #19
   this made a fixed change still fail its reference images and an experiment look like a failure.
+- **Device test runs from two worktrees may overlap.** On the owner's PC (RTX 4070, 2026-12-14) two
+  full device suites at once, three rounds, gave the same results as each alone: the same failures and
+  golden pixel counts, no device loss or validation error, and the same wall time (~170 s): the
+  suite's time is mostly not GPU work. What one run can still do to another: a GPU hang resets the
+  adapter, so a device-lost failure while another worktree runs device tests may be that run's;
+  rerun it alone. The windowed `aegis-test`'s input check posts messages to its own window, but GLFW
+  releases held keys when the window loses focus, so a window opening during the check (another
+  windowed run's) can fail it; rerun it.
 - **Look at the screenshot after any render change.** Exit 0 with an empty stderr does not catch
   wrong output.
 - **Check post-compaction summaries against the code.** After a context compaction, the summary
