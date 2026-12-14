@@ -7,7 +7,7 @@ allowed-tools: Bash(gh issue view *), Bash(gh issue list *), Bash(gh issue creat
 ---
 
 Plan milestones by the [milestone rules](#milestone-rules): any number open, with no
-stages, worked in parallel where their areas don't overlap. Pick the branch by `$ARGUMENTS`:
+stages, worked one at a time by `/start-milestone`. Pick the branch by `$ARGUMENTS`:
 
 | `$ARGUMENTS` | Branch |
 | --- | --- |
@@ -21,8 +21,8 @@ stages, worked in parallel where their areas don't overlap. Pick the branch by `
   is no backlog milestone. A milestone has no stage
   or slot: it is open until its "done when" is met. Titles are `M<n>: <name>`, each `n` one past the
   highest ever used; the numbers are IDs, not the working order.
-- **Areas decide what runs in parallel.** A milestone's areas are the `area/*` labels of its issues.
-  Milestones whose areas don't overlap are worked at the same time. A milestone may be planned on
+- **Areas order milestones.** A milestone's areas are the `area/*` labels of its issues.
+  `/start-milestone` works one milestone at a time; areas still order them. A milestone may be planned on
   areas an open milestone still works; its items then wait for those areas (AGENTS.md: never two
   items with the same `area/*` label in parallel), and its description names the milestones it waits for.
 - A milestone's description gives its target, a checkable "done when" (a result, not its list of

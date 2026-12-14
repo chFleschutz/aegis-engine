@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Fetch a GitHub issue, implement it, verify, commit, push and open a PR that closes it. Use with an issue number to take a planned work item from issue to PR.
-argument-hint: [issue-number] [auto]
+argument-hint: [issue-number] [auto] [--base milestone/<slug>]
 disable-model-invocation: true
 allowed-tools: Bash(gh issue view *), Bash(gh issue edit *), Bash(gh issue create *), Bash(gh issue comment *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr create *), Bash(gh pr checks *), Bash(gh pr update-branch *), Bash(gh api repos/*/issues/*/dependencies/*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git fetch*), Bash(git add *), Bash(git commit *), Bash(git push -u origin *), Bash(git push), Bash(git branch -m *), Bash(git mv *), Bash(git rm *), Bash(git rebase --exec *), Bash(git merge origin/main*), Bash(git submodule status*), Bash(cmake --preset *), Bash(cmake --build *), Bash(ctest *), Bash(tools/*), Read, Edit, Write, Grep, Glob, Agent, Skill
 ---
@@ -13,6 +13,20 @@ AGENTS.md and are not repeated here. If no argument is given, ask which issue.
 **Unattended run:** `auto` after the issue means no one answers questions. The issue's body
 (its **Decisions**, **Hazards** and **Out of scope**) is then the owner's only voice, and every
 "ask" below becomes a stop with the question as the comment.
+
+**Milestone run:** `--base milestone/<slug>` means a `/start-milestone` coordinator runs this
+issue (always with `auto`), and the owner reviews the milestone PR, not yours. `<base>` below is
+then that branch everywhere `origin/main` or `main` stands for the base: the worktree, the rebase
+check, the spec check, `gh pr create --base`, and a `BEHIND` or `DIRTY` PR (merge
+`origin/milestone/<slug>`, not main). What else changes:
+- **Provisional decisions:** an owner decision whose undo stays inside this PR (no file format,
+  saved data or interface that another issue builds on) is taken, not a stop: pick your
+  recommendation and list it in **Notes** as `**Provisional:** <decision>, <why>; undo: <where>`.
+  Anything larger stays a stop with `needs-design`.
+- **Review gate:** after the spec check, call the Skill tool for "code-review" with `medium`, fix
+  its findings, and name in **Notes** any you left and why.
+- **Hand-over:** the coordinator merges; section 6 ends with your report to it (PR number, checks,
+  provisional decisions, issues filed, a note for later issues if one is needed).
 
 `<preset>` below is `windows-clang-debug` on Windows and `linux-clang-debug` on Linux. Run the
 `tools/*.sh` scripts with the Bash tool (Git Bash on Windows), not PowerShell.
@@ -64,7 +78,8 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   change it in one place (a local name, where a private helper sits). Each other one is the owner's:
   with the owner present, ask in grilling rounds with your recommendation (call the Skill tool for
   "grilling", and for "domain-modeling" too when the issue brings a concept `GLOSSARY.md` lacks;
-  `/grill` runs both, and a skill can't call `/grill` itself); unattended, stop. All of them go in the
+  `/grill` runs both, and a skill can't call `/grill` itself); unattended, stop (a milestone run first
+  takes the provisional ones). All of them go in the
   PR body's **Notes**.
 - Follow the issue's **Hazards**. `needs-gpu` means a local run on a real GPU is part of the
   verification (reference images, a windowed run, Windows input: what CI's lavapipe job doesn't
