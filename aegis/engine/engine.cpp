@@ -599,8 +599,9 @@ void Engine::setWorldSetup(std::function<void(world::World& world)> setup)
 
 void Engine::setUpWorld(world::World& world)
 {
-    // The engine's systems, always present. Their phases order them (scripts, physics, then
+    // The engine's systems, always present. Their phases order them (animation, scripts, physics, then
     // transforms, then cameras); the game's come after them (setWorldSetup), in the phase they declare.
+    world.addSystem<animation::AnimationSystem>(); // PreUpdate: poses and attached colliders are current before the fixed steps
     if (m_platform->input)
         world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
     else
