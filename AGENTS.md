@@ -210,8 +210,8 @@ a bare number.
    the PR is ready. PRs land as merge commits, so commit hashes survive: report the hashes of
    mechanical commits for `.git-blame-ignore-revs`. The one exception is a milestone branch (below).
 
-**Milestone branches:** `/start-milestone` runs a whole milestone unattended, one milestone at a time
-and up to two of its issues at once.
+**Milestone branches:** `/start-milestone` runs a whole milestone unattended, up to two of its issues
+at once; the owner decides how many milestones run.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
 owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and

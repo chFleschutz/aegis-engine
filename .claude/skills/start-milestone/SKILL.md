@@ -46,8 +46,7 @@ after every change:
 - Find the milestone (`gh api repos/{owner}/{repo}/milestones --jq '.[] | "\(.number) \(.title)"'`)
   and its slug: `m<n>-<short-name>`, e.g. `milestone/m43-smooth-asset-loading`.
 - **Resume** if `origin/milestone/<slug>` exists: read the ledger and the issues' states, and go on
-  at the step they show. Stop if another `milestone/*` branch is in flight
-  (`git ls-remote --heads origin 'milestone/*'`): one milestone at a time.
+  at the step they show. Other milestones may run beside this one: the owner decides how many.
 - Otherwise create the branch from main without touching the main checkout's own branch:
   `git fetch origin && git push origin origin/main:refs/heads/milestone/<slug>`.
 - Check the issues (`gh issue list --milestone "<title>" --state open --json number,title,labels,assignees,body`):
@@ -58,8 +57,10 @@ after every change:
 **a. Pick.** The next issue is open, unassigned, not parked, and every issue blocking it is closed
 (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`;
 "Waits for" lines in the milestone or issue count too), and it shares no `area/*` label with an
-issue whose session is running. Among several, take the one that unblocks the most. None left:
-while a session runs, wait (d); otherwise go to step 3 if nothing is parked, else **pause**.
+issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
+--limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
+None left: while a session of yours runs, or an issue waits only for an area another milestone is
+working, wait (d); otherwise go to step 3 if nothing is parked, else **pause**.
 
 **b. Sync main.** If `origin/main` has commits the milestone branch lacks
 (`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in a scratch worktree:
@@ -83,10 +84,11 @@ brief in c, with "merge origin/main into the milestone branch, resolve, build an
 until a third is measured: each session builds its own worktree, and each build already uses all of
 the PC's 12 threads.
 
-**d. Wait** for the next report of a running session. While any runs, schedule a wakeup every 60
-minutes as a **stall guard**: on waking, check each running session's state and its PR (`gh pr list
---state open --search "<n>"`); carry on with e for each that finished with its report held back;
-while one still runs, schedule the next wakeup.
+**d. Wait** for the next report of a running session, or for an area another milestone is working.
+Meanwhile schedule a wakeup every 60 minutes as a **stall guard**: on waking, check each running
+session's state and its PR (`gh pr list --state open --search "<n>"`); carry on with e for each that
+finished with its report held back, then pick again (a); schedule the next wakeup while something is
+still waited for.
 
 **e. Gate and merge.** Merge only when every point holds, each checked on GitHub, not taken from
 the report:
@@ -125,5 +127,5 @@ the notification "M<n> ready for review: <PR link>". Done when the PR is ready a
 address them with commits pushed straight onto `milestone/<slug>`, rerunning the checks the change
 needs; tell the owner when it is pushed.
 
-After the owner merges the milestone PR, delete the branch
-(`git push origin --delete milestone/<slug>`) and say the milestone is done.
+After the owner merges the milestone PR, say the milestone is done: GitHub deletes the merged
+`milestone/<slug>` itself (the repository deletes head branches on merge).
