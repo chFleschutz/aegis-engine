@@ -438,6 +438,14 @@ _Avoid_: asset source, asset provider, asset database (the development store's i
 The one file that holds a shipped game's cooked assets (`<Name>.pak`): their entries sorted by `AssetId`, a table of their paths and their blobs, as the import cache holds them. `PakWriter` writes it; `PakStore` is the asset store that reads it.
 _Avoid_: archive, package, bundle
 
+**Importer**:
+What turns a foreign source file (a model or an image) into imported data when the import cache misses. Only the development store has importers; a shipped game has none.
+_Avoid_: decoder, asset loader (makes an asset from imported data)
+
+**Cook**:
+Writing a game's pak: every asset its scenes reach and its listed extras, imported and copied out of the import cache. The editor flavor runs it (`<Name>-Editor --cook`).
+_Avoid_: bake, package, export (the whole shipped folder)
+
 **Request**:
 Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
 _Avoid_: async load, prefetch
