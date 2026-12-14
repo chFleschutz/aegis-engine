@@ -628,10 +628,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         if(path STREQUAL "gpu-driven")
             set(path_args --gpu-driven)
             set(path_labels golden mesh-shaders)
+            set(path_run_labels mesh-shaders)
             set(path_suffix -gpu-driven)
         else()
             set(path_args)
             set(path_labels golden)
+            set(path_run_labels)
             set(path_suffix)
         endif()
         aegis_add_device_test(
@@ -664,6 +666,37 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 --no-overlay
                 --compare
                 ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/normal-tangent-mirror${path_suffix}.png
+                --tolerance
+                0
+            LABELS ${path_labels}
+        )
+        # Skeletal and node animation (#737): Khronos' Fox walking, skinned on the GPU, with a teapot attached to its
+        # head joint and its deforming shadow, beside BoxAnimated's node animation. The headless clock's fixed step stops
+        # both clips at the same time (120 steps, 2 s) in every run. The run without --compare is lavapipe's.
+        aegis_add_device_test(
+            aegis-test-scene-animation${path_suffix}
+            ARGS
+                --headless
+                ${path_args}
+                --scene-file
+                scenes/animation.scene
+                --frames
+                120
+                --no-overlay
+            LABELS ${path_run_labels}
+        )
+        aegis_add_device_test(
+            aegis-test-golden-animation${path_suffix}
+            ARGS
+                --headless
+                ${path_args}
+                --scene-file
+                scenes/animation.scene
+                --frames
+                120
+                --no-overlay
+                --compare
+                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/animation${path_suffix}.png
                 --tolerance
                 0
             LABELS ${path_labels}

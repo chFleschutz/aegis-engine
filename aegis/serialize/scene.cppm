@@ -245,6 +245,8 @@ enum class EntityIds
 
 // Creates the entities of the instances whose holders have PendingInstance and whose scenes are no longer pending, as
 // instantiating them would have (derived IDs, overrides, the instances they hold, `prepare`), and takes the mark off.
+// It marks each such holder static-dirty (world::Registry::markStaticDirty), so a world that began computes the new
+// entities' global transforms.
 // A holder whose scene failed with no fallback, or whose entities cannot be created (an ID the registry already uses),
 // is logged and keeps no entity of it. The engine calls it for each world at the frame's safe point, after the asset
 // library published.
