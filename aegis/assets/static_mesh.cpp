@@ -23,6 +23,8 @@ auto StaticMesh::create(rhi::Device& device, const MeshData& data, std::string_v
 {
     if (data.vertices.empty() || data.indices.empty() || data.meshlets.empty())
         return makeError(ErrorCode::InvalidData, std::format("Mesh '{}' has no vertices, indices or meshlets", name));
+    if (!data.skinWeights.empty() && data.skinWeights.size() != data.vertices.size())
+        return makeError(ErrorCode::InvalidData, std::format("Mesh '{}' has {} skin weights for {} vertices", name, data.skinWeights.size(), data.vertices.size()));
 
     std::array<BufferSource, BufferCount> sources{
         BufferSource{ "Vertices", std::as_bytes(std::span{ data.vertices }) },
@@ -92,13 +94,38 @@ auto StaticMesh::create(rhi::Device& device, const MeshData& data, std::string_v
         }
     }
 
-    return std::shared_ptr<StaticMesh>{ new StaticMesh{ device, buffers, gpuData } };
+    std::optional<rhi::BufferHandle> skinWeights;
+    if (!data.skinWeights.empty())
+    {
+        const auto bytes = std::as_bytes(std::span{ data.skinWeights });
+        auto buffer = device.createBuffer({
+            .name = std::format("{}SkinWeights", name),
+            .size = bytes.size(),
+            .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | rhi::BufferUsage::TransferDst,
+            .memory = rhi::MemoryUsage::GpuOnly,
+        });
+        if (!buffer)
+        {
+            freeCreated();
+            return makeError(buffer.error(), std::format("Failed to create SkinWeights buffer of mesh '{}'", name));
+        }
+        if (auto uploaded = detail::uploadBlocking(device, *buffer, bytes); !uploaded)
+        {
+            device.free(*buffer);
+            freeCreated();
+            return makeError(uploaded.error(), std::format("Failed to upload SkinWeights of mesh '{}'", name));
+        }
+        skinWeights = *buffer;
+    }
+
+    return std::shared_ptr<StaticMesh>{ new StaticMesh{ device, buffers, skinWeights, gpuData } };
 }
 
-StaticMesh::StaticMesh(rhi::Device& device, std::array<rhi::BufferHandle, BufferCount> buffers,
+StaticMesh::StaticMesh(rhi::Device& device, std::array<rhi::BufferHandle, BufferCount> buffers, std::optional<rhi::BufferHandle> skinWeights,
     const GpuData& gpuData) :
     m_device{ device },
     m_buffers{ buffers },
+    m_skinWeights{ skinWeights },
     m_gpuData{ gpuData }
 {
 }
@@ -107,6 +134,13 @@ StaticMesh::~StaticMesh()
 {
     for (const auto buffer : m_buffers)
         m_device.free(buffer);
+    if (m_skinWeights)
+        m_device.free(*m_skinWeights);
+}
+
+auto StaticMesh::skinWeightsAddress() const -> rhi::DeviceAddress
+{
+    return m_skinWeights ? m_device.get(*m_skinWeights).deviceAddress() : 0;
 }
 
 auto StaticMesh::meshDataAddress() const -> rhi::DeviceAddress

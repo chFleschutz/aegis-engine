@@ -3,132 +3,133 @@
 2. Shadow Atlas
     create ShadowAtlas DepthAttachment
     barrier ShadowAtlas: undefined -> DepthAttachment
-3. SpotShadow0/Scene Update
+3. Skinning
+4. SpotShadow0/Scene Update
     create SpotShadow0/CameraData HostWrite
-4. SpotShadow0/Depth
+5. SpotShadow0/Depth
     use    SpotShadow0/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-5. SpotShadow1/Scene Update
+6. SpotShadow1/Scene Update
     create SpotShadow1/CameraData HostWrite
-6. SpotShadow1/Depth
+7. SpotShadow1/Depth
     use    SpotShadow1/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-7. SpotShadow2/Scene Update
+8. SpotShadow2/Scene Update
     create SpotShadow2/CameraData HostWrite
-8. SpotShadow2/Depth
+9. SpotShadow2/Depth
     use    SpotShadow2/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-9. SpotShadow3/Scene Update
+10. SpotShadow3/Scene Update
     create SpotShadow3/CameraData HostWrite
-10. SpotShadow3/Depth
+11. SpotShadow3/Depth
     use    SpotShadow3/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-11. PointShadow0Face0/Scene Update
+12. PointShadow0Face0/Scene Update
     create PointShadow0Face0/CameraData HostWrite
-12. PointShadow0Face0/Depth
+13. PointShadow0Face0/Depth
     use    PointShadow0Face0/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-13. PointShadow0Face1/Scene Update
+14. PointShadow0Face1/Scene Update
     create PointShadow0Face1/CameraData HostWrite
-14. PointShadow0Face1/Depth
+15. PointShadow0Face1/Depth
     use    PointShadow0Face1/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-15. PointShadow0Face2/Scene Update
+16. PointShadow0Face2/Scene Update
     create PointShadow0Face2/CameraData HostWrite
-16. PointShadow0Face2/Depth
+17. PointShadow0Face2/Depth
     use    PointShadow0Face2/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-17. PointShadow0Face3/Scene Update
+18. PointShadow0Face3/Scene Update
     create PointShadow0Face3/CameraData HostWrite
-18. PointShadow0Face3/Depth
+19. PointShadow0Face3/Depth
     use    PointShadow0Face3/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-19. PointShadow0Face4/Scene Update
+20. PointShadow0Face4/Scene Update
     create PointShadow0Face4/CameraData HostWrite
-20. PointShadow0Face4/Depth
+21. PointShadow0Face4/Depth
     use    PointShadow0Face4/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-21. PointShadow0Face5/Scene Update
+22. PointShadow0Face5/Scene Update
     create PointShadow0Face5/CameraData HostWrite
-22. PointShadow0Face5/Depth
+23. PointShadow0Face5/Depth
     use    PointShadow0Face5/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-23. PointShadow1Face0/Scene Update
+24. PointShadow1Face0/Scene Update
     create PointShadow1Face0/CameraData HostWrite
-24. PointShadow1Face0/Depth
+25. PointShadow1Face0/Depth
     use    PointShadow1Face0/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-25. PointShadow1Face1/Scene Update
+26. PointShadow1Face1/Scene Update
     create PointShadow1Face1/CameraData HostWrite
-26. PointShadow1Face1/Depth
+27. PointShadow1Face1/Depth
     use    PointShadow1Face1/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-27. PointShadow1Face2/Scene Update
+28. PointShadow1Face2/Scene Update
     create PointShadow1Face2/CameraData HostWrite
-28. PointShadow1Face2/Depth
+29. PointShadow1Face2/Depth
     use    PointShadow1Face2/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-29. PointShadow1Face3/Scene Update
+30. PointShadow1Face3/Scene Update
     create PointShadow1Face3/CameraData HostWrite
-30. PointShadow1Face3/Depth
+31. PointShadow1Face3/Depth
     use    PointShadow1Face3/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-31. PointShadow1Face4/Scene Update
+32. PointShadow1Face4/Scene Update
     create PointShadow1Face4/CameraData HostWrite
-32. PointShadow1Face4/Depth
+33. PointShadow1Face4/Depth
     use    PointShadow1Face4/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-33. PointShadow1Face5/Scene Update
+34. PointShadow1Face5/Scene Update
     create PointShadow1Face5/CameraData HostWrite
-34. PointShadow1Face5/Depth
+35. PointShadow1Face5/Depth
     use    PointShadow1Face5/CameraData ShaderRead
     use    ShadowAtlas DepthAttachment
     barrier ShadowAtlas: DepthAttachment -> DepthAttachment
-35. MainShadow0/Scene Update
+36. MainShadow0/Scene Update
     create MainShadow0/CameraData HostWrite
-36. MainShadow1/Scene Update
+37. MainShadow1/Scene Update
     create MainShadow1/CameraData HostWrite
-37. MainShadow2/Scene Update
+38. MainShadow2/Scene Update
     create MainShadow2/CameraData HostWrite
-38. MainShadow3/Scene Update
+39. MainShadow3/Scene Update
     create MainShadow3/CameraData HostWrite
-39. Main/Directional Shadow Map
+40. Main/Directional Shadow Map
     create Main/DirectionalShadowMap DepthAttachment
     barrier Main/DirectionalShadowMap: undefined -> DepthAttachment
-40. MainShadow0/Depth
+41. MainShadow0/Depth
     use    MainShadow0/CameraData ShaderRead
     use    Main/DirectionalShadowMap DepthAttachment(layer 0)
     barrier Main/DirectionalShadowMap: DepthAttachment -> DepthAttachment(layer 0)
-41. MainShadow1/Depth
+42. MainShadow1/Depth
     use    MainShadow1/CameraData ShaderRead
     use    Main/DirectionalShadowMap DepthAttachment(layer 1)
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 0) -> DepthAttachment(layer 1)
-42. MainShadow2/Depth
+43. MainShadow2/Depth
     use    MainShadow2/CameraData ShaderRead
     use    Main/DirectionalShadowMap DepthAttachment(layer 2)
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 1) -> DepthAttachment(layer 2)
-43. MainShadow3/Depth
+44. MainShadow3/Depth
     use    MainShadow3/CameraData ShaderRead
     use    Main/DirectionalShadowMap DepthAttachment(layer 3)
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 2) -> DepthAttachment(layer 3)
-44. Main/Scene Update
+45. Main/Scene Update
     create Main/CameraData HostWrite
-45. Main/Geometry
+46. Main/Geometry
     use    Main/CameraData ShaderRead
     create Main/Normal ColorAttachment
     create Main/Albedo ColorAttachment
@@ -143,7 +144,7 @@
     barrier Main/Emissive: undefined -> ColorAttachment
     barrier Main/MotionVectors: undefined -> ColorAttachment
     barrier Main/Depth: undefined -> DepthAttachment
-46. Main/Ambient Occlusion
+47. Main/Ambient Occlusion
     use    Main/CameraData ShaderRead
     use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
@@ -153,14 +154,14 @@
     barrier Main/Normal: ColorAttachment -> StorageRead(Compute)
     barrier Main/NoisyAmbientOcclusion: undefined -> StorageWrite(Compute)
     barrier Main/AmbientOcclusion: undefined -> StorageWrite(Compute)
-47. Main/Light Culling
+48. Main/Light Culling
     use    Main/CameraData ShaderRead
     use    Lights ShaderRead
     create Main/LightClusters StorageWrite(Compute)
     create Main/LightIndices StorageWrite(Compute)
     barrier Main/LightClusters: last frame's ShaderRead -> StorageWrite(Compute)
     barrier Main/LightIndices: last frame's ShaderRead -> StorageWrite(Compute)
-48. Main/Lighting
+49. Main/Lighting
     use    Main/CameraData ShaderRead
     use    Main/Depth Sampled(Compute)
     use    Main/Normal StorageRead(Compute)
@@ -184,7 +185,7 @@
     barrier Main/DirectionalShadowMap: DepthAttachment(layer 3) -> Sampled(Compute)
     barrier ShadowAtlas: DepthAttachment -> Sampled(Compute)
     barrier Main/SceneColor: undefined -> StorageWrite(Compute)
-49. Main/Forward
+50. Main/Forward
     use    Main/Depth DepthRead
     use    Main/CameraData ShaderRead
     use    Main/LightingUniforms ShaderRead
@@ -198,7 +199,7 @@
     barrier Main/DirectionalShadowMap: Sampled(Compute) -> Sampled(Fragment)
     barrier ShadowAtlas: Sampled(Compute) -> Sampled(Fragment)
     barrier Main/SceneColor: StorageWrite(Compute) -> ColorAttachment
-50. Main/Temporal AA
+51. Main/Temporal AA
     use    Main/SceneColor StorageRead(Compute)
     use    Main/Depth Sampled(Compute)
     use    Main/MotionVectors Sampled(Compute)
@@ -208,18 +209,18 @@
     barrier Main/MotionVectors: ColorAttachment -> Sampled(Compute)
     barrier Main/TemporalColor (previous frame): last frame's StorageRead(Compute) -> Sampled(Compute)
     barrier Main/TemporalColor: last frame's Sampled(Compute) -> StorageWrite(Compute)
-51. Main/Auto Exposure
+52. Main/Auto Exposure
     use    Main/TemporalColor StorageRead(Compute)
     create Main/ExposureHistogram StorageWrite(Compute)
     create Main/Exposure StorageWrite(Compute)
     barrier Main/TemporalColor: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/ExposureHistogram: last frame's StorageWrite(Compute) -> StorageWrite(Compute)
     barrier Main/Exposure: last frame's StorageRead(Compute) -> StorageWrite(Compute)
-52. Main/Bloom
+53. Main/Bloom
     use    Main/TemporalColor StorageRead(Compute)
     create Main/Bloom StorageWrite(Compute), left as Sampled(Compute)
     barrier Main/Bloom: undefined -> StorageWrite(Compute)
-53. Main/Post Processing
+54. Main/Post Processing
     use    Main/TemporalColor StorageRead(Compute)
     use    Main/Bloom StorageRead(Compute)
     use    Main/Exposure StorageRead(Compute)
@@ -227,10 +228,10 @@
     barrier Main/Bloom: Sampled(Compute) -> StorageRead(Compute)
     barrier Main/Exposure: StorageWrite(Compute) -> StorageRead(Compute)
     barrier Main/Final: undefined -> StorageWrite(Compute)
-54. UI
+55. UI
     use    Main/Final ColorAttachment
     barrier Main/Final: StorageWrite(Compute) -> ColorAttachment
-55. Present
+56. Present
     use    Main/Final TransferSrc
     import Target TransferDst
     barrier Main/Final: ColorAttachment -> TransferSrc

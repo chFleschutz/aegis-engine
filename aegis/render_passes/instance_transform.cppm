@@ -17,6 +17,7 @@ enum class InstanceFlags : std::uint32_t
 {
     None = 0,
     Mirrored = 1 << 0, // The model matrix has a negative determinant: its triangles wind the other way
+    Skinned = 1 << 1,  // Its mesh is deformed by GPU skinning (InstanceStore::skinning): culled as a whole, not by meshlet
 };
 AEGIS_FLAGS(InstanceFlags)
 }

@@ -967,6 +967,8 @@ auto Engine::run() -> int
         auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
             materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
+            if (materials)
+                materials = instances.updateSkinning(device, frame.frameIndex, FRAMES_IN_FLIGHT);
             if (!materials)
                 return; // Nothing drawn: the run ends below
             frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
@@ -981,7 +983,7 @@ auto Engine::run() -> int
         }
         if (!materials)
         {
-            log::fatal("Failed to update the materials: {}", render_graph::describe(materials.error()));
+            log::fatal("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()));
             exitCode = exitFailure;
             break;
         }

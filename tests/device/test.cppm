@@ -200,6 +200,9 @@ public:
     // checks/motion_vectors.cpp
     auto verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::string>;
 
+    // checks/skinning.cpp
+    auto verifySkinning(bool gpuDriven) -> std::expected<void, std::string>;
+
     // checks/depth_pyramid.cpp
     auto verifyDepthPyramid() -> std::expected<void, std::string>;
 

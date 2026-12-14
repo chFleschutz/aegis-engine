@@ -27,6 +27,18 @@ struct Vertex
     math::Float4 tangent; // xyz the tangent, w the bitangent sign (±1): bitangent = cross(normal, tangent.xyz) * w, as in glTF
 };
 
+/// @brief common::SkinWeights: the joints that move one vertex of a skinned mesh and how much: four indices into its
+///        Skeleton's joints and four weights as unorm16 (65535 is 1) that sum to 65535, largest first. An unused slot
+///        has joint 0 and weight 0. Parallel to the vertices (MeshData::skinWeights, StaticMesh::skinWeightsAddress).
+struct SkinWeights
+{
+    std::array<std::uint16_t, 4> joints{};
+    std::array<std::uint16_t, 4> weights{};
+
+    [[nodiscard]] friend auto operator==(const SkinWeights&, const SkinWeights&) -> bool = default;
+};
+static_assert(sizeof(SkinWeights) == 16);
+
 /// @brief common::BoundingSphere
 struct BoundingSphere
 {

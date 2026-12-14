@@ -65,6 +65,14 @@ TEST_SUITE("assets::gpu_types")
         CHECK(offsetof(Meshlet, padding) + sizeof(Meshlet::padding) == sizeof(Meshlet)); // No implicit padding
     }
 
+    TEST_CASE("SkinWeights matches common::SkinWeights")
+    {
+        // The shader reads each pair of 16-bit values as one uint, the lower half first.
+        CHECK(offsetof(SkinWeights, joints) == 0);
+        CHECK(offsetof(SkinWeights, weights) == 8);
+        CHECK(sizeof(SkinWeights) == 16);
+    }
+
     TEST_CASE("MeshGpuData matches common::Mesh")
     {
         CHECK(offsetof(MeshGpuData, vertices) == 0);
