@@ -177,13 +177,20 @@ TEST_SUITE("engine canvas input")
         auto& focused = addButton(top.root(), "Top", 2, 10.0f, 10.0f);
         top.layout(viewSize);
         auto below = makeTree();
+        auto& lower = addButton(below.root(), "Below", 3, 300.0f, 10.0f);
         below.layout(viewSize);
         const std::array canvases{
             CanvasInputTarget{ .entity = entity(1), .tree = &top, .sortOrder = 1 },
             CanvasInputTarget{ .entity = entity(2), .tree = &below, .sortOrder = 0 },
         };
+        static_cast<void>(click(canvases, 350.0f, 30.0f));
+        REQUIRE(below.focused() == &lower);
         static_cast<void>(routeCanvasInput(canvases, keys(ui::InputKey::Tab), viewSize));
         REQUIRE(top.focused() == &focused);
+        CHECK(below.focused() == &lower); // The top took Tab
+
+        // The keys the top reads press its Button only
+        CHECK(presses(routeCanvasInput(canvases, keys(ui::InputKey::Enter | ui::InputKey::Space), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Top" } }, std::pair{ entity(1), std::string{ "Top" } } });
 
         // Escape drops the top's focus and reaches the modal canvas below, which cancels
         below.setModal(true);
