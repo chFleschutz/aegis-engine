@@ -52,9 +52,11 @@ auto gpuKey(Technique technique, const assets::MaterialVariant& variant) -> Pipe
     return { .technique = technique, .variant = variant, .path = GeometryPath::GpuDriven };
 }
 
-// 'gpuTransform' is the instance's, as the store keeps it (InstanceStore::staticTransforms), and 'material' the address of
-// its material's parameter block (InstanceStore::parameterAddress).
-auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTransform, rhi::DeviceAddress material) -> InstanceData
+// 'gpuTransform' is the instance's, as the store keeps it (InstanceStore::staticTransforms), 'mesh' the address of the mesh
+// block it draws (InstanceStore::meshAddress) and 'material' the address of its material's parameter block
+// (InstanceStore::parameterAddress). 'skinned': the mesh block is its skinning one, which SkinningPass deforms.
+auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTransform, rhi::DeviceAddress mesh, rhi::DeviceAddress material,
+    bool skinned) -> InstanceData
 {
     assert(instance.mesh && instance.material && "The GPU-driven path draws only instances with a mesh and a material");
     return {
@@ -63,10 +65,10 @@ auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTrans
         .normalRow1 = gpuTransform.normalRow1,
         .normalRow2 = gpuTransform.normalRow2,
         .batchSlot = instance.batchSlot,
-        .mesh = instance.mesh->meshDataAddress(),
+        .mesh = mesh,
         .material = material,
         .drawBatch = instance.drawBatch,
-        .flags = gpuTransform.flags,
+        .flags = skinned ? gpuTransform.flags | InstanceFlags::Skinned : gpuTransform.flags,
         .previousModel = instance.previousModel,
     };
 }
@@ -199,7 +201,8 @@ auto InstanceUpdatePass::grow(render_graph::ResourcePool& pool, InstanceBuffer& 
 // Writes the positions of frame 'frameIndex's copy that changed since it was last written. prepare grew the
 // buffer to hold every instance.
 auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer& buffer, const InstanceStore& store,
-    std::span<const Instance> instances, std::span<const detail::GpuTransform> transforms, DirtyRange dirty, std::uint32_t frameIndex) -> void
+    std::span<const Instance> instances, std::span<const InstanceId> ids, std::span<const detail::GpuTransform> transforms, DirtyRange dirty,
+    std::uint32_t frameIndex) -> void
 {
     for (auto& pending : buffer.pending)
         pending = pending.merged(dirty);
@@ -217,7 +220,9 @@ auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer&
     {
         const auto& instance = instances[position];
         assert(instance.material && "The GPU-driven path draws only instances with a mesh and a material");
-        data.push_back(makeInstance(instance, transforms[position], store.parameterAddress(*instance.material, frameIndex)));
+        const auto id = ids[position];
+        data.push_back(makeInstance(instance, transforms[position], store.meshAddress(id, frameIndex), store.parameterAddress(*instance.material, frameIndex),
+            store.skinning(id, frameIndex).has_value()));
     }
     pool.write(buffer.buffer, std::as_bytes(std::span{ data }), sizeof(InstanceData) * range.begin);
 }
@@ -225,8 +230,8 @@ auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer&
 auto InstanceUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& store = m_scene.current().instances;
-    write(pool, m_static, store, store.staticInstances(), store.staticTransforms(), store.staticDirty(), frameInfo.frameIndex);
-    write(pool, m_dynamic, store, store.dynamicInstances(), store.dynamicTransforms(), store.dynamicDirty(), frameInfo.frameIndex);
+    write(pool, m_static, store, store.staticInstances(), store.staticIds(), store.staticTransforms(), store.staticDirty(), frameInfo.frameIndex);
+    write(pool, m_dynamic, store, store.dynamicInstances(), store.dynamicIds(), store.dynamicTransforms(), store.dynamicDirty(), frameInfo.frameIndex);
 
     std::vector<DrawBatchData> batches;
     batches.reserve(store.batches().size());

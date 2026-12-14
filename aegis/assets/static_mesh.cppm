@@ -40,6 +40,10 @@ public:
 
     /// @brief Address of the GpuData block, the one value a draw needs to reach the whole mesh.
     [[nodiscard]] auto meshDataAddress() const -> rhi::DeviceAddress;
+    /// @brief Whether the mesh has skin weights (MeshData::skinWeights), so a skeleton can deform it.
+    [[nodiscard]] auto skinned() const noexcept -> bool { return m_skinWeights.has_value(); }
+    /// @brief Address of the skin weights, one SkinWeights per vertex, which GPU skinning reads; 0 if not skinned().
+    [[nodiscard]] auto skinWeightsAddress() const -> rhi::DeviceAddress;
 
 private:
     enum BufferIndex
@@ -53,10 +57,12 @@ private:
         BufferCount,
     };
 
-    StaticMesh(rhi::Device& device, std::array<rhi::BufferHandle, BufferCount> buffers, const GpuData& gpuData);
+    StaticMesh(rhi::Device& device, std::array<rhi::BufferHandle, BufferCount> buffers, std::optional<rhi::BufferHandle> skinWeights,
+        const GpuData& gpuData);
 
     rhi::Device& m_device;
     std::array<rhi::BufferHandle, BufferCount> m_buffers;
+    std::optional<rhi::BufferHandle> m_skinWeights; // A skinned mesh's
     GpuData m_gpuData;
 };
 }

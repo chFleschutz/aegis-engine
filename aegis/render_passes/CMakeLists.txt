@@ -43,6 +43,7 @@ target_sources(
                 screen_passes.cppm
                 shader.cppm
                 shadows.cppm
+                skinning_pass.cppm
                 static_mesh_render_system.cppm
                 ui_pass.cppm
                 view_draw_counts.cppm
@@ -65,6 +66,7 @@ target_sources(
         screen_passes.cpp
         shader.cpp
         shadows.cpp
+        skinning_pass.cpp
         static_mesh_render_system.cpp
         ui_pass.cpp
         view_draw_counts.cpp

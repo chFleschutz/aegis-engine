@@ -166,7 +166,7 @@ TEST_SUITE("engine::buildFrameGraph")
         const aegis::GraphBuild game = [](GraphBuilder& graph, const DefaultPassesDesc& /*desc*/, const ViewContext& /*view*/) { graph.add<FinalPass>(); };
         buildFrameGraph(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true }, game, shell);
 
-        CHECK(plannedNames(builder) == std::vector<std::string_view>{ "Light Update", "Main/Game Final", "UI", "Present" });
+        CHECK(plannedNames(builder) == std::vector<std::string_view>{ "Light Update", "Skinning", "Main/Game Final", "UI", "Present" });
     }
 
     TEST_CASE("a game's hook that replaces the scene passes still gets the shadow map its cascades draw into")
@@ -209,9 +209,9 @@ TEST_SUITE("engine::buildFrameGraph")
             },
             game, shell);
 
-        // The shared light and instance passes come first, then each view's; the UI shows both views.
+        // The shared light, instance and skinning passes come first, then each view's; the UI shows both views.
         CHECK(plannedNames(builder) == std::vector<std::string_view>{
-                                           "Light Update", "Instance Update", "Edit/Game Final", "Edit/Shell Overlay", "Play/Game Final", "Play/Shell Overlay", "UI" });
+                                           "Light Update", "Instance Update", "Skinning", "Edit/Game Final", "Edit/Shell Overlay", "Play/Game Final", "Play/Shell Overlay", "UI" });
         const auto scopes = builder.declarations().scopes();
         REQUIRE(scopes.size() == 2);
         CHECK(scopes[1].extent == aegis::rhi::Extent2D{ 320, 240 });

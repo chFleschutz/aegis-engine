@@ -4,6 +4,15 @@ namespace aegis::render_passes
 {
 namespace
 {
+// Adds the SkinningPass all views share unless the graph has one: addSharedPasses adds it, a view's passes declared
+// without them add their own.
+auto addSkinning(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
+{
+    const auto passes = graph.addedPasses();
+    if (std::ranges::none_of(passes, [](const auto& pass) { return dynamic_cast<const SkinningPass*>(pass.get()) != nullptr; }))
+        graph.add<SkinningPass>(desc.scene, desc.pipelines);
+}
+
 // A view's GPU-driven passes: an instance update of its own unless addSharedPasses added the one all views share
 // (which creates the unscoped "StaticInstances"), then culling, draw compaction and geometry. A main view (the G-buffer
 // technique) culls in two phases around its depth pyramid; a shadow view in one, by frustum only.
@@ -37,6 +46,8 @@ auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
         addShadowAtlasPass(graph);
     if (desc.gpuDriven)
         graph.add<InstanceUpdatePass>(desc.scene);
+    // After the instance update and before any view's culling: both paths and every view draw the skinned vertices.
+    addSkinning(graph, desc);
     return shared;
 }
 
@@ -50,6 +61,7 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     }
 
     const auto& scene = desc.scene;
+    addSkinning(graph, desc);
     graph.add<SceneUpdatePass>(scene, view.index, &desc.settings.temporalAa);
     if (!desc.lights)
         graph.add<LightUpdatePass>(scene);
@@ -93,6 +105,7 @@ auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
         const auto& main = desc.views.view(cascade->view);
         tile = DepthTile{ .texture = render_graph::scopedName(main.name, names::directionalShadowMap), .layer = cascade->cascade };
     }
+    addSkinning(graph, desc);
     graph.add<SceneUpdatePass>(scene, view.index);
     if (desc.gpuDriven)
         addGpuDrivenPasses(graph, desc, view.index, Technique::Depth, std::move(tile));

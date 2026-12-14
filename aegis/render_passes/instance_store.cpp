@@ -12,6 +12,8 @@ namespace aegis::render_passes
 {
 namespace
 {
+static_assert(detail::skinPaletteOffset >= sizeof(detail::SkinnedMeshGpuData) && detail::skinPaletteOffset % 16 == 0);
+
 auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 {
     dirty = dirty.merged({ position, position + 1 });
@@ -19,7 +21,79 @@ auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 
 auto worldBounds(const Instance& instance) -> assets::BoundingSphere
 {
+    if (instance.skeleton && instance.palette.size() == instance.skeleton->joints.size())
+    {
+        if (const auto skinned = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton))
+            return detail::worldBoundingSphere(instance.model, *skinned);
+    }
     return detail::worldBoundingSphere(instance.model, instance.mesh ? instance.mesh->bounds() : assets::BoundingSphere{});
+}
+
+// The point 'rows' (detail::toModelRows) moves 'point' to.
+auto transformPoint(const math::Float3x4& rows, const math::Float3& point) -> math::Float3
+{
+    const math::Float4 homogeneous{ point, 1.0f };
+    return { math::dot(rows.row(0), homogeneous), math::dot(rows.row(1), homogeneous), math::dot(rows.row(2), homogeneous) };
+}
+
+// The longest column of the 3x3 part of 'rows': how much it grows a sphere's radius at most.
+auto largestScale(const math::Float3x4& rows) -> float
+{
+    const math::Float3x3 linear{ rows };
+    return std::max({ math::length(linear.column(0)), math::length(linear.column(1)), math::length(linear.column(2)) });
+}
+}
+
+namespace detail
+{
+auto skinsOnGpu(const Instance& instance) -> bool
+{
+    return instance.mesh && instance.mesh->skinned() && instance.skeleton && !instance.palette.empty() &&
+           instance.palette.size() == instance.skeleton->joints.size();
+}
+
+auto jointPalette(std::span<const math::Float4x4> joints, const assets::Skeleton& skeleton) -> std::vector<math::Float3x4>
+{
+    assert(joints.size() == skeleton.joints.size() && "A joint palette needs one matrix per joint");
+    std::vector<math::Float3x4> palette;
+    palette.reserve(joints.size());
+    for (std::size_t joint = 0; joint < joints.size(); ++joint)
+        palette.push_back(toModelRows(joints[joint] * skeleton.joints[joint].inverseBind));
+    return palette;
+}
+
+auto skinnedBoundingSphere(std::span<const math::Float3x4> palette, const assets::Skeleton& skeleton)
+    -> std::optional<assets::BoundingSphere>
+{
+    assert(palette.size() == skeleton.joints.size() && "A skinned instance's palette needs one matrix per joint");
+
+    // The joints' spheres, then a sphere around them, centred in their box.
+    std::vector<assets::BoundingSphere> spheres;
+    spheres.reserve(palette.size());
+    math::Float3 low{ std::numeric_limits<float>::max() };
+    math::Float3 high{ std::numeric_limits<float>::lowest() };
+    for (std::size_t index = 0; index < palette.size(); ++index)
+    {
+        const auto& joint = skeleton.joints[index];
+        if (joint.radius <= 0.0f)
+            continue;
+        // The joint's bind position is where the inverse of its inverse bind matrix puts the origin.
+        const math::Float3 bindPosition{ math::affineInverse(joint.inverseBind).column(3) };
+        const assets::BoundingSphere sphere{
+            .center = transformPoint(palette[index], bindPosition),
+            .radius = joint.radius * largestScale(palette[index]),
+        };
+        low = math::min(low, sphere.center - math::Float3{ sphere.radius });
+        high = math::max(high, sphere.center + math::Float3{ sphere.radius });
+        spheres.push_back(sphere);
+    }
+    if (spheres.empty())
+        return std::nullopt;
+
+    assets::BoundingSphere bounds{ .center = (low + high) * 0.5f, .radius = 0.0f };
+    for (const auto& sphere : spheres)
+        bounds.radius = std::max(bounds.radius, math::length(sphere.center - bounds.center) + sphere.radius);
+    return bounds;
 }
 }
 
@@ -43,6 +117,7 @@ auto InstanceStore::add(Instance instance, const assets::MaterialVariant& varian
     }
 
     instance.previousModel = instance.model;
+    instance.previousPalette = instance.palette;
     joinBatch(id, instance, *batch);
     addMaterial(instance.material, variant);
     const auto transform = detail::toGpuTransform(instance.model);
@@ -59,6 +134,8 @@ auto InstanceStore::remove(InstanceId id) -> void
     removeMaterial(instance.material.get());
     m_locations[id.index].reset();
     m_freeIds.push_back(id.index);
+    // A later instance may get the id: it must not draw this one's skinning buffers.
+    dropSkin(id.index);
     updateOffsets();
 }
 
@@ -97,6 +174,23 @@ auto InstanceStore::update(InstanceId id, Instance instance, const assets::Mater
         markDirty(set(dynamic).dirty, position);
         boundsChanged = true;
     }
+    if (instance.skeleton != current.skeleton)
+    {
+        current.skeleton = std::move(instance.skeleton);
+        markDirty(set(dynamic).dirty, position);
+        boundsChanged = true;
+    }
+    if (instance.palette != current.palette)
+    {
+        // previousPalette stays the palette of the frame's start until endFrame, unless the palette has another size
+        // now (another skeleton): that one has no motion.
+        current.palette = std::move(instance.palette);
+        if (current.previousPalette.size() != current.palette.size())
+            current.previousPalette = current.palette;
+        markDirty(set(dynamic).dirty, position);
+        m_moved.push_back(id);
+        boundsChanged = true;
+    }
     if (!detail::sameModel(instance.model, current.model))
     {
         // previousModel stays the model of the frame's start until endFrame.
@@ -117,7 +211,144 @@ InstanceStore::~InstanceStore()
     {
         for (const auto buffer : m_materialBlocks.dropAll())
             m_device->free(buffer);
+        for (auto& skin : m_skins)
+        {
+            if (skin)
+                freeSkin(*skin);
+        }
     }
+}
+
+auto InstanceStore::freeSkin(SkinBuffers& skin) -> void
+{
+    m_device->free(skin.vertices);
+    m_device->free(skin.blocks);
+}
+
+auto InstanceStore::dropSkin(std::uint32_t index) -> void
+{
+    if (index >= m_skins.size() || !m_skins[index])
+        return;
+    // Buffers exist only once updateSkinning was given the device.
+    freeSkin(*m_skins[index]);
+    m_skins[index].reset();
+}
+
+auto InstanceStore::updateSkinning(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
+    -> std::expected<void, render_graph::Error>
+{
+    assert(frameIndex < framesInFlight);
+    assert((!m_device || m_device == &device) && "An InstanceStore keeps its skinning buffers on one device");
+    m_device = &device;
+
+    // Free the buffers of the instances that are gone, no longer skinned, or skin another mesh or skeleton now.
+    m_skins.resize(std::max(m_skins.size(), m_locations.size()));
+    for (std::uint32_t index = 0; index < m_skins.size(); ++index)
+    {
+        auto& skin = m_skins[index];
+        if (!skin)
+            continue;
+        const InstanceId id{ index };
+        if (contains(id))
+        {
+            const auto& instance = get(id);
+            if (detail::skinsOnGpu(instance) && instance.mesh == skin->mesh && instance.palette.size() == skin->jointCount)
+                continue;
+            // It draws its mesh's own block again.
+            const auto [dynamic, position] = location(id);
+            markDirty(set(dynamic).dirty, position);
+        }
+        freeSkin(*skin);
+        skin.reset();
+    }
+
+    std::vector<std::byte> block;
+    for (const bool dynamic : { false, true })
+    {
+        auto& target = set(dynamic);
+        for (std::uint32_t position = 0; position < target.instances.size(); ++position)
+        {
+            const auto& instance = target.instances[position];
+            if (!detail::skinsOnGpu(instance))
+                continue;
+            auto& skin = m_skins[target.ids[position].index];
+            const auto& source = instance.mesh->gpuData();
+            if (!skin)
+            {
+                const auto jointCount = static_cast<std::uint32_t>(instance.palette.size());
+                const auto stride = core::alignTo(detail::skinPaletteOffset + sizeof(math::Float3x4) * jointCount, 16);
+                auto vertices = device.createBuffer({
+                    .name = "SkinnedVertices",
+                    .size = sizeof(assets::Vertex) * source.vertexCount * 2,
+                    .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
+                    .memory = rhi::MemoryUsage::GpuOnly,
+                });
+                if (!vertices)
+                    return render_graph::makeError(vertices.error(), "Failed to create a skinned vertex buffer");
+                auto blocks = device.createBuffer({
+                    .name = "SkinnedMesh",
+                    .size = stride * framesInFlight,
+                    .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress,
+                    .memory = rhi::MemoryUsage::CpuWrite,
+                });
+                if (!blocks)
+                {
+                    device.free(*vertices);
+                    return render_graph::makeError(blocks.error(), "Failed to create a skinned mesh block buffer");
+                }
+                skin = SkinBuffers{
+                    .mesh = instance.mesh,
+                    .jointCount = jointCount,
+                    .vertices = *vertices,
+                    .blocks = *blocks,
+                    .verticesAddress = device.get(*vertices).deviceAddress(),
+                    .blocksAddress = device.get(*blocks).deviceAddress(),
+                    .blockStride = stride,
+                };
+                // Its GPU copies draw the new block from now on.
+                markDirty(target.dirty, position);
+            }
+
+            const auto half = sizeof(assets::Vertex) * source.vertexCount;
+            detail::SkinnedMeshGpuData mesh{ .mesh = source, .previousVertices = skin->verticesAddress + half * (1 - m_skinOutput) };
+            mesh.mesh.vertices = skin->verticesAddress + half * m_skinOutput;
+            mesh.mesh.bounds = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton).value_or(source.bounds);
+            const auto palette = std::as_bytes(std::span{ instance.palette });
+            block.assign(detail::skinPaletteOffset + palette.size(), std::byte{ 0 });
+            std::memcpy(block.data(), &mesh, sizeof(mesh));
+            std::ranges::copy(palette, block.begin() + detail::skinPaletteOffset);
+            device.get(skin->blocks).write(block.data(), block.size(), frameIndex * skin->blockStride);
+        }
+    }
+    return {};
+}
+
+auto InstanceStore::skinning(InstanceId id, std::uint32_t frameIndex) const -> std::optional<SkinningTarget>
+{
+    if (id.index >= m_skins.size() || !m_skins[id.index])
+        return std::nullopt;
+    const auto& skin = *m_skins[id.index];
+    const auto& source = skin.mesh->gpuData();
+    const auto half = sizeof(assets::Vertex) * source.vertexCount;
+    return SkinningTarget{
+        .sourceVertices = source.vertices,
+        .skinWeights = skin.mesh->skinWeightsAddress(),
+        .palette = skin.blocksAddress + frameIndex * skin.blockStride + detail::skinPaletteOffset,
+        .vertices = skin.verticesAddress + half * m_skinOutput,
+        .previousVertices = skin.verticesAddress + half * (1 - m_skinOutput),
+        .vertexCount = source.vertexCount,
+        .jointCount = skin.jointCount,
+        .created = skin.created,
+    };
+}
+
+auto InstanceStore::meshAddress(InstanceId id, std::uint32_t frameIndex) const -> rhi::DeviceAddress
+{
+    if (id.index < m_skins.size() && m_skins[id.index])
+        return m_skins[id.index]->blocksAddress + frameIndex * m_skins[id.index]->blockStride;
+    const auto& instance = get(id);
+    assert(instance.mesh && "The instance has no mesh to draw");
+    return instance.mesh->meshDataAddress();
 }
 
 auto InstanceStore::updateMaterials(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
@@ -211,6 +442,8 @@ auto InstanceStore::clear() -> void
     m_batchIds.clear();
     m_materials.clear();
     m_materialUses.clear();
+    for (std::uint32_t index = 0; index < m_skins.size(); ++index)
+        dropSkin(index);
 }
 
 auto InstanceStore::contains(InstanceId id) const noexcept -> bool
@@ -231,6 +464,12 @@ auto InstanceStore::isDynamic(InstanceId id) const -> bool
 
 auto InstanceStore::endFrame() noexcept -> void
 {
+    m_skinOutput = 1 - m_skinOutput;
+    for (auto& skin : m_skins)
+    {
+        if (skin)
+            skin->created = false;
+    }
     m_static.dirty = {};
     m_dynamic.dirty = {};
     for (const auto id : m_moved)
@@ -240,9 +479,10 @@ auto InstanceStore::endFrame() noexcept -> void
         const auto [dynamic, position] = location(id);
         auto& target = set(dynamic);
         auto& instance = target.instances[position];
-        if (detail::sameModel(instance.previousModel, instance.model))
+        if (detail::sameModel(instance.previousModel, instance.model) && instance.previousPalette == instance.palette)
             continue;
         instance.previousModel = instance.model;
+        instance.previousPalette = instance.palette;
         markDirty(target.dirty, position);
     }
     m_moved.clear();
@@ -255,7 +495,10 @@ auto InstanceStore::markAllDirty() noexcept -> void
     for (auto* target : { &m_static, &m_dynamic })
     {
         for (auto& instance : target->instances)
+        {
             instance.previousModel = instance.model;
+            instance.previousPalette = instance.palette;
+        }
     }
     m_moved.clear();
 }
