@@ -566,5 +566,13 @@ A CTest test labelled `device`, which needs a live `rhi::Device`.
 _Avoid_: GPU test, integration test
 
 **Golden test**:
-A device test labelled `golden`, which compares the last frame with a reference image generated on the dev GPU.
+A device test labelled `golden`, which compares the last frame with a reference image generated on the dev GPU in a Debug build.
 _Avoid_: screenshot test, reference test
+
+**Scene variant**:
+One of `aegis-test`'s runs of the test scene, named by the flag that picks it (`--culling`), with the check that flag adds.
+_Avoid_: scene mode, scene test
+
+**Smoke test**:
+A game's headless device test, which fails only on a startup, render, validation or asset-load error.
+_Avoid_: runtime test
