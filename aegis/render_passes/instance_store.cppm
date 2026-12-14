@@ -112,6 +112,15 @@ struct Instance
     math::Float3x4 previousModel = detail::toModelRows(math::Float4x4::identity());
     std::shared_ptr<const assets::StaticMesh> mesh;
     std::shared_ptr<assets::Material> material;
+    /// @brief The skeleton a skinned instance's mesh is skinned by: its joints' radii bound the instance in the pose of
+    ///        'palette' instead of the mesh's bounds (detail::skinnedBoundingSphere). None for an instance that isn't skinned.
+    std::shared_ptr<const assets::Skeleton> skeleton;
+    /// @brief A skinned instance's joint palette (detail::jointPalette), one matrix per joint of 'skeleton', in the space
+    ///        'model' places in the world; empty for one that isn't skinned. Until GPU skinning, the mesh is drawn undeformed.
+    std::vector<math::Float3x4> palette;
+    /// @brief The palette at the last end of a frame (InstanceStore::endFrame), like previousModel; 'palette' for an
+    ///        instance added since or whose palette changed size. Set by the store: add and update ignore it.
+    std::vector<math::Float3x4> previousPalette;
     /// @brief The id of the instance's draw batch, whose variant is the material's. Set by the store; add
     ///        and update ignore it.
     std::uint32_t drawBatch{ 0 };
@@ -180,20 +189,21 @@ public:
     [[nodiscard]] auto staticTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_static.transforms; }
     [[nodiscard]] auto dynamicTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_dynamic.transforms; }
     /// @brief Per position of staticInstances(): the world-space bounding sphere of the instance's mesh
-    ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh.
+    ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh. A skinned instance's
+    ///        follows its pose instead: its joints' spheres (detail::skinnedBoundingSphere), unless no joint has a radius.
     [[nodiscard]] auto staticBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_static.bounds; }
     [[nodiscard]] auto dynamicBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_dynamic.bounds; }
     /// @brief The positions of each set that changed since the last endFrame(), within its current size.
     [[nodiscard]] auto staticDirty() const noexcept -> DirtyRange { return m_static.dirty.clipped(staticInstanceCount()); }
     [[nodiscard]] auto dynamicDirty() const noexcept -> DirtyRange { return m_dynamic.dirty.clipped(dynamicInstanceCount()); }
     /// @brief Forgets the changes, once the frame that read them has been recorded, and makes each instance's model
-    ///        its previous one (Instance::previousModel). An instance whose model changed this frame is marked changed
-    ///        again then, so the GPU copies of it catch up in the next frame.
+    ///        and palette its previous ones (Instance::previousModel, Instance::previousPalette). An instance whose model
+    ///        or palette changed this frame is marked changed again then, so the GPU copies of it catch up in the next frame.
     auto endFrame() noexcept -> void;
     /// @brief Marks every position of both sets as changed, for consumers that hold another store's instances: the
     ///        passes' buffers when the app renders another world's store than in the last frame. Forgets the
-    ///        instances' motion too: the passes drew none of the frames it happened in, so each previous model becomes
-    ///        the model.
+    ///        instances' motion too: the passes drew none of the frames it happened in, so each previous model and
+    ///        palette becomes the model and palette.
     auto markAllDirty() noexcept -> void;
 
     /// @brief The batches by id. A freed id's entry has no instances and no variant until a new variant reuses it.
