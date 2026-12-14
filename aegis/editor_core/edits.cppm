@@ -201,9 +201,40 @@ struct ControlRenameEdit
     [[nodiscard]] auto sameTarget(const ControlRenameEdit& other) const -> bool { return document == other.document && control == other.control; }
 };
 
+/// @brief A control of a UI document and its subtree added (Add, Duplicate) or removed (Delete), kept as a snapshot with
+///        their control IDs and names (serialize::saveControl), so undoing a delete restores the same ones. Applying it
+///        fails for the root, for a control ID the document has already and for a name a sibling has.
+struct ControlSubtreeEdit
+{
+    std::uint64_t document{ 0 }; ///< The UI document's asset ID
+    std::string file;            ///< The file's name, for messages ("hud.ui")
+    ui::ControlId parent;        ///< The control the subtree's root is a child of
+    std::size_t index{ 0 };      ///< The root's place among the parent's children
+    serialize::UiControl subtree;
+    bool remove{ false };
+    std::string duplicateOf; ///< The name of the control a duplicate copies, for titles; empty for an add or a delete
+};
+
+/// @brief A control of a UI document moved to another parent or another place among its siblings
+///        (ui::ControlTree::moveControl), with its offsets set to each side's. Applying it fails for the root, a move
+///        into the control's own subtree and a name the new siblings have.
+struct ControlMoveEdit
+{
+    std::uint64_t document{ 0 }; ///< The UI document's asset ID
+    std::string file;            ///< The file's name, for messages ("hud.ui")
+    ui::ControlId control;
+    std::string name; ///< The control's name when the edit was recorded, for titles
+    ui::ControlId oldParent;
+    std::size_t oldIndex{ 0 }; ///< Among the old parent's children, counted without the control
+    ui::Sides oldOffsets;
+    ui::ControlId newParent;
+    std::size_t newIndex{ 0 }; ///< Among the new parent's children, counted without the control
+    ui::Sides newOffsets;
+};
+
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit, ControlFieldEdit, ControlRenameEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide
@@ -224,7 +255,7 @@ struct EditWorld
     PrepareField prepare{};                    ///< Finishes a written or created component (the asset library resolves its references)
     MaterialDocuments* materials{ nullptr };   ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
     ApplyMaterial applyMaterial{};             ///< Shows a changed material file in its loaded material; none changes only the file
-    EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents a ControlFieldEdit or ControlRenameEdit changes; none refuses them
+    EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents the control edits change; none refuses them
     std::uint64_t scene{ 0 };                  ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
 };
 
@@ -269,4 +300,32 @@ struct EditFailure
 ///        sides first to last. An edit that no longer applies is skipped and the others are still written.
 /// @return Why each skipped edit no longer applies; empty when every edit applied
 [[nodiscard]] auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>;
+
+/// @brief Adds a default control of the registered control type 'typeName' (ui::createControl) to the UI document
+///        'document', as the child of 'parent' at 'index': it is named by uniqueChildName from the type's name and has a
+///        new control ID (newControlId).
+/// @return MissingControl for a parent that is not in the document; UiFailed for a type that can't be created;
+///         SerializeFailed if the new control can't be captured
+[[nodiscard]] auto newControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, std::string_view typeName, ui::ControlId parent,
+    std::size_t index) -> std::expected<ControlSubtreeEdit, Error>;
+
+/// @brief Copies 'control' of the UI document 'document' and its subtree, inserted right after it: every control ID of
+///        the copy is a new one, and its root is renamed by uniqueChildName from the control's name.
+/// @return RootControl for the root; MissingControl for a control that is not in the document; SerializeFailed if the
+///         control can't be captured
+[[nodiscard]] auto duplicateControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, ui::ControlId control)
+    -> std::expected<ControlSubtreeEdit, Error>;
+
+/// @brief Removes 'control' of the UI document 'document' and its subtree, kept as a snapshot for undo.
+/// @return RootControl for the root; MissingControl for a control that is not in the document; SerializeFailed if the
+///         control can't be captured
+[[nodiscard]] auto deleteControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, ui::ControlId control)
+    -> std::expected<ControlSubtreeEdit, Error>;
+
+/// @brief Moves 'control' of the UI document 'document' to 'newParent', before its child at 'newIndex' (counted without
+///        'control'), with 'newOffsets' (offsetsKeepingRect keeps its place on screen; its old offsets keep them as
+///        they are). The old side is where it is now.
+/// @return RootControl for the root; MissingControl for a control or parent that is not in the document
+[[nodiscard]] auto moveControlEdit(const EditedUiDocument& document, ui::ControlId control, ui::ControlId newParent, std::size_t newIndex,
+    const ui::Sides& newOffsets) -> std::expected<ControlMoveEdit, Error>;
 }

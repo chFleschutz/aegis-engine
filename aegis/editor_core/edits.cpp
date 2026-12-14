@@ -391,6 +391,10 @@ auto describe(const Edit& edit) -> std::string
                 return std::format("the edit of {}.{} in '{}'", entry.type, entry.field, entry.file);
             else if constexpr (std::same_as<T, ControlRenameEdit>)
                 return std::format("renaming '{}' to '{}' in '{}'", entry.oldName, entry.newName, entry.file);
+            else if constexpr (std::same_as<T, ControlSubtreeEdit>)
+                return std::format("{} '{}' {} '{}'", entry.remove ? "deleting" : "adding", entry.subtree.name, entry.remove ? "from" : "to", entry.file);
+            else if constexpr (std::same_as<T, ControlMoveEdit>)
+                return std::format("moving '{}' in '{}'", entry.name, entry.file);
             else
                 return std::format("unpacking the instance {:016x}", entry.holder.value);
         },
@@ -447,6 +451,16 @@ auto editTitle(const Edit& edit, const world::Registry& registry) -> std::string
                 return std::format("Edit {}.{}{}", entry.type, entry.field, nameSuffix(entry.name));
             else if constexpr (std::same_as<T, ControlRenameEdit>)
                 return std::format("Rename{}", nameSuffix(entry.oldName));
+            else if constexpr (std::same_as<T, ControlSubtreeEdit>)
+            {
+                if (entry.remove)
+                    return std::format("Delete{}", nameSuffix(entry.subtree.name));
+                if (!entry.duplicateOf.empty())
+                    return std::format("Duplicate{}", nameSuffix(entry.duplicateOf));
+                return std::format("Add {}{}", entry.subtree.type ? std::string_view{ entry.subtree.type->name } : std::string_view{ "Control" }, nameSuffix(entry.subtree.name));
+            }
+            else if constexpr (std::same_as<T, ControlMoveEdit>)
+                return std::format("Move{}", nameSuffix(entry.name));
             else
                 return std::format("Unpack{}", nameSuffix(registry, entry.holder));
         },
@@ -575,6 +589,83 @@ auto applyControlRename(const EditWorld& world, const ControlRenameEdit& edit, E
     document->markChanged();
     return {};
 }
+
+// The first control ID of 'control' and its subtree that a control of 'tree' has already.
+auto takenId(const ui::ControlTree& tree, const serialize::UiControl& control) -> std::optional<std::uint64_t>
+{
+    if (tree.find(ui::ControlId{ control.id }))
+        return control.id;
+    for (const auto& child : control.children)
+    {
+        if (const auto taken = takenId(tree, child))
+            return taken;
+    }
+    return std::nullopt;
+}
+
+// Whether a child of 'parent' is named 'name'.
+auto hasChildNamed(const ui::Control& parent, std::string_view name) -> bool
+{
+    return std::ranges::any_of(parent.children(), [name](const auto& child) { return child->name() == name; });
+}
+
+// Inserts the subtree of a control subtree edit, or removes it.
+auto applyControlSubtree(const EditWorld& world, const ControlSubtreeEdit& edit, EditSide side) -> Result
+{
+    auto* document = world.uiDocuments ? world.uiDocuments->find(edit.document) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingDocument, std::format("'{}' is not open in the editor", edit.file));
+    auto& tree = document->tree();
+    if ((side == EditSide::New) == edit.remove)
+    {
+        auto* control = tree.find(ui::ControlId{ edit.subtree.id });
+        if (!control)
+            return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edit.file, edit.subtree.id));
+        auto* parent = control->parent();
+        if (!parent)
+            return makeError(ErrorCode::RootControl, std::format("the root of '{}' can't be deleted", edit.file));
+        parent->removeChild(*control);
+        document->markChanged();
+        return {};
+    }
+
+    auto* parent = tree.find(edit.parent);
+    if (!parent)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edit.file, edit.parent.value));
+    if (const auto taken = takenId(tree, edit.subtree))
+        return makeError(ErrorCode::TakenControlId, std::format("'{}' has a control {:016x} already", edit.file, *taken));
+    if (hasChildNamed(*parent, edit.subtree.name))
+        return makeError(ErrorCode::InvalidName, std::format("'{}' has a child named '{}' already", parent->name(), edit.subtree.name));
+    auto created = serialize::instantiateControl(edit.subtree, world.types);
+    if (!created)
+        return makeError(created.error(), std::format("cannot create '{}'", edit.subtree.name));
+    parent->insertChild(edit.index, std::move(*created));
+    document->markChanged();
+    return {};
+}
+
+// Moves a control to one side's parent and place, with that side's offsets.
+auto applyControlMove(const EditWorld& world, const ControlMoveEdit& edit, EditSide side) -> Result
+{
+    const auto found = findControl(world, edit.document, edit.file, edit.control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    auto [document, control] = *found;
+    if (!control->parent())
+        return makeError(ErrorCode::RootControl, std::format("the root of '{}' can't be moved", edit.file));
+    const bool old = side == EditSide::Old;
+    const auto parentId = old ? edit.oldParent : edit.newParent;
+    auto* parent = document->tree().find(parentId);
+    if (!parent)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edit.file, parentId.value));
+    if (parent != control->parent() && hasChildNamed(*parent, control->name()))
+        return makeError(ErrorCode::InvalidName, std::format("'{}' has a child named '{}' already", parent->name(), control->name()));
+    if (auto moved = document->tree().moveControl(*control, *parent, old ? edit.oldIndex : edit.newIndex); !moved)
+        return makeError(moved.error(), std::format("cannot move '{}'", control->name()));
+    control->setOffsets(old ? edit.oldOffsets : edit.newOffsets);
+    document->markChanged();
+    return {};
+}
 }
 
 auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::expected<void, Error>
@@ -606,6 +697,10 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
                 return applyControlField(world, entry, side);
             else if constexpr (std::same_as<T, ControlRenameEdit>)
                 return applyControlRename(world, entry, side);
+            else if constexpr (std::same_as<T, ControlSubtreeEdit>)
+                return applyControlSubtree(world, entry, side);
+            else if constexpr (std::same_as<T, ControlMoveEdit>)
+                return applyControlMove(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },
@@ -632,5 +727,139 @@ auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide si
     else
         std::ranges::for_each(edits, applyOne);
     return failures;
+}
+
+namespace
+{
+// The control 'id' of 'document', for the edits made from it.
+auto findDocumentControl(const EditedUiDocument& document, ui::ControlId id) -> std::expected<const ui::Control*, Error>
+{
+    const auto* control = document.tree().find(id);
+    if (!control)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", document.fileName(), id.value));
+    return control;
+}
+
+// A control that is not the root, for the edits that refuse the root ('verb': "deleted").
+auto findChildControl(const EditedUiDocument& document, ui::ControlId id, std::string_view verb) -> std::expected<const ui::Control*, Error>
+{
+    const auto control = findDocumentControl(document, id);
+    if (!control)
+        return control;
+    if (!(*control)->parent())
+        return makeError(ErrorCode::RootControl, std::format("the root of '{}' can't be {}", document.fileName(), verb));
+    return control;
+}
+
+// The place of 'control' among its parent's children.
+auto childIndex(const ui::Control& control) -> std::size_t
+{
+    const auto siblings = control.parent()->children();
+    return static_cast<std::size_t>(std::ranges::find(siblings, &control, &std::unique_ptr<ui::Control>::get) - siblings.begin());
+}
+
+// Gives 'control' and its subtree control IDs that no control of 'tree' has and that were not given before.
+void renewIds(serialize::UiControl& control, const ui::ControlTree& tree, std::unordered_set<std::uint64_t>& given)
+{
+    auto id = newControlId(tree);
+    while (given.contains(id.value))
+        id = newControlId(tree);
+    given.insert(id.value);
+    control.id = id.value;
+    for (auto& child : control.children)
+        renewIds(child, tree, given);
+}
+
+// The snapshot of 'control' and its subtree.
+auto snapshot(const reflect::TypeRegistry& types, const ui::Control& control) -> std::expected<serialize::UiControl, Error>
+{
+    auto saved = serialize::saveControl(control, types);
+    if (!saved)
+        return makeError(saved.error(), std::format("cannot capture '{}'", control.name()));
+    return std::move(*saved);
+}
+}
+
+auto newControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, std::string_view typeName, ui::ControlId parent, std::size_t index)
+    -> std::expected<ControlSubtreeEdit, Error>
+{
+    const auto parentControl = findDocumentControl(document, parent);
+    if (!parentControl)
+        return std::unexpected{ parentControl.error() };
+    auto created = ui::createControl(types, typeName);
+    if (!created)
+        return makeError(created.error(), std::format("cannot add a '{}'", typeName));
+    const auto* type = types.find(typeName);
+    auto& control = **created;
+    control.setName(uniqueChildName(**parentControl, type ? std::string_view{ type->name } : typeName));
+    control.setId(newControlId(document.tree()));
+    auto subtree = snapshot(types, control);
+    if (!subtree)
+        return std::unexpected{ subtree.error() };
+    return ControlSubtreeEdit{ .document = document.asset(), .file = std::string{ document.fileName() }, .parent = parent, .index = index, .subtree = std::move(*subtree) };
+}
+
+auto duplicateControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, ui::ControlId control) -> std::expected<ControlSubtreeEdit, Error>
+{
+    const auto found = findChildControl(document, control, "duplicated");
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto& original = **found;
+    auto subtree = snapshot(types, original);
+    if (!subtree)
+        return std::unexpected{ subtree.error() };
+    std::unordered_set<std::uint64_t> given;
+    renewIds(*subtree, document.tree(), given);
+    subtree->name = uniqueChildName(*original.parent(), original.name());
+    return ControlSubtreeEdit{
+        .document = document.asset(),
+        .file = std::string{ document.fileName() },
+        .parent = original.parent()->id(),
+        .index = childIndex(original) + 1,
+        .subtree = std::move(*subtree),
+        .duplicateOf = original.name(),
+    };
+}
+
+auto deleteControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, ui::ControlId control) -> std::expected<ControlSubtreeEdit, Error>
+{
+    const auto found = findChildControl(document, control, "deleted");
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto& removed = **found;
+    auto subtree = snapshot(types, removed);
+    if (!subtree)
+        return std::unexpected{ subtree.error() };
+    return ControlSubtreeEdit{
+        .document = document.asset(),
+        .file = std::string{ document.fileName() },
+        .parent = removed.parent()->id(),
+        .index = childIndex(removed),
+        .subtree = std::move(*subtree),
+        .remove = true,
+    };
+}
+
+auto moveControlEdit(const EditedUiDocument& document, ui::ControlId control, ui::ControlId newParent, std::size_t newIndex, const ui::Sides& newOffsets)
+    -> std::expected<ControlMoveEdit, Error>
+{
+    const auto found = findChildControl(document, control, "moved");
+    if (!found)
+        return std::unexpected{ found.error() };
+    if (const auto parent = findDocumentControl(document, newParent); !parent)
+        return std::unexpected{ parent.error() };
+    const auto& moved = **found;
+    return ControlMoveEdit{
+        .document = document.asset(),
+        .file = std::string{ document.fileName() },
+        .control = control,
+        .name = moved.name(),
+        .oldParent = moved.parent()->id(),
+        .oldIndex = childIndex(moved),
+        .oldOffsets = moved.offsets(),
+        .newParent = newParent,
+        .newIndex = newIndex,
+        .newOffsets = newOffsets,
+    };
 }
 }
