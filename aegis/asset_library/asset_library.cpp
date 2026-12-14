@@ -935,7 +935,7 @@ private:
     }
 
     // Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
-    // recorded in it), fills their slots, and points the model's primitives at those slots. 'keys' already has
+    // recorded in it), fills their slots, and points the model's primitives at those slots and its skeletons at their IDs. 'keys' already has
     // the embedded images' keys, 'imageKeys' (see assets::embeddedImageKeys); 'shape' is the import's
     // (detail::modelShape), which the parts' keys depend on.
     auto registerParts(const assets::AssetEntry& entry, AssetLoaderContext::ModelSidecar modelSidecar, assets::SubAssetKeys& keys,
@@ -973,8 +973,8 @@ private:
         const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
         // The parts the load fills; the skeletons and clips get their IDs here but load from the import on their own (no device)
         const auto filledCount = parts.size();
-        for (const auto& key : partKeys->skeletons)
-            addPart(key);
+        for (std::size_t i = 0; i < partKeys->skeletons.size(); ++i) // In the order of model.skeletons
+            model.skeletons[i].skeleton = AssetRef<assets::Skeleton>{ addPart(partKeys->skeletons[i]) };
         for (const auto& key : partKeys->clips)
             addPart(key);
 

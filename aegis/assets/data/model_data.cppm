@@ -147,6 +147,9 @@ struct ModelData
     std::vector<ModelNode> nodes;
     /// @brief The skeletons of the file's skins that a node's mesh is skinned with, in file order.
     std::vector<Skeleton> skeletons;
+    /// @brief Per skeleton, the node of each of its joints (index into nodes), in Skeleton::joints order. A node that is a
+    ///        joint of several skeletons is in each one's list.
+    std::vector<std::vector<std::uint32_t>> skeletonJointNodes;
     /// @brief The file's animations, in file order. A channel names its node by name (ModelNode::name).
     std::vector<AnimationClip> animations;
     /// @brief Files besides the model file whose contents the import depends on, relative to its directory with

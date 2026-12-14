@@ -92,6 +92,8 @@ TEST_SUITE("assets::importGltf skins")
         CHECK_FALSE(root.parent);
         CHECK(upper.parent == 0u);
         CHECK(tip.parent == 1u);
+        // Walk order: mesh, root, upper, helper, tip
+        CHECK(model->skeletonJointNodes == std::vector<std::vector<std::uint32_t>>{ { 1, 2, 4 } });
     }
 
     TEST_CASE("joints keep their bind pose and inverse bind matrices")
@@ -208,6 +210,8 @@ TEST_SUITE("assets::importGltf skins")
         const auto root = std::ranges::find(model->nodes, std::string{ "root" }, &assets::ModelNode::name);
         REQUIRE(root != model->nodes.end());
         CHECK(root->joint == 0u);
+        REQUIRE(model->skeletonJointNodes.size() == 2);
+        CHECK(model->skeletonJointNodes[1] == std::vector<std::uint32_t>{ 1 });
         // The weights are measured against the first skin's joints only
         CHECK(model->skeletons[1].joints.at(0).radius == 0.0f);
         CHECK(model->skeletons[0].joints[1].radius == doctest::Approx(std::sqrt(2.0f)));

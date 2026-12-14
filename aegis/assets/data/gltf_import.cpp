@@ -570,6 +570,7 @@ private:
         SkinImport imported{ .skeleton = skeletonIndex, .palette = std::vector<std::uint16_t>(count) };
         std::vector<std::optional<std::uint32_t>> jointAt(walk.size()); // Per walk position, its joint in the skeleton
         Skeleton skeleton{ .name = std::string{ skin.name }, .joints = {} };
+        auto& jointNodes = m_model.skeletonJointNodes.emplace_back();
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto fileJoint = order[i];
@@ -578,6 +579,7 @@ private:
             jointAt[jointPositions[fileJoint]] = static_cast<std::uint32_t>(i);
             if (!m_jointNodes[node])
                 m_jointNodes[node] = skeletonIndex;
+            jointNodes.push_back(static_cast<std::uint32_t>(jointPositions[fileJoint])); // Walk positions index the model's nodes
 
             const auto& trs = std::get<fastgltf::TRS>(m_gltf.nodes[node].transform);
             Joint joint{

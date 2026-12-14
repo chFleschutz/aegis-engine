@@ -3,6 +3,7 @@ import std;
 import :asset_ref;
 import :asset_types;
 import :model_data;
+import :skeleton;
 import aegis.math;
 
 // A loaded model (what aegis.assets' Loader builds and serialize::modelScene reads): plain data that names its GPU
@@ -35,6 +36,15 @@ struct ModelGpuMaterial
     std::shared_ptr<Material> material;
 };
 
+/// @brief A skeleton of a loaded model: its name and the ID of its Skeleton part, which loads on its own (no device).
+struct ModelGpuSkeleton
+{
+    std::string name;
+    AssetRef<Skeleton> skeleton; // The library gives it its ID; the loader leaves it null
+    /// @brief The node of each of its joints (index into Model::nodes), in Skeleton::joints order
+    std::vector<std::uint32_t> jointNodes;
+};
+
 /// @brief The GPU objects of one ModelData (what Loader::load builds): meshes with their materials, indexed like
 ///        ModelData::meshes, and the node hierarchy. Plain shared data: instantiating a Model N times shares
 ///        its meshes and materials.
@@ -52,5 +62,7 @@ struct Model
     std::vector<ModelGpuTexture> textures;
     std::vector<ModelGpuMaterial> materials;
     std::vector<ModelNode> nodes; // Depth-first preorder; node.mesh indexes meshes
+    /// @brief Indexed like ModelData::skeletons, which a node's skeleton and joint index.
+    std::vector<ModelGpuSkeleton> skeletons;
 };
 }

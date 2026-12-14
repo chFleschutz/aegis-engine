@@ -227,6 +227,8 @@ auto ModelUpload::assemble() -> std::expected<Model, Error>
                 .material = AssetRef<Material>::ready({}, std::move(*material)) });
         }
     }
+    for (std::size_t i = 0; i < data.skeletons.size(); ++i)
+        model.skeletons.push_back({ .name = data.skeletons[i].name, .skeleton = {}, .jointNodes = data.skeletonJointNodes.at(i) });
     return model;
 }
 
