@@ -372,6 +372,8 @@ auto PakStore::open(const std::filesystem::path& path) -> std::expected<std::uni
         if (!rowPath || !key)
             return invalid(std::format("path {} names a string past its string block", i));
         PathRow pathRow{ .root = root, .path = std::move(*rowPath), .key = std::move(*key), .id = id, .blob = blob };
+        if (root != projectRoot && root != engineRoot && root != metaRoot)
+            return invalid(std::format("path {} ('{}' '{}') is in the unknown root {}", i, pathRow.path, pathRow.key, root));
         if (root == metaRoot ? blob >= blobCount : !store->find(id))
             return invalid(std::format("path {} ('{}' '{}') names an asset or blob the pak lacks", i, pathRow.path, pathRow.key));
         if (!store->m_paths.empty())
@@ -383,11 +385,15 @@ auto PakStore::open(const std::filesystem::path& path) -> std::expected<std::uni
         }
         store->m_paths.push_back(std::move(pathRow));
     }
+    // One path per asset: each entry's own, and no other
     for (const auto& entry : store->m_entries)
     {
         if (store->find(entry.root, entry.path, entry.key) != entry.id)
             return invalid(std::format("the path table lacks the asset {} ('{}' '{}')", entry.id, entry.path, entry.key));
     }
+    const auto assetPaths = std::ranges::count_if(store->m_paths, [](const PathRow& row) { return row.root != metaRoot; });
+    if (static_cast<std::size_t>(assetPaths) != entryCount)
+        return invalid(std::format("the path table has {} paths of assets for its {} entries", assetPaths, entryCount));
     return store;
 }
 
@@ -435,15 +441,18 @@ auto PakStore::record(const AssetEntry& entry, std::uint32_t blobs) const -> std
     return &record;
 }
 
-auto PakStore::readBlob(std::uint32_t blob) const -> std::expected<std::vector<std::byte>, Error>
+auto PakStore::readBlob(std::uint32_t blob, std::string_view owner) const -> std::expected<std::vector<std::byte>, Error>
 {
     const auto& range = m_blobs[blob];
     std::ifstream stream{ m_path, std::ios::binary };
     if (!stream)
-        return makeError(ErrorCode::FileNotFound, std::format("Cannot read the pak '{}'", m_path.generic_string()));
+        return makeError(ErrorCode::FileNotFound, std::format("Cannot read the pak '{}' for {}", m_path.generic_string(), owner));
     std::vector<std::byte> bytes(range.size);
     if (!stream.seekg(static_cast<std::streamoff>(range.offset)) || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(range.size)))
-        return makeError(ErrorCode::InvalidData, std::format("Pak '{}': blob {} ends past the file ({} bytes at {})", m_path.generic_string(), blob, range.size, range.offset));
+    {
+        return makeError(ErrorCode::InvalidData,
+            std::format("Pak '{}': blob {} of {} ends past the file ({} bytes at {})", m_path.generic_string(), blob, owner, range.size, range.offset));
+    }
     return bytes;
 }
 
@@ -453,7 +462,8 @@ auto PakStore::loadModel(const AssetEntry& entry, core::JobSystem*) const -> std
     if (!found)
         return std::unexpected{ found.error() };
     const auto& model = **found;
-    const auto json = readBlob(model.firstBlob);
+    const auto owner = std::format("the model {} ('{}')", entry.id, entry.path);
+    const auto json = readBlob(model.firstBlob, owner);
     if (!json)
         return std::unexpected{ json.error() };
     const auto name = std::format("{}:{}", m_path.generic_string(), entry.path);
@@ -467,7 +477,7 @@ auto PakStore::loadModel(const AssetEntry& entry, core::JobSystem*) const -> std
     }
     auto loaded = readModelEntry(*json, name, [&](std::string_view file) -> std::optional<std::vector<std::byte>> {
         const auto index = std::ranges::find(*files, file) - files->begin();
-        auto bytes = readBlob(model.firstBlob + 1 + static_cast<std::uint32_t>(index));
+        auto bytes = readBlob(model.firstBlob + 1 + static_cast<std::uint32_t>(index), owner);
         return bytes ? std::optional{ std::move(*bytes) } : std::nullopt;
     });
     if (!loaded)
@@ -480,7 +490,7 @@ auto PakStore::loadTexture(const AssetEntry& entry, const TextureImport&) const 
     const auto found = record(entry, 1);
     if (!found)
         return std::unexpected{ found.error() };
-    const auto blob = readBlob((*found)->firstBlob);
+    const auto blob = readBlob((*found)->firstBlob, std::format("the texture {} ('{}')", entry.id, entry.path));
     if (!blob)
         return std::unexpected{ blob.error() };
     auto texture = readTextureBlob(*blob);
@@ -502,7 +512,7 @@ auto PakStore::loadAudio(const AssetEntry& entry) const -> std::expected<AudioLo
     const auto found = record(entry, 1);
     if (!found)
         return std::unexpected{ found.error() };
-    auto blob = readBlob((*found)->firstBlob);
+    auto blob = readBlob((*found)->firstBlob, std::format("the audio clip {} ('{}')", entry.id, entry.path));
     if (!blob)
         return std::unexpected{ blob.error() };
     return AudioLoad{ .bytes = std::move(*blob), .cached = true };
@@ -513,7 +523,7 @@ auto PakStore::read(const AssetEntry& entry) const -> std::expected<std::string,
     const auto found = record(entry, 1);
     if (!found)
         return std::unexpected{ found.error() };
-    const auto blob = readBlob((*found)->firstBlob);
+    const auto blob = readBlob((*found)->firstBlob, std::format("the asset {} ('{}')", entry.id, entry.path));
     if (!blob)
         return std::unexpected{ blob.error() };
     return std::string{ reinterpret_cast<const char*>(blob->data()), blob->size() };
@@ -526,6 +536,8 @@ auto PakStore::sidecar(const AssetEntry& entry) const -> std::optional<std::stri
     if (!main)
         return std::nullopt;
     const auto* found = find(*main);
+    if (!found)
+        return std::nullopt;
     return m_records[static_cast<std::size_t>(found - m_entries.data())].sidecar;
 }
 
@@ -534,6 +546,6 @@ auto PakStore::readNamed(std::string_view name) const -> std::expected<std::vect
     const auto* row = findPath(metaRoot, name, {});
     if (!row)
         return makeError(ErrorCode::FileNotFound, std::format("Pak '{}' has no blob named '{}'", m_path.generic_string(), name));
-    return readBlob(row->blob);
+    return readBlob(row->blob, std::format("the blob named '{}'", name));
 }
 }

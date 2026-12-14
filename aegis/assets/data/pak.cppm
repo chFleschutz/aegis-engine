@@ -135,7 +135,8 @@ private:
     explicit PakStore(std::filesystem::path path);
 
     [[nodiscard]] auto record(const AssetEntry& entry, std::uint32_t blobs) const -> std::expected<const Record*, Error>;
-    [[nodiscard]] auto readBlob(std::uint32_t blob) const -> std::expected<std::vector<std::byte>, Error>;
+    // The bytes of 'blob', which belongs to 'owner' (named in errors)
+    [[nodiscard]] auto readBlob(std::uint32_t blob, std::string_view owner) const -> std::expected<std::vector<std::byte>, Error>;
     [[nodiscard]] auto findPath(std::size_t root, std::string_view path, std::string_view key) const -> const PathRow*;
 
     std::filesystem::path m_path;

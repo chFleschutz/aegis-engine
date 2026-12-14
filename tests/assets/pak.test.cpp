@@ -489,6 +489,10 @@ TEST_SUITE("assets::PakStore")
         put(order, entryRows, std::uint64_t{ 5 }); // The first entry's ID above the second's
         failsWith(order, ErrorCode::InvalidData, "out of order");
 
+        auto root = twoScenes();
+        put(root, pathRows, std::uint32_t{ 7 }); // The first path's root
+        failsWith(root, ErrorCode::InvalidData, "path 0 ('a.scene' '') is in the unknown root 7");
+
         auto lost = twoScenes();
         put(lost, pathRows + 16, std::uint64_t{ 9 }); // The first path's ID, which no entry has
         failsWith(lost, ErrorCode::InvalidData, "path 0 ('a.scene' '')");
