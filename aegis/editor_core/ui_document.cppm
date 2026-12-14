@@ -144,6 +144,24 @@ private:
 /// @return InvalidName with the rule it breaks
 [[nodiscard]] auto checkControlName(const ui::Control& control, std::string_view name) -> std::expected<void, Error>;
 
+/// @brief A random control ID that is not zero and that no control of 'tree' has (64 bits, as an asset ID's).
+[[nodiscard]] auto newControlId(const ui::ControlTree& tree) -> ui::ControlId;
+
+/// @brief A name for a new child of 'parent': 'base', or "base 2", "base 3" and up while a child of 'parent' has the
+///        name. A trailing number on 'base' ("Button 2") is dropped first, so a copy of "Button 2" next to "Button"
+///        is "Button 3".
+[[nodiscard]] auto uniqueChildName(const ui::Control& parent, std::string_view base) -> std::string;
+
+/// @brief The selected controls of 'tree' none of whose ancestors is selected, in tree order (depth first, a parent
+///        before its children): what Delete, Duplicate and a drag act on (a selected control's subtree goes with it).
+///        IDs of no control of the tree are skipped.
+[[nodiscard]] auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
+
+/// @brief The offsets in UI units that place a control with 'anchors' at 'rect' inside 'parentRect' (the inverse of the
+///        anchors-and-offsets layout). Both rectangles are in pixels, with 'scale' pixels per UI unit, as the last
+///        layout left them; a scale at or below zero counts as 1.
+[[nodiscard]] auto offsetsKeepingRect(const ui::Sides& anchors, const ui::Rect& rect, const ui::Rect& parentRect, float scale) -> ui::Sides;
+
 /// @brief The path of a new UI document file in 'folder' (with '/', empty for the root): "New UI Document.ui", or
 ///        "New UI Document 2.ui" and up while 'taken' says the path is in use.
 [[nodiscard]] auto newUiDocumentPath(std::string_view folder, const std::function<bool(std::string_view path)>& taken) -> std::string;

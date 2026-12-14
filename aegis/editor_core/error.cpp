@@ -2,6 +2,7 @@ module aegis.editor.core;
 import std;
 import aegis.reflect;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 
 namespace aegis::editor
@@ -32,6 +33,9 @@ auto errorCodeName(ErrorCode code) noexcept -> std::string_view
     case ErrorCode::MissingDocument: return "MissingDocument";
     case ErrorCode::MissingControl: return "MissingControl";
     case ErrorCode::InvalidName: return "InvalidName";
+    case ErrorCode::RootControl: return "RootControl";
+    case ErrorCode::TakenControlId: return "TakenControlId";
+    case ErrorCode::UiFailed: return "UiFailed";
     }
     return "Unknown";
 }
@@ -47,6 +51,8 @@ auto describe(const Error& error) -> std::string
         text += std::format(" ({})", reflect::describe(*error.reflect));
     if (error.hierarchy)
         text += std::format(" ({})", world::describe(*error.hierarchy));
+    if (error.ui)
+        text += std::format(" ({})", ui::describe(*error.ui));
     if (!error.assets.empty())
         text += std::format(" ({})", error.assets);
     return text;

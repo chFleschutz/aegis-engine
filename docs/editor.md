@@ -377,7 +377,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. Adding, deleting and moving controls is [#793]; the viewport's UI mode [#794].
+  published over it and warns. Adding, deleting, duplicating and moving controls are undoable edits in editor core
+  (`ControlSubtreeEdit`, `ControlMoveEdit`, [#791]); the panel's commands for them are [#793], the viewport's UI mode
+  [#794].
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
@@ -775,6 +777,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [#676]: https://github.com/chFleschutz/aegis-engine/issues/676
+[#791]: https://github.com/chFleschutz/aegis-engine/issues/791
 [#792]: https://github.com/chFleschutz/aegis-engine/issues/792
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
