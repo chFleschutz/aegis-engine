@@ -235,7 +235,9 @@ rejects a file; it warns.
   back. Editing the old entry's key to the new name by hand keeps its ID. Nothing matches renames
   automatically: guessing by content or position goes wrong too easily.
 - **A model's entities** are keyed the same way, as `Entity/<node name>` (`Entity/#root` for the
-  root, plus `/<index>` for the entity of one primitive of a mesh with several). Their IDs are the
+  root, plus `/<index>` for the entity of one primitive of a mesh with several, and
+  `Entity/#pose/<skeleton name>` for a skeleton's own Pose entity when several skeletons share a node).
+  A skinned model's joints get no entity (`serialize::modelScene`). Their IDs are the
   local entity IDs of the model's scene, derived like parts' and kept in the same table so they
   survive reimports; they are no assets, so the database leaves them out.
 
