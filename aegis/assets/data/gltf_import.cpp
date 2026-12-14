@@ -503,7 +503,7 @@ private:
         }
 
         m_skins.assign(m_gltf.skins.size(), std::nullopt);
-        m_jointNodes.assign(m_gltf.nodes.size(), false);
+        m_jointNodes.assign(m_gltf.nodes.size(), std::nullopt);
         for (std::size_t skin = 0; skin < m_gltf.skins.size(); ++skin)
         {
             if (!used[skin])
@@ -576,7 +576,8 @@ private:
             const auto node = skin.joints[fileJoint];
             imported.palette[fileJoint] = static_cast<std::uint16_t>(i);
             jointAt[jointPositions[fileJoint]] = static_cast<std::uint32_t>(i);
-            m_jointNodes[node] = true;
+            if (!m_jointNodes[node])
+                m_jointNodes[node] = skeletonIndex;
 
             const auto& trs = std::get<fastgltf::TRS>(m_gltf.nodes[node].transform);
             Joint joint{
@@ -1077,7 +1078,7 @@ private:
     std::vector<std::optional<ModelSampler>> m_samplers;                   // Per glTF sampler, once converted
     std::vector<std::optional<SkinImport>> m_skins;                        // Per glTF skin, if a walked node's mesh uses it
     std::vector<std::optional<std::size_t>> m_meshSkins;                   // Per glTF mesh, the glTF skin its weights are read for
-    std::vector<bool> m_jointNodes;                                        // Per glTF node, whether it is a joint of an imported skin
+    std::vector<std::optional<std::uint32_t>> m_jointNodes;                // Per glTF node, the first imported skeleton it is a joint of
 };
 }
 

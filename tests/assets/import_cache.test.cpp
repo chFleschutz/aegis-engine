@@ -287,7 +287,7 @@ TEST_SUITE("assets::ImportCache")
             CHECK(b.nodes[i].joint == a.nodes[i].joint);
         }
         CHECK(b.nodes[0].skeleton == 0u);
-        CHECK(b.nodes[1].joint);
+        CHECK(b.nodes[1].joint == 0u);
         const auto& mesh = b.meshes.at(0).primitives.at(0).mesh;
         CHECK_FALSE(mesh.skinWeights.empty());
         CHECK(mesh.skinWeights == a.meshes.at(0).primitives.at(0).mesh.skinWeights);

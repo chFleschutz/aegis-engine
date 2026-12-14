@@ -134,7 +134,7 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(joints[2].radius == doctest::Approx(1.0f));            // Tip at (0, 2, 0): vertex (1, 2, 0)
     }
 
-    TEST_CASE("nodes name their skeleton and say whether they are joints")
+    TEST_CASE("nodes name their skeleton and the skeleton they are a joint of")
     {
         const auto model = import(skinned());
         REQUIRE(model);
@@ -143,7 +143,7 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(model->nodes[0].name == "mesh");
         CHECK(model->nodes[0].skeleton == 0u);
         CHECK_FALSE(model->nodes[0].joint);
-        const std::array<bool, 5> joints{ false, true, true, false, true };
+        const std::array<std::optional<std::uint32_t>, 5> joints{ std::nullopt, 0u, 0u, std::nullopt, 0u };
         for (std::size_t i = 0; i < joints.size(); ++i)
         {
             CAPTURE(model->nodes[i].name);
@@ -204,6 +204,10 @@ TEST_SUITE("assets::importGltf skins")
         const auto copy = std::ranges::find(model->nodes, std::string{ "copy" }, &assets::ModelNode::name);
         REQUIRE(copy != model->nodes.end());
         CHECK(copy->skeleton == 0u);
+        // root is a joint of both skins and names the first
+        const auto root = std::ranges::find(model->nodes, std::string{ "root" }, &assets::ModelNode::name);
+        REQUIRE(root != model->nodes.end());
+        CHECK(root->joint == 0u);
         // The weights are measured against the first skin's joints only
         CHECK(model->skeletons[1].joints.at(0).radius == 0.0f);
         CHECK(model->skeletons[0].joints[1].radius == doctest::Approx(std::sqrt(2.0f)));

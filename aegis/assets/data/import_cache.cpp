@@ -13,7 +13,7 @@ namespace aegis::assets
 namespace
 {
 /// Bumped when the model entry's or the manifest's JSON changes shape; one of another version is a miss.
-constexpr std::uint32_t modelEntryVersion{ 4 };
+constexpr std::uint32_t modelEntryVersion{ 5 };
 constexpr std::uint32_t manifestVersion{ 1 };
 constexpr std::string_view modelEntryFile{ "model.json" };
 constexpr std::string_view textureEntryFile{ "texture.ktx2" };
@@ -39,7 +39,7 @@ struct NodeEntry
     std::optional<std::uint32_t> mesh;
     std::optional<std::uint32_t> parent;
     std::optional<std::uint32_t> skeleton;
-    bool joint{ false };
+    std::optional<std::uint32_t> joint;
 };
 
 struct JointEntry
