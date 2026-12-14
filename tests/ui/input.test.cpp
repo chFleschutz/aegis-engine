@@ -68,6 +68,12 @@ auto valueEvent(std::uint64_t id, float value) -> ControlEvent
     return { .control = ControlId{ id }, .kind = ControlEventKind::ValueChanged, .value = value };
 }
 
+// Whether 'result' keeps 'key' from the host's game (InputResult::keysConsumed)
+auto consumes(const InputResult& result, InputKey key) -> bool
+{
+    return (result.keysConsumed & key) == key;
+}
+
 auto cancelEvent() -> ControlEvent
 {
     return { .control = rootId, .kind = ControlEventKind::Cancel };
@@ -289,7 +295,7 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.focused() == &first);
         CHECK(first.hasFocus());
         CHECK(first.themeState() == ControlState::Focused);
-        CHECK(tabbed.keyboardConsumed);
+        CHECK(consumes(tabbed, InputKey::Tab));
         static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
         CHECK(tree.focused() == &second);
         CHECK_FALSE(first.hasFocus());
@@ -322,6 +328,7 @@ TEST_SUITE("ui::ControlTree input")
         const InputResult result = tree.handleInput(keys(InputKey::Tab));
         CHECK(tree.focused() == nullptr);
         CHECK_FALSE(result.keyboardConsumed);
+        CHECK(result.keysConsumed == InputKey::None);
     }
 
     TEST_CASE("Enter and Space press the focused Button")
@@ -332,12 +339,12 @@ TEST_SUITE("ui::ControlTree input")
 
         const InputResult unfocused = tree.handleInput(keys(InputKey::Enter));
         CHECK(unfocused.events.empty());
-        CHECK_FALSE(unfocused.keyboardConsumed);
+        CHECK(unfocused.keysConsumed == InputKey::None);
 
         static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
         const InputResult enter = tree.handleInput(keys(InputKey::Enter));
         CHECK(enter.events == std::vector{ pressedEvent(2) });
-        CHECK(enter.keyboardConsumed);
+        CHECK(consumes(enter, InputKey::Enter));
         CHECK(tree.handleInput(keys(InputKey::Space)).events == std::vector{ pressedEvent(2) });
     }
 
@@ -395,7 +402,7 @@ TEST_SUITE("ui::ControlTree input")
 
         static_cast<void>(click(tree, 25.0f, 40.0f));
         CHECK(tree.focused() == &clicked);
-        CHECK(tree.handleInput(keys(InputKey::Right)).keyboardConsumed);
+        CHECK(consumes(tree.handleInput(keys(InputKey::Right)), InputKey::Right));
         // Tab moves on from it in tree order, and Shift+Tab back
         static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
         CHECK(tree.focused() == &last);
@@ -512,7 +519,22 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(click(tree, 50.0f, 30.0f) == std::vector{ pressedEvent(2) });
     }
 
-    TEST_CASE("Escape cancels the root while the tree is modal or holds the focus")
+    TEST_CASE("a focused tree that is not modal consumes the keys it reads and leaves the others")
+    {
+        ControlTree tree = makeTree();
+        placed(tree.root().emplaceChild<Button>("Jump"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
+        layout(tree);
+
+        const InputResult tabbed = tree.handleInput(keys(InputKey::Tab));
+        REQUIRE(tree.focused() != nullptr);
+        CHECK_FALSE(tabbed.keyboardConsumed); // Not the whole keyboard: W, say, stays the game's
+        CHECK(tabbed.keysConsumed == (InputKey::Tab | InputKey::Enter | InputKey::Space | InputKey::Left | InputKey::Right));
+        CHECK_FALSE(consumes(tabbed, InputKey::Escape));
+        // Without a key down this frame, it still keeps them while it has the focus
+        CHECK(consumes(tree.handleInput(InputFrame{}), InputKey::Enter));
+    }
+
+    TEST_CASE("Escape drops the focus of a tree that is not modal, with no Cancel, and cancels a modal tree")
     {
         ControlTree tree = makeTree();
         placed(tree.root().emplaceChild<Button>("Resume"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
@@ -523,14 +545,22 @@ TEST_SUITE("ui::ControlTree input")
         CHECK_FALSE(ignored.keyboardConsumed);
 
         static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
-        const InputResult focused = tree.handleInput(keys(InputKey::Escape));
-        CHECK(focused.events == std::vector{ cancelEvent() });
-        CHECK(focused.keyboardConsumed);
+        REQUIRE(tree.focused() != nullptr);
+        const InputResult dropped = tree.handleInput(keys(InputKey::Escape));
+        CHECK(tree.focused() == nullptr);
+        CHECK(dropped.events.empty());
+        CHECK_FALSE(dropped.keyboardConsumed);
+        CHECK(dropped.keysConsumed == InputKey::None);
 
-        static_cast<void>(click(tree, 500.0f, 500.0f));
-        REQUIRE(tree.focused() == nullptr);
         tree.setModal(true);
         CHECK(tree.handleInput(keys(InputKey::Escape)).events == std::vector{ cancelEvent() });
+        // A modal tree with the focus cancels too, and keeps it
+        static_cast<void>(tree.handleInput(keys(InputKey::Tab)));
+        REQUIRE(tree.focused() != nullptr);
+        const InputResult modal = tree.handleInput(keys(InputKey::Escape));
+        CHECK(modal.events == std::vector{ cancelEvent() });
+        CHECK(modal.keyboardConsumed);
+        CHECK(tree.focused() != nullptr);
     }
 
     TEST_CASE("a control that becomes invisible, disabled or removed loses its focus and press")

@@ -121,12 +121,14 @@ class Engine;
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
 struct InputCapture
 {
-    bool keyboard{ false };
+    bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
     bool mouse{ false };
+    std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
 };
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
-///        they last took input ('canvases'), the pointer as the mouse.
+///        they last took input ('canvases'), the pointer as the mouse. The keys a canvas with the focus reads become
+///        their platform keys: Tab with both Shift keys, Enter with KeyPadEnter, Space, Left and Right.
 [[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
 /// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'. Tab, Left and Right

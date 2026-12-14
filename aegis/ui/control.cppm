@@ -29,7 +29,7 @@ enum class ControlEventKind : std::uint8_t
 {
     Pressed,      // A Button was pressed
     ValueChanged, // A CheckBox was toggled or a Slider moved
-    Cancel,       // Escape, for the tree's root, while the tree is modal or holds the focus
+    Cancel,       // Escape, for the tree's root, while the tree is modal
 };
 
 // Something a control did in response to input, for the game (the glossary's Control event): what

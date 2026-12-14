@@ -171,6 +171,83 @@ TEST_SUITE("engine canvas input")
         CHECK(presses(routeCanvasInput(canvases, keys(ui::InputKey::Space), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Top" } } });
     }
 
+    TEST_CASE("a canvas below one with the focus still gets the keys that one doesn't read")
+    {
+        auto top = makeTree();
+        auto& focused = addButton(top.root(), "Top", 2, 10.0f, 10.0f);
+        top.layout(viewSize);
+        auto below = makeTree();
+        auto& lower = addButton(below.root(), "Below", 3, 300.0f, 10.0f);
+        below.layout(viewSize);
+        const std::array canvases{
+            CanvasInputTarget{ .entity = entity(1), .tree = &top, .sortOrder = 1 },
+            CanvasInputTarget{ .entity = entity(2), .tree = &below, .sortOrder = 0 },
+        };
+        static_cast<void>(click(canvases, 350.0f, 30.0f));
+        REQUIRE(below.focused() == &lower);
+        static_cast<void>(routeCanvasInput(canvases, keys(ui::InputKey::Tab), viewSize));
+        REQUIRE(top.focused() == &focused);
+        CHECK(below.focused() == &lower); // The top took Tab
+
+        // The keys the top reads press its Button only
+        CHECK(presses(routeCanvasInput(canvases, keys(ui::InputKey::Enter | ui::InputKey::Space), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Top" } }, std::pair{ entity(1), std::string{ "Top" } } });
+
+        // Escape drops the top's focus and reaches the modal canvas below, which cancels
+        below.setModal(true);
+        const auto escaped = routeCanvasInput(canvases, keys(ui::InputKey::Escape), viewSize);
+        CHECK(top.focused() == nullptr);
+        REQUIRE(escaped.events.size() == 1);
+        const auto* cancel = std::get_if<CanvasCancelled>(&escaped.events.front());
+        REQUIRE(cancel != nullptr);
+        CHECK(cancel->canvas == entity(2));
+    }
+
+    TEST_CASE("the game keeps W while a HUD Button has the focus and loses every key under a modal canvas")
+    {
+        using platform::Key;
+        auto hud = makeTree();
+        auto& jump = addButton(hud.root(), "Jump", 2, 10.0f, 10.0f);
+        hud.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &hud } };
+
+        platform::InputMap map;
+        REQUIRE(map.addAction("Forward", { Key::W }));
+        REQUIRE(map.addAction("Jump", { Key::Space }));
+        platform::InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        for (const Key key : { Key::W, Key::Space, Key::Tab, Key::LeftShift })
+            state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
+        const auto gameSees = [&](const CanvasInputResult& consumed) {
+            const auto capture = withCanvasCapture({}, consumed);
+            state.setCaptured(capture.keyboard, capture.mouse, capture.keys);
+        };
+
+        const auto clicked = click(canvases, 50.0f, 30.0f);
+        REQUIRE(hud.focused() == &jump);
+        CHECK_FALSE(clicked.keyboardConsumed);
+        gameSees(clicked);
+        CHECK(state.keyDown(Key::W));
+        CHECK(state.action("Forward").down());
+        CHECK_FALSE(state.keyDown(Key::Space)); // Presses the focused Button instead
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK_FALSE(state.keyDown(Key::Tab));
+        CHECK_FALSE(state.keyDown(Key::LeftShift));
+
+        // Escape drops the focus and leaves every key to the game again
+        const auto escaped = routeCanvasInput(canvases, keys(ui::InputKey::Escape), viewSize);
+        CHECK(escaped.events.empty());
+        CHECK(hud.focused() == nullptr);
+        gameSees(escaped);
+        CHECK(state.keyDown(Key::Space));
+        CHECK(state.keyDown(Key::W));
+
+        hud.setModal(true);
+        gameSees(routeCanvasInput(canvases, ui::InputFrame{}, viewSize));
+        CHECK_FALSE(state.keyDown(Key::W));
+        CHECK_FALSE(state.action("Forward").down());
+    }
+
     TEST_CASE("a hidden canvas takes nothing")
     {
         auto hidden = makeTree();
@@ -275,6 +352,17 @@ TEST_SUITE("engine canvas input")
         const auto shellAlone = withCanvasCapture({ .mouse = true }, none);
         CHECK(shellAlone.mouse);
         CHECK_FALSE(shellAlone.keyboard);
+        CHECK(shellAlone.keys.empty());
+
+        using platform::Key;
+        const CanvasInputResult focused{ .keysConsumed = ui::InputKey::Tab | ui::InputKey::Enter | ui::InputKey::Space };
+        const auto fromFocus = withCanvasCapture({ .keys = { Key::F1 } }, focused);
+        CHECK_FALSE(fromFocus.keyboard);
+        auto keys = fromFocus.keys;
+        std::ranges::sort(keys);
+        auto expected = std::vector{ Key::F1, Key::Tab, Key::LeftShift, Key::RightShift, Key::Enter, Key::KeyPadEnter, Key::Space };
+        std::ranges::sort(expected);
+        CHECK(keys == expected);
     }
 
     TEST_CASE("held Tab, Left and Right repeat in the canvases' input, Enter, Space and Escape don't")

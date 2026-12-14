@@ -85,12 +85,14 @@ private:
 ///
 /// Call beginFrame once per frame, then apply the frame's events. Keys and buttons are "down" while held;
 /// "pressed", "repeated" and "released" are true only for the frame in which they happened. While captured (e.g. by
-/// a UI that has the focus) the keyboard or mouse queries report nothing, so game code sees no input; the
+/// a modal UI) the keyboard or mouse queries report nothing, so game code sees no input; the
 /// cursor position stays readable. The raw state is still tracked, so releasing the capture
-/// does not lose a key that is held. The gamepad counts as captured with the keyboard (a UI navigates with it).
+/// does not lose a key that is held. The gamepad counts as captured with the whole keyboard (a UI navigates with it).
+/// Single keys can be captured instead (e.g. the keys a focused HUD reads): those read as up, and the other keys and
+/// the gamepad are unaffected.
 ///
 /// The input actions and axes of its InputMap are read by name (action, axis), computed from the same state and
-/// capture: an input of a captured device counts as up.
+/// capture: an input of a captured device, or a captured key, counts as up.
 class InputState
 {
 public:
@@ -121,10 +123,18 @@ public:
         m_hasCursor = true;
     }
 
-    auto setCaptured(bool keyboard, bool mouse) -> void
+    /// @brief Captures the whole keyboard (the gamepad with it), the mouse, and the single 'keys' (replacing the last
+    ///        call's; none by default).
+    auto setCaptured(bool keyboard, bool mouse, std::span<const Key> keys = {}) -> void
     {
         m_keyboardCaptured = keyboard;
         m_mouseCaptured = mouse;
+        m_keysCaptured.reset();
+        for (const Key key : keys)
+        {
+            if (const auto i = index<KEY_COUNT>(static_cast<int>(key)))
+                m_keysCaptured.set(*i);
+        }
     }
 
     /// @brief The input actions and axes that action and axis read.
@@ -133,6 +143,12 @@ public:
 
     [[nodiscard]] auto keyboardCaptured() const -> bool { return m_keyboardCaptured; }
     [[nodiscard]] auto mouseCaptured() const -> bool { return m_mouseCaptured; }
+    /// @brief True while 'key' reads as up for the capture: the whole keyboard or the key alone is captured.
+    [[nodiscard]] auto keyCaptured(Key key) const -> bool
+    {
+        const auto i = index<KEY_COUNT>(static_cast<int>(key));
+        return m_keyboardCaptured || (i && m_keysCaptured[*i]);
+    }
 
     /// @brief True while 'key' is held. Key::Unknown and keys the backend does not know are never down.
     [[nodiscard]] auto keyDown(Key key) const -> bool { return keyboardBit(m_keysDown, key); }
@@ -219,7 +235,7 @@ private:
     [[nodiscard]] auto keyboardBit(const std::bitset<KEY_COUNT>& bits, Key key) const -> bool
     {
         const auto i = index<KEY_COUNT>(static_cast<int>(key));
-        return !m_keyboardCaptured && i && bits[*i];
+        return !m_keyboardCaptured && i && !m_keysCaptured[*i] && bits[*i];
     }
 
     [[nodiscard]] auto mouseBit(const std::bitset<BUTTON_COUNT>& bits, MouseButton button) const -> bool
@@ -295,6 +311,7 @@ private:
     std::bitset<KEY_COUNT> m_keysPressed;
     std::bitset<KEY_COUNT> m_keysRepeated;
     std::bitset<KEY_COUNT> m_keysReleased;
+    std::bitset<KEY_COUNT> m_keysCaptured; // Read as up, beside the whole keyboard's capture
     std::bitset<BUTTON_COUNT> m_buttonsDown;
     std::bitset<BUTTON_COUNT> m_buttonsDownBefore;
     std::bitset<BUTTON_COUNT> m_buttonsPressed;

@@ -239,6 +239,39 @@ TEST_SUITE("platform::InputState")
         CHECK(state.keyDown(Key::W)); // Still held underneath
     }
 
+    TEST_CASE("a captured key reads as up while the other keys still read")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(down(Key::Space));
+        state.apply(down(Key::W));
+        const std::array captured{ Key::Space };
+        state.setCaptured(false, false, captured);
+
+        CHECK_FALSE(state.keyboardCaptured());
+        CHECK(state.keyCaptured(Key::Space));
+        CHECK_FALSE(state.keyCaptured(Key::W));
+        CHECK_FALSE(state.keyDown(Key::Space));
+        CHECK_FALSE(state.keyPressed(Key::Space));
+        CHECK(state.keyDown(Key::W));
+        CHECK(state.keyPressed(Key::W));
+
+        state.beginFrame();
+        state.apply(up(Key::Space));
+        state.setCaptured(false, false, captured);
+        CHECK_FALSE(state.keyReleased(Key::Space));
+
+        state.beginFrame();
+        state.apply(down(Key::Space));
+        state.apply(repeat(Key::Space));
+        state.setCaptured(false, false, captured);
+        CHECK_FALSE(state.keyRepeated(Key::Space));
+        // A capture without the keys releases them
+        state.setCaptured(false, false);
+        CHECK(state.keyDown(Key::Space));
+        CHECK(state.keyRepeated(Key::Space));
+    }
+
     TEST_CASE("reports no mouse input while the mouse is captured but keeps the cursor position")
     {
         InputState state;

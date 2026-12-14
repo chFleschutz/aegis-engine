@@ -552,7 +552,7 @@ Whether a control takes the pointer over its rectangle (`MouseFilter`): `Stop` m
 _Avoid_: hit test mode, raycast target, pointer events
 
 **Focus**:
-The one control of a control tree that takes the keyboard, given by a click or by Tab as its **Focus mode** allows; while a control has it, the keys don't reach the game.
+The one control of a control tree that the UI's keys go to, given by a click or by Tab as its **Focus mode** allows; while a control has it, the keys it reads (Tab, Shift, Enter, Space, Left and Right) don't reach the game, and Escape drops it unless the tree is modal (a modal tree takes every key).
 _Avoid_: selection (the editor's), active control
 
 **Focus mode**:

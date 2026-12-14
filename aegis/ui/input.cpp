@@ -211,9 +211,17 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
                 focused->keyPressed(key, events);
         }
     }
-    if (core::hasFlag(frame.keysPressed, InputKey::Escape) && (m_modal || focused))
-        events.push_back(ControlEvent{ .control = m_root->id(), .kind = ControlEventKind::Cancel });
-    result.keyboardConsumed = m_modal || focused != nullptr;
+    if (core::hasFlag(frame.keysPressed, InputKey::Escape))
+    {
+        // A modal tree cancels; a HUD lets go of the focus and leaves Escape to the game (its pause, say)
+        if (m_modal)
+            events.push_back(ControlEvent{ .control = m_root->id(), .kind = ControlEventKind::Cancel });
+        else
+            setFocus(nullptr);
+    }
+    result.keyboardConsumed = m_modal;
+    if (focused)
+        result.keysConsumed = InputKey::Tab | InputKey::Enter | InputKey::Space | InputKey::Left | InputKey::Right;
     return result;
 }
 }

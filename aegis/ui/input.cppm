@@ -17,7 +17,7 @@ enum class InputKey : std::uint8_t
     Space = 1 << 2,  // Presses the focused Button or CheckBox
     Left = 1 << 3,   // Steps the focused Slider down
     Right = 1 << 4,  // Steps the focused Slider up
-    Escape = 1 << 5, // A cancel event for the root, while the tree is modal or holds the focus
+    Escape = 1 << 5, // A cancel event for the root while the tree is modal; drops the focus of a tree that isn't
 };
 AEGIS_FLAGS(InputKey)
 
