@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.animation;
 import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
@@ -30,6 +31,13 @@ auto registerTypes(TypeRegistry& types) -> void
     REQUIRE(aegis::world::registerComponents(types).has_value());
 }
 
+// The types and the animation components a skinned model's scene needs
+auto registerSkinnedTypes(TypeRegistry& types) -> void
+{
+    registerTypes(types);
+    REQUIRE(aegis::animation::registerComponents(types).has_value());
+}
+
 // A mesh whose primitives draw the mesh and material IDs `primitives`
 auto meshOf(std::string name, std::initializer_list<std::pair<std::uint64_t, std::uint64_t>> primitives) -> ModelGpuMesh
 {
@@ -42,6 +50,42 @@ auto meshOf(std::string name, std::initializer_list<std::pair<std::uint64_t, std
         });
     }
     return mesh;
+}
+
+// A skeleton of a model, with the ID 'id' and the nodes of its joints
+auto skeletonOf(std::string name, std::uint64_t id, std::vector<std::uint32_t> jointNodes) -> aegis::assets::ModelGpuSkeleton
+{
+    return { .name = std::move(name), .skeleton = AssetRef<aegis::assets::Skeleton>{ AssetId{ id } }, .jointNodes = std::move(jointNodes) };
+}
+
+// A character: an Armature with the joints hip and head, a hat on the head (with a brim below it) and a body of two
+// primitives skinned with the skeleton 'rig'
+auto character() -> Model
+{
+    Model model{ .name = "Character" };
+    model.meshes = { meshOf("Body", { { 0x10, 0x20 }, { 0x11, 0x21 } }) };
+    model.nodes = {
+        ModelNode{ .name = "Armature", .translation = { 0.0f, 0.0f, 1.0f } },
+        ModelNode{ .name = "hip", .parent = 0, .joint = 0 },
+        ModelNode{ .name = "head", .translation = { 0.0f, 0.0f, 0.5f }, .parent = 1, .joint = 0 },
+        ModelNode{ .name = "Hat", .translation = { 0.0f, 0.0f, 0.25f }, .scale = { 2.0f, 2.0f, 2.0f }, .parent = 2 },
+        ModelNode{ .name = "Brim", .parent = 3 },
+        ModelNode{ .name = "Body", .mesh = 0, .parent = 0, .skeleton = 0 },
+    };
+    model.skeletons = { skeletonOf("rig", 0x50, { 1, 2 }) };
+    return model;
+}
+
+// The local IDs of the entities of 'scene' that have a component of the type 'type'
+auto idsWith(const Scene& scene, std::string_view type) -> std::vector<std::uint64_t>
+{
+    std::vector<std::uint64_t> ids;
+    for (const auto& entity : scene.entities)
+    {
+        if (std::ranges::any_of(entity.components, [&](const aegis::serialize::SceneComponent& c) { return std::string_view{ c.type->name } == type; }))
+            ids.push_back(entity.id);
+    }
+    return ids;
 }
 
 // Entity IDs by key, numbered in the order modelScene asks for them, as a sidecar records them
@@ -259,6 +303,160 @@ TEST_SUITE("serialize::modelScene")
         TypeRegistry types;
         EntityIds ids;
         auto scene = modelScene(Model{ .name = "Model" }, types, ids);
+        REQUIRE_FALSE(scene.has_value());
+        CHECK(scene.error().code == ErrorCode::UnknownType);
+    }
+
+    TEST_CASE("a skinned model's scene has no joint entities, one Pose, renderers naming it and an attached prop")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        EntityIds ids;
+        auto scene = modelScene(character(), types, ids);
+        REQUIRE(scene.has_value());
+        CHECK_FALSE(ids.keys().contains("Entity/hip"));
+        CHECK_FALSE(ids.keys().contains("Entity/head"));
+        CHECK(scene->entities.size() == 7); // Root, Armature, Hat, Brim, Body and its two primitives
+
+        // The Pose sits on the Armature, which parents the root joint; the Animator on the root
+        const auto armatureId = ids.at("Entity/Armature");
+        CHECK(idsWith(*scene, "Pose") == std::vector{ armatureId });
+        CHECK(idsWith(*scene, "Animator") == std::vector{ ids.at(std::string{ SubAssetKeys::rootEntity }) });
+        CHECK(idsWith(*scene, "MeshRenderer").empty());
+
+        Registry registry;
+        instantiated(registry, types, *scene);
+        const Entity armature = entity(registry, armatureId);
+        CHECK(registry.get<aegis::animation::Pose>(armature).skeleton.id() == AssetId{ 0x50 });
+        CHECK(same(registry.get<aegis::Transform>(armature).location, math::Float3{ 0.0f, 0.0f, 1.0f }));
+        const Entity root = entity(registry, ids.at(std::string{ SubAssetKeys::rootEntity }));
+        CHECK(registry.get<aegis::animation::Animator>(root).clip.id() == AssetId{});
+
+        for (std::uint64_t sub = 0; sub < 2; ++sub)
+        {
+            const Entity primitive = entity(registry, ids.at(std::format("Entity/Body/{}", sub)));
+            const auto& renderer = registry.get<aegis::animation::SkinnedMeshRenderer>(primitive);
+            CHECK(renderer.mesh.id() == AssetId{ 0x10 + sub });
+            CHECK(renderer.material.id() == AssetId{ 0x20 + sub });
+            CHECK(registry.find(renderer.pose) == armature);
+        }
+
+        // The hat follows the head from the Armature, at its own offset; the brim stays below the hat
+        const Entity hat = entity(registry, ids.at("Entity/Hat"));
+        CHECK(registry.get<aegis::Parent>(hat).entity == armature);
+        const auto& attachment = registry.get<aegis::animation::JointAttachment>(hat);
+        CHECK(attachment.joint == "head");
+        CHECK(same(attachment.translation, math::Float3{ 0.0f, 0.0f, 0.25f }));
+        CHECK(same(attachment.scale, math::Float3{ 2.0f, 2.0f, 2.0f }));
+        CHECK(childIds(registry, hat) == std::vector{ ids.at("Entity/Brim") });
+        CHECK_FALSE(registry.has<aegis::animation::JointAttachment>(entity(registry, ids.at("Entity/Brim"))));
+        CHECK(childIds(registry, armature) == std::vector{ ids.at("Entity/Hat"), ids.at("Entity/Body") });
+    }
+
+    TEST_CASE("puts the Pose on the root when the root joints have no parent node")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        Model model{ .name = "Model" };
+        model.meshes = { meshOf("Body", { { 0x10, 0x20 } }) };
+        model.nodes = { ModelNode{ .name = "hip", .joint = 0 }, ModelNode{ .name = "Body", .mesh = 0, .skeleton = 0 } };
+        model.skeletons = { skeletonOf("rig", 0x50, { 0 }) };
+
+        EntityIds ids;
+        auto scene = modelScene(model, types, ids);
+        REQUIRE(scene.has_value());
+        const auto rootId = ids.at(std::string{ SubAssetKeys::rootEntity });
+        CHECK(idsWith(*scene, "Pose") == std::vector{ rootId });
+
+        Registry registry;
+        instantiated(registry, types, *scene);
+        const auto& renderer = registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Body")));
+        CHECK(renderer.pose.id.value == rootId);
+    }
+
+    TEST_CASE("gives each skeleton over one node a Pose entity of its own")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        // A body and its clothes, each with a skin of the same joints
+        Model model = character();
+        model.meshes.push_back(meshOf("Clothes", { { 0x12, 0x22 } }));
+        model.nodes.push_back(ModelNode{ .name = "Clothes", .mesh = 1, .parent = 0, .skeleton = 1 });
+        model.skeletons.push_back(skeletonOf("cloth", 0x51, { 1, 2 }));
+
+        EntityIds ids;
+        auto scene = modelScene(model, types, ids);
+        REQUIRE(scene.has_value());
+        const auto rigId = ids.at("Entity/#pose/rig");
+        const auto clothId = ids.at("Entity/#pose/cloth");
+        CHECK(idsWith(*scene, "Pose") == std::vector{ rigId, clothId });
+        for (const auto& key : ids.keys())
+            CHECK(SubAssetKeys::isEntityKey(key));
+
+        Registry registry;
+        instantiated(registry, types, *scene);
+        const Entity armature = entity(registry, ids.at("Entity/Armature"));
+        CHECK_FALSE(registry.has<aegis::animation::Pose>(armature));
+        const Entity rig = entity(registry, rigId);
+        const Entity cloth = entity(registry, clothId);
+        CHECK(registry.get<aegis::Name>(rig).name == "rig");
+        CHECK(registry.get<aegis::Parent>(cloth).entity == armature);
+        CHECK(registry.get<aegis::animation::Pose>(cloth).skeleton.id() == AssetId{ 0x51 });
+        CHECK(registry.find(registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Body/0"))).pose) == rig);
+        CHECK(registry.find(registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Clothes"))).pose) == cloth);
+        // The hat follows the head of the first skeleton it is a joint of
+        CHECK(registry.get<aegis::Parent>(entity(registry, ids.at("Entity/Hat"))).entity == rig);
+    }
+
+    TEST_CASE("draws a joint's mesh from an entity attached to the joint")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        Model model = character();
+        model.meshes.push_back(meshOf("Visor", { { 0x13, 0x23 } }));
+        model.nodes[2].mesh = 1;
+
+        EntityIds ids;
+        auto scene = modelScene(model, types, ids);
+        REQUIRE(scene.has_value());
+
+        Registry registry;
+        instantiated(registry, types, *scene);
+        const Entity head = entity(registry, ids.at("Entity/head"));
+        CHECK(registry.get<aegis::Parent>(head).entity == entity(registry, ids.at("Entity/Armature")));
+        CHECK(registry.get<aegis::animation::JointAttachment>(head).joint == "head");
+        CHECK(same(registry.get<aegis::animation::JointAttachment>(head).translation, math::Float3{}));
+        CHECK(registry.get<aegis::MeshRenderer>(head).mesh.id() == AssetId{ 0x13 });
+    }
+
+    TEST_CASE("fails for a skeleton whose root joints have different parents or a joint as parent")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        EntityIds ids;
+
+        Model split = character();
+        split.nodes.push_back(ModelNode{ .name = "Other" });
+        split.nodes.push_back(ModelNode{ .name = "tail", .parent = 6, .joint = 0 });
+        split.skeletons[0].jointNodes.push_back(7);
+        auto scene = modelScene(split, types, ids);
+        REQUIRE_FALSE(scene.has_value());
+        CHECK(scene.error().code == ErrorCode::InvalidData);
+
+        // A second skin of the head alone, below the hip of the first
+        Model nested = character();
+        nested.skeletons.push_back(skeletonOf("face", 0x51, { 2 }));
+        scene = modelScene(nested, types, ids);
+        REQUIRE_FALSE(scene.has_value());
+        CHECK(scene.error().code == ErrorCode::InvalidData);
+    }
+
+    TEST_CASE("fails for a skinned model without the animation components registered")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        EntityIds ids;
+        auto scene = modelScene(character(), types, ids);
         REQUIRE_FALSE(scene.has_value());
         CHECK(scene.error().code == ErrorCode::UnknownType);
     }
