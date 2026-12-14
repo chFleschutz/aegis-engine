@@ -134,6 +134,8 @@ auto InstanceStore::remove(InstanceId id) -> void
     removeMaterial(instance.material.get());
     m_locations[id.index].reset();
     m_freeIds.push_back(id.index);
+    // A later instance may get the id: it must not draw this one's skinning buffers.
+    dropSkin(id.index);
     updateOffsets();
 }
 
@@ -221,6 +223,15 @@ auto InstanceStore::freeSkin(SkinBuffers& skin) -> void
 {
     m_device->free(skin.vertices);
     m_device->free(skin.blocks);
+}
+
+auto InstanceStore::dropSkin(std::uint32_t index) -> void
+{
+    if (index >= m_skins.size() || !m_skins[index])
+        return;
+    // Buffers exist only once updateSkinning was given the device.
+    freeSkin(*m_skins[index]);
+    m_skins[index].reset();
 }
 
 auto InstanceStore::updateSkinning(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
@@ -325,6 +336,7 @@ auto InstanceStore::skinning(InstanceId id, std::uint32_t frameIndex) const -> s
         .vertices = skin.verticesAddress + half * m_skinOutput,
         .previousVertices = skin.verticesAddress + half * (1 - m_skinOutput),
         .vertexCount = source.vertexCount,
+        .jointCount = skin.jointCount,
     };
 }
 
@@ -428,6 +440,8 @@ auto InstanceStore::clear() -> void
     m_batchIds.clear();
     m_materials.clear();
     m_materialUses.clear();
+    for (std::uint32_t index = 0; index < m_skins.size(); ++index)
+        dropSkin(index);
 }
 
 auto InstanceStore::contains(InstanceId id) const noexcept -> bool

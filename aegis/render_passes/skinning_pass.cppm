@@ -43,9 +43,13 @@ export namespace aegis::render_passes::detail
 {
 /// @brief 'vertex' skinned by 'weights' with 'palette' (Instance::palette): its position moved by the weighted sum of
 ///        its joints' matrices, and its normal and tangent by that sum's upper 3x3, normalized; the tangent's
-///        bitangent sign, uv and color stay. The C++ twin of skinning.slang's skinVertex: change them together.
+///        bitangent sign, uv and color stay. A weight naming a joint past the palette is left out. The C++ twin of skinning.slang's skinVertex: change them together.
 [[nodiscard]] auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights, std::span<const math::Float3x4> palette)
     -> assets::Vertex;
+
+/// @brief The sphere SkinningPass tests against the views for an instance of world-space pose bounds 'bounds': slightly
+///        larger, so float differences from the GPU's culling of the same bounds never skip an instance culling keeps.
+[[nodiscard]] auto skinningBounds(const assets::BoundingSphere& bounds) -> assets::BoundingSphere;
 
 /// @brief The frustum of each of 'views' that has a camera, of its unjittered view-projection, as culling uses it.
 [[nodiscard]] auto viewFrusta(std::span<const FrameScene::View> views) -> std::vector<render_graph::Frustum>;

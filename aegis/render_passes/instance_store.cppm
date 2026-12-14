@@ -141,6 +141,7 @@ struct SkinningTarget
     rhi::DeviceAddress vertices;         // This frame's output: assets::Vertex per vertex, which the instance is drawn with
     rhi::DeviceAddress previousVertices; // Last frame's output, the other of the instance's two vertex buffers
     std::uint32_t vertexCount;
+    std::uint32_t jointCount; // The palette's matrices
 };
 
 namespace detail
@@ -163,7 +164,8 @@ inline constexpr std::size_t skinPaletteOffset{ 80 };
 ///        passes that draw it into every view compute neither.
 ///        A plain value, filled by the app from the world (aegis::InstanceBridge) and read by the passes
 ///        through FrameScene::instances. It also keeps the parameter buffers of the materials it draws (updateMaterials),
-///        one per material with a block per frame in flight, freed once the material is gone.
+///        one per material with a block per frame in flight, freed once the material is gone, and the skinning buffers
+///        of its skinned instances (updateSkinning), freed once an instance stops being skinned or is removed.
 class InstanceStore
 {
 public:
@@ -172,7 +174,8 @@ public:
     InstanceStore() = default;
     InstanceStore(const InstanceStore&) = delete;
     InstanceStore(InstanceStore&&) = delete;
-    /// @brief Frees the materials' parameter buffers, on the device updateMaterials was given, which must outlive the store.
+    /// @brief Frees the materials' parameter buffers and the skinning buffers, on the device updateMaterials and
+    ///        updateSkinning were given, which must outlive the store.
     ~InstanceStore();
 
     auto operator=(const InstanceStore&) -> InstanceStore& = delete;
@@ -355,9 +358,11 @@ private:
         std::size_t blockStride;
     };
     auto freeSkin(SkinBuffers& skin) -> void;
+    /// @brief Frees the skinning buffers of the instance id 'index', if it has any.
+    auto dropSkin(std::uint32_t index) -> void;
 
     std::vector<std::optional<SkinBuffers>> m_skins; // By InstanceId::index
     std::uint32_t m_skinOutput{ 0 };                 // The half of each SkinBuffers::vertices this frame writes
-    rhi::Device* m_device{ nullptr };                // The one updateMaterials was given, which frees the buffers
+    rhi::Device* m_device{ nullptr };                // The one updateMaterials and updateSkinning were given, which frees the buffers
 };
 }

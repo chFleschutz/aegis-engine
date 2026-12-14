@@ -12,6 +12,7 @@ struct PushConstants
     float4* palette; // Three rows per joint: the top three rows of its matrix (render_passes::Instance::palette)
     common::Vertex* vertices;
     uint vertexCount;
+    uint jointCount; // The palette's joints; a weight naming a joint past them is left out
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -29,8 +30,11 @@ func skinVertex(common::Vertex vertex, common::SkinWeights weights) -> common::V
     var skin = float3x4(0.0);
     for (uint slot = 0; slot < 4; ++slot)
     {
+        let joint = weights.joint(slot);
+        if (joint >= push.jointCount)
+            continue;
         let weight = weights.weight(slot);
-        let first = weights.joint(slot) * 3;
+        let first = joint * 3;
         skin += weight * float3x4(push.palette[first], push.palette[first + 1], push.palette[first + 2]);
     }
 

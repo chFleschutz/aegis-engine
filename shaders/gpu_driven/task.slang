@@ -36,27 +36,29 @@ func taskMain(
 
         if (dispatchThreadID.x < mesh->meshletCount)
         {
-            let camera = push.camera;
-            let meshlet = mesh->meshlets[dispatchThreadID.x];
-            let worldBounds = meshlet.bounds.transform(instance.modelMatrix);
-            let worldConeAxis = normalize(mul((float3x3)instance.modelMatrix, meshlet.cone.axis));
-
-            // A batch that culls no back faces (a double-sided material) draws the meshlets facing away too. An
-            // orthographic camera (a shadow view's) sees along one direction, not from a point.
-            var facing = true;
-            if (push.cullsBackFacing)
-            {
-                facing = camera->isOrthographic
-                    ? visibility::coneVisibleAlong(worldConeAxis, meshlet.cone, camera->forward)
-                    : visibility::coneVisible(worldBounds, worldConeAxis, meshlet.cone, camera->position);
-            }
-            var meshletVisible = visibility::frustumVisible(worldBounds, camera->frustum) && facing;
-            if (meshletVisible && push.testsOcclusion)
-                meshletVisible = !occlusion::occluded(worldBounds, camera->viewProjection, push.pyramid, push.depthSize);
             // A skinned instance's meshlets have moved away from the bounds and cones of their import: culling kept the
-            // instance by its pose bounds, so all of them are drawn.
-            if (instance.skinned)
-                meshletVisible = true;
+            // instance by its pose bounds, so all of them are drawn, untested.
+            var meshletVisible = true;
+            if (!instance.skinned)
+            {
+                let camera = push.camera;
+                let meshlet = mesh->meshlets[dispatchThreadID.x];
+                let worldBounds = meshlet.bounds.transform(instance.modelMatrix);
+                let worldConeAxis = normalize(mul((float3x3)instance.modelMatrix, meshlet.cone.axis));
+
+                // A batch that culls no back faces (a double-sided material) draws the meshlets facing away too. An
+                // orthographic camera (a shadow view's) sees along one direction, not from a point.
+                var facing = true;
+                if (push.cullsBackFacing)
+                {
+                    facing = camera->isOrthographic
+                        ? visibility::coneVisibleAlong(worldConeAxis, meshlet.cone, camera->forward)
+                        : visibility::coneVisible(worldBounds, worldConeAxis, meshlet.cone, camera->position);
+                }
+                meshletVisible = visibility::frustumVisible(worldBounds, camera->frustum) && facing;
+                if (meshletVisible && push.testsOcclusion)
+                    meshletVisible = !occlusion::occluded(worldBounds, camera->viewProjection, push.pyramid, push.depthSize);
+            }
 
             // Compact through a workgroup counter, not wave ops: the group may span several
             // subgroups (task-stage subgroups can be narrower than TASK_GROUP_SIZE).

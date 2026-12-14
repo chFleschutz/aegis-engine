@@ -102,6 +102,14 @@ TEST_SUITE("render_passes::SkinningPass")
         CHECK(skinned.position.y == doctest::Approx(4.0f * 16384.0f / 65535.0f));
     }
 
+    TEST_CASE("a weight naming a joint past the palette moves nothing")
+    {
+        const std::array palette{ translation(0.0f, 2.0f, 0.0f) };
+        const SkinWeights past{ .joints = { 0, 7, 0, 0 }, .weights = { 32768, 32767, 0, 0 } };
+        const auto skinned = skinVertex(vertex, past, palette);
+        CHECK(skinned.position.y == doctest::Approx(2.0f * 32768.0f / 65535.0f));
+    }
+
     TEST_CASE("the normal and tangent turn with the joint and stay unit length under its scale")
     {
         const std::array palette{ rotationZ(90.0f) };

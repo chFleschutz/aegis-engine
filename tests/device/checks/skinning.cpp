@@ -57,7 +57,8 @@ auto translationRows(float x, float y, float z) -> math::Float3x4
 // GPU skinning on one path: a quad standing in front of the camera, its bottom edge weighted to a root joint and its
 // top edge to a second joint, whose pose leans the top to one side, then to the other. The G-buffer must show the
 // deformed quad (covering the side the top leans to, never the other) in every frame, as the skinned instance's two
-// output vertex buffers take turns and frames in flight rotate; and an instance outside the view is not skinned.
+// output vertex buffers take turns and frames in flight rotate; and an instance outside every view is not skinned, but
+// one inside a shadow view alone is.
 auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
 {
     constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
@@ -167,8 +168,13 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
 
         std::uint32_t frame{ 0 };
         std::vector<std::byte> pixels(std::size_t{ extent.x } * extent.y * 4);
+        // A second view the graph draws nothing for, which only the SkinningPass reads: a shadow view looking at 'eye'
+        // moved 100 m along x.
+        std::optional<render_passes::FrameScene::Camera> shadowCamera;
         const auto render = [&]() -> std::expected<void, std::string> {
-            const render_passes::FrameScene scene{ .instances = store, .views = { { .name = "Main", .camera = camera } } };
+            render_passes::FrameScene scene{ .instances = store, .views = { { .name = "Main", .camera = camera } } };
+            if (shadowCamera)
+                scene.views.push_back({ .name = "Shadow", .camera = shadowCamera, .kind = render_passes::ViewKind::Shadow });
             const auto bound = source.bind(scene);
             if (auto prepared = graph.prepare(); !prepared)
                 return std::unexpected{ std::format("Preparing frame {}: {}", frame, describe(prepared.error())) };
@@ -226,6 +232,18 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
                 return rendered;
             if (skinning.skinnedCount() != 0 || covered(bottom))
                 return std::unexpected{ std::format("Out of view: {} instances skinned, want none", skinning.skinnedCount()) };
+
+            // In a shadow view only, as a character off screen casting its shadow onto it: skinned.
+            const math::Float3 shadowEye{ 100.0f, -3.0f, 0.0f };
+            shadowCamera = render_passes::FrameScene::Camera{
+                .view = math::viewMatrix(shadowEye, math::world::forward<float>),
+                .projection = camera.projection,
+                .position = shadowEye,
+            };
+            if (auto rendered = render(); !rendered)
+                return rendered;
+            if (skinning.skinnedCount() != 1)
+                return std::unexpected{ std::format("In a shadow view only: {} instances skinned, want 1", skinning.skinnedCount()) };
             return {};
         }();
         m_device->waitIdle();
@@ -234,7 +252,7 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
     if (!result)
         return std::unexpected{ std::format("Skinning ({}): {}", path, result.error()) };
 
-    std::println("Skinning verified ({}): a quad leaning one way, then the other, then out of view", path);
+    std::println("Skinning verified ({}): a quad leaning one way, then the other, then out of view and in a shadow view", path);
     return {};
 }
 }

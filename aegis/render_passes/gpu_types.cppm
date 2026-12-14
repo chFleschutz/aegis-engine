@@ -288,6 +288,7 @@ struct SkinningConstants
     rhi::DeviceAddress palette;        // math::Float3x4 per joint
     rhi::DeviceAddress vertices;       // assets::Vertex[vertexCount], written
     std::uint32_t vertexCount;
+    std::uint32_t jointCount; // The palette's matrices; a weight naming a joint past them is left out
 };
 
 /// @brief gpu_driven/cull_counts_clear.slang

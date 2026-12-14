@@ -40,7 +40,7 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
         for (std::size_t position = 0; position < ids.size(); ++position)
         {
             const auto target = store.skinning(ids[position], frameInfo.frameIndex);
-            if (!target || !detail::insideAnyFrustum(bounds[position], frusta))
+            if (!target || !detail::insideAnyFrustum(detail::skinningBounds(bounds[position]), frusta))
                 continue;
             if (m_skinned++ == 0)
             {
@@ -54,6 +54,7 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
                 .palette = target->palette,
                 .vertices = target->vertices,
                 .vertexCount = target->vertexCount,
+                .jointCount = target->jointCount,
             });
             cmd.dispatch(groupCount(target->vertexCount, skinningGroupSize));
         }
@@ -73,6 +74,8 @@ auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights
     auto skin = math::Float3x4::zero();
     for (std::size_t slot = 0; slot < weights.joints.size(); ++slot)
     {
+        if (weights.joints[slot] >= palette.size())
+            continue; // A joint the palette lacks moves nothing, as in the shader
         const float weight = static_cast<float>(weights.weights[slot]) / 65535.0f;
         const auto& joint = palette[weights.joints[slot]];
         for (std::uint32_t row = 0; row < 3; ++row)
@@ -94,6 +97,13 @@ auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights
     skinned.normal = transformDirection(vertex.normal);
     skinned.tangent = math::Float4{ transformDirection(math::Float3{ vertex.tangent }), vertex.tangent.w };
     return skinned;
+}
+
+auto skinningBounds(const assets::BoundingSphere& bounds) -> assets::BoundingSphere
+{
+    // The GPU transforms the bounds again for culling, in other float steps: a margin keeps an instance it may draw
+    // skinned.
+    return { .center = bounds.center, .radius = bounds.radius * 1.01f + 0.01f };
 }
 
 auto viewFrusta(std::span<const FrameScene::View> views) -> std::vector<render_graph::Frustum>
