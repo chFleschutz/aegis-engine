@@ -396,6 +396,31 @@ TEST_SUITE("assets::PakStore")
         CHECK(part.error().code == ErrorCode::InvalidData);
     }
 
+    TEST_CASE("a damaged mesh blob fails the model's load, naming the pak and the model")
+    {
+        const Fixture fixture;
+        const auto& entry = fixture.entry("tri.gltf");
+        const auto directory = fixture.project->importCache().entryDirectory(fixture.project->absolutePath(entry), entry.settings);
+        REQUIRE(directory);
+        auto json = readFile(*directory / "model.json");
+        const auto names = assets::modelEntryFiles(json, entry.path);
+        REQUIRE(names);
+        std::map<std::string, std::vector<std::byte>, std::less<>> files;
+        for (const auto& name : *names)
+            files.emplace(name, bytesOf("not a blob"));
+        PakWriter writer;
+        REQUIRE(writer.addModel(entry, std::move(json), files, ""));
+        const auto path = fixture.root / "Damaged.pak";
+        REQUIRE(writer.write(path));
+
+        const auto pak = PakStore::open(path);
+        REQUIRE(pak);
+        const auto model = (*pak)->loadModel(entry, nullptr);
+        REQUIRE_FALSE(model);
+        CHECK(model.error().message.contains("Damaged.pak"));
+        CHECK(model.error().message.contains("tri.gltf"));
+    }
+
     TEST_CASE("loads run on several threads at once")
     {
         const Fixture fixture;

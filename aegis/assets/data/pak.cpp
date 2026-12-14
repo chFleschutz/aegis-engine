@@ -471,7 +471,7 @@ auto PakStore::loadModel(const AssetEntry& entry, core::JobSystem*) const -> std
         return bytes ? std::optional{ std::move(*bytes) } : std::nullopt;
     });
     if (!loaded)
-        return std::unexpected{ std::move(loaded.error()) };
+        return makeError(loaded.error().code, std::format("Pak '{}': the model {} ('{}'): {}", m_path.generic_string(), entry.id, entry.path, loaded.error().message));
     return ModelLoad{ .model = std::move(*loaded), .cached = true };
 }
 
