@@ -84,7 +84,8 @@ debugging superpower.
 The goal is not a clean repro but a **higher reproduction rate**. Loop the trigger
 (`ctest --preset <preset> -R <test> --repeat until-fail:50`), add stress, narrow timing windows,
 inject sleeps. A 50%-flake bug is debuggable; 1% is not, so keep raising the rate until it's
-debuggable. Device runs go one at a time per machine; doctest cases can run in parallel.
+debuggable. Loop device runs while no other worktree runs device tests, whose load shifts the timing
+you are chasing; doctest cases can run in parallel.
 
 ### When you genuinely cannot build a loop
 
