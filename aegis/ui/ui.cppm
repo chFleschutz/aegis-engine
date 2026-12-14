@@ -13,7 +13,7 @@
 //   :draw_list     DrawList: what a control tree draws, in pixels: style boxes, textures, glyphs and clip rectangles.
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
 //   :label         Label: a control that shows text.
-//   :interactive   Button, CheckBox and Slider: controls that take input.
+//   :interactive   BaseButton, Button, CheckBox and Slider: controls that take input.
 //   :registration  registerControl, registerControls and createControl: controls in the type registry.
 export module aegis.ui;
 

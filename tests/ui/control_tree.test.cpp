@@ -406,6 +406,20 @@ TEST_SUITE("ui::ControlTree lookup")
         CHECK(hud.tree.find<Row>("Ammo") == nullptr);
     }
 
+    TEST_CASE("finds a CheckBox as a BaseButton but not as a Button")
+    {
+        ControlTree tree = unscaledTree();
+        auto& play = tree.root().emplaceChild<Button>("Play");
+        play.setName("Play");
+        auto& music = tree.root().emplaceChild<CheckBox>("Music");
+        music.setName("Music");
+        CHECK(tree.find<Button>("Play") == &play);
+        CHECK(tree.find<BaseButton>("Play") == &play);
+        CHECK(tree.find<CheckBox>("Music") == &music);
+        CHECK(tree.find<BaseButton>("Music") == &music);
+        CHECK(tree.find<Button>("Music") == nullptr);
+    }
+
     TEST_CASE("takes a root of another type")
     {
         auto margin = std::make_unique<Margin>();

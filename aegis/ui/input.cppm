@@ -13,8 +13,8 @@ enum class InputKey : std::uint8_t
 {
     None = 0,
     Tab = 1 << 0,    // Moves the focus; backwards with Shift held
-    Enter = 1 << 1,  // Presses the focused Button
-    Space = 1 << 2,  // Presses the focused Button
+    Enter = 1 << 1,  // Presses the focused Button or CheckBox
+    Space = 1 << 2,  // Presses the focused Button or CheckBox
     Left = 1 << 3,   // Steps the focused Slider down
     Right = 1 << 4,  // Steps the focused Slider up
     Escape = 1 << 5, // A cancel event for the root, while the tree is modal or holds the focus
