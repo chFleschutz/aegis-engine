@@ -33,11 +33,11 @@ struct GpuAssetsDesc
     std::chrono::microseconds uploadTime{ std::chrono::milliseconds{ 4 } };
 };
 
-/// @brief Reads the engine content's material templates (pbr.template and unlit.template in 'engineContent') with
-///        their surface shaders' parameter blocks, which the build reflects into 'shaders'
-///        (surfaces/<surface>.layout.json): what assets::DefaultAssets::create builds the default templates from.
-/// @return The file that could not be read or parsed, and why (AssetLibraryErrorCode::ReadFailed).
-[[nodiscard]] auto loadEngineTemplates(const std::filesystem::path& engineContent, const std::filesystem::path& shaders)
+/// @brief Reads the engine content's material templates (pbr.template and unlit.template, assets::engine::pbrTemplate
+///        and unlitTemplate) from 'store' with their surface shaders' parameter blocks, which the build reflects into
+///        'shaders' (surfaces/<surface>.layout.json): what assets::DefaultAssets::create builds the default templates from.
+/// @return The file that could not be found, read or parsed, and why (AssetLibraryErrorCode::ReadFailed).
+[[nodiscard]] auto loadEngineTemplates(const assets::AssetStore& store, const std::filesystem::path& shaders)
     -> std::expected<assets::EngineTemplates, AssetLibraryError>;
 
 /// @brief Gives 'library' the GPU asset types on 'desc.device': creates the default assets (assets::DefaultAssets,

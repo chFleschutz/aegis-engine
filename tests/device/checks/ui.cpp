@@ -254,9 +254,9 @@ private:
             if (!count)
                 return std::unexpected{ "'Panel/Count' is no Label" };
             count->setText("Changed at run time");
-            const auto* entry = frame.assets.database().find(canvas.document.id());
+            const auto* entry = frame.assets.store().find(canvas.document.id());
             if (!entry)
-                return std::unexpected{ "the canvas's document is not in the asset database" };
+                return std::unexpected{ "the canvas's document is not in the asset store" };
             const auto reloaded = frame.assets.reload(assets::SourceChanges{ .changed = { assets::SourceFile{ .root = entry->root, .path = entry->path } } });
             if (!std::ranges::contains(reloaded.reloaded, canvas.document.id()))
                 return std::unexpected{ "the hot reload did not reload the canvas's document" };

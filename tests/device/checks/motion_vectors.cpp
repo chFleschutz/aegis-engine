@@ -52,7 +52,10 @@ auto Harness::verifyMotionVectors(bool gpuDriven) -> std::expected<void, std::st
     constexpr float tolerance{ 1e-3f }; // Half floats hold these values to about 3e-5
     const std::string_view path{ gpuDriven ? "GPU-driven" : "CPU-driven" };
 
-    auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
+    if (!content)
+        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
+    auto templates = loadEngineTemplates(**content, paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
     auto defaults = assets::DefaultAssets::create(*m_device, *templates);

@@ -17,14 +17,6 @@ using assets::AssetState;
 
 namespace
 {
-auto readFile(const std::filesystem::path& path) -> std::optional<std::string>
-{
-    std::ifstream stream{ path, std::ios::binary };
-    if (!stream)
-        return std::nullopt;
-    return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-}
-
 // A scene as a shared asset. Not std::make_shared: with libstdc++, Clang emits its instantiation for the
 // module-attached serialize::Scene twice in this unit ("definition with same mangled name").
 auto sharedScene(serialize::Scene scene) -> std::shared_ptr<serialize::Scene>
@@ -44,10 +36,9 @@ public:
     using Prepared = std::expected<T, std::string>;
 
     // With 'jobs', requests load in the background
-    Impl(AssetLibrary::Sources sources, assets::AssetDatabase database, assets::ImportCache importCache, core::JobSystem* jobs) :
-        m_sources{ std::move(sources) },
-        m_database{ std::move(database) },
-        m_importCache{ std::move(importCache) },
+    Impl(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) :
+        m_store{ std::move(store) },
+        m_project{ dynamic_cast<assets::ProjectStore*>(m_store.get()) },
         m_jobs{ jobs },
         m_cache{ jobs }
     {
@@ -58,20 +49,18 @@ public:
     auto operator=(const Impl&) -> Impl& = delete;
 
     [[nodiscard]] auto templates() const -> const MaterialTemplates& { return m_gpu.templates; }
-    [[nodiscard]] auto sources() const -> const AssetLibrary::Sources& { return m_sources; }
     [[nodiscard]] auto jobs() const -> core::JobSystem* { return m_jobs; }
     auto install(AssetLoaderContext::Gpu gpu) -> void { m_gpu = std::move(gpu); }
-    [[nodiscard]] auto database() const -> const assets::AssetDatabase& { return m_database; }
-    [[nodiscard]] auto database() -> assets::AssetDatabase& { return m_database; }
-    [[nodiscard]] auto rescan() -> std::expected<assets::SourceChanges, assets::Error> { return m_database.rescan(); }
+    [[nodiscard]] auto store() const -> const assets::AssetStore& { return *m_store; }
+    [[nodiscard]] auto projectStore() const -> assets::ProjectStore* { return m_project; }
 
     auto beginRescan() -> void
     {
-        if (m_walk)
+        if (m_walk || !m_project)
             return;
         // The job has its own copy of the roots and writes only its result: it may outlive the library
         auto result = std::make_shared<std::optional<WalkResult>>();
-        auto job = core::submit(m_jobs, [desc = m_database.walkDesc(), result] { *result = assets::AssetDatabase::walk(desc); });
+        auto job = core::submit(m_jobs, [desc = m_project->database().walkDesc(), result] { *result = assets::AssetDatabase::walk(desc); });
         m_walk = PendingWalk{ std::move(job), std::move(result) };
     }
     [[nodiscard]] auto rescanPending() const -> bool { return m_walk.has_value(); }
@@ -84,7 +73,7 @@ public:
         m_walk.reset();
         if (!walked)
             return std::unexpected{ std::move(walked.error()) };
-        auto applied = m_database.apply(std::move(*walked));
+        auto applied = m_project->database().apply(std::move(*walked));
         if (!applied)
             return std::unexpected{ std::move(applied.error()) };
         if (!*applied)
@@ -99,6 +88,8 @@ public:
     auto reload(const assets::SourceChanges& changes) -> ReloadResult
     {
         ReloadResult result;
+        if (!m_project)
+            return result; // Only the development store's sources change
         // A changed file that is no asset (a glTF's buffer) reloads the loaded models whose import read it, as changed
         const auto dependents = loadedModelsReading(changes.files);
         // A texture's descriptor is rewritten in place, and no frame may still draw what is swapped out: the device
@@ -132,7 +123,6 @@ public:
             reloadId(id, true);
         return result;
     }
-    [[nodiscard]] auto importCache() const -> const assets::ImportCache& { return m_importCache; }
     [[nodiscard]] auto cache() -> AssetCache& { return m_cache; }
 
     // Publishes the finished requests while the uploads this call queued stay under the GPU assets' budget, if any.
@@ -176,7 +166,7 @@ public:
     // Reads the scene file 'id', checked against 'types'. A model file's scene is the one loadScene keeps.
     auto readScene(AssetId id, const reflect::TypeRegistry& types) -> std::expected<serialize::Scene, AssetLibraryError>
     {
-        const auto* entry = m_database.find(id);
+        const auto* entry = m_store->find(id);
         if (entry && isModelFile(*entry))
         {
             const auto scene = loadScene(id, types);
@@ -274,7 +264,7 @@ public:
 
     auto applyMaterialFile(AssetId id, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found)
             return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
         // A copy: its textures may load a model, which moves the database's entries
@@ -377,17 +367,17 @@ private:
     }
 
     // The model files with a loaded asset whose import read one of 'files' (assets::SourceChanges::files), found through
-    // the import cache's manifests. A model without a manifest (its import failed) maps to none.
+    // the development store's import cache's manifests. A model without a manifest (its import failed) maps to none.
     auto loadedModelsReading(std::span<const assets::SourceFile> files) const -> std::vector<assets::SourceFile>
     {
-        if (files.empty())
+        if (files.empty() || !m_project)
             return {};
         std::vector<assets::ModelDependencies> models;
-        for (const auto& entry : m_database.entries())
+        for (const auto& entry : m_store->entries())
         {
             if (!entry.key.empty() || entry.type != serialize::Scene::assetType || assets::isNativeFile(entry.path) || !m_cache.loaded(entry.id))
                 continue;
-            if (auto dependencies = m_importCache.dependencies(m_database.absolutePath(entry), entry.settings); dependencies && !dependencies->empty())
+            if (auto dependencies = m_project->dependencies(entry); dependencies && !dependencies->empty())
                 models.push_back({ { entry.root, entry.path }, std::move(*dependencies) });
         }
         return assets::modelsReading(files, models);
@@ -404,7 +394,7 @@ private:
             for (const auto& file : *list)
                 files.emplace(file.root, file.path);
         }
-        return std::ranges::any_of(m_database.entries(), [&](const assets::AssetEntry& entry) {
+        return std::ranges::any_of(m_store->entries(), [&](const assets::AssetEntry& entry) {
             return files.contains({ entry.root, entry.path }) && m_cache.loaded(entry.id);
         });
     }
@@ -414,11 +404,11 @@ private:
     template<class ReloadId>
     auto reloadFile(const assets::SourceFile& file, ReloadResult& result, const ReloadId& reloadId) -> void
     {
-        const auto main = m_database.find(file.root, file.path);
+        const auto main = m_store->find(file.root, file.path);
         if (!main)
             return; // A removed native file or sidecar: its IDs are in SourceChanges::gone
         std::vector<AssetId> parts;
-        for (const auto& entry : m_database.entries())
+        for (const auto& entry : m_store->entries())
         {
             if (entry.root == file.root && entry.path == file.path && !entry.key.empty())
                 parts.push_back(entry.id);
@@ -457,7 +447,7 @@ private:
     // request.
     auto uploadEntry(AssetId id) const -> std::expected<assets::AssetEntry, std::string>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found)
             return std::unexpected{ "it left the asset database while it loaded" };
         return *found;
@@ -466,7 +456,7 @@ private:
     // The main entry of the file 'id' if 'importer' imports it, or why it is none ('what' names the kind of file).
     auto fileEntry(AssetId id, std::string_view importer, std::string_view what) const -> std::expected<assets::AssetEntry, std::string>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found)
             return std::unexpected{ "no asset has this ID" };
         if (!found->key.empty() || assets::importerFor(found->path) != importer)
@@ -478,10 +468,10 @@ private:
     // reserves its parts' slots and whose upload fills them (AssetLoaderContext::requestPart).
     auto requestOwner(AssetId id) -> void
     {
-        const auto* entry = m_database.find(id);
+        const auto* entry = m_store->find(id);
         if (!entry || entry->key.empty())
             return;
-        if (const auto owner = m_database.find(entry->root, entry->path))
+        if (const auto owner = m_store->find(entry->root, entry->path))
             (void)m_cache.request<assets::Model>(*owner);
     }
 
@@ -490,13 +480,12 @@ private:
     // model file requests its model (requestPart).
     auto requestMaterial(AssetId id) -> std::expected<AssetJob<assets::Material>, std::string>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found || !isMaterialFile(*found))
             return loaders().requestPart<assets::Material>(id);
         return AssetJob<assets::Material>{
-            .run = [this, id, entry = *found, path = m_database.absolutePath(*found), pbrTemplate = m_gpu.templates.pbr]()
-                -> std::expected<AssetUpload<assets::Material>, std::string> {
-                auto prepared = prepareMaterialFile(entry, path, pbrTemplate);
+            .run = [this, id, entry = *found, pbrTemplate = m_gpu.templates.pbr]() -> std::expected<AssetUpload<assets::Material>, std::string> {
+                auto prepared = prepareMaterialFile(*m_store, entry, pbrTemplate);
                 if (!prepared)
                     return std::unexpected{ std::move(prepared.error()) };
                 auto material = std::make_shared<detail::PreparedMaterialFile>(std::move(*prepared));
@@ -531,8 +520,8 @@ private:
         if (!entry)
             return std::unexpected{ std::move(entry.error()) };
         return AssetJob<assets::AudioClip>{
-            .run = [this, id, entry = *entry, path = m_database.absolutePath(*entry)]() -> std::expected<AssetUpload<assets::AudioClip>, std::string> {
-                auto clip = prepareAudioClip(entry, path);
+            .run = [this, id, entry = *entry]() -> std::expected<AssetUpload<assets::AudioClip>, std::string> {
+                auto clip = prepareAudioClip(entry);
                 if (!clip)
                     return std::unexpected{ std::move(clip.error()) };
                 return AssetUpload<assets::AudioClip>{
@@ -549,13 +538,13 @@ private:
     // Loads the model file the part 'id' belongs to, which fills the slots of all its parts (AssetLoaderContext::loadPart).
     auto loadOwner(AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found)
             return std::unexpected{ "no asset has this ID" };
         const auto entry = *found; // Loading the model may move the database's entries
         if (entry.key.empty())
             return std::unexpected{ std::format("it is a file, not a {}", what) };
-        if (const auto owner = m_database.find(entry.root, entry.path))
+        if (const auto owner = m_store->find(entry.root, entry.path))
             m_cache.load<assets::Model>(*owner);
         return entry;
     }
@@ -570,7 +559,7 @@ private:
 
     auto loadMaterial(AssetId id) -> Loaded<assets::Material>
     {
-        const auto* entry = m_database.find(id);
+        const auto* entry = m_store->find(id);
         if (entry && isMaterialFile(*entry))
             return loadMaterialFile(*entry); // A copy: its textures may load a model, which moves the database's entries
         return loaders().loadPart<assets::Material>(id, "material");
@@ -583,16 +572,16 @@ private:
         if (!entry)
             return std::unexpected{ entry.error() };
 
-        auto clip = prepareAudioClip(*entry, m_database.absolutePath(*entry));
+        auto clip = prepareAudioClip(*entry);
         if (!clip)
             return std::unexpected{ std::move(clip.error()) };
         return uploadAudioClip(std::move(*clip));
     }
 
-    // The whole load of the audio file 'entry' at 'path': a clip has no GPU objects.
-    auto prepareAudioClip(assets::AssetEntry entry, std::filesystem::path path) const -> Prepared<std::shared_ptr<assets::AudioClip>>
+    // The whole load of the audio file 'entry': a clip has no GPU objects.
+    auto prepareAudioClip(const assets::AssetEntry& entry) const -> Prepared<std::shared_ptr<assets::AudioClip>>
     {
-        auto loaded = m_importCache.loadAudioFile(path);
+        auto loaded = m_store->loadAudio(entry);
         if (!loaded)
             return std::unexpected{ assets::describe(loaded.error()) };
         auto clip = audio::decodeClip(loaded->bytes, entry.path);
@@ -612,13 +601,12 @@ private:
     {
         assets::AssetEntry part;
         assets::AssetEntry owner;
-        std::filesystem::path ownerPath;
         assets::Sidecar sidecar;
     };
 
     auto modelPartSource(AssetId id, std::string_view type, std::string_view what) const -> std::expected<ModelPartSource, std::string>
     {
-        const auto* found = m_database.find(id);
+        const auto* found = m_store->find(id);
         if (!found)
             return std::unexpected{ "no asset has this ID" };
         const auto& part = *found;
@@ -626,11 +614,11 @@ private:
             return std::unexpected{ std::format("'{}' is a file, not {}", part.path, what) };
         if (part.type != type)
             return std::unexpected{ std::format("'{}' / {} is a {} part, not {}", part.path, part.key, part.type, what) };
-        const auto ownerId = m_database.find(part.root, part.path);
-        const auto* owner = ownerId ? m_database.find(*ownerId) : nullptr;
+        const auto ownerId = m_store->find(part.root, part.path);
+        const auto* owner = ownerId ? m_store->find(*ownerId) : nullptr;
         if (!owner || !isModelFile(*owner))
             return std::unexpected{ std::format("'{}' is not a model file", part.path) };
-        return ModelPartSource{ .part = part, .owner = *owner, .ownerPath = m_database.absolutePath(*owner), .sidecar = readModelSidecar(*owner).sidecar };
+        return ModelPartSource{ .part = part, .owner = *owner, .sidecar = readModelSidecar(*owner).sidecar };
     }
 
     // The import of the model file of 'source' and the keys the library gives its parts.
@@ -642,7 +630,7 @@ private:
 
     auto importParts(const ModelPartSource& source) const -> Prepared<ImportedParts>
     {
-        auto imported = m_importCache.loadModel(source.ownerPath, source.owner.settings, m_jobs);
+        auto imported = m_store->loadModel(source.owner, m_jobs);
         if (!imported)
             return std::unexpected{ assets::describe(imported.error()) };
         // The keys loadModel gives the parts, named by its sidecar's settings as it reads them
@@ -708,7 +696,7 @@ private:
     // A scene file, or a model file's scene, read against the types loadScene was given.
     auto loadSceneAsset(AssetId id) -> Loaded<serialize::Scene>
     {
-        if (const auto* entry = m_database.find(id); entry && isModelFile(*entry))
+        if (const auto* entry = m_store->find(id); entry && isModelFile(*entry))
             return loadModelScene(id, *m_types);
         auto scene = readSceneFile(id, *m_types);
         if (!scene)
@@ -735,7 +723,7 @@ private:
     // file whose model has published, loads at once: reading either is cheap.
     auto requestSceneAsset(AssetId id) -> std::expected<AssetJob<serialize::Scene>, std::string>
     {
-        const auto* entry = m_database.find(id);
+        const auto* entry = m_store->find(id);
         if (!entry || !isModelFile(*entry))
             return AssetJob<serialize::Scene>{};
         if (const auto model = m_cache.find<assets::Model>(id); model && model->state() != AssetState::Pending)
@@ -763,14 +751,14 @@ private:
     // Reads the scene file 'id', checked against 'types'.
     auto readSceneFile(AssetId id, const reflect::TypeRegistry& types) -> std::expected<serialize::Scene, AssetLibraryError>
     {
-        const auto* entry = m_database.find(id);
+        const auto* entry = m_store->find(id);
         if (!entry)
             return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
         if (entry->type != "Scene")
             return makeError(AssetLibraryErrorCode::WrongType, std::format("{} ('{}') is not a scene file", id, entry->path));
-        auto text = readFile(m_database.absolutePath(*entry));
+        auto text = m_store->read(*entry);
         if (!text)
-            return makeError(AssetLibraryErrorCode::ReadFailed, std::format("cannot read '{}'", entry->path));
+            return makeError(AssetLibraryErrorCode::ReadFailed, text.error(), std::format("cannot read '{}'", entry->path));
         auto scene = serialize::parseScene(*text, types);
         if (!scene)
             return makeError(AssetLibraryErrorCode::ReadFailed, scene.error(), std::format("cannot parse '{}'", entry->path));
@@ -797,7 +785,7 @@ private:
         if (model.state() == AssetState::Failed)
             return std::unexpected{ model.slot()->message };
 
-        const auto entry = *m_database.find(id);
+        const auto entry = *m_store->find(id);
         auto [sidecar, keepReason] = readModelSidecar(entry);
         const auto known = sidecar.subAssets.size();
         auto scene = serialize::modelScene(*model, id.value, types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
@@ -811,22 +799,22 @@ private:
     // value the template's parameter cannot take fails the whole material (the checker fallback).
     auto loadMaterialFile(assets::AssetEntry entry) -> Loaded<assets::Material>
     {
-        auto prepared = prepareMaterialFile(entry, m_database.absolutePath(entry), m_gpu.templates.pbr);
+        auto prepared = prepareMaterialFile(*m_store, entry, m_gpu.templates.pbr);
         if (!prepared)
             return std::unexpected{ std::move(prepared.error()) };
         return uploadMaterialFile(entry, *prepared);
     }
 
-    // The material file 'entry' at 'path', read and converted for its template, 'pbrTemplate' being the PBR template
+    // The material file 'entry' of 'store', read and converted for its template, 'pbrTemplate' being the PBR template
     // (detail::prepareMaterialFile). It loads no texture and calls no device, so it can run on a worker.
-    static auto prepareMaterialFile(assets::AssetEntry entry, std::filesystem::path path, std::shared_ptr<const assets::MaterialTemplate> pbrTemplate)
-        -> Prepared<detail::PreparedMaterialFile>
+    static auto prepareMaterialFile(const assets::AssetStore& store, const assets::AssetEntry& entry,
+        std::shared_ptr<const assets::MaterialTemplate> pbrTemplate) -> Prepared<detail::PreparedMaterialFile>
     {
         if (!pbrTemplate)
             return std::unexpected{ std::format("cannot load '{}': the asset library has no material templates (no GPU assets)", entry.path) };
-        auto text = readFile(path);
+        auto text = store.read(entry);
         if (!text)
-            return std::unexpected{ std::format("cannot read '{}'", entry.path) };
+            return std::unexpected{ std::format("cannot read '{}': {}", entry.path, assets::describe(text.error())) };
         auto file = serialize::parseMaterial(*text);
         if (!file)
             return std::unexpected{ std::format("'{}' {}", entry.path, serialize::describe(file.error())) };
@@ -889,10 +877,12 @@ private:
     auto readModelSidecar(const assets::AssetEntry& entry) const -> AssetLoaderContext::ModelSidecar
     {
         AssetLoaderContext::ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
-        if (m_database.roots()[entry.root].readOnly)
+        if (!m_project)
+            result.keepReason = "its asset store is read-only";
+        else if (m_project->readOnly(entry))
             result.keepReason = "its folder is read-only";
 
-        auto text = readFile(assets::sidecarPath(m_database.absolutePath(entry)));
+        auto text = m_store->sidecar(entry);
         if (!text)
             return result;
         auto sidecar = assets::parseSidecar(*text);
@@ -915,23 +905,14 @@ private:
     {
         if (added == 0)
             return;
-        const auto path = assets::sidecarPath(m_database.absolutePath(entry));
-        if (!keepReason.empty())
+        const auto path = assets::sidecarPath(entry.path).generic_string();
+        if (!keepReason.empty() || !m_project)
         {
-            log::warn("'{}' lacks {} ID(s) and is not rewritten ({}); they are new every run", path.generic_string(), added, keepReason);
+            log::warn("'{}' lacks {} ID(s) and is not rewritten ({}); they are new every run", path, added, keepReason);
             return;
         }
-        {
-            std::ofstream out{ path, std::ios::binary };
-            if (!out)
-            {
-                log::warn("Cannot write the sidecar '{}'; the parts and entities of this model get new IDs next run", path.generic_string());
-                return;
-            }
-            out << assets::writeSidecar(sidecar);
-        }
-        if (auto read = m_database.addFile(entry.root, entry.path); !read)
-            log::warn("The asset database does not take the rewritten sidecar '{}': {}", path.generic_string(), assets::describe(read.error()));
+        if (auto written = m_project->writeSidecar(entry, sidecar); !written)
+            log::warn("The sidecar '{}' is not rewritten ({}); the parts and entities of this model may get new IDs next run", path, assets::describe(written.error()));
     }
 
     // Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
@@ -979,8 +960,12 @@ private:
             addPart(key);
 
         saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
-        if (auto added = m_database.addSubAssets(entry.root, entry.path, parts); !added)
-            return std::unexpected{ std::move(added.error()) };
+        // Another store has every part already
+        if (m_project)
+        {
+            if (auto added = m_project->database().addSubAssets(entry.root, entry.path, parts); !added)
+                return std::unexpected{ std::move(added.error()) };
+        }
 
         // While a reload runs, it learns which parts the new load has; the skeletons and clips reload on their own
         if (m_filledParts)
@@ -1010,11 +995,10 @@ private:
         return {};
     }
 
-    AssetLibrary::Sources m_sources;
     AssetLoaderContext::Gpu m_gpu; // What registerGpuAssets gave; empty without it
-    assets::AssetDatabase m_database;
-    assets::ImportCache m_importCache;
-    core::JobSystem* m_jobs; // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
+    std::unique_ptr<assets::AssetStore> m_store;
+    assets::ProjectStore* m_project; // m_store if it is the development store, else null
+    core::JobSystem* m_jobs;         // Imports a model's parts in parallel and runs the requests' jobs; null on the calling thread
     // A rescan's walk (beginRescan): its job and the result the job writes, which finishRescan reads once it is done
     using WalkResult = std::expected<assets::AssetDatabase::Walk, assets::Error>;
     struct PendingWalk
@@ -1027,7 +1011,7 @@ private:
     std::shared_ptr<assets::Material> m_fallbackMaterial;
     const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
     std::unordered_set<AssetId>* m_filledParts{ nullptr }; // While reload reloads a model file: the parts its load filled
-    AssetCache m_cache;                                    // Last, so it goes first: it waits for its jobs, which read the import cache
+    AssetCache m_cache;                                    // Last, so it goes first: it waits for its jobs, which read the store
 };
 
 auto describe(const AssetLibraryError& error) -> std::string
@@ -1055,8 +1039,8 @@ auto AssetLibrary::Sources::standard() -> Sources
 AssetLibrary::AssetLibrary(std::unique_ptr<Impl> impl) :
     m_impl{ std::move(impl) },
     m_cache{ &m_impl->cache() },
-    m_database{ &m_impl->database() },
-    m_importCache{ &m_impl->importCache() }
+    m_store{ &m_impl->store() },
+    m_project{ m_impl->projectStore() }
 {
 }
 
@@ -1066,33 +1050,36 @@ AssetLibrary::~AssetLibrary() = default;
 
 namespace
 {
-auto scanSources(const AssetLibrary::Sources& sources) -> std::expected<assets::AssetDatabase, AssetLibraryError>
+// The development store of 'sources'. The import cache's entries unused for long, or past the size limit, are
+// deleted once per start.
+auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>
 {
-    auto database = assets::AssetDatabase::scan({
-        .roots = { { paths::projectContent(sources.project) }, { sources.engineContent, true } },
-        .indexFile = sources.indexFile,
-        .createSidecars = true,
+    auto store = assets::ProjectStore::open({
+        .scan = {
+            .roots = { { paths::projectContent(sources.project) }, { sources.engineContent, true } },
+            .indexFile = sources.indexFile,
+            .createSidecars = true,
+        },
+        .importCache = sources.importCache,
+        .evict = true,
     });
-    if (!database)
-        return makeError(AssetLibraryErrorCode::ReadFailed, database.error(), "failed to scan the assets");
-    return std::move(*database);
-}
-
-// Entries unused for long, or past the size limit, are deleted once per start.
-auto openImportCache(const AssetLibrary::Sources& sources) -> assets::ImportCache
-{
-    assets::ImportCache importCache{ sources.importCache };
-    (void)importCache.evict();
-    return importCache;
+    if (!store)
+        return makeError(AssetLibraryErrorCode::ReadFailed, store.error(), "failed to scan the assets");
+    return std::move(*store);
 }
 }
 
 auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    auto database = scanSources(desc.sources);
-    if (!database)
-        return std::unexpected{ std::move(database.error()) };
-    auto impl = std::make_unique<Impl>(desc.sources, std::move(*database), openImportCache(desc.sources), desc.jobs);
+    auto store = openProjectStore(desc.sources);
+    if (!store)
+        return std::unexpected{ std::move(store.error()) };
+    return create(std::move(*store), desc.jobs);
+}
+
+auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) -> std::expected<AssetLibrary, AssetLibraryError>
+{
+    auto impl = std::make_unique<Impl>(std::move(store), jobs);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
@@ -1114,19 +1101,9 @@ auto AssetLoaderContext::install(Gpu gpu) -> void
     m_impl->install(std::move(gpu));
 }
 
-auto AssetLoaderContext::sources() const -> const AssetLibrary::Sources&
+auto AssetLoaderContext::store() const -> const assets::AssetStore&
 {
-    return m_impl->sources();
-}
-
-auto AssetLoaderContext::database() const -> const assets::AssetDatabase&
-{
-    return std::as_const(*m_impl).database();
-}
-
-auto AssetLoaderContext::importCache() const -> const assets::ImportCache&
-{
-    return m_impl->importCache();
+    return m_impl->store();
 }
 
 auto AssetLoaderContext::jobs() const -> core::JobSystem*
@@ -1163,7 +1140,7 @@ auto AssetLoaderContext::registerModelParts(const assets::AssetEntry& entry, Mod
 
 auto AssetLoaderContext::resolveExternalImages(const assets::AssetEntry& entry, assets::ModelData& model) const -> void
 {
-    assets::resolveExternalImages(std::as_const(*m_impl).database(), entry, model);
+    assets::resolveExternalImages(m_impl->store(), entry, model);
 }
 
 auto AssetLoaderContext::loadOwner(AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>
@@ -1183,7 +1160,9 @@ auto AssetLoaderContext::partFilled(AssetId id) const -> bool
 
 auto AssetLibrary::rescan() -> std::expected<assets::SourceChanges, AssetLibraryError>
 {
-    auto scanned = m_impl->rescan();
+    if (!m_project)
+        return makeError(AssetLibraryErrorCode::Unsupported, "cannot rescan the assets: the asset store is not the development store");
+    auto scanned = m_project->database().rescan();
     if (!scanned)
         return makeError(AssetLibraryErrorCode::ReadFailed, scanned.error(), "failed to rescan the assets");
     return std::move(*scanned);
@@ -1233,20 +1212,33 @@ auto AssetLibrary::takeReadied() -> ReloadResult
 
 auto AssetLibrary::find(std::string_view path, std::string_view key) const -> std::optional<AssetId>
 {
-    return m_database->find(0, path, key);
+    return m_store->find(assets::AssetStore::projectRoot, path, key);
 }
 
 auto AssetLibrary::addFile(std::string_view view) -> std::expected<AssetId, AssetLibraryError>
 {
     // A copy: 'view' may name an entry's path, which adding the file moves
     const std::string path{ view };
-    auto& database = m_impl->database();
-    if (auto added = database.addFile(0, path); !added)
+    if (!m_project)
+        return makeError(AssetLibraryErrorCode::Unsupported, std::format("cannot add '{}': the asset store is not the development store", path));
+    auto& database = m_project->database();
+    if (auto added = database.addFile(assets::AssetStore::projectRoot, path); !added)
         return makeError(AssetLibraryErrorCode::ReadFailed, added.error(), std::format("cannot add '{}'", path));
-    const auto found = database.find(0, path);
+    const auto found = database.find(assets::AssetStore::projectRoot, path);
     if (!found)
         return makeError(AssetLibraryErrorCode::NotFound, std::format("'{}' holds no asset", path));
     return *found;
+}
+
+auto AssetLibrary::read(AssetId id) const -> std::expected<std::string, AssetLibraryError>
+{
+    const auto* entry = m_store->find(id);
+    if (!entry)
+        return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
+    auto bytes = m_store->read(*entry);
+    if (!bytes)
+        return makeError(AssetLibraryErrorCode::ReadFailed, bytes.error(), std::format("cannot read '{}'", entry->path));
+    return std::move(*bytes);
 }
 
 auto AssetLibrary::id(std::string_view path, std::string_view key) const -> std::expected<AssetId, AssetLibraryError>
@@ -1285,7 +1277,7 @@ auto AssetLibrary::instantiateScene(world::World& world, const reflect::TypeRegi
     auto holder = serialize::instantiate(world.registry(), types, loaded, parent, resolve, holderId);
     if (!holder)
         return makeError(AssetLibraryErrorCode::InstantiateFailed, holder.error(), std::format("cannot instantiate scene {}", scene));
-    if (const auto* entry = m_database->find(scene))
+    if (const auto* entry = m_store->find(scene))
         world.registry().get<Name>(*holder).name = std::filesystem::path{ entry->path }.stem().string();
     return *holder;
 }

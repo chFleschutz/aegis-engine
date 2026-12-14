@@ -46,7 +46,7 @@ public:
             if (auto written = row.field->setter(settings.object, value); !written)
                 log::warn("Cannot set {}.{}: {}", settings.type.name, row.field->name, describe(written.error()));
         };
-        drawPropertyGrid(settings.type, settings.object, false, frame.assets.database(), edit);
+        drawPropertyGrid(settings.type, settings.object, false, projectDatabase(frame.assets), edit);
     }
 
     void draw(EditorContext&, FrameContext& frame) override

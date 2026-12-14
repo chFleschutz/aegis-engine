@@ -23,7 +23,7 @@ auto describeUsage(bool srgb) -> std::string_view
 }
 }
 
-auto resolveExternalImages(const AssetDatabase& database, const AssetEntry& modelEntry, ModelData& model) -> void
+auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry, ModelData& model) -> void
 {
     for (auto& image : model.images)
     {
@@ -31,8 +31,8 @@ auto resolveExternalImages(const AssetDatabase& database, const AssetEntry& mode
             continue;
 
         const auto path = detail::externalImagePath(modelEntry.path, image.uri);
-        const auto id = path ? database.find(modelEntry.root, *path) : std::nullopt;
-        const auto* entry = id ? database.find(*id) : nullptr;
+        const auto id = path ? store.find(modelEntry.root, *path) : std::nullopt;
+        const auto* entry = id ? store.find(*id) : nullptr;
         if (!entry || entry->type != "Texture")
         {
             log::warn("'{}' uses the image '{}', which is no texture asset; its materials go without it", modelEntry.path,

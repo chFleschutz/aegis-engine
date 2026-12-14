@@ -6,7 +6,6 @@ module aegis.ui;
 import std;
 import aegis.core;
 import aegis.math;
-import aegis.paths;
 
 namespace aegis::ui
 {
@@ -37,43 +36,14 @@ void drawControl(const Control& control, DrawList& list)
     if (control.clipChildren())
         list.popClip();
 }
-
-// The engine content's Inter, or null after logging why it can't be read
-auto loadDefaultFont() -> std::shared_ptr<Font>
-{
-    const std::filesystem::path path = paths::content() / "fonts/Inter-Regular.ttf";
-    std::ifstream file{ path, std::ios::binary };
-    if (!file)
-    {
-        log::warn("ui: the default font {} can't be opened, so text shows nothing", path.string());
-        return nullptr;
-    }
-    std::vector<std::byte> bytes;
-    for (auto it = std::istreambuf_iterator<char>{ file }; it != std::istreambuf_iterator<char>{}; ++it)
-        bytes.push_back(static_cast<std::byte>(*it));
-    auto font = Font::create(std::move(bytes));
-    if (!font)
-    {
-        log::warn("ui: the default font {} can't be read, so text shows nothing: {}", path.string(), describe(font.error()));
-        return nullptr;
-    }
-    return *std::move(font);
-}
 }
 
 namespace
 {
-// What setDefaultFont gave; empty for the font read from the content
+// What setDefaultFont gave; empty until a host gives one
 auto hostFont() -> assets::AssetRef<Font>&
 {
     static assets::AssetRef<Font> font;
-    return font;
-}
-
-// Read the first time a tree needs it without a host's font
-auto contentFont() -> const std::shared_ptr<Font>&
-{
-    static const std::shared_ptr<Font> font = loadDefaultFont();
     return font;
 }
 
@@ -87,16 +57,12 @@ auto defaultThemeStorage() -> std::optional<Theme>&
 
 auto ControlTree::defaultFont() -> std::shared_ptr<Font>
 {
-    if (auto font = hostFont().shared())
-        return font;
-    return contentFont();
+    return hostFont().shared();
 }
 
 auto ControlTree::defaultFontAsset() -> assets::AssetRef<Font>
 {
-    if (hostFont())
-        return hostFont();
-    return assets::AssetRef<Font>::ready(assets::AssetId{}, contentFont());
+    return hostFont();
 }
 
 void ControlTree::setDefaultFont(assets::AssetRef<Font> font)

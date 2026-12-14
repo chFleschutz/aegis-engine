@@ -1,6 +1,7 @@
 export module aegis.assets.data:external_images;
 import std;
 import :asset_database;
+import :asset_store;
 import :model_data;
 
 // External images of a model (docs/asset-system.md, "Identity"): an image file a glTF names by URI is an asset of its
@@ -10,11 +11,11 @@ import :model_data;
 export namespace aegis::assets
 {
 /// @brief Gives each external image of 'model', imported from the file of 'modelEntry', the ID of the Texture asset
-///        its URI names (ModelImage::texture), looked up in 'database' relative to the model file's folder.
+///        its URI names (ModelImage::texture), looked up in 'store' relative to the model file's folder.
 ///        An image no Texture asset has is logged with aegis::log::warn and keeps no ID; its materials go without
 ///        it. An image whose import settings disagree with the usage the model's materials imply (a normal map
 ///        imported as sRGB) is logged once, naming both files; the image's own settings are used.
-auto resolveExternalImages(const AssetDatabase& database, const AssetEntry& modelEntry, ModelData& model) -> void;
+auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry, ModelData& model) -> void;
 }
 
 export namespace aegis::assets::detail

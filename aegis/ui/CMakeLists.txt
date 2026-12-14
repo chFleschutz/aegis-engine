@@ -4,12 +4,12 @@
 add_library(aegis-ui STATIC)
 
 # PUBLIC: the module interfaces import aegis.math and aegis.reflect. aegis.core and aegis.assets.data are for the
-# controls to come (logging, a texture's or a font's AssetRef field). PRIVATE: stb_truetype reads fonts and aegis.paths
-# finds the default font, both in .cpp files only.
+# controls to come (logging, a texture's or a font's AssetRef field). PRIVATE: stb_truetype reads fonts, in .cpp files
+# only.
 target_link_libraries(
     aegis-ui
     PUBLIC aegis-assets-data aegis-core aegis-math aegis-reflect
-    PRIVATE aegis-paths stb
+    PRIVATE stb
 )
 
 target_sources(

@@ -311,6 +311,77 @@ auto updateUntilPublished(AssetLibrary& library, const AssetRef<T>& ref) -> bool
     }
     return ref.state() != AssetState::Pending;
 }
+
+// An asset store of files in memory, which a shipped game's store stands in for: native files and audio files, read as
+// they are. It imports nothing.
+class MemoryStore final : public assets::AssetStore
+{
+public:
+    auto add(assets::AssetEntry entry, std::string bytes) -> void
+    {
+        m_files.insert_or_assign(entry.id, std::move(bytes));
+        m_entries.push_back(std::move(entry));
+        std::ranges::sort(m_entries, {}, &assets::AssetEntry::id);
+    }
+
+    [[nodiscard]] auto find(AssetId id) const -> const assets::AssetEntry* override
+    {
+        const auto found = std::ranges::find(m_entries, id, &assets::AssetEntry::id);
+        return found != m_entries.end() ? &*found : nullptr;
+    }
+    [[nodiscard]] auto find(std::size_t root, std::string_view path, std::string_view key) const -> std::optional<AssetId> override
+    {
+        const auto found = std::ranges::find_if(m_entries, [&](const assets::AssetEntry& entry) { return entry.root == root && entry.path == path && entry.key == key; });
+        return found != m_entries.end() ? std::optional{ found->id } : std::nullopt;
+    }
+    [[nodiscard]] auto entries() const -> std::span<const assets::AssetEntry> override { return m_entries; }
+
+    [[nodiscard]] auto loadModel(const assets::AssetEntry& entry, core::JobSystem*) const -> std::expected<assets::ModelLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
+    [[nodiscard]] auto loadTexture(const assets::AssetEntry& entry, const assets::TextureImport&) const -> std::expected<assets::TextureLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
+    [[nodiscard]] auto loadEmbeddedTexture(std::span<const std::byte>, const assets::TextureImport& import, const assets::ImageData*) const
+        -> std::expected<assets::TextureLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", import.name));
+    }
+    [[nodiscard]] auto loadAudio(const assets::AssetEntry& entry) const -> std::expected<assets::AudioLoad, assets::Error> override
+    {
+        auto bytes = read(entry);
+        if (!bytes)
+            return std::unexpected{ std::move(bytes.error()) };
+        const auto span = std::as_bytes(std::span{ *bytes });
+        return assets::AudioLoad{ .bytes = { span.begin(), span.end() }, .cached = true };
+    }
+    [[nodiscard]] auto read(const assets::AssetEntry& entry) const -> std::expected<std::string, assets::Error> override
+    {
+        const auto found = m_files.find(entry.id);
+        if (found == m_files.end())
+            return assets::makeError(assets::ErrorCode::FileNotFound, std::format("'{}' is not in the memory store", entry.path));
+        return found->second;
+    }
+    [[nodiscard]] auto sidecar(const assets::AssetEntry&) const -> std::optional<std::string> override { return std::nullopt; }
+
+private:
+    std::vector<assets::AssetEntry> m_entries; // Sorted by ID
+    std::map<AssetId, std::string> m_files;
+};
+
+constexpr AssetId toneId{ 0x00000000000000a7 };
+
+// A memory store with the prop scene and the tone, at the paths a project has them.
+auto memoryStore() -> std::unique_ptr<MemoryStore>
+{
+    auto store = std::make_unique<MemoryStore>();
+    store->add({ .id = propId, .path = "scenes/prop.scene", .type = "Scene" },
+        sceneText(propId, { entityText(1, "Lamp", R"(, "children": ["0000000000000002"])"), entityText(2, "Bulb") }));
+    store->add({ .id = toneId, .path = "sounds/tone.wav", .type = std::string{ assets::typeOfImporter("audio") } }, toneWav());
+    return store;
+}
 }
 
 TEST_SUITE("AssetLibrary::create")
@@ -321,16 +392,55 @@ TEST_SUITE("AssetLibrary::create")
         writeLevel(project);
         const auto library = project.library();
 
-        const auto* level = library.database().find(levelId);
+        const auto* level = library.store().find(levelId);
         REQUIRE(level);
         CHECK(level->root == 0);
         CHECK(level->path == "scenes/level.scene");
-        const auto* checker = library.database().find(assets::engine::checker);
+        const auto* checker = library.store().find(assets::engine::checker);
         REQUIRE(checker);
         CHECK(checker->root == 1);
         // New foreign sources get a sidecar
         CHECK(std::filesystem::exists(project.content() / "sounds/tone.wav.meta"));
         CHECK_FALSE(library.templates().pbr);
+    }
+
+    TEST_CASE("a library on another store finds and loads its assets through it, with no development store")
+    {
+        auto library = AssetLibrary::create(memoryStore());
+        REQUIRE(library);
+        CHECK_FALSE(library->projectStore());
+        CHECK(library->find("sounds/tone.wav") == toneId);
+        CHECK(library->store().find(propId)->path == "scenes/prop.scene");
+
+        world::World world;
+        const auto holder = library->instantiateScene(world, componentTypes(), propId, world::Entity{});
+        REQUIRE(holder);
+        CHECK(world.registry().get<Name>(*holder).name == "prop");
+        CHECK(world.registry().find(StableId{ serialize::deriveEntityId(stableId(world.registry(), *holder), 2) }));
+        CHECK(library->loadAudioClip(toneId).state() == AssetState::Ready);
+        const auto bytes = library->read(propId);
+        REQUIRE(bytes);
+        CHECK(bytes->contains("Lamp"));
+        CHECK(library->read(AssetId{ 0x1234 }).error().code == AssetLibraryErrorCode::NotFound);
+    }
+
+    TEST_CASE("a library on another store neither rescans, adds files nor reloads")
+    {
+        auto library = AssetLibrary::create(memoryStore());
+        REQUIRE(library);
+        const auto rescanned = library->rescan();
+        REQUIRE_FALSE(rescanned);
+        CHECK(rescanned.error().code == AssetLibraryErrorCode::Unsupported);
+        const auto added = library->addFile("scenes/new.scene");
+        REQUIRE_FALSE(added);
+        CHECK(added.error().code == AssetLibraryErrorCode::Unsupported);
+        library->beginRescan();
+        CHECK_FALSE(library->rescanPending());
+        CHECK_FALSE(library->finishRescan());
+
+        REQUIRE(library->loadAudioClip(toneId).state() == AssetState::Ready);
+        const auto reloaded = library->reload({ .changed = { { .root = 0, .path = "sounds/tone.wav" } } });
+        CHECK(reloaded.reloaded.empty());
     }
 
     TEST_CASE("a project without a content folder fails with ReadFailed")
@@ -500,7 +610,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/cube.obj", library->database().find(cubeId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(cubeId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto mesh = library->load<assets::CollisionMesh>(cubeMeshId);
@@ -543,7 +653,7 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(skeleton->joints[2].parent == 1u);
         CHECK(skeleton->joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
         CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get());
-        CHECK(library.database().find(rigId)->type == assets::Skeleton::assetType);
+        CHECK(library.store().find(rigId)->type == assets::Skeleton::assetType);
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
@@ -559,7 +669,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/skinned.gltf", library->database().find(skinnedId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(skinnedId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto skeleton = library->load<assets::Skeleton>(rigId);
@@ -600,7 +710,7 @@ TEST_SUITE("AssetLibrary::load")
         REQUIRE(walk->channels.size() == 3);
         CHECK(walk->channels[0].target == "tip");
         CHECK(library.load<assets::AnimationClip>(walkId).get() == walk.get());
-        CHECK(library.database().find(walkId)->type == assets::AnimationClip::assetType);
+        CHECK(library.store().find(walkId)->type == assets::AnimationClip::assetType);
 
         const auto unnamed = library.load<assets::AnimationClip>(unnamedClipId);
         REQUIRE_MESSAGE(unnamed.state() == AssetState::Ready, unnamed.slot()->message);
@@ -625,7 +735,7 @@ TEST_SUITE("AssetLibrary::load")
         }
         auto library = AssetLibrary::create(sources);
         REQUIRE(library);
-        const auto cached = library->importCache().loadModel(project.content() / "models/animated.gltf", library->database().find(animatedId)->settings);
+        const auto cached = library->store().loadModel(*library->store().find(animatedId), nullptr);
         REQUIRE(cached);
         CHECK(cached->cached);
         const auto walk = library->load<assets::AnimationClip>(walkId);
@@ -725,7 +835,7 @@ TEST_SUITE("AssetLibrary::add")
         CHECK(first.id() != second.id());
         CHECK(library.load<Dialogue>(first.id()).get() == first.get());
         // It is no file: nothing in the database names it
-        CHECK(library.database().find(first.id()) == nullptr);
+        CHECK(library.store().find(first.id()) == nullptr);
     }
 }
 
@@ -1607,9 +1717,9 @@ TEST_SUITE("AssetLibrary::defaultEnvironment")
     }
 }
 
-TEST_SUITE("AssetLibrary::importCache")
+TEST_SUITE("AssetLibrary::projectStore")
 {
-    TEST_CASE("is the import cache of the sources, which a load fills")
+    TEST_CASE("is the development store of the sources, whose import cache a load fills")
     {
         TempProject project;
         writeLevel(project);
@@ -1621,13 +1731,15 @@ TEST_SUITE("AssetLibrary::importCache")
         REQUIRE(tone);
         REQUIRE(library->loadAudioClip(*tone).state() == AssetState::Ready);
 
-        const auto cached = library->importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        REQUIRE(library->projectStore());
+        const auto& importCache = library->projectStore()->importCache();
+        const auto cached = importCache.loadAudioFile(project.content() / "sounds/tone.wav");
         REQUIRE(cached);
         CHECK(cached->cached);
-        CHECK_FALSE(library->importCache().loadAudioFile(project.content() / "sounds/missing.wav"));
+        CHECK_FALSE(importCache.loadAudioFile(project.content() / "sounds/missing.wav"));
     }
 
-    TEST_CASE("is a cache that keeps nothing without a folder")
+    TEST_CASE("has an import cache that keeps nothing without a folder")
     {
         TempProject project;
         writeLevel(project);
@@ -1635,17 +1747,28 @@ TEST_SUITE("AssetLibrary::importCache")
         const auto tone = library.find("sounds/tone.wav");
         REQUIRE(tone);
         REQUIRE(library.loadAudioClip(*tone).state() == AssetState::Ready);
-        const auto again = library.importCache().loadAudioFile(project.content() / "sounds/tone.wav");
+        const auto again = library.store().loadAudio(*library.store().find(*tone));
         REQUIRE(again);
         CHECK_FALSE(again->cached);
     }
+}
+
+namespace
+{
+// A store of the folder 'root' alone, as the engine content.
+auto folderStore(const std::filesystem::path& root) -> std::unique_ptr<assets::ProjectStore>
+{
+    auto store = assets::ProjectStore::open({ .scan = { .roots = { { root, true } } } });
+    REQUIRE(store);
+    return std::move(*store);
+}
 }
 
 TEST_SUITE("loadEngineTemplates")
 {
     TEST_CASE("reads the PBR and unlit templates of the engine content")
     {
-        const auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+        const auto templates = loadEngineTemplates(*folderStore(paths::content()), paths::shaders());
         REQUIRE(templates);
         CHECK(templates->pbr.name == "pbr.template");
         CHECK(templates->unlit.name == "unlit.template");
@@ -1656,12 +1779,12 @@ TEST_SUITE("loadEngineTemplates")
     TEST_CASE("a folder without the templates or their layouts fails with ReadFailed naming the file")
     {
         TempProject project;
-        const auto noTemplates = loadEngineTemplates(project.root(), paths::shaders());
+        const auto noTemplates = loadEngineTemplates(*folderStore(project.root()), paths::shaders());
         REQUIRE_FALSE(noTemplates);
         CHECK(noTemplates.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(noTemplates.error().message.contains("pbr.template"));
 
-        const auto noLayouts = loadEngineTemplates(paths::content(), project.root());
+        const auto noLayouts = loadEngineTemplates(*folderStore(paths::content()), project.root());
         REQUIRE_FALSE(noLayouts);
         CHECK(noLayouts.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(noLayouts.error().message.contains("pbr.layout.json"));

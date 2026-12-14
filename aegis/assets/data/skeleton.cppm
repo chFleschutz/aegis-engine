@@ -26,7 +26,7 @@ struct Joint
 };
 
 /// @brief A skinned model's joints, imported from a glTF skin: a part of its model file with the sub-asset key
-///        `Skeleton/<skin name>`. The asset library loads it from the model's import (ImportCache::loadModel), with no
+///        `Skeleton/<skin name>`. The asset library loads it from the model's import (AssetStore::loadModel), with no
 ///        device.
 struct Skeleton
 {

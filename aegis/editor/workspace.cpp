@@ -714,7 +714,7 @@ void Workspace::drawDragTooltip(FrameContext& frame)
         return;
     AssetPayload asset;
     std::memcpy(&asset, payload->Data, sizeof(asset));
-    const auto* entry = frame.assets.database().find(assets::AssetId{ asset.id });
+    const auto* entry = projectDatabase(frame.assets).find(assets::AssetId{ asset.id });
     if (!entry)
         return;
     const auto name = entry->key.empty() ? std::filesystem::path{ entry->path }.filename().string() : entry->key;

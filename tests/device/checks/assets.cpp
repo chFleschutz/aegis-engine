@@ -76,7 +76,10 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const U
 auto Harness::verifyAssets() -> std::expected<void, std::string>
 {
     constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
-    auto templates = loadEngineTemplates(paths::content(), paths::shaders());
+    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
+    if (!content)
+        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
+    auto templates = loadEngineTemplates(**content, paths::shaders());
     if (!templates)
         return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
     auto defaults = assets::DefaultAssets::create(*m_device, *templates);
@@ -261,7 +264,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     std::size_t parts{ 0 };
     for (const auto& primitive : model.meshes.front().primitives)
     {
-        const auto* entry = library->database().find(primitive.mesh.id());
+        const auto* entry = library->store().find(primitive.mesh.id());
         if (!entry || entry->key.empty() || entry->path != "models/damaged_helmet/DamagedHelmet.gltf")
             return fail("A primitive's mesh has no sub-asset ID in the database");
         if (library->loadMesh(primitive.mesh.id()).get() != primitive.mesh.get())
@@ -298,7 +301,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     for (const auto id : { assets::engine::white, assets::engine::black, assets::engine::normal, assets::engine::checker })
     {
         const auto texture = library->loadTexture(id);
-        const auto* entry = library->database().find(id);
+        const auto* entry = library->store().find(id);
         if (texture.state() != assets::AssetState::Ready || !entry || entry->root != 1)
             return fail("An engine content texture is missing or not in the engine content root");
     }
@@ -471,7 +474,7 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
         const auto spheres = budgeted.request<assets::Model>(*spheresFile);
         // The mesh and material parts its sidecar names, which the request reserved
         std::vector<std::pair<assets::AssetId, std::function<assets::AssetState()>>> spheresParts;
-        for (const auto& entry : budgeted.database().entries())
+        for (const auto& entry : budgeted.store().entries())
         {
             if (entry.path != spheresPath || entry.key.empty())
                 continue;

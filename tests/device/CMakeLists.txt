@@ -45,6 +45,7 @@ target_link_libraries(
         aegis-rhi
         aegis-scripting # --spawn's script
         aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
+        aegis-test-default-font # --canvas draws text in the default font
         aegis-ui # --canvas's draw list
         aegis-ui-render # --canvas's pass
         aegis-world

@@ -229,7 +229,7 @@ public:
                         hovered = hovered || ImGui::IsItemHovered();
                         if (hovered)
                         {
-                            const auto& database = frame.assets.database();
+                            const auto& database = projectDatabase(frame.assets);
                             ImGui::SetTooltip("%s", describeSubject(editor, database, entry.subject).c_str());
                             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                                 goToSubject(editor, database, entry.subject);
@@ -263,7 +263,7 @@ private:
             ImGui::SetClipboardText(editor.console().text(m_filter).c_str());
         ImGui::SetItemTooltip("The lines the filter shows");
         if (ImGui::MenuItem("Go to Subject", nullptr, false, static_cast<bool>(m_menuLine.subject)))
-            goToSubject(editor, frame.assets.database(), m_menuLine.subject);
+            goToSubject(editor, projectDatabase(frame.assets), m_menuLine.subject);
         ImGui::PopFont();
         ImGui::EndPopup();
     }

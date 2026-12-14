@@ -184,8 +184,8 @@ public:
     // Null for none; the pointer stays valid until the theme it is in changes.
     [[nodiscard]] auto themeStyleBox(std::string_view name) const -> const StyleBox* { return themeStyleBox(name, themeState()); }
     [[nodiscard]] auto themeStyleBox(std::string_view name, ControlState state) const -> const StyleBox*;
-    // The font, found as above. One that is not ready yet gives the default theme's font, which is empty when
-    // ControlTree::defaultFont() could not be read.
+    // The font, found as above. One that is not ready yet gives the default theme's font, which is empty until the
+    // host gives one (ControlTree::setDefaultFont).
     [[nodiscard]] auto themeFont() const -> assets::AssetRef<Font> { return themeFont(themeState()); }
     [[nodiscard]] auto themeFont(ControlState state) const -> assets::AssetRef<Font>;
     // The em size in UI units, found as above; 16 when no theme has one.

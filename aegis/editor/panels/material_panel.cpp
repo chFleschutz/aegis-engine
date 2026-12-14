@@ -134,7 +134,7 @@ public:
             return;
         }
 
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         const auto* entry = database.find(assets::AssetId{ document->asset() });
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(assetIconColor(AssetKind::Material)), "%s", theme::icons::material);
         ImGui::SameLine();
@@ -167,7 +167,7 @@ private:
             m_material = id;
             return;
         }
-        const auto& database = frame.assets.database();
+        const auto& database = projectDatabase(frame.assets);
         const auto* entry = database.find(AssetId{ id });
         if (!entry || entry->type != assets::Material::assetType || !entry->key.empty())
         {
@@ -238,7 +238,7 @@ private:
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::BeginDisabled(readOnly);
-            const auto edited = drawPropertyValue(*m_type, row, row.field->getter(&document), frame.assets.database(), !readOnly);
+            const auto edited = drawPropertyValue(*m_type, row, row.field->getter(&document), projectDatabase(frame.assets), !readOnly);
             const bool active = ImGui::IsItemActive();
             const bool deactivated = ImGui::IsItemDeactivated();
             ImGui::EndDisabled();
