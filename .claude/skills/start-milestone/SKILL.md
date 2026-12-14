@@ -127,5 +127,5 @@ the notification "M<n> ready for review: <PR link>". Done when the PR is ready a
 address them with commits pushed straight onto `milestone/<slug>`, rerunning the checks the change
 needs; tell the owner when it is pushed.
 
-After the owner merges the milestone PR, delete the branch
-(`git push origin --delete milestone/<slug>`) and say the milestone is done.
+After the owner merges the milestone PR, say the milestone is done: GitHub deletes the merged
+`milestone/<slug>` itself (the repository deletes head branches on merge).
