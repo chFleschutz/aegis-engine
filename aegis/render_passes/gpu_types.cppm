@@ -27,6 +27,8 @@ export namespace aegis::render_passes
 inline constexpr std::uint32_t computeGroupSize{ 16 };
 /// @brief Threads per workgroup of the culling shader: [numthreads(64, 1, 1)] in gpu_driven/culling.slang.
 inline constexpr std::uint32_t cullingGroupSize{ 64 };
+/// @brief Threads per workgroup of the skinning shader, a vertex each: [numthreads(64, 1, 1)] in skinning.slang.
+inline constexpr std::uint32_t skinningGroupSize{ 64 };
 /// @brief Threads per workgroup of the draw compaction shader: GROUP_SIZE in gpu_driven/compaction.slang. Each
 ///        workgroup packs one draw batch.
 inline constexpr std::uint32_t compactionGroupSize{ 64 };
@@ -276,6 +278,18 @@ struct CullingConstants
     std::uint32_t occlusion;             // Phase 2: 1 to test against 'pyramid', 0 for frustum culling only
     rhi::SampledImageDescriptor pyramid; // Phase 2: the view's "DepthPyramid"
     math::Uint2 depthSize;               // Phase 2: the extent of the view's "Depth", which the pyramid reduces
+};
+
+/// @brief skinning.slang: one skinned instance (SkinningTarget).
+struct SkinningConstants
+{
+    rhi::DeviceAddress sourceVertices;        // assets::Vertex[vertexCount], the bind pose
+    rhi::DeviceAddress skinWeights;           // assets::SkinWeights[vertexCount]
+    rhi::DeviceAddress palette;               // math::Float3x4 per joint
+    rhi::DeviceAddress vertices;              // assets::Vertex[vertexCount], written
+    rhi::DeviceAddress previousVertices{ 0 }; // assets::Vertex[vertexCount], written the same as 'vertices'; 0: not written
+    std::uint32_t vertexCount;
+    std::uint32_t jointCount; // The palette's matrices; a weight naming a joint past them is left out
 };
 
 /// @brief gpu_driven/cull_counts_clear.slang

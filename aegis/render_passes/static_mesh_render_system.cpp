@@ -88,6 +88,9 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
     const auto transformAt = [&](std::uint32_t index) -> const detail::GpuTransform& {
         return index < staticCount ? instances.staticTransforms()[index] : instances.dynamicTransforms()[index - staticCount];
     };
+    const auto idAt = [&](std::uint32_t index) -> InstanceId {
+        return index < staticCount ? instances.staticIds()[index] : instances.dynamicIds()[index - staticCount];
+    };
     const auto boundsAt = [&](std::uint32_t index) -> const assets::BoundingSphere& {
         return index < staticCount ? instances.staticBounds()[index] : instances.dynamicBounds()[index - staticCount];
     };
@@ -130,9 +133,10 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
             .normalRow0 = gpuTransform.normalRow0,
             .normalRow1 = gpuTransform.normalRow1,
             .normalRow2 = gpuTransform.normalRow2,
-            .flags = gpuTransform.flags,
+            // A skinned instance's mesh block carries last frame's vertices, for its motion vectors.
+            .flags = instances.skinning(idAt(index), context.frameIndex) ? gpuTransform.flags | InstanceFlags::Skinned : gpuTransform.flags,
             .camera = context.camera,
-            .mesh = instance.mesh->meshDataAddress(),
+            .mesh = instances.meshAddress(idAt(index), context.frameIndex),
             .material = instances.parameterAddress(*instance.material, context.frameIndex),
             .previousModel = context.previousModels != 0 ? context.previousModels + sizeof(math::Float3x4) * index : 0,
         };

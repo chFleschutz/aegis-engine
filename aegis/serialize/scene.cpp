@@ -1357,6 +1357,8 @@ auto placePendingInstances(world::Registry& registry, const reflect::TypeRegistr
                 describe(created.error()));
             continue;
         }
+        // A world that began computed its static global transforms then: the TransformSystem computes the new subtree's
+        registry.markStaticDirty(holder);
         ++placed;
     }
     return placed;

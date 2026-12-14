@@ -112,6 +112,16 @@ struct Instance
     math::Float3x4 previousModel = detail::toModelRows(math::Float4x4::identity());
     std::shared_ptr<const assets::StaticMesh> mesh;
     std::shared_ptr<assets::Material> material;
+    /// @brief The skeleton a skinned instance's mesh is skinned by: its joints' radii bound the instance in the pose of
+    ///        'palette' instead of the mesh's bounds (detail::skinnedBoundingSphere). None for an instance that isn't skinned.
+    std::shared_ptr<const assets::Skeleton> skeleton;
+    /// @brief A skinned instance's joint palette (detail::jointPalette), one matrix per joint of 'skeleton', in the space
+    ///        'model' places in the world; empty for one that isn't skinned. SkinningPass deforms the mesh with it
+    ///        (InstanceStore::skinning); without skin weights (assets::StaticMesh::skinned) the mesh is drawn undeformed.
+    std::vector<math::Float3x4> palette;
+    /// @brief The palette at the last end of a frame (InstanceStore::endFrame), like previousModel; 'palette' for an
+    ///        instance added since or whose palette changed size. Set by the store: add and update ignore it.
+    std::vector<math::Float3x4> previousPalette;
     /// @brief The id of the instance's draw batch, whose variant is the material's. Set by the store; add
     ///        and update ignore it.
     std::uint32_t drawBatch{ 0 };
@@ -120,6 +130,45 @@ struct Instance
     ///        Set by the store, like drawBatch: an instance that leaves a batch gives its slot to the batch's last one.
     std::uint32_t batchSlot{ 0 };
 };
+
+/// @brief Where GPU skinning reads and writes one skinned instance in a frame (InstanceStore::skinning). Every address
+///        is a buffer device address.
+struct SkinningTarget
+{
+    rhi::DeviceAddress sourceVertices; // The mesh's own assets::Vertex array, in the bind pose
+    rhi::DeviceAddress skinWeights;    // The mesh's assets::SkinWeights, one per vertex
+    rhi::DeviceAddress palette;        // The frame slot's copy of Instance::palette: math::Float3x4 per joint
+    rhi::DeviceAddress vertices;       // This frame's output: assets::Vertex per vertex, which the instance is drawn with
+    /// @brief Last frame's output, the other of the instance's two vertex buffers, which the geometry passes start its
+    ///        motion vectors from (SkinnedMeshGpuData). It holds last frame's pose only if SkinningPass wrote it then: it
+    ///        is garbage in the first frame after the buffers were created ('created') and stale after a frame the pass
+    ///        skipped the instance in (detail::SkinOutputHistory). SkinningPass then writes this frame's pose into it too.
+    rhi::DeviceAddress previousVertices;
+    std::uint32_t vertexCount;
+    std::uint32_t jointCount; // The palette's matrices
+    /// @brief The buffers were created in this frame (InstanceStore::updateSkinning, until endFrame): 'previousVertices'
+    ///        holds no pose, whatever was at its address before.
+    bool created;
+};
+
+namespace detail
+{
+/// @brief Whether GPU skinning deforms 'instance': it has a mesh with skin weights (assets::StaticMesh::skinned), a
+///        skeleton, and a palette of one matrix per joint.
+[[nodiscard]] auto skinsOnGpu(const Instance& instance) -> bool;
+
+/// @brief common::SkinnedMesh: the start of a skinned instance's mesh block (InstanceStore::updateSkinning). Its mesh
+///        with this frame's output vertices, then the other output vertex buffer, which holds last frame's pose: the
+///        geometry passes start a skinned instance's motion vectors from it (InstanceFlags::Skinned).
+struct SkinnedMeshGpuData
+{
+    assets::MeshGpuData mesh;
+    rhi::DeviceAddress previousVertices; // assets::Vertex per vertex, last frame's output (SkinningTarget::previousVertices)
+};
+
+/// @brief The bytes from the start of a skinning mesh block (SkinnedMeshGpuData) to its palette.
+inline constexpr std::size_t skinPaletteOffset{ 80 };
+}
 
 /// @brief The instances both geometry paths draw, in two dense arrays: the static set and the dynamic set.
 ///        Each array is slot-allocated: a new instance goes to the end, a removed one is replaced by the last.
@@ -131,7 +180,8 @@ struct Instance
 ///        passes that draw it into every view compute neither.
 ///        A plain value, filled by the app from the world (aegis::InstanceBridge) and read by the passes
 ///        through FrameScene::instances. It also keeps the parameter buffers of the materials it draws (updateMaterials),
-///        one per material with a block per frame in flight, freed once the material is gone.
+///        one per material with a block per frame in flight, freed once the material is gone, and the skinning buffers
+///        of its skinned instances (updateSkinning), freed once an instance stops being skinned or is removed.
 class InstanceStore
 {
 public:
@@ -140,7 +190,8 @@ public:
     InstanceStore() = default;
     InstanceStore(const InstanceStore&) = delete;
     InstanceStore(InstanceStore&&) = delete;
-    /// @brief Frees the materials' parameter buffers, on the device updateMaterials was given, which must outlive the store.
+    /// @brief Frees the materials' parameter buffers and the skinning buffers, on the device updateMaterials and
+    ///        updateSkinning were given, which must outlive the store.
     ~InstanceStore();
 
     auto operator=(const InstanceStore&) -> InstanceStore& = delete;
@@ -180,20 +231,21 @@ public:
     [[nodiscard]] auto staticTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_static.transforms; }
     [[nodiscard]] auto dynamicTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_dynamic.transforms; }
     /// @brief Per position of staticInstances(): the world-space bounding sphere of the instance's mesh
-    ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh.
+    ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh. A skinned instance's
+    ///        follows its pose instead: its joints' spheres (detail::skinnedBoundingSphere), unless no joint has a radius.
     [[nodiscard]] auto staticBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_static.bounds; }
     [[nodiscard]] auto dynamicBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_dynamic.bounds; }
     /// @brief The positions of each set that changed since the last endFrame(), within its current size.
     [[nodiscard]] auto staticDirty() const noexcept -> DirtyRange { return m_static.dirty.clipped(staticInstanceCount()); }
     [[nodiscard]] auto dynamicDirty() const noexcept -> DirtyRange { return m_dynamic.dirty.clipped(dynamicInstanceCount()); }
     /// @brief Forgets the changes, once the frame that read them has been recorded, and makes each instance's model
-    ///        its previous one (Instance::previousModel). An instance whose model changed this frame is marked changed
-    ///        again then, so the GPU copies of it catch up in the next frame.
+    ///        and palette its previous ones (Instance::previousModel, Instance::previousPalette). An instance whose model
+    ///        or palette changed this frame is marked changed again then, so the GPU copies of it catch up in the next frame.
     auto endFrame() noexcept -> void;
     /// @brief Marks every position of both sets as changed, for consumers that hold another store's instances: the
     ///        passes' buffers when the app renders another world's store than in the last frame. Forgets the
-    ///        instances' motion too: the passes drew none of the frames it happened in, so each previous model becomes
-    ///        the model.
+    ///        instances' motion too: the passes drew none of the frames it happened in, so each previous model and
+    ///        palette becomes the model and palette.
     auto markAllDirty() noexcept -> void;
 
     /// @brief The batches by id. A freed id's entry has no instances and no variant until a new variant reuses it.
@@ -224,6 +276,28 @@ public:
     /// @brief The address of the parameter block of frame slot 'frameIndex' of 'material', which shaders read. The
     ///        material must be one of materials() at the last updateMaterials.
     [[nodiscard]] auto parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress;
+
+    /// @brief Keeps the skinning buffers of each instance GPU skinning deforms (detail::skinsOnGpu) and writes frame
+    ///        slot 'frameIndex' of them: the palette, and a mesh block (detail::SkinnedMeshGpuData) that is the
+    ///        instance's mesh with this frame's output vertices and, as its bounds, the sphere of the palette's pose
+    ///        (detail::skinnedBoundingSphere), so both geometry paths and the GPU-driven culling treat it like a static
+    ///        mesh, followed by last frame's output vertices for its motion vectors. Each instance has two output vertex
+    ///        buffers, which swap at every endFrame: this frame's and last frame's. Buffers are created for an instance
+    ///        that starts to be skinned or changes its mesh or joint count, marking it changed, and freed (deferred by the device) once it stops or is removed. Call once per frame,
+    ///        with updateMaterials and the same device and 'framesInFlight'; SkinningPass then fills the output.
+    /// @return An error if a buffer cannot be created; the instances before it are updated, the rest not.
+    [[nodiscard]] auto updateSkinning(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
+        -> std::expected<void, render_graph::Error>;
+    /// @brief Where the instance is skinned in frame slot 'frameIndex'; none if it has no skinning buffers (it isn't
+    ///        skinned, or updateSkinning has not run since it started to be).
+    [[nodiscard]] auto skinning(InstanceId id, std::uint32_t frameIndex) const -> std::optional<SkinningTarget>;
+    /// @brief The address of the mesh block (assets::MeshGpuData) the instance draws in frame slot 'frameIndex': its
+    ///        skinning mesh block if it has skinning buffers, else its mesh's own (StaticMesh::meshDataAddress).
+    [[nodiscard]] auto meshAddress(InstanceId id, std::uint32_t frameIndex) const -> rhi::DeviceAddress;
+
+    /// @brief Per position of staticInstances(): the instance's id.
+    [[nodiscard]] auto staticIds() const noexcept -> std::span<const InstanceId> { return m_static.ids; }
+    [[nodiscard]] auto dynamicIds() const noexcept -> std::span<const InstanceId> { return m_dynamic.ids; }
 
 private:
     struct Set
@@ -287,6 +361,25 @@ private:
     std::vector<std::shared_ptr<assets::Material>> m_materials;
     std::unordered_map<const assets::Material*, MaterialUse> m_materialUses;
     detail::MaterialBlockTable m_materialBlocks;
-    rhi::Device* m_device{ nullptr }; // The one updateMaterials was given, which frees the buffers
+
+    // The skinning buffers of one skinned instance (updateSkinning).
+    struct SkinBuffers
+    {
+        std::shared_ptr<const assets::StaticMesh> mesh; // Its vertices, indices and meshlets are read through 'blocks'
+        std::uint32_t jointCount;
+        rhi::BufferHandle vertices; // Two output halves of the mesh's vertex count each
+        rhi::BufferHandle blocks;   // Per frame slot: an assets::MeshGpuData, then the palette at paletteOffset
+        rhi::DeviceAddress verticesAddress;
+        rhi::DeviceAddress blocksAddress;
+        std::size_t blockStride;
+        bool created{ true }; // In this frame: until endFrame (SkinningTarget::created)
+    };
+    auto freeSkin(SkinBuffers& skin) -> void;
+    /// @brief Frees the skinning buffers of the instance id 'index', if it has any.
+    auto dropSkin(std::uint32_t index) -> void;
+
+    std::vector<std::optional<SkinBuffers>> m_skins; // By InstanceId::index
+    std::uint32_t m_skinOutput{ 0 };                 // The half of each SkinBuffers::vertices this frame writes
+    rhi::Device* m_device{ nullptr };                // The one updateMaterials and updateSkinning were given, which frees the buffers
 };
 }

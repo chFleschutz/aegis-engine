@@ -14,6 +14,8 @@ aegis_add_test(
         pipeline_cache.test.cpp
         pipeline_library.test.cpp
         shadows.test.cpp
+        skinned_instance.test.cpp
+        skinning_pass.test.cpp
         view_plan.test.cpp
     LIBS aegis-render-passes aegis-assets aegis-math aegis-reflect aegis-rhi
 )

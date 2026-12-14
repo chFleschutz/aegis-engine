@@ -205,6 +205,10 @@ _Avoid_: fixed entity, immovable entity
 An entity with a `DynamicTag`, free to move in any frame.
 _Avoid_: movable entity
 
+**System**:
+A part of a world's simulation (`world::System`) that the world attaches, begins, updates in its phases and detaches; it is the registry's context of its type, and scripts reach what it simulates through free functions over the registry.
+_Avoid_: manager, service, subsystem
+
 **Fixed step**:
 A step of the simulation with the same length every time (`World::fixedStep`, 1/60 s by default), decoupled from the frame rate: an update runs zero or more of them in `Phase::FixedUpdate` (`onFixedUpdate`), and `alpha` is the fraction of a step left over.
 _Avoid_: tick, physics frame

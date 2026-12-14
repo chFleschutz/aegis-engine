@@ -38,6 +38,11 @@ namespace indirectDraw
             get { return (flags & common::INSTANCE_MIRRORED) != 0; }
         }
 
+        public property bool skinned
+        {
+            get { return (flags & common::INSTANCE_SKINNED) != 0; }
+        }
+
         public property float4x4 modelMatrix
         {
             get { return float4x4(model, float4(0.0, 0.0, 0.0, 1.0)); }

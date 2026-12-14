@@ -617,8 +617,9 @@ void Engine::setWorldSetup(std::function<void(world::World& world)> setup)
 
 void Engine::setUpWorld(world::World& world)
 {
-    // The engine's systems, always present. Their phases order them (scripts, physics, then
+    // The engine's systems, always present. Their phases order them (animation, scripts, physics, then
     // transforms, then cameras); the game's come after them (setWorldSetup), in the phase they declare.
+    world.addSystem<animation::AnimationSystem>(); // PreUpdate: poses and attached colliders are current before the fixed steps
     if (m_platform->input)
         world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
     else
@@ -985,6 +986,8 @@ auto Engine::run() -> int
         auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
             materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
+            if (materials)
+                materials = instances.updateSkinning(device, frame.frameIndex, FRAMES_IN_FLIGHT);
             if (!materials)
                 return; // Nothing drawn: the run ends below
             frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
@@ -999,7 +1002,7 @@ auto Engine::run() -> int
         }
         if (!materials)
         {
-            log::fatal("Failed to update the materials: {}", render_graph::describe(materials.error()));
+            log::fatal("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()));
             exitCode = exitFailure;
             break;
         }
