@@ -491,6 +491,31 @@ TEST_SUITE("serialize::pending scene instances")
         CHECK(registry.entityCount() == 4);
     }
 
+    TEST_CASE("entities placed after the world began get their holder's global transform")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        scenes.addPending(propId);
+        const Scene& level = scenes.add(levelId,
+            entityText(0x10, std::format(R"(, "components": {{ "SceneInstance": {{ "scene": "{:016x}" }}, "Transform": {{ "location": [0, 0, 5], "rotation": [0, 0, 0, 1], "scale": [2, 2, 2] }} }})", propId)));
+
+        aegis::world::World world;
+        world.addSystem<aegis::world::TransformSystem>();
+        REQUIRE(aegis::serialize::instantiate(world.registry(), types, level, scenes.prepare()).has_value());
+        world.begin(aegis::world::UpdateMode::Play);
+        world.update(0.0f, aegis::world::UpdateMode::Play);
+
+        // Static entities, placed while the world plays (a model file's scene publishing in the background)
+        scenes.publish(propId, entityText(1, R"(, "components": { "Transform": { "location": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1] } })"));
+        REQUIRE(aegis::serialize::placePendingInstances(world.registry(), types, scenes.prepare()) == 1);
+        world.update(0.0f, aegis::world::UpdateMode::Play);
+        const auto& global = world.registry().get<aegis::GlobalTransform>(entity(world.registry(), deriveEntityId(0x10, 1))).matrix;
+        CHECK(global[0, 3] == doctest::Approx(2.0f));
+        CHECK(global[2, 3] == doctest::Approx(5.0f));
+        CHECK(global[0, 0] == doctest::Approx(2.0f));
+    }
+
     TEST_CASE("an instance of a pending scene gives a marked holder with no entities")
     {
         TypeRegistry types;
