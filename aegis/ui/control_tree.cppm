@@ -133,9 +133,9 @@ public:
     //    the host missed). The hovered control is the hit target, or while a press is held, the pressed control when
     //    the pointer is over it.
     //  - The keyboard: Tab moves the focus to the next visible, enabled control of focus mode All in tree order,
-    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left and Right go to
-    //    the focused control (Control::keyPressed). Escape adds a Cancel event for the root while the tree is modal or
-    //    holds the focus, and is not consumed otherwise.
+    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left
+    //    and Right go to the focused control (Control::keyPressed). Escape adds a Cancel event for the root while the
+    //    tree is modal or holds the focus, and is not consumed otherwise.
     auto handleInput(const InputFrame& frame) -> InputResult;
 
     // The pixels per UI unit of the last layout; 1 before the first.

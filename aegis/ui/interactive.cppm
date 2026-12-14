@@ -97,8 +97,8 @@ private:
 // minimum and the maximum, and emits ValueChanged when the value changes; the setters take any value.
 // It draws its theme's `slider` style box as a track of the `trackHeight` constant across its middle, the
 // `grabberArea` style box over the track's part up to the value, and the `grabber` style box as a square of the
-// `grabberSize` constant at the value, the `focus` style box on top while it has the focus. It starts with focus mode All
-// and mouse filter Stop.
+// `grabberSize` constant at the value, the `focus` style box on top while it has the focus. It starts with focus mode
+// All and mouse filter Stop.
 class Slider : public Control
 {
 public:

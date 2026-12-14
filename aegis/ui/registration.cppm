@@ -117,8 +117,8 @@ void addSideFields(reflect::TypeBuilder<T>& builder, std::string_view prefix, Ge
     }
 }
 
-// Registers Control's own fields on a control type's builder: its visibility, whether it is disabled, its mouse filter, focus mode,
-// anchors, offsets, custom minimum size, size flags, stretch ratio, clipping and theme. The name and the control ID are the control's identity, not fields.
+// Registers Control's own fields on a control type's builder: its visibility, whether it is disabled, its mouse filter,
+// focus mode, anchors, offsets, custom minimum size, size flags, stretch ratio, clipping and theme. The name and the control ID are the control's identity, not fields.
 template<std::derived_from<Control> T>
 void addControlFields(reflect::TypeBuilder<T>& builder)
 {
