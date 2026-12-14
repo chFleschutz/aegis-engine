@@ -32,7 +32,7 @@ enum class ErrorCode
     MissingControl,     // A control an edit names by its control ID is not in its UI document
     InvalidName,        // A control name that is empty, has a '/' or is a sibling's (checkControlName)
     RootControl,        // The root control of a UI document, which can't be deleted, duplicated or moved
-    TakenControlId,     // A control ID an edit restores is in its UI document already
+    TakenControlId,     // A control ID an edit restores is zero or in its UI document already
     UiFailed,           // The control tree refused a change, or a control could not be created; the cause is in Error::ui
 };
 

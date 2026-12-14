@@ -749,7 +749,7 @@ TEST_SUITE("editor::ControlSubtreeEdit")
         CHECK(missing.error().code == ErrorCode::MissingControl);
     }
 
-    TEST_CASE("an added control whose ID the document has already fails to apply")
+    TEST_CASE("an added control whose ID is zero or one the document has already fails to apply")
     {
         Fixture f;
         const auto edit = newControlEdit(f.types, f.document(), "Label", aegis::ui::ControlId{ root }, 0);
@@ -758,6 +758,13 @@ TEST_SUITE("editor::ControlSubtreeEdit")
         const auto again = applyEdit(f.edits, *edit, EditSide::New);
         REQUIRE_FALSE(again.has_value());
         CHECK(again.error().code == ErrorCode::TakenControlId);
+
+        auto zero = newControlEdit(f.types, f.document(), "Label", hudRow, 0);
+        REQUIRE(zero.has_value());
+        zero->subtree.id = 0;
+        const auto refused = applyEdit(f.edits, *zero, EditSide::New);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == ErrorCode::TakenControlId);
     }
 
     TEST_CASE("a delete undoes to the same IDs and names")
@@ -821,6 +828,25 @@ TEST_SUITE("editor::ControlSubtreeEdit")
         CHECK_FALSE(f.document().dirty(f.types));
         f.redo();
         CHECK(childNames(f.document(), root) == names({ "Hud", "Hud 2" }));
+    }
+
+    TEST_CASE("a duplicate of several controls keeps their order and undoes as one entry")
+    {
+        Fixture f;
+        ControlSelection selection;
+        selection.assign(hud, std::array{ best, score });
+        {
+            aegis::editor::UndoGroup group{ f.history, "Duplicate 2 controls" };
+            for (const auto control : selectedRoots(f.document().tree(), selection))
+            {
+                const auto edit = duplicateControlEdit(f.types, f.document(), control);
+                REQUIRE(edit.has_value());
+                f.perform(*edit);
+            }
+        }
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Score 2", "Best", "Best 2" }));
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
     }
 
     TEST_CASE("a duplicate goes right after its control and counts past the copies")

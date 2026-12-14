@@ -310,7 +310,8 @@ struct EditFailure
     std::size_t index) -> std::expected<ControlSubtreeEdit, Error>;
 
 /// @brief Copies 'control' of the UI document 'document' and its subtree, inserted right after it: every control ID of
-///        the copy is a new one, and its root is renamed by uniqueChildName from the control's name.
+///        the copy is a new one, and its root is renamed by uniqueChildName from the control's name. Of several controls
+///        (selectedRoots), make each edit after applying the one before, so the copies keep their order and their names.
 /// @return RootControl for the root; MissingControl for a control that is not in the document; SerializeFailed if the
 ///         control can't be captured
 [[nodiscard]] auto duplicateControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& document, ui::ControlId control)
@@ -323,8 +324,8 @@ struct EditFailure
     -> std::expected<ControlSubtreeEdit, Error>;
 
 /// @brief Moves 'control' of the UI document 'document' to 'newParent', before its child at 'newIndex' (counted without
-///        'control'), with 'newOffsets' (offsetsKeepingRect keeps its place on screen; its old offsets keep them as
-///        they are). The old side is where it is now.
+///        'control'), with 'newOffsets' (offsetsKeepingRect's keep its place on screen; its current offsets leave them
+///        unchanged). The old side is where it is now.
 /// @return RootControl for the root; MissingControl for a control or parent that is not in the document
 [[nodiscard]] auto moveControlEdit(const EditedUiDocument& document, ui::ControlId control, ui::ControlId newParent, std::size_t newIndex,
     const ui::Sides& newOffsets) -> std::expected<ControlMoveEdit, Error>;

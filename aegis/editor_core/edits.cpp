@@ -590,10 +590,10 @@ auto applyControlRename(const EditWorld& world, const ControlRenameEdit& edit, E
     return {};
 }
 
-// The first control ID of 'control' and its subtree that a control of 'tree' has already.
+// The first control ID of 'control' and its subtree that is zero or that a control of 'tree' has already.
 auto takenId(const ui::ControlTree& tree, const serialize::UiControl& control) -> std::optional<std::uint64_t>
 {
-    if (tree.find(ui::ControlId{ control.id }))
+    if (control.id == 0 || tree.find(ui::ControlId{ control.id }))
         return control.id;
     for (const auto& child : control.children)
     {
@@ -633,7 +633,7 @@ auto applyControlSubtree(const EditWorld& world, const ControlSubtreeEdit& edit,
     if (!parent)
         return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edit.file, edit.parent.value));
     if (const auto taken = takenId(tree, edit.subtree))
-        return makeError(ErrorCode::TakenControlId, std::format("'{}' has a control {:016x} already", edit.file, *taken));
+        return makeError(ErrorCode::TakenControlId, std::format("'{}' can't take the control ID {:016x}", edit.file, *taken));
     if (hasChildNamed(*parent, edit.subtree.name))
         return makeError(ErrorCode::InvalidName, std::format("'{}' has a child named '{}' already", parent->name(), edit.subtree.name));
     auto created = serialize::instantiateControl(edit.subtree, world.types);
@@ -789,8 +789,8 @@ auto newControlEdit(const reflect::TypeRegistry& types, const EditedUiDocument& 
     auto created = ui::createControl(types, typeName);
     if (!created)
         return makeError(created.error(), std::format("cannot add a '{}'", typeName));
-    const auto* type = types.find(typeName);
     auto& control = **created;
+    const auto* type = types.find(std::type_index{ typeid(control) }); // Its current name, for an alias too
     control.setName(uniqueChildName(**parentControl, type ? std::string_view{ type->name } : typeName));
     control.setId(newControlId(document.tree()));
     auto subtree = snapshot(types, control);
