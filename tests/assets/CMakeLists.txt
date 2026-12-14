@@ -17,6 +17,7 @@ aegis_add_test(
         mesh_blob.test.cpp
         mesh_preprocessor.test.cpp
         model_import.test.cpp
+        pak.test.cpp
         sidecar.test.cpp
         skin_import.test.cpp
         sub_asset_key.test.cpp

@@ -25,6 +25,7 @@ export import :mesh_data;
 export import :mesh_preprocessor;
 export import :model;
 export import :model_data;
+export import :pak;
 export import :project_store;
 export import :sidecar;
 export import :skeleton;
