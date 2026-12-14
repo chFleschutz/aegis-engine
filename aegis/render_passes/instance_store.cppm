@@ -141,11 +141,14 @@ struct SkinningTarget
     rhi::DeviceAddress vertices;       // This frame's output: assets::Vertex per vertex, which the instance is drawn with
     /// @brief Last frame's output, the other of the instance's two vertex buffers, which the geometry passes start its
     ///        motion vectors from (SkinnedMeshGpuData). It holds last frame's pose only if SkinningPass wrote it then: it
-    ///        is garbage in the first frame after the buffers were created and stale after a frame the pass skipped the
-    ///        instance in. SkinningPass then writes this frame's pose into it too (detail::SkinOutputHistory).
+    ///        is garbage in the first frame after the buffers were created ('created') and stale after a frame the pass
+    ///        skipped the instance in (detail::SkinOutputHistory). SkinningPass then writes this frame's pose into it too.
     rhi::DeviceAddress previousVertices;
     std::uint32_t vertexCount;
     std::uint32_t jointCount; // The palette's matrices
+    /// @brief The buffers were created in this frame (InstanceStore::updateSkinning, until endFrame): 'previousVertices'
+    ///        holds no pose, whatever was at its address before.
+    bool created;
 };
 
 namespace detail
@@ -279,8 +282,8 @@ public:
     ///        instance's mesh with this frame's output vertices and, as its bounds, the sphere of the palette's pose
     ///        (detail::skinnedBoundingSphere), so both geometry paths and the GPU-driven culling treat it like a static
     ///        mesh, followed by last frame's output vertices for its motion vectors. Each instance has two output vertex
-    ///        buffers, which swap at every endFrame: this frame's and last frame's. Buffers are created for an instance that starts to be skinned or changes its mesh or joint count,
-    ///        marking it changed, and freed (deferred by the device) once it stops or is removed. Call once per frame,
+    ///        buffers, which swap at every endFrame: this frame's and last frame's. Buffers are created for an instance
+    ///        that starts to be skinned or changes its mesh or joint count, marking it changed, and freed (deferred by the device) once it stops or is removed. Call once per frame,
     ///        with updateMaterials and the same device and 'framesInFlight'; SkinningPass then fills the output.
     /// @return An error if a buffer cannot be created; the instances before it are updated, the rest not.
     [[nodiscard]] auto updateSkinning(rhi::Device& device, std::uint32_t frameIndex, std::uint32_t framesInFlight)
@@ -369,6 +372,7 @@ private:
         rhi::DeviceAddress verticesAddress;
         rhi::DeviceAddress blocksAddress;
         std::size_t blockStride;
+        bool created{ true }; // In this frame: until endFrame (SkinningTarget::created)
     };
     auto freeSkin(SkinBuffers& skin) -> void;
     /// @brief Frees the skinning buffers of the instance id 'index', if it has any.

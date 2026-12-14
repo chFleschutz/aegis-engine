@@ -11,9 +11,8 @@ export namespace aegis::render_passes::detail
 {
 /// @brief Which output vertex buffers (SkinningTarget::vertices) SkinningPass wrote in its current and its last execute,
 ///        by address: an instance's previous output (SkinningTarget::previousVertices) holds last frame's pose only if
-///        the last execute wrote it. A buffer created since, or one whose instance was skipped, was not.
-///        The store frees a buffer deferred by the frames in flight, so a buffer written in the last execute is still
-///        alive and no new buffer has its address.
+///        the last execute wrote it. One whose instance was skipped was not. A buffer created since may sit at an address
+///        the last execute wrote, in a buffer freed meanwhile: SkinningTarget::created says it has no pose.
 class SkinOutputHistory
 {
 public:

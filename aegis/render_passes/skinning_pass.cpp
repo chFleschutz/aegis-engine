@@ -50,7 +50,7 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
                 cmd.bindPipeline(*m_pipeline);
             }
             // Without last frame's pose in the other buffer, this frame's goes there too: no motion from the pose.
-            const bool previousValid = m_history.wroteLastFrame(target->previousVertices);
+            const bool previousValid = !target->created && m_history.wroteLastFrame(target->previousVertices);
             m_history.record(target->vertices);
             cmd.pushConstants(SkinningConstants{
                 .sourceVertices = target->sourceVertices,

@@ -72,7 +72,9 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
     output.position = mul(camera->jitteredViewProjection, worldPosition);
     output.currentClip = mul(camera->viewProjection, worldPosition);
     // A shadow view has no motion: it reads no previous position.
-    let previousPosition = push.previousModelAddress != 0 ? common::previousPosition(push.mesh, push.flags, vertexID) : vertex.position;
+    var previousPosition = vertex.position;
+    if (push.previousModelAddress != 0)
+        previousPosition = common::previousPosition(push.mesh, push.flags, vertexID);
     output.previousClip = mul(camera->previousViewProjection, mul(push.previousModelMatrix, float4(previousPosition, 1.0)));
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = normalize(mul(push.normalMatrix, vertex.normal));

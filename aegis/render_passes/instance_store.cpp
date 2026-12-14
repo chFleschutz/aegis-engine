@@ -338,6 +338,7 @@ auto InstanceStore::skinning(InstanceId id, std::uint32_t frameIndex) const -> s
         .previousVertices = skin.verticesAddress + half * (1 - m_skinOutput),
         .vertexCount = source.vertexCount,
         .jointCount = skin.jointCount,
+        .created = skin.created,
     };
 }
 
@@ -464,6 +465,11 @@ auto InstanceStore::isDynamic(InstanceId id) const -> bool
 auto InstanceStore::endFrame() noexcept -> void
 {
     m_skinOutput = 1 - m_skinOutput;
+    for (auto& skin : m_skins)
+    {
+        if (skin)
+            skin->created = false;
+    }
     m_static.dirty = {};
     m_dynamic.dirty = {};
     for (const auto id : m_moved)
