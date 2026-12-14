@@ -17,6 +17,7 @@ using aegis::assets::Vertex;
 using aegis::render_passes::FrameScene;
 using aegis::render_passes::Instance;
 using aegis::render_passes::detail::insideAnyFrustum;
+using aegis::render_passes::detail::SkinOutputHistory;
 using aegis::render_passes::detail::skinsOnGpu;
 using aegis::render_passes::detail::skinVertex;
 using aegis::render_passes::detail::toModelRows;
@@ -147,6 +148,29 @@ TEST_SUITE("render_passes::SkinningPass")
         CHECK(insideAnyFrustum(BoundingSphere{ .center = { 100.0f, 0.0f, -10.0f }, .radius = 1.0f }, frusta));    // Only the shadow view's
         CHECK_FALSE(insideAnyFrustum(BoundingSphere{ .center = { 0.0f, 0.0f, 10.0f }, .radius = 1.0f }, frusta)); // Behind both
         CHECK_FALSE(insideAnyFrustum(BoundingSphere{ .center = { 0.0f, 0.0f, -10.0f }, .radius = 1.0f }, {}));    // No view
+    }
+
+    TEST_CASE("an output buffer holds last frame's pose only if the last execute wrote it")
+    {
+        SkinOutputHistory history;
+        history.beginFrame();
+        CHECK_FALSE(history.wroteLastFrame(0x1000)); // New buffers: nothing written yet
+        history.record(0x1000);
+        history.record(0x3000);
+
+        history.beginFrame();
+        CHECK(history.wroteLastFrame(0x1000));
+        CHECK(history.wroteLastFrame(0x3000));
+        CHECK_FALSE(history.wroteLastFrame(0x2000));
+        history.record(0x2000); // 0x3000's instance is skipped this frame
+
+        history.beginFrame();
+        CHECK(history.wroteLastFrame(0x2000));
+        CHECK_FALSE(history.wroteLastFrame(0x1000)); // Two executes ago
+        CHECK_FALSE(history.wroteLastFrame(0x3000)); // Skipped: stale
+
+        history.beginFrame();
+        CHECK_FALSE(history.wroteLastFrame(0x2000)); // An execute that wrote nothing
     }
 
     TEST_CASE("an instance without a skinned mesh is not skinned on the GPU")

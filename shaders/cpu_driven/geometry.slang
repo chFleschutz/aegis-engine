@@ -71,7 +71,9 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
     float4 worldPosition = mul(push.modelMatrix, float4(vertex.position, 1.0));
     output.position = mul(camera->jitteredViewProjection, worldPosition);
     output.currentClip = mul(camera->viewProjection, worldPosition);
-    output.previousClip = mul(camera->previousViewProjection, mul(push.previousModelMatrix, float4(vertex.position, 1.0)));
+    // A shadow view has no motion: it reads no previous position.
+    let previousPosition = push.previousModelAddress != 0 ? common::previousPosition(push.mesh, push.flags, vertexID) : vertex.position;
+    output.previousClip = mul(camera->previousViewProjection, mul(push.previousModelMatrix, float4(previousPosition, 1.0)));
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = normalize(mul(push.normalMatrix, vertex.normal));
     output.worldTangent = toWorldTangent(push.linearMatrix, vertex.tangent, push.mirrored);

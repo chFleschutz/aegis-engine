@@ -29,6 +29,7 @@ auto SkinningPass::createResources(render_graph::ResourcePool& pool) -> std::exp
 auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_graph::FrameInfo& frameInfo) -> void
 {
     m_skinned = 0;
+    m_history.beginFrame();
     const auto& scene = m_scene.current();
     const auto& store = scene.instances;
     const auto frusta = detail::viewFrusta(scene.views);
@@ -48,11 +49,15 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
                 cmd.memoryBarrier(rhi::ResourceState::shaderRead(rhi::ShaderStage::All), rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute));
                 cmd.bindPipeline(*m_pipeline);
             }
+            // Without last frame's pose in the other buffer, this frame's goes there too: no motion from the pose.
+            const bool previousValid = m_history.wroteLastFrame(target->previousVertices);
+            m_history.record(target->vertices);
             cmd.pushConstants(SkinningConstants{
                 .sourceVertices = target->sourceVertices,
                 .skinWeights = target->skinWeights,
                 .palette = target->palette,
                 .vertices = target->vertices,
+                .previousVertices = previousValid ? 0 : target->previousVertices,
                 .vertexCount = target->vertexCount,
                 .jointCount = target->jointCount,
             });
@@ -69,6 +74,23 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
 
 namespace detail
 {
+auto SkinOutputHistory::beginFrame() -> void
+{
+    std::swap(m_last, m_current);
+    m_current.clear();
+    std::ranges::sort(m_last);
+}
+
+auto SkinOutputHistory::record(rhi::DeviceAddress vertices) -> void
+{
+    m_current.push_back(vertices);
+}
+
+auto SkinOutputHistory::wroteLastFrame(rhi::DeviceAddress vertices) const -> bool
+{
+    return std::ranges::binary_search(m_last, vertices);
+}
+
 auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights, std::span<const math::Float3x4> palette) -> assets::Vertex
 {
     auto skin = math::Float3x4::zero();

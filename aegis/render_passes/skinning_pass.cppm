@@ -7,6 +7,29 @@ import aegis.math;
 import aegis.render_graph;
 import aegis.rhi;
 
+export namespace aegis::render_passes::detail
+{
+/// @brief Which output vertex buffers (SkinningTarget::vertices) SkinningPass wrote in its current and its last execute,
+///        by address: an instance's previous output (SkinningTarget::previousVertices) holds last frame's pose only if
+///        the last execute wrote it. A buffer created since, or one whose instance was skipped, was not.
+///        The store frees a buffer deferred by the frames in flight, so a buffer written in the last execute is still
+///        alive and no new buffer has its address.
+class SkinOutputHistory
+{
+public:
+    /// @brief Starts an execute: the writes recorded so far become the last execute's.
+    auto beginFrame() -> void;
+    /// @brief Records that this execute writes 'vertices'.
+    auto record(rhi::DeviceAddress vertices) -> void;
+    /// @brief Whether the last execute wrote 'vertices'.
+    [[nodiscard]] auto wroteLastFrame(rhi::DeviceAddress vertices) const -> bool;
+
+private:
+    std::vector<rhi::DeviceAddress> m_current;
+    std::vector<rhi::DeviceAddress> m_last; // Sorted
+};
+}
+
 export namespace aegis::render_passes
 {
 /// @brief Deforms each skinned instance of the frame's InstanceStore on the GPU (skinning.slang): its mesh's vertices,
@@ -15,6 +38,9 @@ export namespace aegis::render_passes
 ///        (InstanceStore::dynamicBounds) are outside every view's frustum this frame, shadow views included, is not
 ///        skinned: no view draws it. The output buffers are the store's, not the graph's, so the pass synchronizes them
 ///        itself: its writes wait for earlier frames' reads, and the frame's later passes read them after it.
+///        The other output buffer, which the geometry passes start the instance's motion vectors from, must hold last
+///        frame's pose: when the pass did not write it in its last execute (new buffers, or an instance it skipped),
+///        it writes this frame's pose into both, so the instance has no motion from its pose in this frame.
 ///        One pass serves every view: addSharedPasses adds it before the views' passes.
 class SkinningPass : public render_graph::RenderPass
 {
@@ -36,6 +62,7 @@ private:
     PipelineLibrary& m_pipelines;
     const rhi::Pipeline* m_pipeline{ nullptr };
     std::uint32_t m_skinned{ 0 };
+    detail::SkinOutputHistory m_history;
 };
 }
 

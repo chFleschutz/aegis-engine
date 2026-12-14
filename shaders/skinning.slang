@@ -2,8 +2,9 @@ import modules.common;
 
 // Skins one instance's mesh (render_passes::SkinningPass), a vertex per invocation: each vertex of the bind pose moved
 // by the weighted sum of its joints' palette matrices, its normal and tangent by that sum's upper 3x3 and normalized
-// (exact for rotation and uniform scale), into this frame's output vertex buffer, which the geometry passes draw.
-// render_passes::detail::skinVertex is its C++ twin.
+// (exact for rotation and uniform scale), into this frame's output vertex buffer, which the geometry passes draw;
+// also into last frame's when that holds no previous pose (render_passes::SkinningPass), so the instance's motion
+// vectors start from this frame's. render_passes::detail::skinVertex is its C++ twin.
 
 struct PushConstants
 {
@@ -11,6 +12,7 @@ struct PushConstants
     common::SkinWeights* skinWeights;
     float4* palette; // Three rows per joint: the top three rows of its matrix (render_passes::Instance::palette)
     common::Vertex* vertices;
+    common::Vertex* previousVertices; // Written the same as 'vertices' when the instance has no previous pose; null: not written
     uint vertexCount;
     uint jointCount; // The palette's joints; a weight naming a joint past them is left out
 }
@@ -52,5 +54,8 @@ func main(uint3 dispatchThreadID : SV_DispatchThreadID)
     let index = dispatchThreadID.x;
     if (index >= push.vertexCount)
         return;
-    push.vertices[index] = skinVertex(push.sourceVertices[index], push.skinWeights[index]);
+    let skinned = skinVertex(push.sourceVertices[index], push.skinWeights[index]);
+    push.vertices[index] = skinned;
+    if (push.previousVertices != nullptr)
+        push.previousVertices[index] = skinned;
 }

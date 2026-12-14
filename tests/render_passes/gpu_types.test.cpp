@@ -223,6 +223,26 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(CullingConstants) == 96); // The shader's 92, rounded up to the pointers' alignment
     }
 
+    TEST_CASE("SkinningConstants matches skinning.slang")
+    {
+        CHECK(offsetof(SkinningConstants, sourceVertices) == 0);
+        CHECK(offsetof(SkinningConstants, skinWeights) == 8);
+        CHECK(offsetof(SkinningConstants, palette) == 16);
+        CHECK(offsetof(SkinningConstants, vertices) == 24);
+        CHECK(offsetof(SkinningConstants, previousVertices) == 32);
+        CHECK(offsetof(SkinningConstants, vertexCount) == 40);
+        CHECK(offsetof(SkinningConstants, jointCount) == 44);
+        CHECK(sizeof(SkinningConstants) == 48);
+    }
+
+    TEST_CASE("SkinnedMeshGpuData matches common::SkinnedMesh and ends before the palette")
+    {
+        using aegis::render_passes::detail::SkinnedMeshGpuData;
+        CHECK(offsetof(SkinnedMeshGpuData, mesh) == 0);
+        CHECK(offsetof(SkinnedMeshGpuData, previousVertices) == 72); // common::Mesh's 68 bytes, aligned to the pointer's 8
+        CHECK(sizeof(SkinnedMeshGpuData) <= aegis::render_passes::detail::skinPaletteOffset);
+    }
+
     TEST_CASE("CullCountsClearConstants matches cull_counts_clear.slang")
     {
         CHECK(offsetof(CullCountsClearConstants, counts) == 0);
@@ -447,6 +467,7 @@ TEST_SUITE("render_passes::gpu_types")
     {
         constexpr auto limit = aegis::rhi::CommandBuffer::maxPushConstantSize;
         CHECK(sizeof(CullingConstants) <= limit);
+        CHECK(sizeof(SkinningConstants) <= limit);
         CHECK(sizeof(CompactionConstants) <= limit);
         CHECK(sizeof(GpuDrivenGeometryConstants) <= limit);
         CHECK(sizeof(StaticMeshConstants) <= limit);

@@ -133,7 +133,8 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
             .normalRow0 = gpuTransform.normalRow0,
             .normalRow1 = gpuTransform.normalRow1,
             .normalRow2 = gpuTransform.normalRow2,
-            .flags = gpuTransform.flags,
+            // A skinned instance's mesh block carries last frame's vertices, for its motion vectors.
+            .flags = instances.skinning(idAt(index), context.frameIndex) ? gpuTransform.flags | InstanceFlags::Skinned : gpuTransform.flags,
             .camera = context.camera,
             .mesh = instances.meshAddress(idAt(index), context.frameIndex),
             .material = instances.parameterAddress(*instance.material, context.frameIndex),

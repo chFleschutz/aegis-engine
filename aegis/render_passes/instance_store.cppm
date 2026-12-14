@@ -135,11 +135,15 @@ struct Instance
 ///        is a buffer device address.
 struct SkinningTarget
 {
-    rhi::DeviceAddress sourceVertices;   // The mesh's own assets::Vertex array, in the bind pose
-    rhi::DeviceAddress skinWeights;      // The mesh's assets::SkinWeights, one per vertex
-    rhi::DeviceAddress palette;          // The frame slot's copy of Instance::palette: math::Float3x4 per joint
-    rhi::DeviceAddress vertices;         // This frame's output: assets::Vertex per vertex, which the instance is drawn with
-    rhi::DeviceAddress previousVertices; // Last frame's output, the other of the instance's two vertex buffers
+    rhi::DeviceAddress sourceVertices; // The mesh's own assets::Vertex array, in the bind pose
+    rhi::DeviceAddress skinWeights;    // The mesh's assets::SkinWeights, one per vertex
+    rhi::DeviceAddress palette;        // The frame slot's copy of Instance::palette: math::Float3x4 per joint
+    rhi::DeviceAddress vertices;       // This frame's output: assets::Vertex per vertex, which the instance is drawn with
+    /// @brief Last frame's output, the other of the instance's two vertex buffers, which the geometry passes start its
+    ///        motion vectors from (SkinnedMeshGpuData). It holds last frame's pose only if SkinningPass wrote it then: it
+    ///        is garbage in the first frame after the buffers were created and stale after a frame the pass skipped the
+    ///        instance in. SkinningPass then writes this frame's pose into it too (detail::SkinOutputHistory).
+    rhi::DeviceAddress previousVertices;
     std::uint32_t vertexCount;
     std::uint32_t jointCount; // The palette's matrices
 };
@@ -150,7 +154,16 @@ namespace detail
 ///        skeleton, and a palette of one matrix per joint.
 [[nodiscard]] auto skinsOnGpu(const Instance& instance) -> bool;
 
-/// @brief The bytes from the start of a skinning mesh block (assets::MeshGpuData) to its palette.
+/// @brief common::SkinnedMesh: the start of a skinned instance's mesh block (InstanceStore::updateSkinning). Its mesh
+///        with this frame's output vertices, then the other output vertex buffer, which holds last frame's pose: the
+///        geometry passes start a skinned instance's motion vectors from it (InstanceFlags::Skinned).
+struct SkinnedMeshGpuData
+{
+    assets::MeshGpuData mesh;
+    rhi::DeviceAddress previousVertices; // assets::Vertex per vertex, last frame's output (SkinningTarget::previousVertices)
+};
+
+/// @brief The bytes from the start of a skinning mesh block (SkinnedMeshGpuData) to its palette.
 inline constexpr std::size_t skinPaletteOffset{ 80 };
 }
 
@@ -262,11 +275,11 @@ public:
     [[nodiscard]] auto parameterAddress(const assets::Material& material, std::uint32_t frameIndex) const -> rhi::DeviceAddress;
 
     /// @brief Keeps the skinning buffers of each instance GPU skinning deforms (detail::skinsOnGpu) and writes frame
-    ///        slot 'frameIndex' of them: the palette, and a mesh block (assets::MeshGpuData) that is the instance's mesh
-    ///        with this frame's output vertices and, as its bounds, the sphere of the palette's pose
+    ///        slot 'frameIndex' of them: the palette, and a mesh block (detail::SkinnedMeshGpuData) that is the
+    ///        instance's mesh with this frame's output vertices and, as its bounds, the sphere of the palette's pose
     ///        (detail::skinnedBoundingSphere), so both geometry paths and the GPU-driven culling treat it like a static
-    ///        mesh. Each instance has two output vertex buffers, which swap at every endFrame: this frame's and last
-    ///        frame's. Buffers are created for an instance that starts to be skinned or changes its mesh or joint count,
+    ///        mesh, followed by last frame's output vertices for its motion vectors. Each instance has two output vertex
+    ///        buffers, which swap at every endFrame: this frame's and last frame's. Buffers are created for an instance that starts to be skinned or changes its mesh or joint count,
     ///        marking it changed, and freed (deferred by the device) once it stops or is removed. Call once per frame,
     ///        with updateMaterials and the same device and 'framesInFlight'; SkinningPass then fills the output.
     /// @return An error if a buffer cannot be created; the instances before it are updated, the rest not.

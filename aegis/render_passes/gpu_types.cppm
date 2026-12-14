@@ -283,10 +283,11 @@ struct CullingConstants
 /// @brief skinning.slang: one skinned instance (SkinningTarget).
 struct SkinningConstants
 {
-    rhi::DeviceAddress sourceVertices; // assets::Vertex[vertexCount], the bind pose
-    rhi::DeviceAddress skinWeights;    // assets::SkinWeights[vertexCount]
-    rhi::DeviceAddress palette;        // math::Float3x4 per joint
-    rhi::DeviceAddress vertices;       // assets::Vertex[vertexCount], written
+    rhi::DeviceAddress sourceVertices;        // assets::Vertex[vertexCount], the bind pose
+    rhi::DeviceAddress skinWeights;           // assets::SkinWeights[vertexCount]
+    rhi::DeviceAddress palette;               // math::Float3x4 per joint
+    rhi::DeviceAddress vertices;              // assets::Vertex[vertexCount], written
+    rhi::DeviceAddress previousVertices{ 0 }; // assets::Vertex[vertexCount], written the same as 'vertices'; 0: not written
     std::uint32_t vertexCount;
     std::uint32_t jointCount; // The palette's matrices; a weight naming a joint past them is left out
 };
