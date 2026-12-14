@@ -197,6 +197,40 @@ TEST_SUITE("render_passes::addDefaultPasses")
         CHECK(own.declarations().find("Main/StaticInstances").has_value());
     }
 
+    TEST_CASE("a graph skins once for all views, in the shared passes or the first view's")
+    {
+        const auto skinnings = [](const GraphBuilder& builder) {
+            std::vector<std::string> found;
+            for (std::uint32_t pass = 0; pass < builder.declarations().passCount(); ++pass)
+            {
+                if (builder.declarations().passName(pass).ends_with("Skinning"))
+                    found.emplace_back(builder.declarations().passName(pass));
+            }
+            return found;
+        };
+        for (const bool gpuDriven : { false, true })
+        {
+            CAPTURE(gpuDriven);
+            const DefaultPassesDesc desc{ .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven };
+
+            GraphBuilder shared;
+            addSharedPasses(shared, desc);
+            shared.beginScope("Main");
+            addScenePasses(shared, desc, ViewContext::of(desc.views, 0));
+            shared.endScope();
+            CHECK(skinnings(shared) == std::vector<std::string>{ "Skinning" });
+
+            GraphBuilder own;
+            for (const auto* view : { "Main", "Second" })
+            {
+                own.beginScope(view);
+                addScenePasses(own, desc, ViewContext::of(desc.views, 0));
+                own.endScope();
+            }
+            CHECK(skinnings(own) == std::vector<std::string>{ "Main/Skinning" });
+        }
+    }
+
     TEST_CASE("every pass of the default graph has a name")
     {
         GraphBuilder builder;

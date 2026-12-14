@@ -6,7 +6,8 @@ import modules.visibility;
 
 // GPU-driven geometry passes (G-buffer and depth), task stage: one indirect mesh-task draw per visible instance of a draw
 // batch. Culls the instance's meshlets (frustum, normal cone if the batch culls back faces, and in phase 2 of a main
-// view's culling with occlusion on the depth pyramid) and launches mesh groups for the rest.
+// view's culling with occlusion on the depth pyramid) and launches mesh groups for the rest. A skinned instance's meshlets
+// are all drawn: their import bounds and cones don't hold once deformed (common::INSTANCE_SKINNED).
 
 [[vk::push_constant]] ConstantBuffer<indirectDraw::GeometryConstants> push;
 
@@ -52,6 +53,10 @@ func taskMain(
             var meshletVisible = visibility::frustumVisible(worldBounds, camera->frustum) && facing;
             if (meshletVisible && push.testsOcclusion)
                 meshletVisible = !occlusion::occluded(worldBounds, camera->viewProjection, push.pyramid, push.depthSize);
+            // A skinned instance's meshlets have moved away from the bounds and cones of their import: culling kept the
+            // instance by its pose bounds, so all of them are drawn.
+            if (instance.skinned)
+                meshletVisible = true;
 
             // Compact through a workgroup counter, not wave ops: the group may span several
             // subgroups (task-stage subgroups can be narrower than TASK_GROUP_SIZE).

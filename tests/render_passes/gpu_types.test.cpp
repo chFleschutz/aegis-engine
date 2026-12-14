@@ -180,6 +180,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(LightingViewMode) == 4);
         CHECK(sizeof(ToneMapping) == 4);
         CHECK(static_cast<std::uint32_t>(InstanceFlags::Mirrored) == 1); // common.slang's INSTANCE_MIRRORED
+        CHECK(static_cast<std::uint32_t>(InstanceFlags::Skinned) == 2);  // common.slang's INSTANCE_SKINNED
         CHECK(sizeof(InstanceFlags) == 4);
         // indirect_draw.slang's GEOMETRY_* and CULL_PHASE_*
         CHECK(static_cast<std::uint32_t>(GeometryFlags::CullBackFacing) == 1);
