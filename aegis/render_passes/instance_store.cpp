@@ -12,7 +12,7 @@ namespace aegis::render_passes
 {
 namespace
 {
-static_assert(detail::skinPaletteOffset >= sizeof(assets::MeshGpuData) && detail::skinPaletteOffset % 16 == 0);
+static_assert(detail::skinPaletteOffset >= sizeof(detail::SkinnedMeshGpuData) && detail::skinPaletteOffset % 16 == 0);
 
 auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
 {
@@ -309,9 +309,10 @@ auto InstanceStore::updateSkinning(rhi::Device& device, std::uint32_t frameIndex
                 markDirty(target.dirty, position);
             }
 
-            auto mesh = source;
-            mesh.vertices = skin->verticesAddress + sizeof(assets::Vertex) * source.vertexCount * m_skinOutput;
-            mesh.bounds = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton).value_or(source.bounds);
+            const auto half = sizeof(assets::Vertex) * source.vertexCount;
+            detail::SkinnedMeshGpuData mesh{ .mesh = source, .previousVertices = skin->verticesAddress + half * (1 - m_skinOutput) };
+            mesh.mesh.vertices = skin->verticesAddress + half * m_skinOutput;
+            mesh.mesh.bounds = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton).value_or(source.bounds);
             const auto palette = std::as_bytes(std::span{ instance.palette });
             block.assign(detail::skinPaletteOffset + palette.size(), std::byte{ 0 });
             std::memcpy(block.data(), &mesh, sizeof(mesh));
@@ -337,6 +338,7 @@ auto InstanceStore::skinning(InstanceId id, std::uint32_t frameIndex) const -> s
         .previousVertices = skin.verticesAddress + half * (1 - m_skinOutput),
         .vertexCount = source.vertexCount,
         .jointCount = skin.jointCount,
+        .created = skin.created,
     };
 }
 
@@ -463,6 +465,11 @@ auto InstanceStore::isDynamic(InstanceId id) const -> bool
 auto InstanceStore::endFrame() noexcept -> void
 {
     m_skinOutput = 1 - m_skinOutput;
+    for (auto& skin : m_skins)
+    {
+        if (skin)
+            skin->created = false;
+    }
     m_static.dirty = {};
     m_dynamic.dirty = {};
     for (const auto id : m_moved)

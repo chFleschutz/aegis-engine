@@ -150,6 +150,29 @@ namespace common
         }
     }
 
+    /// A skinned instance's mesh block (render_passes::detail::SkinnedMeshGpuData; INSTANCE_SKINNED): its Mesh, whose
+    /// vertices are this frame's skinned ones, then last frame's.
+    public struct SkinnedMesh
+    {
+        public Mesh mesh;
+        uint64_t previousVertexAddress; // Vertex*
+
+        public property Vertex* previousVertices
+        {
+            get { return (Vertex*)previousVertexAddress; }
+        }
+    }
+
+    /// Where vertex 'index' of an instance's mesh was last frame, in model space: a skinned instance's (INSTANCE_SKINNED
+    /// in 'flags') in last frame's skinned vertices, which hold this frame's when it has no previous pose; any other's
+    /// where it is now. The instance's previous model matrix places it in last frame's world.
+    public func previousPosition(Mesh* mesh, uint flags, uint index) -> float3
+    {
+        if ((flags & INSTANCE_SKINNED) != 0)
+            return ((SkinnedMesh*)mesh)->previousVertices[index].position;
+        return mesh->vertices[index].position;
+    }
+
     public struct GBuffer
     {
         [vk::location(0)] public float4 normal;
