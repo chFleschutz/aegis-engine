@@ -82,9 +82,9 @@ struct JointAttachment
     math::Float3 scale{ 1.0f };
 };
 
-/// @brief Registers Pose, Animator and JointAttachment (see world::registerComponent), so a scene file saves them and the
-///        editor shows them: a Pose's skeleton, an Animator's clip, speed, loop and playOnBegin, and a JointAttachment's
-///        joint and offset. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
+/// @brief Registers Pose, Animator, JointAttachment and SkinnedMeshRenderer (see world::registerComponent), so a scene
+///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, speed, loop and playOnBegin, a
+///        JointAttachment's joint and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
 ///        save games keep them, scene files don't. The rest is run-time state that nothing saves.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

@@ -613,5 +613,12 @@ TEST_SUITE("animation")
             REQUIRE(field);
             CHECK_FALSE(field->state);
         }
+        const auto* renderer = types.find("SkinnedMeshRenderer");
+        REQUIRE(renderer);
+        const auto* poseField = renderer->findField("pose");
+        REQUIRE(poseField);
+        CHECK(poseField->kind == reflect::FieldKind::EntityRef);
+        CHECK(renderer->findField("mesh"));
+        CHECK(renderer->findField("material"));
     }
 }
