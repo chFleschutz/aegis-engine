@@ -154,7 +154,8 @@ function(aegis_add_game name)
 
     foreach(target IN ITEMS ${name} ${name}-Editor)
         add_executable(${target} "${launcher}")
-        target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
+        # The launcher passes the importers to the development store.
+        target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine aegis-assets-import)
         target_compile_definitions(${target} PRIVATE AEGIS_GAME_PROJECT_DIR="${G_PROJECT}")
     endforeach()
     target_link_libraries(${name}-Editor PRIVATE aegis-editor)

@@ -15,7 +15,7 @@ auto isDirectory(const std::filesystem::path& path) -> bool
 }
 
 auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const LaunchFlavor& flavor) -> int
+    const assets::Importer* importer, const LaunchFlavor& flavor) -> int
 {
     // The executable's file name, as it is typed
     const auto program = argc > 0 ? std::filesystem::path{ argv[0] }.filename().string() : std::string{ game.name };
@@ -60,7 +60,7 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         return exitSuccess;
     }
     desc->title = std::string{ game.name };
-    if (auto used = useDevelopmentProject(*desc); !used)
+    if (auto used = useDevelopmentProject(*desc, importer); !used)
     {
         log::fatal("{}", describe(used.error()));
         return exitFailure;

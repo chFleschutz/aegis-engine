@@ -375,17 +375,17 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     return std::move(*text);
 }
 
-auto useDevelopmentProject(AppDesc& desc) -> std::expected<void, EngineError>
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>
 {
     auto file = loadProjectFile(desc.project.empty() ? paths::project() : desc.project);
     if (!file)
         return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
     desc.projectFile = std::move(*file);
-    desc.assetStore = openProjectStore;
+    desc.assetStore = [importer](const AssetLibrary::Sources& sources) { return openProjectStore(sources, importer); };
     return {};
 }
 
-auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>
+auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
 {
     auto desc = parseArgs(argc, argv);
     if (!desc)
@@ -393,7 +393,7 @@ auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine
         log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
         return std::unexpected{ exitUsage };
     }
-    if (auto used = useDevelopmentProject(*desc); !used)
+    if (auto used = useDevelopmentProject(*desc, importer); !used)
     {
         log::fatal("{}", describe(used.error()));
         return std::unexpected{ exitFailure };

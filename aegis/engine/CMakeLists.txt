@@ -36,7 +36,7 @@ target_link_libraries(
         aegis-asset-library-gpu # Engine::createAssets registers the GPU asset types
         aegis-paths # launchGame locates the project
         imgui::imgui # Presentation: the ImGui context and its GLFW backend
-        stb # stb_image_write for the headless screenshot
+        stb-image-write # The headless screenshot
 )
 
 target_sources(

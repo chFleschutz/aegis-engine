@@ -396,10 +396,10 @@ struct CanvasPassSources
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
-/// @brief parseArgs plus Engine::create for a 'main': a failure is logged and comes back as the exit code
-///        to return (exitUsage for a bad command line, exitFailure when the engine can't start). The shell's options
-///        are left to the shell's onStartup.
-[[nodiscard]] auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>;
+/// @brief parseArgs plus Engine::create for a 'main', on the development store with 'importer' (openProjectStore): a
+///        failure is logged and comes back as the exit code to return (exitUsage for a bad command line, exitFailure
+///        when the engine can't start). The shell's options are left to the shell's onStartup.
+[[nodiscard]] auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>;
 
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
 ///        editor::runGame installs the editor's shell.
@@ -421,12 +421,13 @@ struct LaunchFlavor
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
-///        creates the engine and the flavor's shell, registers the game's types and world setup, runs its onStartup,
-///        loads its startup scene and runs the engine. A failure is logged.
+///        creates the engine on the development store with 'importer' (openProjectStore) and the flavor's shell,
+///        registers the game's types and world setup, runs its onStartup, loads its startup scene and runs the engine. A
+///        failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
 ///         Engine::run's.
 [[nodiscard]] auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const LaunchFlavor& flavor) -> int;
+    const assets::Importer* importer, const LaunchFlavor& flavor) -> int;
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
 ///        game. A game sees it as its GameContext.
@@ -773,8 +774,9 @@ namespace aegis
 // The module's own, for its implementation units
 auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 
-/// @brief What a launcher gives a development run: the development store (openProjectStore) as AppDesc::assetStore,
-///        and AppDesc::project's project file (paths::project()'s for an empty one) as AppDesc::projectFile.
+/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
+///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
+///        AppDesc::projectFile.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
-auto useDevelopmentProject(AppDesc& desc) -> std::expected<void, EngineError>;
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
 }

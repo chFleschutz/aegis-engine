@@ -7,6 +7,7 @@ import std;
 import aegis.asset_library;
 import aegis.asset_library.gpu; // loadEngineTemplates
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.audio;
 import aegis.core;
 import aegis.math;
@@ -28,7 +29,7 @@ using assets::AssetState;
 // A library on the development store of 'sources', as the engine's launcher gives it
 auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    return openProjectStore(sources).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+    return openProjectStore(sources, &assets::importer()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
 }
 
 constexpr AssetId levelId{ 0x00000000000000a1 };

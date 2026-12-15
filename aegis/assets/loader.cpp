@@ -8,14 +8,11 @@ namespace aegis::assets
 {
 namespace
 {
-// The pixels of an embedded image with all its mips: from 'store' (AssetStore::loadEmbeddedTexture), else made from
-// the decoded pixels.
-auto textureData(const ModelImage& image, bool srgb, const AssetStore* store) -> std::expected<TextureData, Error>
+// The pixels of an embedded image with all its mips, from 'store' (AssetStore::loadEmbeddedTexture).
+auto textureData(const ModelImage& image, bool srgb, const AssetStore& store) -> std::expected<TextureData, Error>
 {
-    if (!store)
-        return textureFromImage(image.data, { .srgb = srgb });
     const auto* decoded = image.data.pixels.empty() ? nullptr : &image.data;
-    auto loaded = store->loadEmbeddedTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
+    auto loaded = store.loadEmbeddedTexture(image.encoded, { .name = image.name, .srgb = srgb }, decoded);
     if (!loaded)
         return std::unexpected{ std::move(loaded.error()) };
     return std::move(loaded->texture);
@@ -270,32 +267,7 @@ auto modelSamplerDesc(const ModelSampler& sampler) noexcept -> rhi::Sampler::Des
     return desc;
 }
 
-auto Loader::load(const Desc& desc, const std::filesystem::path& path) -> std::expected<Model, Error>
-{
-    auto imported = importModel(path);
-    if (!imported)
-        return std::unexpected{ std::move(imported.error()) };
-    auto model = prepare(std::move(*imported), nullptr);
-    if (!model)
-        return std::unexpected{ std::move(model.error()) };
-    if (desc.externalTexture)
-        return upload(desc, std::move(*model));
-
-    auto withFiles = desc;
-    withFiles.externalTexture = [&desc, directory = path.parent_path()](const ModelImage& image) -> std::shared_ptr<Texture> {
-        const auto file = directory / std::filesystem::path{ std::u8string_view{ reinterpret_cast<const char8_t*>(image.uri.data()), image.uri.size() } };
-        auto texture = Texture::loadFromFile(desc.device, file, image.srgb ? rhi::Format::RGBA8_SRGB : rhi::Format::RGBA8_UNORM);
-        if (!texture)
-        {
-            log::warn("The texture '{}' is left out ({})", file.generic_string(), describe(texture.error()));
-            return nullptr;
-        }
-        return std::move(*texture);
-    };
-    return upload(withFiles, std::move(*model));
-}
-
-auto Loader::prepare(ModelData model, const AssetStore* store) -> std::expected<PreparedModel, Error>
+auto Loader::prepare(ModelData model, const AssetStore& store) -> std::expected<PreparedModel, Error>
 {
     PreparedModel prepared{ .model = std::move(model), .textures = {} };
     prepared.textures.reserve(prepared.model.images.size());
