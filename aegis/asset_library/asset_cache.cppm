@@ -493,10 +493,14 @@ private:
     auto finish(std::shared_ptr<InFlight> entry) -> void;
     auto removeInFlight(const std::shared_ptr<InFlight>& entry) -> void;
 
+    // The entry of the type T, created with its name and functions on first use.
     template<Asset T>
     auto typeEntry() -> TypeEntry&
     {
-        auto& entry = m_types[typeid(T*)];
+        auto [found, created] = m_types.try_emplace(typeid(T*));
+        auto& entry = found->second;
+        if (!created)
+            return entry;
         entry.name = assets::AssetTypeName<T>::value;
         entry.pending = [](const void* slot) { return static_cast<const assets::AssetSlot<T>*>(slot)->state == assets::AssetState::Pending; };
         entry.valueHeld = [](const void* slot) {
