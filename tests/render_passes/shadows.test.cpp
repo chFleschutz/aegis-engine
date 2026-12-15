@@ -2,7 +2,7 @@
 
 import std;
 import aegis.math;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 import aegis.rhi;
 
 namespace math = aegis::math;

@@ -1,4 +1,4 @@
-module aegis.render_passes;
+module aegis.render_passes.scene;
 import std;
 import aegis.math;
 import aegis.rhi;

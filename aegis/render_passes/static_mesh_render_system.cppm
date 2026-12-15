@@ -1,7 +1,7 @@
 export module aegis.render_passes:static_mesh_render_system;
 import std;
 import :draw_order;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :pipeline_cache;
 import :pipeline_library;
 import :render_system;

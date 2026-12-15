@@ -1,4 +1,4 @@
-export module aegis.render_passes:shadows;
+export module aegis.render_passes.scene:shadows;
 import std;
 import :frame_scene;
 import aegis.math;

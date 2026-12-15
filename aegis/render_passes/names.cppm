@@ -11,10 +11,6 @@ export namespace aegis::render_passes::names
 // FrameGraph::execute.
 inline constexpr std::string_view target{ render_graph::frameTarget };
 
-// The view the world renders through when the shell asks for none: the main camera, presented. Its resources are
-// scoped to it like any view's ("Main/Depth", see scopedName).
-inline constexpr std::string_view mainView{ "Main" };
-
 // G-buffer, created by the geometry pass. Positions come from "Depth" (modules/depth.slang).
 inline constexpr std::string_view normal{ "Normal" };
 inline constexpr std::string_view albedo{ "Albedo" };

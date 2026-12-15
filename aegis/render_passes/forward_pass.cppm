@@ -1,6 +1,6 @@
 export module aegis.render_passes:forward_pass;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :lighting_pass;
 import :pipeline_library;
 import :render_system;

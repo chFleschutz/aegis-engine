@@ -1,10 +1,9 @@
 export module aegis.render_passes:lighting_pass;
 import std;
 import :ambient_occlusion;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_types;
 import :pipeline_library;
-import :shadows;
 import aegis.render_graph;
 import aegis.assets;
 import aegis.rhi;

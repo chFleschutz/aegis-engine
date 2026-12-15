@@ -1,4 +1,4 @@
-export module aegis.render_passes:instance_store;
+export module aegis.render_passes.scene:instance_store;
 import std;
 import :instance_transform;
 import aegis.assets;

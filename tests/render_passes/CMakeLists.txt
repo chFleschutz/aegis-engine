@@ -17,7 +17,13 @@ aegis_add_test(
         skinned_instance.test.cpp
         skinning_pass.test.cpp
         view_plan.test.cpp
-    LIBS aegis-render-passes aegis-assets aegis-math aegis-reflect aegis-rhi
+    LIBS
+        aegis-render-passes
+        aegis-render-passes-scene
+        aegis-assets
+        aegis-math
+        aegis-reflect
+        aegis-rhi
 )
 
 # The checked-in plans of the default graphs (see default_graph.test.cpp).

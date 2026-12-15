@@ -1,4 +1,4 @@
-export module aegis.render_passes:view_plan;
+export module aegis.render_passes.scene:view_plan;
 import std;
 import :frame_scene;
 import aegis.rhi;
