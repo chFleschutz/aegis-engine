@@ -72,6 +72,31 @@ function(aegis_add_device_test name)
     )
 endfunction()
 
+# aegis_add_golden_test(<name> REFERENCE <png> ARGS <aegis-test args> ... [LABELS <label> ...])
+# Registers a golden test: an aegis-test run whose last frame must match tests/device/golden/<png> exactly (tolerance
+# 0), labelled `golden`. The references come from the dev GPU (tests/README.md, "Reference images"). Local only: the lavapipe CI job runs the other device tests but
+# excludes these with -LE golden, since software rendering differs from the dev GPU (the triangle by 1 per channel, the
+# scenes by up to 176 on ~80k pixels: beyond any tolerance that would still catch a regression).
+function(aegis_add_golden_test name)
+    cmake_parse_arguments(T "" "REFERENCE" "ARGS;LABELS" ${ARGN})
+    if(NOT T_REFERENCE OR T_UNPARSED_ARGUMENTS)
+        message(
+            FATAL_ERROR
+            "aegis_add_golden_test(${name}): needs REFERENCE <png>; unexpected: ${T_UNPARSED_ARGUMENTS}"
+        )
+    endif()
+    aegis_add_device_test(
+        ${name}
+        ARGS
+            ${T_ARGS}
+            --compare
+            ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/golden/${T_REFERENCE}
+            --tolerance
+            0
+        LABELS golden ${T_LABELS}
+    )
+endfunction()
+
 # The device tests load compiled shaders, so they exist only when the shaders are built
 # (-DCOMPILE_SHADERS=OFF registers none). The ones that load the sample project exist only when it is checked out
 # (AEGIS_SAMPLES); without it the harness skips its sample checks (--no-samples).
@@ -102,39 +127,19 @@ if(TARGET compile_shaders)
         ARGS --headless --hot-reload --gpu-driven --frames 24
         LABELS mesh-shaders
     )
-    # Reference images: the last frame against tests/device/golden, generated on the dev GPU (see tests/README.md). Local
-    # only: the lavapipe CI job runs the other device tests but excludes these with -LE golden, since software
-    # rendering differs from the dev GPU (the triangle by 1 per channel, the scenes by up to 176 on ~80k pixels:
-    # beyond any tolerance that would still catch a regression). The stats window is left out, its timings
-    # change every run.
-    aegis_add_device_test(
+    # Reference images (aegis_add_golden_test). The stats window is left out, its timings change every run.
+    aegis_add_golden_test(
         aegis-test-golden-triangle
-        ARGS
-            --headless
-            --frames
-            120
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/triangle.png
-            --tolerance
-            0
-            ${samples_args}
-        LABELS golden
+        REFERENCE triangle.png
+        ARGS --headless --frames 120 ${samples_args}
     )
     # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
     # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
     aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-canvas
-        ARGS
-            --headless
-            --canvas
-            --frames
-            60
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/canvas.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE canvas.png
+        ARGS --headless --canvas --frames 60
     )
 endif()
 
@@ -388,16 +393,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # the same on every machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
     # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD (see the reference images below).
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-gameplay
-        ARGS
-            --headless
-            --gameplay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/gameplay.png
-            --tolerance
-            0
-        LABELS golden long
+        REFERENCE gameplay.png
+        ARGS --headless --gameplay
+        LABELS long
     )
 
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
@@ -406,174 +406,71 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(aegis-test-ui ARGS --headless --ui)
 
     # The scene's reference images (see above).
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene
-        ARGS
-            --headless
-            --scene
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene.png
+        ARGS --headless --scene --frames 120 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE scene-gpu-driven.png
+        ARGS --headless --gpu-driven --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
     # The helmet mirrored (a scale of -1 on x): it must look like the plain one, not inside out (#171).
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-mirrored
-        ARGS
-            --headless
-            --scene
-            --mirror
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-mirrored.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene-mirrored.png
+        ARGS --headless --scene --mirror --frames 120 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-mirrored-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --mirror
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-mirrored-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE scene-mirrored-gpu-driven.png
+        ARGS --headless --gpu-driven --mirror --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
     # The two overlapping half-transparent cubes in front of the helmet, lit by the forward pass and composed back to
     # front: with --blend-swap they trade places, so a fixed draw order composes one of the two images wrongly.
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-blend
-        ARGS
-            --headless
-            --scene
-            --blend
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-blend.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene-blend.png
+        ARGS --headless --scene --blend --frames 120 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-blend-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --blend
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-blend-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE scene-blend-gpu-driven.png
+        ARGS --headless --gpu-driven --blend --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-blend-swap
-        ARGS
-            --headless
-            --scene
-            --blend-swap
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-blend-swap.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene-blend-swap.png
+        ARGS --headless --scene --blend-swap --frames 120 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-blend-swap-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --blend-swap
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-blend-swap-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE scene-blend-swap-gpu-driven.png
+        ARGS --headless --gpu-driven --blend-swap --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-post-process
-        ARGS
-            --headless
-            --scene
-            --post-process
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-post-process.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene-post-process.png
+        ARGS --headless --scene --post-process --frames 120 --no-overlay
     )
     # Back on the main world after the second one rendered, the last frame is the plain scene's. 360 frames: the 120 after
     # the switch back (a camera cut) let temporal AA converge to the plain run's frame exactly.
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-worlds
-        ARGS
-            --headless
-            --scene
-            --worlds
-            --frames
-            360
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE scene.png
+        ARGS --headless --scene --worlds --frames 360 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-scene-worlds-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --worlds
-            --frames
-            360
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/scene-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE scene-gpu-driven.png
+        ARGS --headless --gpu-driven --worlds --frames 360 --no-overlay
+        LABELS mesh-shaders
     )
     # Auto exposure (#499): Sponza under a midday sun, the camera held in an arcade, moved into the sunlit courtyard and held
     # there; the end of each hold averages within half a stop of middle grey, on both paths. The holds and the move are
@@ -591,53 +488,32 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
     # Sponza's masked, double-sided materials (foliage, #135): cut out by their alpha, both sides drawn.
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-sponza
-        ARGS
-            --headless
-            --scene-file
-            scenes/sponza.scene
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/sponza.png
-            --tolerance
-            0
-        LABELS golden
+        REFERENCE sponza.png
+        ARGS --headless --scene-file scenes/sponza.scene --frames 120 --no-overlay
     )
-    aegis_add_device_test(
+    aegis_add_golden_test(
         aegis-test-golden-sponza-gpu-driven
-        ARGS
-            --headless
-            --gpu-driven
-            --scene-file
-            scenes/sponza.scene
-            --frames
-            120
-            --no-overlay
-            --compare
-            ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/sponza-gpu-driven.png
-            --tolerance
-            0
-        LABELS golden mesh-shaders
+        REFERENCE sponza-gpu-driven.png
+        ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
     # Point light shadows (#520): a shadowed point light inside a room, with a caster for each cube face of its shadow
     # and a pillar whose shadow crosses a face edge, plus a second shadowed point light and a third past the budget.
     foreach(path IN ITEMS cpu gpu-driven)
         if(path STREQUAL "gpu-driven")
             set(path_args --gpu-driven)
-            set(path_labels golden mesh-shaders)
-            set(path_run_labels mesh-shaders)
+            set(path_labels mesh-shaders)
             set(path_suffix -gpu-driven)
         else()
             set(path_args)
-            set(path_labels golden)
-            set(path_run_labels)
+            set(path_labels)
             set(path_suffix)
         endif()
-        aegis_add_device_test(
+        aegis_add_golden_test(
             aegis-test-golden-point-shadows${path_suffix}
+            REFERENCE point-shadows${path_suffix}.png
             ARGS
                 --headless
                 ${path_args}
@@ -646,16 +522,13 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 --frames
                 120
                 --no-overlay
-                --compare
-                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/point-shadows${path_suffix}.png
-                --tolerance
-                0
             LABELS ${path_labels}
         )
         # Normal maps with authored tangents (#661): Khronos' NormalTangentMirrorTest, whose mirrored-UV cells must
         # match its plain ones, beside an instance of it mirrored by a negative scale.
-        aegis_add_device_test(
+        aegis_add_golden_test(
             aegis-test-golden-normal-tangent-mirror${path_suffix}
+            REFERENCE normal-tangent-mirror${path_suffix}.png
             ARGS
                 --headless
                 ${path_args}
@@ -664,10 +537,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 --frames
                 120
                 --no-overlay
-                --compare
-                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/normal-tangent-mirror${path_suffix}.png
-                --tolerance
-                0
             LABELS ${path_labels}
         )
         # Skeletal and node animation (#737): Khronos' Fox walking, skinned on the GPU, with a teapot attached to its
@@ -683,10 +552,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 --frames
                 120
                 --no-overlay
-            LABELS ${path_run_labels}
+            LABELS ${path_labels}
         )
-        aegis_add_device_test(
+        aegis_add_golden_test(
             aegis-test-golden-animation${path_suffix}
+            REFERENCE animation${path_suffix}.png
             ARGS
                 --headless
                 ${path_args}
@@ -695,10 +565,6 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
                 --frames
                 120
                 --no-overlay
-                --compare
-                ${CMAKE_CURRENT_SOURCE_DIR}/device/golden/animation${path_suffix}.png
-                --tolerance
-                0
             LABELS ${path_labels}
         )
     endforeach()
