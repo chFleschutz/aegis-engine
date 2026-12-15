@@ -9,5 +9,6 @@ add_executable(aegis-bench-math bench_math.cpp)
 target_link_libraries(aegis-bench-math PRIVATE aegis-math glm::glm)
 target_compile_definitions(
     aegis-bench-math
-    PRIVATE "AEGIS_BENCH_GATE=$<IF:$<CONFIG:Release>,1.10,$<IF:$<CONFIG:Development>,1.03,0.0>>"
+    PRIVATE
+        "AEGIS_BENCH_GATE=$<IF:$<CONFIG:Release,Shipping>,1.10,$<IF:$<CONFIG:Development>,1.03,0.0>>"
 )

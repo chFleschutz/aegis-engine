@@ -13,7 +13,13 @@ module aegis.paths;
 import std;
 
 // AEGIS_SHADER_DIR, AEGIS_PROJECT_DIR, AEGIS_CONTENT_DIR and AEGIS_CACHE_DIR are compile definitions of
-// aegis-paths; this is the only file that reads them.
+// aegis-paths; this is the only file that reads them. A Shipping build has none: no folder is configured.
+#ifdef AEGIS_SHIPPING
+#define AEGIS_SHADER_DIR ""
+#define AEGIS_PROJECT_DIR ""
+#define AEGIS_CONTENT_DIR ""
+#define AEGIS_CACHE_DIR ""
+#endif
 
 namespace aegis::paths
 {
@@ -61,7 +67,8 @@ auto isDirectory(const std::filesystem::path& path) -> bool
 }
 
 // The variable, then 'folder' next to the executable, then the configure-time path. When none exists the
-// path still names where it should be, so the first failed load says what is missing.
+// path still names where it should be (the folder beside the executable without a configured one), so the first
+// failed load says what is missing.
 auto find(const char* variable, std::string_view folder, std::u8string_view configured) -> std::filesystem::path
 {
     const auto beside = executableDirectory();
@@ -70,7 +77,11 @@ auto find(const char* variable, std::string_view folder, std::u8string_view conf
         .besideExecutable = beside.empty() ? beside : beside / folder,
         .configured = fromLiteral(configured),
     };
-    return locate(lookup, isDirectory).value_or(lookup.given.empty() ? lookup.configured : lookup.given);
+    if (auto found = locate(lookup, isDirectory))
+        return std::move(*found);
+    if (!lookup.given.empty())
+        return lookup.given;
+    return lookup.configured.empty() ? lookup.besideExecutable : lookup.configured;
 }
 
 auto findExecutableDirectory() -> std::filesystem::path

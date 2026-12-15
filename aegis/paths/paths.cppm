@@ -8,6 +8,8 @@ import std;
 /// variable AEGIS_SHADER_DIR or AEGIS_CONTENT_DIR, then `shaders/` or `content/` next to the executable,
 /// then the directory fixed at configure time (inside the build and source trees). The sample project and the
 /// cache are fixed at configure time and can be overridden with AEGIS_PROJECT_DIR and AEGIS_CACHE_DIR.
+/// A Shipping build (AEGIS_SHIPPING) fixes none: there project() and cache() are empty unless their variable is set,
+/// and shaders() and content() name the folder beside the executable.
 /// Non-ASCII paths are handled as UTF-8 (compile-time value) or in the native encoding (variable).
 export namespace aegis::paths
 {

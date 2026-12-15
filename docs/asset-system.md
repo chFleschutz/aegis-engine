@@ -498,8 +498,10 @@ from `shaders/`), C++ scripts (attached by registered name).
 - **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
   (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
   (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `createEngine` give it
-  `openProjectStore`, the development store's, and a shipped game's will give the pak's (#748). The importer is a
-  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`,
+  `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
+  runtime flavor of a Shipping build: `LaunchFlavor::shipped`). The importer is a
+  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`
+  (null in a shipped game, which links no importer),
   which hand it to `openProjectStore` (a `ProjectStore` or `ImportCache` without one fails a miss with
   `FileNotFound`); the game's code never chooses it. The launcher also reads the project file and hands it over
   parsed (`AppDesc::projectFile`), so the engine reads no file of its own; `--dump-asset` opens its own read-only

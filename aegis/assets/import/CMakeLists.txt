@@ -3,13 +3,24 @@
 # they reach no other target; tools/check-confined-uses.sh keeps their names out of every other CMake file.
 add_library(aegis-assets-import STATIC)
 
+# The decoding libraries. A Shipping game's runtime flavor must link none of them, nor this library: aegis_add_game
+# forbids the list (aegis_forbid_links), so a decoder added here is kept out of shipped games too.
+set(decoders
+    fastgltf
+    meshoptimizer
+    mikktspace
+    stb-image
+    tinyobjloader
+)
+set_property(GLOBAL PROPERTY AEGIS_DECODER_LIBRARIES ${decoders})
+
 target_link_libraries(
     aegis-assets-import
     PUBLIC
         aegis-assets-data
         aegis-core # importModel takes a core::JobSystem
         aegis-math # MeshPreprocessor's input streams
-    PRIVATE fastgltf meshoptimizer mikktspace stb-image tinyobjloader
+    PRIVATE ${decoders}
 )
 
 target_sources(

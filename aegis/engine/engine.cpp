@@ -115,6 +115,14 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
+// AppDesc::pipelineCache: a shipped game keeps none, since paths::cache() is in the build tree until it gets a user
+// data folder (#749)
+#ifdef AEGIS_SHIPPING
+constexpr bool PIPELINE_CACHE_AVAILABLE{ false };
+#else
+constexpr bool PIPELINE_CACHE_AVAILABLE{ true };
+#endif
+
 // Where the device's pipeline cache is kept across runs (AppDesc::pipelineCache)
 auto pipelineCachePath(const rhi::Device& device) -> std::filesystem::path
 {
@@ -396,6 +404,37 @@ auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> s
     return {};
 }
 
+auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expected<void, EngineError>
+{
+    auto opened = assets::PakStore::open(pak);
+    if (!opened)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to open the game's pak: {}", assets::describe(opened.error()))) };
+
+    // The project file the cook put in, or the defaults of a project without one
+    auto named = (*opened)->readNamed(PROJECT_FILE_NAME);
+    if (named)
+    {
+        const std::string_view text{ reinterpret_cast<const char*>(named->data()), named->size() };
+        auto file = parseProjectFile(text);
+        if (!file)
+            return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("The project file in '{}' is invalid: {}", pak.string(), serialize::describe(file.error()))) };
+        desc.projectFile = std::move(*file);
+    }
+    else if (named.error().code == assets::ErrorCode::FileNotFound)
+        desc.projectFile = {};
+    else
+        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file from the pak: {}", assets::describe(named.error()))) };
+
+    // Hands over the store opened here, whatever the folders: the engine asks once
+    auto store = std::make_shared<std::unique_ptr<assets::PakStore>>(std::move(*opened));
+    desc.assetStore = [store, pak](const AssetLibrary::Sources&) -> std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError> {
+        if (!*store)
+            return makeError(AssetLibraryErrorCode::Unsupported, std::format("The store of the pak '{}' was handed over already", pak.string()));
+        return std::unique_ptr<assets::AssetStore>{ std::move(*store) };
+    };
+    return {};
+}
+
 auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
 {
     auto desc = parseArgs(argc, argv);
@@ -455,8 +494,13 @@ auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::fil
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
+#ifdef AEGIS_SHIPPING
+    // In development a save game goes into the project, which a shipped game doesn't have (#749 gives it a user data folder)
+    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': a shipped game has no user data folder yet", slot)) };
+#else
     const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
     return paths::saved(project) / std::format("{}.save", slot);
+#endif
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
@@ -773,7 +817,7 @@ Engine::~Engine()
     m_shell->onShutdown();
     m_shell.reset();
     // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
-    if (m_gpu && m_desc.pipelineCache)
+    if (m_gpu && m_desc.pipelineCache && PIPELINE_CACHE_AVAILABLE)
         savePipelineCache(*m_gpu->device);
 }
 
@@ -1114,7 +1158,7 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to create the Vulkan device ({})", rhi::describe(device.error()))) };
     created->device = std::move(*device);
     // Before the renderer, which creates the first pipelines. The file is named after the device that was picked.
-    if (desc.pipelineCache)
+    if (desc.pipelineCache && PIPELINE_CACHE_AVAILABLE)
         loadPipelineCache(*created->device);
 
     auto renderer = renderer::Renderer::create({

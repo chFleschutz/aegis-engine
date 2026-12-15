@@ -9,8 +9,8 @@
 #   - the decoding libraries (fastgltf, tinyobjloader, stb-image, meshoptimizer, mikktspace), the importers'
 #     (docs/asset-system.md, "Code structure"): named in a CMake file, or their headers included, only in
 #     aegis/assets/import/ (aegis-assets-import), tests/, tools/make_icon/ and external/, so a shipped game
-#     links none. It sees literal text only; a link that arrives through another target is #748's
-#     aegis_forbid_links check.
+#     links none. It sees literal text only; a link that arrives through another target fails a Shipping
+#     configure (aegis_add_game's aegis_forbid_links, cmake/AegisGame.cmake).
 #
 #   tools/check-confined-uses.sh
 #
