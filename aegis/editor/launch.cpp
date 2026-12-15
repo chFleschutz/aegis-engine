@@ -22,6 +22,8 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
             },
             // The editor's scene document owns the current scene
             .onStartupScene = [&shell](assets::AssetId scene) { shell->setStartupScene(scene); },
+            // The editor flavor always links the importers, which a cook needs for what the import cache lacks
+            .cook = true,
         });
 }
 }

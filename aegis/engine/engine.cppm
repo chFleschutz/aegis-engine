@@ -123,6 +123,11 @@ inline constexpr int exitUsage{ 2 };
 ///         entry yet.
 [[nodiscard]] auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>;
 
+/// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
+///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (`--cook`)
+///        reads scene files with it on a machine without a GPU.
+[[nodiscard]] auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
+
 class Engine;
 
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
@@ -417,11 +422,15 @@ struct LaunchFlavor
     /// @brief Runs once the startup scene file (GameModule::startupScene, or --scene) has loaded, with its ID; null
     ///        for nothing.
     std::function<void(assets::AssetId scene)> onStartupScene;
+    /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
+    ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
+    bool cook{ false };
 };
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
-///        creates the engine on the development store with 'importer' (openProjectStore) and the flavor's shell,
+///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
+///        window or device), or creates the engine on the development store with 'importer' (openProjectStore) and the flavor's shell,
 ///        registers the game's types and world setup, runs its onStartup, loads its startup scene and runs the engine. A
 ///        failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
@@ -779,4 +788,19 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 ///        AppDesc::projectFile.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
 auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+
+/// @brief The asset library's folders for 'desc' (AssetLibrary::Sources): the standard ones, or the game's project with
+///        its `.aegis` folder (the import cache in AEGIS_CACHE_DIR if it is set, so checkouts can share one).
+auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
+
+/// @brief The cook (`<Name>-Editor --cook <pak>`, docs/asset-system.md "Import cache and cooking"): opens the project of
+///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
+///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
+///        engine content and the project file's cook.include (collectCookSet); and writes them, with the project file
+///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. It writes through `<pak>.tmp`,
+///        and writes nothing when the pak already holds these bytes.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read, TypesFailed if the types do not
+///         register, AssetsFailed listing every asset that failed, or if the pak cannot be written.
+auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
+    -> std::expected<void, EngineError>;
 }

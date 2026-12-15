@@ -43,6 +43,7 @@ target_sources(
     aegis-engine
     PRIVATE
         canvas_frames.cpp
+        cook.cpp
         engine.cpp
         game.cpp
         launch.cpp

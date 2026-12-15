@@ -714,9 +714,14 @@ slot; a **request** returns at once and the asset is **published** into its slot
   of reimport is a file: its parts are matched by key, matched parts' slots get the new contents,
   removed parts fall back and new parts are added (hot reload, #143). The manifest maps a changed
   `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
-- **Cook** (`<Name>-Editor --cook <out>`): follow `AssetRef`s from the project's scenes (plus an
-  "always include" list), import what the cache lacks, compile native files to binary, pack with an
-  ID table. Importers then leave the shipped executable.
+- **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
+  (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
+  take the whole engine content and what `project.aegis` lists under `cook.include` (assets only code
+  loads by path), import what the cache lacks, copy native files as they are (compiling them to
+  binary is #752), and pack them with an ID table (`PakWriter`), `project.aegis` as a named blob. No
+  window, device or GPU: the types come from `registerEngineTypes` and the game's `registerTypes`. The
+  same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it
+  was. Importers then leave the shipped executable.
 
 ## Formats and libraries
 
@@ -744,7 +749,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   for now; meshoptimizer's vertex/index codecs and zstd come later, under a new version.
 - **Model entries** are JSON (glaze) until models load as scenes (#140).
 - **Cooked scenes and save games** stay JSON at first; glaze's BEVE is the binary option.
-- **Debugging:** `<Name>-Editor --dump-asset <id>` prints a cache entry as text (#137), found
+- **Debugging:** `<Name> --dump-asset <id>` (either flavor) prints a cache entry as text (#137), found
   through the asset's current key: a model, a mesh, or a texture (a texture file, an environment or
   a model's embedded texture).
 

@@ -346,6 +346,35 @@ private:
 ///        store that doesn't need them (a shipped game's pak) and ignores them.
 using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError>(const AssetLibrary::Sources&)>;
 
+/// @brief Where the cook (`<Name>-Editor --cook`, docs/asset-system.md "Import cache and cooking") starts: every scene file
+///        (`.scene`) of the project, the whole engine content (code loads it by constant, assets::engine), and the
+///        project's assets that 'include' names by their paths in its content/ folder (the project file's cook.include:
+///        assets only code loads by path), a folder meaning every asset under it. Sorted by ID, each once.
+/// @return NotFound, naming every path of 'include' that is neither an asset nor a folder of assets.
+[[nodiscard]] auto cookRoots(const AssetLibrary& library, std::span<const std::string> include)
+    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
+
+/// @brief The assets a cook puts into the pak: 'roots' and every asset reachable from them, sorted by ID. It follows the
+///        AssetRef fields of the components and scripts of a scene file (its instances' overrides too), as 'types' (the
+///        engine's and the game's) registers them, so a scene instance's scene and a game's own references count; a
+///        material file's template and textures; a UI document's controls' AssetRef fields and their theme overrides'
+///        fonts and textures; a theme's fonts and textures. A part of a model file takes the file, and a model file
+///        takes every part and the external images it names. A model file is imported if the import cache lacks it.
+///        Needs no device.
+/// @return Every failure, one per line, naming the asset and the file that references it: a reference no asset has
+///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a model whose
+///         sidecar doesn't name all its parts yet (ReadFailed: loading it once in the editor records them).
+[[nodiscard]] auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
+    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
+
+/// @brief A pak (assets::PakWriter) of the assets 'ids' (collectCookSet) as the development store holds them: a model
+///        file's import cache entry with its embedded images' texture blobs, a texture's or an environment's texture
+///        blob, an audio file's or a native file's bytes, each foreign file with its sidecar, and a model's parts
+///        without blobs. Imports what the import cache lacks. The same store and cache give the same pak.
+/// @return Unsupported without the development store (AssetLibrary::projectStore); else every failure, one per line,
+///         naming the asset: an unknown ID (NotFound), an asset that cannot be imported or read (ReadFailed).
+[[nodiscard]] auto cookPak(const AssetLibrary& library, std::span<const assets::AssetId> ids) -> std::expected<assets::PakWriter, AssetLibraryError>;
+
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
 ///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of
 ///        its parts, and the hooks a device gives the library. It refers to the library's state, which stays where it is
