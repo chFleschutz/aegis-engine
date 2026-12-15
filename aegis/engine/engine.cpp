@@ -1195,8 +1195,10 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
     if (update == m_updates.end() || update->mode != world::UpdateMode::Play)
     {
-        // No canvas takes input this frame, so none keeps it from the game
+        // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
+        // again, from this frame's update)
         m_canvasInput.consumed = {};
+        captureInput();
         return;
     }
 
