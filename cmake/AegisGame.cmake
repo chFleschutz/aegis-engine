@@ -16,7 +16,7 @@
 # icon, converted at build time by aegis-make-icon (tools/make_icon), and its 'name' and 'version' as the file's version
 # resource where 'version' is "a.b.c" or "a.b.c.d". Configure reads project.aegis and runs again when it changes.
 # Both look up the project as paths::locate does: --project, then project/ next to the executable, then PROJECT
-# (compiled in as AEGIS_GAME_PROJECT_DIR, development builds only). The shaders and the engine content are
+# (compiled in as AEGIS_GAME_PROJECT_DIR, except into a Shipping <Name>). The shaders and the engine content are
 # looked up the same way (paths::shaders, paths::content). Nothing is copied: a development build has nothing
 # next to its executables and uses the build and source trees, so it never sees stale data; laying out a
 # copied or installed game is the install's job (#751).

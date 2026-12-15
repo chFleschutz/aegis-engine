@@ -34,8 +34,8 @@ it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside 
 cache and can't save games until it gets a user data folder (#749), and opens no console on
 Windows. Its shaders come from `shaders/` beside it or `AEGIS_SHADER_DIR`; the install (#751) lays
 the folder out. `<Name>-Editor` and `aegis-test` build too and still link the importers, since the
-cook runs the editor on the project. Release still runs on
-loose content, so release builds are tested without a cook.
+cook runs the editor on the project; like every Shipping target they keep no pipeline cache and
+save no games. Release still runs on loose content, so release builds are tested without a cook.
 
 ```
 cmake --preset windows-clang-shipping

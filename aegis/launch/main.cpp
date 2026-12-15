@@ -4,7 +4,7 @@
 // the importers (aegis.assets.importers) to the development store, except the runtime flavor of a Shipping build
 // (AEGIS_SHIPPING), which runs on its pak and links no importer. It imports only aegis.game (and aegis.editor.launch)
 // besides, which name neither the device nor the frame graph, so an edit to the render modules doesn't rebuild it.
-// AEGIS_GAME_PROJECT_DIR is the game's project folder at configure time, defined for development builds only.
+// AEGIS_GAME_PROJECT_DIR is the game's project folder at configure time, defined in every build but the runtime flavor of a Shipping build.
 
 #if defined(AEGIS_LAUNCH_EDITOR) || !defined(AEGIS_SHIPPING)
 #define AEGIS_LAUNCH_IMPORTS

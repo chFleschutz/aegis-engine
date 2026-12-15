@@ -14,8 +14,8 @@ unexpectedly, check `docs/agent-notes.md`: gotchas from past sessions.
 
 CMake ≥4.5 (for `import std`) + Ninja via presets (`build/<preset>/`): `windows-clang-*`,
 `linux-clang-*` and `windows-msvc-*` (which doesn't build yet; `docs/agent-notes.md`), each
-`-debug` / `-dev` / `-release` (clang also `-shipping`). Default `windows-clang-debug`; on Linux `linux-clang-debug`. Main
-library target: `aegis-engine`.
+`-debug` / `-dev` / `-release` (clang also `-shipping`). Default `windows-clang-debug`; on Linux
+`linux-clang-debug`. Main library target: `aegis-engine`.
 
     cmake --preset windows-clang-debug
     cmake --build --preset windows-clang-debug
