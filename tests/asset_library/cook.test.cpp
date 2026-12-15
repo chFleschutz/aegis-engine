@@ -32,6 +32,7 @@ constexpr AssetId frameId{ 0xa9 };
 constexpr AssetId unusedId{ 0xaa };
 constexpr AssetId extraId{ 0xab };
 constexpr AssetId labelFontId{ 0xac };
+constexpr AssetId paintId{ 0xad };
 constexpr AssetId cubeId{ 0xc0 };
 constexpr AssetId cubeMeshId{ 0xc1 };
 constexpr AssetId cubeMaterialId{ 0xc2 };
@@ -209,7 +210,7 @@ public:
     // The project every walk test starts from:
     // - scenes/level.scene: the cube's mesh and the painted material, the tone, a Holder's texture, an instance of the prop
     // - prefabs/prop.scene: the triangle (by its mesh) with an override that gives it the wood material
-    // - the materials, the textures they name, the UI document, its theme and their images, and an unused texture
+    // - the materials, the textures they name (painted names paint.png), the UI document, its theme and their images, and an unused texture
     void writeProject() const
     {
         write("scenes/level.scene",
@@ -218,12 +219,13 @@ public:
                                    entityText(2, std::format(R"("Holder": {{ "texture": "{:016x}" }})", iconId.value)),
                                    entityText(3, std::format(R"("SceneInstance": {{ "scene": "{:016x}" }})", propId.value)))));
         write("prefabs/prop.scene", sceneText(propId, entityText(1, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}" }})", triMeshId.value))));
-        write("materials/painted.material", materialText(paintedId, iconId));
+        write("materials/painted.material", materialText(paintedId, paintId));
         write("materials/wood.material", materialText(woodId, frameId));
         write("sounds/tone.wav", readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav"));
         write("ui/hud.ui", uiText(iconId));
         write("ui/game.theme", themeText());
         writeForeign("textures/icon.png", png(), "texture", iconId);
+        writeForeign("textures/paint.png", png(), "texture", paintId);
         writeForeign("textures/frame.png", png(), "texture", frameId);
         writeForeign("textures/unused.png", png(), "texture", unusedId);
         writeForeign("extra/data.png", png(), "texture", extraId);
@@ -280,7 +282,8 @@ TEST_CASE("collectCookSet follows a scene's components, its instances and the ma
     CHECK(has(*cooked, cubeMeshId));
     CHECK(has(*cooked, cubeId));
     CHECK(has(*cooked, cubeMaterialId));
-    // A material file takes its template
+    // A material file takes its textures and its template
+    CHECK(has(*cooked, paintId));
     CHECK(has(*cooked, assets::engine::pbrTemplate));
     // The instance's scene, the model its entity names and that model's external image
     CHECK(has(*cooked, propId));

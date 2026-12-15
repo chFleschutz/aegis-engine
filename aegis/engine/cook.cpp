@@ -73,9 +73,22 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 
-    auto cooked = cookRoots(*library, desc.projectFile.cookInclude)
-                      .and_then([&](const std::vector<assets::AssetId>& roots) { return collectCookSet(*library, types, roots); })
-                      .and_then([&](const std::vector<assets::AssetId>& ids) { return cookPak(*library, ids); });
+    // A path cook.include names wrongly still lets the walk report what the scenes reach, so one run lists both
+    const auto roots = cookRoots(*library, desc.projectFile.cookInclude);
+    const auto walked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
+        return collectCookSet(*library, types, roots ? *roots : known);
+    });
+    if (!roots || !walked)
+    {
+        std::string message;
+        for (const auto* failed : { &roots, &walked })
+        {
+            if (!*failed)
+                message += std::format("{}{}", message.empty() ? "" : "\n", describe(failed->error()));
+        }
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(message)) };
+    }
+    auto cooked = cookPak(*library, *walked);
     if (!cooked)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(cooked.error())) };
 

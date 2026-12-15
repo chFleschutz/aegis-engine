@@ -286,7 +286,9 @@ private:
         }
         if (!missing.empty())
             m_failures.add(AssetLibraryErrorCode::ReadFailed,
-                std::format("{}: its sidecar names no ID for the parts {} yet (loading the model once in the editor records them)", nameOf(entry), missing));
+                std::format("{}: its sidecar names no ID for the parts {} yet ({})", nameOf(entry), missing,
+                    entry.root == AssetStore::engineRoot ? "the engine content's sidecars are never written: add them to it"
+                                                         : "loading the model once in the editor records them"));
     }
 
     const AssetStore& m_store;
