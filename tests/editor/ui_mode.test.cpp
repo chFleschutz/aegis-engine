@@ -10,6 +10,9 @@ import aegis.world;
 
 namespace
 {
+using aegis::editor::anchorControls;
+using aegis::editor::anchorPresetName;
+using aegis::editor::anchorTitle;
 using aegis::editor::applyEdits;
 using aegis::editor::canDragControl;
 using aegis::editor::controlDragTitle;
@@ -18,6 +21,8 @@ using aegis::editor::ControlOffsets;
 using aegis::editor::ControlSelection;
 using aegis::editor::draggedControls;
 using aegis::editor::draggedOffsets;
+using aegis::editor::dropControl;
+using aegis::editor::dropOffsets;
 using aegis::editor::EditedUiDocuments;
 using aegis::editor::EditSide;
 using aegis::editor::EditWorld;
@@ -28,10 +33,12 @@ using aegis::editor::pickControl;
 using aegis::editor::resizeHandles;
 using aegis::editor::setControlOffsets;
 using aegis::editor::shownByLayout;
+using aegis::editor::ShownRect;
 using aegis::editor::snapTo;
 using aegis::editor::UndoStack;
 using aegis::math::Float2;
 using aegis::reflect::TypeRegistry;
+using aegis::ui::AnchorPreset;
 using aegis::ui::Button;
 using aegis::ui::Control;
 using aegis::ui::ControlId;
@@ -342,5 +349,161 @@ TEST_SUITE("editor::setControlOffsets")
         const std::array offsets{ ControlOffsets{ .control = ControlId{ 77 }, .offsets = {} } };
         CHECK(setControlOffsets(f.edits, f.history, 0x1234, offsets, "Move", false).error().code == ErrorCode::MissingDocument);
         CHECK(setControlOffsets(f.edits, f.history, hud, offsets, "Move", false).error().code == ErrorCode::MissingControl);
+    }
+}
+
+TEST_SUITE("editor::dropOffsets")
+{
+    TEST_CASE("a point inside a parent lays the control out with its top left corner there")
+    {
+        for (const float scale : { 1.0f, 2.0f })
+        {
+            CAPTURE(scale);
+            ControlTree tree;
+            auto& parent = add(tree.root(), 2, { 100.0f, 100.0f, 500.0f, 400.0f });
+            tree.layout({ 1920.0f * scale, 1080.0f * scale });
+            REQUIRE(tree.scale() == doctest::Approx(scale));
+            const Float2 point{ parent.rect().left() + 37.0f * scale, parent.rect().top() + 51.0f * scale };
+
+            auto& dropped = add(parent, 3, dropOffsets(parent.rect(), point, tree.scale()));
+            dropped.setCustomMinimumSize({ 50.0f, 20.0f });
+            tree.layout({ 1920.0f * scale, 1080.0f * scale });
+            CHECK(dropped.rect().position.x == doctest::Approx(point.x));
+            CHECK(dropped.rect().position.y == doctest::Approx(point.y));
+            // Its minimum size gives its extent
+            CHECK(dropped.rect().size.x == doctest::Approx(50.0f * scale));
+            CHECK(dropped.rect().size.y == doctest::Approx(20.0f * scale));
+        }
+    }
+
+    TEST_CASE("snaps the corner, keeping a zero size")
+    {
+        const Rect parent{ .position = { 100.0f, 100.0f }, .size = { 400.0f, 300.0f } };
+        CHECK(dropOffsets(parent, { 113.0f, 130.0f }, 1.0f, 8.0f) == Sides{ 16.0f, 32.0f, 16.0f, 32.0f });
+        CHECK(dropOffsets(parent, { 113.0f, 130.0f }, 1.0f) == Sides{ 13.0f, 30.0f, 13.0f, 30.0f });
+    }
+}
+
+TEST_SUITE("editor::dropControl")
+{
+    TEST_CASE("adds the control at the offsets as one undo entry")
+    {
+        Fixture f;
+        constexpr ControlId hudControl{ 2 };
+        const auto added = dropControl(f.edits, f.history, hud, "Button", hudControl, Sides{ 30.0f, 40.0f, 30.0f, 40.0f });
+        REQUIRE(added.has_value());
+        const auto& tree = f.documents.find(hud)->tree();
+        const auto* button = tree.find(*added);
+        REQUIRE(button);
+        CHECK(dynamic_cast<const Button*>(button));
+        CHECK(button->parent() == tree.find(hudControl));
+        CHECK(button->parent()->children().back().get() == button);
+        CHECK(button->anchors() == aegis::ui::presetAnchors(AnchorPreset::TopLeft));
+        CHECK(f.offsets(*added) == Sides{ 30.0f, 40.0f, 30.0f, 40.0f });
+        CHECK(f.history.nextUndoTitle() == "Add Button 'Button'");
+
+        f.undo();
+        CHECK_FALSE(tree.find(*added));
+        CHECK_FALSE(f.history.canUndo());
+        f.redo();
+        REQUIRE(tree.find(*added));
+        CHECK(f.offsets(*added) == Sides{ 30.0f, 40.0f, 30.0f, 40.0f });
+    }
+
+    TEST_CASE("under a container appends the control without offsets")
+    {
+        Fixture f;
+        constexpr ControlId items{ 5 };
+        const auto added = dropControl(f.edits, f.history, hud, "Label", items, std::nullopt);
+        REQUIRE(added.has_value());
+        const auto& tree = f.documents.find(hud)->tree();
+        CHECK(tree.find(items)->children().back()->id() == *added);
+        CHECK(f.offsets(*added) == Sides{});
+        CHECK(f.history.nextUndoTitle() == "Add Label 'Label'");
+    }
+
+    TEST_CASE("refuses a missing document, parent or type, recording nothing")
+    {
+        Fixture f;
+        CHECK(dropControl(f.edits, f.history, hud, "Button", ControlId{ 77 }, Sides{}).error().code == ErrorCode::MissingControl);
+        CHECK(dropControl(f.edits, f.history, 0x1234, "Button", ControlId{ 2 }, Sides{}).error().code == ErrorCode::MissingDocument);
+        CHECK_FALSE(dropControl(f.edits, f.history, hud, "NoSuchControl", ControlId{ 2 }, Sides{}).has_value());
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::anchorControls")
+{
+    TEST_CASE("names the presets and the entry")
+    {
+        CHECK(anchorPresetName(AnchorPreset::BottomRight) == "Bottom Right");
+        CHECK(anchorPresetName(AnchorPreset::FullRect) == "Full Rect");
+        CHECK(anchorTitle(AnchorPreset::BottomRight, 1, "Score") == "Anchor 'Score' Bottom Right");
+        CHECK(anchorTitle(AnchorPreset::Center, 3, "Score") == "Anchor 3 controls Center");
+    }
+
+    TEST_CASE("a preset keeps the rectangle a canvas shows at scales 1 and 2")
+    {
+        for (const float scale : { 1.0f, 2.0f })
+        {
+            CAPTURE(scale);
+            Fixture f;
+            constexpr ControlId hudControl{ 2 };
+            // The edited tree stands in for the canvas's: laid out, Hud at 100,100 to 500,400 UI units
+            auto& tree = f.documents.find(hud)->tree();
+            tree.find(hudControl)->setOffsets({ 100.0f, 100.0f, 500.0f, 400.0f });
+            const Float2 size{ 1920.0f * scale, 1080.0f * scale };
+            tree.layout(size);
+            const Rect before = tree.find(hudControl)->rect();
+            const auto shown = [&tree](ControlId id) -> std::optional<ShownRect> {
+                const auto* control = tree.find(id);
+                return ShownRect{ .rect = control->rect(), .parentRect = control->parent()->rect(), .scale = tree.scale() };
+            };
+
+            const std::array controls{ hudControl };
+            REQUIRE(anchorControls(f.edits, f.history, hud, controls, AnchorPreset::BottomRight, shown).has_value());
+            CHECK(tree.find(hudControl)->anchors() == Sides{ 1.0f, 1.0f, 1.0f, 1.0f });
+            CHECK(f.offsets(hudControl) == Sides{ -1820.0f, -980.0f, -1420.0f, -680.0f });
+            tree.layout(size);
+            CHECK(tree.find(hudControl)->rect().position.x == doctest::Approx(before.position.x));
+            CHECK(tree.find(hudControl)->rect().position.y == doctest::Approx(before.position.y));
+            CHECK(tree.find(hudControl)->rect().size.x == doctest::Approx(before.size.x));
+            CHECK(tree.find(hudControl)->rect().size.y == doctest::Approx(before.size.y));
+            CHECK(f.history.nextUndoTitle() == "Anchor 'Hud' Bottom Right");
+
+            f.undo();
+            CHECK(tree.find(hudControl)->anchors() == Sides{});
+            CHECK(f.offsets(hudControl) == Sides{ 100.0f, 100.0f, 500.0f, 400.0f });
+            CHECK_FALSE(f.history.canUndo());
+        }
+    }
+
+    TEST_CASE("without a canvas a preset keeps the offsets")
+    {
+        Fixture f;
+        const std::array controls{ score, best };
+        REQUIRE(anchorControls(f.edits, f.history, hud, controls, AnchorPreset::TopRight).has_value());
+        const auto& tree = f.documents.find(hud)->tree();
+        CHECK(tree.find(score)->anchors() == Sides{ 1.0f, 0.0f, 1.0f, 0.0f });
+        CHECK(tree.find(best)->anchors() == Sides{ 1.0f, 0.0f, 1.0f, 0.0f });
+        CHECK(f.offsets(score) == Sides{ 0.0f, 0.0f, 640.0f, 80.0f });
+        CHECK(f.history.nextUndoTitle() == "Anchor 2 controls Top Right");
+    }
+
+    TEST_CASE("skips the root and the controls a container places")
+    {
+        Fixture f;
+        const std::array controls{ ControlId{ 1 }, ControlId{ 6 } };
+        REQUIRE(anchorControls(f.edits, f.history, hud, controls, AnchorPreset::Center).has_value());
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("refuses a document that is not open and a missing control")
+    {
+        Fixture f;
+        const std::array controls{ ControlId{ 77 } };
+        CHECK(anchorControls(f.edits, f.history, 0x1234, controls, AnchorPreset::Center).error().code == ErrorCode::MissingDocument);
+        CHECK(anchorControls(f.edits, f.history, hud, controls, AnchorPreset::Center).error().code == ErrorCode::MissingControl);
+        CHECK_FALSE(f.history.canUndo());
     }
 }

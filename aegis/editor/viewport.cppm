@@ -23,7 +23,9 @@ export namespace aegis::editor
 ///        In UI mode (edit mode only) the viewport edits the controls of one UI document on the canvas of the edit world that
 ///        shows it, instead of entities: a click picks the control under the cursor (pickControl), outlines mark the hovered
 ///        and the selected controls, and dragging a selected control or the active one's handles moves or resizes them,
-///        each drag one undo entry; the camera still moves. EditorShell owns it.
+///        each drag one undo entry; a control type dragged from the UI Document panel's Add list lands where it is dropped,
+///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
+///        moves. EditorShell owns it.
 class Viewport
 {
 public:
@@ -124,7 +126,7 @@ private:
     auto drawGizmo(EditorContext& editor, FrameContext& frame, const Rect& rect) -> bool;
     // A gizmo drag starts with the active entity's world matrix 'start': it keeps the selected roots' as they are now.
     void beginGizmoDrag(EditorContext& editor, FrameContext& frame, const math::Float4x4& start);
-    void drawToolbar(EditorContext& editor, const Rect& rect);
+    void drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect);
     // The top right cluster: the camera speed and the stats toggle, the navigation gizmo below them, and the stats box
     // below that while it is on.
     void drawOverlayCluster(EditorContext& editor, const FrameContext& frame, const Rect& rect);
@@ -166,9 +168,16 @@ private:
     void drawUiModeButton(EditorContext& editor);
     // What the toolbar says in UI mode: the document's name and the tree's scale, or why no outlines show.
     void drawUiModeLabel(EditorContext& editor);
-    // The outlines of the hovered and the selected controls of 'tree', and the active one's handles, on the image at
-    // 'rect' that shows the view of 'viewSize' pixels.
+    // UI mode's Anchors button: its popup gives the selected roots that no container places an anchor preset, keeping
+    // their rectangles on the canvas (anchorControls).
+    void drawAnchorsButton(EditorContext& editor, FrameContext& frame);
+    // The outlines of the hovered and the selected controls of 'tree', the active one's handles and its anchors (small
+    // triangles on its parent's rectangle), on the image at 'rect' that shows the view of 'viewSize' pixels.
     void drawControlOutlines(const EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize) const;
+    // Inside the image's open drop target in UI mode: a control type dragged from the UI Document panel's Add list
+    // outlines the control under the cursor it would go under (or the root), and once dropped is added there with its
+    // top left corner at the cursor (dropControl), selected, and its row in the panel renamed.
+    void acceptControlDrop(EditorContext& editor, FrameContext& frame, const Rect& rect);
     // A left press picks a control or starts a drag; the drag goes on while the button is held.
     void editControls(EditorContext& editor, FrameContext& frame, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize);
     // Ends the control drag, if any: the next one is an undo entry of its own.

@@ -818,7 +818,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
     std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select,
-    const std::function<void(std::uint64_t document)>& openDocument)
+    const std::function<void(std::uint64_t document)>& openDocument, const std::function<void(const std::string& group)>& groupHeader)
 {
     // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
     auto rows = drawOrder(propertyRows(type));
@@ -864,6 +864,8 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
                 ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
                 ImGui::SeparatorText(row.group.c_str());
                 ImGui::PopStyleColor();
+                if (groupHeader)
+                    groupHeader(row.group);
             }
             else if (i > 0)
             {
@@ -1228,8 +1230,47 @@ private:
             if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, widgetActive); !written)
                 log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
         };
-        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive);
+        // The Layout group's anchor presets, above its anchor fields
+        const auto groupHeader = [&](const std::string& group) {
+            if (group == "Layout")
+                drawAnchorsButton(*document, *activeControl, editor, frame);
+        };
+        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive, nullptr, {}, {}, groupHeader);
         ImGui::PopID();
+    }
+
+    // The Anchors button and its popup: an anchor preset for the selected roots that no container places
+    // (draggedControls). Each keeps the rectangle a canvas of the edit world shows it at; for a document no canvas shows
+    // (or a canvas not laid out), the offsets stay.
+    static void drawAnchorsButton(const EditedUiDocument& document, const ui::Control& active, EditorContext& editor, FrameContext& frame)
+    {
+        const auto controls = draggedControls(document.tree(), editor.controlSelection());
+        ImGui::BeginDisabled(controls.empty());
+        const std::string label = std::format("{} Anchors", theme::icons::anchors);
+        if (ImGui::Button(label.c_str()))
+            ImGui::OpenPopup("##anchorPresets");
+        ImGui::EndDisabled();
+        if (controls.empty())
+            ImGui::SetItemTooltip("The root and a container's children are not placed by their anchors");
+        else
+            ImGui::SetItemTooltip("Give the selected controls an anchor preset, keeping them where a canvas shows them (or their offsets, where none does)");
+        if (!ImGui::BeginPopup("##anchorPresets"))
+            return;
+        if (controls.empty())
+        {
+            ImGui::CloseCurrentPopup(); // The selection changed under it
+            ImGui::EndPopup();
+            return;
+        }
+        if (const auto preset = drawAnchorPresets(active.anchors()))
+        {
+            // A canvas that doesn't show the document's edits yet (published at the end of the frame) keeps the offsets
+            const auto shown = document.unpublished() ? FindShownRect{} : shownRectsOnCanvas(editor, document.asset());
+            if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document.asset(), controls, *preset, shown); !anchored)
+                log::warn("Cannot anchor the controls in '{}': {}", document.fileName(), describe(anchored.error()));
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     // "N controls" in the read-only name field, and the type whose fields the grid shows.

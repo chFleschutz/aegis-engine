@@ -66,6 +66,15 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
 ///        without such a canvas or when it was not laid out (a hidden one) or lacks one of the controls.
 [[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
 
+/// @brief Where the controls of 'tree' (a canvas's) and their parents are, as its last layout left them: none for a
+///        tree that was not laid out (a hidden canvas, or one not drawn yet), and none for the root, a control the tree
+///        lacks (not published yet) or one layout skips (it or an ancestor is invisible).
+[[nodiscard]] auto shownRects(const ui::ControlTree* tree) -> FindShownRect;
+
+/// @brief shownRects of the edit world's canvas that shows the UI document 'document' (uiCanvasShowing, preferring the
+///        selected entity); none without such a canvas.
+[[nodiscard]] auto shownRectsOnCanvas(EditorContext& editor, std::uint64_t document) -> FindShownRect;
+
 /// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRootsBelowRoot of the selected
 ///        controls' document (the root can't be deleted or duplicated); none if the document is not open.
 [[nodiscard]] auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::ControlId>;

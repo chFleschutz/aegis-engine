@@ -94,7 +94,7 @@ struct Drop
 // of the one it shows as rows, indented by their depth, with an icon by their type, their name and an eye that hides or
 // shows them. A click selects a control, Ctrl+click toggles it and Shift+click selects the rows from the active one to it
 // (EditorContext::controlSelection), which the inspector then shows. The rows edit the document's structure, each change
-// one undo entry: Add (the button, a row's Add Child), an in-place rename (F2, a double click), Delete and Duplicate (the
+// one undo entry: Add (the button, a row's Add Child, or the Add list's types dragged onto the viewport in UI mode), an in-place rename (F2, a double click), Delete and Duplicate (the
 // actions, which act on the controls while the inspector shows them) and dragging rows onto others. Edits apply directly:
 // the panel runs at the frame's safe point, and a drop or a menu's action runs after the rows are drawn.
 class UiDocumentPanel final : public Panel
@@ -165,13 +165,23 @@ private:
     {
         if (theme::iconButton(theme::icons::create, "add"))
             ImGui::OpenPopup("##add");
-        ImGui::SetItemTooltip("Add a control to the selected one");
+        ImGui::SetItemTooltip("Add a control to the selected one, or drag one onto the viewport in UI mode to place it there");
         if (!ImGui::BeginPopup("##add"))
+        {
+            m_typeDragged = false;
             return;
+        }
+        // A type dragged out of the list (onto the viewport) closes it once dropped there; one let go over the list keeps it
+        if (m_typeDragged && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            m_typeDragged = false;
+            if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+                ImGui::CloseCurrentPopup();
+        }
         const auto& selection = editor.controlSelection();
         const auto active = selection.document() == document.asset() ? selection.active() : std::nullopt;
         const auto parent = active && document.tree().find(*active) ? *active : document.tree().root().id();
-        if (const auto* type = drawTypePicker(frame))
+        if (const auto* type = drawTypePicker(frame, true))
         {
             addControlTo(document, parent, *type, editor, frame);
             ImGui::CloseCurrentPopup();
@@ -180,8 +190,9 @@ private:
     }
 
     // A search field over the control types that can be created (creatableControls), a click or Enter picks one; the type
-    // picked, if any. Inside a popup or a menu.
-    auto drawTypePicker(FrameContext& frame) -> const reflect::TypeInfo*
+    // picked, if any. Inside a popup or a menu. With 'dragSource' each type can be dragged onto the viewport in UI mode
+    // (controlTypePayloadType), which places a control of it where it is dropped.
+    auto drawTypePicker(FrameContext& frame, bool dragSource = false) -> const reflect::TypeInfo*
     {
         if (ImGui::IsWindowAppearing())
         {
@@ -201,6 +212,13 @@ private:
             ImGui::PushID(type->name.c_str());
             if (ImGui::Selectable(label.c_str(), type == types.front()))
                 picked = type;
+            if (dragSource && ImGui::BeginDragDropSource())
+            {
+                ImGui::SetDragDropPayload(controlTypePayloadType, type->name.c_str(), type->name.size() + 1);
+                ImGui::TextUnformatted(label.c_str());
+                ImGui::EndDragDropSource();
+                m_typeDragged = true;
+            }
             ImGui::PopID();
         }
         return picked;
@@ -498,6 +516,7 @@ private:
 
     ActionRegistry& m_actions;
     std::string m_typeFilter;                       // The search of the open control type picker
+    bool m_typeDragged{ false };                    // A type of the Add list is being dragged out of it
     std::optional<ui::ControlId> m_renaming;        // The control whose name its row edits
     std::string m_renameText;                       // The name typed so far
     std::string m_renameError;                      // Why the name last taken was refused; empty if none

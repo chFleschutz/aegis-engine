@@ -58,6 +58,9 @@ enum class AnchorPreset : std::uint8_t
     FullRect,    // The parent's whole rectangle
 };
 
+// The anchors of `preset`, as Control::setAnchors sets them.
+[[nodiscard]] auto presetAnchors(AnchorPreset preset) -> Sides;
+
 // How a container places a child on one axis, within the space it gives the child there.
 enum class SizeAlign : std::uint8_t
 {

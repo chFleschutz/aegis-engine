@@ -220,7 +220,7 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
                 drawBrackets(editor, rect, icons);
                 gizmo = drawGizmo(editor, frame, rect);
             }
-            drawToolbar(editor, rect);
+            drawToolbar(editor, frame, rect);
             drawOverlayCluster(editor, frame, rect);
             if (m_uiMode && outlines)
                 editControls(editor, frame, *tree, rect, viewSize);
@@ -533,7 +533,7 @@ void Viewport::endGizmoDrag(EditorContext& editor, FrameContext& frame)
         drag.transforms.end(editWorld(editor, frame), editor.undoStack());
 }
 
-void Viewport::drawToolbar(EditorContext& editor, const Rect& rect)
+void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
     ImGui::SetCursorScreenPos(ImVec2{ rect.x + style.ItemSpacing.x, rect.y + style.ItemSpacing.y });
@@ -545,6 +545,8 @@ void Viewport::drawToolbar(EditorContext& editor, const Rect& rect)
     {
         drawUiModeLabel(editor);
         ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
+        drawAnchorsButton(editor, frame);
+        ImGui::SameLine();
     }
     else
     {
@@ -856,6 +858,8 @@ void Viewport::acceptDrop(EditorContext& editor, FrameContext& frame, const Rect
     const ImRect bounds{ rect.x, rect.y, rect.x + rect.width, rect.y + rect.height };
     if (!ImGui::BeginDragDropTargetCustom(bounds, ImGui::GetID("##drop")))
         return;
+    if (m_uiMode)
+        acceptControlDrop(editor, frame, rect);
     if (const auto dropped = acceptAssetPayload([](const AssetPayload& payload) { return canInstantiate(payload); }))
     {
         const auto ray = m_camera.ray(toNdc(ImGui::GetIO().MousePos, rect.x, rect.y, rect.width, rect.height), aspect());

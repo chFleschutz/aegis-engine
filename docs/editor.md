@@ -412,6 +412,17 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   document in UI mode on the first frame, failing the run if it isn't a UI document, no canvas shows it, or UI mode is
   left before the end; `aegis_add_game`'s `EDITOR_UI <scene> <document>...` runs it headless per document
   (`game-examples-editor-ui-hud`).
+- **Placing and anchoring in UI mode** ([#795]): a type dragged from the UI Document panel's Add list onto the
+  viewport goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
+  root outside it. It gets the TopLeft preset's anchors and offsets that put its top left corner at the drop point, its
+  minimum size giving its extent (`dropOffsets`, snapped while snapping is on); under a container it is appended and
+  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its panel row.
+  The UI-mode toolbar's Anchors popup shows the ten `ui::AnchorPreset`s as diagrams; a pick gives the selected roots
+  that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
+  canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
+  Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
+  fields; for a document no laid-out canvas shows it keeps the offsets. The active control's four anchors show as
+  small triangles on its parent's rectangle.
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
@@ -813,5 +824,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#792]: https://github.com/chFleschutz/aegis-engine/issues/792
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
+[#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

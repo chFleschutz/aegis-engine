@@ -36,13 +36,34 @@ void pickIn(const ui::Control& control, math::Float2 point, const std::optional<
         pickIn(*child, point, childClip, picked);
 }
 
-// The offset fields of ui::Control, by edge (registered by ui::registerControls)
-constexpr std::array offsetFields{
-    std::pair{ "offsetLeft", &ui::Sides::left },
-    std::pair{ "offsetTop", &ui::Sides::top },
-    std::pair{ "offsetRight", &ui::Sides::right },
-    std::pair{ "offsetBottom", &ui::Sides::bottom },
-};
+// The anchor and offset fields of ui::Control, by edge (registered by ui::registerControls)
+using SideFields = std::array<std::pair<const char*, float ui::Sides::*>, 4>;
+constexpr SideFields anchorFields{ {
+    { "anchorLeft", &ui::Sides::left },
+    { "anchorTop", &ui::Sides::top },
+    { "anchorRight", &ui::Sides::right },
+    { "anchorBottom", &ui::Sides::bottom },
+} };
+constexpr SideFields offsetFields{ {
+    { "offsetLeft", &ui::Sides::left },
+    { "offsetTop", &ui::Sides::top },
+    { "offsetRight", &ui::Sides::right },
+    { "offsetBottom", &ui::Sides::bottom },
+} };
+
+// Records a ControlFieldEdit of each of 'fields' of the control 'id' whose value in 'wanted' differs from 'current'
+auto writeSides(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId id, const SideFields& fields, const ui::Sides& current,
+    const ui::Sides& wanted, bool continuous) -> std::expected<void, Error>
+{
+    for (const auto& [field, edge] : fields)
+    {
+        if (current.*edge == wanted.*edge)
+            continue;
+        if (auto done = editControlFields(world, history, document, std::array{ id }, field, reflect::Value{ wanted.*edge }, continuous); !done)
+            return done;
+    }
+    return {};
+}
 
 // One axis of draggedOffsets: the edges 'low' (left or top) and 'high', moved by 'travel' UI units
 void dragAxis(float& low, float& high, bool moveLow, bool moveHigh, float travel, std::optional<float> snap)
@@ -155,14 +176,109 @@ auto setControlOffsets(const EditWorld& world, UndoStack& history, std::uint64_t
         const auto* control = edited->tree().find(id);
         if (!control)
             return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), id.value));
-        const ui::Sides current = control->offsets();
-        for (const auto& [field, edge] : offsetFields)
-        {
-            if (current.*edge == wanted.*edge)
-                continue;
-            if (auto done = editControlFields(world, history, document, std::array{ id }, field, reflect::Value{ wanted.*edge }, continuous); !done)
-                return done;
-        }
+        if (auto done = writeSides(world, history, document, id, offsetFields, control->offsets(), wanted, continuous); !done)
+            return done;
+    }
+    return {};
+}
+
+auto dropOffsets(const ui::Rect& parentRect, math::Float2 point, float scale, std::optional<float> snap) -> ui::Sides
+{
+    auto offsets = offsetsKeepingRect(ui::presetAnchors(ui::AnchorPreset::TopLeft), ui::Rect{ .position = point, .size = {} }, parentRect, scale);
+    if (snap)
+    {
+        offsets.left = offsets.right = snapTo(offsets.left, *snap);
+        offsets.top = offsets.bottom = snapTo(offsets.top, *snap);
+    }
+    return offsets;
+}
+
+auto dropControl(const EditWorld& world, UndoStack& history, std::uint64_t document, std::string_view typeName, ui::ControlId parent,
+    std::optional<ui::Sides> offsets) -> std::expected<ui::ControlId, Error>
+{
+    auto* edited = world.uiDocuments ? world.uiDocuments->find(document) : nullptr;
+    if (!edited)
+        return makeError(ErrorCode::MissingDocument, std::format("the UI document {:016x} is not open in the editor", document));
+    const auto* parentControl = edited->tree().find(parent);
+    if (!parentControl)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), parent.value));
+    // The add's own title, naming the control as newControlEdit will (by its type's current name, for an alias too)
+    const auto* type = world.types.find(typeName);
+    const std::string_view name = type ? std::string_view{ type->name } : typeName;
+    const UndoGroup group{ history, std::format("Add {} '{}'", name, uniqueChildName(*parentControl, name)) };
+    const auto added = addControl(world, history, document, typeName, parent);
+    if (!added || !offsets)
+        return added;
+    const auto* control = edited->tree().find(*added);
+    if (!control)
+        return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), added->value));
+    const auto anchors = ui::presetAnchors(ui::AnchorPreset::TopLeft);
+    if (auto anchored = writeSides(world, history, document, *added, anchorFields, control->anchors(), anchors, false); !anchored)
+        return std::unexpected{ anchored.error() };
+    if (auto placed = writeSides(world, history, document, *added, offsetFields, control->offsets(), *offsets, false); !placed)
+        return std::unexpected{ placed.error() };
+    return added;
+}
+
+auto anchorPresetName(ui::AnchorPreset preset) -> std::string_view
+{
+    using enum ui::AnchorPreset;
+    switch (preset)
+    {
+    case TopLeft: return "Top Left";
+    case TopRight: return "Top Right";
+    case BottomLeft: return "Bottom Left";
+    case BottomRight: return "Bottom Right";
+    case Center: return "Center";
+    case TopWide: return "Top Wide";
+    case BottomWide: return "Bottom Wide";
+    case LeftWide: return "Left Wide";
+    case RightWide: return "Right Wide";
+    case FullRect: return "Full Rect";
+    }
+    return "Custom";
+}
+
+auto anchorTitle(ui::AnchorPreset preset, std::size_t count, std::string_view name) -> std::string
+{
+    if (count == 1)
+        return std::format("Anchor '{}' {}", name, anchorPresetName(preset));
+    return std::format("Anchor {} controls {}", count, anchorPresetName(preset));
+}
+
+auto anchorControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls, ui::AnchorPreset preset,
+    const FindShownRect& shown) -> std::expected<void, Error>
+{
+    auto* edited = world.uiDocuments ? world.uiDocuments->find(document) : nullptr;
+    if (!edited)
+        return makeError(ErrorCode::MissingDocument, std::format("the UI document {:016x} is not open in the editor", document));
+    // The controls their parents place by their anchors
+    std::vector<ui::ControlId> anchored;
+    for (const auto id : controls)
+    {
+        const auto* control = edited->tree().find(id);
+        if (!control)
+            return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), id.value));
+        if (canDragControl(*control))
+            anchored.push_back(id);
+    }
+    if (anchored.empty())
+        return {};
+    const auto anchors = ui::presetAnchors(preset);
+    const UndoGroup group{ history, anchorTitle(preset, anchored.size(), edited->tree().find(anchored.front())->name()) };
+    for (const auto id : anchored)
+    {
+        // Found again after each edit, which a control's setter may make on another object
+        const auto* control = edited->tree().find(id);
+        if (!control)
+            return makeError(ErrorCode::MissingControl, std::format("'{}' has no control {:016x}", edited->fileName(), id.value));
+        const auto rect = shown ? shown(id) : std::nullopt;
+        const auto offsets = rect ? offsetsKeepingRect(anchors, rect->rect, rect->parentRect, rect->scale) : control->offsets();
+        const auto oldOffsets = control->offsets();
+        if (auto done = writeSides(world, history, document, id, anchorFields, control->anchors(), anchors, false); !done)
+            return done;
+        if (auto done = writeSides(world, history, document, id, offsetFields, oldOffsets, offsets, false); !done)
+            return done;
     }
     return {};
 }
