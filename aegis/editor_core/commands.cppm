@@ -115,6 +115,13 @@ auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t
 auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string name,
     bool continuous = false) -> std::expected<void, Error>;
 
+/// @brief Gives the control 'control' of the UI document 'document' (open in EditWorld::uiDocuments) the theme overrides
+///        'overrides' (ControlThemeEdit): one property added, changed or removed. With 'continuous' (a drag) the next
+///        edit of the same control's overrides extends it.
+/// @return MissingDocument or MissingControl (nothing changed then)
+auto editControlTheme(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, ui::ThemeStates overrides,
+    bool continuous = false) -> std::expected<void, Error>;
+
 /// @brief Adds a default control of the registered control type 'typeName' as the last child of 'parent' of the UI
 ///        document 'document' (open in EditWorld::uiDocuments; newControlEdit), as one undo entry.
 /// @return The new control's ID; MissingDocument, MissingControl for a parent that is not in the document, UiFailed for a

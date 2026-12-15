@@ -50,6 +50,7 @@ target_sources(
                 scene_file.cppm
                 selection.cppm
                 side_rail.cppm
+                theme_overrides.cppm
                 settled_extent.cppm
                 ui_document.cppm
                 ui_mode.cppm
@@ -82,6 +83,7 @@ target_sources(
         scene_file.cpp
         selection.cpp
         side_rail.cpp
+        theme_overrides.cpp
         settled_extent.cpp
         ui_document.cpp
         ui_mode.cpp

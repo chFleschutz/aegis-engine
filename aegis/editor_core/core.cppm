@@ -30,8 +30,10 @@
 //                   ControlSelection and the rules of a control's name.
 //   :ui_mode        The viewport's UI mode as data: which control a click picks, the resize handles, and what a drag
 //                   does to the controls' offsets.
+//   :theme_overrides The inspector's Theme Overrides section as data: a control's set overrides, what its Add menu
+//                   offers, and the fields of the values and style boxes as registered types.
 //   :edits          The edits the editor makes (fields, components, scripts, names, hierarchy, subtrees, material
-//                   parameters, controls' fields and names) and applyEdit.
+//                   parameters, controls' fields, names and theme overrides) and applyEdit.
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
 //   :undo_stack     UndoStack: the history of edits (merged drags, the saved marker).
 //   :commands       The structural edits (create, destroy, duplicate, move, ...), applied and recorded.
@@ -70,6 +72,7 @@ export import :scene_document;
 export import :scene_file;
 export import :selection;
 export import :side_rail;
+export import :theme_overrides;
 export import :settled_extent;
 export import :ui_document;
 export import :ui_mode;

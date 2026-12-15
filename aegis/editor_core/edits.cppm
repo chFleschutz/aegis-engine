@@ -232,9 +232,25 @@ struct ControlMoveEdit
     ui::Sides newOffsets;
 };
 
+/// @brief The theme overrides of a control of a UI document (ui::Control::themeOverrides) changed: a property added,
+///        changed or removed, each side the whole set. It changes the editor's copy of the document (EditedUiDocuments);
+///        Save writes them.
+struct ControlThemeEdit
+{
+    std::uint64_t document{ 0 }; ///< The UI document's asset ID
+    std::string file;            ///< The file's name, for messages ("hud.ui")
+    ui::ControlId control;
+    std::string name; ///< The control's name when the edit was recorded, for titles
+    ui::ThemeStates oldOverrides;
+    ui::ThemeStates newOverrides;
+    bool open{ false }; ///< A continuous edit (a drag) that the next edit of the same control's overrides extends
+
+    [[nodiscard]] auto sameTarget(const ControlThemeEdit& other) const -> bool { return document == other.document && control == other.control; }
+};
+
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide

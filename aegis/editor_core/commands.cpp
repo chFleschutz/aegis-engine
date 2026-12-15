@@ -509,6 +509,25 @@ auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t doc
         continuous);
 }
 
+auto editControlTheme(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, ui::ThemeStates overrides,
+    bool continuous) -> std::expected<void, Error>
+{
+    const auto found = findEditedControl(world, document, control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto [edited, object] = *found;
+    return perform(world, history,
+        ControlThemeEdit{
+            .document = document,
+            .file = std::string{ edited->fileName() },
+            .control = control,
+            .name = object->name(),
+            .oldOverrides = object->themeOverrides(),
+            .newOverrides = std::move(overrides),
+        },
+        continuous);
+}
+
 namespace
 {
 // The open UI document 'document'.
