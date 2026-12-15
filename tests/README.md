@@ -73,16 +73,20 @@ asserts); look along y.
 `aegis-test --headless --compare <png> [--tolerance <0-255>]` compares the last frame with a reference
 and exits non-zero on a mismatch, writing `<name>.diff.png` (differing pixels in red) next to
 `--screenshot`, or into the working directory. The references in `tests/device/golden/` (triangle, `--scene`,
-`--gpu-driven`, both scene paths with `--mirror`, `--blend` and `--blend-swap`, `--post-process`, Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`) and the animation scene (`scenes/animation.scene`) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, and the gameplay scene's last frame with its HUD with `--gameplay`) come from the dev GPU and run locally as `golden`-labelled device tests
-(`ctest --preset windows-clang-debug -L golden`); CI's lavapipe jobs run the other device tests but
+`--gpu-driven`, both scene paths with `--mirror`, `--blend` and `--blend-swap`, `--post-process`, Sponza, the point shadow room (`scenes/tests/point_shadows.scene`), the normal-tangent mirror test (`scenes/tests/normal_tangent_mirror.scene`) and the animation scene (`scenes/animation.scene`) on both paths with `--scene-file`, the canvas pass's draw list with `--canvas`, and the gameplay scene's last frame with its HUD with `--gameplay`) come from `windows-clang-debug` on the dev GPU and run locally as `golden`-labelled device tests
+(`ctest --preset windows-clang-debug -L golden`), registered through `aegis_add_golden_test` (`tests/CMakeLists.txt`)
+at tolerance 0. Golden tests exist only in Debug builds: a `dev` or `release` build lists none (`ctest -N -L golden`),
+so a red golden test is the change's and not the build type's. CI's lavapipe jobs run the other device tests but
 excludes these (`-LE golden`): software rendering differs from the dev GPU's. Other
-GPUs or drivers may differ slightly, so raise `--tolerance` there rather than committing new images.
+GPUs or drivers may differ slightly, so raise `--tolerance` there rather than committing new images. A driver update
+on the dev GPU can move a few pixels by 1/255 (#762: six `--scene-file` references after the update of 2026-12-12):
+check that an untouched `main` fails the same way, then regenerate the references it fails and look at each.
 The scene runs use `--no-overlay`, since the stats window shows timings that change every run. They render
 `scenes/tests/aegis_test.scene` of the sample project through the app (`aegis::Engine`), or with `--scene-file`
 `scenes/sponza.scene`, and `--gameplay` renders `scenes/gameplay.scene` with its HUD (`ui/hud.ui`), so editing those files
 changes their references too. When
-a render change is intended, regenerate the affected reference with the same arguments the test uses
-plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
+a render change is intended, regenerate the affected reference with a `windows-clang-debug` build's `aegis-test`,
+with the same arguments the test uses plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
 `aegis-test --headless --scene --frames 120 --no-overlay --screenshot tests/device/golden/scene.png`
 (triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`),
 look at the image, and commit it with the change.

@@ -74,10 +74,15 @@ endfunction()
 
 # aegis_add_golden_test(<name> REFERENCE <png> ARGS <aegis-test args> ... [LABELS <label> ...])
 # Registers a golden test: an aegis-test run whose last frame must match tests/device/golden/<png> exactly (tolerance
-# 0), labelled `golden`. The references come from the dev GPU (tests/README.md, "Reference images"). Local only: the lavapipe CI job runs the other device tests but
+# 0), labelled `golden`. The references come from windows-clang-debug on the dev GPU, so golden tests exist only in
+# Debug builds: a Development or Release build registers none, and never shows a red golden test that is not the
+# change's (tests/README.md, "Reference images"). Local only: the lavapipe CI job runs the other device tests but
 # excludes these with -LE golden, since software rendering differs from the dev GPU (the triangle by 1 per channel, the
 # scenes by up to 176 on ~80k pixels: beyond any tolerance that would still catch a regression).
 function(aegis_add_golden_test name)
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+        return()
+    endif()
     cmake_parse_arguments(T "" "REFERENCE" "ARGS;LABELS" ${ARGN})
     if(NOT T_REFERENCE OR T_UNPARSED_ARGUMENTS)
         message(
