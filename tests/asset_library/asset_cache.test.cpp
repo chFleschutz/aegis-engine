@@ -933,6 +933,46 @@ TEST_SUITE("AssetCache::request")
         }
     }
 
+    TEST_CASE("A request whose prepare step gives an upload starts no job, and an update publishes it")
+    {
+        core::JobSystem jobs{ { .threads = 1 } };
+        AssetCache cache{ &jobs };
+        int prepares = 0;
+        REQUIRE(cache.registerLoader<Dialogue>({
+            .load = [](assets::AssetId) -> Loaded<Dialogue> { return std::unexpected{ "requested only" }; },
+            .prepare = [&prepares](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
+                ++prepares;
+                return AssetJob<Dialogue>{ .upload = AssetUpload<Dialogue>{
+                                               .upload = []() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" }); } } };
+            },
+        }));
+
+        // The only worker is busy until the end of the case, and an update never runs a job: a job of the request
+        // would leave it pending
+        std::binary_semaphore release{ 0 };
+        std::atomic<bool> busy{ false };
+        const auto blocker = jobs.submit([&release, &busy] {
+            busy = true;
+            (void)release.try_acquire_for(std::chrono::seconds{ 5 }); // Bounded: a failed case is slow, not stuck
+        });
+        for (int wait = 0; wait < 10'000 && !busy; ++wait)
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        REQUIRE(busy);
+
+        const auto requested = cache.request<Dialogue>(hello);
+        CHECK(prepares == 1);
+        CHECK(requested.state() == assets::AssetState::Pending);
+        CHECK(cache.jobsInFlight() == 1);
+        CHECK(cache.update() == 1);
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK(requested->text == "Hello");
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(cache.takeReadied().size() == 1);
+
+        release.release();
+        jobs.wait(blocker);
+    }
+
     TEST_CASE("Without a job system a request is a load")
     {
         AssetCache cache;

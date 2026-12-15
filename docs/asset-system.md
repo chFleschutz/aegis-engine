@@ -548,6 +548,11 @@ slot; a **request** returns at once and the asset is **published** into its slot
   requested, runs the finished ones' uploads on the main thread (ADR 0014): the upload finds its entry again by ID,
   since `addFile` or a rescan may have changed the database meanwhile, and fails if it is gone. That publishes the slot,
   ready or failed with the loader's fallback, and `takeReadied` reports it to the users that skipped it.
+  - *Load queue:* the cache's requests in flight are its `LoadQueue` (`aegis/asset_library/load_queue.cppm`, bodies in
+    `load_queue.cpp`), one `PendingLoad` each, whose state is `Running` (its job runs), `Prepared` (its job finished),
+    `Waiting` (its `request` step ran; it waits for those assets to publish), `Staging` (an update with a budget
+    uploads its parts) and `Done` (published or dropped). A request with no CPU work gives `AssetJob::upload` instead
+    of `run`: it starts no job and enters the queue `Prepared`.
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
     database), and its upload fills them; a part it leaves pending fails with its fallback. Requesting a part requests
     its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
@@ -575,7 +580,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     and only then collects, so the assets both scenes use keep their slots and are not loaded again; what only the
     old scene used goes. `Engine::newScene` (an empty scene) collects right after the reset.
   - *Model scenes (#650):* a model file's scene (a `SceneInstance` of a `.gltf`, `.glb` or `.obj`) is requested too.
-    Its job does nothing; its upload's `request` step requests the model, and its upload builds the scene from the
+    It starts no job (`AssetJob::upload`); its upload's `request` step requests the model, and its upload builds the scene from the
     published model (`serialize::modelScene`), so the scene publishes right after the model's last part. Meanwhile its
     holder exists without the instance's entities: `serialize::instantiate` marks a holder whose scene is pending with
     `serialize::PendingInstance` (not registered, so never saved), and at the safe point, after `takeReadied`, the

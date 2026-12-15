@@ -728,22 +728,21 @@ private:
             return AssetJob<serialize::Scene>{};
         if (const auto model = m_cache.find<assets::Model>(id); model && model->state() != AssetState::Pending)
             return AssetJob<serialize::Scene>{};
+        // No CPU work: the upload waits for the model in the queue, with no job
         return AssetJob<serialize::Scene>{
-            .run = [this, id, types = m_types]() -> std::expected<AssetUpload<serialize::Scene>, std::string> {
-                return AssetUpload<serialize::Scene>{
-                    .request = [this, id] {
-                        (void)m_cache.request<assets::Model>(id);
-                        return std::vector{ TypedAssetId::of<assets::Model>(id) }; },
-                    .upload = [this, id, types]() -> Loaded<serialize::Scene> {
-                        const auto* outer = std::exchange(m_types, types);
-                        auto scene = loadModelScene(id, *types);
-                        const auto model = m_cache.find<assets::Model>(id);
-                        if (!scene && model && model->state() == AssetState::Failed && id != assets::engine::cube)
-                            (void)m_cache.load<serialize::Scene>(assets::engine::cube); // The fallback (sceneFallback) reads it
-                        m_types = outer;
-                        return scene;
-                    },
-                };
+            .upload = AssetUpload<serialize::Scene>{
+                .request = [this, id] {
+                    (void)m_cache.request<assets::Model>(id);
+                    return std::vector{ TypedAssetId::of<assets::Model>(id) }; },
+                .upload = [this, id, types = m_types]() -> Loaded<serialize::Scene> {
+                    const auto* outer = std::exchange(m_types, types);
+                    auto scene = loadModelScene(id, *types);
+                    const auto model = m_cache.find<assets::Model>(id);
+                    if (!scene && model && model->state() == AssetState::Failed && id != assets::engine::cube)
+                        (void)m_cache.load<serialize::Scene>(assets::engine::cube); // The fallback (sceneFallback) reads it
+                    m_types = outer;
+                    return scene;
+                },
             },
         };
     }
