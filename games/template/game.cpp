@@ -5,7 +5,7 @@ import aegis.game;
 
 namespace
 {
-/// @brief An empty scene with the default camera, lights and sky
+/// @brief A scene with the default camera, lights and sky, and a cube at the origin
 class TemplateScene : public aegis::SceneDescription
 {
 public:
@@ -17,6 +17,12 @@ public:
         using namespace aegis;
 
         // Create your scene here
+
+        // A cube at the origin shows that the scene renders; delete it once your scene has its own objects
+        if (auto cube = aegis::instantiate(context, aegis::assets::engine::cube); !cube)
+        {
+            aegis::log::error("Failed to add the cube: {}", aegis::describe(cube.error()));
+        }
     }
 };
 
