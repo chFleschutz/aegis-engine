@@ -313,7 +313,6 @@ AnimationSystem::~AnimationSystem() = default;
 void AnimationSystem::onAttach(world::Registry& registry)
 {
     registry.setContext<AnimationSystem>(*this);
-    m_registry = &registry;
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
 }
@@ -323,7 +322,6 @@ void AnimationSystem::onDetach(world::Registry& registry)
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
     m_impl->bound.clear();
-    m_registry = nullptr;
     if (registry.context<AnimationSystem>() == this)
         registry.eraseContext<AnimationSystem>();
 }
@@ -435,11 +433,11 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
         animator.stateSet = true;
 }
 
-auto AnimationSystem::play(world::Entity entity) -> bool
+auto play(world::Registry& registry, world::Entity entity) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     if (!animator.playing && !animator.loop)
     {
         // One that stopped at the end it plays towards starts over
@@ -453,19 +451,19 @@ auto AnimationSystem::play(world::Entity entity) -> bool
     return true;
 }
 
-auto AnimationSystem::stop(world::Entity entity) -> bool
+auto stop(world::Registry& registry, world::Entity entity) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    m_registry->get<Animator>(entity).playing = false;
+    registry.get<Animator>(entity).playing = false;
     return true;
 }
 
-auto AnimationSystem::setClip(world::Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
+auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     animator.clip = std::move(clip);
     animator.time = 0.0f;
     animator.fadeFrom = {};
@@ -475,15 +473,15 @@ auto AnimationSystem::setClip(world::Entity entity, assets::AssetRef<AnimationCl
     return true;
 }
 
-auto AnimationSystem::crossFade(world::Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
+auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     if (!animator.clip || !(seconds > 0.0f))
     {
-        setClip(entity, std::move(clip));
-        return play(entity);
+        setClip(registry, entity, std::move(clip));
+        return play(registry, entity);
     }
     animator.fadeFrom = std::move(animator.clip);
     animator.fadeFromTime = animator.time;
@@ -495,11 +493,11 @@ auto AnimationSystem::crossFade(world::Entity entity, assets::AssetRef<Animation
     return true;
 }
 
-auto AnimationSystem::jointMatrix(world::Entity entity, std::string_view joint) const -> std::optional<math::Float4x4>
+auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Pose>(entity))
+    if (!registry.valid(entity) || !registry.has<Pose>(entity))
         return std::nullopt;
-    const auto& pose = m_registry->get<Pose>(entity);
+    const auto& pose = registry.get<Pose>(entity);
     if (!pose.builtFor)
         return std::nullopt;
     const auto& joints = pose.builtFor->joints;

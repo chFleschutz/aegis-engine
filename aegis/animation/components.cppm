@@ -56,7 +56,7 @@ struct Animator
     ///        the flag (AnimationSystem::onSnapshot sets it)
     bool stateSet{ false };
 
-    // Run-time state of a cross-fade (AnimationSystem::crossFade), never saved: a restored save game shows the clip it
+    // Run-time state of a cross-fade (animation::crossFade), never saved: a restored save game shows the clip it
     // fades to, at once
     /// @brief The clip it fades from; none when it isn't fading
     assets::AssetRef<assets::AnimationClip> fadeFrom;
