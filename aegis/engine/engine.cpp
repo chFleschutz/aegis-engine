@@ -1169,10 +1169,22 @@ bool Engine::resize()
     return true;
 }
 
+auto Engine::inputState() const -> const platform::InputState&
+{
+    return m_platform->input ? m_platform->input->state() : m_platform->headlessInput;
+}
+
+void Engine::setCaptured(const InputCapture& capture)
+{
+    if (m_platform->input)
+        m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys);
+    else
+        m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys);
+}
+
 void Engine::captureInput()
 {
-    const auto capture = withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed);
-    m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys);
+    setCaptured(withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed));
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
@@ -1181,10 +1193,12 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     const auto feed = std::exchange(m_canvasFeed, std::nullopt);
     auto& shown = m_renderRequest ? *m_renderRequest : world();
     const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
-    if (update == m_updates.end() || update->mode != world::UpdateMode::Play || (!feed && !m_platform->input))
+    if (update == m_updates.end() || update->mode != world::UpdateMode::Play)
     {
-        // No canvas takes input this frame, so none keeps it from the game
+        // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
+        // again, from this frame's update)
         m_canvasInput.consumed = {};
+        captureInput();
         return;
     }
 
@@ -1195,11 +1209,10 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         m_canvasInput.frame = *feed;
     else
     {
-        // The canvases read past what they consumed themselves, but not past what the shell keeps
-        auto& input = *m_platform->input;
-        const auto shell = m_shell->inputCapture();
-        input.setCaptured(shell.keyboard, shell.mouse, shell.keys);
-        m_canvasInput.frame = canvasInputFrame(input.state(), m_shell->gameCursor());
+        // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
+        // input is the one checks apply events to, which the scripts read with the same capture.
+        setCaptured(m_shell->inputCapture());
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_shell->gameCursor());
         captureInput();
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
         m_canvasInput.routed = [this] { captureInput(); };
