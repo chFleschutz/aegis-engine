@@ -265,6 +265,8 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
     // Headless has no window to close, so it always stops by itself.
     if (desc.headless && desc.frames == 0)
         desc.frames = DEFAULT_HEADLESS_FRAMES;
+    // A headless run (a test, a screenshot) renders the startup scene whole from its first frame, so its frames repeat
+    desc.waitForStartupAssets = desc.headless;
     return desc;
 }
 
@@ -838,6 +840,9 @@ auto Engine::run() -> int
         log::fatal("The shell failed to start: {}", describe(started.error()));
         return exitFailure;
     }
+    // After the shell's onStartup, which may request assets of its own
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
     // Once the game's passes (setGraphBuild) and the shell, with its options, are known.
     if (auto created = m_presentation->buildGraph(); !created)
     {
