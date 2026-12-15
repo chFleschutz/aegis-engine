@@ -329,6 +329,60 @@ auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selectio
     return roots;
 }
 
+auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const reflect::TypeInfo*>
+{
+    std::vector<const reflect::TypeInfo*> controls;
+    for (const auto* type : types.types())
+    {
+        if (type->category == reflect::TypeCategory::Control && type->attachment<ui::ControlFactory>())
+            controls.push_back(type);
+    }
+    std::ranges::sort(controls, {}, &reflect::TypeInfo::name);
+    return controls;
+}
+
+auto checkControlDrop(const ui::ControlTree& tree, std::span<const ui::ControlId> controls, ui::ControlId target, ControlDrop zone)
+    -> std::expected<ui::ControlId, Error>
+{
+    const auto* targetControl = tree.find(target);
+    if (!targetControl)
+        return makeError(ErrorCode::MissingControl, std::format("the document has no control {:016x} to drop on", target.value));
+    if (!targetControl->parent() && zone != ControlDrop::Into)
+        return makeError(ErrorCode::RootControl, "nothing goes beside the root control");
+    const auto& parent = zone == ControlDrop::Into ? *targetControl : *targetControl->parent();
+
+    std::vector<const ui::Control*> dragged;
+    for (const auto id : controls)
+    {
+        const auto* control = tree.find(id);
+        if (!control)
+            return makeError(ErrorCode::MissingControl, std::format("the document has no control {:016x} to move", id.value));
+        if (!control->parent())
+            return makeError(ErrorCode::RootControl, "the root control can't be moved");
+        for (const auto* above = targetControl; above; above = above->parent())
+        {
+            if (above == control)
+                return makeError(ui::Error{ .code = ui::ErrorCode::InvalidMove, .message = std::format("'{}' can't go into itself", control->name()) },
+                    std::format("cannot move '{}'", control->name()));
+        }
+        dragged.push_back(control);
+    }
+
+    // The parent's children that stay and the dragged controls all end up siblings: their names must differ
+    std::unordered_set<std::string_view> names;
+    for (const auto& child : parent.children())
+    {
+        if (!std::ranges::contains(dragged, child.get()))
+            names.insert(child->name());
+    }
+    for (const auto* control : dragged)
+    {
+        if (!names.insert(control->name()).second)
+            return makeError(ErrorCode::InvalidName, std::format("'{}' would have two children named '{}'", parent.name(), control->name()));
+    }
+    return parent.id();
+}
+
 auto offsetsKeepingRect(const ui::Sides& anchors, const ui::Rect& rect, const ui::Rect& parentRect, float scale) -> ui::Sides
 {
     // The layout's edge = parent edge + anchor * parent size + offset * scale, solved for the offset

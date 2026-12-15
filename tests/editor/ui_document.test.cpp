@@ -1047,3 +1047,203 @@ TEST_SUITE("editor::control structure helpers")
         }
     }
 }
+
+TEST_SUITE("editor::creatableControls")
+{
+    TEST_CASE("lists the registered controls that can be created, sorted by name")
+    {
+        const auto types = controlTypes();
+        const auto controls = aegis::editor::creatableControls(types);
+        std::vector<std::string> listed;
+        for (const auto* type : controls)
+        {
+            CHECK(type->category == aegis::reflect::TypeCategory::Control);
+            CHECK(type->attachment<aegis::ui::ControlFactory>());
+            listed.push_back(type->name);
+        }
+        CHECK(std::ranges::is_sorted(listed));
+        for (const auto* name : { "Button", "Column", "Control", "Label" })
+            CHECK(std::ranges::contains(listed, std::string{ name }));
+    }
+}
+
+TEST_SUITE("editor::control structure commands")
+{
+    using aegis::editor::addControl;
+    using aegis::editor::checkControlDrop;
+    using aegis::editor::ControlDrop;
+    using aegis::editor::deleteControls;
+    using aegis::editor::duplicateControls;
+    using aegis::editor::moveControls;
+
+    TEST_CASE("addControl adds the type last under the parent as one entry")
+    {
+        Fixture f;
+        const auto added = addControl(f.edits, f.history, hud, "Button", hudRow);
+        REQUIRE(added.has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best", "Button" }));
+        CHECK(f.history.nextUndo().size() == 1);
+        f.undo();
+        CHECK_FALSE(f.document().tree().find(*added));
+        CHECK_FALSE(f.history.canUndo());
+
+        CHECK(addControl(f.edits, f.history, hud, "Nothing", hudRow).error().code == ErrorCode::UiFailed);
+        CHECK(addControl(f.edits, f.history, hud, "Label", ControlId{ 77 }).error().code == ErrorCode::MissingControl);
+        CHECK(addControl(f.edits, f.history, pause, "Label", root).error().code == ErrorCode::MissingDocument);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("deleteControls deletes several as one entry and undoes to the same places")
+    {
+        Fixture f;
+        REQUIRE(deleteControls(f.edits, f.history, hud, std::array{ score, best }).has_value());
+        CHECK(childNames(f.document(), hudRow).empty());
+        CHECK(f.history.nextUndoTitle() == "Delete 2 controls");
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        CHECK_FALSE(f.history.canUndo());
+
+        CHECK(deleteControls(f.edits, f.history, hud, std::array{ root }).error().code == ErrorCode::RootControl);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("duplicateControls returns the copies in order")
+    {
+        Fixture f;
+        const auto copies = duplicateControls(f.edits, f.history, hud, std::array{ score, best });
+        REQUIRE(copies.has_value());
+        REQUIRE(copies->size() == 2);
+        CHECK(nameOf(f.document(), copies->at(0)) == "Score 2");
+        CHECK(nameOf(f.document(), copies->at(1)) == "Best 2");
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Score 2", "Best", "Best 2" }));
+        CHECK(f.history.nextUndoTitle() == "Duplicate 2 controls");
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+    }
+
+    TEST_CASE("a drop on a row's upper edge, lower edge or middle places the controls before, after or into it")
+    {
+        Fixture f;
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, score, ControlDrop::Before).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Best", "Score" }));
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, score, ControlDrop::After).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score }, root, ControlDrop::Into).has_value());
+        CHECK(childNames(f.document(), root) == names({ "Hud", "Score" }));
+        CHECK(childNames(f.document(), hudRow) == names({ "Best" }));
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score }, hudRow, ControlDrop::Before).has_value());
+        CHECK(childNames(f.document(), root) == names({ "Score", "Hud" }));
+
+        // Each one undoes on its own
+        f.undo();
+        CHECK(childNames(f.document(), root) == names({ "Hud", "Score" }));
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Best", "Score" }));
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("a drop after a sibling in the middle counts the places without the dragged control")
+    {
+        Fixture f;
+        REQUIRE(addControl(f.edits, f.history, hud, "Label", hudRow).has_value());
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score }, best, ControlDrop::After).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Best", "Score", "Label" }));
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score }, best, ControlDrop::Before).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best", "Label" }));
+    }
+
+    TEST_CASE("several dragged controls keep their tree order and move as one entry")
+    {
+        Fixture f;
+        const auto label = addControl(f.edits, f.history, hud, "Label", hudRow);
+        REQUIRE(label.has_value());
+        // Hud: Score, Best, Label; Score and Label go after Best
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score, *label }, best, ControlDrop::After).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Best", "Score", "Label" }));
+        CHECK(f.history.nextUndoTitle() == "Move 2 controls");
+        // Before Best: the first goes there, the next after it
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score, *label }, best, ControlDrop::Before).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Label", "Best" }));
+        // Into the root, last, in order
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score, *label }, root, ControlDrop::Into).has_value());
+        CHECK(childNames(f.document(), root) == names({ "Hud", "Score", "Label" }));
+
+        f.undo();
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Label", "Best" }));
+        f.redo();
+        CHECK(childNames(f.document(), root) == names({ "Hud", "Score", "Label" }));
+    }
+
+    TEST_CASE("a reparent takes the offsets that keep the rectangle and a reorder keeps its own")
+    {
+        Fixture f;
+        const aegis::ui::Sides kept{ .left = 5.0f, .top = 6.0f, .right = 7.0f, .bottom = 8.0f };
+        int asked = 0;
+        const auto keepRect = [&](const Control& control, const Control& newParent) -> std::optional<aegis::ui::Sides> {
+            ++asked;
+            CHECK(control.id() == best);
+            CHECK(newParent.id() == root);
+            return kept;
+        };
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, hudRow, ControlDrop::After, keepRect).has_value());
+        CHECK(asked == 1);
+        CHECK(f.document().tree().find(best)->offsets() == kept);
+
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, hudRow, ControlDrop::Before, keepRect).has_value());
+        CHECK(asked == 1);
+        CHECK(childNames(f.document(), root) == names({ "Best", "Hud" }));
+        CHECK(f.document().tree().find(best)->offsets() == kept);
+
+        // Without a canvas the offsets stay
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, hudRow, ControlDrop::Into).has_value());
+        CHECK(f.document().tree().find(best)->offsets() == kept);
+        f.undo();
+        f.undo();
+        f.undo();
+        CHECK(f.document().tree().find(best)->offsets() == aegis::ui::Sides{});
+        CHECK_FALSE(f.document().dirty(f.types));
+    }
+
+    TEST_CASE("a drop where the controls already are records nothing")
+    {
+        Fixture f;
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ score }, best, ControlDrop::Before).has_value());
+        REQUIRE(moveControls(f.edits, f.history, hud, std::array{ best }, hudRow, ControlDrop::Into).has_value());
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("refuses the root, a drop beside the root, into a dragged control and a name the new siblings share")
+    {
+        Fixture f;
+        const auto& tree = f.document().tree();
+        CHECK(checkControlDrop(tree, std::array{ score }, hudRow, ControlDrop::Into).value() == hudRow);
+        CHECK(checkControlDrop(tree, std::array{ score }, best, ControlDrop::After).value() == hudRow);
+        CHECK(checkControlDrop(tree, std::array{ root }, hudRow, ControlDrop::Into).error().code == ErrorCode::RootControl);
+        CHECK(checkControlDrop(tree, std::array{ score }, root, ControlDrop::Before).error().code == ErrorCode::RootControl);
+        CHECK(checkControlDrop(tree, std::array{ score }, root, ControlDrop::After).error().code == ErrorCode::RootControl);
+        CHECK(checkControlDrop(tree, std::array{ score }, score, ControlDrop::Before).error().code == ErrorCode::UiFailed);
+        CHECK(checkControlDrop(tree, std::array{ hudRow }, best, ControlDrop::Into).error().code == ErrorCode::UiFailed);
+        CHECK(checkControlDrop(tree, std::array{ score }, ControlId{ 77 }, ControlDrop::Into).error().code == ErrorCode::MissingControl);
+
+        // A child of the root named "Score": Score can't join it, and neither can two controls named alike
+        const auto label = addControl(f.edits, f.history, hud, "Label", root);
+        REQUIRE(label.has_value());
+        REQUIRE(aegis::editor::renameControl(f.edits, f.history, hud, *label, "Score").has_value());
+        CHECK(checkControlDrop(tree, std::array{ score }, root, ControlDrop::Into).error().code == ErrorCode::InvalidName);
+        CHECK(checkControlDrop(tree, std::array{ score }, hudRow, ControlDrop::After).error().code == ErrorCode::InvalidName);
+        CHECK(checkControlDrop(tree, std::array{ score, *label }, best, ControlDrop::Into).error().code == ErrorCode::InvalidName);
+        // Into the parent it is in already, a control keeps its name
+        CHECK(checkControlDrop(tree, std::array{ score }, hudRow, ControlDrop::Into).has_value());
+
+        const auto refused = moveControls(f.edits, f.history, hud, std::array{ score }, root, ControlDrop::Into);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == ErrorCode::InvalidName);
+        CHECK(childNames(f.document(), hudRow) == names({ "Score", "Best" }));
+        CHECK(std::holds_alternative<ControlRenameEdit>(f.history.nextUndo().front())); // Nothing recorded after the rename
+    }
+}

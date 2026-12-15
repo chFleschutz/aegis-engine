@@ -157,6 +157,26 @@ private:
 ///        IDs of no control of the tree are skipped.
 [[nodiscard]] auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
 
+/// @brief The control types the UI Document panel's Add menus offer: the registered controls (reflect::TypeCategory::Control)
+///        that have a ui::ControlFactory, sorted by name (the built-in controls register no category).
+[[nodiscard]] auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const reflect::TypeInfo*>;
+
+/// @brief Where controls dragged onto a row of the UI Document panel go, by the part of the row they are dropped on.
+enum class ControlDrop
+{
+    Before, ///< Before the row's control, among its siblings (the row's upper edge)
+    Into,   ///< Into the row's control, as its last children (the row's middle)
+    After,  ///< After the row's control, among its siblings (the row's lower edge)
+};
+
+/// @brief Checks a drop of 'controls' (selectedRoots: in tree order, none inside another) on 'target' in 'zone'.
+/// @return The control they become children of; RootControl for the root among 'controls' or a drop before or after
+///         the root; UiFailed (ui::ErrorCode::InvalidMove) for a target that is one of 'controls' or inside one;
+///         InvalidName when two of the new parent's children would share a name; MissingControl for a control or target
+///         that is not in 'tree'
+[[nodiscard]] auto checkControlDrop(const ui::ControlTree& tree, std::span<const ui::ControlId> controls, ui::ControlId target, ControlDrop zone)
+    -> std::expected<ui::ControlId, Error>;
+
 /// @brief The offsets in UI units that place a control with 'anchors' at 'rect' inside 'parentRect' (the inverse of the
 ///        anchors-and-offsets layout). Both rectangles are in pixels, with 'scale' pixels per UI unit, as the last
 ///        layout left them; a scale at or below zero counts as 1.
