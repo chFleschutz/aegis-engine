@@ -4,7 +4,9 @@ The examples are two games built by `aegis_add_game` (`cmake/AegisGame.cmake`, w
 targets and the headless `device`/`editor` tests it adds), each in `games/<lowercased-name>` with a
 runtime and an `-Editor` flavor:
 
-- `Template`: an empty project, the safest smoke test.
+- `Template`: a project with no content of its own, the safest smoke test. Its scene holds the
+  default camera, lights and sky (`addDefaults`) and the engine content's cube at the origin, so a
+  headless screenshot shows whether the scene renders.
 - `Examples`: its project is the samples submodule (`games/examples/project/`), and its examples are
   that project's scene files, picked with `--scene <path>` relative to its `content/` (default
   `scenes/simple.scene`, the simplest).
