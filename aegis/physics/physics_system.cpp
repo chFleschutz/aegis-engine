@@ -635,7 +635,6 @@ struct PhysicsSystem::Impl
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
     MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
-    bool running{ false };                // Between onBegin and onReset: bodies exist and follow the signals
 
     explicit Impl(CollisionLayers layers) :
         collisionLayers{ std::move(layers) }
@@ -687,11 +686,10 @@ struct PhysicsSystem::Impl
         touching.erase(first, last);
     }
 
-    // The entity's body while the world plays, if it is dynamic: the only kind velocities, forces and impulses move.
+    // The entity's body, if it is dynamic: the only kind velocities, forces and impulses move. Bodies exist only once
+    // the system has begun.
     [[nodiscard]] auto dynamicBody(world::Entity entity) const -> std::optional<JPH::BodyID>
     {
-        if (!running)
-            return std::nullopt;
         const auto found = bodies.find(entity.id());
         if (found == bodies.end() || found->second.motionType != MotionType::Dynamic)
             return std::nullopt;
@@ -1018,7 +1016,6 @@ PhysicsSystem::~PhysicsSystem() = default;
 
 void PhysicsSystem::onAttach(world::Registry& registry)
 {
-    registry.setContext<PhysicsSystem>(*this);
     m_impl->registry = &registry;
     registry.onConstruct<Collider>().connect<&PhysicsSystem::onBodyChanged>(this);
     registry.onConstruct<RigidBody>().connect<&PhysicsSystem::onBodyChanged>(this);
@@ -1031,7 +1028,6 @@ void PhysicsSystem::onAttach(world::Registry& registry)
 void PhysicsSystem::onDetach(world::Registry& registry)
 {
     m_impl->removeAll();
-    m_impl->running = false;
     m_impl->registry = nullptr;
     registry.onConstruct<Collider>().disconnect(this);
     registry.onConstruct<RigidBody>().disconnect(this);
@@ -1039,8 +1035,6 @@ void PhysicsSystem::onDetach(world::Registry& registry)
     registry.onDestroy<Collider>().disconnect(this);
     registry.onConstruct<CharacterController>().disconnect(this);
     registry.onDestroy<CharacterController>().disconnect(this);
-    if (registry.context<PhysicsSystem>() == this)
-        registry.eraseContext<PhysicsSystem>();
 }
 
 void PhysicsSystem::onBegin(world::Registry& registry)
@@ -1064,12 +1058,11 @@ void PhysicsSystem::onBegin(world::Registry& registry)
         log::warn("{} entities have a RigidBody and no Collider: they have no body until they get one", bodiesWithoutCollider);
 
     m_impl->physics.OptimizeBroadPhase();
-    m_impl->running = true;
 }
 
 void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     m_impl->clearSnapshotted(registry);
     m_impl->applyPending(registry);
@@ -1108,7 +1101,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
 
 void PhysicsSystem::onUpdate(world::Registry& registry, float)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     const float alpha = registry.time().alpha;
     for (const auto& [id, body] : m_impl->bodies)
@@ -1123,7 +1116,7 @@ void PhysicsSystem::onUpdate(world::Registry& registry, float)
 
 void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     const auto& bodyInterface = m_impl->physics.GetBodyInterface();
     for (const auto& [id, body] : m_impl->bodies)
@@ -1147,12 +1140,6 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         controller.stepPoseSet = true;
         m_impl->saved.push_back(id);
     }
-}
-
-void PhysicsSystem::onReset(world::Registry&)
-{
-    m_impl->removeAll();
-    m_impl->running = false;
 }
 
 auto PhysicsSystem::bodyCount() const -> std::size_t
@@ -1328,7 +1315,7 @@ auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool
 
 void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 {
-    if (m_impl->running)
+    if (begun())
         m_impl->pending.push_back(entity);
 }
 
@@ -1341,7 +1328,7 @@ void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 void PhysicsSystem::onCharacterDestroyed(entt::registry&, entt::entity entity)
 {
     m_impl->removeCharacter(entity);
-    if (m_impl->running)
+    if (begun())
         m_impl->pending.push_back(entity); // Its Collider, if any, makes a body now
 }
 }

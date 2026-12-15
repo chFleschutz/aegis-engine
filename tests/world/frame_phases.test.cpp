@@ -14,8 +14,9 @@ using aegis::world::System;
 using aegis::world::UpdateMode;
 using aegis::world::World;
 
-// Logs its hooks; its fixed steps only if Fixed, with the world's step count
-template<Phase P, bool Edit = false, bool Fixed = false>
+// Logs its hooks; its fixed steps only if Fixed, with the world's step count. The tag makes distinct types, one per
+// system a world holds.
+template<Phase P, bool Edit = false, bool Fixed = false, int Tag = 0>
 class Recorder : public System
 {
 public:
@@ -149,9 +150,9 @@ TEST_SUITE("world::World phases")
     {
         std::vector<std::string> log;
         World scene;
-        scene.addSystem<Recorder<Phase::Update>>(log, "a");
-        scene.addSystem<Recorder<Phase::Update>>(log, "b");
-        scene.addSystem<Recorder<Phase::Update>>(log, "c");
+        scene.addSystem<Recorder<Phase::Update, false, false, 0>>(log, "a");
+        scene.addSystem<Recorder<Phase::Update, false, false, 1>>(log, "b");
+        scene.addSystem<Recorder<Phase::Update, false, false, 2>>(log, "c");
         scene.update(0.016f);
 
         CHECK(log == std::vector<std::string>{ "a", "b", "c" });

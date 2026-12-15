@@ -47,7 +47,7 @@ export namespace aegis::physics
 ///   again, and the body comes once the mesh is ready (or the warning, if it failed).
 /// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
 ///   was made with: two bodies collide when at least one moves and their layers collide.
-/// @note It makes itself the registry's context (world::Registry::setContext), where the free functions find it:
+/// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions find it:
 ///       raycast, overlapSphere and overlapBox (queries), the velocity and force functions, gravity and setGravity.
 class PhysicsSystem : public world::System
 {
@@ -73,7 +73,6 @@ public:
     void onBegin(world::Registry& registry) override;
     void onFixedUpdate(world::Registry& registry, float stepSeconds) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
-    void onReset(world::Registry& registry) override;
     /// @brief Writes each dynamic body's velocities and pose at the last step into its RigidBody's state fields, and
     ///        each character's velocity and feet into its CharacterController's, and sets their stepPoseSet
     /// @note The next fixed step clears the flags again: this world's bodies keep moving, so one made for them later

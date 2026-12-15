@@ -37,7 +37,7 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
 ///        main camera. Only a playing world makes sound (it doesn't run in UpdateMode::Edit). It ends its sounds when
 ///        their entity or AudioSource goes, and all of them when the world is reset or destroyed. A source whose clip is
 ///        still pending (a load that finishes later) waits, and starts at the first update that finds the clip ready.
-/// @note It makes itself the registry's context (world::Registry::setContext), where the free functions play, stop,
+/// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions play, stop,
 ///       isPlaying and playOneShot find it.
 class AudioSystem : public world::System
 {
@@ -61,7 +61,6 @@ public:
     void onDetach(world::Registry& registry) override;
     void onBegin(world::Registry& registry) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
-    void onReset(world::Registry& registry) override;
 
 private:
     friend auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;

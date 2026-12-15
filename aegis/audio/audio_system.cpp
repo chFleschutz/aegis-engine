@@ -36,7 +36,6 @@ AudioSystem::~AudioSystem()
 
 void AudioSystem::onAttach(world::Registry& registry)
 {
-    registry.setContext<AudioSystem>(*this);
     registry.addDestroyListener(this, [this](world::Registry&, world::Entity entity) { stop(entity); });
     registry.onDestroy<AudioSource>().connect<&AudioSystem::onSourceDestroyed>(this);
 }
@@ -44,8 +43,6 @@ void AudioSystem::onAttach(world::Registry& registry)
 void AudioSystem::onDetach(world::Registry& registry)
 {
     stopAll();
-    if (registry.context<AudioSystem>() == this)
-        registry.eraseContext<AudioSystem>();
     registry.removeDestroyListener(this);
     registry.onDestroy<AudioSource>().disconnect(this);
 }
@@ -84,11 +81,6 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
         return false;
     });
     std::erase_if(m_oneShots, [this](SoundId sound) { return !m_engine->isPlaying(sound); });
-}
-
-void AudioSystem::onReset(world::Registry&)
-{
-    stopAll();
 }
 
 auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
