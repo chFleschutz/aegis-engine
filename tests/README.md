@@ -84,7 +84,8 @@ changes their references too. When
 a render change is intended, regenerate the affected reference with the same arguments the test uses
 plus `--screenshot` (arguments are in `tests/CMakeLists.txt`), for example
 `aegis-test --headless --scene --frames 120 --no-overlay --screenshot tests/device/golden/scene.png`
-(triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`),
+(triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`; `--gameplay`
+also writes the pause menu's frame beside the screenshot as `<name>-menu.png`),
 look at the image, and commit it with the change.
 
 A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair

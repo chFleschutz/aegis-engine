@@ -566,7 +566,8 @@ public:
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
     [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>;
     /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
-    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
+    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
+    ///        the first, which has none to read yet; headless only.
     [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
 
     /// @brief Replaces the shell (GameShell by default), such as with the editor (editor::EditorShell). Call it

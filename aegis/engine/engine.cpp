@@ -1401,6 +1401,8 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
 
 auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
 {
+    if (!m_gpu || !m_gpu->renderer)
+        return std::unexpected{ "reading the frame needs the renderer" };
     const auto& renderer = *m_gpu->renderer;
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
         return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
