@@ -5,6 +5,7 @@ target_sources(
     PRIVATE FILE_SET CXX_MODULES FILES test.cppm
     PRIVATE
         main.cpp
+        options.cpp
         harness.cpp
         checks/assets.cpp
         checks/canvas.cpp

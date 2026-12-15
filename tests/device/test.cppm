@@ -1,6 +1,6 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
 // it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp runs
-// --gameplay through it with the Examples game, and main.cpp parses the arguments.
+// --gameplay through it with the Examples game, options.cpp parses the arguments and main.cpp picks the run.
 export module aegis.test;
 
 import std;
@@ -100,6 +100,9 @@ struct Options
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu (see runGameplay); --compare checks the last run's last frame
 };
+
+// options.cpp: the command line's options, checked against each other; the error says what is wrong.
+auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>;
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
 // --views: the main view has viewExtent, the second camera's view sideViewExtent.
