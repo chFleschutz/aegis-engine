@@ -1399,6 +1399,17 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
     return readBack(m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
 }
 
+auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
+{
+    if (!m_gpu || !m_gpu->renderer)
+        return std::unexpected{ "reading the frame needs the renderer" };
+    const auto& renderer = *m_gpu->renderer;
+    if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
+        return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
+    m_gpu->device->waitIdle();
+    return readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+}
+
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
 // AppDesc::screenshotView each view's target, and writes it as PNG. The device is idle.
 auto Engine::saveScreenshot() -> std::expected<void, std::string>

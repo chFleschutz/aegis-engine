@@ -181,6 +181,8 @@ struct GameplayRun
     std::optional<std::string> score;          // The HUD's score text after the last update
     std::uint32_t pausedUpdates{ 0 };          // The updates whose time scale was 0
     bool resumed{ false };                     // The pause menu showed on Escape and hid again on a click on Resume
+    std::vector<std::byte> menuFrame;          // The last frame before the click on Resume, the menu shown (RGBA8), when
+                                               // the run reads it
     std::vector<std::string> errors;
 };
 
@@ -271,9 +273,11 @@ auto maxDifference(const math::Float4x4& a, const math::Float4x4& b) -> float
 class GameplayShell final : public Shell
 {
 public:
-    GameplayShell(GameplayRun& run, std::uint32_t frames) :
+    // 'readMenu': read the frame the pause menu shows in back into GameplayRun::menuFrame
+    GameplayShell(GameplayRun& run, std::uint32_t frames, bool readMenu) :
         m_run{ run },
-        m_frames{ frames }
+        m_frames{ frames },
+        m_readMenu{ readMenu }
     {
     }
 
@@ -474,6 +478,14 @@ private:
                 error(std::format("'{}' has no control '{}'", pauseName, resumePath));
                 return;
             }
+            // The last frame drew the menu as the PauseMenu script showed it, before the cursor reaches it
+            if (m_readMenu)
+            {
+                if (auto pixels = frame.engine.readFrame())
+                    m_run.menuFrame = std::move(*pixels);
+                else
+                    error(std::format("reading the frame '{}' shows in back failed: {}", pauseName, pixels.error()));
+            }
             // The tree is laid out at the view's extent, which shows the game: the cursor is in both their pixels
             m_resumeAt = resume->rect().position + resume->rect().size * 0.5f;
             frame.engine.feedCanvasInput({ .cursor = m_resumeAt, .primaryDown = true, .primaryPressed = true });
@@ -532,6 +544,7 @@ private:
 
     GameplayRun& m_run;
     std::uint32_t m_frames;
+    bool m_readMenu;
     platform::InputState* m_input{ nullptr };
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };
@@ -1027,13 +1040,14 @@ auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::fi
 }
 
 // Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds of simulation and the paused
-// updates, saving the last frame to 'screenshot' (none when empty).
-auto runOnce(int rate, const std::filesystem::path& screenshot) -> GameplayRun
+// updates, saving the last frame to 'screenshot' (none when empty) and with 'readMenu' reading the pause menu's frame
+// into GameplayRun::menuFrame.
+auto runOnce(int rate, const std::filesystem::path& screenshot, bool readMenu) -> GameplayRun
 {
     GameplayRun run{ .rate = rate };
     const auto frames = static_cast<std::uint32_t>(std::lround(gameplaySeconds * rate)) + pausedUpdates;
     const auto sounds = playGameplay(rate, frames, screenshot, [&](Engine& engine) {
-        auto shell = std::make_unique<GameplayShell>(run, frames);
+        auto shell = std::make_unique<GameplayShell>(run, frames, readMenu);
         shell->setWorld(engine.world());
         return shell; }, run.errors);
     run.soundsStarted = sounds.started;
@@ -1198,6 +1212,13 @@ auto checkRun(const GameplayRun& run) -> std::vector<std::string>
     return errors;
 }
 
+// The file beside 'path' for the pause menu's frame: <name>-menu.png
+auto menuPath(const std::string& path) -> std::string
+{
+    const std::filesystem::path file{ path };
+    return (file.parent_path() / std::format("{}-menu{}", file.stem().string(), file.extension().string())).generic_string();
+}
+
 // --compare: the last frame of the last run, as the engine saved it, against the reference.
 auto compareFrame(const Options& options, const std::filesystem::path& file) -> std::expected<void, std::string>
 {
@@ -1213,6 +1234,41 @@ auto compareFrame(const Options& options, const std::filesystem::path& file) -> 
         return std::unexpected{ std::format("the frame is {}x{}, the target {}x{}", width, height, gameplayExtent.x, gameplayExtent.y) };
     return compareToReference(options, std::as_bytes(std::span{ image.get(), std::size_t{ gameplayExtent.x } * gameplayExtent.y * 4 }), gameplayExtent);
 }
+
+// --screenshot and --compare for the frame the last run's pause menu shows in: saved and compared beside the last
+// frame's files, under the same tolerance. Fails on a run that read no frame.
+auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
+{
+    if (run.menuFrame.size() != std::size_t{ gameplayExtent.x } * gameplayExtent.y * 4)
+    {
+        std::println("Gameplay menu frame check failed: the run read no frame of '{}' at {}x{}", pauseName, gameplayExtent.x, gameplayExtent.y);
+        return false;
+    }
+    bool passed{ true };
+    if (!options.screenshot.empty())
+    {
+        if (auto saved = savePng(menuPath(options.screenshot), run.menuFrame, gameplayExtent); !saved)
+        {
+            std::println("Gameplay menu frame check failed: {}", saved.error());
+            passed = false;
+        }
+    }
+    if (!options.compare.empty())
+    {
+        auto menuOptions = options;
+        menuOptions.compare = menuPath(options.compare);
+        if (!options.screenshot.empty())
+            menuOptions.screenshot = menuPath(options.screenshot);
+        if (auto matched = compareToReference(menuOptions, run.menuFrame, gameplayExtent); !matched)
+        {
+            std::println("Gameplay menu frame check failed: {}", matched.error());
+            passed = false;
+        }
+        else
+            std::println("Gameplay menu frame verified: the frame '{}' shows in matches '{}'", pauseName, menuOptions.compare);
+    }
+    return passed;
+}
 }
 
 auto runGameplay(const Options& options) -> int
@@ -1226,7 +1282,8 @@ auto runGameplay(const Options& options) -> int
     std::vector<GameplayRun> runs;
     for (const auto rate : gameplayRates)
     {
-        runs.push_back(runOnce(rate, rate == gameplayRates.back() ? frameFile : std::filesystem::path{}));
+        const bool last = rate == gameplayRates.back();
+        runs.push_back(runOnce(rate, last ? frameFile : std::filesystem::path{}, last && !frameFile.empty()));
         const auto& run = runs.back();
         const auto errors = checkRun(run);
         for (const auto& message : errors)
@@ -1255,6 +1312,8 @@ auto runGameplay(const Options& options) -> int
             std::filesystem::remove(frameFile, ignored);
         }
     }
+    if (!frameFile.empty() && !checkMenuFrame(options, runs.back()))
+        exitCode = exitFailure;
 
     // The same simulation at every frame time: each box, the ball and the vase come to rest at the same place.
     float worst{ 0.0f };
