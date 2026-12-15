@@ -28,31 +28,20 @@ auto loadTextureFile(rhi::Device& device, const std::filesystem::path& path, boo
 
 auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& path) -> std::expected<assets::Model, assets::Error>
 {
-    auto imported = assets::importModel(path);
+    auto imported = assets::importer().importModel(path, nullptr);
     if (!imported)
         return std::unexpected{ std::move(imported.error()) };
 
-    // An embedded image's texture with all its mips, from the pixels the import decoded; an external one is read from
-    // the model's folder below.
-    assets::PreparedModel prepared{ .model = std::move(*imported), .textures = {} };
-    for (const auto& image : prepared.model.images)
-    {
-        if (!image.uri.empty())
-        {
-            prepared.textures.emplace_back();
-            continue;
-        }
-        auto texture = assets::textureFromImage(image.data, { .srgb = assets::textureSrgb(image.settings, image.srgb) });
-        if (!texture)
-        {
-            log::warn("The texture '{}' is left out ({})", image.name, assets::describe(texture.error()));
-            prepared.textures.emplace_back();
-            continue;
-        }
-        prepared.textures.emplace_back(std::move(*texture));
-    }
+    // A store with no files and no import cache: it makes each embedded image's texture with the importer, writing
+    // nothing. An external image is read from the model's folder below.
+    auto store = assets::ProjectStore::open({ .importer = &assets::importer() });
+    if (!store)
+        return std::unexpected{ std::move(store.error()) };
+    auto prepared = assets::Loader::prepare(std::move(*imported), **store);
+    if (!prepared)
+        return std::unexpected{ std::move(prepared.error()) };
     if (desc.externalTexture)
-        return assets::Loader::upload(desc, std::move(prepared));
+        return assets::Loader::upload(desc, std::move(*prepared));
 
     auto withFiles = desc;
     withFiles.externalTexture = [&desc, directory = path.parent_path()](const assets::ModelImage& image) -> std::shared_ptr<assets::Texture> {
@@ -65,7 +54,7 @@ auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& pa
         }
         return std::move(*texture);
     };
-    return assets::Loader::upload(withFiles, std::move(prepared));
+    return assets::Loader::upload(withFiles, std::move(*prepared));
 }
 
 auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
