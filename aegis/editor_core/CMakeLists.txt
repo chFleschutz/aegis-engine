@@ -52,6 +52,7 @@ target_sources(
                 side_rail.cppm
                 settled_extent.cppm
                 ui_document.cppm
+                ui_mode.cppm
                 undo_stack.cppm
     PRIVATE
         asset_browser.cpp
@@ -83,5 +84,6 @@ target_sources(
         side_rail.cpp
         settled_extent.cpp
         ui_document.cpp
+        ui_mode.cpp
         undo_stack.cpp
 )

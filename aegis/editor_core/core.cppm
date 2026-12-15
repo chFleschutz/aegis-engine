@@ -28,6 +28,8 @@
 //                   saved state, and new material files' names.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
 //                   ControlSelection and the rules of a control's name.
+//   :ui_mode        The viewport's UI mode as data: which control a click picks, the resize handles, and what a drag
+//                   does to the controls' offsets.
 //   :edits          The edits the editor makes (fields, components, scripts, names, hierarchy, subtrees, material
 //                   parameters, controls' fields and names) and applyEdit.
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
@@ -70,4 +72,5 @@ export import :selection;
 export import :side_rail;
 export import :settled_extent;
 export import :ui_document;
+export import :ui_mode;
 export import :undo_stack;
