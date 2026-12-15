@@ -687,7 +687,7 @@ struct PhysicsSystem::Impl
     }
 
     // The entity's body, if it is dynamic: the only kind velocities, forces and impulses move. Bodies exist only once
-    // the world has begun.
+    // the system has begun.
     [[nodiscard]] auto dynamicBody(world::Entity entity) const -> std::optional<JPH::BodyID>
     {
         const auto found = bodies.find(entity.id());
