@@ -81,6 +81,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 ├─ picking          ray against bounding spheres, icon hits in screen space
 ├─ ui_document      the edited UI documents as live control trees (never drawn here), their saved text,
 │                   the selected controls and the rules of a control's name
+├─ theme_overrides  the inspector's Theme Overrides section as data: set overrides, the Add menu's names,
+│                   the values' and style boxes' fields as registered types
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
@@ -423,6 +425,18 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
   fields; for a document no laid-out canvas shows it keeps the offsets. The active control's four anchors show as
   small triangles on its parent's rectangle.
+- **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
+  grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
+  `ui::ControlState` at a time (a picker, each state with its count). A row per set property, with a ⋮ menu whose Remove
+  drops it: a color (linear, the Color widget), a constant, the font (a `Font` asset slot), the font size, and a style
+  box (Flat or Texture, then its fields one per row, through the registered types `flatStyleBoxType()` and
+  `textureStyleBoxType()`). Add Override offers the color, constant and style box names that the control's
+  `themeType()` has in the default theme or in its nearest loaded theme, in any state, then Font and Font Size, leaving
+  out what the state sets (`addableThemeOverrides`); a new one starts at the value the control gets now
+  (`withThemeOverride`). Each change is one `ControlThemeEdit` of the whole set ("Edit 'Score' Theme Overrides"), a
+  drag one entry. Fonts and textures are written by ID; the canvas requests them. Edit mode gives canvases no input,
+  so Hover, Pressed and Focused show nothing in the viewport, and the section says so; Disabled shows while the
+  control's `disabled` is set. Editing `.theme` files and theme variations is not part of it.
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
@@ -825,5 +839,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
+[#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

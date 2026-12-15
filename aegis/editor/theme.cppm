@@ -76,6 +76,8 @@ inline constexpr const char* none = lucide::ban;
 
 // The Material panel's button that resets a parameter to the template's default.
 inline constexpr const char* resetValue = lucide::rotateCcw;
+// The menu of a row of the inspector's Theme Overrides section (Remove).
+inline constexpr const char* rowMenu = lucide::ellipsisVertical;
 
 // The content browser's folders (the drawer button's folder is a closed one), its roots (the project's content and the
 // engine's), its toolbar's Rescan and view buttons, the breadcrumb's Up button and a grid tile's button that shows a
