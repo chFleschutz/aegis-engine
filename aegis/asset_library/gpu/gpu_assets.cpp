@@ -41,10 +41,10 @@ auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& res
 // copies of what it reads from the store's index (the entry, a model's sidecar), so it can run on a worker. The upload (uploadTexture,
 // uploadModel, ...) creates the GPU objects and does the bookkeeping that belongs on the calling thread.
 //
-// A load (loadTexture, ...) runs the three on the calling thread. A request's prepare step (requestTexture, ...,
-// AssetLoader::prepare) looks up the entry on the main thread and gives the cache a job that runs the prepare on a
-// worker; the upload it hands back runs at the safe point, finding the entry again by ID (uploadEntry), since the
-// database may change meanwhile (addFile, a rescan).
+// The loader's prepare step (requestTexture, ..., AssetLoader::prepare) looks up the entry on the main thread and gives
+// the cache a job that runs the prepare; the upload it hands back runs at the safe point, finding the entry again by ID
+// (uploadEntry), since the database may change meanwhile (addFile, a rescan). A request runs the job on a worker, a
+// load or a reload on the calling thread (AssetCache::load), so both go through these steps.
 class GpuLoaders
 {
 public:
@@ -76,23 +76,19 @@ public:
         const auto registered = std::array{
             // A reloaded texture keeps its object and descriptors, which materials hold
             cache.registerLoader<assets::Texture>({
-                .load = [self](AssetId id) { return self->loadTexture(id); },
                 .prepare = [self](AssetId id) { return self->requestTexture(id); },
                 .fallback = [self](AssetId id) { return id != assets::engine::checker ? self->m_context.cache().load<assets::Texture>(assets::engine::checker).shared() : nullptr; },
                 .update = [self](assets::Texture& loaded, std::shared_ptr<assets::Texture> fresh) { return self->updateTexture(loaded, std::move(fresh)); },
             }),
             cache.registerLoader<assets::StaticMesh>({
-                .load = [self](AssetId id) { return self->m_context.loadPart<assets::StaticMesh>(id, "mesh"); },
-                .prepare = [self](AssetId id) { return self->m_context.requestPart<assets::StaticMesh>(id); },
+                .prepare = [self](AssetId id) { return self->m_context.requestPart<assets::StaticMesh>(id, "mesh"); },
                 .fallback = [self](AssetId) { return self->cubeMesh(); },
             }),
             cache.registerLoader<assets::Environment>({
-                .load = [self](AssetId id) { return self->loadEnvironment(id); },
                 .prepare = [self](AssetId id) { return self->requestEnvironment(id); },
                 .fallback = [self](AssetId) { return self->blackEnvironment(); },
             }),
             cache.registerLoader<assets::Model>({
-                .load = [self](AssetId id) { return self->loadModel(id); },
                 .prepare = [self](AssetId id) { return self->requestModel(id); },
                 .fallback = [self](AssetId id) { return id != assets::engine::cube ? self->m_context.cache().load<assets::Model>(assets::engine::cube).shared() : nullptr; },
             }),
@@ -130,7 +126,7 @@ private:
     {
         if (!fresh)
         {
-            auto checker = loadTexture(assets::engine::checker);
+            auto checker = newChecker();
             if (!checker)
                 return std::unexpected{ std::format("cannot load the fallback: {}", checker.error()) };
             fresh = std::move(*checker);
@@ -140,10 +136,22 @@ private:
         return {};
     }
 
+    // A checker texture of its own, not the cache's shared one: its job and upload, run here.
+    auto newChecker() -> Loaded<assets::Texture>
+    {
+        auto job = requestTexture(assets::engine::checker);
+        if (!job)
+            return std::unexpected{ std::move(job.error()) };
+        auto upload = job->run();
+        if (!upload)
+            return std::unexpected{ std::move(upload.error()) };
+        return upload->upload();
+    }
+
     auto requestTexture(AssetId id) -> std::expected<AssetJob<assets::Texture>, std::string>
     {
         if (const auto* found = m_context.store().find(id); found && !found->key.empty())
-            return m_context.requestPart<assets::Texture>(id);
+            return m_context.requestPart<assets::Texture>(id, "texture");
         auto entry = m_context.fileEntry(id, "texture", "a texture file");
         if (!entry)
             return std::unexpected{ std::move(entry.error()) };
@@ -256,23 +264,6 @@ private:
         return textures;
     }
 
-    auto loadTexture(AssetId id) -> Loaded<assets::Texture>
-    {
-        const auto* found = m_context.store().find(id);
-        if (!found)
-            return std::unexpected{ "no asset has this ID" };
-        if (!found->key.empty())
-            return m_context.loadPart<assets::Texture>(id, "texture");
-        const auto entry = *found;
-        if (assets::importerFor(entry.path) != "texture")
-            return std::unexpected{ std::format("'{}' is not a texture file", entry.path) };
-
-        auto data = prepareTexture(entry);
-        if (!data)
-            return std::unexpected{ std::move(data.error()) };
-        return uploadTexture(entry, *data);
-    }
-
     // The pixels of the texture file 'entry' with all its mips, from the asset store.
     auto prepareTexture(const assets::AssetEntry& entry) const -> Prepared<assets::TextureData>
     {
@@ -288,20 +279,6 @@ private:
         if (!texture)
             return std::unexpected{ assets::describe(texture.error()) };
         return std::move(*texture);
-    }
-
-    auto loadEnvironment(AssetId id) -> Loaded<assets::Environment>
-    {
-        const auto entry = m_context.fileEntry(id, "environment", "an environment file");
-        if (!entry)
-            return std::unexpected{ entry.error() };
-        if (!m_bakeEnvironment)
-            return std::unexpected{ "the asset library has no environment baker" };
-
-        auto equirect = prepareEnvironment(*entry);
-        if (!equirect)
-            return std::unexpected{ std::move(equirect.error()) };
-        return uploadEnvironment(*entry, *equirect);
     }
 
     // The equirectangular map of the environment file 'entry', from the asset store.
@@ -332,25 +309,6 @@ private:
         std::optional<assets::ModelUpload> upload; // Its GPU objects, part by part (modelUpload)
     };
 
-    auto loadModel(AssetId id) -> Loaded<assets::Model>
-    {
-        const auto* found = m_context.store().find(id);
-        if (!found)
-            return std::unexpected{ "no asset has this ID" };
-        const auto entry = *found; // Registering the parts moves the database's entries
-        if (!AssetLoaderContext::isModelFile(entry))
-            return std::unexpected{ std::format("'{}' is not a model file", entry.path) };
-
-        // Read here, as registerModelParts writes it; prepareModel reads this copy
-        auto sidecar = m_context.modelSidecar(entry);
-        auto prepared = prepareModel(entry, sidecar.sidecar);
-        if (!prepared)
-            return std::unexpected{ std::move(prepared.error()) };
-        // External images are textures of their own, loaded and shared by their own IDs
-        m_context.resolveExternalImages(entry, prepared->model.model);
-        return uploadModel(entry, *prepared, std::move(sidecar));
-    }
-
     // The import of the model file 'entry' from the asset store, with the keys and settings of its embedded images from
     // its sidecar 'sidecar' and their pixels (assets::Loader::prepare).
     auto prepareModel(const assets::AssetEntry& entry, const assets::Sidecar& sidecar) const -> Prepared<PreparedModelFile>
@@ -372,13 +330,14 @@ private:
     }
 
     // The upload of a prepared model file's GPU objects, begun on first use: its external images are resolved
-    // (assets::resolveExternalImages), and a request published their textures already.
+    // (assets::resolveExternalImages), and their textures, which its request step requested, have published.
     auto modelUpload(PreparedModelFile& prepared) -> assets::ModelUpload&
     {
         if (!prepared.upload)
         {
-            const auto externalTexture = [this](const assets::ModelImage& image) {
-                return image.texture.valid() ? m_context.cache().load<assets::Texture>(image.texture).shared() : nullptr;
+            const auto externalTexture = [this](const assets::ModelImage& image) -> std::shared_ptr<assets::Texture> {
+                const auto published = image.texture.valid() ? m_context.cache().find<assets::Texture>(image.texture) : std::nullopt;
+                return published ? published->shared() : nullptr;
             };
             prepared.upload.emplace(assets::Loader::Desc{ .device = m_device, .defaults = m_defaults, .externalTexture = externalTexture },
                 std::move(prepared.model));

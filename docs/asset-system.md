@@ -538,7 +538,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
-  sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
+  sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of
+  their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
   unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
@@ -554,8 +555,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     uploads its parts) and `Done` (published or dropped). A request with no CPU work gives `AssetJob::upload` instead
     of `run`: it starts no job and enters the queue `Prepared`.
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
-    database), and its upload fills them; a part it leaves pending fails with its fallback. Requesting a part requests
-    its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
+    database), and its upload fills them; a part it leaves pending fails with its fallback (or, held by nothing, is
+    erased). Requesting a part requests its model; a part that request does not reserve (its model published already)
+    waits for the model in the queue with no job, and takes what the model's upload filled. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
     and names it, and the upload runs once those have published. A model's external textures are requested that way,
     so its upload (`assets::ModelUpload`: textures, then meshes, then materials) finds them published.
   - *Material files:* the job reads and parses the file, resolves its template and converts its values
@@ -591,6 +593,13 @@ slot; a **request** returns at once and the asset is **published** into its slot
     instance's entities in the frame it adds it loads the model first (`loadModel(id)`, as `aegis-test`'s checks do). An `EntityRef` of a
     prefab that names a member of a model instance it holds stays unmapped while that model is pending (it finds
     nothing).
+  - *Loads (#781):* `load<T>` of a type whose loader has `prepare` runs a request's steps at once: the prepare step,
+    its job's `run` on the calling thread (never behind other requests' jobs), the `request` step, whose assets it
+    finishes first (a material file's textures, a model's external textures), then the upload with no budget. A
+    reload (`AssetCache::reload`) runs the same steps and gives the slot it had the new contents. Neither reports
+    what it made to `takeReadied`: no user saw it pending. A part an upload leaves pending that nothing outside the
+    cache holds is erased instead of failed, so a load or reload of a model leaves no slot for a part its import lacks.
+    `AssetLoader::load` stays for what a prepare step gives no work for (scene files) and for types without one.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
     then reloads. `waitForAssets()` runs `update()` until no job is in flight. `Engine::loadScene` returns once the

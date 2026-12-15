@@ -142,7 +142,6 @@ public:
         m_cache.declare<assets::Model>();
         const auto registered = std::array{
             m_cache.registerLoader<assets::Material>({
-                .load = [this](AssetId id) { return loadMaterial(id); },
                 .prepare = [this](AssetId id) { return requestMaterial(id); },
                 .fallback = [this](AssetId) { return fallbackMaterial(); },
             }),
@@ -313,7 +312,7 @@ private:
     // The loaders of the types without GPU objects, which load with or without a device.
     auto audioClipLoader() -> AssetLoader<assets::AudioClip>
     {
-        return { .load = [this](AssetId id) { return loadAudioClip(id); }, .prepare = [this](AssetId id) { return requestAudioClip(id); } };
+        return { .prepare = [this](AssetId id) { return requestAudioClip(id); } };
     }
     auto collisionMeshLoader() -> AssetLoader<assets::CollisionMesh>
     {
@@ -332,17 +331,11 @@ private:
 
     // The loader of T, a part of a model file whose parts of 'type' it loads from ('what' names one in messages, with
     // its article), made by 'prepare' from the model's import (the import cache's entry if there is one): no device,
-    // and none of the model's GPU parts are made. A request prepares it in a job.
+    // and none of the model's GPU parts are made. A load or a request prepares it in a job.
     template<class T, class Prepare>
     auto modelPartLoader(std::string_view type, std::string_view what, Prepare prepare) -> AssetLoader<T>
     {
         return {
-            .load = [this, type, what, prepare](AssetId id) -> Loaded<T> {
-                const auto source = modelPartSource(id, type, what);
-                if (!source)
-                    return std::unexpected{ source.error() };
-                return prepare(*source);
-            },
             .prepare = [this, type, what, prepare](AssetId id) -> std::expected<AssetJob<T>, std::string> {
                 auto source = modelPartSource(id, type, what);
                 if (!source)
@@ -464,17 +457,6 @@ private:
         return *found;
     }
 
-    // A request of a part of a model file (a mesh, a material or an embedded texture) requests its model, whose request
-    // reserves its parts' slots and whose upload fills them (AssetLoaderContext::requestPart).
-    auto requestOwner(AssetId id) -> void
-    {
-        const auto* entry = m_store->find(id);
-        if (!entry || entry->key.empty())
-            return;
-        if (const auto owner = m_store->find(entry->root, entry->path))
-            (void)m_cache.request<assets::Model>(*owner);
-    }
-
     // A material file's request reads and converts the file in its job; its upload requests the textures the file names
     // and waits until they have published, so the material is never published with some of them missing. A part of a
     // model file requests its model (requestPart).
@@ -482,7 +464,7 @@ private:
     {
         const auto* found = m_store->find(id);
         if (!found || !isMaterialFile(*found))
-            return loaders().requestPart<assets::Material>(id);
+            return loaders().requestPart<assets::Material>(id, "material");
         return AssetJob<assets::Material>{
             .run = [this, id, entry = *found, pbrTemplate = m_gpu.templates.pbr]() -> std::expected<AssetUpload<assets::Material>, std::string> {
                 auto prepared = prepareMaterialFile(*m_store, entry, pbrTemplate);
@@ -535,20 +517,6 @@ private:
         };
     }
 
-    // Loads the model file the part 'id' belongs to, which fills the slots of all its parts (AssetLoaderContext::loadPart).
-    auto loadOwner(AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>
-    {
-        const auto* found = m_store->find(id);
-        if (!found)
-            return std::unexpected{ "no asset has this ID" };
-        const auto entry = *found; // Loading the model may move the database's entries
-        if (entry.key.empty())
-            return std::unexpected{ std::format("it is a file, not a {}", what) };
-        if (const auto owner = m_store->find(entry.root, entry.path))
-            m_cache.load<assets::Model>(*owner);
-        return entry;
-    }
-
     // Whether a part's slot has its contents: while a reload runs, only the parts its model's new load filled.
     [[nodiscard]] auto partFilled(AssetId id) const -> bool
     {
@@ -557,28 +525,8 @@ private:
 
     [[nodiscard]] auto loaders() -> AssetLoaderContext { return AssetLoaderContext{ *this, m_cache }; }
 
-    auto loadMaterial(AssetId id) -> Loaded<assets::Material>
-    {
-        const auto* entry = m_store->find(id);
-        if (entry && isMaterialFile(*entry))
-            return loadMaterialFile(*entry); // A copy: its textures may load a model, which moves the database's entries
-        return loaders().loadPart<assets::Material>(id, "material");
-    }
-
-    // The file's bytes come from the import cache unchanged and are decoded into memory on every load.
-    auto loadAudioClip(AssetId id) -> Loaded<assets::AudioClip>
-    {
-        const auto entry = fileEntry(id, "audio", "an audio file");
-        if (!entry)
-            return std::unexpected{ entry.error() };
-
-        auto clip = prepareAudioClip(*entry);
-        if (!clip)
-            return std::unexpected{ std::move(clip.error()) };
-        return uploadAudioClip(std::move(*clip));
-    }
-
-    // The whole load of the audio file 'entry': a clip has no GPU objects.
+    // The whole load of the audio file 'entry': a clip has no GPU objects. The file's bytes come from the import cache
+    // unchanged and are decoded into memory on every load.
     auto prepareAudioClip(const assets::AssetEntry& entry) const -> Prepared<std::shared_ptr<assets::AudioClip>>
     {
         auto loaded = m_store->loadAudio(entry);
@@ -794,18 +742,10 @@ private:
         return sharedScene(std::move(*scene));
     }
 
-    // A material file: the template's parameters with the file's values. A bad file, an unknown template or a
-    // value the template's parameter cannot take fails the whole material (the checker fallback).
-    auto loadMaterialFile(assets::AssetEntry entry) -> Loaded<assets::Material>
-    {
-        auto prepared = prepareMaterialFile(*m_store, entry, m_gpu.templates.pbr);
-        if (!prepared)
-            return std::unexpected{ std::move(prepared.error()) };
-        return uploadMaterialFile(entry, *prepared);
-    }
-
     // The material file 'entry' of 'store', read and converted for its template, 'pbrTemplate' being the PBR template
-    // (detail::prepareMaterialFile). It loads no texture and calls no device, so it can run on a worker.
+    // (detail::prepareMaterialFile): the template's parameters with the file's values. A bad file, an unknown template
+    // or a value the template's parameter cannot take fails the whole material (the checker fallback). It loads no
+    // texture and calls no device, so it can run on a worker.
     static auto prepareMaterialFile(const assets::AssetStore& store, const assets::AssetEntry& entry,
         std::shared_ptr<const assets::MaterialTemplate> pbrTemplate) -> Prepared<detail::PreparedMaterialFile>
     {
@@ -823,8 +763,8 @@ private:
         return std::move(*prepared);
     }
 
-    // Creates the material of a prepared material file. Its textures load by their IDs (the checker if one failed); a
-    // request published them already.
+    // Creates the material of a prepared material file. Its textures are the ones its request step requested, published
+    // by now (the checker if one failed).
     auto uploadMaterialFile(const assets::AssetEntry& entry, const detail::PreparedMaterialFile& prepared) -> Loaded<assets::Material>
     {
         auto material = assets::Material::create(prepared.materialTemplate);
@@ -833,7 +773,10 @@ private:
             auto value = core::match(
                 parameter.value,
                 [](const assets::MaterialValue& converted) { return converted; },
-                [this](assets::AssetId texture) { return assets::MaterialValue{ m_cache.load<assets::Texture>(texture).shared() }; });
+                [this](assets::AssetId texture) {
+                    const auto published = m_cache.find<assets::Texture>(texture);
+                    return assets::MaterialValue{ published ? published->shared() : nullptr };
+                });
             if (auto set = material->setParameter(parameter.key, std::move(value)); !set)
                 return std::unexpected{ std::format("'{}': line {}: {}", entry.path, parameter.line, assets::describe(set.error())) };
         }
@@ -1142,14 +1085,27 @@ auto AssetLoaderContext::resolveExternalImages(const assets::AssetEntry& entry, 
     assets::resolveExternalImages(m_impl->store(), entry, model);
 }
 
-auto AssetLoaderContext::loadOwner(AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>
+auto AssetLoaderContext::requestOwner(AssetId id, std::string_view what) -> std::expected<PartOwner, std::string>
 {
-    return m_impl->loadOwner(id, what);
+    const auto* found = m_impl->store().find(id);
+    if (!found)
+        return std::unexpected{ "no asset has this ID" };
+    if (found->key.empty())
+        return std::unexpected{ std::format("it is a file, not a {}", what) };
+    PartOwner part{ .path = found->path, .key = found->key, .owner = {} };
+    // Its request may load a model (without a job system), which moves the database's entries
+    if (const auto owner = m_impl->store().find(found->root, found->path))
+        part.owner = *owner;
+    (void)requestModel(part.owner);
+    return part;
 }
 
-auto AssetLoaderContext::requestOwner(AssetId id) -> void
+auto AssetLoaderContext::requestModel(AssetId owner) const -> std::vector<TypedAssetId>
 {
-    m_impl->requestOwner(id);
+    if (!owner.valid())
+        return {};
+    (void)m_cache->request<assets::Model>(owner);
+    return { TypedAssetId::of<assets::Model>(owner) };
 }
 
 auto AssetLoaderContext::partFilled(AssetId id) const -> bool
