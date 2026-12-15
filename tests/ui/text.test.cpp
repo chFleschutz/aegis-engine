@@ -215,6 +215,8 @@ TEST_SUITE("ui::Font")
         // Inter keeps these in an extension lookup (type 9) that wraps pair adjustments
         CHECK(font->kerning(U'A', U'V') == doctest::Approx(-140.0f * interEmScale));
         CHECK(font->kerning(U'T', U'o') == doctest::Approx(-160.0f * interEmScale));
+        // By glyph index, as TextLayout kerns
+        CHECK(font->glyphKerning(font->glyph(U'A').index, font->glyph(U'V').index) == font->kerning(U'A', U'V'));
         const TextLayout layout = TextLayout::create(*font, { .text = "AV", .fontSize = 32.0f });
         CHECK(layout.size.x < (font->glyph(U'A').advance + font->glyph(U'V').advance) * 32.0f);
     }

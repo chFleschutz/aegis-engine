@@ -582,11 +582,16 @@ auto Font::kerning(char32_t left, char32_t right) const -> float
 {
     const int leftIndex = stbtt_FindGlyphIndex(&m_face->info, static_cast<int>(left));
     const int rightIndex = stbtt_FindGlyphIndex(&m_face->info, static_cast<int>(right));
+    return glyphKerning(static_cast<std::uint32_t>(leftIndex), static_cast<std::uint32_t>(rightIndex));
+}
+
+auto Font::glyphKerning(std::uint32_t left, std::uint32_t right) const -> float
+{
     if (m_face->gposKerning)
     {
-        const std::int32_t advance = m_face->gposKerning->advance(static_cast<std::uint16_t>(leftIndex), static_cast<std::uint16_t>(rightIndex));
+        const std::int32_t advance = m_face->gposKerning->advance(static_cast<std::uint16_t>(left), static_cast<std::uint16_t>(right));
         return static_cast<float>(advance) * m_face->emScale;
     }
-    return static_cast<float>(stbtt_GetGlyphKernAdvance(&m_face->info, leftIndex, rightIndex)) * m_face->emScale;
+    return static_cast<float>(stbtt_GetGlyphKernAdvance(&m_face->info, static_cast<int>(left), static_cast<int>(right))) * m_face->emScale;
 }
 }
