@@ -1256,9 +1256,17 @@ private:
             ImGui::SetItemTooltip("Give the selected controls an anchor preset, keeping them where a canvas shows them (or their offsets, where none does)");
         if (!ImGui::BeginPopup("##anchorPresets"))
             return;
-        if (const auto preset = drawAnchorPresets(active.anchors()); preset && !controls.empty())
+        if (controls.empty())
         {
-            if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document.asset(), controls, *preset, shownRectsOnCanvas(editor, document.asset())); !anchored)
+            ImGui::CloseCurrentPopup(); // The selection changed under it
+            ImGui::EndPopup();
+            return;
+        }
+        if (const auto preset = drawAnchorPresets(active.anchors()))
+        {
+            // A canvas that doesn't show the document's edits yet (published at the end of the frame) keeps the offsets
+            const auto shown = document.unpublished() ? FindShownRect{} : shownRectsOnCanvas(editor, document.asset());
+            if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document.asset(), controls, *preset, shown); !anchored)
                 log::warn("Cannot anchor the controls in '{}': {}", document.fileName(), describe(anchored.error()));
             ImGui::CloseCurrentPopup();
         }

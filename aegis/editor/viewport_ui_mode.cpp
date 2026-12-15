@@ -423,7 +423,9 @@ void Viewport::drawAnchorsButton(EditorContext& editor, FrameContext& frame)
     if (controls.empty())
         ImGui::SetItemTooltip("Anchors: select a control its parent places by its anchors (not the root, nor a container's child)");
     else
-        ImGui::SetItemTooltip("Anchors: give the selected controls an anchor preset; each stays where it is on the canvas");
+        ImGui::SetItemTooltip("%s", laidOut(canvas ? canvas->tree() : nullptr)
+                                        ? "Anchors: give the selected controls an anchor preset; each stays where it is on the canvas"
+                                        : "Anchors: give the selected controls an anchor preset; the canvas is not laid out, so their offsets stay");
     if (!ImGui::BeginPopup("##anchors"))
         return;
     if (controls.empty())
@@ -436,8 +438,10 @@ void Viewport::drawAnchorsButton(EditorContext& editor, FrameContext& frame)
     const auto* activeControl = active ? edited->tree().find(*active) : nullptr;
     if (const auto preset = drawAnchorPresets(activeControl ? std::optional{ activeControl->anchors() } : std::nullopt))
     {
-        // Each keeps the rectangle its canvas shows, as last laid out; a canvas not laid out keeps the offsets
-        if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document, controls, *preset, shownRects(canvas ? canvas->tree() : nullptr)); !anchored)
+        // Each keeps the rectangle its canvas shows, as last laid out; a canvas not laid out, or one that doesn't show the
+        // document's edits yet (published at the end of the frame), keeps the offsets
+        const auto shown = edited->unpublished() ? FindShownRect{} : shownRects(canvas ? canvas->tree() : nullptr);
+        if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document, controls, *preset, shown); !anchored)
             log::warn("Cannot anchor the controls in '{}': {}", edited->fileName(), describe(anchored.error()));
         ImGui::CloseCurrentPopup();
     }

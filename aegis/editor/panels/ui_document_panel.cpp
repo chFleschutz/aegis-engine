@@ -171,11 +171,12 @@ private:
             m_typeDragged = false;
             return;
         }
-        // A type dragged out of the list (onto the viewport) closes it once dropped
+        // A type dragged out of the list (onto the viewport) closes it once dropped there; one let go over the list keeps it
         if (m_typeDragged && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
         {
             m_typeDragged = false;
-            ImGui::CloseCurrentPopup();
+            if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+                ImGui::CloseCurrentPopup();
         }
         const auto& selection = editor.controlSelection();
         const auto active = selection.document() == document.asset() ? selection.active() : std::nullopt;
