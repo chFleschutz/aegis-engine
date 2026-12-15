@@ -57,10 +57,11 @@ add_subdirectory(world)
 # exits non-zero on any failed check or validation error. aegis-test returns 77 when the device lacks a
 # feature the run needs, which CTest reports as skipped. Extra LABELS name that feature (`mesh-shaders`), or
 # `long` for a run that takes 40 s or more on lavapipe: CI runs those in their own shard (tests/README.md).
-# The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel.
-set(AEGIS_TEST_SKIP_RETURN_CODE 77) # Keep in step with tests/device/test.cppm
+# The `gpu` resource lock keeps device runs from overlapping when ctest runs tests in parallel. Callable from any
+# directory (aegis_add_game's golden tests), so it reads no variable of this one.
 function(aegis_add_device_test name)
     cmake_parse_arguments(T "" "" "ARGS;LABELS" ${ARGN})
+    set(skip_return_code 77) # Keep in step with tests/device/test.cppm
     add_test(NAME ${name} COMMAND aegis-test ${T_ARGS})
     set_tests_properties(
         ${name}
@@ -68,7 +69,7 @@ function(aegis_add_device_test name)
             LABELS "device;${T_LABELS}"
             RESOURCE_LOCK gpu
             TIMEOUT 300
-            SKIP_RETURN_CODE ${AEGIS_TEST_SKIP_RETURN_CODE}
+            SKIP_RETURN_CODE ${skip_return_code}
     )
 endfunction()
 

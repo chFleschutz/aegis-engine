@@ -23,6 +23,10 @@
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
+# their last frame to <build>/screenshots/<test>.png; in a Debug build each has a golden test, <test>-golden, when the
+# engine has its reference image (tests/device/golden/game-<name>.png, game-<name>-editor.png; tests/README.md,
+# "Reference images").
 # Writes <build>/<name>-resources/<name>.rc from the project file of 'project' (see aegis_add_game) and sets 'out_rc' to
 # it, or to nothing when the file names neither an icon nor an "a.b.c[.d]" version. With an icon it also adds
 # <name>-icon, the target that builds the .ico the .rc names.
@@ -178,6 +182,8 @@ function(aegis_add_game name)
     # pixels, and on lavapipe (CI) the run time grows with them. They load compiled shaders, so they exist only when those are built.
     if(AEGIS_BUILD_TESTS AND TARGET compile_shaders)
         string(TOLOWER ${name} lowered)
+        set(screenshots "${PROJECT_BINARY_DIR}/screenshots")
+        file(MAKE_DIRECTORY "${screenshots}")
         set(args
             --headless
             --frames
@@ -187,11 +193,19 @@ function(aegis_add_game name)
             --height
             360
         )
+        # The smoke test, the one the game's reference image is compared with, keeps its last frame
         if(G_SCENES)
+            list(GET G_SCENES 0 first)
+            cmake_path(GET first STEM stem)
+            string(TOLOWER "game-${lowered}-${stem}" smoke_test)
             foreach(scene IN LISTS G_SCENES)
                 cmake_path(GET scene STEM stem)
                 string(TOLOWER "game-${lowered}-${stem}" test)
-                add_test(NAME ${test} COMMAND ${name} ${args} --scene ${scene})
+                set(test_args ${args} --scene ${scene})
+                if(test STREQUAL smoke_test)
+                    list(APPEND test_args --screenshot "${screenshots}/${test}.png")
+                endif()
+                add_test(NAME ${test} COMMAND ${name} ${test_args})
                 set_tests_properties(
                     ${test}
                     PROPERTIES
@@ -202,9 +216,13 @@ function(aegis_add_game name)
                 )
             endforeach()
         else()
-            add_test(NAME game-${lowered} COMMAND ${name} ${args})
+            set(smoke_test game-${lowered})
+            add_test(
+                NAME ${smoke_test}
+                COMMAND ${name} ${args} --screenshot "${screenshots}/${smoke_test}.png"
+            )
             set_tests_properties(
-                game-${lowered}
+                ${smoke_test}
                 PROPERTIES
                     LABELS "device;game"
                     RESOURCE_LOCK gpu
@@ -230,10 +248,8 @@ function(aegis_add_game name)
             720
         )
         if(G_SCENES)
-            list(GET G_SCENES 0 first)
             list(APPEND editor_args --scene ${first})
         endif()
-        file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/screenshots")
         # A game with SCENES loads its first scene under the editor, which is slow on a software driver: each of these
         # takes ~50 s on lavapipe, against ~10 s without a scene. They run the same editor state as the twins of a
         # game without SCENES (Template), so they get the label `slow` and CI's lavapipe games shard skips them
@@ -257,6 +273,9 @@ function(aegis_add_game name)
                 if(G_EDITOR_SELECT)
                     list(APPEND variant_args --editor-select "${G_EDITOR_SELECT}")
                 endif()
+            elseif(variant STREQUAL "-default")
+                # The game's editor reference image: the status bar's frame rate and times change every run
+                list(APPEND variant_args --editor-no-timings)
             elseif(variant STREQUAL "-play")
                 list(APPEND variant_args --editor-play)
             elseif(variant STREQUAL "-play-stop")
@@ -272,8 +291,7 @@ function(aegis_add_game name)
             add_test(
                 NAME ${editor_test}
                 COMMAND
-                    ${name}-Editor ${variant_args} --screenshot
-                    "${PROJECT_BINARY_DIR}/screenshots/${editor_test}.png"
+                    ${name}-Editor ${variant_args} --screenshot "${screenshots}/${editor_test}.png"
             )
             set(editor_labels "device;game;editor")
             if(G_SCENES AND variant IN_LIST scene_duplicate_variants)
@@ -288,6 +306,42 @@ function(aegis_add_game name)
                     FAIL_REGULAR_EXPRESSION "Failed to load;play never stopped"
             )
         endforeach()
+        # The reference images (aegis_add_golden_test, Debug only): aegis-test compares the screenshot the run saved, which
+        # the fixture runs first, so `ctest -L golden` runs both. Not labelled `game`, so CI's lavapipe games shard
+        # (-L game) leaves them out.
+        if(COMMAND aegis_add_golden_test)
+            cmake_path(
+                SET golden
+                NORMALIZE
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/device/golden"
+            )
+            set(run_tests ${smoke_test} game-${lowered}-editor-default)
+            set(references game-${lowered}.png game-${lowered}-editor.png)
+            # A reference added or deleted later adds or drops its test at the next build, which configures again
+            list(TRANSFORM references PREPEND "${golden}/" OUTPUT_VARIABLE reference_paths)
+            file(GLOB present CONFIGURE_DEPENDS ${reference_paths})
+            foreach(run_test reference IN ZIP_LISTS run_tests references)
+                if(NOT "${golden}/${reference}" IN_LIST present)
+                    continue()
+                endif()
+                aegis_add_golden_test(
+                    ${run_test}-golden
+                    REFERENCE ${reference}
+                    ARGS --image "${screenshots}/${run_test}.png"
+                )
+                if(TEST ${run_test}-golden)
+                    set_tests_properties(
+                        ${run_test}
+                        PROPERTIES FIXTURES_SETUP ${run_test}-screenshot
+                    )
+                    set_tests_properties(
+                        ${run_test}-golden
+                        PROPERTIES FIXTURES_REQUIRED ${run_test}-screenshot
+                    )
+                endif()
+            endforeach()
+        endif()
+
         # During play the editor's statistics must count the play world: the check adds an instance that draws nothing
         # to it (StatisticsCheck), so it needs a scene with a mesh. It logs a failure, also when it never ran.
         if(G_SCENES)

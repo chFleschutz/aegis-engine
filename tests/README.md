@@ -91,6 +91,20 @@ with the same arguments the test uses plus `--screenshot` (arguments are in `tes
 (triangle: `--headless --frames 120`; GPU-driven: `--headless --gpu-driven --frames 120 --no-overlay`),
 look at the image, and commit it with the change.
 
+A game's reference images (`tests/device/golden/game-<name>.png` and `game-<name>-editor.png`, today `Template`'s)
+check what a game and its editor draw: `aegis_add_game` (`cmake/AegisGame.cmake`) gives the game's smoke test
+(`game-<name>`, or `game-<name>-<first scene>` with `SCENES`) and its `game-<name>-editor-default` run a `--screenshot`
+in `<build>/screenshots/`, and with the reference there a golden test `<test>-golden`, which compares that screenshot
+with `aegis-test --image <png> --compare <reference>` (no device). A fixture runs the game first, so `ctest -L golden`
+runs both; the golden test is not labelled `game`, so the lavapipe games shard leaves it out. A headless game run
+waits for its startup assets (`games/README.md`), and `--editor-no-timings` leaves the status bar's frame rate and
+times out, so both repeat exactly. To regenerate one, run its test on `windows-clang-debug`
+(`ctest --preset windows-clang-debug -R "^game-template$"`), look at the screenshot and copy it over the reference
+(`build/windows-clang-debug/screenshots/game-template.png` to `tests/device/golden/game-template.png`; the editor's
+`game-template-editor-default.png` to `game-template-editor.png`). A game without a reference gets no golden test;
+adding or deleting one takes effect at the next build. Only games in the engine's tree have references: `Examples`'
+scenes change with the samples.
+
 A reference can also come from another run of the same build, which then runs on lavapipe too: a CTest fixture pair
 (`FIXTURES_SETUP` / `FIXTURES_REQUIRED`) renders one way into a PNG in the build folder, then the other way against it.
 `aegis-test-scene-lights-clustered-*` checks clustered light culling against the loop over every light
