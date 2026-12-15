@@ -10,6 +10,7 @@ target_link_libraries(
         aegis-ui # The controls UI mode picks and drags (Viewport)
     PRIVATE
         aegis-asset-library # The inspector's asset slots
+        aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets
         aegis-core
         aegis-math
