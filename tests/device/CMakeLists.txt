@@ -6,6 +6,7 @@ target_sources(
     PRIVATE
         main.cpp
         harness.cpp
+        loaders.cpp
         checks/assets.cpp
         checks/canvas.cpp
         checks/depth_pyramid.cpp

@@ -87,6 +87,14 @@ auto imported() -> assets::ModelData
     return std::move(*model);
 }
 
+// A store with no files and no import cache, so it makes an embedded image's texture data each time.
+auto uncachedStore() -> std::unique_ptr<ProjectStore>
+{
+    auto opened = ProjectStore::open({});
+    REQUIRE(opened);
+    return std::move(*opened);
+}
+
 // A folder with the triangle model and an import cache folder, removed on destruction, and a development store of
 // that cache (with no roots: Loader::prepare reads only its embedded textures).
 struct Fixture
@@ -136,7 +144,7 @@ TEST_SUITE("assets::Loader::prepare")
 {
     TEST_CASE("without an import cache an embedded image's texture data is made from its decoded pixels")
     {
-        const auto prepared = Loader::prepare(imported(), nullptr);
+        const auto prepared = Loader::prepare(imported(), *uncachedStore());
         REQUIRE(prepared.has_value());
         CHECK(prepared->model.images.size() == 2);
         checkEmbedded(*prepared);
@@ -145,13 +153,13 @@ TEST_SUITE("assets::Loader::prepare")
     TEST_CASE("with an import cache an embedded image's texture data is its texture entry")
     {
         const Fixture fixture;
-        const auto prepared = Loader::prepare(imported(), fixture.store.get());
+        const auto prepared = Loader::prepare(imported(), *fixture.store);
         REQUIRE(prepared.has_value());
         checkEmbedded(*prepared);
         const auto& image = prepared->model.images[0];
         CHECK(std::filesystem::exists(fixture.cache.textureEntryDirectory(image.encoded, { .name = image.name, .srgb = true })));
 
-        const auto uncached = Loader::prepare(imported(), nullptr);
+        const auto uncached = Loader::prepare(imported(), *uncachedStore());
         REQUIRE(uncached.has_value());
         CHECK(*prepared->textures[0] == *uncached->textures[0]);
     }
@@ -166,10 +174,10 @@ TEST_SUITE("assets::Loader::prepare")
         REQUIRE(cached->model.images.size() == 2);
         REQUIRE(cached->model.images[0].data.pixels.empty());
 
-        const auto prepared = Loader::prepare(std::move(cached->model), fixture.store.get());
+        const auto prepared = Loader::prepare(std::move(cached->model), *fixture.store);
         REQUIRE(prepared.has_value());
         checkEmbedded(*prepared);
-        const auto uncached = Loader::prepare(imported(), nullptr);
+        const auto uncached = Loader::prepare(imported(), *uncachedStore());
         REQUIRE(uncached.has_value());
         CHECK(*prepared->textures[0] == *uncached->textures[0]);
     }

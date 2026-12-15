@@ -4,9 +4,11 @@
 export module aegis.test;
 
 import std;
+import aegis.assets;
 import aegis.engine;
 import aegis.platform;
 import aegis.render_graph;
+import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
 
@@ -284,6 +286,15 @@ namespace aegis::test
 // harness.cpp: Engine::create with what a game's launcher gives it: the development store (openProjectStore) and the
 // project file of desc.project (the sample project's for an empty one).
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
+// loaders.cpp: loads by path, decoded here (the runtime libraries have no decoder). A model file with its embedded and
+// external images (Loader::Desc::externalTexture's default reads an external image from the model's folder, with the
+// usage its materials imply; one that cannot be read is logged and left out); an image file as an RGBA8 texture with
+// a full mip chain (sRGB for color data); a Radiance .hdr as an environment (Ibl::cubeFromEquirectangular).
+auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& path) -> std::expected<assets::Model, assets::Error>;
+auto loadTextureFile(rhi::Device& device, const std::filesystem::path& path, bool srgb)
+    -> std::expected<std::shared_ptr<assets::Texture>, assets::Error>;
+auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
+    -> std::expected<std::shared_ptr<assets::Environment>, std::string>;
 // checks/offscreen.cpp: --compare, for the triangle and the scene. 'pixels' is the last frame, RGBA8.
 auto compareToReference(const Options& options, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>;
 // checks/offscreen.cpp: writes 'pixels' (RGBA8) as a PNG, for --screenshot.

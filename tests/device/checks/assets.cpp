@@ -186,7 +186,7 @@ auto Harness::verifyAssets() -> std::expected<void, std::string>
         std::array<std::shared_ptr<assets::Material>, 2> defaultMaterials;
         for (auto& slot : defaultMaterials)
         {
-            auto cube = assets::Loader::load(loaderDesc, paths::projectContent(paths::project()) / "models/basic/cube.obj");
+            auto cube = loadModel(loaderDesc, paths::projectContent(paths::project()) / "models/basic/cube.obj");
             if (!cube)
                 return std::unexpected{ std::format("Loading cube.obj: {}", assets::describe(cube.error())) };
             slot = cube->meshes.at(0).primitives.at(0).material.shared();
