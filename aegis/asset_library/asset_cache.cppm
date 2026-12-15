@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 export module aegis.asset_library:asset_cache;
 
 import std;
@@ -19,7 +23,8 @@ export namespace aegis
 template<class T>
 using Loaded = std::expected<std::shared_ptr<T>, std::string>;
 
-/// @brief The main thread's part of a background load (AssetJob::run gives it): what publishes the asset.
+/// @brief The main thread's part of a background load (AssetJob::run gives it, or AssetJob::upload is it): what
+///        publishes the asset.
 template<class T>
 struct AssetUpload
 {
@@ -45,6 +50,10 @@ struct AssetJob
     ///        prepare step read. It must not call the device or touch a slot, the asset database or the profiler
     ///        (docs/adr/0014-main-thread-owns-the-device.md). Empty: the request starts no job (see AssetLoader::prepare).
     std::function<std::expected<AssetUpload<T>, std::string>()> run;
+    /// @brief The upload of a request with no CPU work (a model file's scene, built from its model), instead of 'run':
+    ///        the request starts no job and its upload waits in the queue as if a job had given it. At most one of 'run'
+    ///        and 'upload' is set.
+    std::optional<AssetUpload<T>> upload;
     /// @brief Other slots, reserved pending by the prepare step, that the upload fills (a model's parts). Those it
     ///        leaves pending fail with their loader's fallback once it published.
     std::vector<TypedAssetId> fills;
@@ -60,7 +69,7 @@ struct AssetLoader
     std::function<std::expected<std::shared_ptr<T>, std::string>(assets::AssetId id)> load;
     /// @brief Starts a background load of 'id' for a request (AssetCache::request), on the main thread: it reads what
     ///        the job needs (copies of database entries), may request or reserve other assets, and gives the job, or why
-    ///        'id' cannot load (a failed slot with the fallback). A job without a run step starts nothing: the request
+    ///        'id' cannot load (a failed slot with the fallback). A job without a run or upload step starts nothing: the request
     ///        returns the slot of 'id' if the prepare step reserved it (a part, which its model's request reserves and
     ///        its upload fills), and otherwise loads 'id' synchronously. Empty: a request loads synchronously, as load.
     std::function<std::expected<AssetJob<T>, std::string>(assets::AssetId id)> prepare;
@@ -236,7 +245,8 @@ public:
 
     /// @brief Requests the asset 'id' names as a T: returns at once. A known ID gives its slot as it is. An unknown one,
     ///        with a job system and a loader with a prepare step, gets a Pending slot, and the prepare step's job runs on a
-    ///        worker (one per type and ID); update() publishes it. A prepare step that fails gives a failed slot, with the
+    ///        worker (one per type and ID), or its upload waits without a job (AssetJob::upload); update() publishes it.
+    ///        A prepare step that fails gives a failed slot, with the
     ///        fallback. Without a job system or a prepare step, it is load.
     template<Asset T>
     auto request(assets::AssetId id) -> assets::AssetRef<T>
@@ -256,7 +266,7 @@ public:
             auto fallback = loader->fallback ? loader->fallback(id) : nullptr;
             return fail<T>(id, std::move(job.error()), std::move(fallback), loader->logFailures);
         }
-        if (!job->run)
+        if (!job->run && !job->upload)
             return load<T>(id);
         return start<T>(id, loader, std::move(*job));
     }
@@ -407,7 +417,7 @@ private:
     template<Asset T>
     friend class TypedPendingLoad; // Fills or fails the slot of its asset
 
-    // Starts the job of a request of 'id' as a T, on a new Pending slot.
+    // Starts a request of 'id' as a T on a new Pending slot: its job, or its upload at once (AssetJob::upload).
     template<Asset T>
     auto start(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job) -> assets::AssetRef<T>
     {
@@ -424,11 +434,21 @@ private:
                 load->held.push_back(std::move(filled));
             }
         }
-        // What the job logs is about 'id', on a worker or on a thread that runs it while it waits
-        load->job = m_queue.jobs()->submit([result, id, run = std::move(job.run)] {
-            const log::SubjectScope subject{ log::Subject::asset(id.value) };
-            *result = run();
-        });
+        assert((!job.run || !job.upload) && "An asset job has a run step or an upload, not both");
+        if (job.upload)
+        {
+            // No CPU work: prepared at once, with a handle that is done
+            *result = std::move(*job.upload);
+            load->state = PendingLoad::State::Prepared;
+        }
+        else
+        {
+            // What the job logs is about 'id', on a worker or on a thread that runs it while it waits
+            load->job = m_queue.jobs()->submit([result, id, run = std::move(job.run)] {
+                const log::SubjectScope subject{ log::Subject::asset(id.value) };
+                *result = run();
+            });
+        }
         m_queue.push(std::move(load));
         return assets::AssetRef<T>{ id, slot };
     }

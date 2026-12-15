@@ -72,7 +72,7 @@ public:
     /// @brief The job system the loads' jobs run on, or null.
     [[nodiscard]] auto jobs() const -> core::JobSystem* { return m_jobs; }
 
-    /// @brief Puts a request at the end of the queue: its job is submitted, or it is Prepared without one.
+    /// @brief Puts a request at the end of the queue: Running with its job submitted, or Prepared without a job.
     auto push(std::shared_ptr<PendingLoad> load) -> void;
 
     /// @brief AssetCache::update: publishes or drops the loads whose jobs finished.
