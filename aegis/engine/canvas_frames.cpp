@@ -12,8 +12,23 @@ import :canvas_frames;
 
 namespace aegis
 {
-auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::ViewPlan& views, rhi::Extent2D output, float contentScale)
-    -> const ui::CanvasFrame&
+auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view gameView) -> std::vector<std::uint32_t>
+{
+    std::vector<std::uint32_t> order;
+    const auto all = views.views();
+    for (std::uint32_t index = 0; index < all.size(); ++index)
+    {
+        if (all[index].kind == render_passes::ViewKind::Main)
+            order.push_back(index);
+    }
+    const auto game = std::ranges::find_if(order, [&](std::uint32_t index) { return all[index].name == gameView; });
+    if (game != order.end())
+        std::ranges::rotate(game, game + 1, order.end());
+    return order;
+}
+
+auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::ViewPlan& views, std::string_view gameView, rhi::Extent2D output,
+    float contentScale) -> const ui::CanvasFrame&
 {
     m_frame.views.clear();
     m_frame.textures.clear();
@@ -35,17 +50,14 @@ auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::V
         return m_frame;
     std::ranges::sort(shown, {}, [](const Shown& each) { return std::pair{ each.sortOrder, each.entity }; });
 
-    const auto all = views.views();
-    for (std::uint32_t index = 0; index < all.size(); ++index)
+    for (const auto index : canvasLayoutOrder(views, gameView))
     {
-        if (all[index].kind != render_passes::ViewKind::Main)
-            continue;
-        const auto extent = all[index].extent.value_or(output);
+        const auto extent = views.view(index).extent.value_or(output);
         const math::Float2 size{ static_cast<float>(extent.x), static_cast<float>(extent.y) };
         auto& lists = m_frame.views[index];
         for (const auto& canvas : shown)
         {
-            // Laid out per view, so each view draws the tree at its own extent
+            // Laid out per view, so each view draws the tree at its own extent; the game view's layout stays for input
             canvas.tree->layout(size, contentScale);
             auto& list = nextList();
             canvas.tree->draw(list);
