@@ -19,7 +19,9 @@ struct Message
     std::string text;
 };
 
-// Emits a Hit{ base + update } in every update and records the damages it read, per update
+// Emits a Hit{ base + update } in every update and records the damages it read, per update. The tag makes distinct
+// types, one per system a world holds.
+template<int Tag>
 struct Pinger : aegis::world::System
 {
     Pinger(int base, std::vector<std::vector<int>>& log) :
@@ -107,8 +109,8 @@ TEST_SUITE("world::World events")
         std::vector<std::vector<int>> first;
         std::vector<std::vector<int>> second;
         World world;
-        world.addSystem<Pinger>(10, first);
-        world.addSystem<Pinger>(20, second);
+        world.addSystem<Pinger<0>>(10, first);
+        world.addSystem<Pinger<1>>(20, second);
 
         world.update(0.016f);
         world.update(0.016f);

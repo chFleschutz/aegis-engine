@@ -425,20 +425,16 @@ auto Worlds::destroy(world::World& world) -> void
 
 auto Worlds::reset(world::World& world) -> void
 {
-    auto& found = entry(world);
+    [[maybe_unused]] const auto& found = entry(world); // Asserts the world is one of these
     world.reset();
     m_setup(world);
-    found.begun = false;
 }
 
 auto Worlds::update(world::World& world, float deltaSeconds, world::UpdateMode mode) -> void
 {
-    auto& found = entry(world);
-    if (!found.begun)
-    {
+    [[maybe_unused]] const auto& found = entry(world); // Asserts the world is one of these
+    if (!world.begun())
         world.begin(mode);
-        found.begun = true;
-    }
     world.update(deltaSeconds, mode);
 }
 

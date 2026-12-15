@@ -35,7 +35,12 @@ public:
 
     /// @brief Starts listening for destroyed entities, to end their scripts
     void onAttach(world::Registry& registry) override;
-    void onDetach(world::Registry& registry) override { registry.removeDestroyListener(this); }
+    /// @brief Ends the running scripts (onDestroy) and stops listening
+    void onDetach(world::Registry& registry) override
+    {
+        destroyAll(registry);
+        registry.removeDestroyListener(this);
+    }
 
     /// @brief Creates the scripts that exist when the scene begins
     void onBegin(world::Registry& registry) override { run(registry, 0.0f, Hook::None); }
@@ -43,8 +48,6 @@ public:
     void onFixedUpdate(world::Registry& registry, float stepSeconds) override { run(registry, stepSeconds, Hook::FixedUpdate); }
 
     void onUpdate(world::Registry& registry, float deltaSeconds) override { run(registry, deltaSeconds, Hook::Update); }
-
-    void onReset(world::Registry& registry) override { destroyAll(registry); }
 
 private:
     /// @brief What run calls on every script after creating the ones that need it

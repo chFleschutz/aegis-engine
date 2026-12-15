@@ -337,14 +337,14 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK_FALSE(physics::setGravity(registry, { 0.0f, 0.0f, -1.0f }));
     }
 
-    TEST_CASE("removes every body when the world is reset")
+    TEST_CASE("removes every body when the entities are cleared")
     {
         Fixture fixture;
         fixture.addFloor();
         fixture.world.begin();
         REQUIRE(fixture.system().bodyCount() == 1);
         auto& system = fixture.system();
-        fixture.registry().clear(); // What World::reset does, before the systems go
+        fixture.registry().clear(); // Each Collider's destroy signal removes its body
         CHECK(system.bodyCount() == 0);
     }
 }
