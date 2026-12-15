@@ -97,7 +97,8 @@ struct Options
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
-                                // --compare checks the last timed run's last frame
+                                // --compare checks the last timed run's last frame, and the frame its pause menu shows in
+                                // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.

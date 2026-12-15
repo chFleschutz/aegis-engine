@@ -565,6 +565,9 @@ public:
     /// @brief The last frame's image of the view 'name' (FrameContext::views) as RGBA8 rows, its "Final" rounded,
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
     [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>;
+    /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
+    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
+    [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
 
     /// @brief Replaces the shell (GameShell by default), such as with the editor (editor::EditorShell). Call it
     ///        before run().
