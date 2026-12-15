@@ -8,6 +8,12 @@ import :forces;
 import :layers;
 import :queries;
 
+namespace aegis::physics
+{
+// How the free functions (queries, forces and gravity) reach a PhysicsSystem's simulation
+struct SystemAccess;
+}
+
 export namespace aegis::physics
 {
 /// @brief Simulates a world's rigid bodies and characters with Jolt Physics: one Jolt physics system per world, stepped
@@ -41,7 +47,8 @@ export namespace aegis::physics
 ///   again, and the body comes once the mesh is ready (or the warning, if it failed).
 /// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
 ///   was made with: two bodies collide when at least one moves and their layers collide.
-/// @note It makes itself the registry's context (world::Registry::setContext), where the engine's other code finds it.
+/// @note It makes itself the registry's context (world::Registry::setContext), where the free functions find it:
+///       raycast, overlapSphere and overlapBox (queries), the velocity and force functions, gravity and setGravity.
 class PhysicsSystem : public world::System
 {
 public:
@@ -73,10 +80,6 @@ public:
     ///       starts from its Transform.
     void onSnapshot(world::Registry& registry) override;
 
-    [[nodiscard]] auto gravity() const -> math::Float3;
-    /// @brief The world's gravity in m/s², DEFAULT_GRAVITY unless changed; takes effect at the next step
-    void setGravity(const math::Float3& gravity);
-
     /// @brief The number of bodies in the simulation, static ones included
     [[nodiscard]] auto bodyCount() const -> std::size_t;
     /// @brief Whether the entity has a body (a character's inner body doesn't count)
@@ -86,33 +89,9 @@ public:
     /// @brief The collision layers it was made with
     [[nodiscard]] auto collisionLayers() const -> const CollisionLayers&;
 
-    /// @brief physics::raycast on this world's bodies
-    [[nodiscard]] auto raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers = LayerMask::all()) const
-        -> std::optional<RayHit>;
-    /// @brief physics::overlapSphere on this world's bodies
-    [[nodiscard]] auto overlapSphere(const math::Float3& center, float radius, world::Entity ignore, LayerMask layers = LayerMask::all()) const -> std::vector<world::Entity>;
-    /// @brief physics::overlapBox on this world's bodies
-    [[nodiscard]] auto overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
-        LayerMask layers = LayerMask::all()) const -> std::vector<world::Entity>;
-
-    /// @brief physics::linearVelocity of this world's dynamic body
-    [[nodiscard]] auto linearVelocity(world::Entity entity) const -> std::optional<math::Float3>;
-    /// @brief physics::angularVelocity of this world's dynamic body
-    [[nodiscard]] auto angularVelocity(world::Entity entity) const -> std::optional<math::Float3>;
-    /// @brief physics::setLinearVelocity on this world's dynamic body
-    auto setLinearVelocity(world::Entity entity, const math::Float3& velocity) -> bool;
-    /// @brief physics::setAngularVelocity on this world's dynamic body
-    auto setAngularVelocity(world::Entity entity, const math::Float3& velocity) -> bool;
-    /// @brief physics::addForce on this world's dynamic body
-    auto addForce(world::Entity entity, const math::Float3& force) -> bool;
-    /// @brief physics::addTorque on this world's dynamic body
-    auto addTorque(world::Entity entity, const math::Float3& torque) -> bool;
-    /// @brief physics::addImpulse on this world's dynamic body
-    auto addImpulse(world::Entity entity, const math::Float3& impulse) -> bool;
-    /// @brief physics::addImpulseAt on this world's dynamic body
-    auto addImpulseAt(world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
-
 private:
+    friend struct SystemAccess;
+
     struct Impl;
 
     void onBodyChanged(entt::registry& registry, entt::entity entity);
@@ -121,4 +100,11 @@ private:
 
     std::unique_ptr<Impl> m_impl;
 };
+
+/// @brief The world's gravity in m/s², PhysicsSystem::DEFAULT_GRAVITY unless changed
+/// @return None without a PhysicsSystem in the registry's context
+[[nodiscard]] auto gravity(const world::Registry& registry) -> std::optional<math::Float3>;
+/// @brief Sets the world's gravity in m/s²; it takes effect at the next fixed step
+/// @return False, doing nothing, without a PhysicsSystem in the registry's context
+auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool;
 }

@@ -99,7 +99,9 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.registry().add<Collider>(ball, Collider{ .shape = SphereShape{} });
         fixture.registry().add<RigidBody>(ball, RigidBody{ .linearDamping = 0.0f });
         fixture.world.begin();
-        CHECK(fixture.system().gravity().z == doctest::Approx(-9.81f));
+        const auto gravity = physics::gravity(fixture.registry());
+        REQUIRE(gravity);
+        CHECK(gravity->z == doctest::Approx(-9.81f));
         fixture.run(60);
 
         // At alpha 0 the Transform shows the step before the last: 59 steps of 1/60 s of semi-implicit Euler,
@@ -266,8 +268,8 @@ TEST_SUITE("physics::PhysicsSystem")
         original.registry().add<RigidBody>(ball, RigidBody{ .linearDamping = 0.0f, .angularDamping = 0.0f });
         const auto ground = original.addFloor();
         original.world.begin();
-        REQUIRE(original.system().setLinearVelocity(ball, { 2.0f, -1.0f, 3.0f }));
-        REQUIRE(original.system().setAngularVelocity(ball, { 0.0f, 4.0f, 1.0f }));
+        REQUIRE(physics::setLinearVelocity(original.registry(), ball, { 2.0f, -1.0f, 3.0f }));
+        REQUIRE(physics::setAngularVelocity(original.registry(), ball, { 0.0f, 4.0f, 1.0f }));
         original.run(30);
 
         Fixture restored;
@@ -288,8 +290,8 @@ TEST_SUITE("physics::PhysicsSystem")
         restored.run(60);
 
         CHECK(near(restored.location(copy), original.location(ball), 1.0e-3f));
-        CHECK(math::length(*restored.system().linearVelocity(copy) - *original.system().linearVelocity(ball)) < 1.0e-3f);
-        CHECK(math::length(*restored.system().angularVelocity(copy) - *original.system().angularVelocity(ball)) < 1.0e-3f);
+        CHECK(math::length(*physics::linearVelocity(restored.registry(), copy) - *physics::linearVelocity(original.registry(), ball)) < 1.0e-3f);
+        CHECK(math::length(*physics::angularVelocity(restored.registry(), copy) - *physics::angularVelocity(original.registry(), ball)) < 1.0e-3f);
         const auto& rotation = restored.registry().get<Transform>(copy).rotation;
         const auto& expected = original.registry().get<Transform>(ball).rotation;
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
@@ -312,7 +314,27 @@ TEST_SUITE("physics::PhysicsSystem")
         fixture.registry().add<RigidBody>(box);
         fixture.run(1);
         CHECK(fixture.location(box).x == doctest::Approx(5.0f));
-        CHECK(math::length(*fixture.system().linearVelocity(box)) < 0.2f);
+        CHECK(math::length(*physics::linearVelocity(fixture.registry(), box)) < 0.2f);
+    }
+
+    TEST_CASE("physics::setGravity changes the world's gravity from the next step")
+    {
+        Fixture fixture;
+        const auto ball = fixture.registry().create("Ball", { 0.0f, 0.0f, 10.0f });
+        fixture.registry().add<Collider>(ball, Collider{ .shape = SphereShape{} });
+        fixture.registry().add<RigidBody>(ball, RigidBody{ .linearDamping = 0.0f });
+        fixture.world.begin();
+        REQUIRE(physics::setGravity(fixture.registry(), { 0.0f, 0.0f, 9.81f }));
+        CHECK(near(*physics::gravity(fixture.registry()), { 0.0f, 0.0f, 9.81f }, 1.0e-6f));
+        fixture.run(10);
+        CHECK(fixture.location(ball).z > 10.0f);
+    }
+
+    TEST_CASE("physics::gravity and physics::setGravity without a PhysicsSystem do nothing")
+    {
+        world::Registry registry;
+        CHECK_FALSE(physics::gravity(registry));
+        CHECK_FALSE(physics::setGravity(registry, { 0.0f, 0.0f, -1.0f }));
     }
 
     TEST_CASE("removes every body when the world is reset")
