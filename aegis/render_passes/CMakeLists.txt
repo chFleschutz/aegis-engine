@@ -1,5 +1,7 @@
-# The engine's passes, the frame scene they draw, IBL and the shader loader (module
-# aegis.render_passes). Depends on compile_shaders (shaders/CMakeLists.txt).
+# The engine's passes, IBL and the shader loader (module aegis.render_passes), which re-exports the frame scene they
+# draw (scene/, aegis.render_passes.scene). Depends on compile_shaders (shaders/CMakeLists.txt).
+add_subdirectory(scene)
+
 add_library(aegis-render-passes STATIC)
 
 target_link_libraries(
@@ -10,6 +12,7 @@ target_link_libraries(
         aegis-math
         aegis-reflect
         aegis-render-graph
+        aegis-render-passes-scene
         aegis-renderer
         aegis-rhi
     PRIVATE aegis-paths
@@ -25,13 +28,10 @@ target_sources(
                 default_graph.cppm
                 draw_order.cppm
                 forward_pass.cppm
-                frame_scene.cppm
                 geometry_pass.cppm
                 gpu_driven.cppm
                 gpu_types.cppm
                 ibl.cppm
-                instance_store.cppm
-                instance_transform.cppm
                 lighting_pass.cppm
                 names.cppm
                 pass_settings.cppm
@@ -42,12 +42,10 @@ target_sources(
                 scene_update_pass.cppm
                 screen_passes.cppm
                 shader.cppm
-                shadows.cppm
                 skinning_pass.cppm
                 static_mesh_render_system.cppm
                 ui_pass.cppm
                 view_draw_counts.cppm
-                view_plan.cppm
     PRIVATE
         ambient_occlusion.cpp
         default_graph.cpp
@@ -56,7 +54,6 @@ target_sources(
         geometry_pass.cpp
         gpu_driven.cpp
         ibl.cpp
-        instance_store.cpp
         lighting_pass.cpp
         pass_settings.cpp
         pipeline_library.cpp
@@ -65,10 +62,8 @@ target_sources(
         scene_update_pass.cpp
         screen_passes.cpp
         shader.cpp
-        shadows.cpp
         skinning_pass.cpp
         static_mesh_render_system.cpp
         ui_pass.cpp
         view_draw_counts.cpp
-        view_plan.cpp
 )

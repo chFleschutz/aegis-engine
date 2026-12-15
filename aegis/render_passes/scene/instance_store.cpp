@@ -1,11 +1,12 @@
 module;
 #include <cassert>
 
-module aegis.render_passes;
+module aegis.render_passes.scene;
 import std;
 import aegis.assets;
 import aegis.core;
 import aegis.math;
+import aegis.render_graph;
 import aegis.rhi;
 
 namespace aegis::render_passes

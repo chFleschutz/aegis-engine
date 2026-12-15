@@ -1,7 +1,7 @@
 module;
 #include "aegis/core/flags.h"
 
-export module aegis.render_passes:instance_transform;
+export module aegis.render_passes.scene:instance_transform;
 import std;
 import aegis.assets;
 import aegis.math;

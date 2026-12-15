@@ -1,6 +1,6 @@
 export module aegis.render_passes:geometry_pass;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :names;
 import :pipeline_cache;
 import :pipeline_library;

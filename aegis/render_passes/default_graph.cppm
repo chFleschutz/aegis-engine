@@ -1,14 +1,12 @@
 export module aegis.render_passes:default_graph;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_driven;
 import :lighting_pass;
 import :names;
 import :pass_settings;
 import :pipeline_library;
-import :shadows;
 import :skinning_pass;
-import :view_plan;
 import aegis.render_graph;
 import aegis.rhi;
 

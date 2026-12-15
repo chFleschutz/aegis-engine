@@ -1,8 +1,7 @@
 export module aegis.render_passes:gpu_driven;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :geometry_pass;
-import :instance_store;
 import :gpu_types;
 import :pipeline_cache;
 import :pipeline_library;
