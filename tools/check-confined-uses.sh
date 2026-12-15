@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Fails when code uses something AGENTS.md confines to a few places:
+# Fails when code uses something confined to a few places (AGENTS.md, docs/asset-system.md):
 #
 #   - glm, the oracle of aegis.math (docs/adr/0013-own-generic-row-major-math-library.md): included
 #     only in tests/math/ and tools/bench_math/, and linked (glm::glm) only by their targets.
 #   - std::print / std::println in the engine library: library code reports through aegis::log, so
 #     under aegis/ only the log's own stderr sink (aegis/core/log.cpp) and the launcher's --help and
 #     --dump-asset output (aegis/launch/, and launchGame in aegis/engine/launch.cpp) print.
+#   - the decoding libraries (fastgltf, tinyobjloader, stb-image, meshoptimizer, mikktspace), the importers'
+#     (docs/asset-system.md, "Code structure"): named in a CMake file, or their headers included, only in
+#     aegis/assets/import/ (aegis-assets-import), tests/, tools/make_icon/ and external/, so a shipped game
+#     links none. It sees literal text only; a link that arrives through another target is #748's
+#     aegis_forbid_links check.
 #
 #   tools/check-confined-uses.sh
 #
@@ -24,6 +29,16 @@ glm=$({
 })
 print=$(git grep -nE 'std::print(ln)?[[:space:]]*\(' -- 'aegis/' ':!aegis/core/log.cpp' ':!aegis/launch/' ':!aegis/engine/launch.cpp' || true)
 
+decoder_places=(':!aegis/assets/import/' ':!tests/' ':!tools/make_icon/' ':!external/')
+# A whole target name: stb-image-write (the screenshot's include path) is not the decoder.
+decoder_targets='(^|[^[:alnum:]_-])(fastgltf|tinyobjloader|stb-image|meshoptimizer|mikktspace)([^[:alnum:]_-]|$)'
+decoder_headers='#[[:space:]]*include[[:space:]]*[<"](fastgltf/|tiny_obj_loader\.h|stb/stb_image\.h|meshoptimizer\.h|mikktspace\.h)'
+
+decoders=$({
+    git grep -nE "$decoder_targets" -- '*CMakeLists.txt' '*.cmake' "${decoder_places[@]}" || true
+    git grep -nE "$decoder_headers" -- "${decoder_places[@]}" || true
+})
+
 status=0
 if [[ -n "$glm" ]]; then
     echo "error: glm is aegis.math's test oracle; only tests/math/ and tools/bench_math/ include or link it." >&2
@@ -36,7 +51,13 @@ if [[ -n "$print" ]]; then
     sed 's/^/  /' <<<"$print" >&2
     status=1
 fi
+if [[ -n "$decoders" ]]; then
+    echo "error: the decoding libraries are the importers'; only aegis-assets-import links them (and tests/, tools/make_icon/)." >&2
+    echo "Decode through aegis.assets.importers, or load through an assets::AssetStore:" >&2
+    sed 's/^/  /' <<<"$decoders" >&2
+    status=1
+fi
 if [[ $status -eq 0 ]]; then
-    echo "glm and std::print stay where AGENTS.md confines them."
+    echo "glm, std::print and the decoding libraries stay where they are confined."
 fi
 exit $status
