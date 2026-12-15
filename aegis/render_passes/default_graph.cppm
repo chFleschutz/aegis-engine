@@ -7,6 +7,7 @@ import :names;
 import :pass_settings;
 import :pipeline_library;
 import :shadows;
+import :skinning_pass;
 import :view_plan;
 import aegis.render_graph;
 import aegis.rhi;
@@ -78,13 +79,13 @@ struct SharedPasses
 };
 
 /// @brief Adds the passes all views share, outside any scope: the LightUpdatePass writing the frame's lights, the
-///        "Shadow Atlas" pass creating "ShadowAtlas" when a view draws into it (ViewPlan::View::tile) and, with gpuDriven,
-///        the InstanceUpdatePass writing its instances and draw batches, which the views' GPU-driven passes share
-///        instead of adding one of their own.
+///        "Shadow Atlas" pass creating "ShadowAtlas" when a view draws into it (ViewPlan::View::tile), with gpuDriven
+///        the InstanceUpdatePass writing its instances and draw batches, and the SkinningPass deforming the skinned
+///        instances. The views' passes share these instead of adding their own.
 auto addSharedPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> SharedPasses;
 
-/// @brief Adds the passes that render 'view': for a main view, into "Final": scene update, light update
-///        (without desc.lights), CPU- or GPU-driven geometry, ambient occlusion, lighting (sampling its "DirectionalShadowMap", which
+/// @brief Adds the passes that render 'view': for a main view, into "Final": skinning (when the graph has no
+///        SkinningPass yet: without addSharedPasses), scene update, light update (without desc.lights), CPU- or GPU-driven geometry, ambient occlusion, lighting (sampling its "DirectionalShadowMap", which
 ///        addDirectionalShadowMapPass must have added to its scope when it has shadow views), sky box,
 ///        forward (blended materials, CPU-driven on both paths), transparent (point lights), temporal
 ///        anti-aliasing, bloom and post-processing; for a shadow view, addShadowPasses. Its lighting samples

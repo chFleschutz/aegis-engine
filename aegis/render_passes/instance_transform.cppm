@@ -17,6 +17,7 @@ enum class InstanceFlags : std::uint32_t
 {
     None = 0,
     Mirrored = 1 << 0, // The model matrix has a negative determinant: its triangles wind the other way
+    Skinned = 1 << 1,  // Its mesh is deformed by GPU skinning (InstanceStore::skinning): culled as a whole, not by meshlet
 };
 AEGIS_FLAGS(InstanceFlags)
 }
@@ -91,4 +92,19 @@ struct GpuTransform
 {
     return worldBoundingSphere(toModelRows(model), local);
 }
+
+/// @brief A skinned instance's joint palette (Instance::palette): per joint of 'skeleton', the joint's matrix in 'joints'
+///        (animation::Pose::matrices, in the Pose entity's space) times its inverse bind matrix, as its top three rows
+///        (toModelRows). It takes a vertex of the skinned mesh to where the joint moves it in the Pose entity's space, so
+///        the bind pose's palette is the identity. 'joints' holds one matrix per joint of 'skeleton'.
+[[nodiscard]] auto jointPalette(std::span<const math::Float4x4> joints, const assets::Skeleton& skeleton) -> std::vector<math::Float3x4>;
+
+/// @brief The bounding sphere of a mesh skinned by 'skeleton' in the pose 'palette' (jointPalette), in the space the
+///        palette moves its vertices to: one sphere around each joint that weights vertices, at the joint's bind position
+///        moved by its palette matrix and with its radius (assets::Joint::radius) grown by the matrix's largest scale, and
+///        a sphere around those. A vertex blends the joints it is weighted to, so it stays inside their spheres' hull.
+///        'palette' holds one matrix per joint of 'skeleton'.
+/// @return nullopt if no joint weights a vertex (every radius is 0).
+[[nodiscard]] auto skinnedBoundingSphere(std::span<const math::Float3x4> palette, const assets::Skeleton& skeleton)
+    -> std::optional<assets::BoundingSphere>;
 }

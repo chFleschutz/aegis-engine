@@ -170,7 +170,8 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
 ### Worlds and play-in-editor
 
 - **Edit world:** instantiated from the open scene file. It never runs scripts. In `Edit` mode only the
-  systems that opt in run (TransformSystem, CameraSystem), so moved entities update and nothing plays.
+  systems that opt in run (TransformSystem, CameraSystem, AnimationSystem), so moved entities update and nothing
+  plays; an Animator shows its clip at its time, 0, the pose the game starts with.
 - **Play world:** Play captures the edit world with `serialize::saveScene` (in memory, no text) and
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step

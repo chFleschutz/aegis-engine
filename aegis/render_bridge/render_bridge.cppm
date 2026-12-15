@@ -17,6 +17,13 @@ struct RenderInstance
     std::optional<render_passes::InstanceId> id; // None while the renderer cannot be drawn
 };
 
+/// @brief The instance an InstanceBridge keeps for an entity's animation::SkinnedMeshRenderer, like RenderInstance for a
+///        MeshRenderer. Runtime only: scene files do not hold it.
+struct SkinnedRenderInstance
+{
+    std::optional<render_passes::InstanceId> id; // None while the renderer cannot be drawn
+};
+
 /// @brief Keeps a render_passes::InstanceStore in step with the aegis::MeshRenderer components of a world.
 ///        Renderers that come and go, and entities that move between the static and dynamic sets (DynamicTag),
 ///        are followed through the registry's signals; what an instance draws is read by sync(). Each renderer's
@@ -27,6 +34,12 @@ struct RenderInstance
 ///        aegis::RenderDirtyTag (a recomputed global transform or a changed renderer). It reads all of them again when
 ///        the registry's static version moved (connect, a cleared registry, a world that began). New static entities
 ///        are marked dirty so the TransformSystem computes their global transforms.
+///
+///        It follows the world's animation::SkinnedMeshRenderers too, each with a SkinnedRenderInstance, as dynamic
+///        instances whatever their DynamicTag: every sync() reads each one's Pose entity (SkinnedMeshRenderer::pose),
+///        whose global transform is the instance's model matrix and whose joint matrices make its palette
+///        (render_passes::detail::jointPalette). One is drawn while it has a mesh and a material and its Pose entity has
+///        a global transform and a pose built for a skeleton.
 class InstanceBridge
 {
 public:
@@ -38,10 +51,11 @@ public:
     auto operator=(const InstanceBridge&) -> InstanceBridge& = delete;
     auto operator=(InstanceBridge&&) -> InstanceBridge& = delete;
 
-    /// @brief Follows the registry's mesh renderers, starting with the existing ones, which the next sync() adds.
-    ///        Empties the store first, so a second connect never adds an instance twice.
+    /// @brief Follows the registry's mesh renderers and skinned mesh renderers, starting with the existing ones, which
+    ///        the next sync() adds. Empties the store first, so a second connect never adds an instance twice.
     auto connect(world::Registry& registry) -> void;
-    /// @brief Stops following the registry, removes its RenderInstance components and empties the store.
+    /// @brief Stops following the registry, removes its RenderInstance and SkinnedRenderInstance components and empties
+    ///        the store.
     auto disconnect() -> void;
 
     /// @brief Brings the store up to date with the world, after its update: every dynamic instance, the static
@@ -58,12 +72,20 @@ private:
     auto onRendererConstruct(entt::registry& registry, entt::entity entity) -> void;
     auto onRendererDestroy(entt::registry& registry, entt::entity entity) -> void;
     auto onInstanceDestroy(entt::registry& registry, entt::entity entity) -> void;
+    auto onSkinnedConstruct(entt::registry& registry, entt::entity entity) -> void;
+    auto onSkinnedDestroy(entt::registry& registry, entt::entity entity) -> void;
+    auto onSkinnedInstanceDestroy(entt::registry& registry, entt::entity entity) -> void;
     auto onDynamicConstruct(entt::registry& registry, entt::entity entity) -> void;
     auto onDynamicDestroy(entt::registry& registry, entt::entity entity) -> void;
     auto setDynamic(entt::registry& registry, entt::entity entity, bool dynamic) -> void;
     /// @brief Adds, updates or removes an entity's instance from its components.
     auto refresh(RenderInstance& instance, const MeshRenderer& renderer,
         const GlobalTransform& transform, bool dynamic) -> void;
+    /// @brief Adds, updates or removes the instance of an entity's SkinnedMeshRenderer from it and its Pose entity.
+    auto refreshSkinned(SkinnedRenderInstance& instance, entt::entity entity) -> void;
+    /// @brief Adds or updates 'drawn' as the instance 'id' names, which it sets on an add.
+    auto store(std::optional<render_passes::InstanceId>& id, render_passes::Instance drawn,
+        const assets::MaterialVariant& variant, bool dynamic) -> void;
     /// @brief Logs the first renderer the store could not hold as it is (the draw batch limit); later ones are silent.
     auto warnOnce(const render_graph::Error& error) -> void;
 

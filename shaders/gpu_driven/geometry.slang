@@ -45,11 +45,12 @@ func meshMain(
 
     for (uint i = threadID.x; i < uint(meshlet.vertexCount); i += MESH_GROUP_SIZE)
     {
-        let vertex = mesh->vertices[mesh->meshletVertices[meshlet.vertexOffset + i]];
+        let vertexIndex = mesh->meshletVertices[meshlet.vertexOffset + i];
+        let vertex = mesh->vertices[vertexIndex];
         float4 worldPos = mul(instance.modelMatrix, float4(vertex.position, 1.0));
         meshVertices[i].position = mul(push.camera->jitteredViewProjection, worldPos);
         meshVertices[i].currentClip = mul(push.camera->viewProjection, worldPos);
-        float4 previousWorldPos = mul(instance.previousModelMatrix, float4(vertex.position, 1.0));
+        float4 previousWorldPos = mul(instance.previousModelMatrix, float4(common::previousPosition(mesh, instance.flags, vertexIndex), 1.0));
         meshVertices[i].previousClip = mul(push.camera->previousViewProjection, previousWorldPos);
         meshVertices[i].worldPosition = worldPos.xyz;
         meshVertices[i].worldNormal = normalize(mul(instance.normalMatrix, vertex.normal));

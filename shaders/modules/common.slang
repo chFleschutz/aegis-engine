@@ -8,6 +8,7 @@ namespace common
 {
     /// render_passes::InstanceFlags bits, in indirectDraw::Instance::flags and the CPU-driven push constants' flags.
     public static const uint INSTANCE_MIRRORED = 1 << 0; // Negative determinant: triangles wind the other way
+    public static const uint INSTANCE_SKINNED = 1 << 1;  // Deformed by GPU skinning: culled by its pose bounds, not by meshlet
 
     public struct Frustum
     {
@@ -50,6 +51,31 @@ namespace common
         public float2 uv;
         public float3 color;
         public float4 tangent; // xyz the tangent, w the bitangent sign (±1): bitangent = cross(normal, tangent.xyz) * w
+    }
+
+    /// assets::SkinWeights: the four joints that move a vertex of a skinned mesh and their weights, as unorm16
+    /// (65535 is 1). Each pair of 16-bit values is one uint, the lower half first, so no 16-bit storage is needed.
+    public struct SkinWeights
+    {
+        uint2 packedJoints;
+        uint2 packedWeights;
+
+        /// The index into the skeleton's joints (the palette) of slot 'slot', 0 to 3.
+        public func joint(uint slot) -> uint
+        {
+            return unpack16(packedJoints[slot >> 1], slot);
+        }
+
+        /// The weight of slot 'slot', 0 to 1.
+        public func weight(uint slot) -> float
+        {
+            return float(unpack16(packedWeights[slot >> 1], slot)) / 65535.0;
+        }
+
+        static func unpack16(uint word, uint slot) -> uint
+        {
+            return (slot & 1) == 0 ? word & 0xffff : word >> 16;
+        }
     }
 
     /// assets::BoundingSphere
@@ -122,6 +148,29 @@ namespace common
         {
             get { return (Meshlet*)meshletAddress; }
         }
+    }
+
+    /// A skinned instance's mesh block (render_passes::detail::SkinnedMeshGpuData; INSTANCE_SKINNED): its Mesh, whose
+    /// vertices are this frame's skinned ones, then last frame's.
+    public struct SkinnedMesh
+    {
+        public Mesh mesh;
+        uint64_t previousVertexAddress; // Vertex*
+
+        public property Vertex* previousVertices
+        {
+            get { return (Vertex*)previousVertexAddress; }
+        }
+    }
+
+    /// Where vertex 'index' of an instance's mesh was last frame, in model space: a skinned instance's (INSTANCE_SKINNED
+    /// in 'flags') in last frame's skinned vertices, which hold this frame's when it has no previous pose; any other's
+    /// where it is now. The instance's previous model matrix places it in last frame's world.
+    public func previousPosition(Mesh* mesh, uint flags, uint index) -> float3
+    {
+        if ((flags & INSTANCE_SKINNED) != 0)
+            return ((SkinnedMesh*)mesh)->previousVertices[index].position;
+        return mesh->vertices[index].position;
     }
 
     public struct GBuffer
