@@ -25,6 +25,7 @@ target_sources(
                 asset_library_error.cppm
                 material_file.cppm
                 model_parts.cppm
+                typed_asset_id.cppm
     PRIVATE asset_cache.cpp asset_library.cpp material_file.cpp model_parts.cpp
 )
 
