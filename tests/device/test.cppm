@@ -202,6 +202,7 @@ public:
 
     // checks/skinning.cpp
     auto verifySkinning(bool gpuDriven) -> std::expected<void, std::string>;
+    auto verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<void, std::string>;
 
     // checks/depth_pyramid.cpp
     auto verifyDepthPyramid() -> std::expected<void, std::string>;

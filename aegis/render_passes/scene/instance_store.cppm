@@ -113,7 +113,8 @@ struct Instance
     std::shared_ptr<const assets::StaticMesh> mesh;
     std::shared_ptr<assets::Material> material;
     /// @brief The skeleton a skinned instance's mesh is skinned by: its joints' radii bound the instance in the pose of
-    ///        'palette' instead of the mesh's bounds (detail::skinnedBoundingSphere). None for an instance that isn't skinned.
+    ///        'palette' instead of the mesh's bounds (detail::skinnedBoundingSphere), unless the mesh has no skin weights.
+    ///        None for an instance that isn't skinned.
     std::shared_ptr<const assets::Skeleton> skeleton;
     /// @brief A skinned instance's joint palette (detail::jointPalette), one matrix per joint of 'skeleton', in the space
     ///        'model' places in the world; empty for one that isn't skinned. SkinningPass deforms the mesh with it
@@ -232,7 +233,8 @@ public:
     [[nodiscard]] auto dynamicTransforms() const noexcept -> std::span<const detail::GpuTransform> { return m_dynamic.transforms; }
     /// @brief Per position of staticInstances(): the world-space bounding sphere of the instance's mesh
     ///        (detail::worldBoundingSphere); a radius of 0 at the model's origin without a mesh. A skinned instance's
-    ///        follows its pose instead: its joints' spheres (detail::skinnedBoundingSphere), unless no joint has a radius.
+    ///        follows its pose instead: its joints' spheres (detail::skinnedBoundingSphere), unless no joint has a radius
+    ///        or its mesh has no skin weights (drawn undeformed, it keeps its mesh's).
     [[nodiscard]] auto staticBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_static.bounds; }
     [[nodiscard]] auto dynamicBounds() const noexcept -> std::span<const assets::BoundingSphere> { return m_dynamic.bounds; }
     /// @brief The positions of each set that changed since the last endFrame(), within its current size.

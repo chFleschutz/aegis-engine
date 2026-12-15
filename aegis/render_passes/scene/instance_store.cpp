@@ -20,9 +20,11 @@ auto markDirty(DirtyRange& dirty, std::uint32_t position) -> void
     dirty = dirty.merged({ position, position + 1 });
 }
 
+// The pose's bounds only when GPU skinning would deform the mesh: one without skin weights is drawn undeformed from its
+// own block, whose sphere the GPU-driven culling reads.
 auto worldBounds(const Instance& instance) -> assets::BoundingSphere
 {
-    if (instance.skeleton && instance.palette.size() == instance.skeleton->joints.size())
+    if (instance.skeleton && instance.palette.size() == instance.skeleton->joints.size() && (!instance.mesh || instance.mesh->skinned()))
     {
         if (const auto skinned = detail::skinnedBoundingSphere(instance.palette, *instance.skeleton))
             return detail::worldBoundingSphere(instance.model, *skinned);
