@@ -23,7 +23,9 @@
 # In a Shipping build (cmake/AegisBuildTypes.cmake) <Name> is the game as it ships: it runs on <Name>.pak beside it,
 # which the target <Name>-cook writes (<Name>-Editor --cook) before every build of <Name>, links no importer, has no
 # AEGIS_GAME_PROJECT_DIR and opens no console on Windows; the configure fails if it links a decoder. Its shaders come
-# from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor stays a development build. With tests on, <Name> renders headless as a
+# from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor still links the importers and finds the project, for the
+# cook, but like every Shipping target it has no configured engine content, so a run by hand needs
+# AEGIS_CONTENT_DIR. With tests on, <Name> renders headless as a
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.

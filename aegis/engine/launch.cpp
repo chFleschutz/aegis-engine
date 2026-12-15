@@ -29,17 +29,9 @@ auto takeCook(AppDesc& desc) -> std::expected<std::optional<std::filesystem::pat
     return pak;
 }
 
-// The shipped game's pak beside the executable, as useCookedPak gives it; or the exit code of a failure. It has no
-// project folder, so --project and --dump-asset are refused.
-auto useShippedGame(const GameModule& game, std::string_view program, AppDesc& desc) -> std::optional<int>
+// The shipped game's pak beside the executable, as useCookedPak gives it; or the exit code of a failure.
+auto useShippedGame(const GameModule& game, AppDesc& desc) -> std::optional<int>
 {
-    const std::string_view refused = !desc.project.empty() ? "--project" : !desc.dumpAsset.empty() ? "--dump-asset"
-                                                                                                   : "";
-    if (!refused.empty())
-    {
-        log::error("{} is not available in a shipped game. {}", refused, tryHelp(program));
-        return exitUsage;
-    }
     desc.title = std::string{ game.name };
     const auto pak = paths::executableDirectory() / std::format("{}.pak", game.name);
     if (auto used = useCookedPak(desc, pak); !used)
@@ -117,6 +109,22 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         std::print("{}", helpText(program, flavor.overview, shellOptions));
         return exitSuccess;
     }
+    // A shipped game has no project folder or importer, so nothing to look up, dump or cook
+    if (desc && flavor.shipped)
+    {
+        std::string_view refused;
+        if (!desc->project.empty())
+            refused = "--project";
+        else if (!desc->dumpAsset.empty())
+            refused = "--dump-asset";
+        else if (std::ranges::contains(desc->shellOptions, std::string_view{ "--cook" }, &ShellOption::name))
+            refused = "--cook";
+        if (!refused.empty())
+        {
+            log::error("{} is not available in a shipped game. {}", refused, tryHelp(program));
+            return exitUsage;
+        }
+    }
     // Only a flavor that cooks takes --cook; to any other's shell it is an unknown option
     std::optional<std::filesystem::path> cook;
     if (desc && flavor.cook)
@@ -139,7 +147,7 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
     }
 
     // The store and the project file; or the exit code, after a failure or once --dump-asset or --cook is done
-    const auto stop = flavor.shipped ? useShippedGame(game, program, *desc) : useDevelopmentGame(game, *desc, configuredProject, importer, cook);
+    const auto stop = flavor.shipped ? useShippedGame(game, *desc) : useDevelopmentGame(game, *desc, configuredProject, importer, cook);
     if (stop)
         return *stop;
 

@@ -428,7 +428,7 @@ struct LaunchFlavor
     bool cook{ false };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
-    ///        --project and --dump-asset.
+    ///        --project, --dump-asset and --cook.
     bool shipped{ false };
 };
 
