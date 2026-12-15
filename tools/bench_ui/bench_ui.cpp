@@ -216,8 +216,9 @@ auto main(int argc, char** argv) -> int
         frameUs.push_back(layout + draw + pack);
     }
 
-    // Each quad draws nine slices of two triangles, of which every kind but a texture collapses eight
-    const std::size_t vertices = quads.quads.size() * 54;
+    std::size_t vertices = 0;
+    for (const ui::detail::CanvasDraw& draw : quads.draws)
+        vertices += std::size_t{ draw.quadCount } * draw.verticesPerQuad;
 
     // Theme lookups alone: four per control, of the kinds a draw makes, timed over several passes
     constexpr int lookupPasses = 200;

@@ -74,7 +74,8 @@ func vertexMain(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID, ou
     output.local = float2(0.0);
     output.uv = float2(0.0);
 
-    // Only a texture uses all nine slices: the others collapse the rest onto one point, which draws nothing.
+    // A texture is drawn with nine slices (54 vertices), the other kinds with one quad (6; detail::verticesPerQuad), so
+    // only a draw that mixed them would reach here: collapse the rest onto one point, which draws nothing.
     if (quad.kind != KIND_TEXTURE && slice != 0)
     {
         output.position = float4(0.0, 0.0, 0.0, 1.0);
