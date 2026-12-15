@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Aegis Engine">
+  <rect x="4" y="4" width="112" height="112" rx="26" fill="#4A41B0"/>
+  <g transform="translate(60 60) scale(0.7) translate(-60 -58)">
+    <polygon points="60,12 109.7,104 93.7,104 60,41.6 26.3,104 10.3,104" fill="#FFFFFF"/>
+    <polygon points="60,60.1 83.7,104 67.7,104 60,89.7 52.3,104 36.3,104" fill="#B9B3F5"/>
+  </g>
+</svg>
