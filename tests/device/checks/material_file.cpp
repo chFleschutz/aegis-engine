@@ -161,7 +161,7 @@ auto render(const Options& options, const std::filesystem::path& project, const 
     -> std::expected<Counts, std::string>
 {
     {
-        auto engine = Engine::create({
+        auto engine = createTestEngine({
             .title = "aegis-test",
             .width = sceneExtent.x,
             .height = sceneExtent.y,

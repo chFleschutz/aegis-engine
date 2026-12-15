@@ -752,7 +752,7 @@ auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::fi
     SoundCounts sounds;
 #ifdef AEGIS_TEST_EXAMPLES
     const auto frameSeconds = 1.0f / static_cast<float>(rate);
-    auto engine = Engine::create({
+    auto engine = createTestEngine({
         .title = "aegis-test",
         .width = gameplayExtent.x,
         .height = gameplayExtent.y,

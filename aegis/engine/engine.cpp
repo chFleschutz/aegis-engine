@@ -375,13 +375,28 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     return std::move(*text);
 }
 
+auto useDevelopmentProject(AppDesc& desc) -> std::expected<void, EngineError>
+{
+    auto file = loadProjectFile(desc.project.empty() ? paths::project() : desc.project);
+    if (!file)
+        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
+    desc.projectFile = std::move(*file);
+    desc.assetStore = openProjectStore;
+    return {};
+}
+
 auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>
 {
-    const auto desc = parseArgs(argc, argv);
+    auto desc = parseArgs(argc, argv);
     if (!desc)
     {
         log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
         return std::unexpected{ exitUsage };
+    }
+    if (auto used = useDevelopmentProject(*desc); !used)
+    {
+        log::fatal("{}", describe(used.error()));
+        return std::unexpected{ exitFailure };
     }
     auto engine = Engine::create(*desc);
     if (!engine)
@@ -606,7 +621,7 @@ void Engine::setUpWorld(world::World& world)
         world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
     else
         world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
-    world.addSystem<physics::PhysicsSystem>(m_collisionLayers);              // After the scripts, whose fixed steps move kinematic bodies
+    world.addSystem<physics::PhysicsSystem>(m_desc.projectFile.physics);     // After the scripts, whose fixed steps move kinematic bodies
     world.addSystem<UiCanvasSystem>(*m_assets, m_types, &m_canvasInput);     // PreUpdate: the scripts find this frame's trees and events
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
@@ -670,6 +685,9 @@ Engine::Engine(const AppDesc& desc) :
 
 auto Engine::create(const AppDesc& desc) -> std::expected<std::unique_ptr<Engine>, EngineError>
 {
+    // Before anything is made: the engine has no store of its own to fall back on
+    if (!desc.assetStore)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "The engine needs an asset store (AppDesc::assetStore)") };
     std::unique_ptr<Engine> engine{ new Engine{ desc } };
     if (auto initialized = engine->initialize(); !initialized)
         return std::unexpected{ std::move(initialized.error()) };
@@ -704,8 +722,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
     m_platform = std::move(*platform);
     if (m_platform->window)
         m_platform->window->setCloseHandler([this] { return m_shell->canClose(); });
-    if (auto loaded = loadProjectFile(); !loaded)
-        return loaded;
+    applyProjectFile();
     auto gpu = Gpu::create(m_desc, m_platform->window.get());
     if (!gpu)
         return std::unexpected{ std::move(gpu.error()) };
@@ -1035,28 +1052,24 @@ auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_
     return created;
 }
 
-auto Engine::loadProjectFile() -> std::expected<void, EngineError>
+void Engine::applyProjectFile()
 {
-    auto file = aegis::loadProjectFile(m_desc.project.empty() ? paths::project() : m_desc.project);
-    if (!file)
-        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
+    const auto& file = m_desc.projectFile;
     if (m_platform->input)
-        m_platform->input->setMap(std::move(file->input));
+        m_platform->input->setMap(file.input);
     else
-        m_platform->headlessInput.setMap(std::move(file->input));
-    m_collisionLayers = std::move(file->physics);
-    m_projectIcon = std::move(file->icon);
+        m_platform->headlessInput.setMap(file.input);
     // The game's code can still change it, and the editor does
-    if (m_platform->window && !file->name.empty())
-        m_platform->window->setTitle(file->name);
-    return {};
+    if (m_platform->window && !file.name.empty())
+        m_platform->window->setTitle(file.name);
 }
 
 void Engine::showProjectIcon()
 {
-    if (!m_platform->window || m_projectIcon.empty())
+    const auto& icon = m_desc.projectFile.icon;
+    if (!m_platform->window || icon.empty())
         return;
-    const auto id = m_assets->id(m_projectIcon);
+    const auto id = m_assets->id(icon);
     if (!id)
     {
         log::warn("The project's icon is not shown: {}", describe(id.error()));
@@ -1066,7 +1079,7 @@ void Engine::showProjectIcon()
     const auto* entry = store.find(*id);
     if (!entry || !entry->key.empty() || assets::importerFor(entry->path) != "texture")
     {
-        log::warn("The project's icon '{}' is not shown: it is not an image file", m_projectIcon);
+        log::warn("The project's icon '{}' is not shown: it is not an image file", icon);
         return;
     }
     // The texture asset's import, mip 0 of which is the image as it is
@@ -1079,7 +1092,7 @@ void Engine::showProjectIcon()
     const auto& texture = loaded->texture;
     if (texture.format == assets::TextureFormat::RGBA32Float)
     {
-        log::warn("The project's icon '{}' is not shown: it is an HDR image", m_projectIcon);
+        log::warn("The project's icon '{}' is not shown: it is an HDR image", icon);
         return;
     }
     const auto size = std::size_t{ texture.width } * texture.height * assets::bytesPerTexel(texture.format);
@@ -1119,7 +1132,12 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     auto bakeEnvironment = environmentBaker(*m_gpu->device);
     if (!bakeEnvironment)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(bakeEnvironment.error())) };
-    auto assets = AssetLibrary::create({ .sources = assetSources(m_desc), .jobs = &m_jobs });
+    auto store = m_desc.assetStore(assetSources(m_desc));
+    if (!store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
+    if (!*store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, "The asset store factory (AppDesc::assetStore) gave no store") };
+    auto assets = AssetLibrary::create(std::move(*store), &m_jobs);
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));

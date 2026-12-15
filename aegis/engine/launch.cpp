@@ -60,6 +60,11 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         return exitSuccess;
     }
     desc->title = std::string{ game.name };
+    if (auto used = useDevelopmentProject(*desc); !used)
+    {
+        log::fatal("{}", describe(used.error()));
+        return exitFailure;
+    }
     log::info("Project '{}', shaders '{}', engine content '{}'", desc->project.string(), paths::shaders().string(),
         paths::content().string());
 

@@ -488,6 +488,12 @@ from `shaders/`), C++ scripts (attached by registered name).
 - **Library** (`AssetLibrary`, runtime): `load<T>(AssetId)` → `AssetRef<T>`, deduplicated by ID,
   creating GPU objects from imported data. It reads every asset through its store: the project
   (importing on a miss) or, in a shipped game, the pak.
+- **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
+  (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
+  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `createEngine` give it
+  `openProjectStore`, the development store's, and a shipped game's will give the pak's (#748). The launcher
+  also reads the project file and hands it over parsed (`AppDesc::projectFile`), so the engine reads no file
+  of its own; `--dump-asset` opens its own read-only `ProjectStore` in the launcher.
 
 **`AssetRef<T>`**, not `AssetHandle` (`…Handle` means a pooled rhi resource): the ID plus a shared
 slot `{state, T}`, pending, ready or failed. The serializer writes only the ID, and the cook step finds
@@ -510,7 +516,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Where things live:** `aegis::AssetLibrary` (`aegis/asset_library/asset_library.*`, target
   `aegis-asset-library`) loads assets by `AssetId` and caches them by ID; components store
   `AssetRef<T>` (`MeshRenderer`, `Sky`). It finds and reads assets through its `assets::AssetStore`
-  (`AssetLibrary::store()`), by default the development store (`assets::ProjectStore`, `AssetLibrary::projectStore()`),
+  (`AssetLibrary::store()`), in development the one `openProjectStore` opens (`assets::ProjectStore`, `AssetLibrary::projectStore()`),
   whose `assets::AssetDatabase` scans two roots: the project content (`paths::projectContent`, the samples for now, the
   only project folder scanned; dot-files and dot-folders are skipped; `AssetStore::projectRoot`) and the engine content
   (named in code as `assets::engine::white`, ...; `AssetStore::engineRoot`). Nothing but the development store and the
@@ -518,7 +524,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   (`AssetStore::read`), the material templates by their IDs (`loadEngineTemplates`), and the UI's default font is the
   engine's font asset (`assets::engine::defaultFont`), which the engine gives `ui::ControlTree::setDefaultFont`. The
   editor's operations (rescan, `addFile`, a model's new parts, sidecar writes, a model's dependencies for hot reload,
-  `--dump-asset`'s `ProjectStore::dump`) are the development store's: with another store (`AssetLibrary::create(store)`)
+  `--dump-asset`'s `ProjectStore::dump`) are the development store's: with another store
   `projectStore()` is null, `rescan` and `addFile` fail with `Unsupported`, and the rest do nothing.
 - **Asset types and their loaders:** each asset type (a C++ type with `static constexpr std::string_view
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
@@ -539,7 +545,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
-- **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
+- **Requests:** `AssetLibrary::request<T>(id)` returns at once; the `jobs` `AssetLibrary::create` takes (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
   unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
   runs on the main thread: it takes copies of what the CPU work reads from the database and gives an `AssetJob`, whose
@@ -613,9 +619,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF: a reload loads
   synchronously.
   `aegis-test --hot-reload` checks it on a temporary project.
-- **Testing it:** `AssetLibrary::create(sources)` makes a library with no device: scene files, audio clips and a
-  game's types load as usual, the GPU types fail with no fallback. `AssetLibrary::create(store)` makes one on another
-  store (the tests' `MemoryStore`). `tests/asset_library/asset_library.test.cpp`
+- **Testing it:** `AssetLibrary::create(store)` makes a library with no device, on the development store
+  (`openProjectStore(sources)`) or another (the tests' `MemoryStore`): scene files, audio clips and a game's types load
+  as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
   `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
   goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
@@ -676,7 +682,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
-  (`AssetLibrary::Desc::jobs`): its embedded images decode in jobs and its primitives' meshes are
+  (the `jobs` `AssetLibrary::create` takes): its embedded images decode in jobs and its primitives' meshes are
   preprocessed with `parallelFor`. The results are put together in import order and the entry is
   written on the calling thread, byte for byte what a sequential import writes; without a job system
   the import runs on the calling thread.

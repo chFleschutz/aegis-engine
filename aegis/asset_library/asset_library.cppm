@@ -40,14 +40,15 @@ struct ReloadResult
 ///        anything that loads them by their own ID.
 ///
 /// Where an ID lives, and its imported data, come from the library's assets::AssetStore: the development store
-/// (assets::ProjectStore: the project's assets and the engine content, imported on a miss) unless another store is given.
+/// (assets::ProjectStore, openProjectStore: the project's assets and the engine content, imported on a miss) or another
+/// (a shipped game's), whichever create is given.
 /// Foreign files load from their imports, material (`.material`) and scene (`.scene`) files through aegis.serialize. Each asset
 /// type loads through its asset loader in the library's AssetCache: the library registers the engine's types that need
 /// no device (assets::Material, assets::AudioClip, assets::CollisionMesh, assets::Skeleton, assets::AnimationClip and serialize::Scene); the GPU types
 /// (assets::Texture, assets::StaticMesh, assets::Environment, assets::Model) come from registerGpuAssets
 /// (aegis.asset_library.gpu), which the engine calls with its device; a game registers its own (registerLoader).
 /// Without the GPU types' loaders, their loads fail with no fallback. A load returns a ready or
-/// failed AssetRef. A request returns at once: with a job system (Desc::jobs), an unknown asset comes back pending,
+/// failed AssetRef. A request returns at once: with a job system (create's 'jobs'), an unknown asset comes back pending,
 /// its CPU work runs as a job, and update() publishes it at the frame's safe point; without one, a request is a load.
 /// A failed or missing asset is logged once and replaced by engine content (the checker texture, the default cube, a
 /// material with the checker), so a scene with a broken reference still draws.
@@ -76,35 +77,17 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
-    /// @brief What a library on the development store is created from.
-    struct Desc
-    {
-        Sources sources{ Sources::standard() };
-        /// @brief Loads requested assets in the background and runs the parts of a model's import in parallel (the
-        ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its
-        ///        jobs still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as
-        ///        the engine's does).
-        core::JobSystem* jobs{ nullptr };
-    };
-
-    /// @brief Opens the development store of the sources (assets::ProjectStore: it scans them) and creates the library
-    ///        on it (see the overload below).
-    /// @return ReadFailed if the sources cannot be scanned.
-    [[nodiscard]] static auto create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>;
-
-    /// @brief A library that loads from 'store' (a shipped game's), with 'jobs' as Desc::jobs. It registers the loaders
-    ///        of the engine's types that need no device. Until registerGpuAssets gives it the GPU types, those fail to
-    ///        load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail without a template,
-    ///        and defaultEnvironment() holds none. Without the development store, projectStore() is null: rescan and
-    ///        addFile fail with Unsupported, and beginRescan, finishRescan and reload do nothing.
+    /// @brief A library that loads from 'store': the development store (openProjectStore) or a shipped game's. It
+    ///        registers the loaders of the engine's types that need no device. Until registerGpuAssets gives it the GPU
+    ///        types, those fail to load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail
+    ///        without a template, and defaultEnvironment() holds none. Without the development store, projectStore() is
+    ///        null: rescan and addFile fail with Unsupported, and beginRescan, finishRescan and reload do nothing.
+    ///        'jobs' loads requested assets in the background and runs the parts of a model's import in parallel (the
+    ///        engine's); null: a request loads at once and imports on the calling thread. The library waits for its jobs
+    ///        still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as the
+    ///        engine's does).
     [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs = nullptr)
         -> std::expected<AssetLibrary, AssetLibraryError>;
-
-    /// @brief create with 'sources' and 'jobs' (Desc).
-    [[nodiscard]] static auto create(const Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
-    {
-        return create(Desc{ .sources = sources, .jobs = jobs });
-    }
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
     ///        with '/') and a sub-asset key ("" for the file's main asset).
@@ -350,6 +333,16 @@ private:
     assets::ProjectStore* m_project; // Null for another store
 };
 
+/// @brief The development store of 'sources' (assets::ProjectStore): it scans the project's content/ folder, creating
+///        sidecars for new sources, and the engine content, and imports on a miss into the import cache, whose entries
+///        unused for long, or past the size limit, it deletes. The engine's launcher gives it as AppDesc::assetStore.
+/// @return ReadFailed if the sources cannot be scanned.
+[[nodiscard]] auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>;
+
+/// @brief What makes a library's store from the folders the engine picked (AppDesc::assetStore): openProjectStore, or a
+///        store that doesn't need them (a shipped game's pak) and ignores them.
+using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError>(const AssetLibrary::Sources&)>;
+
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
 ///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of
 ///        its parts, and the hooks a device gives the library. It refers to the library's state, which stays where it is
@@ -392,7 +385,7 @@ public:
     [[nodiscard]] auto cache() const -> AssetCache& { return *m_cache; }
     /// @brief The library's store, which the loaders read their entries and imports from.
     [[nodiscard]] auto store() const -> const assets::AssetStore&;
-    /// @brief The library's job system (Desc::jobs), or null.
+    /// @brief The library's job system (the 'jobs' AssetLibrary::create took), or null.
     [[nodiscard]] auto jobs() const -> core::JobSystem*;
 
     /// @brief The entry of 'id' for an upload step, which finds it again: it fails if the entry left the database
