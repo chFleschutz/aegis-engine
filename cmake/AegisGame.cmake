@@ -201,6 +201,10 @@ function(aegis_add_game name)
         add_executable(${target} "${launcher}")
         target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
     endforeach()
+    # The engine defines it in its own folders only; a project that add_subdirectory()s the engine calls this from its own
+    foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
+        target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+    endforeach()
     # The launcher passes the importers to the development store, which a shipped game doesn't open
     set(developed ${name}-Editor)
     if(CMAKE_BUILD_TYPE STREQUAL "Shipping")
