@@ -2,7 +2,7 @@ module aegis.world;
 
 import std;
 
-namespace aegis::world::detail
+namespace aegis::world
 {
 auto compose(const GlobalTransform& parentGlobal, const Transform& local) -> GlobalTransform
 {
@@ -14,10 +14,13 @@ auto toLocal(const GlobalTransform& parentGlobal, const math::Float4x4& world) -
     const auto [location, rotation, scale] = math::decomposeTRS(math::inverse(parentGlobal.matrix) * world);
     return { location, rotation, scale };
 }
+
+auto globalFromTransforms(const Registry& registry, Entity entity) -> GlobalTransform
+{
+    const auto parent = registry.parent(entity);
+    return compose(parent ? globalFromTransforms(registry, parent) : GlobalTransform{}, registry.get<Transform>(entity));
 }
 
-namespace aegis::world
-{
 void TransformSystem::onAttach(Registry& registry)
 {
     registry.onDestroy<DynamicTag>().connect<&TransformSystem::onDynamicDestroy>(this);
@@ -40,25 +43,8 @@ void TransformSystem::onBegin(Registry& registry)
     m_lostDynamic.clear(); // begin computes them all
 
     // Calculate initial global transforms for all entities
-    std::vector<Entity> hierarchy;
-    auto view = registry.view<GlobalTransform>();
-    for (auto&& [entity, globalTransform] : view.each())
-    {
-        // Find hierarchy of all parents
-        hierarchy.clear();
-        Entity current = Entity{ entity };
-        while (current)
-        {
-            hierarchy.emplace_back(current);
-            current = registry.get<Parent>(current).entity;
-        }
-
-        globalTransform = GlobalTransform{};
-        for (auto e : std::ranges::views::reverse(hierarchy))
-        {
-            globalTransform = detail::compose(globalTransform, registry.get<Transform>(e));
-        }
-    }
+    for (auto&& [entity, globalTransform] : registry.view<GlobalTransform>().each())
+        globalTransform = globalFromTransforms(registry, Entity{ entity });
     registry.invalidateStatic(); // Every global transform may have moved
 }
 
@@ -82,7 +68,7 @@ void TransformSystem::updateDynamic(Registry& registry)
     for (auto&& [entity, transform, globalTransform, parent] : registry.view<Transform, GlobalTransform, Parent, DynamicTag>().each())
     {
         std::uint32_t depth = 0;
-        for (Entity ancestor = parent.entity; ancestor; ancestor = registry.get<Parent>(ancestor).entity)
+        for (Entity ancestor = parent.entity; ancestor; ancestor = registry.parent(ancestor))
             ++depth;
         m_dynamic.push_back({ depth, Entity{ entity } });
     }
@@ -90,12 +76,12 @@ void TransformSystem::updateDynamic(Registry& registry)
 
     for (const auto& [depth, entity] : m_dynamic)
     {
-        const Entity parent = registry.get<Parent>(entity).entity;
+        const Entity parent = registry.parent(entity);
         auto& globalTransform = registry.get<GlobalTransform>(entity);
         if (!parent || !registry.has<GlobalTransform>(parent))
             globalTransform.matrix = registry.get<Transform>(entity).matrix();
         else
-            globalTransform = detail::compose(registry.get<GlobalTransform>(parent), registry.get<Transform>(entity));
+            globalTransform = compose(registry.get<GlobalTransform>(parent), registry.get<Transform>(entity));
     }
 }
 
@@ -119,14 +105,14 @@ void TransformSystem::updateSubtree(Registry& registry, Entity entity)
     if (!registry.has<Transform, GlobalTransform, Parent, Children>(entity))
         return;
 
-    const Entity parent = registry.get<Parent>(entity).entity;
+    const Entity parent = registry.parent(entity);
     const GlobalTransform parentGlobal =
         parent && registry.has<GlobalTransform>(parent) ? registry.get<GlobalTransform>(parent) : GlobalTransform{};
-    registry.get<GlobalTransform>(entity) = detail::compose(parentGlobal, registry.get<Transform>(entity));
+    registry.get<GlobalTransform>(entity) = compose(parentGlobal, registry.get<Transform>(entity));
     if (!registry.has<RenderDirtyTag>(entity))
         registry.add<RenderDirtyTag>(entity);
 
-    for (Entity child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
+    for (const auto child : registry.children(entity))
         updateSubtree(registry, child);
 }
 }

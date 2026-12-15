@@ -32,31 +32,6 @@ struct Binding
     std::vector<Target> targets;
 };
 
-// The entity's parent, or a null Entity for a root
-auto parentOf(const world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    const auto parent = registry.get<Parent>(entity).entity;
-    return registry.valid(parent) ? parent : world::Entity{};
-}
-
-// Calls 'visit' for 'root' and every entity below it, depth first, parents before their children
-template<typename Visit>
-void forEachInSubtree(const world::Registry& registry, world::Entity root, Visit&& visit)
-{
-    std::vector<world::Entity> stack{ root };
-    while (!stack.empty())
-    {
-        const auto entity = stack.back();
-        stack.pop_back();
-        visit(entity);
-        // Push the children last to first, so the first is visited next
-        std::vector<world::Entity> children;
-        for (auto child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
-            children.push_back(child);
-        stack.insert(stack.end(), children.rbegin(), children.rend());
-    }
-}
-
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
 // dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
 // instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
@@ -66,10 +41,11 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
     {
         if (!registry.has<DynamicTag>(entity))
         {
-            forEachInSubtree(registry, entity, [&](world::Entity below) {
+            for (const auto below : registry.subtree(entity))
+            {
                 if (!registry.has<DynamicTag>(below))
                     registry.add<DynamicTag>(below);
-            });
+            }
         }
         return;
     }
@@ -171,12 +147,13 @@ struct AnimationSystem::Impl
 
         std::vector<world::Entity> poses;
         std::vector<world::Entity> below;
-        forEachInSubtree(registry, animator, [&](world::Entity entity) {
+        for (const auto entity : registry.subtree(animator))
+        {
             if (registry.has<Pose>(entity) && registry.get<Pose>(entity).builtFor)
                 poses.push_back(entity);
             if (entity != animator)
                 below.push_back(entity);
-        });
+        }
 
         const auto& channels = binding.clip->channels;
         for (std::uint32_t index = 0; index < channels.size(); ++index)
@@ -255,7 +232,7 @@ struct AnimationSystem::Impl
         {
             const world::Entity entity{ id };
             std::size_t depth = 0;
-            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+            for (auto above = registry.parent(entity); above; above = registry.parent(above))
                 ++depth;
             attached.emplace_back(depth, entity);
         }
@@ -267,7 +244,7 @@ struct AnimationSystem::Impl
             // The nearest Pose at or above the parent, and the parent's matrix in that Pose entity's space
             world::Entity poseEntity;
             auto parentInPose = math::Float4x4::identity();
-            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+            for (auto above = registry.parent(entity); above; above = registry.parent(above))
             {
                 if (registry.has<Pose>(above))
                 {
@@ -297,7 +274,7 @@ struct AnimationSystem::Impl
             const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
             auto& transform = registry.get<Transform>(entity);
             const auto before = transform;
-            transform = world::detail::toLocal(GlobalTransform{ .matrix = parentInPose }, pose.matrices[index] * offset);
+            transform = world::toLocal(GlobalTransform{ .matrix = parentInPose }, pose.matrices[index] * offset);
             moved(registry, entity, before, edit);
         }
     }
