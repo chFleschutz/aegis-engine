@@ -97,20 +97,6 @@ auto parseCount(std::string_view option, std::string_view value) -> std::expecte
     return count;
 }
 
-// The asset library's folders: the standard ones, or the game's project with its `.aegis` folder (the import cache
-// in AEGIS_CACHE_DIR if it is set, so checkouts can share one).
-auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
-{
-    auto sources = AssetLibrary::Sources::standard();
-    if (!desc.project.empty())
-    {
-        sources.project = desc.project;
-        sources.indexFile = desc.project / ".aegis" / "index";
-        sources.importCache = paths::cacheOverride().value_or(desc.project / ".aegis" / "cache") / "imported";
-    }
-    return sources;
-}
-
 // The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
 auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, std::string>
 {
@@ -196,6 +182,31 @@ auto savePipelineCache(const rhi::Device& device) -> void
 auto makeError(EngineErrorCode code, std::string message) -> EngineError
 {
     return EngineError{ .code = code, .message = std::move(message) };
+}
+
+auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
+{
+    auto sources = AssetLibrary::Sources::standard();
+    if (!desc.project.empty())
+    {
+        sources.project = desc.project;
+        sources.indexFile = desc.project / ".aegis" / "index";
+        sources.importCache = paths::cacheOverride().value_or(desc.project / ".aegis" / "cache") / "imported";
+    }
+    return sources;
+}
+
+auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+{
+    return world::registerComponents(types)
+        .and_then([&types] { return serialize::registerComponents(types); })
+        .and_then([&types] { return scripting::registerKinematicMovementController(types); })
+        .and_then([&types] { return audio::registerComponents(types); })
+        .and_then([&types] { return physics::registerComponents(types); })
+        .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
+        .and_then([&types] { return ui::registerControls(types); })
+        .and_then([&types] { return registerUiCanvas(types); })
+        .and_then([&types] { return types.validate(); });
 }
 
 auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
@@ -704,16 +715,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
             return std::unexpected{ std::move(timer.error()) };
         m_frameTimer = std::move(*timer);
     }
-    auto registered = world::registerComponents(m_types)
-                          .and_then([this] { return serialize::registerComponents(m_types); })
-                          .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
-                          .and_then([this] { return audio::registerComponents(m_types); })
-                          .and_then([this] { return physics::registerComponents(m_types); })
-                          .and_then([this] { return animation::registerComponents(m_types); }) // A skinned model's scene names them
-                          .and_then([this] { return ui::registerControls(m_types); })
-                          .and_then([this] { return registerUiCanvas(m_types); })
-                          .and_then([this] { return m_types.validate(); })
-                          .and_then([] { return render_passes::validatePassSettingsTypes(); });
+    auto registered = registerEngineTypes(m_types).and_then([] { return render_passes::validatePassSettingsTypes(); });
     if (!registered)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
     auto platform = Platform::create(m_desc);

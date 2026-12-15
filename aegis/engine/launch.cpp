@@ -12,6 +12,22 @@ auto isDirectory(const std::filesystem::path& path) -> bool
     std::error_code error;
     return std::filesystem::is_directory(path, error);
 }
+
+constexpr OptionHelp COOK_HELP{ "--cook <pak>", "Cook the game's assets into this pak and exit." };
+
+// Takes --cook out of the shell's options, for a flavor that cooks: its pak, or none without it.
+auto takeCook(AppDesc& desc) -> std::expected<std::optional<std::filesystem::path>, EngineError>
+{
+    auto& options = desc.shellOptions;
+    const auto found = std::ranges::find(options, std::string_view{ "--cook" }, &ShellOption::name);
+    if (found == options.end())
+        return std::nullopt;
+    if (!found->value)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "--cook needs a value") };
+    std::filesystem::path pak{ *found->value }; // argv is in the native narrow encoding, as path expects
+    options.erase(found);
+    return pak;
+}
 }
 
 auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
@@ -22,8 +38,23 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
     auto desc = parseArgs(argc, argv);
     if (desc && desc->help)
     {
-        std::print("{}", helpText(program, flavor.overview, flavor.shellOptions));
+        std::vector<OptionHelp> shellOptions{ std::from_range, flavor.shellOptions };
+        if (flavor.cook)
+            shellOptions.push_back(COOK_HELP);
+        std::print("{}", helpText(program, flavor.overview, shellOptions));
         return exitSuccess;
+    }
+    // Only a flavor that cooks takes --cook; to any other's shell it is an unknown option
+    std::optional<std::filesystem::path> cook;
+    if (desc && flavor.cook)
+    {
+        auto taken = takeCook(*desc);
+        if (!taken)
+        {
+            log::error("{}. {}", describe(taken.error()), tryHelp(program));
+            return exitUsage;
+        }
+        cook = std::move(*taken);
     }
     const auto checkShellOptions = [&flavor](const AppDesc& parsed) {
         return flavor.checkShellOptions ? flavor.checkShellOptions(parsed.shellOptions) : rejectShellOptions(parsed.shellOptions);
@@ -57,6 +88,16 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
             return exitFailure;
         }
         std::print("{}", *text);
+        return exitSuccess;
+    }
+    if (cook)
+    {
+        if (auto cooked = cookGame(game, *desc, importer, *cook); !cooked)
+        {
+            log::error("{}", describe(cooked.error()));
+            return exitFailure;
+        }
+        log::info("Cooked the assets of {} into '{}'", game.name, cook->string());
         return exitSuccess;
     }
     desc->title = std::string{ game.name };
