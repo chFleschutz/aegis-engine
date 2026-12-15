@@ -51,6 +51,7 @@ target_sources(
                 selection.cppm
                 side_rail.cppm
                 settled_extent.cppm
+                theme_overrides.cppm
                 ui_document.cppm
                 ui_mode.cppm
                 undo_stack.cppm
@@ -83,6 +84,7 @@ target_sources(
         selection.cpp
         side_rail.cpp
         settled_extent.cpp
+        theme_overrides.cpp
         ui_document.cpp
         ui_mode.cpp
         undo_stack.cpp

@@ -395,6 +395,8 @@ auto describe(const Edit& edit) -> std::string
                 return std::format("{} '{}' {} '{}'", entry.remove ? "deleting" : "adding", entry.subtree.name, entry.remove ? "from" : "to", entry.file);
             else if constexpr (std::same_as<T, ControlMoveEdit>)
                 return std::format("moving '{}' in '{}'", entry.name, entry.file);
+            else if constexpr (std::same_as<T, ControlThemeEdit>)
+                return std::format("the edit of the theme overrides of '{}' in '{}'", entry.name, entry.file);
             else
                 return std::format("unpacking the instance {:016x}", entry.holder.value);
         },
@@ -461,6 +463,8 @@ auto editTitle(const Edit& edit, const world::Registry& registry) -> std::string
             }
             else if constexpr (std::same_as<T, ControlMoveEdit>)
                 return std::format("Move{}", nameSuffix(entry.name));
+            else if constexpr (std::same_as<T, ControlThemeEdit>)
+                return std::format("Edit '{}' Theme Overrides", entry.name);
             else
                 return std::format("Unpack{}", nameSuffix(registry, entry.holder));
         },
@@ -569,6 +573,18 @@ auto applyControlField(const EditWorld& world, const ControlFieldEdit& edit, Edi
     // The accessors take the registered type: the most derived object
     if (auto written = field->setter(dynamic_cast<void*>(control), side == EditSide::Old ? edit.oldValue : edit.newValue); !written)
         return makeError(written.error(), std::format("cannot write {}.{}", type->name, edit.field));
+    document->markChanged();
+    return {};
+}
+
+// Gives a control one side's theme overrides.
+auto applyControlTheme(const EditWorld& world, const ControlThemeEdit& edit, EditSide side) -> Result
+{
+    const auto found = findControl(world, edit.document, edit.file, edit.control);
+    if (!found)
+        return std::unexpected{ found.error() };
+    auto [document, control] = *found;
+    control->themeOverrides() = side == EditSide::Old ? edit.oldOverrides : edit.newOverrides;
     document->markChanged();
     return {};
 }
@@ -701,6 +717,8 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
                 return applyControlSubtree(world, entry, side);
             else if constexpr (std::same_as<T, ControlMoveEdit>)
                 return applyControlMove(world, entry, side);
+            else if constexpr (std::same_as<T, ControlThemeEdit>)
+                return applyControlTheme(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },
