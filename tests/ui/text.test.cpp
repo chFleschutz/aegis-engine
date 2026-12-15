@@ -344,6 +344,69 @@ TEST_SUITE("ui::TextLayout")
         CHECK(layout.glyphs.back().codepoint == U'…');
     }
 
+    TEST_CASE("wraps each line at the last word that fits")
+    {
+        auto font = inter();
+        const float fontSize = 16.0f;
+        const std::string text = "Wave 7.5 of the night arrives at the gate, so AV towers kern their Tower labels while the players wait for "
+                                 "the next round of the long evening to begin";
+        // At each width, the lines a greedy fit of whole words gives, each measured with the trailing word on it
+        for (float width = 60.0f; width < 400.0f; width += 3.0f)
+        {
+            CAPTURE(width);
+            std::int32_t expectedLines = 1;
+            float widest = 0.0f;
+            std::string line;
+            for (const auto part : std::views::split(text, ' '))
+            {
+                const std::string word{ std::string_view{ part } };
+                const std::string candidate = line.empty() ? word : line + " " + word;
+                if (!line.empty() && advancesAndKerning(*font, candidate, fontSize) > width)
+                {
+                    widest = std::max(widest, advancesAndKerning(*font, line, fontSize));
+                    ++expectedLines;
+                    line = word;
+                }
+                else
+                {
+                    line = candidate;
+                }
+            }
+            widest = std::max(widest, advancesAndKerning(*font, line, fontSize));
+            const TextLayout layout = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { width, 0.0f }, .wrap = true });
+            CHECK(layout.lineCount == expectedLines);
+            CHECK(layout.size.x == doctest::Approx(widest));
+        }
+    }
+
+    TEST_CASE("keeps the most of a line that fits before the ellipsis")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        const std::string text = "AVATAR.Towers.7.5.Wave";
+        const Glyph& mark = font->glyph(U'…');
+        const auto markKerning = [&](char last) { return font->glyphKerning(font->glyph(static_cast<char32_t>(last)).index, mark.index); };
+        // Some of its glyphs kern with the ellipsis, so the kerning before it is part of what is measured
+        REQUIRE(std::ranges::any_of(text, [&](char c) { return markKerning(c) != 0.0f; }));
+        // The width of the text's first `count` characters with the ellipsis after them
+        const auto withMark = [&](std::size_t count) {
+            const std::string prefix = text.substr(0, count);
+            return advancesAndKerning(*font, prefix, fontSize) + (markKerning(prefix.back()) + mark.advance) * fontSize;
+        };
+        for (float width = 40.0f; width < advancesAndKerning(*font, text, fontSize); width += 2.0f)
+        {
+            CAPTURE(width);
+            const TextLayout layout = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { width, 0.0f }, .ellipsis = true });
+            REQUIRE(layout.elided);
+            REQUIRE(layout.glyphs.back().codepoint == U'…');
+            const std::size_t kept = layout.glyphs.size() - 1;
+            REQUIRE(kept > 0);
+            REQUIRE(kept < text.size());
+            CHECK(withMark(kept) <= width);
+            CHECK(withMark(kept + 1) > width);
+        }
+    }
+
     TEST_CASE("centers the lines in the box")
     {
         auto font = inter();

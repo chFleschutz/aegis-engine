@@ -60,9 +60,14 @@ void wrapParagraph(const Font& font, std::span<const ShapedGlyph> paragraph, flo
         // hang past its end.
         std::optional<std::size_t> breakAt;
         bool hasWord = false;
+        // The width of the line so far, from its start through `end`, in ems: summed as measure sums it
+        float lineWidth = 0.0f;
         std::size_t end = start;
         for (; end < paragraph.size(); ++end)
         {
+            if (end > start)
+                lineWidth += kerning(font, paragraph[end - 1], paragraph[end]);
+            lineWidth += paragraph[end].glyph->advance;
             if (paragraph[end].codepoint == U' ')
             {
                 // Spaces before the line's first word indent it and never break it
@@ -71,7 +76,7 @@ void wrapParagraph(const Font& font, std::span<const ShapedGlyph> paragraph, flo
                 continue;
             }
             hasWord = true;
-            if (breakAt && measure(font, paragraph.subspan(start, end - start + 1), fontSize) > width)
+            if (breakAt && lineWidth * fontSize > width)
                 break;
         }
         if (end == paragraph.size())
@@ -91,13 +96,27 @@ void wrapParagraph(const Font& font, std::span<const ShapedGlyph> paragraph, flo
 // `line` cut until it fits `width` with `mark` after it, then `mark` appended; just `mark` when nothing fits
 auto ellipsize(const Font& font, ShapedLine line, std::span<const ShapedGlyph> mark, float fontSize, float width) -> ShapedLine
 {
-    const auto withMark = [&] {
-        ShapedLine marked = line;
-        marked.append_range(mark);
-        return marked;
+    // The width of the line's first n glyphs, in ems, for each n: summed as measure sums it
+    std::vector<float> prefix(line.size() + 1, 0.0f);
+    for (std::size_t i = 0; i < line.size(); ++i)
+        prefix[i + 1] = prefix[i] + (i > 0 ? kerning(font, line[i - 1], line[i]) : 0.0f) + line[i].glyph->advance;
+    // The width of the first n glyphs with the mark after them, as measure would sum it
+    const auto withMark = [&](std::size_t n) {
+        float width = prefix[n];
+        for (std::size_t j = 0; j < mark.size(); ++j)
+        {
+            if (j > 0)
+                width += kerning(font, mark[j - 1], mark[j]);
+            else if (n > 0)
+                width += kerning(font, line[n - 1], mark[0]);
+            width += mark[j].glyph->advance;
+        }
+        return width * fontSize;
     };
-    while (!line.empty() && measure(font, withMark(), fontSize) > width)
-        line.pop_back();
+    std::size_t kept = line.size();
+    while (kept > 0 && withMark(kept) > width)
+        --kept;
+    line.resize(kept);
     trimTrailingSpaces(line);
     line.append_range(mark);
     return line;
