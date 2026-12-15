@@ -3,7 +3,7 @@ name: implement
 description: Fetch a GitHub issue, implement it, verify, commit, push and open a PR that closes it. Use with an issue number to take a planned work item from issue to PR.
 argument-hint: [issue-number] [auto] [--base milestone/<slug>]
 disable-model-invocation: true
-allowed-tools: Bash(gh issue view *), Bash(gh issue edit *), Bash(gh issue create *), Bash(gh issue comment *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr create *), Bash(gh pr checks *), Bash(gh pr update-branch *), Bash(gh api repos/*/issues/*/dependencies/*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git fetch*), Bash(git add *), Bash(git commit *), Bash(git push -u origin *), Bash(git push), Bash(git branch -m *), Bash(git mv *), Bash(git rm *), Bash(git rebase --exec *), Bash(git merge origin/main*), Bash(git merge origin/milestone/*), Bash(git submodule status*), Bash(cmake --preset *), Bash(cmake --build *), Bash(ctest *), Bash(tools/*), Read, Edit, Write, Grep, Glob, Agent, Skill
+allowed-tools: Bash(gh issue view *), Bash(gh issue edit *), Bash(gh issue create *), Bash(gh issue comment *), Bash(gh pr list *), Bash(gh pr view *), Bash(gh pr create *), Bash(gh pr checks *), Bash(gh pr update-branch *), Bash(gh api repos/*/issues/*/dependencies/*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git fetch*), Bash(git add *), Bash(git commit *), Bash(git push -u origin *), Bash(git push), Bash(git branch -m *), Bash(git mv *), Bash(git rm *), Bash(git merge origin/main*), Bash(git merge origin/milestone/*), Bash(git submodule status*), Bash(cmake --preset *), Bash(cmake --build *), Bash(ctest *), Bash(tools/*), Read, Edit, Write, Grep, Glob, Agent, Skill
 ---
 
 Take the GitHub issue that `$ARGUMENTS` names first (a number or URL) from issue to open PR. This file is the sequence;
@@ -16,8 +16,8 @@ AGENTS.md and are not repeated here. If no argument is given, ask which issue.
 
 **Milestone run:** `--base milestone/<slug>` means a `/start-milestone` coordinator runs this
 issue (always with `auto`), and the owner reviews the milestone PR, not yours. `<base>` below is
-then that branch everywhere `origin/main` or `main` stands for the base: the worktree, the rebase
-check, the spec check, `gh pr create --base`, and a `BEHIND` or `DIRTY` PR (merge
+then that branch everywhere `origin/main` or `main` stands for the base: the worktree,
+`tools/check-commits.sh`, the spec check, `gh pr create --base`, and a `BEHIND` or `DIRTY` PR (merge
 `origin/milestone/<slug>`, not main). What else changes:
 - **Provisional decisions:** an owner decision whose undo stays inside this PR (no file format,
   saved data or interface that another issue builds on) is taken, not a stop: pick your
@@ -111,11 +111,11 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   leaves the old binary, and ctest reports its result as the plant's. Commit the real change before
   planting: `git checkout <file>` then undoes the plant and nothing of yours.
 - **Each commit on its own** builds clean (`cmake --build --preset <preset>`) and passes
-  `ctest --preset <preset> -LE device`. To check several commits at once before the first push:
-  `git fetch origin` then
-  `git rebase --exec "cmake --build --preset <preset> && ctest --preset <preset> -LE device" origin/main`
-  (it stops at the first failing commit; never on a PR under review). Keep ctest's own exit status:
-  send its output to a file, not into `| tail`.
+  `ctest --preset <preset> -LE device`. To check every commit of the branch at once:
+  `tools/check-commits.sh origin/main` (default base; a milestone run passes `origin/milestone/<slug>`).
+  It checks each commit out detached, so it rewrites nothing and is safe on a PR under review; it
+  prints one `OK` or `FAIL` line per commit, stops at the first failure with the build error or the
+  failing tests and the log's path, and returns to the branch.
 - **A test fails that the branch doesn't touch:** check `main`'s last runs
   (`gh run list --branch main --limit 3`). Red there too: file an issue, leave those tests out with
   `ctest -E "<words>"`, and name them in the PR body's **Real GPU** line.
