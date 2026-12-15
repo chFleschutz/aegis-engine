@@ -31,6 +31,7 @@ constexpr AssetId iconId{ 0xa8 };
 constexpr AssetId frameId{ 0xa9 };
 constexpr AssetId unusedId{ 0xaa };
 constexpr AssetId extraId{ 0xab };
+constexpr AssetId labelFontId{ 0xac };
 constexpr AssetId cubeId{ 0xc0 };
 constexpr AssetId cubeMeshId{ 0xc1 };
 constexpr AssetId cubeMaterialId{ 0xc2 };
@@ -86,8 +87,8 @@ auto materialText(AssetId id, AssetId texture) -> std::string
         id.value, assets::engine::pbrTemplate.value, texture.value);
 }
 
-// A UI document whose root names a theme, with a TextureRect showing 'image' and a Label whose overrides name the
-// engine's font.
+// A UI document whose root names a theme, with a TextureRect showing 'image' and a Label whose overrides name a font
+// of the project.
 auto uiText(AssetId image) -> std::string
 {
     return std::format(R"({{
@@ -101,7 +102,7 @@ auto uiText(AssetId image) -> std::string
     ]
   }}
 }})",
-        hudId.value, themeId.value, image.value, assets::engine::defaultFont.value);
+        hudId.value, themeId.value, image.value, labelFontId.value);
 }
 
 // A theme whose panels are a nine-slice texture and whose buttons use the engine's font.
@@ -226,6 +227,7 @@ public:
         writeForeign("textures/frame.png", png(), "texture", frameId);
         writeForeign("textures/unused.png", png(), "texture", unusedId);
         writeForeign("extra/data.png", png(), "texture", extraId);
+        writeForeign("fonts/label.ttf", readBytes(paths::content() / "fonts" / "Inter-Regular.ttf"), "font", labelFontId);
         writeForeign("models/tri.png", png(), "texture", triImageId);
         writeForeign("models/tri.gltf", triGltf, "model", triId, { { "StaticMesh/tri/0", triMeshId }, { "Material/m", triMaterialId } });
         writeCube();
@@ -316,9 +318,10 @@ TEST_CASE("collectCookSet follows a UI document's controls and theme overrides, 
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
     CHECK(has(*cooked, themeId));                     // The root's theme field
     CHECK(has(*cooked, iconId));                      // The TextureRect's texture
-    CHECK(has(*cooked, assets::engine::defaultFont)); // The Label's font override and the theme's font
+    CHECK(has(*cooked, labelFontId));                 // The Label's font override
+    CHECK(has(*cooked, assets::engine::defaultFont)); // The theme's font
     CHECK(has(*cooked, frameId));                     // The theme's nine-slice texture
-    CHECK(cooked->size() == 5);
+    CHECK(cooked->size() == 6);
 }
 
 TEST_CASE("collectCookSet fails on every missing reference, naming it and the file that references it")
