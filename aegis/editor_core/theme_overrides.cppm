@@ -56,9 +56,10 @@ using ReadyTheme = std::function<const ui::Theme*(const assets::AssetRef<ui::The
 ///        set already. Each kind is sorted by name.
 [[nodiscard]] auto addableThemeOverrides(const ui::Control& control, const ui::Theme* theme, ui::ControlState state) -> std::vector<ThemeOverride>;
 
-/// @brief The theme overrides of 'control' with 'property' added to 'state'. It starts at the value the themeType()'s
-///        entry of 'theme' (the control's nearest ready theme; null for none), else of the default theme, gives the
-///        state, else the normal state: what the control shows now, unless a theme variation changes it. A property no
+/// @brief The theme overrides of 'control' with 'property' added to 'state'. It starts at the value the control's own
+///        overrides give, else the themeType()'s entry of 'theme' (the control's nearest ready theme; null for none),
+///        else of the default theme, each for the state, else the normal state: what the control shows now, unless a
+///        theme variation changes it. A property no
 ///        theme has starts at white, zero, the default font, 16 or an empty flat style box.
 [[nodiscard]] auto withThemeOverride(const ui::Control& control, const ui::Theme* theme, ui::ControlState state, const ThemeOverride& property)
     -> ui::ThemeStates;

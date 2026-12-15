@@ -50,8 +50,8 @@ target_sources(
                 scene_file.cppm
                 selection.cppm
                 side_rail.cppm
-                theme_overrides.cppm
                 settled_extent.cppm
+                theme_overrides.cppm
                 ui_document.cppm
                 ui_mode.cppm
                 undo_stack.cppm
@@ -83,8 +83,8 @@ target_sources(
         scene_file.cpp
         selection.cpp
         side_rail.cpp
-        theme_overrides.cpp
         settled_extent.cpp
+        theme_overrides.cpp
         ui_document.cpp
         ui_mode.cpp
         undo_stack.cpp

@@ -1421,7 +1421,7 @@ private:
     // The Add Override button and its menu: what addableThemeOverrides offers for the state, by kind. A property added
     // starts at the value the control gets now.
     template<class Change>
-    static void drawAddOverride(const ui::Control& control, ui::ControlState state, FrameContext& frame, const Change& change)
+    void drawAddOverride(const ui::Control& control, ui::ControlState state, FrameContext& frame, const Change& change)
     {
         ImGui::Spacing();
         const std::string label = std::format("{} Add Override", theme::icons::create);
@@ -1433,13 +1433,16 @@ private:
             return;
 
         // The control's nearest theme that is loaded: the edited tree's references have no slots, so they are looked up,
-        // and held while the menu uses them
+        // and held until the menu opens again, so a theme no canvas holds stays loaded for the next time
         std::vector<assets::AssetRef<ui::Theme>> held;
         const auto ready = [&](const assets::AssetRef<ui::Theme>& theme) -> const ui::Theme* {
             held.push_back(frame.assets.request<ui::Theme>(theme.id()));
             return held.back().get();
         };
         const ui::Theme* nearest = nearestReadyTheme(control, ready);
+        if (!nearest && std::ranges::any_of(held, [](const auto& theme) { return theme.get() == nullptr; }))
+            ImGui::TextDisabled("Loading the control's theme...");
+        m_heldThemes = std::move(held);
         const auto addable = addableThemeOverrides(control, nearest, state);
         std::optional<ThemeOverrideKind> heading;
         for (const auto& property : addable)
@@ -1472,6 +1475,7 @@ private:
     }
 
     ui::ControlState m_themeState{ ui::ControlState::Normal }; // The state the Theme Overrides section shows
+    std::vector<assets::AssetRef<ui::Theme>> m_heldThemes;     // The themes the Add Override menu last looked up
 
     // The Anchors button and its popup: an anchor preset for the selected roots that no container places
     // (draggedControls). Each keeps the rectangle a canvas of the edit world shows it at; for a document no canvas shows

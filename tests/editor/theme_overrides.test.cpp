@@ -226,7 +226,10 @@ TEST_SUITE("editor::theme overrides")
         Fixture f;
         const auto addable = addableThemeOverrides(f.control(resume), nullptr, ControlState::Hover);
         CHECK(names(addable, ThemeOverrideKind::Color) == std::vector<std::string>{ "fontColor", "fontOutlineColor" });
+        CHECK(names(addable, ThemeOverrideKind::Constant) == std::vector<std::string>{ "outlineSize" });
         CHECK(names(addable, ThemeOverrideKind::StyleBox) == std::vector<std::string>{ "disabled", "focus", "hover", "normal", "pressed" });
+        CHECK(has(addable, ThemeOverrideKind::Font));
+        CHECK(has(addable, ThemeOverrideKind::FontSize));
     }
 
     TEST_CASE("the Add menu leaves out what the state sets, and adds the names of the nearest ready theme")
