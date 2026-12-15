@@ -4,6 +4,7 @@ import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
 import aegis.reflect;
+import aegis.ui;
 import aegis.world;
 import :actions;
 
@@ -18,7 +19,11 @@ export namespace aegis::editor
 ///        entity's menu (drawEntityMenu), keeping a selection the entity belongs to, or the Create menu on empty space. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
 ///        Overlays sit on the image: the tool buttons top left; top right the camera speed and the stats toggle, the navigation
 ///        gizmo below them, and the stats box below that while it is on; none of them in the game view. The "Show UI" tool button
-///        hides the game's canvases in edit mode (showsCanvases); in play mode they always show. EditorShell owns it.
+///        hides the game's canvases in edit mode (showsCanvases); in play mode they always show.
+///        In UI mode (edit mode only) the viewport edits the controls of one UI document on the canvas of the edit world that
+///        shows it, instead of entities: a click picks the control under the cursor (pickControl), outlines mark the hovered
+///        and the selected controls, and dragging a selected control or the active one's handles moves or resizes them,
+///        each drag one undo entry; the camera still moves. EditorShell owns it.
 class Viewport
 {
 public:
@@ -81,6 +86,18 @@ public:
     /// @brief Places the camera at the world's main camera again next frame (a scene was opened).
     void resetCamera() { m_cameraPlaced = false; }
 
+    /// @brief Enters UI mode on the canvas of the edit world that shows the UI document 'document' (uiCanvasShowing,
+    ///        preferring the selected entity) and turns "Show UI" on; the inspector shows that document's selected
+    ///        controls. False, changing nothing, while playing or without such a canvas.
+    auto enterUiMode(EditorContext& editor, std::uint64_t document) -> bool;
+    /// @brief Leaves UI mode, ending a control drag still going as its undo entry; the document stays open with its edits.
+    ///        Esc, the UI tool button, turning "Show UI" off, Play and another scene leave it, and so does its canvas's
+    ///        entity or UiCanvas going away or showing another document.
+    void leaveUiMode(EditorContext& editor);
+    [[nodiscard]] auto uiMode() const -> bool { return m_uiMode.has_value(); }
+    /// @brief The asset ID of the UI document UI mode edits; 0 outside UI mode.
+    [[nodiscard]] auto uiModeDocument() const -> std::uint64_t { return m_uiMode ? m_uiMode->document : 0; }
+
 private:
     enum class GizmoMode
     {
@@ -140,6 +157,41 @@ private:
     void drawBrackets(const EditorContext& editor, const Rect& rect, std::span<const PickIcon> icons) const;
     // A scene or model dropped from the content browser: instantiated where the cursor points.
     void acceptDrop(EditorContext& editor, FrameContext& frame, const Rect& rect);
+
+    // UI mode (viewport_ui_mode.cpp). The canvas it edits, or null after leaving UI mode because the canvas is gone,
+    // shows another document, or play started.
+    auto uiCanvas(EditorContext& editor) -> UiCanvas*;
+    // The UI tool button: lit in UI mode, which it leaves; else enters it on the UI Document panel's document, enabled
+    // while that has a canvas.
+    void drawUiModeButton(EditorContext& editor);
+    // What the toolbar says in UI mode: the document's name and the tree's scale, or why no outlines show.
+    void drawUiModeLabel(EditorContext& editor);
+    // The outlines of the hovered and the selected controls of 'tree', and the active one's handles, on the image at
+    // 'rect' that shows the view of 'viewSize' pixels.
+    void drawControlOutlines(const EditorContext& editor, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize) const;
+    // A left press picks a control or starts a drag; the drag goes on while the button is held.
+    void editControls(EditorContext& editor, FrameContext& frame, const ui::ControlTree& tree, const Rect& rect, math::Float2 viewSize);
+    // Ends the control drag, if any: the next one is an undo entry of its own.
+    void endControlDrag(EditorContext& editor);
+
+    struct UiMode
+    {
+        std::uint64_t document{ 0 };
+        StableId canvas; // The UiCanvas's entity, in the edit world
+    };
+    // A drag of selected controls' bodies (all four edges) or of the active control's handle, from where it began.
+    struct ControlDrag
+    {
+        ControlEdges edges{ ControlEdges::All };
+        math::Float2 pressed;                       // The cursor at the press, in screen pixels
+        std::vector<ControlOffsets> start;          // The dragged controls' offsets at the press
+        std::string title;                          // Of its undo entry
+        std::optional<ui::ControlId> selectOnClick; // A press on a selected control that ends as a click selects only it
+        bool started{ false };                      // The cursor moved past ImGui's drag threshold
+    };
+    std::optional<UiMode> m_uiMode;
+    std::optional<ui::ControlId> m_hoveredControl; // As of the last draw
+    std::optional<ControlDrag> m_controlDrag;
 
     EditorCamera m_camera;
     SettledExtent m_extent;

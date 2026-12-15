@@ -193,6 +193,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     m_foldOnFirstFrame = options->fold;
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
+    m_editUi = options->editUi;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
     if (!engine.headless() && !engine.project().empty())
     {
@@ -233,6 +234,13 @@ void EditorShell::onShutdown()
 {
     if (m_statisticsCheck)
         m_statisticsCheck->onShutdown();
+    if (m_editUiAsset && !m_editUiFailed)
+    {
+        if (m_viewport.uiModeDocument() == *m_editUiAsset)
+            log::info("Editor UI check passed: '{}' was edited in UI mode until the run ended", m_editUi);
+        else
+            log::error("Editor UI check failed: UI mode on '{}' was left before the run ended", m_editUi);
+    }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
     savePreferencesIfChanged();
@@ -290,7 +298,14 @@ void EditorShell::onFrame(FrameContext& frame)
     if (m_document.update(std::chrono::steady_clock::now()))
         autosave(frame);
 
+    // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
+    const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
     drawUi(frame);
+    if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
+    {
+        log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
+        m_editUiFailed = true;
+    }
     publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
     updateWorlds(frame);
     if (m_statisticsCheck)
@@ -381,6 +396,8 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
 {
     assert(!m_drawing && "A scene action replaces the world while the panels draw: run it from runSceneActions");
     std::optional<std::uint64_t> opened;
+    if (action.kind != SceneAction::Kind::Quit)
+        m_viewport.leaveUiMode(m_context); // Its canvas is in the scene being replaced
     switch (action.kind)
     {
     case SceneAction::Kind::Quit:
@@ -561,6 +578,8 @@ void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
         }
     }
     m_context.showUiDocument(asset);
+    // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
+    m_viewport.enterUiMode(m_context, asset);
     m_workspace.reveal(panels::uiDocument);
     ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
 }
@@ -906,6 +925,7 @@ void EditorShell::startPlay(FrameContext& frame)
     m_playWorld = &play;
     m_playedFrames = 0;
     m_play.play();
+    m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
     m_viewport.setGameView(true);
     m_workspace.play(m_context.preferences().fullViewportOnPlay);
 }
@@ -923,6 +943,21 @@ void EditorShell::stopPlay(FrameContext& frame)
     m_viewport.setGameView(false);
     frame.engine.restoreCursor(); // The game may have hidden it
     m_workspace.stop();
+}
+
+auto EditorShell::requestEditUi(FrameContext& frame) -> bool
+{
+    const auto id = frame.assets.find(m_editUi);
+    const auto* entry = id ? projectDatabase(frame.assets).find(*id) : nullptr;
+    if (!entry || entry->type != serialize::UiDocument::assetType)
+    {
+        log::error("Editor UI check failed: '{}' is not a UI document of the project", m_editUi);
+        m_editUiFailed = true;
+        return false;
+    }
+    m_editUiAsset = id->value;
+    m_context.requestOpenUiDocument(id->value);
+    return true;
 }
 
 void EditorShell::selectByName(std::string_view name)

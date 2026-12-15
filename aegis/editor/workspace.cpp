@@ -364,9 +364,24 @@ void Workspace::drawLayout(FrameContext& frame)
 void Workspace::drawOverlays(FrameContext& frame)
 {
     const bool drawerWasShown = m_drawers.shown().has_value();
+    const bool flyoutWasShown = m_rail.flyout().has_value();
+    const bool fullViewportWasActive = m_fullViewport.active();
     drawDrawer(frame); // Over the viewport, whose image it is placed by
     drawFlyout(frame, drawerWasShown);
     leaveFullViewportOnEscape(drawerWasShown);
+    leaveUiModeOnEscape(drawerWasShown || flyoutWasShown || fullViewportWasActive);
+}
+
+void Workspace::leaveUiModeOnEscape(bool taken)
+{
+    // Last: the drawer, the flyout and full viewport each take an Esc first, and a popup (a dialog, a menu, the palette)
+    // takes its own
+    if (taken || !m_viewport.uiMode() || !ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        return;
+    if (ImGui::GetIO().WantTextInput || ImGui::GetDragDropPayload() || m_viewport.givesInputToGame() || m_viewport.cameraDragged() ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        return;
+    m_viewport.leaveUiMode(m_editor);
 }
 
 void Workspace::drawDockspace()

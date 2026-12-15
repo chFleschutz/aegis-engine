@@ -15,6 +15,7 @@ import aegis.math;
 import aegis.reflect;
 import aegis.render_passes;
 import aegis.rhi;
+import aegis.ui;
 import aegis.world;
 import :edits;
 import :statistics;
@@ -198,15 +199,42 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
             updateCamera(editor, frame.deltaSeconds);
             if (focusRequested)
                 focusSelection(editor);
-            updateGizmoMode();
-            const auto icons = drawIcons(editor, rect);
-            drawBrackets(editor, rect, icons);
-            gizmo = drawGizmo(editor, frame, rect);
+            // UI mode edits the controls on its canvas instead of entities: no icons, brackets, gizmo or entity picking
+            const auto* canvas = uiCanvas(editor); // Leaves UI mode when the canvas is gone
+            const auto* tree = canvas ? canvas->tree() : nullptr;
+            const bool outlines = tree && !frame.views.empty() && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
+            // The canvases lay out at the extent of the view the image shows
+            math::Float2 viewSize{ 1.0f, 1.0f };
+            if (!frame.views.empty())
+                viewSize = { static_cast<float>(frame.views.front().extent.x), static_cast<float>(frame.views.front().extent.y) };
+            std::vector<PickIcon> icons;
+            if (m_uiMode)
+            {
+                if (outlines)
+                    drawControlOutlines(editor, *tree, rect, viewSize);
+            }
+            else
+            {
+                updateGizmoMode();
+                icons = drawIcons(editor, rect);
+                drawBrackets(editor, rect, icons);
+                gizmo = drawGizmo(editor, frame, rect);
+            }
             drawToolbar(editor, rect);
             drawOverlayCluster(editor, frame, rect);
-            updateHover(editor, rect, icons, gizmo);
-            pick(editor, rect, icons, gizmo);
-            openContextMenu(editor, rect, icons);
+            if (m_uiMode && outlines)
+                editControls(editor, frame, *tree, rect, viewSize);
+            else if (m_uiMode)
+            {
+                m_hoveredControl.reset();
+                endControlDrag(editor);
+            }
+            else
+            {
+                updateHover(editor, rect, icons, gizmo);
+                pick(editor, rect, icons, gizmo);
+                openContextMenu(editor, rect, icons);
+            }
             acceptDrop(editor, frame, rect);
         }
         drawContextMenus(actions, editor, frame);
@@ -508,30 +536,45 @@ void Viewport::drawToolbar(EditorContext& editor, const Rect& rect)
     const ImGuiStyle& style = ImGui::GetStyle();
     ImGui::SetCursorScreenPos(ImVec2{ rect.x + style.ItemSpacing.x, rect.y + style.ItemSpacing.y });
 
-    const auto modeButton = [this](const char* icon, const char* id, GizmoMode mode, const char* tooltip) {
-        if (theme::iconButton(icon, id, m_gizmoMode == mode))
-            m_gizmoMode = mode;
-        ImGui::SetItemTooltip("%s", tooltip);
-        ImGui::SameLine();
-    };
-    modeButton(theme::icons::select, "select", GizmoMode::None, "Select (Q)");
-    modeButton(theme::icons::move, "move", GizmoMode::Translate, "Move (W)");
-    modeButton(theme::icons::rotate, "rotate", GizmoMode::Rotate, "Rotate (E)");
-    modeButton(theme::icons::scale, "scale", GizmoMode::Scale, "Scale (R)");
-
+    // UI mode's button first; in UI mode the document and its scale take the place of the gizmo's buttons
+    drawUiModeButton(editor);
     ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
-    const bool local = m_gizmoSpace == GizmoSpace::Local;
-    if (theme::iconButton(local ? theme::icons::local : theme::icons::world, "space"))
-        m_gizmoSpace = local ? GizmoSpace::World : GizmoSpace::Local;
-    ImGui::SetItemTooltip("%s axes: the entity's own or the world's, click to switch (scaling always uses the entity's)", local ? "Local" : "World");
-    ImGui::SameLine();
+    if (m_uiMode)
+    {
+        drawUiModeLabel(editor);
+        ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
+    }
+    else
+    {
+        const auto modeButton = [this](const char* icon, const char* id, GizmoMode mode, const char* tooltip) {
+            if (theme::iconButton(icon, id, m_gizmoMode == mode))
+                m_gizmoMode = mode;
+            ImGui::SetItemTooltip("%s", tooltip);
+            ImGui::SameLine();
+        };
+        modeButton(theme::icons::select, "select", GizmoMode::None, "Select (Q)");
+        modeButton(theme::icons::move, "move", GizmoMode::Translate, "Move (W)");
+        modeButton(theme::icons::rotate, "rotate", GizmoMode::Rotate, "Rotate (E)");
+        modeButton(theme::icons::scale, "scale", GizmoMode::Scale, "Scale (R)");
+
+        ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
+        const bool local = m_gizmoSpace == GizmoSpace::Local;
+        if (theme::iconButton(local ? theme::icons::local : theme::icons::world, "space"))
+            m_gizmoSpace = local ? GizmoSpace::World : GizmoSpace::Local;
+        ImGui::SetItemTooltip("%s axes: the entity's own or the world's, click to switch (scaling always uses the entity's)", local ? "Local" : "World");
+        ImGui::SameLine();
+    }
     // Lit while snapping is in effect, so holding Ctrl flips it
     const bool snap = snapping();
     if (theme::iconButton(theme::icons::snap, "snap", snap))
         m_snap = !m_snap;
-    ImGui::SetItemTooltip("Snap %s%s, click to turn it %s; holding Ctrl inverts it. Steps: %.3g units, %.3g degrees, %.3g scale", snap ? "on" : "off",
-        ImGui::GetIO().KeyCtrl ? " (Ctrl held)" : "", snap ? "off" : "on", editor.preferences().snapTranslate, editor.preferences().snapRotate,
-        editor.preferences().snapScale);
+    if (m_uiMode)
+        ImGui::SetItemTooltip("Snap %s%s, click to turn it %s; holding Ctrl inverts it. Moved edges snap to %.3g UI units", snap ? "on" : "off",
+            ImGui::GetIO().KeyCtrl ? " (Ctrl held)" : "", snap ? "off" : "on", controlSnapStep);
+    else
+        ImGui::SetItemTooltip("Snap %s%s, click to turn it %s; holding Ctrl inverts it. Steps: %.3g units, %.3g degrees, %.3g scale", snap ? "on" : "off",
+            ImGui::GetIO().KeyCtrl ? " (Ctrl held)" : "", snap ? "off" : "on", editor.preferences().snapTranslate, editor.preferences().snapRotate,
+            editor.preferences().snapScale);
     ImGui::SameLine();
     bool& showIcons = editor.preferences().showIcons;
     if (theme::iconButton(showIcons ? theme::icons::shown : theme::icons::hidden, "icons"))
@@ -539,9 +582,13 @@ void Viewport::drawToolbar(EditorContext& editor, const Rect& rect)
     ImGui::SetItemTooltip("Light and camera icons: %s, click to %s them", showIcons ? "shown" : "hidden", showIcons ? "hide" : "show");
     ImGui::SameLine();
     if (theme::iconButton(theme::icons::canvases, "canvases", m_showCanvases))
+    {
         m_showCanvases = !m_showCanvases;
-    ImGui::SetItemTooltip("Show UI: the game's canvases are %s in edit mode, click to %s them. Play mode always shows them.", m_showCanvases ? "shown" : "hidden",
-        m_showCanvases ? "hide" : "show");
+        if (!m_showCanvases)
+            leaveUiMode(editor); // It edits what a canvas shows
+    }
+    ImGui::SetItemTooltip("Show UI: the game's canvases are %s in edit mode, click to %s them%s. Play mode always shows them.", m_showCanvases ? "shown" : "hidden",
+        m_showCanvases ? "hide" : "show", m_uiMode ? " and leave UI mode" : "");
 }
 
 void Viewport::drawOverlayCluster(EditorContext& editor, const FrameContext& frame, const Rect& rect)
