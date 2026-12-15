@@ -31,8 +31,8 @@ void World::setTimeScale(float scale)
 
 void World::snapshotSystems()
 {
-    for (auto& system : m_systems)
-        system->onSnapshot(m_registry);
+    for (auto& attached : m_systems)
+        attached.system->onSnapshot(m_registry);
 }
 
 void World::restoreTime(const Time& time, double stepRemainder)
@@ -53,11 +53,15 @@ void World::restoreTime(const Time& time, double stepRemainder)
 void World::begin(UpdateMode mode)
 {
     m_registry.m_time.mode = mode;
-    for (auto& system : m_systems)
+    for (auto& attached : m_systems)
     {
-        if (runs(*system, mode))
-            system->onBegin(m_registry);
+        if (runs(*attached.system, mode))
+        {
+            attached.system->onBegin(m_registry);
+            attached.system->m_begun = true;
+        }
     }
+    m_begun = true;
 }
 
 void World::update(float deltaSeconds, UpdateMode mode)
@@ -87,34 +91,34 @@ void World::update(float deltaSeconds, UpdateMode mode)
             for (std::uint32_t step = 0; step < steps; ++step)
             {
                 ++time.steps;
-                for (auto& system : m_systems)
+                for (auto& attached : m_systems)
                 {
-                    if (runs(*system, mode))
-                        system->onFixedUpdate(m_registry, time.fixedStepSeconds);
+                    if (runs(*attached.system, mode))
+                        attached.system->onFixedUpdate(m_registry, time.fixedStepSeconds);
                 }
             }
         }
-        for (auto& system : m_systems)
+        for (auto& attached : m_systems)
         {
-            if (system->phase() == phase && runs(*system, mode))
-                system->onUpdate(m_registry, scaledSeconds);
+            if (attached.system->phase() == phase && runs(*attached.system, mode))
+                attached.system->onUpdate(m_registry, scaledSeconds);
         }
     }
 }
 
 void World::reset()
 {
-    for (auto& system : m_systems)
-    {
-        system->onReset(m_registry);
-    }
+    for (auto& attached : m_systems)
+        attached.system->onDetach(m_registry);
     m_deferred.clear();
     m_registry.m_events.clear();
     m_registry.clear();
-    for (auto& system : m_systems)
-        system->onDetach(m_registry);
+    // After the clear, so a script's onDestroy or a later system's onDetach still finds an earlier system
+    for (auto& attached : m_systems)
+        attached.eraseContext(m_registry);
     m_systems.clear();
     m_timeScale = 1.0f; // A reset world (a scene reload, quitting to a menu) must not stay paused
+    m_begun = false;
 }
 
 void World::applyDeferred()

@@ -1,5 +1,7 @@
 module;
 
+#include <cassert>
+
 // Only the ECS headers: entt.hpp pulls in entt::meta, which crashes clang -O3 against libstdc++
 #include <entt/entity/entity.hpp>
 #include <entt/entity/registry.hpp>
@@ -78,12 +80,22 @@ public:
     /// @brief Makes the entity the main camera: it gets the MainCamera tag, which moves off any other entity
     void setMainCamera(Entity camera);
 
+    /// @brief Adds a system of type T and makes it the registry's context (Registry::context<T>()), where scripts and
+    ///        free functions that hold only the registry find it, then calls its onAttach
+    /// @note A world holds at most one system of each type: adding a second T asserts. reset() removes the context
+    ///       with the system.
     template<SystemDerived T, typename... Args>
         requires std::constructible_from<T, Args...>
     void addSystem(Args&&... args)
     {
-        m_systems.emplace_back(std::make_unique<T>(std::forward<Args>(args)...));
-        m_systems.back()->onAttach(m_registry);
+        assert(m_registry.context<T>() == nullptr && "World::addSystem: a world holds one system of each type");
+        auto system = std::make_unique<T>(std::forward<Args>(args)...);
+        m_registry.setContext<T>(*system);
+        auto& attached = m_systems.emplace_back(Attached{
+            .system = std::move(system),
+            .eraseContext = [](Registry& registry) { registry.eraseContext<T>(); },
+        });
+        attached.system->onAttach(m_registry);
     }
 
     /// @brief Queues a change of the entities for the start of the next update
@@ -92,7 +104,10 @@ public:
     void defer(std::function<void(Registry&)> command) { m_deferred.push_back(std::move(command)); }
 
     /// @brief Starts the systems that run in 'mode', which Time::mode then reads
+    /// @note Each call runs their onBegin again; begun() tells whether one ran since the last reset().
     void begin(UpdateMode mode = UpdateMode::Play);
+    /// @brief Whether begin() has run since the world was made or last reset
+    [[nodiscard]] auto begun() const noexcept -> bool { return m_begun; }
 
     /// @brief Swaps the event queues, applies the deferred commands, advances the time, then runs the systems of
     ///        'mode' phase by phase
@@ -110,10 +125,12 @@ public:
     /// @note The frame deltas read 0 until the next update; the time scale is clamped as setTimeScale does.
     void restoreTime(const Time& time, double stepRemainder);
 
-    /// @brief Empties the scene: the systems end what they run (scripts get onDestroy) while the
-    ///        entities still exist, then every entity and then every system is removed
-    /// @note Slots, StableIds, the events and the registry's destroy listeners go with the entities. The scene can be
-    ///       filled again afterwards (systems included). The time scale goes back to 1; the clock, the time and the
+    /// @brief Empties the scene: every system's onDetach, in the order they were added, ends what it runs (scripts get
+    ///        onDestroy) while the entities still exist; then every entity is removed, then every system with its
+    ///        registry context
+    /// @note Slots, StableIds and the events go with the entities. The registry's destroy listeners and entt signals
+    ///       stay: a system that adds one removes it in its onDetach. The scene can be filled again afterwards
+    ///       (systems included), and begun() reads false. The time scale goes back to 1; the clock, the time and the
     ///       fixed step stay.
     void reset();
 
@@ -125,11 +142,18 @@ private:
 
     void applyDeferred();
 
+    struct Attached
+    {
+        std::unique_ptr<System> system;
+        void (*eraseContext)(Registry&); // Removes the system as its registry's context
+    };
+
     Registry m_registry;
     std::vector<std::function<void(Registry&)>> m_deferred;
-    std::vector<std::unique_ptr<System>> m_systems;
+    std::vector<Attached> m_systems;
     core::FrameClock m_clock{ core::FrameClock::clamped() };
     FixedStep m_fixedStep;
     float m_timeScale{ 1.0f };
+    bool m_begun{ false };
 };
 }

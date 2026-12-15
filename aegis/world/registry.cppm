@@ -301,8 +301,8 @@ public:
     [[nodiscard]] auto events() const noexcept -> const Events& { return m_events; }
 
     /// @brief Makes 'value' reachable through context<T>() by whoever holds the registry: a world's services that
-    ///        scripts and free functions find through the registry alone (audio::playOneShot finds the world's
-    ///        audio). One per type; a second call replaces the first.
+    ///        scripts and free functions find through the registry alone. World::addSystem calls it for every system,
+    ///        so audio::playOneShot finds the world's AudioSystem. One per type; a second call replaces the first.
     /// @note The registry stores a pointer: 'value' must outlive it, or be removed with eraseContext<T>() first.
     ///       clear() keeps it.
     template<typename T>

@@ -32,7 +32,7 @@ export namespace aegis::animation
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
 ///   (Animator::stateSet).
-/// @note It makes itself the registry's context (world::Registry::setContext). A script's animation::play, stop,
+/// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
 ///       setClip or crossFade writes the Animator and shows from the next update: the system runs before scripts
 ///       (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
 ///       rebinds only at the next change of the hierarchy.

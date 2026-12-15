@@ -289,7 +289,6 @@ AnimationSystem::~AnimationSystem() = default;
 
 void AnimationSystem::onAttach(world::Registry& registry)
 {
-    registry.setContext<AnimationSystem>(*this);
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
 }
@@ -299,8 +298,6 @@ void AnimationSystem::onDetach(world::Registry& registry)
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
     m_impl->bound.clear();
-    if (registry.context<AnimationSystem>() == this)
-        registry.eraseContext<AnimationSystem>();
 }
 
 void AnimationSystem::onPoseChanged(entt::registry&, entt::entity)
