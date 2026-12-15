@@ -454,6 +454,10 @@ _Avoid_: bake, package, export (the whole shipped folder)
 Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
 _Avoid_: async load, prefetch
 
+**Load queue**:
+The asset cache's requests in flight, in the order they were made: each runs its job (if it has CPU work), waits for the assets its upload needs, and is published or dropped at a safe point.
+_Avoid_: in-flight list, job list
+
 **Publish**:
 Giving a slot its loaded contents, which makes the asset ready or failed for every `AssetRef` that shares the slot. Only the main thread publishes: a load at once, a request at a later safe point.
 _Avoid_: commit, finalize
