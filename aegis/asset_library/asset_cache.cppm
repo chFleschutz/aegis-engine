@@ -69,9 +69,9 @@ struct AssetLoader
     std::function<std::expected<std::shared_ptr<T>, std::string>(assets::AssetId id)> load;
     /// @brief Starts a background load of 'id' for a request (AssetCache::request), on the main thread: it reads what
     ///        the job needs (copies of database entries), may request or reserve other assets, and gives the job, or why
-    ///        'id' cannot load (a failed slot with the fallback). A job without a run or upload step starts nothing: the request
-    ///        returns the slot of 'id' if the prepare step reserved it (a part, which its model's request reserves and
-    ///        its upload fills), and otherwise loads 'id' synchronously. Empty: a request loads synchronously, as load.
+    ///        'id' cannot load (a failed slot with the fallback). A job without a run or upload step starts nothing: the
+    ///        request returns the slot of 'id' if the prepare step reserved it (a part, which its model's request reserves
+    ///        and its upload fills), and otherwise loads 'id' synchronously. Empty: a request loads synchronously, as load.
     std::function<std::expected<AssetJob<T>, std::string>(assets::AssetId id)> prepare;
     /// @brief What a failed load of 'id' holds instead (engine content, so a broken reference still draws); empty or
     ///        returning null for none.
@@ -246,8 +246,8 @@ public:
     /// @brief Requests the asset 'id' names as a T: returns at once. A known ID gives its slot as it is. An unknown one,
     ///        with a job system and a loader with a prepare step, gets a Pending slot, and the prepare step's job runs on a
     ///        worker (one per type and ID), or its upload waits without a job (AssetJob::upload); update() publishes it.
-    ///        A prepare step that fails gives a failed slot, with the
-    ///        fallback. Without a job system or a prepare step, it is load.
+    ///        A prepare step that fails gives a failed slot, with the fallback. Without a job system or a prepare step, it
+    ///        is load.
     template<Asset T>
     auto request(assets::AssetId id) -> assets::AssetRef<T>
     {
