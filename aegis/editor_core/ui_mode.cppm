@@ -94,4 +94,63 @@ struct ControlOffsets
 /// @return The first failure (MissingDocument, MissingControl); the controls before it keep their offsets
 auto setControlOffsets(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ControlOffsets> offsets, std::string title,
     bool continuous = false) -> std::expected<void, Error>;
+
+/// @brief The offsets in UI units of a control dropped at 'point' into a parent at 'parentRect' (both in pixels, at
+///        'scale' pixels per UI unit, as the last layout left them; a scale at or below zero counts as 1): with the TopLeft
+///        preset's anchors, a zero-size rectangle at the point (offsetsKeepingRect), so the control's top left corner lands
+///        there and its minimum size gives its extent. With 'snap' the left and top offsets snap to it, and the right and
+///        bottom ones equal them.
+[[nodiscard]] auto dropOffsets(const ui::Rect& parentRect, math::Float2 point, float scale, std::optional<float> snap = std::nullopt) -> ui::Sides;
+
+/// @brief A control dropped onto the viewport in UI mode: adds a default control of the registered control type
+///        'typeName' as the last child of 'parent' of the UI document 'document' (open in EditWorld::uiDocuments;
+///        addControl) and, with 'offsets' (dropOffsets), gives it the TopLeft preset's anchors and those offsets, as one
+///        undo entry titled as the add alone is ("Add Button 'Button'"). Under a parent that places its children
+///        (Control::placesChildren), which ignores them, pass none.
+/// @return The new control's ID, or what addControl refuses (nothing changed then)
+auto dropControl(const EditWorld& world, UndoStack& history, std::uint64_t document, std::string_view typeName, ui::ControlId parent,
+    std::optional<ui::Sides> offsets) -> std::expected<ui::ControlId, Error>;
+
+/// @brief The anchor presets in the order the Anchors popup shows them: the four corners and the center, then the
+///        four edges and the whole rectangle.
+inline constexpr std::array anchorPresets{
+    ui::AnchorPreset::TopLeft,
+    ui::AnchorPreset::TopRight,
+    ui::AnchorPreset::BottomLeft,
+    ui::AnchorPreset::BottomRight,
+    ui::AnchorPreset::Center,
+    ui::AnchorPreset::TopWide,
+    ui::AnchorPreset::BottomWide,
+    ui::AnchorPreset::LeftWide,
+    ui::AnchorPreset::RightWide,
+    ui::AnchorPreset::FullRect,
+};
+
+/// @brief The name of 'preset' as the editor shows it: "Bottom Right", "Full Rect".
+[[nodiscard]] auto anchorPresetName(ui::AnchorPreset preset) -> std::string_view;
+
+/// @brief The undo entry's title of an anchor preset: "Anchor 'Score' Bottom Right", or "Anchor 3 controls Bottom
+///        Right". 'name' is the only control's name; 'count' how many get the anchors.
+[[nodiscard]] auto anchorTitle(ui::AnchorPreset preset, std::size_t count, std::string_view name) -> std::string;
+
+/// @brief Where a control of a UI document and its parent are on a canvas that shows the document, in pixels at 'scale'
+///        pixels per UI unit, as its last layout left them.
+struct ShownRect
+{
+    ui::Rect rect;
+    ui::Rect parentRect;
+    float scale{ 1.0f };
+};
+
+/// @brief The ShownRect of a control of the edited document, by ID; none where no canvas lays it out.
+using FindShownRect = std::function<std::optional<ShownRect>(ui::ControlId control)>;
+
+/// @brief Gives each of 'controls' of the UI document 'document' (open in EditWorld::uiDocuments) the anchors of
+///        'preset', with the offsets that keep its rectangle where 'shown' finds it (offsetsKeepingRect with the new
+///        anchors) and its own offsets elsewhere, as ControlFieldEdits of the anchor and offset fields in one UndoGroup
+///        titled anchorTitle. 'controls' are the selected roots that no container places (draggedControls); a control a
+///        container places, or the root, is skipped. Values a control has already record nothing.
+/// @return The first failure (MissingDocument, MissingControl); the controls before it keep their new anchors
+auto anchorControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls, ui::AnchorPreset preset,
+    const FindShownRect& shown = {}) -> std::expected<void, Error>;
 }
