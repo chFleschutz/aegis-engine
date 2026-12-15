@@ -829,6 +829,9 @@ auto Engine::run() -> int
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
 
+    // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
     if (auto started = m_shell->onStartup(*this); !started)
     {
         // A bad shell option is a bad command line
@@ -840,7 +843,7 @@ auto Engine::run() -> int
         log::fatal("The shell failed to start: {}", describe(started.error()));
         return exitFailure;
     }
-    // After the shell's onStartup, which may request assets of its own
+    // And what the shell's onStartup requested
     if (m_desc.waitForStartupAssets)
         waitForAssets();
     // Once the game's passes (setGraphBuild) and the shell, with its options, are known.

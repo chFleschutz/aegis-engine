@@ -54,8 +54,8 @@ struct AppDesc
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
     std::string screenshot;
-    /// @brief run() waits for every requested asset (Engine::waitForAssets) after the shell's onStartup, before the first
-    ///        frame, so that frame shows the startup scene whole: what the game's launcher sets for --headless, so a
+    /// @brief run() waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup, so
+    ///        the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
     ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
     ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
     bool waitForStartupAssets{ false };
