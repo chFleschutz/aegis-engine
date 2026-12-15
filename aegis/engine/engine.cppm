@@ -136,6 +136,12 @@ struct InputCapture
 ///        Slider; Enter, Space and Escape only when they went down.
 [[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame;
 
+/// @brief The order the engine lays each canvas's tree out on the main views of 'views': the indices of views() of kind
+///        Main in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
+///        keeps are those of the view laid out last, which input reads (routeCanvasInput): the game view's. An empty
+///        'gameView', or one the plan lacks, keeps the plan's order.
+[[nodiscard]] auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view gameView) -> std::vector<std::uint32_t>;
+
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
 {
@@ -630,6 +636,9 @@ private:
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
     ///        without a camera of its own, or the window.
     [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;
+    /// @brief The shell's view target that shows the game (gameViewExtent's); null without views of the shell's own,
+    ///        when the one main view shows it, onto the window.
+    [[nodiscard]] auto gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*;
     /// @brief Gives every world's main camera the aspect of what it renders into (gameViewExtent).
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,

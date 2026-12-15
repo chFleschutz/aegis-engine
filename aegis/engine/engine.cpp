@@ -965,10 +965,12 @@ auto Engine::run() -> int
         }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
-        // The shown world's canvases, laid out at each main view's extent; the canvas passes draw them, unless the shell
-        // hides them
+        // The shown world's canvases, laid out at each main view's extent, the game view's last, as input reads its
+        // layout; the canvas passes draw them, unless the shell hides them
         const ui::CanvasFrame hiddenCanvases;
-        const auto& canvases = m_shell->showsCanvases() ? m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), renderer.extent(), contentScale())
+        const auto* gameView = gameViewTarget(views);
+        const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
+        const auto& canvases = m_shell->showsCanvases() ? m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), gameViewName, renderer.extent(), contentScale())
                                                         : hiddenCanvases;
         const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
         // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
@@ -1246,17 +1248,24 @@ void Engine::resetClocks(core::FrameClock::Clock::time_point now)
 
 auto Engine::gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D
 {
+    if (const auto* target = gameViewTarget(views))
+        return target->extent;
+    return m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
+}
+
+auto Engine::gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*
+{
     // The main camera renders into the first view without a camera of its own, or onto the window.
     const auto& targets = m_presentation->views();
     if (targets.empty())
-        return m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
+        return nullptr;
     const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
         const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
             return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
         });
         return view == views.end() || !view->camera;
     });
-    return throughMain != targets.end() ? throughMain->extent : targets.front().extent;
+    return throughMain != targets.end() ? &*throughMain : &targets.front();
 }
 
 void Engine::updateCameraAspect(const std::vector<RenderView>& views)

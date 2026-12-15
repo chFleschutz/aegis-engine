@@ -4,6 +4,8 @@ import std;
 import aegis.engine;
 import aegis.math;
 import aegis.platform;
+import aegis.render_passes;
+import aegis.rhi;
 import aegis.ui;
 import aegis.world;
 
@@ -290,6 +292,43 @@ TEST_SUITE("engine canvas input")
         addButton(fresh.root(), "Fresh", 3, 0.0f, 0.0f);
         const std::array unlaid{ CanvasInputTarget{ .entity = entity(2), .tree = &fresh } };
         CHECK_FALSE(routeCanvasInput(unlaid, move(5.0f, 5.0f), viewSize).pointerConsumed);
+    }
+
+    TEST_CASE("canvases are laid out on the game view last")
+    {
+        using render_passes::ViewPlan;
+        // The main views come first in the plan; the shadow views after them are no canvas's
+        const auto plan = ViewPlan::create({ .views = { { .name = "Play" }, { .name = "Edit" }, { .name = "Map" } }, .shadows = true });
+
+        CHECK(canvasLayoutOrder(plan, "Play") == std::vector<std::uint32_t>{ 1, 2, 0 });
+        CHECK(canvasLayoutOrder(plan, "Edit") == std::vector<std::uint32_t>{ 0, 2, 1 });
+        CHECK(canvasLayoutOrder(plan, "Map") == std::vector<std::uint32_t>{ 0, 1, 2 });
+        // No game view of its own, or one the plan lacks: the plan's order
+        CHECK(canvasLayoutOrder(plan, "") == std::vector<std::uint32_t>{ 0, 1, 2 });
+        CHECK(canvasLayoutOrder(plan, "Gone") == std::vector<std::uint32_t>{ 0, 1, 2 });
+    }
+
+    TEST_CASE("a click at a Button's place in the game view presses it beside a main view of another aspect ratio")
+    {
+        using render_passes::ViewPlan;
+        // The game view comes first; a wider view after it would leave its layout in the tree if laid out last
+        const auto plan = ViewPlan::create({ .views = {
+                                                 { .name = "Play", .extent = rhi::Extent2D{ 800, 600 } },
+                                                 { .name = "Wide", .extent = rhi::Extent2D{ 1600, 600 } },
+                                             } });
+        auto tree = makeTree();
+        addButton(tree.root(), "Start", 2, 300.0f, 10.0f);
+        // As CanvasFrameBuilder::build lays the tree out
+        for (const auto index : canvasLayoutOrder(plan, "Play"))
+        {
+            const auto extent = *plan.view(index).extent;
+            tree.layout({ static_cast<float>(extent.x), static_cast<float>(extent.y) });
+        }
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &tree } };
+
+        const auto clicked = click(canvases, 350.0f, 30.0f);
+        CHECK(clicked.pointerConsumed);
+        CHECK(presses(clicked) == std::vector<std::pair<world::Entity, std::string>>{ { entity(1), "Start" } });
     }
 
     TEST_CASE("a value change carries its control's ID, path and value")

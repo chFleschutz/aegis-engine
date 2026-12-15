@@ -25,10 +25,11 @@ public:
 
     /// @brief Lays the tree of each visible canvas of 'registry' out at the extent of each main view of 'views' ('output'
     ///        for a view that follows the output) on a display of 'contentScale', and draws it into that view's draw
-    ///        lists, ordered by sort order, then entity. The textures they draw resolve to their sampled descriptors.
+    ///        lists, ordered by sort order, then entity. The view named 'gameView' is laid out last (canvasLayoutOrder),
+    ///        so the trees keep its layout for input. The textures they draw resolve to their sampled descriptors.
     /// @return The frame, valid until the next call.
-    [[nodiscard]] auto build(world::Registry& registry, const render_passes::ViewPlan& views, rhi::Extent2D output, float contentScale)
-        -> const ui::CanvasFrame&;
+    [[nodiscard]] auto build(world::Registry& registry, const render_passes::ViewPlan& views, std::string_view gameView, rhi::Extent2D output,
+        float contentScale) -> const ui::CanvasFrame&;
 
 private:
     // A cleared draw list from the pool
