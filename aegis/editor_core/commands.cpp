@@ -509,6 +509,133 @@ auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t doc
         continuous);
 }
 
+namespace
+{
+// The open UI document 'document'.
+auto findEditedDocument(const EditWorld& world, std::uint64_t document) -> std::expected<EditedUiDocument*, Error>
+{
+    auto* edited = world.uiDocuments ? world.uiDocuments->find(document) : nullptr;
+    if (!edited)
+        return makeError(ErrorCode::MissingDocument, std::format("the UI document {:016x} is not open in the editor", document));
+    return edited;
+}
+
+// The control's place among its parent's children.
+auto siblingIndex(const ui::Control& control) -> std::size_t
+{
+    const auto& siblings = control.parent()->children();
+    return static_cast<std::size_t>(std::ranges::find(siblings, &control, [](const auto& child) { return child.get(); }) - siblings.begin());
+}
+}
+
+auto addControl(const EditWorld& world, UndoStack& history, std::uint64_t document, std::string_view typeName, ui::ControlId parent)
+    -> std::expected<ui::ControlId, Error>
+{
+    const auto found = findEditedControl(world, document, parent);
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto [edited, parentControl] = *found;
+    auto edit = newControlEdit(world.types, *edited, typeName, parent, parentControl->children().size());
+    if (!edit)
+        return std::unexpected{ edit.error() };
+    const ui::ControlId added{ edit->subtree.id };
+    if (auto done = perform(world, history, std::move(*edit)); !done)
+        return std::unexpected{ done.error() };
+    return added;
+}
+
+auto deleteControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls)
+    -> std::expected<void, Error>
+{
+    const auto edited = findEditedDocument(world, document);
+    if (!edited)
+        return std::unexpected{ edited.error() };
+    std::optional<UndoGroup> group;
+    if (controls.size() > 1)
+        group.emplace(history, std::format("Delete {} controls", controls.size()));
+    Result result;
+    for (const auto control : controls)
+    {
+        auto edit = deleteControlEdit(world.types, **edited, control);
+        auto done = edit ? perform(world, history, std::move(*edit)) : Result{ std::unexpected{ edit.error() } };
+        if (!done && result)
+            result = std::move(done);
+    }
+    return result;
+}
+
+auto duplicateControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls)
+    -> std::expected<std::vector<ui::ControlId>, Error>
+{
+    const auto edited = findEditedDocument(world, document);
+    if (!edited)
+        return std::unexpected{ edited.error() };
+    std::optional<UndoGroup> group;
+    if (controls.size() > 1)
+        group.emplace(history, std::format("Duplicate {} controls", controls.size()));
+    // Each copy is made from the tree with the copies before it, so their names and places count past them
+    std::vector<ui::ControlId> copies;
+    for (const auto control : controls)
+    {
+        auto edit = duplicateControlEdit(world.types, **edited, control);
+        if (!edit)
+            return std::unexpected{ edit.error() };
+        const ui::ControlId copy{ edit->subtree.id };
+        if (auto done = perform(world, history, std::move(*edit)); !done)
+            return std::unexpected{ done.error() };
+        copies.push_back(copy);
+    }
+    return copies;
+}
+
+auto moveControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls, ui::ControlId target,
+    ControlDrop zone, const KeepRect& keepRect) -> std::expected<void, Error>
+{
+    const auto edited = findEditedDocument(world, document);
+    if (!edited)
+        return std::unexpected{ edited.error() };
+    auto& tree = (*edited)->tree();
+    const auto parentId = checkControlDrop(tree, controls, target, zone);
+    if (!parentId)
+        return std::unexpected{ parentId.error() };
+
+    std::optional<UndoGroup> group;
+    if (controls.size() > 1)
+        group.emplace(history, std::format("Move {} controls", controls.size()));
+    // Before or after the target the first one goes there, and each next one after the one before it; into the target
+    // each goes last, which is after the one before it too
+    std::optional<ui::ControlId> previous;
+    for (const auto id : controls)
+    {
+        const auto* control = tree.find(id);
+        const auto* parent = tree.find(*parentId);
+        const auto* beside = previous ? tree.find(*previous) : zone == ControlDrop::Into ? nullptr
+                                                                                         : tree.find(target);
+        const bool sibling = control->parent() == parent;
+        std::size_t index = parent->children().size();
+        if (beside)
+            index = siblingIndex(*beside) + (previous || zone == ControlDrop::After ? 1 : 0);
+        if (sibling && siblingIndex(*control) < index)
+            --index; // Counted without the control itself
+        previous = id;
+        if (sibling && siblingIndex(*control) == index)
+            continue; // Already there
+
+        auto offsets = control->offsets();
+        if (!sibling && keepRect)
+        {
+            if (const auto kept = keepRect(*control, *parent))
+                offsets = *kept;
+        }
+        auto edit = moveControlEdit(**edited, id, *parentId, index, offsets);
+        if (!edit)
+            return std::unexpected{ edit.error() };
+        if (auto done = perform(world, history, std::move(*edit)); !done)
+            return done;
+    }
+    return {};
+}
+
 auto renameEntity(const EditWorld& world, UndoStack& history, world::Entity entity, std::string name, bool continuous)
     -> std::expected<void, Error>
 {

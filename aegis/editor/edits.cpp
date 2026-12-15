@@ -3,9 +3,11 @@ import std;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.core;
+import aegis.game;
 import aegis.math;
 import aegis.reflect;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 import :edits;
 
@@ -235,6 +237,94 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool
             log::warn("Cannot unpack '{}': {}", nameOf(registry, holder), describe(result.error()));
     }
     return unpacked;
+}
+
+auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity
+{
+    const auto shows = [asset](const UiCanvas& canvas) { return canvas.document.id().value == asset; };
+    if (registry.valid(preferred) && registry.has<UiCanvas>(preferred) && shows(registry.get<UiCanvas>(preferred)))
+        return preferred;
+    // The first as the canvases draw: by sort order, then entity
+    std::optional<std::pair<std::int32_t, std::underlying_type_t<entt::entity>>> first;
+    world::Entity found;
+    for (auto&& [entity, canvas] : registry.view<UiCanvas>().each())
+    {
+        const std::pair key{ canvas.sortOrder, std::to_underlying(entity) };
+        if (shows(canvas) && (!first || key < *first))
+        {
+            first = key;
+            found = world::Entity{ entity };
+        }
+    }
+    return found;
+}
+
+auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect
+{
+    auto* world = editor.editWorld();
+    if (!world)
+        return {};
+    auto& registry = world->registry();
+    // The selected entity, found in the edit world: the play world shares its StableIds
+    const auto active = editor.selection().active();
+    const auto canvasEntity = uiCanvasShowing(registry, document, active ? registry.find(*active) : world::Entity{});
+    if (!canvasEntity)
+        return {};
+    const auto* tree = registry.get<UiCanvas>(canvasEntity).tree();
+    if (!tree || tree->root().rect().size.x <= 0.0f || tree->root().rect().size.y <= 0.0f)
+        return {}; // Not laid out: a hidden canvas, or one not drawn yet
+    return [tree](const ui::Control& control, const ui::Control& newParent) -> std::optional<ui::Sides> {
+        const auto* shown = tree->find(control.id());
+        const auto* parent = tree->find(newParent.id());
+        if (!shown || !parent)
+            return std::nullopt; // Not published to the canvas yet
+        for (const auto* above = shown; above; above = above->parent())
+        {
+            if (!above->visible())
+                return std::nullopt; // Layout skips it: its rectangle is an old one, or none
+        }
+        return offsetsKeepingRect(control.anchors(), shown->rect(), parent->rect(), tree->scale());
+    };
+}
+
+auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::ControlId>
+{
+    const auto& selection = editor.controlSelection();
+    const auto* document = editor.uiDocuments().find(selection.document());
+    if (!document)
+        return {};
+    return selectedRootsBelowRoot(document->tree(), selection);
+}
+
+auto deleteSelectedControls(EditorContext& editor, FrameContext& frame) -> bool
+{
+    const auto roots = editableSelectedControls(editor);
+    if (roots.empty())
+        return false;
+    auto& selection = editor.controlSelection();
+    auto* document = editor.uiDocuments().find(selection.document());
+    const auto deleted = deleteControls(editWorld(editor, frame), editor.undoStack(), document->asset(), roots);
+    if (!deleted)
+        log::warn("Cannot delete the controls in '{}': {}", document->fileName(), describe(deleted.error()));
+    selection.prune(document->tree());
+    return deleted.has_value();
+}
+
+auto duplicateSelectedControls(EditorContext& editor, FrameContext& frame) -> bool
+{
+    const auto roots = editableSelectedControls(editor);
+    if (roots.empty())
+        return false;
+    auto& selection = editor.controlSelection();
+    auto* document = editor.uiDocuments().find(selection.document());
+    const auto copies = duplicateControls(editWorld(editor, frame), editor.undoStack(), document->asset(), roots);
+    if (!copies)
+    {
+        log::warn("Cannot duplicate the controls in '{}': {}", document->fileName(), describe(copies.error()));
+        return false;
+    }
+    selection.assign(document->asset(), *copies);
+    return true;
 }
 
 auto instantiateAsset(EditorContext& editor, FrameContext& frame, std::uint64_t asset, world::Entity parent, std::optional<math::Float3> location) -> bool

@@ -150,7 +150,7 @@ EditorShell::EditorShell()
 
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
-    m_workspace.add(makeUiDocumentPanel()); // A column panel after the two the default layout stacks
+    m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
@@ -324,6 +324,8 @@ void EditorShell::drawUi(FrameContext& frame)
     m_actions.handleShortcuts(frame, m_viewport.givesInputToGame());
     if (m_context.renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
+    if (m_context.controlRenameRequested())
+        m_workspace.reveal(panels::uiDocument); // The control's row is there
     if (m_context.materialRequested())
     {
         m_workspace.reveal(panels::material); // It takes the request when it draws
@@ -1146,6 +1148,8 @@ auto EditorShell::keyHints() const -> std::vector<KeyHint>
     }
     if (m_workspace.hovers(panels::scene))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
+    if (m_workspace.hovers(panels::uiDocument))
+        return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
     return {};
 }
 
@@ -1194,6 +1198,10 @@ void EditorShell::buildActions()
     // The entity actions act on the entities only while the inspector shows them: with controls inspected, Delete or
     // Duplicate would reach entities out of view
     const auto hasSelection = [this] { return m_context.inspected() == Inspected::Entities && static_cast<bool>(m_context.selectedEntity()); };
+    // Delete, Duplicate and Rename act on the selected controls while the inspector shows them: one action per chord, so
+    // neither the Hierarchy nor the UI Document panel takes the other's shortcuts
+    const auto controlsInspected = [this] { return m_context.inspected() == Inspected::Controls; };
+    const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_context).empty(); };
 
     m_actions.add({ .id = "file.new",
         .label = "New",
@@ -1252,14 +1260,14 @@ void EditorShell::buildActions()
         .label = "Duplicate",
         .icon = theme::icons::duplicate,
         .chord = chord(Key::D),
-        .enabled = hasSelection,
-        .run = [this](FrameContext& frame) { duplicateSelected(m_context, frame); } });
+        .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? duplicateSelectedControls(m_context, frame) : duplicateSelected(m_context, frame); } });
     m_actions.add({ .id = "edit.delete",
         .label = "Delete",
         .icon = theme::icons::destroy,
         .chord = chord(Key::Delete, false),
-        .enabled = hasSelection,
-        .run = [this](FrameContext& frame) { destroySelected(m_context, frame); } });
+        .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? deleteSelectedControls(m_context, frame) : destroySelected(m_context, frame); } });
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
@@ -1270,8 +1278,8 @@ void EditorShell::buildActions()
         .label = "Rename",
         .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
-        .enabled = [this, hasSelection] { return hasSelection() || (m_context.inspected() == Inspected::Controls && m_context.controlSelection().controls().size() == 1); },
-        .run = [this](FrameContext&) { m_context.requestRename(); } });
+        .enabled = [this, hasSelection, controlsInspected] { return hasSelection() || (controlsInspected() && m_context.controlSelection().controls().size() == 1); },
+        .run = [this, controlsInspected](FrameContext&) { controlsInspected() ? m_context.requestControlRename() : m_context.requestRename(); } });
     m_actions.add({ .id = "edit.focus",
         .label = "Focus",
         .icon = theme::icons::focus,
