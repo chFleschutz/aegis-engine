@@ -224,6 +224,12 @@ jobs:
           vulkaninfo --summary
           ctest --preset "$PRESET" ${{ matrix.ctest_filter }}
 
+      # Where the scene runs' time goes (aegis-test's timing line), which a passing test's hidden output keeps out of
+      # the log above.
+      - name: Device test timings
+        if: ${{ always() && matrix.lavapipe }}
+        run: grep -hE '^[0-9]+/[0-9]+ Testing: |^aegis-test timing:' "build/$PRESET/Testing/Temporary/LastTest.log" || true
+
   windows:
     name: Windows (${{ matrix.config }})
     if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}

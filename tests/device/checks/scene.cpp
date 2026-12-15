@@ -26,9 +26,10 @@ namespace
 struct SceneResult
 {
     std::vector<std::string> errors;
-    rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
-    std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
-    std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
+    rhi::Extent2D view{ viewExtent };                 // --view: the view's size in the last frame
+    std::uint32_t viewShown{ 0 };                     // --view: frames whose UI showed the view (Presentation::uiTexture)
+    std::size_t slotsBefore{ 0 };                     // --unload, --reset-during-load: the asset library's slots before the scene loaded
+    std::chrono::steady_clock::time_point firstFrame; // When the shell saw the first frame (the timing line)
 };
 
 // --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
@@ -331,7 +332,10 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
+        {
+            m_result.firstFrame = std::chrono::steady_clock::now();
             setUp(frame.world);
+        }
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -2027,6 +2031,8 @@ auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<v
 
 auto runScene(const Options& options) -> int
 {
+    using Clock = std::chrono::steady_clock;
+    const auto started = Clock::now();
     // Headless, the engine saves the last frame for the checks: to --screenshot, or to a file of its own.
     std::filesystem::path frameFile;
     if (options.headless)
@@ -2058,6 +2064,7 @@ auto runScene(const Options& options) -> int
         return skipExitCode;
     }
 
+    const auto created = Clock::now();
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
     (*engine)->setShell(std::make_unique<SceneShell>(options, result));
@@ -2077,8 +2084,15 @@ auto runScene(const Options& options) -> int
     if (!options.resetDuringLoad)
         (*engine)->waitForAssets();
 
+    const auto loaded = Clock::now();
     auto exitCode = (*engine)->run();
+    const auto ran = Clock::now();
     engine->reset(); // The shell has finished with the result
+    // Where the run's time goes, for measuring what a shared engine would save (#542)
+    const auto ms = [](Clock::duration duration) { return std::chrono::duration_cast<std::chrono::milliseconds>(duration).count(); };
+    const auto firstFrame = result.firstFrame == Clock::time_point{} ? ran : result.firstFrame;
+    std::println("aegis-test timing: engine {} ms, scene load {} ms, startup {} ms, frames {} ms, shutdown {} ms",
+        ms(created - started), ms(loaded - created), ms(firstFrame - loaded), ms(ran - firstFrame), ms(Clock::now() - ran));
     for (const auto& error : result.errors)
     {
         std::println("{}", error);
