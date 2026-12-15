@@ -169,8 +169,8 @@ set(JPH_USE_MTL OFF)
 set(JPH_USE_CPU_COMPUTE OFF)
 set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF)
-# Asserts follow ours: on in Debug and Development, off in Release.
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
+# Asserts follow ours: on in Debug and Development, off in Release and Shipping.
+if(CMAKE_BUILD_TYPE MATCHES "^(Release|Shipping)$")
     set(USE_ASSERTS OFF)
 else()
     set(USE_ASSERTS ON)

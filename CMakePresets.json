@@ -97,6 +97,14 @@
             }
         },
         {
+            "name": "linux-clang-shipping",
+            "inherits": "linux-clang",
+            "displayName": "Linux Clang Shipping",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Shipping"
+            }
+        },
+        {
             "name": "windows-clang-debug",
             "inherits": "windows-clang",
             "displayName": "Windows Clang Debug",
@@ -118,6 +126,14 @@
             "displayName": "Windows Clang Release",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "windows-clang-shipping",
+            "inherits": "windows-clang",
+            "displayName": "Windows Clang Shipping",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Shipping"
             }
         },
         {
@@ -162,6 +178,11 @@
             "configurePreset": "linux-clang-release"
         },
         {
+            "name": "linux-clang-shipping",
+            "displayName": "Linux Clang Shipping",
+            "configurePreset": "linux-clang-shipping"
+        },
+        {
             "name": "windows-clang-debug",
             "displayName": "Windows Clang Debug",
             "configurePreset": "windows-clang-debug"
@@ -175,6 +196,11 @@
             "name": "windows-clang-release",
             "displayName": "Windows Clang Release",
             "configurePreset": "windows-clang-release"
+        },
+        {
+            "name": "windows-clang-shipping",
+            "displayName": "Windows Clang Shipping",
+            "configurePreset": "windows-clang-shipping"
         },
         {
             "name": "windows-msvc-debug",
@@ -223,6 +249,18 @@
             "configurePreset": "linux-clang-release"
         },
         {
+            "name": "linux-clang-shipping",
+            "inherits": "base",
+            "displayName": "Linux Clang Shipping",
+            "configurePreset": "linux-clang-shipping",
+            "environment": {
+                "AEGIS_SHADER_DIR": "${sourceDir}/build/${presetName}/shaders",
+                "AEGIS_PROJECT_DIR": "${sourceDir}/games/examples/project",
+                "AEGIS_CONTENT_DIR": "${sourceDir}/content",
+                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis"
+            }
+        },
+        {
             "name": "windows-clang-debug",
             "inherits": "base",
             "displayName": "Windows Clang Debug",
@@ -239,6 +277,18 @@
             "inherits": "base",
             "displayName": "Windows Clang Release",
             "configurePreset": "windows-clang-release"
+        },
+        {
+            "name": "windows-clang-shipping",
+            "inherits": "base",
+            "displayName": "Windows Clang Shipping",
+            "configurePreset": "windows-clang-shipping",
+            "environment": {
+                "AEGIS_SHADER_DIR": "${sourceDir}/build/${presetName}/shaders",
+                "AEGIS_PROJECT_DIR": "${sourceDir}/games/examples/project",
+                "AEGIS_CONTENT_DIR": "${sourceDir}/content",
+                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis"
+            }
         },
         {
             "name": "windows-msvc-debug",

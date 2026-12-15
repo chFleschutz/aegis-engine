@@ -127,7 +127,8 @@ function(_aegis_add_slang_command source spv comment)
             -fvk-use-scalar-layout # C++-compatible packing for device-address reads (modules/README.md)
             -warnings-as-errors all # like the C++ build; a disabled warning stays disabled
             # binding overlap: the bindless arrays alias their bindings (modules/bindless.slang)
-            -warnings-disable 39001 $<$<CONFIG:Debug,Development>:-O0> $<$<CONFIG:Release>:-O3>
+            -warnings-disable 39001 $<$<CONFIG:Debug,Development>:-O0>
+            $<$<CONFIG:Release,Shipping>:-O3>
             $<$<CONFIG:Debug,Development>:-g> # Development's speed-up is on the CPU; shaders as in Debug
             ${validate}
         DEPENDS "${source}" ${module_deps} ${C_DEPENDS} ${depfile_args}
