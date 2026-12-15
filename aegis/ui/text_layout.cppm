@@ -73,10 +73,8 @@ class TextLayoutCache
 {
 public:
     // `desc`'s text laid out with `font`, made again when it differs from the last call's. The reference stays valid
-    // until the next call or clear.
+    // until the next call.
     [[nodiscard]] auto get(Font& font, const TextLayoutDesc& desc) -> const TextLayout&;
-    // Forgets the layout.
-    void clear() { m_layout.reset(); }
 
 private:
     // What the layout was made from; m_desc.text stays empty, m_text holds it
