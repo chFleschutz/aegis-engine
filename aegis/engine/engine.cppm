@@ -501,9 +501,9 @@ public:
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
     ///        published (serialize::PendingInstance). A headless game run waits for them before its first frame
-    ///        (AppDesc::waitForStartupAssets), so its frames see every asset and entity. The world begins with its next update. Once the scene's assets are requested,
-    ///        the assets nothing holds any more are released (AssetLibrary::collect): what only the old scene used, so
-    ///        what both use stays loaded.
+    ///        (AppDesc::waitForStartupAssets), so its frames see every asset and entity. The world begins with its next
+    ///        update. Once the scene's assets are requested, the assets nothing holds any more are released
+    ///        (AssetLibrary::collect): what only the old scene used, so what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
