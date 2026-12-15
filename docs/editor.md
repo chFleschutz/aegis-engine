@@ -377,9 +377,18 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. Adding, deleting, duplicating and moving controls are undoable edits in editor core
-  (`ControlSubtreeEdit`, `ControlMoveEdit`, [#791]); the panel's commands for them are [#793], the viewport's UI mode
-  [#794].
+  published over it and warns. The panel changes the tree ([#793]), each change one undo entry, through editor core's
+  `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
+  row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
+  double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
+  an eye on each row records `visible`, hidden rows dimmed; Delete and Duplicate act on `selectedRoots`, never the
+  root. Delete, Duplicate and Rename are the Edit menu's actions, which act on the controls while the inspector shows
+  them and on the entities otherwise. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
+  edge puts them before or after it, onto its middle into it; `checkControlDrop` refuses the root, a drop beside the
+  root or into a dragged control, and a name the new siblings have, with no drop marker and the reason in a tooltip.
+  A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
+  the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
+  draw); without one laid out it keeps its offsets. The viewport's UI mode is [#794].
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
