@@ -22,6 +22,8 @@ inline constexpr const char* hidden = lucide::eyeOff;
 // The viewport's toggle of the game's UI canvases in edit mode.
 inline constexpr const char* canvases = lucide::layoutDashboard;
 inline constexpr const char* uiMode = lucide::boxSelect;
+// UI mode's and the inspector's Anchors popup (the anchor presets).
+inline constexpr const char* anchors = lucide::anchor;
 // The viewport's stats overlay toggle, and the mark of its camera speed field.
 inline constexpr const char* stats = lucide::barChart3;
 inline constexpr const char* speed = lucide::gauge;
