@@ -195,6 +195,33 @@ TEST_SUITE("ui_render::canvas_quads")
         CHECK(approx(quads.quads.front().uv, 0.0f, 0.0f, 0.0f, 0.0f));
     }
 
+    TEST_CASE("A texture gets a draw of nine slices' vertices between draws of one quad's")
+    {
+        CHECK(detail::verticesPerQuad(CanvasQuadKind::Flat) == 6);
+        CHECK(detail::verticesPerQuad(CanvasQuadKind::Glyph) == 6);
+        CHECK(detail::verticesPerQuad(CanvasQuadKind::Texture) == 54);
+
+        DrawList list;
+        const auto ref = texture();
+        flat(list, rect(0, 0, 10, 10));
+        list.addTexture(rect(0, 0, 10, 10), ref, { 1.0f, 1.0f, 1.0f, 1.0f });
+        list.addTexture(rect(10, 0, 10, 10), ref, { 1.0f, 1.0f, 1.0f, 1.0f });
+        flat(list, rect(20, 0, 10, 10));
+        list.pushClip(rect(0, 0, 50, 50));
+        list.addTexture(rect(30, 0, 10, 10), ref, { 1.0f, 1.0f, 1.0f, 1.0f });
+        list.popClip();
+        const std::unordered_map<const assets::Texture*, CanvasTexture> textures{ { ref.get(), CanvasTexture{ .descriptor = { 1 }, .size = { 8.0f, 8.0f } } } };
+
+        const auto quads = pack({ &list }, textures);
+        REQUIRE(quads.quads.size() == 5);
+        CHECK(quads.draws == std::vector{
+                                 CanvasDraw{ .firstQuad = 0, .quadCount = 1, .verticesPerQuad = 6 },
+                                 CanvasDraw{ .firstQuad = 1, .quadCount = 2, .verticesPerQuad = 54 },
+                                 CanvasDraw{ .firstQuad = 3, .quadCount = 1, .verticesPerQuad = 6 },
+                                 CanvasDraw{ .firstQuad = 4, .quadCount = 1, .verticesPerQuad = 54, .clip = rect(0, 0, 50, 50) },
+                             });
+    }
+
     TEST_CASE("Glyphs take their atlas rectangles as uv of the atlas image")
     {
         const auto ref = font();

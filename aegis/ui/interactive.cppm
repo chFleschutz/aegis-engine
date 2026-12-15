@@ -4,6 +4,7 @@ import aegis.math;
 import :control;
 import :draw_list;
 import :input;
+import :text_layout;
 import :theme;
 
 export namespace aegis::ui
@@ -38,6 +39,10 @@ protected:
 
 private:
     std::string m_text;
+    // The text as drawText and textSize last laid it out, made again when the text, the font, its size or the area
+    // changes
+    mutable TextLayoutCache m_drawnText;
+    mutable TextLayoutCache m_measuredText;
 };
 
 // A push button with text: a press emits Pressed. It draws its theme's `normal`, `hover`, `pressed` or `disabled` style

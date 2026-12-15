@@ -71,13 +71,13 @@ void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
     if (!font)
         return;
     const float fontSize = themeFontSize();
-    const TextLayout layout = TextLayout::create(*font, {
-                                                            .text = m_text,
-                                                            .fontSize = fontSize,
-                                                            .box = area.size / list.scale(),
-                                                            .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
-                                                            .verticalAlign = VerticalAlign::Center,
-                                                        });
+    const TextLayout& layout = m_drawnText.get(*font, {
+                                                          .text = m_text,
+                                                          .fontSize = fontSize,
+                                                          .box = area.size / list.scale(),
+                                                          .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
+                                                          .verticalAlign = VerticalAlign::Center,
+                                                      });
     list.addText(area.position, layout, font, fontSize, themeColor("fontColor").value_or(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }),
         themeColor("fontOutlineColor").value_or(math::Float4{}), themeConstant("outlineSize").value_or(0.0f));
 }
@@ -85,7 +85,7 @@ void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
 auto BaseButton::textSize() const -> math::Float2
 {
     const assets::AssetRef<Font> font = themeFont();
-    return font ? TextLayout::create(*font, { .text = m_text, .fontSize = themeFontSize() }).size : math::Float2{};
+    return font ? m_measuredText.get(*font, { .text = m_text, .fontSize = themeFontSize() }).size : math::Float2{};
 }
 
 void Button::draw(DrawList& list) const
