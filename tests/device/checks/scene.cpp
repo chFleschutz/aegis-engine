@@ -18,6 +18,18 @@ import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 
+#ifdef AEGIS_TEST_EXAMPLES
+// The Examples game's module (AEGIS_GAME_MODULE in games/examples/game.cpp), declared as checks/gameplay.cpp does: every
+// scene the check loads is one of the samples, the Examples game's project, so it may use the game's scripts.
+extern "C++"
+{
+namespace aegis::launch
+{
+auto gameModule() -> ::aegis::GameModule;
+}
+}
+#endif
+
 namespace aegis::test
 {
 namespace
@@ -2057,6 +2069,20 @@ auto runScene(const Options& options) -> int
         std::println("{}", skipMeshShaders);
         return skipExitCode;
     }
+
+#ifdef AEGIS_TEST_EXAMPLES
+    // The game's types before its scene loads, as the launcher registers them; the game has no world setup to add
+    const auto game = aegis::launch::gameModule();
+    if (game.registerTypes)
+    {
+        auto& types = (*engine)->types();
+        if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
+        {
+            std::println("Registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
+            return exitFailure;
+        }
+    }
+#endif
 
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
