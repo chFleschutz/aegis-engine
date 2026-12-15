@@ -66,7 +66,8 @@ struct AppDesc
     bool gpuDriven{ true };
     /// @brief Keep the Vulkan pipeline cache in `paths::cache()/pipelines` across runs: read after the device is
     ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
-    ///        so device tests don't depend on what earlier runs compiled.
+    ///        so device tests don't depend on what earlier runs compiled. A Shipping build ignores it and keeps none,
+    ///        until a shipped game has a user data folder (#749).
     bool pipelineCache{ true };
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
@@ -425,12 +426,17 @@ struct LaunchFlavor
     /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
     ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
     bool cook{ false };
+    /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
+    ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
+    ///        --project and --dump-asset.
+    bool shipped{ false };
 };
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
 ///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
-///        window or device), or creates the engine on the development store with 'importer' (openProjectStore) and the flavor's shell,
+///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or a
+///        shipped flavor's on its pak (useCookedPak) instead of all of that, and the flavor's shell,
 ///        registers the game's types and world setup, runs its onStartup, loads its startup scene and runs the engine. A
 ///        failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
@@ -788,6 +794,13 @@ auto makeError(EngineErrorCode code, std::string message) -> EngineError;
 ///        AppDesc::projectFile.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
 auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+
+/// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
+///        AppDesc::assetStore, which ignores the folders it is given, and the pak's project file (its named blob
+///        `project.aegis`, the defaults without one) as AppDesc::projectFile.
+/// @return EngineErrorCode::AssetsFailed, naming the path, for a pak that cannot be opened; ProjectFailed for a project
+///         file that cannot be read or parsed.
+auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expected<void, EngineError>;
 
 /// @brief The asset library's folders for 'desc' (AssetLibrary::Sources): the standard ones, or the game's project with
 ///        its `.aegis` folder (the import cache in AEGIS_CACHE_DIR if it is set, so checkouts can share one).

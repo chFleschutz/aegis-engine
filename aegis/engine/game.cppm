@@ -125,7 +125,9 @@ struct GameModule
 ///        in it, after its types, its onStartup and its startup scene (or the scene --scene names). 'configuredProject'
 ///        is the project folder compiled into a development build (AEGIS_GAME_PROJECT_DIR), empty for none: --project
 ///        and `project/` beside the executable come first. 'importer' imports the project's sources on an import cache
-///        miss (assets::importer() from aegis.assets.importers; the launcher's main passes it).
+///        miss (assets::importer() from aegis.assets.importers; the launcher's main passes it). In a Shipping build it
+///        runs the shipped game instead, on the pak beside the executable (LaunchFlavor::shipped), and 'importer' and
+///        'configuredProject' go unused: its launcher passes null and nothing.
 /// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
 [[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
     const assets::Importer* importer) -> int;

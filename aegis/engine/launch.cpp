@@ -28,6 +28,79 @@ auto takeCook(AppDesc& desc) -> std::expected<std::optional<std::filesystem::pat
     options.erase(found);
     return pak;
 }
+
+// The shipped game's pak beside the executable, as useCookedPak gives it; or the exit code of a failure. It has no
+// project folder, so --project and --dump-asset are refused.
+auto useShippedGame(const GameModule& game, std::string_view program, AppDesc& desc) -> std::optional<int>
+{
+    const std::string_view refused = !desc.project.empty() ? "--project" : !desc.dumpAsset.empty() ? "--dump-asset"
+                                                                                                   : "";
+    if (!refused.empty())
+    {
+        log::error("{} is not available in a shipped game. {}", refused, tryHelp(program));
+        return exitUsage;
+    }
+    desc.title = std::string{ game.name };
+    const auto pak = paths::executableDirectory() / std::format("{}.pak", game.name);
+    if (auto used = useCookedPak(desc, pak); !used)
+    {
+        log::fatal("{}", describe(used.error()));
+        return exitFailure;
+    }
+    log::info("Pak '{}', shaders '{}'", pak.string(), paths::shaders().string());
+    return std::nullopt;
+}
+
+// The project folder and the development store; or the exit code, after a failure or once --dump-asset or --cook is
+// done.
+auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer, const std::optional<std::filesystem::path>& cook) -> std::optional<int>
+{
+    // --project, then `project/` next to the executable (a copied or installed game), then the source tree.
+    const auto beside = paths::executableDirectory();
+    auto project = paths::locate({
+                                     .given = desc.project,
+                                     .besideExecutable = beside.empty() ? beside : beside / "project",
+                                     .configured = configuredProject,
+                                 },
+        isDirectory);
+    if (!project)
+    {
+        log::fatal("No project folder for {}: {}", game.name, project.error());
+        return exitFailure;
+    }
+    desc.project = std::move(*project);
+    if (!desc.dumpAsset.empty())
+    {
+        auto text = dumpAsset(desc);
+        if (!text)
+        {
+            log::error("{}", describe(text.error()));
+            return exitFailure;
+        }
+        std::print("{}", *text);
+        return exitSuccess;
+    }
+    if (cook)
+    {
+        if (auto cooked = cookGame(game, desc, importer, *cook); !cooked)
+        {
+            log::error("{}", describe(cooked.error()));
+            return exitFailure;
+        }
+        log::info("Cooked the assets of {} into '{}'", game.name, cook->string());
+        return exitSuccess;
+    }
+    desc.title = std::string{ game.name };
+    if (auto used = useDevelopmentProject(desc, importer); !used)
+    {
+        log::fatal("{}", describe(used.error()));
+        return exitFailure;
+    }
+    log::info("Project '{}', shaders '{}', engine content '{}'", desc.project.string(), paths::shaders().string(),
+        paths::content().string());
+    return std::nullopt;
+}
 }
 
 auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
@@ -65,49 +138,10 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         return exitUsage;
     }
 
-    // --project, then `project/` next to the executable (a copied or installed game), then the source tree.
-    const auto beside = paths::executableDirectory();
-    auto project = paths::locate({
-                                     .given = desc->project,
-                                     .besideExecutable = beside.empty() ? beside : beside / "project",
-                                     .configured = configuredProject,
-                                 },
-        isDirectory);
-    if (!project)
-    {
-        log::fatal("No project folder for {}: {}", game.name, project.error());
-        return exitFailure;
-    }
-    desc->project = std::move(*project);
-    if (!desc->dumpAsset.empty())
-    {
-        auto text = dumpAsset(*desc);
-        if (!text)
-        {
-            log::error("{}", describe(text.error()));
-            return exitFailure;
-        }
-        std::print("{}", *text);
-        return exitSuccess;
-    }
-    if (cook)
-    {
-        if (auto cooked = cookGame(game, *desc, importer, *cook); !cooked)
-        {
-            log::error("{}", describe(cooked.error()));
-            return exitFailure;
-        }
-        log::info("Cooked the assets of {} into '{}'", game.name, cook->string());
-        return exitSuccess;
-    }
-    desc->title = std::string{ game.name };
-    if (auto used = useDevelopmentProject(*desc, importer); !used)
-    {
-        log::fatal("{}", describe(used.error()));
-        return exitFailure;
-    }
-    log::info("Project '{}', shaders '{}', engine content '{}'", desc->project.string(), paths::shaders().string(),
-        paths::content().string());
+    // The store and the project file; or the exit code, after a failure or once --dump-asset or --cook is done
+    const auto stop = flavor.shipped ? useShippedGame(game, program, *desc) : useDevelopmentGame(game, *desc, configuredProject, importer, cook);
+    if (stop)
+        return *stop;
 
     auto created = Engine::create(*desc);
     if (!created)
