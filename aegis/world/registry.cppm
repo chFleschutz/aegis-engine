@@ -32,6 +32,62 @@ enum class HierarchyError
     return "unknown hierarchy error";
 }
 
+class Registry;
+
+/// @brief Steps through an entity's children from first to last (Registry::children), yielding each by value
+/// @note Its default value is the end.
+class ChildIterator
+{
+public:
+    // No C++17 iterator_category: operator* returns a value, not a reference
+    using iterator_concept = std::forward_iterator_tag;
+    using value_type = Entity;
+    using difference_type = std::ptrdiff_t;
+
+    ChildIterator() = default;
+    ChildIterator(const Registry& registry, Entity child) :
+        m_registry{ &registry },
+        m_child{ child }
+    {
+    }
+
+    [[nodiscard]] auto operator*() const -> Entity { return m_child; }
+
+    /// @brief Steps to the next sibling
+    auto operator++() -> ChildIterator&;
+
+    auto operator++(int) -> ChildIterator
+    {
+        auto copy = *this;
+        ++*this;
+        return copy;
+    }
+
+    [[nodiscard]] auto operator==(const ChildIterator& other) const -> bool { return m_child == other.m_child; }
+
+private:
+    const Registry* m_registry{ nullptr };
+    Entity m_child;
+};
+
+static_assert(std::forward_iterator<ChildIterator>);
+
+/// @brief An entity's children from first to last (Registry::children): a lazy range over their links
+class ChildRange : public std::ranges::view_interface<ChildRange>
+{
+public:
+    ChildRange(const Registry& registry, Entity first) :
+        m_begin{ registry, first }
+    {
+    }
+
+    [[nodiscard]] auto begin() const -> ChildIterator { return m_begin; }
+    [[nodiscard]] auto end() const -> ChildIterator { return ChildIterator{}; }
+
+private:
+    ChildIterator m_begin;
+};
+
 class Registry
 {
 public:
@@ -179,6 +235,19 @@ public:
 
     /// @brief Checks if the entity is root or one of root's descendants
     [[nodiscard]] auto isInSubtree(Entity entity, Entity root) const -> bool;
+
+    /// @brief The entity's parent, or a null Entity for a root
+    /// @note The entity must be alive, as for get()
+    [[nodiscard]] auto parent(Entity entity) const -> Entity;
+
+    /// @brief The entity's children from first to last, read lazily through their links
+    /// @note The entity must be alive. A loop that reparents or destroys the child it is on copies the range first
+    ///       (std::ranges::to<std::vector>(registry.children(entity))).
+    [[nodiscard]] auto children(Entity entity) const -> ChildRange;
+
+    /// @brief 'root' and every entity below it, depth first: each parent before its children, siblings first to last
+    /// @note 'root' must be alive. A walk that skips branches loops over children() instead.
+    [[nodiscard]] auto subtree(Entity root) const -> std::vector<Entity>;
 
     /// @brief Makes child the last child of the entity, detaching it from its previous parent
     /// @note A child of the entity already keeps its place

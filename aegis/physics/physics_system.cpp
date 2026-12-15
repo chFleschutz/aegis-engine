@@ -564,31 +564,12 @@ void sortByStableId(world::Registry& registry, std::vector<entt::entity>& entiti
     entities.erase(first, last);
 }
 
-auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    if (!registry.has<Parent>(entity))
-        return {};
-    const auto parent = registry.get<Parent>(entity).entity;
-    return registry.valid(parent) ? parent : world::Entity{};
-}
-
-// The entity's global transform composed from the Transforms of it and its ancestors, as the TransformSystem will
-// compute it this frame. Their GlobalTransforms may be older: not yet computed at begin (the TransformSystem begins
-// after this system), or a frame behind a script that moved them.
-auto globalOf(world::Registry& registry, world::Entity entity) -> GlobalTransform
-{
-    const auto& transform = registry.get<Transform>(entity);
-    if (const auto parent = parentOf(registry, entity))
-        return world::detail::compose(globalOf(registry, parent), transform);
-    return GlobalTransform{ .matrix = transform.matrix() };
-}
-
 // Writes a global pose into the entity's Transform, in its parent's space when it has one. Keeps the Transform's scale,
 // and its rotation when 'rotation' is none.
 void writePose(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation)
 {
     auto& transform = registry.get<Transform>(entity);
-    const auto parent = parentOf(registry, entity);
+    const auto parent = registry.parent(entity);
     if (!parent)
     {
         transform.location = location;
@@ -596,9 +577,11 @@ void writePose(world::Registry& registry, world::Entity entity, const math::Floa
             transform.rotation = *rotation;
         return;
     }
-    const auto parentGlobal = globalOf(registry, parent);
-    const auto globalRotation = rotation ? *rotation : math::decomposeTRS(world::detail::compose(parentGlobal, transform).matrix).rotation;
-    const auto local = world::detail::toLocal(parentGlobal, math::transformMatrix(location, globalRotation, parentGlobal.scale() * transform.scale));
+    // Read from the Transforms: the GlobalTransforms are not yet computed at begin (the TransformSystem begins after
+    // this system), and a frame behind a script that moved an ancestor
+    const auto parentGlobal = world::globalFromTransforms(registry, parent);
+    const auto globalRotation = rotation ? *rotation : math::decomposeTRS(world::compose(parentGlobal, transform).matrix).rotation;
+    const auto local = world::toLocal(parentGlobal, math::transformMatrix(location, globalRotation, parentGlobal.scale() * transform.scale));
     transform.location = local.location;
     if (rotation)
         transform.rotation = local.rotation;
@@ -803,7 +786,7 @@ struct PhysicsSystem::Impl
 
         auto* rigidBody = registry.has<RigidBody>(entity) ? &registry.get<RigidBody>(entity) : nullptr;
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
-        auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
+        auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
         // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
         const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
         if (fromSave)
@@ -901,7 +884,7 @@ struct PhysicsSystem::Impl
 
         // A restored character starts from its feet at the last step, not the Transform's blended ones
         const bool fromSave = controller.stepPoseSet;
-        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(globalOf(registry, entity).matrix).location;
+        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
         Character character{
             .character = new JPH::CharacterVirtual{ settings, toJoltPosition(feet), JPH::Quat::sIdentity(), toUserData(entity.id()), &physics },
             .layer = settings->mInnerBodyLayer,
@@ -1096,7 +1079,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
     {
         if (body.motionType != MotionType::Kinematic)
             continue;
-        const auto pose = math::decomposeTRS(globalOf(registry, world::Entity{ entity }).matrix);
+        const auto pose = math::decomposeTRS(world::globalFromTransforms(registry, world::Entity{ entity }).matrix);
         bodyInterface.MoveKinematic(body.id, toJoltPosition(pose.location), toJolt(pose.rotation), stepSeconds);
     }
 
