@@ -47,7 +47,8 @@ using AtlasLookup = std::function<std::optional<AtlasImage>(const Font&)>;
 
 // Fills 'out' with the quads of 'drawLists', in order: a style box, a texture or a glyph each. Each draw list starts
 // unclipped; PushClip and PopClip keep a stack of clip rectangles, each cut to the one below, and a new draw starts
-// wherever the clip changes, and wherever a texture follows another kind or another kind a texture (verticesPerQuad). A texture missing from 'textures', or a font without an atlas image, draws nothing.
+// wherever the clip changes, and wherever a texture follows another kind or another kind a texture (verticesPerQuad).
+// A texture missing from 'textures', or a font without an atlas image, draws nothing.
 auto packCanvasQuads(std::span<const DrawList* const> drawLists, const std::unordered_map<const assets::Texture*, CanvasTexture>& textures,
     const AtlasLookup& atlases, CanvasQuads& out) -> void;
 
