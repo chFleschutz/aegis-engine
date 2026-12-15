@@ -73,7 +73,9 @@ constexpr std::string_view pauseName{ "Pause Menu" };     // The pause menu's ca
 // The HUD's and the pause menu's controls, by control path
 constexpr std::string_view scorePath{ "Hud/Score" };
 constexpr std::string_view resumePath{ "Menu/Items/Resume" };
+constexpr std::string_view showHintPath{ "Menu/Items/ShowHint" }; // A CheckBox that shows or hides the HUD's hint
 constexpr std::string_view timeScalePath{ "Menu/Items/TimeScale" };
+constexpr std::string_view hintPath{ "Hud/Hint" };
 // What the score reads after the ball passed the Goal Zone once
 constexpr std::string_view scoreText{ "Score: 1" };
 
@@ -92,6 +94,17 @@ constexpr std::uint32_t resumedFrame{ 6 };      // The PauseMenu script read it 
 constexpr std::uint32_t pausedUpdates{ 4 };
 // How far the ball may move over the paused updates, in meters: nothing steps, so this only allows for rounding
 constexpr float pausedTolerance{ 1e-5f };
+
+// The keyboard run of the pause menu, after the save and load: the platform keys begin after the canvases' trees were
+// built, and the run's frames leave room for its steps (two frames each, a key down and up) and the two after the resume
+constexpr int menuKeysRate{ 60 };
+constexpr std::uint32_t menuKeysStartFrame{ 2 };
+constexpr std::uint32_t menuKeysFrames{ 24 };
+// The input action the PauseMenu script shows the menu on, bound to Escape
+constexpr std::string_view pauseAction{ "Pause" };
+// The Slider's value after Left twice from its 1 by its step of 0.1, and how far its floats may lie from it
+constexpr float menuKeysScale{ 0.8f };
+constexpr float menuKeysScaleTolerance{ 1e-4f };
 
 // The save-and-load run, after the others: the QuickSave script saves the world to this slot on F5 and loads it on F9
 constexpr int saveLoadRate{ 60 };
@@ -744,6 +757,213 @@ private:
     world::Entity m_gate;
 };
 
+// What the keyboard run of the pause menu found.
+struct MenuKeysRun
+{
+    bool verified{ false }; // Every step did what it should, up to the resume
+    std::vector<std::string> errors;
+};
+
+// The pause menu driven by platform keys alone, applied to the headless input as a player's keys reach the window's:
+// the engine builds the canvases' input from it and keeps what they consume from the scripts. Escape pauses, Tab
+// moves the focus to Resume, the CheckBox and the Slider, Space hides the HUD's hint, Left twice sets the time scale
+// to 0.8, and Escape on the shown menu resumes the game without the Pause action seeing it (see runMenuKeys).
+class MenuKeysShell final : public Shell
+{
+public:
+    explicit MenuKeysShell(MenuKeysRun& run) :
+        m_run{ run }
+    {
+    }
+
+    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    {
+        m_input = engine.headlessInput();
+        if (!m_input)
+            return std::unexpected{ EngineError{ .code = EngineErrorCode::InvalidArguments, .message = "--gameplay needs the headless input" } };
+        return {};
+    }
+
+    void onFrame(FrameContext& frame) override
+    {
+        auto& registry = frame.world.registry();
+        // What the scripts saw in the last update: its input and capture last until beginFrame
+        const bool pauseSeen = m_input->action(pauseAction).pressed();
+        readEvents(registry);
+        m_input->beginFrame();
+        if (m_held)
+        {
+            m_input->apply(key(*m_held, platform::KeyAction::Release));
+            m_held.reset();
+        }
+        else if (!m_failed && !m_run.verified && m_frame >= menuKeysStartFrame)
+            step(frame);
+        if (m_closing && pauseSeen)
+            fail(std::format("the Pause action saw Escape while '{}' showed: the modal canvas did not keep it from the scripts", pauseName));
+        frame.update(frame.world, world::UpdateMode::Play);
+        ++m_frame;
+    }
+
+    void onShutdown() override
+    {
+        if (!m_failed && !m_run.verified)
+            m_run.errors.push_back(std::format("the keys reached step {} of the pause menu in {} frames, not its end", m_step, m_frame));
+    }
+
+private:
+    // The menu's steps, one a frame without a held key: each checks what the last key did and presses the next
+    void step(FrameContext& frame)
+    {
+        auto& registry = frame.world.registry();
+        auto* canvas = pauseCanvas(registry);
+        if (!canvas)
+            return;
+        auto& tree = *canvas->tree();
+        const auto paused = [&] { return frame.world.timeScale() == 0.0f && registry.time().timeScale == 0.0f; };
+        switch (m_step)
+        {
+        case 0:
+            if (canvas->visible)
+                return fail(std::format("'{}' shows before Escape", pauseName));
+            press(platform::Key::Escape);
+            break;
+        case 1:
+            if (!canvas->visible || !paused())
+                return fail(std::format("after Escape '{}' is {}, the world's time scale is {} and the last update's {}, expected it shown at 0",
+                    pauseName, canvas->visible ? "shown" : "hidden", frame.world.timeScale(), registry.time().timeScale));
+            press(platform::Key::Tab);
+            break;
+        case 2:
+            if (!focused(tree, resumePath, "the first Tab"))
+                return;
+            press(platform::Key::Tab);
+            break;
+        case 3:
+            if (!focused(tree, showHintPath, "the second Tab"))
+                return;
+            press(platform::Key::Space);
+            break;
+        case 4:
+        {
+            const auto* hint = hudControl(registry, hintPath);
+            if (!hint)
+                return;
+            if (!m_hintChanged || hint->visible())
+                return fail(std::format("Space on '{}' {} and the HUD's '{}' is {}, expected a ControlValueChanged that hides it", showHintPath,
+                    m_hintChanged ? "sent a ControlValueChanged" : "sent no ControlValueChanged", hintPath, hint->visible() ? "shown" : "hidden"));
+            press(platform::Key::Tab);
+            break;
+        }
+        case 5:
+            if (!focused(tree, timeScalePath, "the third Tab"))
+                return;
+            press(platform::Key::Left);
+            break;
+        case 6:
+            press(platform::Key::Left);
+            break;
+        case 7:
+        {
+            const auto* slider = tree.find<ui::Slider>(timeScalePath);
+            if (!slider)
+                return fail(std::format("'{}' has no Slider '{}'", pauseName, timeScalePath));
+            if (std::abs(slider->value() - menuKeysScale) > menuKeysScaleTolerance)
+                return fail(std::format("after Left twice '{}' is {}, not {}", timeScalePath, slider->value(), menuKeysScale));
+            if (!canvas->visible || !paused())
+                return fail(std::format("'{}' did not stay shown at a time scale of 0 while the keys went to it", pauseName));
+            press(platform::Key::Escape);
+            m_closing = true;
+            break;
+        }
+        case 8:
+        case 9:
+        {
+            // After the update Escape went down in and the next one: the menu hid and stays hidden
+            const auto* slider = tree.find<ui::Slider>(timeScalePath);
+            if (!m_cancelled || canvas->visible || !slider || frame.world.timeScale() != slider->value())
+                return fail(std::format("after Escape on the shown '{}' it {} a CanvasCancelled and is {}, the world's time scale {}, expected it "
+                                        "hidden at the Slider's {}",
+                    pauseName, m_cancelled ? "sent" : "sent no", canvas->visible ? "shown" : "hidden", frame.world.timeScale(), menuKeysScale));
+            if (m_step == 9)
+            {
+                if (registry.time().timeScale != slider->value())
+                    return fail(std::format("the update after the resume ran at a time scale of {}, not {}", registry.time().timeScale, slider->value()));
+                m_run.verified = true;
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        ++m_step;
+    }
+
+    // The events of the pause menu's canvas that the last update emitted
+    void readEvents(world::Registry& registry)
+    {
+        const auto menu = findByName(registry, pauseName);
+        for (const auto& changed : registry.events().read<ControlValueChanged>())
+            m_hintChanged = m_hintChanged || (changed.canvas == menu && changed.path == showHintPath && changed.value == 0.0f);
+        for (const auto& cancelled : registry.events().read<CanvasCancelled>())
+            m_cancelled = m_cancelled || cancelled.canvas == menu;
+    }
+
+    void press(platform::Key pressed)
+    {
+        m_input->apply(key(pressed, platform::KeyAction::Press));
+        m_held = pressed;
+    }
+
+    // Whether the control at 'path' has the focus after 'what'
+    auto focused(ui::ControlTree& tree, std::string_view path, std::string_view what) -> bool
+    {
+        const auto* expected = tree.find(path);
+        const auto* actual = tree.focused();
+        if (expected && actual == expected)
+            return true;
+        fail(std::format("after {} the focus is on {}, not on '{}'", what, actual ? std::format("'{}'", actual->name()) : std::string{ "no control" }, path));
+        return false;
+    }
+
+    auto pauseCanvas(world::Registry& registry) -> UiCanvas*
+    {
+        const auto entity = findByName(registry, pauseName);
+        if (!entity || !registry.has<UiCanvas>(entity) || !registry.get<UiCanvas>(entity).tree())
+        {
+            fail(std::format("the scene has no entity '{}' with a UiCanvas and its control tree", pauseName));
+            return nullptr;
+        }
+        return &registry.get<UiCanvas>(entity);
+    }
+
+    auto hudControl(world::Registry& registry, std::string_view path) -> const ui::Control*
+    {
+        const auto entity = findByName(registry, hudName);
+        const auto* tree = entity && registry.has<UiCanvas>(entity) ? registry.get<UiCanvas>(entity).tree() : nullptr;
+        const auto* control = tree ? tree->find(path) : nullptr;
+        if (!control)
+            fail(std::format("the scene has no entity '{}' whose canvas has a control '{}'", hudName, path));
+        return control;
+    }
+
+    void fail(std::string message)
+    {
+        if (!m_failed)
+            m_run.errors.push_back(std::format("{} (step {})", message, m_step));
+        m_failed = true;
+    }
+
+    MenuKeysRun& m_run;
+    platform::InputState* m_input{ nullptr };
+    std::uint32_t m_frame{ 0 };
+    std::uint32_t m_step{ 0 };
+    std::optional<platform::Key> m_held; // The key pressed last frame, released in this one
+    bool m_hintChanged{ false };         // The CheckBox sent a ControlValueChanged unchecking it
+    bool m_cancelled{ false };           // The menu's canvas sent a CanvasCancelled
+    bool m_closing{ false };             // Escape went to the shown menu: from then on the Pause action must not see it
+    bool m_failed{ false };
+};
+
 // Runs the gameplay scene for 'frames' frames, its world's clock fixed at 1/rate s, with the shell 'makeShell' makes for
 // the engine, saving the last frame to 'screenshot' (none when empty). What fails goes to 'errors'.
 auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::filesystem::path& screenshot,
@@ -832,6 +1052,14 @@ auto runSaveLoad() -> SaveLoadRun
     run.sounds = playGameplay(saveLoadRate, saveLoadFrames, {}, [&](Engine&) { return std::make_unique<SaveLoadShell>(run); }, run.errors);
     if (!existed)
         std::filesystem::remove(file, ignored);
+    return run;
+}
+
+// Plays the gameplay scene at 1/menuKeysRate s, driving its pause menu through the platform keys (MenuKeysShell).
+auto runMenuKeys() -> MenuKeysRun
+{
+    MenuKeysRun run;
+    playGameplay(menuKeysRate, menuKeysFrames, {}, [&](Engine&) { return std::make_unique<MenuKeysShell>(run); }, run.errors);
     return run;
 }
 
@@ -1066,6 +1294,18 @@ auto runGameplay(const Options& options) -> int
                      "{} steps after the save the ball lay {:.5f} m from the saved run's, it reached the goal zone again and raised the "
                      "gate once, and only the ambient hum started again",
             saveLoadRate, *saveLoad.restoredSteps, restoreCompareSteps, *saveLoad.restoredDistance);
+
+    // The pause menu through the platform keys alone, as a player's input reaches the canvases
+    const auto menuKeys = runMenuKeys();
+    for (const auto& message : menuKeys.errors)
+        std::println("Gameplay menu keys check failed: {}", message);
+    if (!menuKeys.errors.empty())
+        exitCode = exitFailure;
+    else
+        std::println("Gameplay menu keys verified at 1/{} s: Escape paused the game and showed the menu, Tab moved the focus to Resume, "
+                     "the CheckBox and the Slider, Space hid the HUD's hint, Left twice set the time scale to {}, and Escape on the menu "
+                     "resumed the game at it without the Pause action seeing it",
+            menuKeysRate, menuKeysScale);
     return exitCode;
 }
 }
