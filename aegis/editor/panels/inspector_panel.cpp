@@ -1185,7 +1185,7 @@ private:
         if (!activeControl)
         {
             (void)editor.takeRenameRequest(); // No name to edit
-            drawCenteredHint("Select a control in the UI Document panel");
+            drawCenteredHint("Select a control in the UI Document panel or, in UI mode, the viewport");
             return;
         }
         // The selected controls that exist, the active one first: the reference for the values shown

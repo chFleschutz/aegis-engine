@@ -389,7 +389,29 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   root or into a dragged control, and a name the new siblings have, with no drop marker and the reason in a tooltip.
   A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
   the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
-  draw); without one laid out it keeps its offsets. The viewport's UI mode is [#794].
+  draw); without one laid out it keeps its offsets.
+- **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
+  where the game draws them (`Viewport::enterUiMode`). Opening a document that a canvas shows enters it on that canvas
+  (`uiCanvasShowing`, preferring the selected entity, so a canvas's Edit button picks its own), and so does the UI
+  tool button, first in the toolbar, for the UI Document panel's document; entering turns "Show UI" on and has the
+  inspector show the document's controls. Esc (after the drawer, the flyout and full viewport took theirs), the
+  button, turning "Show UI" off, Play, another scene, and the canvas's entity or `UiCanvas` going away leave it; the
+  document stays open. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
+  toolbar shows the document's name and the tree's scale (`ControlTree::scale`), or why there are no outlines (no tree
+  yet, a failed document, a canvas not laid out, like the hidden pause menu's). A click picks the topmost visible
+  control under the cursor (`pickControl`: draw order, cut by the ancestors' clipping, mouse filters and the disabled
+  state ignored, the root included) and selects it; Ctrl+click toggles, Shift+click adds, a click outside the root
+  clears. The hovered control gets a thin outline, each selected one an accent outline, and the active one eight
+  handles unless it is the root or a container places it, all from the canvas tree's rectangles of the last layout,
+  mapped through `imageRect()`. Dragging a selected control's body moves every selected root that no container places
+  (`draggedControls`); dragging a handle moves the active control's edges. Both start from the offsets at the press
+  and add the pointer's travel in UI units, so resizing the panel mid-drag doesn't make them drift; with snapping on
+  (Ctrl inverts it, as for the gizmo) moved edges snap to 8 UI units, a move by its left and top edges, keeping the
+  size (`draggedOffsets`). One drag is one undo entry, "Move 'Score'", "Move 3 controls" or "Resize 'Score'": a
+  continuous group of the offset fields' `ControlFieldEdit`s (`setControlOffsets`). `--editor-edit-ui <path>` opens a
+  document in UI mode on the first frame, failing the run if it isn't a UI document, no canvas shows it, or UI mode is
+  left before the end; `aegis_add_game`'s `EDITOR_UI <scene> <document>...` runs it headless per document
+  (`game-examples-editor-ui-hud`).
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the

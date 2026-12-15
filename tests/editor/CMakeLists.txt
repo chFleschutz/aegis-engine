@@ -31,6 +31,7 @@ aegis_add_test(
         side_rail.test.cpp
         settled_extent.test.cpp
         ui_document.test.cpp
+        ui_mode.test.cpp
         undo_stack.test.cpp
     LIBS
         aegis-editor-core

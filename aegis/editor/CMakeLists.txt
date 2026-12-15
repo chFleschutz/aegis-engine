@@ -7,8 +7,10 @@ target_link_libraries(
         aegis-editor-core
         # The shell it implements
         aegis-engine
+        aegis-ui # The controls UI mode picks and drags (Viewport)
     PRIVATE
         aegis-asset-library # The inspector's asset slots
+        aegis-assets-data # The state of a UI mode canvas's document
         aegis-assets
         aegis-core
         aegis-math
@@ -20,7 +22,6 @@ target_link_libraries(
         aegis-rhi
         aegis-scripting
         aegis-serialize # InstanceMember
-        aegis-ui # The controls of the UI documents the panels show and edit
         aegis-world
         imgui::imgui
         imguizmo
@@ -74,6 +75,7 @@ target_sources(
         statistics.cpp
         theme.cpp
         viewport.cpp
+        viewport_ui_mode.cpp
         widgets.cpp
         workspace.cpp
 )
