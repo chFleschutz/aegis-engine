@@ -341,6 +341,20 @@ auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const 
     return controls;
 }
 
+auto controlDropAt(float y) -> ControlDrop
+{
+    if (y < 0.25f)
+        return ControlDrop::Before;
+    return y > 0.75f ? ControlDrop::After : ControlDrop::Into;
+}
+
+auto selectedRootsBelowRoot(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>
+{
+    auto below = selection;
+    below.remove(selection.document(), tree.root().id());
+    return selectedRoots(tree, below);
+}
+
 auto checkControlDrop(const ui::ControlTree& tree, std::span<const ui::ControlId> controls, ui::ControlId target, ControlDrop zone)
     -> std::expected<ui::ControlId, Error>
 {

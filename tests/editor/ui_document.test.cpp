@@ -1247,3 +1247,31 @@ TEST_SUITE("editor::control structure commands")
         CHECK(std::holds_alternative<ControlRenameEdit>(f.history.nextUndo().front())); // Nothing recorded after the rename
     }
 }
+
+TEST_SUITE("editor::control drops")
+{
+    TEST_CASE("the upper and lower quarters of a row drop before and after it and the middle into it")
+    {
+        using aegis::editor::ControlDrop;
+        using aegis::editor::controlDropAt;
+        CHECK(controlDropAt(0.0f) == ControlDrop::Before);
+        CHECK(controlDropAt(0.24f) == ControlDrop::Before);
+        CHECK(controlDropAt(0.25f) == ControlDrop::Into);
+        CHECK(controlDropAt(0.5f) == ControlDrop::Into);
+        CHECK(controlDropAt(0.75f) == ControlDrop::Into);
+        CHECK(controlDropAt(0.76f) == ControlDrop::After);
+        CHECK(controlDropAt(1.0f) == ControlDrop::After);
+    }
+
+    TEST_CASE("a selected root leaves the other selected controls to act on")
+    {
+        const auto types = controlTypes();
+        const auto document = openHud(types);
+        ControlSelection selection;
+        selection.assign(hud, std::array{ root, best, score });
+        CHECK(aegis::editor::selectedRootsBelowRoot(document.tree(), selection) == std::vector{ score, best });
+        CHECK(selection.controls().size() == 3); // The selection itself keeps the root
+        selection.select(hud, root);
+        CHECK(aegis::editor::selectedRootsBelowRoot(document.tree(), selection).empty());
+    }
+}

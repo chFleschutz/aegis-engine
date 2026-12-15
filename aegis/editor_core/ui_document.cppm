@@ -169,6 +169,14 @@ enum class ControlDrop
     After,  ///< After the row's control, among its siblings (the row's lower edge)
 };
 
+/// @brief The part of a row a drop at 'y' falls on, 'y' being the fraction of the row's height from its top: the upper
+///        and lower quarters put the controls before or after the row's control, the middle into it.
+[[nodiscard]] auto controlDropAt(float y) -> ControlDrop;
+
+/// @brief The selected controls of 'tree' that Delete, Duplicate and a drag act on: selectedRoots of the selection
+///        without the root, which stays where it is (so a selected root doesn't hide the other selected controls).
+[[nodiscard]] auto selectedRootsBelowRoot(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
+
 /// @brief Checks a drop of 'controls' (selectedRoots: in tree order, none inside another) on 'target' in 'zone'.
 /// @return The control they become children of; RootControl for the root among 'controls' or a drop before or after
 ///         the root; UiFailed (ui::ErrorCode::InvalidMove) for a target that is one of 'controls' or inside one;

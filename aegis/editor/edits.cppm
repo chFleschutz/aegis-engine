@@ -66,8 +66,8 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
 ///        without such a canvas or when it was not laid out (a hidden one) or lacks one of the controls.
 [[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
 
-/// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRoots of the selected controls'
-///        document, none if the root is among them (it can't be deleted or duplicated) or the document is not open.
+/// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRootsBelowRoot of the selected
+///        controls' document (the root can't be deleted or duplicated); none if the document is not open.
 [[nodiscard]] auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::ControlId>;
 
 /// @brief Deletes the selected controls (editableSelectedControls) as one undo entry and prunes the control selection;

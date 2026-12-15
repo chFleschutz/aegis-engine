@@ -79,7 +79,7 @@ auto draggedControls(const EditedUiDocument& document, const ControlSelection& s
 {
     if (!selection.contains(document.asset(), dragged))
         return { dragged };
-    return selectedRoots(document.tree(), selection);
+    return selectedRootsBelowRoot(document.tree(), selection); // The root stays where it is
 }
 
 // A drop to apply once the rows are drawn: moving controls while walking the rows would break the walk.
@@ -396,7 +396,7 @@ private:
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
         const float y = (ImGui::GetMousePos().y - min.y) / std::max(max.y - min.y, 1.0f);
-        const ControlDrop zone = y < 0.25f ? ControlDrop::Before : (y > 0.75f ? ControlDrop::After : ControlDrop::Into);
+        const ControlDrop zone = controlDropAt(y);
         auto controls = draggedControls(document, selection, ui::ControlId{ payload.control });
         if (const auto checked = checkControlDrop(document.tree(), controls, control.id(), zone); !checked)
         {

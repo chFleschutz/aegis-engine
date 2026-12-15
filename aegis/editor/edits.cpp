@@ -278,6 +278,11 @@ auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect
         const auto* parent = tree->find(newParent.id());
         if (!shown || !parent)
             return std::nullopt; // Not published to the canvas yet
+        for (const auto* above = shown; above; above = above->parent())
+        {
+            if (!above->visible())
+                return std::nullopt; // Layout skips it: its rectangle is an old one, or none
+        }
         return offsetsKeepingRect(control.anchors(), shown->rect(), parent->rect(), tree->scale());
     };
 }
@@ -288,10 +293,7 @@ auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::Co
     const auto* document = editor.uiDocuments().find(selection.document());
     if (!document)
         return {};
-    auto roots = selectedRoots(document->tree(), selection);
-    if (std::ranges::contains(roots, document->tree().root().id()))
-        return {};
-    return roots;
+    return selectedRootsBelowRoot(document->tree(), selection);
 }
 
 auto deleteSelectedControls(EditorContext& editor, FrameContext& frame) -> bool
