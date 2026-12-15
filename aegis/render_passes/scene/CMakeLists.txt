@@ -4,8 +4,13 @@ add_library(aegis-render-passes-scene STATIC)
 
 target_link_libraries(
     aegis-render-passes-scene
-    PUBLIC aegis-assets aegis-math aegis-render-graph aegis-rhi
-    PRIVATE aegis-core
+    PUBLIC
+        aegis-assets
+        # instance_transform.cppm includes aegis/core/flags.h
+        aegis-core
+        aegis-math
+        aegis-render-graph
+        aegis-rhi
 )
 
 target_sources(
