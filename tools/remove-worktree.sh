@@ -38,14 +38,17 @@ if [[ -n "$(git -C "$dir" status --porcelain)" ]]; then
 fi
 
 # A failed fetch (offline) stops here with git's error; nothing is removed.
-git -C "$dir" fetch --quiet --prune origin
-# PRs land as merge commits, so a merged branch's head stays reachable from its base.
-if [[ -z "$(git -C "$dir" for-each-ref --contains HEAD --format='%(refname)' refs/remotes/origin |
-    grep -vx 'refs/remotes/origin/HEAD')" ]]; then
-    echo "error: $branch has commits that no branch on origin has:" >&2
-    git -C "$dir" log --oneline HEAD --not --remotes=origin >&2
-    exit 1
-fi
+git -C "$dir" fetch --quiet --prune --no-recurse-submodules origin
+# PRs land as merge commits, so a merged branch's head stays reachable from its base. The branch is
+# checked as well as HEAD: a worktree left detached elsewhere must not hide what -D would delete.
+for rev in HEAD "refs/heads/$branch"; do
+    if [[ -z "$(git -C "$dir" for-each-ref --contains "$rev" --format='%(refname)' refs/remotes/origin |
+        grep -vx 'refs/remotes/origin/HEAD')" ]]; then
+        echo "error: $branch has commits that no branch on origin has:" >&2
+        git -C "$dir" log --oneline "$rev" --not --remotes=origin >&2
+        exit 1
+    fi
+done
 
 # --force is needed because the worktree contains submodules; the checks above stand in for it.
 git -C "$main" worktree remove --force "$dir"
