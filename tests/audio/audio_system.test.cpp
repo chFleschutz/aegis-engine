@@ -79,7 +79,7 @@ TEST_SUITE("audio::AudioSystem")
 
         REQUIRE(audio::play(fixture.registry(), entity));
         CHECK(fixture.engine->stats().started == 1);
-        CHECK(fixture.world.registry().context<audio::AudioSystem>()->isPlaying(entity));
+        CHECK(audio::isPlaying(fixture.world.registry(), entity));
 
         audio::stop(fixture.registry(), entity);
         CHECK(fixture.engine->stats().playing == 0);
@@ -91,7 +91,7 @@ TEST_SUITE("audio::AudioSystem")
         const auto entity = fixture.addSource({ .clip = makeClip(0.1f), .loop = true });
         fixture.world.begin();
         fixture.run(1.0f);
-        CHECK(fixture.registry().context<audio::AudioSystem>()->isPlaying(entity));
+        CHECK(audio::isPlaying(fixture.registry(), entity));
         CHECK(fixture.engine->stats().playing == 1);
         CHECK(fixture.engine->stats().started == 1);
     }
@@ -102,7 +102,7 @@ TEST_SUITE("audio::AudioSystem")
         const auto entity = fixture.addSource({ .clip = makeClip(0.1f) });
         fixture.world.begin();
         fixture.run(0.5f);
-        CHECK_FALSE(fixture.registry().context<audio::AudioSystem>()->isPlaying(entity));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), entity));
         CHECK(fixture.engine->stats().playing == 0);
     }
 
@@ -183,6 +183,7 @@ TEST_SUITE("audio::AudioSystem")
         const auto entity = world.registry().create("Source");
         CHECK(audio::play(world.registry(), entity).error().code == audio::ErrorCode::NoAudio);
         audio::stop(world.registry(), entity); // Nothing to stop
+        CHECK_FALSE(audio::isPlaying(world.registry(), entity));
         CHECK(audio::playOneShot(world.registry(), makeClip(0.1f), {}).error().code == audio::ErrorCode::NoAudio);
     }
 
@@ -195,12 +196,12 @@ TEST_SUITE("audio::AudioSystem")
         fixture.world.begin(); // Plays on begin: it waits, and logs nothing
         fixture.run(0.1f);
         CHECK(fixture.engine->stats().started == 0);
-        CHECK_FALSE(fixture.world.registry().context<audio::AudioSystem>()->isPlaying(entity));
+        CHECK_FALSE(audio::isPlaying(fixture.world.registry(), entity));
 
         (void)cache.fill(clipId, makeClip(0.5f).shared());
         fixture.run(1.0f / 60.0f);
         CHECK(fixture.engine->stats().started == 1);
-        CHECK(fixture.world.registry().context<audio::AudioSystem>()->isPlaying(entity));
+        CHECK(audio::isPlaying(fixture.world.registry(), entity));
     }
 
     TEST_CASE("a source waiting for its clip never starts once its entity is destroyed, its source removed or it is stopped")

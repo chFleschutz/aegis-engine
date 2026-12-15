@@ -32,10 +32,10 @@ export namespace aegis::animation
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
 ///   (Animator::stateSet).
-/// @note It makes itself the registry's context (world::Registry::setContext), where scripts find it. A script's play,
-///       stop, setClip or crossFade shows from the next update: the system runs before scripts (Phase::Update).
-///       Entities added below a node-animated entity later aren't tagged, and renaming an entity rebinds only at the
-///       next change of the hierarchy.
+/// @note It makes itself the registry's context (world::Registry::setContext). A script's animation::play, stop,
+///       setClip or crossFade writes the Animator and shows from the next update: the system runs before scripts
+///       (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
+///       rebinds only at the next change of the hierarchy.
 class AnimationSystem : public world::System
 {
 public:
@@ -59,29 +59,30 @@ public:
     /// @brief Sets each Animator's stateSet, so a world restored from the save game keeps whether it plays
     void onSnapshot(world::Registry& registry) override;
 
-    // For scripts: each returns false, doing nothing, for an entity without an Animator.
-
-    /// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over
-    auto play(world::Entity entity) -> bool;
-    /// @brief Stops the Animator: its pose holds where it is
-    auto stop(world::Entity entity) -> bool;
-    /// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
-    auto setClip(world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
-    /// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without
-    ///        a clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
-    ///        from its new clip, dropping the old one.
-    auto crossFade(world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
-
-    /// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
-    ///        joint's in the world), as of the last update; none without a Pose, a loaded skeleton or such a joint
-    [[nodiscard]] auto jointMatrix(world::Entity entity, std::string_view joint) const -> std::optional<math::Float4x4>;
-
 private:
     struct Impl;
 
     void onPoseChanged(entt::registry& registry, entt::entity entity);
 
-    world::Registry* m_registry{ nullptr };
     std::unique_ptr<Impl> m_impl;
 };
+
+// For scripts: each writes the entity's Animator, which the AnimationSystem reads at its next update, and needs no
+// AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
+
+/// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over
+auto play(world::Registry& registry, world::Entity entity) -> bool;
+/// @brief Stops the Animator: its pose holds where it is
+auto stop(world::Registry& registry, world::Entity entity) -> bool;
+/// @brief Gives the Animator another clip, from its start, ending any cross-fade; it keeps playing or not
+auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip) -> bool;
+/// @brief Fades the Animator from the clip it plays to another, from its start, over 'seconds', and plays it. Without a
+///        clip to fade from, or with no time to fade, it's setClip and play. A fade that starts during another fades
+///        from its new clip, dropping the old one.
+auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<assets::AnimationClip> clip, float seconds) -> bool;
+
+/// @brief The matrix of the Pose's joint of that name in the Pose entity's space (its GlobalTransform times it is the
+///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such
+///        a joint, or before an AnimationSystem has built the Pose
+[[nodiscard]] auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
 }

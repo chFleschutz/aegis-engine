@@ -183,6 +183,12 @@ void stop(world::Registry& registry, world::Entity entity)
         system->stop(entity);
 }
 
+auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool
+{
+    const auto* system = registry.context<AudioSystem>();
+    return system && system->isPlaying(entity);
+}
+
 auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
     -> std::expected<void, Error>
 {

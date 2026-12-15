@@ -94,7 +94,6 @@ struct Fixture
     Fixture() { world.addSystem<AnimationSystem>(); }
 
     auto registry() -> world::Registry& { return world.registry(); }
-    auto system() -> AnimationSystem& { return *registry().context<AnimationSystem>(); }
 
     // A character: an Animator on the root, a Pose on the root and a named child 'prop'
     auto addCharacter(assets::AssetRef<AnimationClip> clip, bool loop = true) -> world::Entity
@@ -182,10 +181,10 @@ TEST_SUITE("animation")
         // The spine sits half a meter above the hip
         CHECK(near(math::Float3{ pose.matrices[1].column(3) }, { 1.0f, 0.0f, 1.5f }));
 
-        const auto matrix = fixture.system().jointMatrix(root, "spine");
+        const auto matrix = animation::jointMatrix(fixture.registry(), root, "spine");
         REQUIRE(matrix);
         CHECK(near(*matrix, spine));
-        CHECK_FALSE(fixture.system().jointMatrix(root, "tail"));
+        CHECK_FALSE(animation::jointMatrix(fixture.registry(), root, "tail"));
     }
 
     TEST_CASE("Animation Pose keeps last update's matrices for motion vectors")
@@ -335,15 +334,25 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(fixture.system().stop(root));
+        REQUIRE(animation::stop(fixture.registry(), root));
         fixture.run(3, 0.25f);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
         CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
 
-        REQUIRE(fixture.system().play(root));
+        REQUIRE(animation::play(fixture.registry(), root));
         fixture.run(1, 0.25f);
         CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
-        CHECK_FALSE(fixture.system().play(fixture.registry().create("No Animator")));
+        CHECK_FALSE(animation::play(fixture.registry(), fixture.registry().create("No Animator")));
+    }
+
+    TEST_CASE("animation::play on a registry without an AnimationSystem sets the Animator playing")
+    {
+        world::Registry registry;
+        const auto entity = registry.create("Character");
+        registry.add<Animator>(entity, Animator{ .clip = walkClip() });
+        REQUIRE_FALSE(registry.get<Animator>(entity).playing);
+        CHECK(animation::play(registry, entity));
+        CHECK(registry.get<Animator>(entity).playing);
     }
 
     TEST_CASE("Animator without playOnBegin waits for play")
@@ -380,7 +389,7 @@ TEST_SUITE("animation")
             CHECK_FALSE(animator.playing);
             CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
             // Play starts it over
-            REQUIRE(fixture.system().play(root));
+            REQUIRE(animation::play(fixture.registry(), root));
             fixture.run(1, 0.25f);
             CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
         }
@@ -405,7 +414,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walk);
         fixture.world.begin();
         fixture.run(1, 0.1f);
-        REQUIRE(fixture.system().crossFade(root, run, 1.0f));
+        REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
         fixture.run(1, 0.5f);
 
         CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
@@ -424,7 +433,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(fixture.system().setClip(root, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
+        REQUIRE(animation::setClip(fixture.registry(), root, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
         fixture.run(1, 1.0f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 0.0f }));
@@ -467,7 +476,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(fixture.system().stop(root));
+        REQUIRE(animation::stop(fixture.registry(), root));
         fixture.world.snapshotSystems();
         CHECK(fixture.registry().get<Animator>(root).stateSet);
 
