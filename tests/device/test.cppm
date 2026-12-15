@@ -116,8 +116,9 @@ inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
-// --gameplay: the target's size, small since it renders about 1400 frames.
-inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
+// --gameplay: the target's size, small since it renders about 1400 frames, and 16:9 as the HUD's 1920x1080 reference
+// resolution, large enough that its text and the pause menu's are legible in the reference images.
+inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 
