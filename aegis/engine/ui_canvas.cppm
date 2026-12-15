@@ -96,8 +96,8 @@ struct ControlValueChanged
     float value{ 0.0f };
 };
 
-/// @brief Escape went to a canvas that is modal or holds the focus (ui::ControlEventKind::Cancel), as when a pause menu
-///        closes. A world event, as ControlPressed is.
+/// @brief Escape went to a modal canvas (ui::ControlEventKind::Cancel), as when a pause menu closes; on a canvas that
+///        isn't modal, Escape only drops the focus. A world event, as ControlPressed is.
 struct CanvasCancelled
 {
     world::Entity canvas;
