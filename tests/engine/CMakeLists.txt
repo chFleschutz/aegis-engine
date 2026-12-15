@@ -1,6 +1,11 @@
 aegis_add_test(
     engine
-    SOURCES canvas_input.test.cpp graph_build.test.cpp parse_args.test.cpp project_file.test.cpp
+    SOURCES
+        canvas_input.test.cpp
+        engine_create.test.cpp
+        graph_build.test.cpp
+        parse_args.test.cpp
+        project_file.test.cpp
     LIBS
         aegis-engine
         aegis-math

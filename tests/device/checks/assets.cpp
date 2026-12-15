@@ -44,7 +44,7 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const U
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    auto library = AssetLibrary::create({ .sources = AssetLibrary::Sources::standard(), .jobs = jobs });
+    auto library = openProjectStore(AssetLibrary::Sources::standard()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
     if (!library)
         return std::unexpected{ describe(library.error()) };
     GpuAssetsDesc desc{

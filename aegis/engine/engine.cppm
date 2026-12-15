@@ -7,6 +7,7 @@ export import aegis.assets;
 export import aegis.game;
 import aegis.serialize;
 import aegis.platform;
+import aegis.project_file;
 import aegis.render_bridge;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -70,6 +71,12 @@ struct AppDesc
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
     std::filesystem::path project;
+    /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
+    ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
+    AssetStoreFactory assetStore;
+    /// @brief The project's settings (input map, collision layers, icon, window title), as the launcher read them
+    ///        (loadProjectFile); the default is what a folder without a project file gives.
+    ProjectFile projectFile;
     /// @brief The scene file the launcher starts with, by its path in the project's content/ folder ("scenes/sponza.scene");
     ///        empty for the game's own (GameModule::startupScene).
     std::string scene;
@@ -429,7 +436,8 @@ public:
     static constexpr std::uint32_t FRAMES_IN_FLIGHT{ aegis::renderer::Renderer::maxFramesInFlight };
 
     /// @brief Creates the window (unless headless), the device, renderer and assets. The frame graph follows in run().
-    [[nodiscard]] static auto create(const AppDesc& desc = {}) -> std::expected<std::unique_ptr<Engine>, EngineError>;
+    /// @return EngineErrorCode::InvalidArguments without AppDesc::assetStore.
+    [[nodiscard]] static auto create(const AppDesc& desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
 
     Engine(const Engine&) = delete;
     Engine(Engine&&) = delete;
@@ -618,9 +626,9 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Reads the project file and hands its input map to the input (or the headless state), and its name to the
-    ///        window's title.
-    auto loadProjectFile() -> std::expected<void, EngineError>;
+    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (or the headless state), and its
+    ///        name to the window's title.
+    void applyProjectFile();
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
     ///        logs a warning and leaves the platform's icon. Headless, nothing.
     void showProjectIcon();
@@ -732,8 +740,6 @@ private:
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
-    std::string m_projectIcon;                                                  // The project file's icon, by its path in the content
-    physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
@@ -766,4 +772,9 @@ namespace aegis
 {
 // The module's own, for its implementation units
 auto makeError(EngineErrorCode code, std::string message) -> EngineError;
+
+/// @brief What a launcher gives a development run: the development store (openProjectStore) as AppDesc::assetStore,
+///        and AppDesc::project's project file (paths::project()'s for an empty one) as AppDesc::projectFile.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
+auto useDevelopmentProject(AppDesc& desc) -> std::expected<void, EngineError>;
 }

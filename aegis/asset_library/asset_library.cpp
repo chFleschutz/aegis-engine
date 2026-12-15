@@ -1048,10 +1048,6 @@ AssetLibrary::AssetLibrary(AssetLibrary&&) noexcept = default;
 auto AssetLibrary::operator=(AssetLibrary&&) noexcept -> AssetLibrary& = default;
 AssetLibrary::~AssetLibrary() = default;
 
-namespace
-{
-// The development store of 'sources'. The import cache's entries unused for long, or past the size limit, are
-// deleted once per start.
 auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>
 {
     auto store = assets::ProjectStore::open({
@@ -1066,15 +1062,6 @@ auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std
     if (!store)
         return makeError(AssetLibraryErrorCode::ReadFailed, store.error(), "failed to scan the assets");
     return std::move(*store);
-}
-}
-
-auto AssetLibrary::create(const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>
-{
-    auto store = openProjectStore(desc.sources);
-    if (!store)
-        return std::unexpected{ std::move(store.error()) };
-    return create(std::move(*store), desc.jobs);
 }
 
 auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) -> std::expected<AssetLibrary, AssetLibraryError>
