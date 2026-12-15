@@ -579,8 +579,9 @@ public:
     [[nodiscard]] auto headless() const -> bool { return !m_platform->window; }
 
     /// @brief The input every world's scripts read when headless: the project's input map, and nothing down until a
-    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). Null
-    ///        with a window, whose input comes from the platform.
+    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). The
+    ///        canvases take their input from it too, with no cursor, and keep what they consume from the scripts as
+    ///        with a window. Null with a window, whose input comes from the platform.
     [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
 
 private:
@@ -649,12 +650,17 @@ private:
     /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
     ///        render, and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed. Not headless.
+    /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
+    [[nodiscard]] auto inputState() const -> const platform::InputState&;
+    /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
+    void setCaptured(const InputCapture& capture);
+    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed.
     void captureInput();
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
-    ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
-    ///        view that shows the game ('views', as updateCameraAspect picks it). A frame from the platform's input
-    ///        captures what the canvases consume once they routed it, before the world's scripts update.
+    ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
+    ///        checks applied) and the shell's gameCursor, in the view that shows the game ('views', as
+    ///        updateCameraAspect picks it). A frame from that input captures what the canvases consume once they
+    ///        routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);
