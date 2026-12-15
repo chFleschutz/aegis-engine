@@ -389,6 +389,8 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # modal menu keeps from the Pause action. Headless runs mix without an audio device, so this runs the same on every
     # machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
+    # At 640x360 it takes 280 s on CI's lavapipe (#778), near the default 300 s
+    set_tests_properties(aegis-test-gameplay PROPERTIES TIMEOUT 600)
     # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD, and that run's frame the pause
     # menu shows in against gameplay-menu.png beside it (see the reference images below).
     aegis_add_device_test(
