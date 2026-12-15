@@ -265,6 +265,8 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
     // Headless has no window to close, so it always stops by itself.
     if (desc.headless && desc.frames == 0)
         desc.frames = DEFAULT_HEADLESS_FRAMES;
+    // A headless run (a test, a screenshot) renders the startup scene whole from its first frame, so its frames repeat
+    desc.waitForStartupAssets = desc.headless;
     return desc;
 }
 
@@ -827,6 +829,9 @@ auto Engine::run() -> int
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
 
+    // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
     if (auto started = m_shell->onStartup(*this); !started)
     {
         // A bad shell option is a bad command line
@@ -838,6 +843,9 @@ auto Engine::run() -> int
         log::fatal("The shell failed to start: {}", describe(started.error()));
         return exitFailure;
     }
+    // And what the shell's onStartup requested
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
     // Once the game's passes (setGraphBuild) and the shell, with its options, are known.
     if (auto created = m_presentation->buildGraph(); !created)
     {
