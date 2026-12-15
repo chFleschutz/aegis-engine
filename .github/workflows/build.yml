@@ -228,7 +228,8 @@ jobs:
       # the log above.
       - name: Device test timings
         if: ${{ always() && matrix.lavapipe }}
-        run: grep -hE '^[0-9]+/[0-9]+ Testing: |^aegis-test timing:' "build/$PRESET/Testing/Temporary/LastTest.log" || true
+        run: |
+          grep -hE '^[0-9]+/[0-9]+ Testing: |^aegis-test timing:' "build/$PRESET/Testing/Temporary/LastTest.log" || true
 
   windows:
     name: Windows (${{ matrix.config }})
