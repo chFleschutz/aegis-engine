@@ -1,0 +1,485 @@
+module aegis.asset_library;
+
+import std;
+import aegis.assets.data;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.ui;
+
+// The cook's walk and its pak (docs/asset-system.md, "Import cache and cooking"): which assets a shipped game needs, and
+// the pak that holds them as the development store does.
+
+namespace aegis
+{
+namespace
+{
+using assets::AssetEntry;
+using assets::AssetId;
+using assets::AssetStore;
+
+// An entry as messages name it: its path, and its key for a part.
+auto nameOf(const AssetEntry& entry) -> std::string
+{
+    return entry.key.empty() ? std::format("'{}'", entry.path) : std::format("'{}' ({})", entry.path, entry.key);
+}
+
+// The failures of a cook, each its own line of one error.
+class Failures
+{
+public:
+    void add(AssetLibraryErrorCode code, std::string message)
+    {
+        if (m_messages.empty())
+            m_code = code;
+        m_messages.push_back(std::move(message));
+    }
+
+    [[nodiscard]] auto empty() const -> bool { return m_messages.empty(); }
+
+    [[nodiscard]] auto error(std::string_view what) const -> std::unexpected<AssetLibraryError>
+    {
+        auto message = std::format("{} ({} failure{}):", what, m_messages.size(), m_messages.size() == 1 ? "" : "s");
+        for (const auto& each : m_messages)
+            message += std::format("\n  {}", each);
+        return makeError(m_code, std::move(message));
+    }
+
+private:
+    AssetLibraryErrorCode m_code{ AssetLibraryErrorCode::NotFound };
+    std::vector<std::string> m_messages;
+};
+
+// The walk of collectCookSet: what it took so far, and what it has yet to look into.
+class CookWalk
+{
+public:
+    CookWalk(const AssetStore& store, const reflect::TypeRegistry& types) :
+        m_store{ store },
+        m_types{ types }
+    {
+        for (const auto& entry : store.entries())
+            m_files[{ entry.root, entry.path }].push_back(entry.id);
+    }
+
+    auto run(std::span<const AssetId> roots) -> std::expected<std::vector<AssetId>, AssetLibraryError>
+    {
+        for (const auto id : roots)
+            take(id, nullptr);
+        while (!m_pending.empty())
+        {
+            const auto id = m_pending.back();
+            m_pending.pop_back();
+            visit(*m_store.find(id));
+        }
+        if (!m_failures.empty())
+            return m_failures.error("The cook cannot collect the game's assets");
+        return std::vector<AssetId>{ m_taken.begin(), m_taken.end() };
+    }
+
+private:
+    // Takes 'id', which 'referrer' references (null for a root).
+    void take(AssetId id, const AssetEntry* referrer)
+    {
+        if (!id.valid() || m_taken.contains(id))
+            return;
+        if (!m_store.find(id))
+        {
+            m_failures.add(AssetLibraryErrorCode::NotFound,
+                referrer ? std::format("{} references the asset {}, which does not exist", nameOf(*referrer), id)
+                         : std::format("the asset {} does not exist", id));
+            return;
+        }
+        m_taken.insert(id);
+        m_pending.push_back(id);
+    }
+
+    void visit(const AssetEntry& entry)
+    {
+        if (!entry.key.empty())
+        {
+            // A part of a model file loads with its file
+            if (const auto owner = m_store.find(entry.root, entry.path))
+                take(*owner, &entry);
+            return;
+        }
+        if (assets::importerFor(entry.path) == "model")
+            visitModel(entry);
+        else if (entry.type == serialize::Scene::assetType)
+            visitScene(entry);
+        else if (entry.type == assets::Material::assetType)
+            visitMaterial(entry);
+        else if (entry.type == serialize::UiDocument::assetType)
+            visitUiDocument(entry);
+        else if (entry.type == ui::Theme::assetType)
+            visitTheme(entry);
+    }
+
+    // The text of the native file 'entry'; none after a failure.
+    auto read(const AssetEntry& entry) -> std::optional<std::string>
+    {
+        auto text = m_store.read(entry);
+        if (!text)
+        {
+            m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} cannot be read: {}", nameOf(entry), assets::describe(text.error())));
+            return std::nullopt;
+        }
+        return std::move(*text);
+    }
+
+    void parseFailed(const AssetEntry& entry, const serialize::Error& error)
+    {
+        m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} cannot be parsed: {}", nameOf(entry), serialize::describe(error)));
+    }
+
+    // The AssetRef fields of 'fields', an object node of the type 'type' (whole or partial, as overrides hold it).
+    void takeFields(const reflect::TypeInfo& type, const reflect::Node& fields, const AssetEntry& referrer)
+    {
+        for (const auto& member : fields.items)
+        {
+            const auto* field = type.findField(member.key);
+            if (!field || field->kind != reflect::FieldKind::AssetRef || member.kind != reflect::Node::Kind::String || member.text.empty())
+                continue;
+            if (const auto id = AssetId::parse(member.text))
+                take(*id, &referrer);
+            else
+                m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{}: line {}: '{}' is no asset ID", nameOf(referrer), member.line, member.text));
+        }
+    }
+
+    void takeTheme(const ui::ThemeStates& states, const AssetEntry& referrer)
+    {
+        for (const auto& properties : states.states)
+        {
+            if (properties.font)
+                take(AssetId{ properties.font->id() }, &referrer);
+            for (const auto& box : properties.styleBoxes | std::views::values)
+            {
+                if (const auto* texture = std::get_if<ui::TextureStyleBox>(&box))
+                    take(AssetId{ texture->texture.id() }, &referrer);
+            }
+        }
+    }
+
+    void visitScene(const AssetEntry& entry)
+    {
+        const auto text = read(entry);
+        if (!text)
+            return;
+        const auto scene = serialize::parseScene(*text, m_types);
+        if (!scene)
+            return parseFailed(entry, scene.error());
+        for (const auto& entity : scene->entities)
+        {
+            for (const auto& component : entity.components)
+                takeFields(*component.type, component.fields, entry);
+            for (const auto& script : entity.scripts)
+                takeFields(*script.type, script.fields, entry);
+            for (const auto& overrides : entity.overrides)
+            {
+                for (const auto& component : overrides.components)
+                    takeFields(*component.type, component.fields, entry);
+            }
+        }
+    }
+
+    void visitMaterial(const AssetEntry& entry)
+    {
+        const auto text = read(entry);
+        if (!text)
+            return;
+        const auto material = serialize::parseMaterial(*text);
+        if (!material)
+            return parseFailed(entry, material.error());
+        take(AssetId{ material->templateId }, &entry);
+        // A texture's value is its ID; the others are numbers and vectors
+        for (const auto& parameter : material->parameters.items)
+        {
+            if (parameter.kind != reflect::Node::Kind::String)
+                continue;
+            if (const auto id = AssetId::parse(parameter.text))
+                take(*id, &entry);
+            else
+                m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{}: line {}: '{}' is no asset ID", nameOf(entry), parameter.line, parameter.text));
+        }
+    }
+
+    void takeControl(const serialize::UiControl& control, const AssetEntry& referrer)
+    {
+        takeFields(*control.type, control.fields, referrer);
+        takeTheme(control.themeOverrides, referrer);
+        for (const auto& child : control.children)
+            takeControl(child, referrer);
+    }
+
+    void visitUiDocument(const AssetEntry& entry)
+    {
+        const auto text = read(entry);
+        if (!text)
+            return;
+        const auto document = serialize::parseUiDocument(*text, m_types);
+        if (!document)
+            return parseFailed(entry, document.error());
+        takeControl(document->root, entry);
+    }
+
+    void visitTheme(const AssetEntry& entry)
+    {
+        const auto text = read(entry);
+        if (!text)
+            return;
+        const auto theme = serialize::parseTheme(*text);
+        if (!theme)
+            return parseFailed(entry, theme.error());
+        for (const auto& each : theme->theme.entries | std::views::values)
+            takeTheme(each.properties, entry);
+    }
+
+    // Every part of the model file 'entry' (a pak holds them with their file), and the external images it names. Its
+    // import must give no part the sidecar lacks: a shipped game could not record its ID.
+    void visitModel(const AssetEntry& entry)
+    {
+        for (const auto id : m_files.at({ entry.root, entry.path }))
+            take(id, &entry);
+
+        const auto imported = m_store.loadModel(entry, nullptr);
+        if (!imported)
+        {
+            m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} cannot be imported: {}", nameOf(entry), assets::describe(imported.error())));
+            return;
+        }
+        const auto& model = imported->model;
+        for (const auto& image : model.images)
+        {
+            if (image.uri.empty())
+                continue;
+            const auto path = assets::detail::externalImagePath(entry.path, image.uri);
+            const auto id = path ? m_store.find(entry.root, *path) : std::nullopt;
+            if (id)
+                take(*id, &entry);
+            else
+                m_failures.add(AssetLibraryErrorCode::NotFound, std::format("{} names the image '{}', which is no asset", nameOf(entry), image.uri));
+        }
+
+        // The keys the library gives the parts as it loads the model (AssetLoaderContext::registerModelParts)
+        assets::SubAssetKeys keys{ entry.settings.strictNames };
+        const auto imageKeys = assets::embeddedImageKeys(model, keys);
+        const auto partKeys = imageKeys.and_then([&](const auto& images) { return detail::modelPartKeys(images, detail::modelShape(model), keys); });
+        if (!partKeys)
+        {
+            m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} has parts without keys: {}", nameOf(entry), assets::describe(partKeys.error())));
+            return;
+        }
+        std::vector<std::string_view> wanted;
+        wanted.append_range(partKeys->textures);
+        wanted.append_range(partKeys->materials);
+        for (const auto& primitives : partKeys->meshes)
+            wanted.append_range(primitives);
+        if (partKeys->defaultMaterial)
+            wanted.push_back(*partKeys->defaultMaterial);
+        wanted.append_range(partKeys->skeletons);
+        wanted.append_range(partKeys->clips);
+        std::string missing;
+        for (const auto key : wanted)
+        {
+            if (!m_store.find(entry.root, entry.path, key))
+                missing += std::format("{}{}", missing.empty() ? "" : ", ", key);
+        }
+        if (!missing.empty())
+            m_failures.add(AssetLibraryErrorCode::ReadFailed,
+                std::format("{}: its sidecar names no ID for the parts {} yet (loading the model once in the editor records them)", nameOf(entry), missing));
+    }
+
+    const AssetStore& m_store;
+    const reflect::TypeRegistry& m_types;
+    std::map<std::pair<std::size_t, std::string>, std::vector<AssetId>> m_files; // The IDs of each file's assets
+    std::set<AssetId> m_taken;
+    std::vector<AssetId> m_pending;
+    Failures m_failures;
+};
+
+auto bytesOf(std::string_view text) -> std::vector<std::byte>
+{
+    const auto bytes = std::as_bytes(std::span{ text });
+    return { bytes.begin(), bytes.end() };
+}
+
+auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<std::byte>, std::string>
+{
+    std::ifstream stream{ path, std::ios::binary };
+    if (!stream)
+        return std::unexpected{ std::format("cannot open '{}'", path.generic_string()) };
+    const std::string text{ std::istreambuf_iterator<char>{ stream }, {} };
+    if (stream.bad())
+        return std::unexpected{ std::format("cannot read '{}'", path.generic_string()) };
+    return bytesOf(text);
+}
+
+// The model file 'entry' as a pak holds it: its import cache entry (model.json and the files it names), an embedded
+// image's file replaced by its texture blob.
+auto addModel(assets::PakWriter& pak, const assets::ProjectStore& store, const AssetEntry& entry, std::string sidecar) -> std::expected<void, std::string>
+{
+    auto model = store.loadModel(entry, nullptr);
+    if (!model)
+        return std::unexpected{ assets::describe(model.error()) };
+    // The embedded images' settings are in the sidecar, as the loader reads them (gpu_assets.cpp's prepareModel)
+    const auto parsed = assets::parseSidecar(sidecar);
+    if (!parsed)
+        return std::unexpected{ std::format("its sidecar: {}", assets::describe(parsed.error())) };
+    assets::SubAssetKeys keys{ parsed->settings.strictNames };
+    const auto imageKeys = assets::embeddedImageKeys(model->model, keys);
+    if (!imageKeys)
+        return std::unexpected{ assets::describe(imageKeys.error()) };
+    assets::applyEmbeddedImageSettings(*parsed, *imageKeys, model->model);
+
+    const auto directory = store.importCache().entryDirectory(store.absolutePath(entry), entry.settings);
+    if (!directory)
+        return std::unexpected{ assets::describe(directory.error()) };
+    auto json = readFile(*directory / "model.json");
+    if (!json)
+        return std::unexpected{ std::move(json.error()) };
+    const auto names = assets::modelEntryFiles(*json, entry.path);
+    if (!names)
+        return std::unexpected{ assets::describe(names.error()) };
+    std::map<std::string, std::vector<std::byte>, std::less<>> files;
+    for (const auto& name : *names)
+    {
+        auto bytes = readFile(*directory / name);
+        if (!bytes)
+            return std::unexpected{ std::move(bytes.error()) };
+        files.emplace(name, std::move(*bytes));
+    }
+    // The embedded images' files are the last ones, in the images' order
+    const auto embeddedCount = std::ranges::count_if(model->model.images, [](const auto& image) { return !image.encoded.empty(); });
+    auto embedded = names->end() - embeddedCount;
+    for (const auto& image : model->model.images)
+    {
+        if (image.encoded.empty())
+            continue;
+        const auto texture = store.loadEmbeddedTexture(image.encoded, { .name = image.name, .srgb = assets::textureSrgb(image.settings, image.srgb) }, nullptr);
+        if (!texture)
+            return std::unexpected{ std::format("its image '{}': {}", image.name, assets::describe(texture.error())) };
+        auto blob = assets::writeTextureBlob(texture->texture, 0);
+        if (!blob)
+            return std::unexpected{ std::format("its image '{}': {}", image.name, assets::describe(blob.error())) };
+        files[*embedded++] = std::move(*blob);
+    }
+    return pak.addModel(entry, std::move(*json), files, std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
+}
+
+using Blobs = std::vector<std::vector<std::byte>>;
+
+// The blobs of the asset 'entry' (not a model file's main asset): none for a part, a texture blob for a texture or an
+// environment, the bytes of an audio file or of a file read as it is.
+auto blobsOf(const assets::ProjectStore& store, const AssetEntry& entry) -> std::expected<Blobs, std::string>
+{
+    Blobs blobs;
+    if (!entry.key.empty())
+        return blobs;
+    const auto importer = assets::importerFor(entry.path);
+    if (importer == "texture" || importer == "environment")
+    {
+        const auto texture = importer == "texture"
+                                 ? store.loadTexture(entry, { .name = entry.path, .srgb = assets::textureSrgb(entry.settings, true) })
+                                 : store.loadTexture(entry, { .name = entry.path, .environment = true });
+        if (!texture)
+            return std::unexpected{ assets::describe(texture.error()) };
+        auto blob = assets::writeTextureBlob(texture->texture, 0);
+        if (!blob)
+            return std::unexpected{ assets::describe(blob.error()) };
+        blobs.push_back(std::move(*blob));
+        return blobs;
+    }
+    if (importer == "audio")
+    {
+        auto audio = store.loadAudio(entry);
+        if (!audio)
+            return std::unexpected{ assets::describe(audio.error()) };
+        blobs.push_back(std::move(audio->bytes));
+        return blobs;
+    }
+    const auto text = store.read(entry);
+    if (!text)
+        return std::unexpected{ assets::describe(text.error()) };
+    blobs.push_back(bytesOf(*text));
+    return blobs;
+}
+}
+
+auto cookRoots(const AssetLibrary& library, std::span<const std::string> include) -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
+{
+    const auto& store = library.store();
+    std::set<AssetId> roots;
+    for (const auto& entry : store.entries())
+    {
+        const auto scene = entry.root == AssetStore::projectRoot && entry.key.empty() && entry.path.ends_with(".scene");
+        if (scene || entry.root == AssetStore::engineRoot)
+            roots.insert(entry.id);
+    }
+    Failures failures;
+    for (const auto& path : include)
+    {
+        if (const auto id = store.find(AssetStore::projectRoot, path))
+        {
+            roots.insert(*id);
+            continue;
+        }
+        // A folder: every asset under it
+        std::string folder{ path };
+        while (folder.ends_with('/'))
+            folder.pop_back();
+        folder += '/';
+        auto found = false;
+        for (const auto& entry : store.entries())
+        {
+            if (entry.root == AssetStore::projectRoot && entry.path.starts_with(folder))
+            {
+                roots.insert(entry.id);
+                found = true;
+            }
+        }
+        if (!found)
+            failures.add(AssetLibraryErrorCode::NotFound, std::format("cook.include names '{}', which is neither an asset of the project nor a folder of assets", path));
+    }
+    if (!failures.empty())
+        return failures.error("The cook cannot find what the project file includes");
+    return std::vector<AssetId>{ roots.begin(), roots.end() };
+}
+
+auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
+    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
+{
+    return CookWalk{ library.store(), types }.run(roots);
+}
+
+auto cookPak(const AssetLibrary& library, std::span<const assets::AssetId> ids) -> std::expected<assets::PakWriter, AssetLibraryError>
+{
+    const auto* store = library.projectStore();
+    if (!store)
+        return makeError(AssetLibraryErrorCode::Unsupported, "cannot cook: the asset store is not the development store");
+    assets::PakWriter pak;
+    Failures failures;
+    for (const auto id : ids)
+    {
+        const auto* found = store->find(id);
+        if (!found)
+        {
+            failures.add(AssetLibraryErrorCode::NotFound, std::format("the asset {} does not exist", id));
+            continue;
+        }
+        const auto& entry = *found;
+        auto sidecar = entry.key.empty() ? store->sidecar(entry).value_or("") : std::string{};
+        auto added = std::expected<void, std::string>{};
+        if (entry.key.empty() && assets::importerFor(entry.path) == "model")
+            added = addModel(pak, *store, entry, std::move(sidecar));
+        else
+            added = blobsOf(*store, entry).and_then([&](auto blobs) {
+                return pak.add(entry, std::move(blobs), std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
+            });
+        if (!added)
+            failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} cannot be cooked: {}", nameOf(entry), added.error()));
+    }
+    if (!failures.empty())
+        return failures.error("The cook cannot write the pak");
+    return pak;
+}
+}

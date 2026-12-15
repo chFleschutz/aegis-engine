@@ -1,0 +1,442 @@
+#include <doctest/doctest.h>
+
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.assets.importers;
+import aegis.audio;
+import aegis.core;
+import aegis.paths;
+import aegis.reflect;
+import aegis.serialize;
+import aegis.ui;
+import aegis.world;
+
+// The cook's walk (cookRoots, collectCookSet) and its pak (cookPak) on a small project, without a device.
+
+namespace
+{
+using namespace aegis;
+using assets::AssetId;
+using assets::AssetRef;
+
+constexpr AssetId levelId{ 0xa1 };
+constexpr AssetId propId{ 0xa2 };
+constexpr AssetId paintedId{ 0xa3 };
+constexpr AssetId woodId{ 0xa4 };
+constexpr AssetId toneId{ 0xa5 };
+constexpr AssetId hudId{ 0xa6 };
+constexpr AssetId themeId{ 0xa7 };
+constexpr AssetId iconId{ 0xa8 };
+constexpr AssetId frameId{ 0xa9 };
+constexpr AssetId unusedId{ 0xaa };
+constexpr AssetId extraId{ 0xab };
+constexpr AssetId cubeId{ 0xc0 };
+constexpr AssetId cubeMeshId{ 0xc1 };
+constexpr AssetId cubeMaterialId{ 0xc2 };
+constexpr AssetId triId{ 0xd0 };
+constexpr AssetId triMeshId{ 0xd1 };
+constexpr AssetId triMaterialId{ 0xd2 };
+constexpr AssetId triImageId{ 0xd3 };
+constexpr AssetId missingId{ 0xdead };
+
+// A component of a game whose asset reference is no engine component's.
+struct Holder
+{
+    AssetRef<assets::Texture> texture;
+};
+
+// The types a game's scenes and UI documents hold: the engine's that need no engine, and Holder.
+auto cookTypes() -> const reflect::TypeRegistry&
+{
+    static const auto types = [] {
+        reflect::TypeRegistry registry;
+        REQUIRE(world::registerComponents(registry));
+        REQUIRE(serialize::registerComponents(registry));
+        REQUIRE(audio::registerComponents(registry));
+        REQUIRE(ui::registerControls(registry));
+        auto holder = world::registerComponent<Holder>(registry, "Holder");
+        REQUIRE(holder);
+        holder->field("texture", &Holder::texture);
+        REQUIRE(holder->status());
+        REQUIRE(registry.validate());
+        return registry;
+    }();
+    return types;
+}
+
+auto sceneText(AssetId id, std::string_view entities) -> std::string
+{
+    return std::format(R"({{
+  "type": "Scene", "id": "{:016x}", "version": 1,
+  "types": {{ "AudioSource": 1, "Holder": 1, "MeshRenderer": 1, "SceneInstance": 1, "Transform": 1 }},
+  "entities": [ {} ]
+}})",
+        id.value, entities);
+}
+
+auto entityText(std::uint64_t id, std::string_view components) -> std::string
+{
+    return std::format(R"({{ "id": "{:016x}", "name": "E{}", "components": {{ {} }} }})", id, id, components);
+}
+
+auto materialText(AssetId id, AssetId texture) -> std::string
+{
+    return std::format(R"({{ "type": "Material", "id": "{:016x}", "version": 1, "template": "{:016x}", "parameters": {{ "albedoMap": "{:016x}", "roughness": 0.5 }} }})",
+        id.value, assets::engine::pbrTemplate.value, texture.value);
+}
+
+// A UI document whose root names a theme, with a TextureRect showing 'image' and a Label whose overrides name the
+// engine's font.
+auto uiText(AssetId image) -> std::string
+{
+    return std::format(R"({{
+  "type": "UiDocument", "id": "{:016x}", "version": 1,
+  "types": {{ "Control": 1, "Label": 1, "TextureRect": 1 }},
+  "root": {{
+    "id": "0000000000000001", "name": "Root", "type": "Control", "fields": {{ "theme": "{:016x}" }},
+    "children": [
+      {{ "id": "0000000000000002", "name": "Icon", "type": "TextureRect", "fields": {{ "texture": "{:016x}" }} }},
+      {{ "id": "0000000000000003", "name": "Score", "type": "Label", "fields": {{}}, "themeOverrides": {{ "normal": {{ "font": "{:016x}" }} }} }}
+    ]
+  }}
+}})",
+        hudId.value, themeId.value, image.value, assets::engine::defaultFont.value);
+}
+
+// A theme whose panels are a nine-slice texture and whose buttons use the engine's font.
+auto themeText() -> std::string
+{
+    return std::format(R"({{
+  "type": "Theme", "id": "{:016x}", "version": 1,
+  "types": {{
+    "Button": {{ "normal": {{ "font": "{:016x}" }} }},
+    "Panel": {{ "normal": {{ "styleBoxes": {{ "panel": {{ "kind": "texture", "texture": "{:016x}" }} }} }} }}
+  }}
+}})",
+        themeId.value, assets::engine::defaultFont.value, frameId.value);
+}
+
+// A 2x2 RGBA PNG.
+constexpr std::array<std::uint8_t, 80> pngBytes{ 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72, 0xb6,
+    0x0d, 0x24, 0x00, 0x00, 0x00, 0x17, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x08,
+    0x1b, 0x18, 0x80, 0xf4, 0x7f, 0x2e, 0x11, 0x39, 0x06, 0x00, 0x3b, 0x7c, 0x05, 0xb8, 0x43, 0xcc, 0xa5, 0x25, 0x00,
+    0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82 };
+
+auto png() -> std::string
+{
+    return { reinterpret_cast<const char*>(pngBytes.data()), pngBytes.size() };
+}
+
+// A triangle (three positions, three 16-bit indices, base64) whose material reads the external image 'tri.png'.
+constexpr std::string_view triGltf{ R"({
+  "asset": { "version": "2.0" },
+  "buffers": [ { "byteLength": 42, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIA" } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 }, { "buffer": 0, "byteOffset": 36, "byteLength": 6 } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
+    { "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR" }
+  ],
+  "images": [ { "uri": "tri.png" } ],
+  "textures": [ { "source": 0 } ],
+  "materials": [ { "name": "m", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } } ],
+  "meshes": [ { "name": "tri", "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1, "material": 0 } ] } ],
+  "nodes": [ { "name": "n", "mesh": 0 } ],
+  "scenes": [ { "nodes": [0] } ]
+})" };
+
+auto readBytes(const std::filesystem::path& path) -> std::string
+{
+    std::ifstream file{ path, std::ios::binary };
+    REQUIRE(file);
+    return std::string{ std::istreambuf_iterator<char>{ file }, {} };
+}
+
+// A scratch project (its assets in content/) that removes itself, with the engine content beside it. What the library
+// logs while it lives is kept, not printed.
+class CookProject
+{
+public:
+    CookProject()
+    {
+        static std::atomic<int> counter{ 0 };
+        m_root = std::filesystem::temp_directory_path() / std::format("aegis-cook-test-{}-{}", AssetId::generate().toString(), counter++);
+        std::filesystem::create_directories(paths::projectContent(m_root));
+        log::setSink([this](const log::Message& message) { m_messages.emplace_back(message.text); });
+    }
+    ~CookProject()
+    {
+        log::setSink({});
+        std::error_code error;
+        std::filesystem::remove_all(m_root, error);
+    }
+    CookProject(const CookProject&) = delete;
+    auto operator=(const CookProject&) -> CookProject& = delete;
+
+    void write(const std::string& relative, std::string_view text) const
+    {
+        const auto file = paths::projectContent(m_root) / relative;
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream{ file, std::ios::binary } << text;
+    }
+
+    // A foreign file 'relative' with a sidecar of the importer 'importer', its ID 'id' and its parts 'parts'.
+    void writeForeign(const std::string& relative, std::string_view bytes, std::string_view importer, AssetId id,
+        std::initializer_list<std::pair<std::string, AssetId>> parts = {}) const
+    {
+        write(relative, bytes);
+        assets::Sidecar sidecar;
+        sidecar.id = id;
+        sidecar.importer = std::string{ importer };
+        for (const auto& [key, part] : parts)
+            sidecar.subAssets.emplace(key, part);
+        write(relative + ".meta", assets::writeSidecar(sidecar));
+    }
+
+    // The engine content's unit cube as models/cube.obj, its sidecar naming its mesh and, unless 'complete' is false,
+    // its default material.
+    void writeCube(bool complete = true) const
+    {
+        if (complete)
+            writeForeign("models/cube.obj", readBytes(paths::content() / "cube.obj"), "model", cubeId,
+                { { "StaticMesh/cube/0", cubeMeshId }, { std::string{ assets::SubAssetKeys::defaultMaterial }, cubeMaterialId } });
+        else
+            writeForeign("models/cube.obj", readBytes(paths::content() / "cube.obj"), "model", cubeId, { { "StaticMesh/cube/0", cubeMeshId } });
+    }
+
+    // The project every walk test starts from:
+    // - scenes/level.scene: the cube's mesh and the painted material, the tone, a Holder's texture, an instance of the prop
+    // - prefabs/prop.scene: the triangle (by its mesh) with an override that gives it the wood material
+    // - the materials, the textures they name, the UI document, its theme and their images, and an unused texture
+    void writeProject() const
+    {
+        write("scenes/level.scene",
+            sceneText(levelId, std::format("{}, {}, {}",
+                                   entityText(1, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}", "material": "{:016x}" }}, "AudioSource": {{ "clip": "{:016x}" }})", cubeMeshId.value, paintedId.value, toneId.value)),
+                                   entityText(2, std::format(R"("Holder": {{ "texture": "{:016x}" }})", iconId.value)),
+                                   entityText(3, std::format(R"("SceneInstance": {{ "scene": "{:016x}" }})", propId.value)))));
+        write("prefabs/prop.scene", sceneText(propId, entityText(1, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}" }})", triMeshId.value))));
+        write("materials/painted.material", materialText(paintedId, iconId));
+        write("materials/wood.material", materialText(woodId, frameId));
+        write("sounds/tone.wav", readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav"));
+        write("ui/hud.ui", uiText(iconId));
+        write("ui/game.theme", themeText());
+        writeForeign("textures/icon.png", png(), "texture", iconId);
+        writeForeign("textures/frame.png", png(), "texture", frameId);
+        writeForeign("textures/unused.png", png(), "texture", unusedId);
+        writeForeign("extra/data.png", png(), "texture", extraId);
+        writeForeign("models/tri.png", png(), "texture", triImageId);
+        writeForeign("models/tri.gltf", triGltf, "model", triId, { { "StaticMesh/tri/0", triMeshId }, { "Material/m", triMaterialId } });
+        writeCube();
+        // The sound's sidecar, so its ID is known
+        writeForeign("sounds/tone.wav", readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav"), "audio", toneId);
+    }
+
+    [[nodiscard]] auto library() const -> AssetLibrary
+    {
+        const AssetLibrary::Sources sources{ .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = m_root / "cache" };
+        auto library = openProjectStore(sources, &assets::importer()).and_then([](auto store) { return AssetLibrary::create(std::move(store)); });
+        REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
+        return std::move(*library);
+    }
+
+private:
+    std::filesystem::path m_root;
+    std::vector<std::string> m_messages;
+};
+
+auto walk(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> std::expected<std::vector<AssetId>, AssetLibraryError>
+{
+    const std::vector<AssetId> list{ roots };
+    return collectCookSet(library, cookTypes(), list);
+}
+
+auto has(const std::vector<AssetId>& ids, AssetId id) -> bool
+{
+    return std::ranges::binary_search(ids, id);
+}
+}
+
+TEST_CASE("collectCookSet follows a scene's components, its instances and the materials and models they reach")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    CHECK(std::ranges::is_sorted(*cooked));
+    CHECK(std::ranges::adjacent_find(*cooked) == cooked->end());
+
+    // The engine's components (a MeshRenderer, an AudioSource) and a game's (Holder)
+    CHECK(has(*cooked, levelId));
+    CHECK(has(*cooked, paintedId));
+    CHECK(has(*cooked, toneId));
+    CHECK(has(*cooked, iconId));
+    // A part takes its model file and every other part of it
+    CHECK(has(*cooked, cubeMeshId));
+    CHECK(has(*cooked, cubeId));
+    CHECK(has(*cooked, cubeMaterialId));
+    // A material file takes its template
+    CHECK(has(*cooked, assets::engine::pbrTemplate));
+    // The instance's scene, the model its entity names and that model's external image
+    CHECK(has(*cooked, propId));
+    CHECK(has(*cooked, triId));
+    CHECK(has(*cooked, triMaterialId));
+    CHECK(has(*cooked, triImageId));
+    // Nothing the level doesn't reach
+    CHECK_FALSE(has(*cooked, woodId));
+    CHECK_FALSE(has(*cooked, unusedId));
+    CHECK_FALSE(has(*cooked, hudId));
+}
+
+TEST_CASE("collectCookSet follows an instance's overrides")
+{
+    CookProject project;
+    project.writeProject();
+    project.write("scenes/level.scene", sceneText(levelId, std::format(R"({{ "id": "0000000000000003", "name": "Holder", "components": {{ "SceneInstance": {{ "scene": "{:016x}" }} }},
+      "overrides": {{ "0000000000000001": {{ "MeshRenderer": {{ "material": "{:016x}" }} }} }} }})",
+                                                               propId.value, woodId.value)));
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    CHECK(has(*cooked, woodId));
+    CHECK(has(*cooked, frameId)); // The wood material's texture
+}
+
+TEST_CASE("collectCookSet follows a UI document's controls and theme overrides, and a theme's fonts and textures")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { hudId });
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    CHECK(has(*cooked, themeId));                     // The root's theme field
+    CHECK(has(*cooked, iconId));                      // The TextureRect's texture
+    CHECK(has(*cooked, assets::engine::defaultFont)); // The Label's font override and the theme's font
+    CHECK(has(*cooked, frameId));                     // The theme's nine-slice texture
+    CHECK(cooked->size() == 5);
+}
+
+TEST_CASE("collectCookSet fails on every missing reference, naming it and the file that references it")
+{
+    CookProject project;
+    project.writeProject();
+    project.write("prefabs/prop.scene", sceneText(propId, entityText(1, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}" }})", missingId.value))));
+    project.write("materials/painted.material", materialText(paintedId, AssetId{ missingId.value + 1 }));
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_FALSE(cooked);
+    CHECK(cooked.error().code == AssetLibraryErrorCode::NotFound);
+    const auto& message = cooked.error().message;
+    CHECK(message.contains("2 failures"));
+    CHECK(message.contains(std::format("'prefabs/prop.scene' references the asset {}", missingId)));
+    CHECK(message.contains(std::format("'materials/painted.material' references the asset {}", AssetId{ missingId.value + 1 })));
+}
+
+TEST_CASE("collectCookSet fails on a model whose sidecar doesn't name all its parts")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_FALSE(cooked);
+    CHECK(cooked.error().message.contains("'models/cube.obj': its sidecar names no ID for the parts Material/#default"));
+}
+
+TEST_CASE("collectCookSet fails on a scene file it cannot parse")
+{
+    CookProject project;
+    project.writeProject();
+    project.write("prefabs/prop.scene", sceneText(propId, entityText(1, R"("Unknown": {})")));
+    const auto library = project.library();
+
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_FALSE(cooked);
+    CHECK(cooked.error().code == AssetLibraryErrorCode::ReadFailed);
+    CHECK(cooked.error().message.contains("'prefabs/prop.scene' cannot be parsed"));
+}
+
+TEST_CASE("cookRoots takes every scene file, the engine content and the paths cook.include names")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+
+    const std::vector<std::string> include{ "textures/unused.png", "extra/" };
+    const auto roots = cookRoots(library, include);
+    REQUIRE_MESSAGE(roots, (roots ? std::string{} : describe(roots.error())));
+    CHECK(std::ranges::is_sorted(*roots));
+    CHECK(has(*roots, levelId));
+    CHECK(has(*roots, propId));
+    CHECK(has(*roots, unusedId)); // A file
+    CHECK(has(*roots, extraId));  // A folder
+    CHECK(has(*roots, assets::engine::checker));
+    CHECK(has(*roots, assets::engine::defaultFont));
+    CHECK_FALSE(has(*roots, paintedId));
+    CHECK_FALSE(has(*roots, frameId));
+
+    // What the roots reach comes along
+    const auto cooked = collectCookSet(library, cookTypes(), *roots);
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    CHECK(has(*cooked, paintedId));
+    CHECK_FALSE(has(*cooked, woodId));
+}
+
+TEST_CASE("cookRoots fails on a cook.include path that names no asset")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+
+    const std::vector<std::string> include{ "textures/icon.png", "nowhere/", "textures/gone.png" };
+    const auto roots = cookRoots(library, include);
+    REQUIRE_FALSE(roots);
+    CHECK(roots.error().code == AssetLibraryErrorCode::NotFound);
+    CHECK(roots.error().message.contains("'nowhere/'"));
+    CHECK(roots.error().message.contains("'textures/gone.png'"));
+}
+
+TEST_CASE("cookPak writes the cooked assets so that a PakStore reads them back, and the same assets give the same bytes")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+    const auto cooked = walk(library, { levelId });
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+
+    const auto pak = cookPak(library, *cooked);
+    REQUIRE_MESSAGE(pak, (pak ? std::string{} : describe(pak.error())));
+    const auto bytes = pak->bytes();
+    const auto again = cookPak(library, *cooked);
+    REQUIRE(again);
+    CHECK(again->bytes() == bytes);
+
+    const auto path = std::filesystem::temp_directory_path() / std::format("aegis-cook-test-{}.pak", AssetId::generate().toString());
+    REQUIRE(pak->write(path));
+    {
+        auto opened = assets::PakStore::open(path);
+        REQUIRE_MESSAGE(opened, (opened ? std::string{} : assets::describe(opened.error())));
+        const auto& store = **opened;
+        CHECK(store.entries().size() == cooked->size());
+        CHECK(store.find(assets::AssetStore::projectRoot, "scenes/level.scene") == levelId);
+        CHECK(store.find(assets::AssetStore::projectRoot, "models/cube.obj", "StaticMesh/cube/0") == cubeMeshId);
+        const auto model = store.loadModel(*store.find(triId), nullptr);
+        REQUIRE(model);
+        CHECK(model->model.meshes.size() == 1);
+        CHECK(store.loadTexture(*store.find(triImageId), { .name = "tri.png" }));
+        CHECK(store.loadAudio(*store.find(toneId)));
+        const auto scene = store.read(*store.find(levelId));
+        REQUIRE(scene);
+        CHECK(scene->contains("Holder"));
+        CHECK(store.sidecar(*store.find(cubeId)).has_value());
+    }
+    std::error_code error;
+    std::filesystem::remove(path, error);
+}

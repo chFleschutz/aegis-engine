@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         asset_cache.test.cpp
         asset_library.test.cpp
+        cook.test.cpp
         error.test.cpp
         material_file.test.cpp
         model_parts.test.cpp
@@ -18,10 +19,11 @@ aegis_add_test(
         aegis-reflect
         aegis-rhi-types # rhi::CullMode of a prepared material file
         aegis-serialize
+        aegis-ui # The controls a cooked UI document holds
         aegis-world
 )
 
-# asset_library.test.cpp copies the mono tone of the audio tests into its projects.
+# asset_library.test.cpp and cook.test.cpp copy the mono tone of the audio tests into their projects.
 target_compile_definitions(
     aegis-tests-asset_library
     PRIVATE AEGIS_TEST_AUDIO_DIR="${PROJECT_SOURCE_DIR}/tests/audio/data"
