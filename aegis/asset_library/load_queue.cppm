@@ -13,7 +13,8 @@ class AssetCache;
 namespace aegis
 {
 /// @brief A requested load that has not published yet: its job, then its upload (AssetUpload). AssetCache's request
-///        makes one (a TypedPendingLoad<T>) and its LoadQueue runs it to its end.
+///        makes one (a TypedPendingLoad<T>) and its LoadQueue runs it to its end; a load makes one with its job done
+///        and finishes it at once, and a reload settles one outside the queue (LoadQueue::settle).
 struct PendingLoad
 {
     /// @brief Where a request in flight is, in order. Only the main thread reads or sets it.
@@ -58,7 +59,8 @@ struct PendingLoad
 class LoadQueue
 {
 public:
-    /// @brief The queue of 'cache', whose jobs run on 'jobs' (null: the cache's requests are loads, and none is queued).
+    /// @brief The queue of 'cache', whose jobs run on 'jobs' (null: the cache's requests are loads, which pass
+    ///        through the queue only while they run).
     LoadQueue(AssetCache& cache, core::JobSystem* jobs);
     /// @brief Waits for the jobs still running: their closures read the loaders' owner (the library's import cache).
     ~LoadQueue();
@@ -84,6 +86,15 @@ public:
 
     /// @brief Waits for a load's job and what its upload waits for, then publishes it, out of order.
     auto finish(const std::shared_ptr<PendingLoad>& load) -> void;
+
+    /// @brief finish without the publish, for a load that may be outside the queue (a reload, which gives the slot its
+    ///        new contents itself): waits for its job, runs its request step and finishes the loads it waits for.
+    auto settle(PendingLoad& load) -> void;
+
+    /// @brief What a load does with the slots its upload left pending (AssetJob::fills), once it ran: one that nothing
+    ///        outside the cache and the load holds is erased, as a drop does; another fails with its loader's fallback,
+    ///        with a message about 'failure' (the upload's, logged by its owner) or about a part the upload did not make.
+    auto releaseFills(PendingLoad& load, const std::optional<std::string>& failure) -> void;
 
     /// @brief The load in flight that fills the slot 'asset' (its own, or one of its fills), or null.
     [[nodiscard]] auto filler(const TypedAssetId& asset) const -> std::shared_ptr<PendingLoad>;

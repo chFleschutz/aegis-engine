@@ -106,21 +106,53 @@ auto LoadQueue::finish(const std::shared_ptr<PendingLoad>& load) -> void
         return;
     // A copy: the load leaves m_loads, where the caller's reference may point (m_loads.front())
     const auto finishing = load;
-    if (!finishing->job.done())
-        core::wait(m_jobs, finishing->job);
-    (void)prepared(*finishing);
-    requestWaits(*finishing);
     m_finishing.push_back(finishing.get());
+    settle(*finishing);
+    if (finishing->state != PendingLoad::State::Done)
+        publish(finishing);
+    m_finishing.pop_back();
+}
+
+auto LoadQueue::settle(PendingLoad& load) -> void
+{
+    m_cache.m_mainThread.assertSameThread();
+    if (!load.job.done())
+        core::wait(m_jobs, load.job);
+    (void)prepared(load);
+    requestWaits(load);
+    const bool outer = !std::ranges::contains(m_finishing, &load);
+    if (outer)
+        m_finishing.push_back(&load);
     // A copy: finishing one may finish others, which changes nothing here but the queue
-    const auto waits = finishing->waits;
+    const auto waits = load.waits;
     for (const auto& [asset, slot] : waits)
     {
         if (auto other = filler(asset); other && !std::ranges::contains(m_finishing, other.get()))
             finish(other);
     }
-    if (finishing->state != PendingLoad::State::Done)
-        publish(finishing);
-    m_finishing.pop_back();
+    if (outer)
+        m_finishing.pop_back();
+}
+
+auto LoadQueue::releaseFills(PendingLoad& load, const std::optional<std::string>& failure) -> void
+{
+    for (const auto& fill : load.fills)
+    {
+        auto slot = pendingSlot(fill);
+        if (!slot)
+            continue;
+        // Its owners are the cache's table, the load and 'slot': no user waits for it (a part that a load of its model
+        // reserved for its database entry, and the model's new import no longer has)
+        if (slot.use_count() <= 3)
+        {
+            m_cache.m_types.at(fill.type).slots.erase(fill.id);
+            continue;
+        }
+        // A part of a model that failed, logged by the model; or one its new import no longer has
+        auto message = failure ? std::format("the asset {} it is a part of failed to load: {}", load.asset.id, *failure)
+                               : std::format("the asset {} it is a part of does not have it", load.asset.id);
+        m_cache.m_types.at(fill.type).fail(m_cache, fill.id, std::move(message), !failure);
+    }
 }
 
 auto LoadQueue::filler(const TypedAssetId& asset) const -> std::shared_ptr<PendingLoad>
@@ -201,15 +233,7 @@ auto LoadQueue::publish(std::shared_ptr<PendingLoad> load) -> void
     remove(load);
     const log::SubjectScope subject{ log::Subject::asset(load->asset.id.value) };
     const auto failure = load->publish(m_cache);
-    for (const auto& fill : load->fills)
-    {
-        if (!pendingSlot(fill))
-            continue;
-        // A part of a model that failed, logged by the model; or one its new import no longer has
-        auto message = failure ? std::format("the asset {} it is a part of failed to load: {}", load->asset.id, *failure)
-                               : std::format("the asset {} it is a part of does not have it", load->asset.id);
-        m_cache.m_types.at(fill.type).fail(m_cache, fill.id, std::move(message), !failure);
-    }
+    releaseFills(*load, failure);
     load->waits.clear();
 }
 

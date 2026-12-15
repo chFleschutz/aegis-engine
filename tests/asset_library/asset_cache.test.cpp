@@ -983,3 +983,163 @@ TEST_SUITE("AssetCache::request")
         CHECK(cache.jobsInFlight() == 0);
     }
 }
+
+namespace
+{
+// A loader of lines with a prepare step only, as the engine's are: its job's upload makes the line 'source' held when the
+// job ran, and its update hook gives a loaded line the new text in place. 'ran' records the threads its jobs ran on.
+auto preparedDialogueLoader(const std::string& source, std::vector<std::thread::id>& ran) -> AssetLoader<Dialogue>
+{
+    return {
+        .prepare = [&source, &ran](assets::AssetId id) -> std::expected<AssetJob<Dialogue>, std::string> {
+            if (id == missing)
+                return std::unexpected{ "no such line" };
+            return AssetJob<Dialogue>{ .run = [&source, &ran]() -> std::expected<AssetUpload<Dialogue>, std::string> {
+                ran.push_back(std::this_thread::get_id());
+                return AssetUpload<Dialogue>{ .upload = [text = source]() -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = text }); } };
+            } };
+        },
+        .fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); },
+        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+            loaded.text = fresh ? fresh->text : "own fallback";
+            return {};
+        },
+    };
+}
+}
+
+TEST_SUITE("AssetCache::load")
+{
+    TEST_CASE("A load runs its loader's job on the calling thread and publishes it at once")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        const std::string source{ "Hello" };
+        std::vector<std::thread::id> ran;
+        REQUIRE(cache.registerLoader(preparedDialogueLoader(source, ran)));
+
+        // Idle workers would take a submitted job at once: several loads, so one would land on a worker
+        constexpr int lines = 16;
+        for (std::uint64_t line = 1; line <= lines; ++line)
+        {
+            const auto loaded = cache.load<Dialogue>(assets::AssetId{ line });
+            REQUIRE(loaded.state() == assets::AssetState::Ready);
+            CHECK(loaded->text == "Hello");
+        }
+        CHECK(ran.size() == lines);
+        CHECK(std::ranges::all_of(ran, [](std::thread::id thread) { return thread == std::this_thread::get_id(); }));
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(cache.takeReadied().empty());
+
+        const auto failed = cache.load<Dialogue>(missing);
+        CHECK(failed.state() == assets::AssetState::Failed);
+        CHECK(failed->text == "...");
+        CHECK(failed.slot()->message == "no such line");
+    }
+
+    TEST_CASE("A load finishes what its upload waits for, fills its parts and erases the ones nobody holds that it leaves pending")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        std::optional<AssetCache> cache;
+        SUBCASE("With a job system")
+        {
+            cache.emplace(&jobs);
+        }
+        SUBCASE("Without one")
+        {
+            cache.emplace();
+        }
+        registerBackgroundLoaders(*cache);
+
+        const auto loaded = cache->load<Book>(book);
+        REQUIRE(loaded.state() == assets::AssetState::Ready);
+        CHECK(loaded->line == "Hello"); // Its request step's line was finished before its upload
+        const auto first = cache->find<Page>(firstPage);
+        REQUIRE(first);
+        REQUIRE(first->state() == assets::AssetState::Ready);
+        CHECK((*first)->text == "Once");
+        CHECK_FALSE(cache->find<Page>(lostPage)); // As if the load had never reserved it
+        CHECK(cache->jobsInFlight() == 0);
+        CHECK(cache->pendingCount() == 0);
+        CHECK(cache->takeReadied().empty()); // Nothing it made was handed out pending
+    }
+
+    TEST_CASE("A held part that a load leaves pending fails and is readied")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+
+        const auto lost = cache.reserve<Page>(lostPage);
+        (void)cache.load<Book>(book);
+        REQUIRE(lost.state() == assets::AssetState::Failed);
+        CHECK(lost->text == "blank");
+        const auto readied = cache.takeReadied();
+        REQUIRE(readied.size() == 1);
+        CHECK(readied.front().id == lostPage);
+    }
+
+    TEST_CASE("A reload goes through the prepare step on the calling thread, into the slot it had")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        std::string source{ "Hello" };
+        std::vector<std::thread::id> ran;
+        REQUIRE(cache.registerLoader(preparedDialogueLoader(source, ran)));
+
+        const auto ref = cache.load<Dialogue>(hello);
+        const auto held = ref.shared();
+        source = "Goodbye";
+        CHECK(cache.reload(hello) == std::vector<std::string_view>{ "Dialogue" });
+        CHECK(ref.get() == held.get()); // The update hook
+        CHECK(held->text == "Goodbye");
+        REQUIRE(ran.size() == 2);
+        CHECK(ran.back() == std::this_thread::get_id());
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A reload finishes what its upload waits for and keeps the parts it does not make out of the cache")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        registerBackgroundLoaders(cache);
+
+        const auto loaded = cache.load<Book>(book);
+        (void)cache.collect(); // The line and the page go: nothing holds them
+        REQUIRE_FALSE(cache.find<Dialogue>(hello));
+        CHECK(cache.reload(book) == std::vector<std::string_view>{ "Book" });
+        CHECK(loaded->line == "Hello");
+        CHECK(cache.find<Page>(firstPage));
+        CHECK_FALSE(cache.find<Page>(lostPage));
+        CHECK(cache.pendingCount() == 0);
+        CHECK(cache.takeReadied().empty());
+    }
+
+    TEST_CASE("A prepare step that gives no work loads through the load step, or fails without one")
+    {
+        core::JobSystem jobs{ { .threads = 1 } };
+        AssetCache cache{ &jobs };
+        AssetLoader<Dialogue> loader{
+            .prepare = [](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> { return AssetJob<Dialogue>{}; },
+        };
+        SUBCASE("With a load step")
+        {
+            loader.load = [](assets::AssetId) -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = "Hello" }); };
+            REQUIRE(cache.registerLoader(std::move(loader)));
+            const auto requested = cache.request<Dialogue>(hello);
+            REQUIRE(requested.state() == assets::AssetState::Ready);
+            CHECK(requested->text == "Hello");
+            CHECK(cache.reload(hello).size() == 1);
+        }
+        SUBCASE("Without one")
+        {
+            LogCapture log;
+            REQUIRE(cache.registerLoader(std::move(loader)));
+            const auto loaded = cache.load<Dialogue>(hello);
+            CHECK(loaded.state() == assets::AssetState::Failed);
+            CHECK(loaded.slot()->message.contains("no load step"));
+            CHECK(log.messages.size() == 1);
+        }
+        CHECK(cache.jobsInFlight() == 0);
+    }
+}
