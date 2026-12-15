@@ -1135,6 +1135,8 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     auto store = m_desc.assetStore(assetSources(m_desc));
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
+    if (!*store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, "The asset store factory (AppDesc::assetStore) gave no store") };
     auto assets = AssetLibrary::create(std::move(*store), &m_jobs);
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
