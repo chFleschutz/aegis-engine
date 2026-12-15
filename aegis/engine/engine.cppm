@@ -454,7 +454,12 @@ public:
     ///        (buildFrameGraph) and runs until the window closes or AppDesc::frames have rendered.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
-    [[nodiscard]] auto run() -> int;
+    [[nodiscard]] auto run() -> int { return run(m_desc.frames, m_desc.screenshot); }
+    /// @brief run() with this run's frame count and screenshot path in place of AppDesc's (0 frames and an empty path
+    ///        mean what they mean there). An engine can run again after a run returns, with another shell and scene:
+    ///        each run clears quit(), starts its shell and builds its frame graph, and fails only on the validation
+    ///        errors raised while it ran. aegis-test runs its scene variants on one engine this way.
+    [[nodiscard]] auto run(std::uint32_t frames, const std::string& screenshot) -> int;
 
     /// @brief The audio every world plays through: a device when windowed, none when headless (the mix advances by
     ///        frame time; see audio::AudioEngine::Desc::device). Its stats count the sounds started and playing.
@@ -668,7 +673,7 @@ private:
     ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
     ///        their entities.
     void takePublishedAssets();
-    auto saveScreenshot() -> std::expected<void, std::string>;
+    auto saveScreenshot(const std::string& path) -> std::expected<void, std::string>;
     /// @brief Reads 'image' back as RGBA8: the offscreen target, or a view's "Final" (RGBA16F, rounded). The device is idle.
     auto readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>;
 
@@ -760,7 +765,7 @@ private:
         auto operator==(const CameraSource&) const -> bool = default;
     };
     std::unordered_map<std::string, CameraSource> m_cameraSources; // Last frame's, by view name; a view without a camera has none
-    bool m_quit{ false };                                          // quit(): run() ends after this frame
+    bool m_quit{ false };                                          // quit(): run() ends after this frame; the next run() clears it
     // Presentation: its frame graph and UI backend live on the device, and ImGui's GLFW backend chains to the
     // input's callbacks on the window, so it goes before Gpu and Platform.
     std::unique_ptr<Presentation> m_presentation;

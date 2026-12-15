@@ -819,8 +819,11 @@ auto Engine::useGpuDrivenRendering() const -> bool
     return m_desc.gpuDriven && m_gpu->device->capabilities().meshShaders;
 }
 
-auto Engine::run() -> int
+auto Engine::run(std::uint32_t frameCount, const std::string& screenshot) -> int
 {
+    // A run judges only its own validation errors: the count is the process's, never reset.
+    const auto validationErrorsBefore = rhi::Context::validationErrorCount();
+    m_quit = false; // An earlier run's quit() ended that run only
     const bool headless = this->headless();
     auto* window = m_platform->window.get();
     auto& device = *m_gpu->device;
@@ -856,7 +859,7 @@ auto Engine::run() -> int
     if (headless)
         m_clock = core::FrameClock::fixed(HEADLESS_FRAME_DELTA_SEC);
     resetClocks(std::chrono::steady_clock::now());
-    while (!m_quit && (headless || !window->shouldClose()) && (m_desc.frames == 0 || frames < m_desc.frames))
+    while (!m_quit && (headless || !window->shouldClose()) && (frameCount == 0 || frames < frameCount))
     {
         ScopeProfiler frameTime("Frame Time");
 
@@ -1007,16 +1010,16 @@ auto Engine::run() -> int
 
     device.waitIdle();
 
-    if (exitCode == exitSuccess && !m_desc.screenshot.empty())
+    if (exitCode == exitSuccess && !screenshot.empty())
     {
-        if (auto saved = saveScreenshot(); !saved)
+        if (auto saved = saveScreenshot(screenshot); !saved)
         {
             log::error("Failed to save the screenshot: {}", saved.error());
             exitCode = exitFailure;
         }
     }
     // Validation errors never throw; like aegis-test, a run that caused one has failed.
-    if (const auto errors = rhi::Context::validationErrorCount(); errors > 0)
+    if (const auto errors = rhi::Context::validationErrorCount() - validationErrorsBefore; errors > 0)
     {
         log::error("Validation failed: {} errors reported (see stderr)", errors);
         exitCode = exitFailure;
@@ -1369,7 +1372,7 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
 // AppDesc::screenshotView each view's target, and writes it as PNG. The device is idle.
-auto Engine::saveScreenshot() -> std::expected<void, std::string>
+auto Engine::saveScreenshot(const std::string& screenshot) -> std::expected<void, std::string>
 {
     // The target's format also decides the view's encoding (PostProcessingPass): RGBA8 gets it gamma encoded.
     const auto& renderer = *m_gpu->renderer;
@@ -1391,10 +1394,10 @@ auto Engine::saveScreenshot() -> std::expected<void, std::string>
         const auto pixels = readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
         if (!pixels)
             return std::unexpected{ pixels.error() };
-        return write(m_desc.screenshot, renderer.extent(), *pixels);
+        return write(screenshot, renderer.extent(), *pixels);
     }
     // One view's goes to the path; several go next to it, each named after its view.
-    const std::filesystem::path path{ m_desc.screenshot };
+    const std::filesystem::path path{ screenshot };
     for (const auto& view : targets)
     {
         const auto pixels = readBack(m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
