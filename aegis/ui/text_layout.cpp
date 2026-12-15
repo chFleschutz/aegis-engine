@@ -154,6 +154,20 @@ auto decodeUtf8(std::string_view text) -> std::u32string
     return codepoints;
 }
 
+auto TextLayoutCache::get(Font& font, const TextLayoutDesc& desc) -> const TextLayout&
+{
+    const bool same = m_layout && m_font == &font && m_text == desc.text && m_desc.fontSize == desc.fontSize && m_desc.box == desc.box && m_desc.horizontalAlign == desc.horizontalAlign && m_desc.verticalAlign == desc.verticalAlign && m_desc.wrap == desc.wrap && m_desc.ellipsis == desc.ellipsis;
+    if (!same)
+    {
+        m_font = &font;
+        m_text = desc.text;
+        m_desc = desc;
+        m_desc.text = {};
+        m_layout = TextLayout::create(font, desc);
+    }
+    return *m_layout;
+}
+
 auto TextLayout::create(Font& font, const TextLayoutDesc& desc) -> TextLayout
 {
     const float fontSize = desc.fontSize;

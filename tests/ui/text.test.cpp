@@ -378,6 +378,53 @@ TEST_SUITE("ui::TextLayout")
     }
 }
 
+TEST_SUITE("ui::TextLayoutCache")
+{
+    // Whether `cached` is what TextLayout::create makes of `desc` with `font`
+    auto matchesFresh(const TextLayout& cached, Font& font, const TextLayoutDesc& desc) -> bool
+    {
+        const TextLayout fresh = TextLayout::create(font, desc);
+        if (cached.size != fresh.size || cached.lineCount != fresh.lineCount || cached.elided != fresh.elided || cached.glyphs.size() != fresh.glyphs.size())
+            return false;
+        for (std::size_t i = 0; i < fresh.glyphs.size(); ++i)
+        {
+            const GlyphQuad& a = cached.glyphs[i];
+            const GlyphQuad& b = fresh.glyphs[i];
+            if (a.codepoint != b.codepoint || a.rect.position != b.rect.position || a.rect.size != b.rect.size || a.atlasRect != b.atlasRect)
+                return false;
+        }
+        return true;
+    }
+
+    TEST_CASE("lays the text out again when the text, the font or a field changes")
+    {
+        auto font = inter();
+        auto otherFont = inter({ .baseSize = 32.0f });
+        TextLayoutCache cache;
+        // The desc's text is a view: the cache keeps its own copy, so changing the string in place is a change
+        std::string text = "Hello world";
+        TextLayoutDesc desc{ .text = text, .fontSize = 20.0f, .box = { 200.0f, 50.0f } };
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+
+        text = "Hello there";
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.fontSize = 24.0f;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.box = { 60.0f, 50.0f };
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.horizontalAlign = HorizontalAlign::End;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.verticalAlign = VerticalAlign::Bottom;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.wrap = true;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.ellipsis = true;
+        CHECK(matchesFresh(cache.get(*otherFont, desc), *otherFont, desc));
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+    }
+}
+
 TEST_SUITE("ui::Label")
 {
     TEST_CASE("has its text's measured size as its minimum size")
