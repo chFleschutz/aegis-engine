@@ -557,8 +557,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
     database), and its upload fills them; a part it leaves pending fails with its fallback (or, held by nothing, is
     erased). Requesting a part requests its model; a part that request does not reserve (its model published already)
-    waits for the model in the queue with no job, and takes what the model's upload filled. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
-    and names it, and the upload runs once those have published. A model's external textures are requested that way,
+    waits for the model in the queue with no job, and takes what the model's upload filled. An upload can wait:
+    `AssetUpload::request` runs once the job is done, requests what the upload takes and names it, and the upload
+    runs once those have published. A model's external textures are requested that way,
     so its upload (`assets::ModelUpload`: textures, then meshes, then materials) finds them published.
   - *Material files:* the job reads and parses the file, resolves its template and converts its values
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures

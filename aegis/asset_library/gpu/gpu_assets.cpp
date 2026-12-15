@@ -142,6 +142,8 @@ private:
         auto job = requestTexture(assets::engine::checker);
         if (!job)
             return std::unexpected{ std::move(job.error()) };
+        if (!job->run)
+            return std::unexpected{ std::string{ "it is no texture file" } };
         auto upload = job->run();
         if (!upload)
             return std::unexpected{ std::move(upload.error()) };
