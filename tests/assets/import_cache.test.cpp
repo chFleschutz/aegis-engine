@@ -5,6 +5,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 import aegis.core;
 import aegis.math;
 
@@ -100,7 +101,7 @@ struct Fixture
         root = std::filesystem::temp_directory_path() / std::format("aegis-cache-test-{}-{}", AssetId::generate().toString(), counter++);
         std::filesystem::create_directories(root / "assets");
         model = root / "assets" / "tri.gltf";
-        cache = ImportCache{ root / ".aegis" / "cache" / "imported" };
+        cache = ImportCache{ root / ".aegis" / "cache" / "imported", &assets::importer() };
         write("tri.gltf", triangleGltf());
         write("tri.bin", triangleBuffer());
         write("tex.png", std::string{ reinterpret_cast<const char*>(pngBytes.data()), pngBytes.size() });
@@ -486,9 +487,25 @@ TEST_SUITE("assets::ImportCache")
     TEST_CASE("a cache without a folder always imports")
     {
         const Fixture fixture;
-        const ImportCache none;
+        const ImportCache none{ {}, &assets::importer() };
         CHECK_FALSE(none.loadModel(fixture.model, {})->cached);
         CHECK_FALSE(none.loadModel(fixture.model, {})->cached);
+    }
+
+    TEST_CASE("a cache without an importer reads its entries and fails on a miss")
+    {
+        const Fixture fixture;
+        const ImportCache readOnly{ fixture.cache.directory() };
+        const auto missed = readOnly.loadModel(fixture.model, {});
+        REQUIRE_FALSE(missed.has_value());
+        CHECK(missed.error().code == ErrorCode::FileNotFound);
+        CHECK(missed.error().message.contains("no importer"));
+        CHECK_FALSE(std::filesystem::exists(fixture.cache.directory())); // Nothing written
+
+        (void)fixture.load();
+        const auto hit = readOnly.loadModel(fixture.model, {});
+        REQUIRE(hit.has_value());
+        CHECK(hit->cached);
     }
 
     TEST_CASE("a missing model file is an error")
@@ -796,9 +813,22 @@ TEST_SUITE("assets::ImportCache::loadTexture")
 
     TEST_CASE("without a cache folder the image is decoded each time")
     {
-        const ImportCache cache;
+        const ImportCache cache{ {}, &assets::importer() };
         CHECK_FALSE(cache.loadTexture(png(), {})->cached);
         CHECK_FALSE(cache.loadTexture(png(), {})->cached);
+    }
+
+    TEST_CASE("without an importer a texture the cache misses is an error")
+    {
+        const Fixture fixture;
+        const ImportCache readOnly{ fixture.cache.directory() };
+        const auto missed = readOnly.loadTexture(png(), { .name = "tex.png" });
+        REQUIRE_FALSE(missed.has_value());
+        CHECK(missed.error().code == ErrorCode::FileNotFound);
+        CHECK(missed.error().message.contains("'tex.png' is not imported"));
+
+        REQUIRE(fixture.cache.loadTexture(png(), { .name = "tex.png" }));
+        CHECK(readOnly.loadTexture(png(), { .name = "tex.png" })->cached);
     }
 
     TEST_CASE("a texture entry prints its header")

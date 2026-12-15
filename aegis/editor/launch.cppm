@@ -12,5 +12,6 @@ export namespace aegis::editor
 ///        game's onStartup, its options (--editor-*) checked before the engine starts and listed by --help, and the
 ///        startup scene handed to the shell's scene document.
 /// @return The exit code for main.
-[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject = {}) -> int;
+[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int;
 }

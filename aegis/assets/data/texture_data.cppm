@@ -69,6 +69,7 @@ struct TextureData
 /// @brief Where mip 'level' of 'texture' starts in TextureData::pixels.
 [[nodiscard]] auto mipLevelOffset(const TextureData& texture, std::uint32_t level) -> std::size_t;
 
+/// @brief How the importer makes a texture of a decoded image (textureFromImage, in aegis.assets.importers).
 struct TextureFromImageDesc
 {
     /// @brief RGBA8 data is color data (sRGB): mips average it in linear space.
@@ -77,9 +78,4 @@ struct TextureFromImageDesc
     ///        size is left out); else mip 0 only.
     bool mips{ true };
 };
-
-/// @brief A 2D texture from a decoded image: RGBA8Srgb or RGBA8Unorm for RGBA8 data, RGBA32Float for RGBA32F
-///        data, with the mips 'desc' asks for.
-/// @return ErrorCode::InvalidArgument for an empty image or one whose pixels do not match its size.
-[[nodiscard]] auto textureFromImage(const ImageData& image, const TextureFromImageDesc& desc) -> std::expected<TextureData, Error>;
 }

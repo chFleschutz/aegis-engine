@@ -2,6 +2,7 @@ module aegis.test;
 
 import std;
 import aegis.asset_library;
+import aegis.assets.importers;
 import aegis.engine;
 import aegis.paths;
 import aegis.platform;
@@ -38,7 +39,7 @@ auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, En
     if (!file)
         return std::unexpected{ EngineError{ .code = EngineErrorCode::ProjectFailed, .message = std::format("Failed to read the project file {}", file.error()) } };
     desc.projectFile = std::move(*file);
-    desc.assetStore = openProjectStore;
+    desc.assetStore = [](const AssetLibrary::Sources& sources) { return openProjectStore(sources, &assets::importer()); };
     return Engine::create(desc);
 }
 

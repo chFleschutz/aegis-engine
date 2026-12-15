@@ -1,4 +1,5 @@
 add_subdirectory(data)
+add_subdirectory(import)
 
 add_library(aegis-assets STATIC)
 

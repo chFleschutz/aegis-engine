@@ -124,7 +124,9 @@ struct GameModule
 /// @brief The runtime flavor's launcher: parses the command line, creates the engine with its GameShell and runs 'game'
 ///        in it, after its types, its onStartup and its startup scene (or the scene --scene names). 'configuredProject'
 ///        is the project folder compiled into a development build (AEGIS_GAME_PROJECT_DIR), empty for none: --project
-///        and `project/` beside the executable come first.
+///        and `project/` beside the executable come first. 'importer' imports the project's sources on an import cache
+///        miss (assets::importer() from aegis.assets.importers; the launcher's main passes it).
 /// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
-[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject = {}) -> int;
+[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int;
 }

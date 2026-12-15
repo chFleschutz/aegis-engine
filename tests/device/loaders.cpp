@@ -5,6 +5,7 @@ module aegis.test;
 
 import std;
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.core;
 import aegis.render_graph;
 import aegis.render_passes;

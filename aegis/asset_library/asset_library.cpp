@@ -1048,7 +1048,8 @@ AssetLibrary::AssetLibrary(AssetLibrary&&) noexcept = default;
 auto AssetLibrary::operator=(AssetLibrary&&) noexcept -> AssetLibrary& = default;
 AssetLibrary::~AssetLibrary() = default;
 
-auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>
+auto openProjectStore(const AssetLibrary::Sources& sources, const assets::Importer* importer)
+    -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>
 {
     auto store = assets::ProjectStore::open({
         .scan = {
@@ -1058,6 +1059,7 @@ auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std
         },
         .importCache = sources.importCache,
         .evict = true,
+        .importer = importer,
     });
     if (!store)
         return makeError(AssetLibraryErrorCode::ReadFailed, store.error(), "failed to scan the assets");

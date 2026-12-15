@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.asset_library.gpu;
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.math;
 import aegis.paths;
 import aegis.render_graph;

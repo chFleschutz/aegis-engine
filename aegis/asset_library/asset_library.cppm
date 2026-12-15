@@ -336,8 +336,11 @@ private:
 /// @brief The development store of 'sources' (assets::ProjectStore): it scans the project's content/ folder, creating
 ///        sidecars for new sources, and the engine content, and imports on a miss into the import cache, whose entries
 ///        unused for long, or past the size limit, it deletes. The engine's launcher gives it as AppDesc::assetStore.
+///        'importer' imports on a miss (assets::importer() from aegis.assets.importers) and outlives the store; null
+///        for none, so only what the import cache holds loads.
 /// @return ReadFailed if the sources cannot be scanned.
-[[nodiscard]] auto openProjectStore(const AssetLibrary::Sources& sources) -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>;
+[[nodiscard]] auto openProjectStore(const AssetLibrary::Sources& sources, const assets::Importer* importer)
+    -> std::expected<std::unique_ptr<assets::ProjectStore>, AssetLibraryError>;
 
 /// @brief What makes a library's store from the folders the engine picked (AppDesc::assetStore): openProjectStore, or a
 ///        store that doesn't need them (a shipped game's pak) and ignores them.

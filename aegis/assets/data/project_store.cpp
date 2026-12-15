@@ -28,7 +28,7 @@ auto ProjectStore::open(Desc desc) -> std::expected<std::unique_ptr<ProjectStore
     auto database = AssetDatabase::scan(std::move(desc.scan));
     if (!database)
         return std::unexpected{ std::move(database.error()) };
-    ImportCache importCache{ std::move(desc.importCache) };
+    ImportCache importCache{ std::move(desc.importCache), desc.importer };
     if (desc.evict)
         (void)importCache.evict();
     return std::unique_ptr<ProjectStore>{ new ProjectStore{ std::move(*database), std::move(importCache) } };

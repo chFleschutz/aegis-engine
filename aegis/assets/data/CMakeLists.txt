@@ -5,13 +5,13 @@ add_library(aegis-assets-data STATIC)
 target_link_libraries(
     aegis-assets-data
     PUBLIC
-        # The importers take a core::JobSystem
+        # The importer takes a core::JobSystem
         aegis-core
         aegis-math
         # AssetRef is a reflected field kind
         aegis-reflect
         aegis-rhi-types
-    PRIVATE fastgltf glaze::glaze ktx meshoptimizer mikktspace stb-image tinyobjloader xxhash
+    PRIVATE glaze::glaze ktx xxhash
 )
 
 target_sources(
@@ -36,11 +36,11 @@ target_sources(
                 gpu_types.cppm
                 image_data.cppm
                 import_cache.cppm
+                importer.cppm
                 material.cppm
                 material_desc.cppm
                 mesh_blob.cppm
                 mesh_data.cppm
-                mesh_preprocessor.cppm
                 model.cppm
                 model_data.cppm
                 pak.cppm
@@ -55,16 +55,11 @@ target_sources(
         asset_id.cpp
         embedded_images.cpp
         external_images.cpp
-        gltf_import.cpp
-        image_data.cpp
         import_cache.cpp
         material.cpp
         material_desc.cpp
         mesh_blob.cpp
         mesh_data.cpp
-        mesh_preprocessor.cpp
-        model_import.cpp
-        obj_import.cpp
         pak.cpp
         project_store.cpp
         sidecar.cpp

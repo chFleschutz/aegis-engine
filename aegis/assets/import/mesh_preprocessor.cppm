@@ -1,8 +1,6 @@
-export module aegis.assets.data:mesh_preprocessor;
+export module aegis.assets.importers:mesh_preprocessor;
 import std;
-import :error;
-import :gpu_types;
-import :mesh_data;
+import aegis.assets.data;
 import aegis.math;
 
 export namespace aegis::assets

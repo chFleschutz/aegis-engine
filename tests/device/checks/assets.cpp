@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.asset_library.gpu;
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.core;
 import aegis.paths;
 import aegis.reflect;
@@ -44,7 +45,7 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const U
     if (!created)
         return std::unexpected{ std::format("IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    auto library = openProjectStore(AssetLibrary::Sources::standard()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+    auto library = openProjectStore(AssetLibrary::Sources::standard(), &assets::importer()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
     if (!library)
         return std::unexpected{ describe(library.error()) };
     GpuAssetsDesc desc{

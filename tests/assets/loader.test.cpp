@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets;
+import aegis.assets.importers;
 
 namespace
 {
@@ -90,7 +91,7 @@ auto imported() -> assets::ModelData
 // A store with no files and no import cache, so it makes an embedded image's texture data each time.
 auto uncachedStore() -> std::unique_ptr<ProjectStore>
 {
-    auto opened = ProjectStore::open({});
+    auto opened = ProjectStore::open({ .importer = &assets::importer() });
     REQUIRE(opened);
     return std::move(*opened);
 }
@@ -110,8 +111,8 @@ struct Fixture
         root = std::filesystem::temp_directory_path() / std::format("aegis-loader-test-{}-{}", AssetId::generate().toString(), counter++);
         std::filesystem::create_directories(root / "assets");
         model = root / "assets" / "tri.gltf";
-        cache = ImportCache{ root / "cache" };
-        auto opened = ProjectStore::open({ .importCache = root / "cache" });
+        cache = ImportCache{ root / "cache", &assets::importer() };
+        auto opened = ProjectStore::open({ .importCache = root / "cache", .importer = &assets::importer() });
         REQUIRE(opened);
         store = std::move(*opened);
         std::ofstream{ model, std::ios::binary } << triangleGltf();
