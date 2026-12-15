@@ -92,6 +92,29 @@ TEST_SUITE("core::JobSystem")
         CHECK(blocker.done());
     }
 
+    TEST_CASE("a job the waiting thread ran runs once, though its worker still gets it")
+    {
+        std::atomic<int> runs{ 0 };
+        {
+            JobSystem jobs{ { .threads = 1 } };
+            std::atomic<bool> started{ false };
+            std::atomic<bool> release{ false };
+            const auto blocker = jobs.submit([&] {
+                started = true;
+                while (!release.load())
+                    std::this_thread::yield();
+            });
+            while (!started.load())
+                std::this_thread::yield();
+            const auto handle = jobs.submit([&] { ++runs; });
+            jobs.wait(handle);
+            CHECK(runs.load() == 1);
+            release = true;
+            jobs.wait(blocker);
+        } // Destroying the system waits until the worker had the claimed job too
+        CHECK(runs.load() == 1);
+    }
+
     TEST_CASE("a wait on a job a worker runs runs no other job meanwhile")
     {
         JobSystem jobs{ { .threads = 1 } };
