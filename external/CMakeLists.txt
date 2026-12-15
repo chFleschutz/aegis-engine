@@ -89,11 +89,18 @@ target_compile_options(ktx PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
 add_subdirectory(meshoptimizer)
 
-# stb is header-only; its implementations are compiled once here, so the old and new texture code can
-# both decode images without duplicate symbols. stb_truetype is aegis.ui's font reader (include it only in aegis-ui's
-# .cpp files); ImGui builds its own copy with STBTT_STATIC, so the two don't clash.
-add_library(stb STATIC glue/stb_image_impl.cpp glue/stb_truetype_impl.cpp)
-target_include_directories(stb SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# stb is header-only, one target per use, so a shipped game links no image decoder:
+# - stb-image: stb_image, compiled once here. The importers' decoder (aegis-assets-import), and the tools and tests that
+#   read PNGs (aegis-test, aegis-make-icon); tools/check-confined-uses.sh keeps it there.
+# - stb-truetype: aegis.ui's font reader (include it only in aegis-ui's .cpp files); ImGui builds its own copy with
+#   STBTT_STATIC, so the two don't clash.
+# - stb-image-write: the include path only; each user defines STB_IMAGE_WRITE_IMPLEMENTATION in one .cpp of its own.
+add_library(stb-image STATIC glue/stb_image_impl.cpp)
+target_include_directories(stb-image SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(stb-truetype STATIC glue/stb_truetype_impl.cpp)
+target_include_directories(stb-truetype SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(stb-image-write INTERFACE)
+target_include_directories(stb-image-write SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_subdirectory(tinyobjloader)
 

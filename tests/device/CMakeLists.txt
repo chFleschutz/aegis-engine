@@ -51,7 +51,8 @@ target_link_libraries(
         aegis-ui-render # --canvas's pass
         aegis-world
         imgui
-        stb # stb_image_write for --screenshot
+        stb-image # The reference images
+        stb-image-write # --screenshot
 )
 
 # --gameplay and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.

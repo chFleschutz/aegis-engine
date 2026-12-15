@@ -9,7 +9,7 @@ add_library(aegis-ui STATIC)
 target_link_libraries(
     aegis-ui
     PUBLIC aegis-assets-data aegis-core aegis-math aegis-reflect
-    PRIVATE stb
+    PRIVATE stb-truetype
 )
 
 target_sources(
