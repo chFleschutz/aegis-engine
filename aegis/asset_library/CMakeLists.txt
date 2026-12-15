@@ -23,10 +23,11 @@ target_sources(
                 asset_library.cppm
                 asset_cache.cppm
                 asset_library_error.cppm
+                load_queue.cppm
                 material_file.cppm
                 model_parts.cppm
                 typed_asset_id.cppm
-    PRIVATE asset_cache.cpp asset_library.cpp material_file.cpp model_parts.cpp
+    PRIVATE asset_cache.cpp asset_library.cpp load_queue.cpp material_file.cpp model_parts.cpp
 )
 
 add_subdirectory(gpu)
