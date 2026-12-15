@@ -140,8 +140,8 @@ TEST_SUITE("core::JobSystem")
 
     TEST_CASE("a thread that waits for a parallelFor runs no submitted job meanwhile")
     {
-        // A worker takes part of the loop and submits a job while it still runs its part: the calling thread, done
-        // with its own calls, waits for the worker's instead of running that job
+        // The only worker takes part of the loop and submits a job while it still runs its part: the calling thread,
+        // done with its own calls, waits for the worker's instead of running that job
         JobSystem jobs{ { .threads = 1 } };
         const auto caller = std::this_thread::get_id();
         std::atomic<bool> submitted{ false };
@@ -149,7 +149,14 @@ TEST_SUITE("core::JobSystem")
         std::atomic<bool> ranInLoop{ false };
         JobHandle job;
         jobs.parallelFor(16, [&](std::uint32_t) {
-            if (std::this_thread::get_id() != caller && !submitted.exchange(true))
+            if (std::this_thread::get_id() == caller)
+            {
+                // Holds the calling thread's part until the worker took one, however late it is scheduled
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while (!submitted.load() && std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::yield();
+            }
+            else if (!submitted.exchange(true))
             {
                 job = jobs.submit([&] { ranInLoop = std::this_thread::get_id() == caller && !loopDone.load(); });
                 std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
