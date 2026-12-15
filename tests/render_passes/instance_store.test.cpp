@@ -3,7 +3,7 @@
 import std;
 import aegis.assets;
 import aegis.math;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 import aegis.rhi;
 
 // Meshes need a device, so these instances have none, and no material either, only a model matrix and a variant:
