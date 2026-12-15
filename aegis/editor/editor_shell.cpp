@@ -1179,6 +1179,8 @@ auto EditorShell::keyHints() const -> std::vector<KeyHint>
     {
         if (m_viewport.gameView())
             return { { "Click", "give the game the input" }, { m_actions.shortcut("play.release"), "take it back" } };
+        if (m_viewport.uiMode())
+            return { { "Click", "pick a control" }, { "Drag", "move or resize" }, { "Ctrl", "invert snap" }, { "Esc", "leave UI mode" }, { "RMB", "fly" }, { "Alt+LMB", "orbit" } };
         return { { "Q", "select" }, { "W", "move" }, { "E", "rotate" }, { "R", "scale" }, { m_actions.shortcut("edit.focus"), "focus" }, { "RMB", "fly" }, { "Alt+LMB", "orbit" }, { "MMB", "pan" } };
     }
     if (m_workspace.hovers(panels::scene))

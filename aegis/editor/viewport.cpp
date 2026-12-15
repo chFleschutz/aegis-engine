@@ -226,8 +226,10 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
                 editControls(editor, frame, *tree, rect, viewSize);
             else if (m_uiMode)
             {
+                // A drag outlasts a frame whose canvas tree is not laid out (rebuilt, not drawn yet)
                 m_hoveredControl.reset();
-                endControlDrag(editor);
+                if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+                    endControlDrag(editor);
             }
             else
             {
