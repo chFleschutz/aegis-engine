@@ -495,6 +495,7 @@ TEST_SUITE("animation")
         fixture.world.begin();
         fixture.run(2, 0.25f);
         CHECK(capture.warnings.empty());
+        CHECK(registry.get<Animator>(root).time == doctest::Approx(0.5f));
 
         registry.remove<PendingInstance>(holder);
         const auto node = registry.create("Node_0");
@@ -502,6 +503,32 @@ TEST_SUITE("animation")
         fixture.run(1, 0.25f);
         CHECK(capture.warnings.empty());
         CHECK(near(registry.get<Transform>(node).location, { 3.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator already bound waits for an instance pending below it without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+
+        // A script spawns a model still loading below the character and plays a clip that animates it
+        const auto holder = registry.create("Weapon");
+        registry.add<PendingInstance>(holder);
+        REQUIRE(registry.setParent(holder, root));
+        REQUIRE(animation::setClip(registry, root, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+
+        registry.remove<PendingInstance>(holder);
+        const auto node = registry.create("Node_0");
+        REQUIRE(registry.setParent(node, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(registry.get<Transform>(node).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
     }
 
     TEST_CASE("Animator binds a Pose added later")
