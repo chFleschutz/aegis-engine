@@ -102,9 +102,15 @@ auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 ///        shownViews).
 auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 
-/// @brief Adds the engine's standard passes: addSharedPasses, then addScenePasses in each view's scope (in
-///        ViewPlan::declarationOrder: the shadow views first), after addDirectionalShadowMapPass in a main view's
-///        that has shadow views, then addOutputPasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan
-///        without a device).
-auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
+/// @brief Declares one main view's passes in place of addScenePasses: addDefaultPasses' 'mainView'.
+using MainViewPasses = std::function<void(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view)>;
+
+/// @brief Adds the engine's standard passes: addSharedPasses, then in each view's scope (in
+///        ViewPlan::declarationOrder: the shadow views first) addShadowPasses for a shadow view, and for a main view
+///        addDirectionalShadowMapPass if it has shadow views, then addScenePasses; then addOutputPasses. 'mainView', if
+///        set, declares a main view's passes in place of addScenePasses, inside the view's scope and after
+///        addDirectionalShadowMapPass. It is called once per main view, in declaration order, during this call only;
+///        shadow views never reach it. The desc it is handed is the caller's with lights set, so it passes that one on
+///        to addScenePasses. Compile the graph afterwards (FrameGraph::create, or GraphBuilder::plan without a device).
+auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const MainViewPasses& mainView = {}) -> void;
 }

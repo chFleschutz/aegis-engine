@@ -54,6 +54,22 @@ auto planOfDefaultGraph(bool gpuDriven, bool shown = false,
     return aegis::render_graph::detail::describePlan(builder.declarations(), *plan);
 }
 
+// Creates "Final" itself, in place of the engine's scene passes.
+class FinalPass final : public RenderPass
+{
+public:
+    explicit FinalPass(ResourceDeclarations& declarations) :
+        m_final{ declarations.addTexture(names::finalImage, access::storageWriteCompute, { .format = aegis::rhi::Format::RGBA16_SFLOAT, .usage = aegis::rhi::ImageUsage::TransferSrc }) }
+    {
+    }
+
+    [[nodiscard]] auto name() const -> std::string_view override { return "Hook Final"; }
+    auto execute(ResourcePool& /*pool*/, const FrameInfo& /*frameInfo*/) -> void override {}
+
+private:
+    ResourceId m_final;
+};
+
 void checkSnapshot(const std::string& name, const std::string& actual)
 {
     const auto path = std::filesystem::path{ AEGIS_PLAN_SNAPSHOT_DIR } / name;
@@ -229,6 +245,32 @@ TEST_SUITE("render_passes::addDefaultPasses")
             }
             CHECK(skinnings(own) == std::vector<std::string>{ "Main/Skinning" });
         }
+    }
+
+    TEST_CASE("a main view hook declares each main view's passes and no shadow view's")
+    {
+        struct Call
+        {
+            std::uint32_t index;
+            std::string name;
+            bool lights;
+        };
+        std::vector<Call> calls;
+        const MainViewPasses hook = [&calls](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+            calls.push_back({ .index = view.index, .name = std::string{ view.name }, .lights = desc.lights != nullptr });
+            graph.add<FinalPass>();
+        };
+        GraphBuilder builder;
+        const auto views = ViewPlan::create({ .shadows = true });
+        addDefaultPasses(builder, { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = targetFormat, .ui = true, .views = views }, hook);
+
+        REQUIRE(calls.size() == 1);
+        CHECK(views.view(calls.front().index).kind == ViewKind::Main);
+        CHECK(calls.front().name == "Main");
+        CHECK(calls.front().lights);
+        CHECK(builder.declarations().find("Main/DirectionalShadowMap").has_value());
+        const auto plan = builder.plan();
+        REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
     }
 
     TEST_CASE("every pass of the default graph has a name")
