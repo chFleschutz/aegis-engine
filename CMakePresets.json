@@ -257,7 +257,10 @@
                 "AEGIS_SHADER_DIR": "${sourceDir}/build/${presetName}/shaders",
                 "AEGIS_PROJECT_DIR": "${sourceDir}/games/examples/project",
                 "AEGIS_CONTENT_DIR": "${sourceDir}/content",
-                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis"
+                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis",
+                "XDG_DATA_HOME": "${sourceDir}/build/${presetName}/user/data",
+                "XDG_STATE_HOME": "${sourceDir}/build/${presetName}/user/state",
+                "XDG_CACHE_HOME": "${sourceDir}/build/${presetName}/user/cache"
             }
         },
         {
@@ -287,7 +290,9 @@
                 "AEGIS_SHADER_DIR": "${sourceDir}/build/${presetName}/shaders",
                 "AEGIS_PROJECT_DIR": "${sourceDir}/games/examples/project",
                 "AEGIS_CONTENT_DIR": "${sourceDir}/content",
-                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis"
+                "AEGIS_CACHE_DIR": "${sourceDir}/build/${presetName}/.aegis",
+                "APPDATA": "${sourceDir}/build/${presetName}/user/roaming",
+                "LOCALAPPDATA": "${sourceDir}/build/${presetName}/user/local"
             }
         },
         {

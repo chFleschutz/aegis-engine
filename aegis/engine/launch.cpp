@@ -29,7 +29,58 @@ auto takeCook(AppDesc& desc) -> std::expected<std::optional<std::filesystem::pat
     return pak;
 }
 
-// The shipped game's pak beside the executable, as useCookedPak gives it; or the exit code of a failure.
+// A shipped game's log, which it has no console to show: `paths::userState(game)/logs/<game>.log` holds this run's
+// messages next to stderr, and the last run's is kept as `<game>.previous.log`. Without the folder the game logs to
+// stderr only. The sink goes with the object.
+class LogFile
+{
+public:
+    explicit LogFile(std::string_view game)
+    {
+        const auto state = paths::userState(game);
+        if (!state)
+        {
+            log::warn("No log file: {}", state.error());
+            return;
+        }
+        const auto folder = *state / "logs";
+        const auto file = folder / std::format("{}.log", game);
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        std::error_code kept;
+        if (!error && std::filesystem::exists(file, kept))
+            std::filesystem::rename(file, folder / std::format("{}.previous.log", game), kept);
+        auto stream = std::make_shared<std::ofstream>(file, std::ios::trunc);
+        if (error || !*stream)
+        {
+            log::warn("Could not open the log file '{}'{}", file.string(), error ? std::format(": {}", error.message()) : "");
+            return;
+        }
+        // Flushed per message, so the file keeps what a crash would cut off
+        m_sink = log::addSink([stream = std::move(stream)](const log::Message& message) {
+            *stream << std::format("[{}] {}\n", log::levelName(message.level), message.text) << std::flush;
+        });
+        if (kept)
+            log::warn("Could not keep the last run's log: {}", kept.message());
+    }
+
+    ~LogFile()
+    {
+        if (m_sink)
+            log::removeSink(*m_sink);
+    }
+
+    LogFile(const LogFile&) = delete;
+    LogFile(LogFile&&) = delete;
+    auto operator=(const LogFile&) -> LogFile& = delete;
+    auto operator=(LogFile&&) -> LogFile& = delete;
+
+private:
+    std::optional<log::SinkId> m_sink;
+};
+
+// The shipped game's pak beside the executable, as useCookedPak gives it, and its user folders for save games and the
+// pipeline cache; or the exit code of a failure. Without a folder the game runs without what goes there.
 auto useShippedGame(const GameModule& game, AppDesc& desc) -> std::optional<int>
 {
     desc.title = std::string{ game.name };
@@ -39,7 +90,15 @@ auto useShippedGame(const GameModule& game, AppDesc& desc) -> std::optional<int>
         log::fatal("{}", describe(used.error()));
         return exitFailure;
     }
-    log::info("Pak '{}', shaders '{}'", pak.string(), paths::shaders().string());
+    if (auto data = paths::userData(game.name))
+        desc.saveFolder = *data / "saves";
+    else
+        log::warn("No folder for save games, so the game can't save: {}", data.error());
+    if (auto cache = paths::userCache(game.name))
+        desc.pipelineCacheFolder = *cache / "pipelines";
+    else
+        log::warn("No folder for the pipeline cache, so pipelines compile again on every run: {}", cache.error());
+    log::info("Pak '{}', shaders '{}', save games '{}'", pak.string(), paths::shaders().string(), desc.saveFolder.string());
     return std::nullopt;
 }
 
@@ -98,6 +157,11 @@ auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesy
 auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
     const assets::Importer* importer, const LaunchFlavor& flavor) -> int
 {
+    // First, so the file also has what goes wrong on the command line or at startup
+    std::optional<LogFile> logFile;
+    if (flavor.shipped)
+        logFile.emplace(game.name);
+
     // The executable's file name, as it is typed
     const auto program = argc > 0 ? std::filesystem::path{ argv[0] }.filename().string() : std::string{ game.name };
     auto desc = parseArgs(argc, argv);

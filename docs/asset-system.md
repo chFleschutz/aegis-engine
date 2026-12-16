@@ -65,6 +65,21 @@ my_game/
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
 ```
 
+- **A shipped game writes to the user's folders, not to `.aegis/saved/`:** it has no project folder.
+  Each folder is named after the game's target (`GameModule::name`, `Examples`), so renaming the
+  project file's display `name` orphans nothing, and is made on its first write (`paths::userData`,
+  `paths::userState`, `paths::userCache`):
+
+  | What           | Windows                            | Linux (default)                                                      |
+  | -------------- | ---------------------------------- | -------------------------------------------------------------------- |
+  | save games     | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
+  | log            | `%LOCALAPPDATA%\<game>\logs\`      | `$XDG_STATE_HOME/<game>/logs/` (`~/.local/state/<game>/logs/`)       |
+  | pipeline cache | `%LOCALAPPDATA%\<game>\pipelines\` | `$XDG_CACHE_HOME/<game>/pipelines/` (`~/.cache/<game>/pipelines/`)   |
+
+  The log, `<game>.log`, holds the last run's messages, which also go to stderr; the run before is
+  kept as `<game>.previous.log`. Without a folder's variable (or `HOME`) the game logs that and runs
+  without what goes there. Development runs (Debug, Development, Release) keep `.aegis/saved/`,
+  stderr and `paths::cache()/pipelines`.
 - **The engine owns only these names.** Any other file or folder at the root (`docs/`, `tools/`,
   `tests/`, `screenshots/`, `README.md`) is the user's; the engine never scans, writes or deletes
   it. Unlisted names stay free; a reserved name is not created until it is used.
@@ -105,7 +120,7 @@ my_game/
   `Aegis::Engine`) can come with DLL game modules; this answers #134's question for now.
 - **`.aegis/` is everything local:** `cache/` is regenerated and "clear cache" deletes only it;
   `editor/` and `saved/` aren't disposable, so they live beside it. A shipped game writes to the
-  user's data folder instead (#134, #168).
+  user's folders instead (see the shipped game's folders above).
 - **The template's `.gitattributes`** keeps the files the editor writes LF on every platform, so
   sidecars and scenes don't show line-ending diffs on Windows, and lists binary content for Git LFS,
   the normal choice for a game project (not chosen for the engine repository, see below).
