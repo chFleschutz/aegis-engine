@@ -230,6 +230,7 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to compile the frame graph: {}", describe(created.error()))) };
     m_frameGraph = std::move(*created);
     m_shadowMapSize = { .extent = render_passes::shadowMapExtent, .layers = render_passes::maxShadowCascades }; // As addDirectionalShadowMapPass creates it
+    m_shadowAtlasExtent = render_passes::shadowAtlasExtent;                                                     // As addShadowAtlasPass creates it
     for (auto& view : m_views)
     {
         const auto final = m_frameGraph->declarations().find(render_graph::scopedName(view.name, render_passes::names::finalImage));
@@ -294,6 +295,26 @@ auto Presentation::followLight(const std::optional<render_passes::FrameScene::Di
             return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to resize '{}': {}", name, describe(resized.error()))) };
     }
     m_shadowMapSize = wanted;
+    return {};
+}
+
+auto Presentation::followShadowAtlas(const render_passes::FrameScene& scene) -> std::expected<void, EngineError>
+{
+    const auto wanted = render_passes::shadowAtlasSize(scene);
+    if (wanted == m_shadowAtlasExtent)
+        return {};
+    // Without shadows the graph has no atlas.
+    const auto atlas = m_frameGraph->declarations().find(render_passes::names::shadowAtlas);
+    if (!atlas)
+        return {};
+
+    // Frames in flight still use the atlas. The UI built this frame's draw data already: only the atlas's registration
+    // goes.
+    m_device->waitIdle();
+    releaseTextures(std::array{ m_frameGraph->pool().texture(*atlas).view });
+    if (auto resized = m_frameGraph->resizeTexture(render_passes::names::shadowAtlas, wanted, 1); !resized)
+        return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to resize '{}': {}", render_passes::names::shadowAtlas, describe(resized.error()))) };
+    m_shadowAtlasExtent = wanted;
     return {};
 }
 

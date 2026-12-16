@@ -217,6 +217,11 @@ public:
     ///        maxShadowCascades layers. Call once the frame scene is built and before the graph is prepared.
     [[nodiscard]] auto followLight(const std::optional<render_passes::FrameScene::DirectionalLight>& light)
         -> std::expected<void, EngineError>;
+    /// @brief Sizes "ShadowAtlas" for 'scene', whose shadow views have their cameras (render_passes::shadowAtlasSize),
+    ///        if that changed since the last frame: waits for the frames in flight and recreates that texture alone,
+    ///        keeping the graph and its passes. A new graph starts with it at shadowAtlasExtent. Call once the frame
+    ///        scene is built and before the graph is prepared.
+    [[nodiscard]] auto followShadowAtlas(const render_passes::FrameScene& scene) -> std::expected<void, EngineError>;
     /// @brief Follows the renderer's resized target, unless the graph renders into views of its own. The renderer
     ///        waited for the frames in flight.
     [[nodiscard]] auto targetResized() -> std::expected<void, EngineError>;
@@ -269,6 +274,8 @@ private:
     render_passes::ViewPlan m_viewPlan;
     // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
     render_passes::ShadowMapSize m_shadowMapSize;
+    // The extent of "ShadowAtlas", which followShadowAtlas gives the frame's spot and point shadow views'.
+    rhi::Extent2D m_shadowAtlasExtent{ render_passes::shadowAtlasExtent };
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,

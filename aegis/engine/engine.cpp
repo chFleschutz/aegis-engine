@@ -932,6 +932,13 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
+        // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
+        if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
+        {
+            log::fatal("{}", describe(followed.error()));
+            exitCode = exitFailure;
+            break;
+        }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
         // The shown world's canvases, laid out at each main view's extent; the canvas passes draw them, unless the shell
