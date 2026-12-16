@@ -1,6 +1,10 @@
+module;
+#include <cassert>
+
 module aegis.render_passes;
 import std;
 import aegis.reflect;
+import aegis.render_graph;
 
 namespace aegis::render_passes
 {
@@ -92,5 +96,15 @@ auto passSettingsTypes() -> const reflect::TypeRegistry&
 auto validatePassSettingsTypes() -> std::expected<void, reflect::Error>
 {
     return passSettings().status;
+}
+
+namespace detail
+{
+auto passSettings(std::type_index type, void* object) -> render_graph::PassSettings
+{
+    const auto* info = passSettingsTypes().find(type);
+    assert(info && "A pass's settings type is registered in passSettingsTypes");
+    return render_graph::PassSettings{ .type = *info, .object = object };
+}
 }
 }

@@ -1,6 +1,3 @@
-module;
-#include <cassert>
-
 module aegis.ui.render;
 import std;
 import aegis.math;
@@ -29,8 +26,7 @@ CanvasPass::CanvasPass(render_graph::ResourceDeclarations& declarations, const C
     // Read and written: the canvases blend over what post-processing left.
     m_final{ declarations.addReference(render_passes::names::finalImage, render_graph::access::colorAttachment) },
     m_quadBuffer{ declarations.addBuffer("CanvasQuads", render_graph::access::hostWrite,
-        { .size = sizeof(CanvasQuad) * initialQuadCapacity, .perFrame = true }) },
-    m_capacity{ initialQuadCapacity }
+        { .size = sizeof(CanvasQuad) * initialQuadCapacity, .perFrame = true }) }
 {
 }
 
@@ -80,7 +76,7 @@ auto CanvasPass::prepare(render_graph::ResourcePool& pool) -> std::expected<void
     detail::packCanvasQuads(drawLists, frame->textures, [this](const Font& font) { return m_atlases.find(font); }, m_quads);
 
     const auto count = static_cast<std::uint32_t>(m_quads.quads.size());
-    if (auto grown = render_passes::detail::growBuffer(pool, m_quadBuffer, m_capacity, count, sizeof(CanvasQuad)); !grown)
+    if (auto grown = pool.reserveBuffer(m_quadBuffer, count, sizeof(CanvasQuad)); !grown)
         return std::unexpected{ std::move(grown.error()) };
     return {};
 }
@@ -89,7 +85,6 @@ auto CanvasPass::execute(render_graph::ResourcePool& pool, const render_graph::F
 {
     if (m_quads.quads.empty())
         return;
-    assert(m_quads.quads.size() <= m_capacity && "The quad buffer was not grown in prepare");
     pool.write(m_quadBuffer, std::as_bytes(std::span{ m_quads.quads }));
 
     const auto extent = pool.extent(m_final);

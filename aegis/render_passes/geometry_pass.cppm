@@ -96,8 +96,7 @@ private:
     std::optional<DepthTile> m_tile;
     render_graph::ResourceId m_cameraData;
     std::optional<render_graph::ResourceId> m_previousModels; // The G-buffer technique's
-    std::uint32_t m_previousModelCapacity{ initialPreviousModelCapacity };
-    std::vector<math::Float3x4> m_previousModelRows; // This frame's "PreviousModels", kept to reuse its memory
+    std::vector<math::Float3x4> m_previousModelRows;          // This frame's "PreviousModels", kept to reuse its memory
     RenderSystems m_renderSystems;
     bool m_hadCamera{ false };
 };

@@ -1,6 +1,7 @@
 export module aegis.render_passes:pass_settings;
 import std;
 import aegis.reflect;
+import aegis.render_graph;
 import :ambient_occlusion;
 import :gpu_driven;
 import :gpu_types;
@@ -45,4 +46,21 @@ struct RenderSettings
 /// @brief Whether passSettingsTypes registered every type: its registration's first error, or else the registry's
 ///        TypeRegistry::validate. The engine checks it once at startup, before a pass reads the registry.
 [[nodiscard]] auto validatePassSettingsTypes() -> std::expected<void, reflect::Error>;
+}
+
+export namespace aegis::render_passes::detail
+{
+/// @brief The PassSettings of 'object', an instance of 'type', which passSettingsTypes registers (asserted).
+[[nodiscard]] auto passSettings(std::type_index type, void* object) -> render_graph::PassSettings;
+}
+
+export namespace aegis::render_passes
+{
+/// @brief What a pass's RenderPass::settings returns for its settings object 'settings', whose type passSettingsTypes
+///        registers (asserted).
+template<typename Settings>
+[[nodiscard]] auto passSettingsOf(Settings& settings) -> render_graph::PassSettings
+{
+    return detail::passSettings(std::type_index{ typeid(Settings) }, &settings);
+}
 }
