@@ -127,13 +127,10 @@ struct InstanceMember
     std::uint64_t localId{ 0 };
 };
 
-// A holder whose scene was still pending when it was instantiated (a model file's scene, requested in the background):
-// it has none of the instance's entities yet, and placePendingInstances creates them once the scene has published. Not
-// registered, so saving leaves it out (a save game keeps it as "pending"); instantiating the saved holder again marks it
-// again while the scene is pending.
-struct PendingInstance
-{
-};
+// The tag of a holder whose scene was still pending when it was instantiated (a model file's scene, requested in the
+// background); placePendingInstances creates its entities once the scene has published. It lives in aegis.world, so
+// the systems that read the hierarchy (animation) can wait for it.
+using PendingInstance = aegis::PendingInstance;
 
 // Registers SceneInstance with world::registerComponent, so scene files can hold instances.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
