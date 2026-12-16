@@ -57,4 +57,51 @@ struct Lookup
 /// @brief AEGIS_CACHE_DIR if it is set: then a game's project keeps its import cache there too, so checkouts of one
 ///        project can share it.
 [[nodiscard]] auto cacheOverride() -> const std::optional<std::filesystem::path>&;
+
+/// @brief The folders of the user's account a shipped game writes to, instead of its project's `.aegis/saved`
+///        (docs/asset-system.md, "Project layout").
+enum class UserFolder
+{
+    Data,  ///< What the player keeps: save games
+    State, ///< What the game keeps for itself: logs
+    Cache, ///< What can be rebuilt: the pipeline cache
+};
+
+/// @brief The rules that place a UserFolder.
+enum class FolderConvention
+{
+    Windows, ///< %APPDATA% for data, %LOCALAPPDATA% for state and cache
+    Xdg,     ///< $XDG_DATA_HOME, $XDG_STATE_HOME and $XDG_CACHE_HOME, else their defaults under $HOME
+};
+
+/// @brief The convention of the platform the engine is built for.
+inline constexpr FolderConvention nativeFolderConvention{
+#ifdef _WIN32
+    FolderConvention::Windows
+#else
+    FolderConvention::Xdg
+#endif
+};
+
+/// @brief Reads one environment variable: its value, or empty when it is unset or empty.
+using Environment = std::function<std::filesystem::path(std::string_view name)>;
+
+/// @brief The folder 'kind' of 'game' by 'convention', reading the variables through 'environment':
+///        Windows: `%APPDATA%\<game>` for data, `%LOCALAPPDATA%\<game>` for state and cache;
+///        Xdg: `$XDG_DATA_HOME/<game>` (else `$HOME/.local/share/<game>`), `$XDG_STATE_HOME/<game>`
+///        (else `$HOME/.local/state/<game>`) and `$XDG_CACHE_HOME/<game>` (else `$HOME/.cache/<game>`).
+///        Nothing is created: each folder is made on its first write.
+/// @return An error naming the variables that are missing, or for an empty 'game'.
+[[nodiscard]] auto userFolder(UserFolder kind, std::string_view game, const Environment& environment,
+    FolderConvention convention = nativeFolderConvention) -> std::expected<std::filesystem::path, std::string>;
+
+/// @brief Where a shipped 'game' (GameModule::name) keeps its save games: userFolder(UserFolder::Data) by this
+///        process's environment.
+[[nodiscard]] auto userData(std::string_view game) -> std::expected<std::filesystem::path, std::string>;
+
+/// @brief Where a shipped 'game' keeps its logs: userFolder(UserFolder::State) by this process's environment.
+[[nodiscard]] auto userState(std::string_view game) -> std::expected<std::filesystem::path, std::string>;
+
+/// @brief Where a shipped 'game' keeps its pipeline cache: userFolder(UserFolder::Cache) by this process's environment.
+[[nodiscard]] auto userCache(std::string_view game) -> std::expected<std::filesystem::path, std::string>;
 }

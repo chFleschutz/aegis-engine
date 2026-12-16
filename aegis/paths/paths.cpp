@@ -178,4 +178,69 @@ auto cacheOverride() -> const std::optional<std::filesystem::path>&
     static const auto dir = fromEnvironment("AEGIS_CACHE_DIR");
     return dir;
 }
+
+auto userFolder(UserFolder kind, std::string_view game, const Environment& environment, FolderConvention convention)
+    -> std::expected<std::filesystem::path, std::string>
+{
+    if (game.empty())
+        return std::unexpected{ std::string{ "No game name to name its folder after" } };
+    const std::filesystem::path name{ std::u8string{ game.begin(), game.end() } }; // UTF-8, as the compile definitions
+
+    if (convention == FolderConvention::Windows)
+    {
+        const std::string_view variable = kind == UserFolder::Data ? "APPDATA" : "LOCALAPPDATA";
+        if (auto base = environment(variable); !base.empty())
+            return base / name;
+        return std::unexpected{ std::format("%{}% is not set", variable) };
+    }
+
+    struct Rule
+    {
+        std::string_view variable;
+        std::filesystem::path underHome;
+    };
+    const auto rule = [kind] {
+        switch (kind)
+        {
+        case UserFolder::Data:
+            return Rule{ "XDG_DATA_HOME", std::filesystem::path{ ".local" } / "share" };
+        case UserFolder::State:
+            return Rule{ "XDG_STATE_HOME", std::filesystem::path{ ".local" } / "state" };
+        case UserFolder::Cache:
+            return Rule{ "XDG_CACHE_HOME", std::filesystem::path{ ".cache" } };
+        }
+        std::unreachable();
+    }();
+    if (auto base = environment(rule.variable); !base.empty())
+        return base / name;
+    if (auto home = environment("HOME"); !home.empty())
+        return home / rule.underHome / name;
+    return std::unexpected{ std::format("Neither ${} nor $HOME is set", rule.variable) };
+}
+
+namespace
+{
+auto userFolderOfProcess(UserFolder kind, std::string_view game) -> std::expected<std::filesystem::path, std::string>
+{
+    const auto environment = [](std::string_view name) {
+        return fromEnvironment(std::string{ name }.c_str()).value_or(std::filesystem::path{});
+    };
+    return userFolder(kind, game, environment);
+}
+}
+
+auto userData(std::string_view game) -> std::expected<std::filesystem::path, std::string>
+{
+    return userFolderOfProcess(UserFolder::Data, game);
+}
+
+auto userState(std::string_view game) -> std::expected<std::filesystem::path, std::string>
+{
+    return userFolderOfProcess(UserFolder::State, game);
+}
+
+auto userCache(std::string_view game) -> std::expected<std::filesystem::path, std::string>
+{
+    return userFolderOfProcess(UserFolder::Cache, game);
+}
 }
