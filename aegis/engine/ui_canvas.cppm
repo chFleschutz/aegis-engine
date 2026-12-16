@@ -75,6 +75,25 @@ private:
     Instance m_instance;
 };
 
+/// @brief Which canvases of a world the engine lays out and draws (Shell::shownCanvases): what a shell shows, apart
+///        from the canvases' own 'visible', which it never changes.
+struct CanvasFilter
+{
+    enum class Kind
+    {
+        All,  ///< The visible canvases
+        None, ///< No canvas
+        Only, ///< The canvas of 'only', even while its 'visible' is false, and no other
+    };
+
+    Kind kind{ Kind::All };
+    /// @brief Only: the entity whose UiCanvas draws.
+    world::Entity only;
+
+    /// @brief Whether the canvas of 'entity', whose 'visible' is 'visible', draws.
+    [[nodiscard]] auto shows(world::Entity entity, bool visible) const -> bool;
+};
+
 /// @brief A Button of a canvas was pressed (ui::ControlEventKind::Pressed): a world event, which scripts read in the
 ///        update after the one the canvas system emitted it in (ScriptContext::events). A script finds the control
 ///        through the canvas: `registry.get<UiCanvas>(event.canvas).tree()->find(event.path)`.

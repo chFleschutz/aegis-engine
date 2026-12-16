@@ -21,9 +21,10 @@ export namespace aegis::editor
 ///        gizmo below them, and the stats box below that while it is on; none of them in the game view. The "Show UI" tool button
 ///        hides the game's canvases in edit mode (showsCanvases); in play mode they always show.
 ///        In UI mode (edit mode only) the viewport edits the controls of one UI document on the canvas of the edit world that
-///        shows it, instead of entities: a click picks the control under the cursor (pickControl), outlines mark the hovered
-///        and the selected controls, and dragging a selected control or the active one's handles moves or resizes them,
-///        each drag one undo entry; a control type dragged from the UI Document panel's Add list lands where it is dropped,
+///        shows it, instead of entities; that canvas is the only one drawn, even one that is hidden (uiModeCanvas). A click
+///        picks the control under the cursor (pickControl), outlines mark the hovered and the selected controls, and
+///        dragging a selected control or the active one's handles moves or resizes them, each drag one undo entry; a
+///        control type dragged from the UI Document panel's Add list lands where it is dropped,
 ///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
 ///        moves. EditorShell owns it.
 class Viewport
@@ -99,6 +100,9 @@ public:
     [[nodiscard]] auto uiMode() const -> bool { return m_uiMode.has_value(); }
     /// @brief The asset ID of the UI document UI mode edits; 0 outside UI mode.
     [[nodiscard]] auto uiModeDocument() const -> std::uint64_t { return m_uiMode ? m_uiMode->document : 0; }
+    /// @brief The entity of the edit world whose canvas UI mode edits: the only canvas that draws in UI mode, even while
+    ///        it is hidden (EditorShell::shownCanvases). None outside UI mode, or once the entity or its UiCanvas is gone.
+    [[nodiscard]] auto uiModeCanvas(const EditorContext& editor) const -> world::Entity;
 
 private:
     enum class GizmoMode

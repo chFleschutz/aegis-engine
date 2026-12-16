@@ -331,4 +331,24 @@ TEST_SUITE("engine canvas input")
         CHECK(frame.shiftDown);
         CHECK(frame.keysPressed == ui::InputKey::Enter);
     }
+
+    TEST_CASE("a canvas filter draws the visible canvases, none or only its canvas even when hidden")
+    {
+        const CanvasFilter all;
+        CHECK(all.shows(entity(1), true));
+        CHECK_FALSE(all.shows(entity(1), false));
+        CHECK(GameShell{}.shownCanvases().kind == CanvasFilter::Kind::All);
+
+        const CanvasFilter none{ .kind = CanvasFilter::Kind::None };
+        CHECK_FALSE(none.shows(entity(1), true));
+
+        const CanvasFilter only{ .kind = CanvasFilter::Kind::Only, .only = entity(2) };
+        CHECK(only.shows(entity(2), false));
+        CHECK(only.shows(entity(2), true));
+        CHECK_FALSE(only.shows(entity(1), true));
+        // Only with no entity (the edited canvas is gone) draws nothing
+        const CanvasFilter gone{ .kind = CanvasFilter::Kind::Only };
+        CHECK_FALSE(gone.shows(world::Entity{}, true));
+        CHECK_FALSE(gone.shows(entity(1), true));
+    }
 }

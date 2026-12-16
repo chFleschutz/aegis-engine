@@ -78,6 +78,20 @@ void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& typ
 }
 }
 
+auto CanvasFilter::shows(world::Entity entity, bool visible) const -> bool
+{
+    switch (kind)
+    {
+    case Kind::All:
+        return visible;
+    case Kind::None:
+        return false;
+    case Kind::Only:
+        return entity && entity == only;
+    }
+    return false;
+}
+
 auto controlPath(const ui::Control& control) -> std::string
 {
     std::vector<const std::string*> names;

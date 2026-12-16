@@ -236,10 +236,12 @@ void EditorShell::onShutdown()
         m_statisticsCheck->onShutdown();
     if (m_editUiAsset && !m_editUiFailed)
     {
-        if (m_viewport.uiModeDocument() == *m_editUiAsset)
-            log::info("Editor UI check passed: '{}' was edited in UI mode until the run ended", m_editUi);
-        else
+        if (m_viewport.uiModeDocument() != *m_editUiAsset)
             log::error("Editor UI check failed: UI mode on '{}' was left before the run ended", m_editUi);
+        else if (!uiModeCanvasLaidOut())
+            log::error("Editor UI check failed: the canvas UI mode edits '{}' on was never laid out, so it was not drawn", m_editUi);
+        else
+            log::info("Editor UI check passed: '{}' was edited in UI mode on its drawn canvas until the run ended", m_editUi);
     }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
@@ -282,9 +284,15 @@ auto EditorShell::gameCursor() const -> std::optional<math::Float2>
     return m_viewport.givesInputToGame() ? m_viewport.viewCursor() : std::nullopt;
 }
 
-auto EditorShell::showsCanvases() const -> bool
+auto EditorShell::shownCanvases() const -> CanvasFilter
 {
-    return m_context.playing() || m_viewport.showsCanvases();
+    if (m_context.playing())
+        return {};
+    if (m_viewport.uiMode())
+        return { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_context) };
+    if (!m_viewport.showsCanvases())
+        return { .kind = CanvasFilter::Kind::None };
+    return {};
 }
 
 void EditorShell::onFrame(FrameContext& frame)
@@ -958,6 +966,15 @@ auto EditorShell::requestEditUi(FrameContext& frame) -> bool
     m_editUiAsset = id->value;
     m_context.requestOpenUiDocument(id->value);
     return true;
+}
+
+auto EditorShell::uiModeCanvasLaidOut() const -> bool
+{
+    const auto entity = m_viewport.uiModeCanvas(m_context);
+    if (!entity)
+        return false;
+    const auto* tree = m_context.editWorld()->registry().get<UiCanvas>(entity).tree();
+    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
 }
 
 void EditorShell::selectByName(std::string_view name)
