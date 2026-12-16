@@ -32,8 +32,8 @@ it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside 
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
 `--dump-asset` are refused), falls back to no folder of the build or source tree, keeps no pipeline
 cache and can't save games until it gets a user data folder (#749), and opens no console on
-Windows. Its shaders come from `shaders/` beside it or `AEGIS_SHADER_DIR`; the install (#751) lays
-the folder out. `<Name>-Editor` and `aegis-test` build too and still link the importers, since the
+Windows. Its shaders come from `shaders/` beside it or `AEGIS_SHADER_DIR`; the install lays the
+folder out ("Shipping a game" below). `<Name>-Editor` and `aegis-test` build too and still link the importers, since the
 cook runs the editor on the project; like every Shipping target they keep no pipeline cache and
 save no games. Release still runs on loose content, so release builds are tested without a cook.
 
@@ -47,6 +47,29 @@ build\windows-clang-shipping\games\examples\Examples.exe --scene scenes/gameplay
 `ctest --preset windows-clang-shipping` hands the tests the build and source folders through the
 environment (the test preset's `environment`), since a Shipping build has none compiled in. Shipping
 is single-config only: a multi-config generator offers Debug, Development and Release.
+
+## Shipping a game
+
+`cmake --install` of a Shipping build lays out each game as a folder that runs on any machine with a
+Vulkan driver, without the source or build tree, the cache or the SDK. The `*-shipping` presets
+install into `build/export/<preset>/`:
+
+```
+cmake --preset windows-clang-shipping
+cmake --build --preset windows-clang-shipping
+cmake --install build/windows-clang-shipping
+build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gameplay.scene
+```
+
+Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
+DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
+shaders in `shaders/`; copy or archive it as it is. Nothing else installs: the subprojects under
+`external/` have their install rules turned off, and installing another build type installs
+nothing. A shipped game writes its saves and logs to the user's folders (#749), never beside itself.
+A game outside this repository gets the same rules: it builds the engine as a subproject
+([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
+installs with its own preset's `CMAKE_INSTALL_PREFIX`. There is no archive or installer yet (no
+CPack).
 
 ## The samples submodule
 
