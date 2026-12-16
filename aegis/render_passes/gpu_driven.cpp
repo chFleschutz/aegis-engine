@@ -520,8 +520,9 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
     const bool hasCamera = m_scene.current().camera(m_view).has_value();
     if (second && !hasCamera)
         return;
-    // A cascade past the light's count: its layer of the shadow map doesn't exist, and the view has no camera.
-    if (!GeometryPass::hasDepthLayer(pool, m_tile, m_depth))
+    // A cascade past the light's count, or a tile of a 1x1 atlas: its layer or tile doesn't exist, and the view has no
+    // camera.
+    if (!GeometryPass::hasDepthTile(pool, m_tile, m_depth))
         return;
 
     std::vector<rhi::Attachment> colorAttachments;

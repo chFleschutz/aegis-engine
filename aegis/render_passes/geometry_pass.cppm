@@ -14,7 +14,8 @@ export namespace aegis::render_passes
 /// @brief Where a depth-only geometry pass draws instead of a "Depth" of its own: a tile or a layer of a depth texture
 ///        another pass creates, such as a spot or point shadow view's tile of "ShadowAtlas" or a cascade's layer of
 ///        "<view>/DirectionalShadowMap". The pass clears and draws only the tile, in the layer. A layer the texture
-///        doesn't have (FrameGraph::resizeTexture left fewer) is not drawn: the pass records nothing.
+///        doesn't have (FrameGraph::resizeTexture left fewer), or a rect outside its extent (a 1x1 "ShadowAtlas",
+///        shadowAtlasSize), is not drawn: the pass records nothing.
 struct DepthTile
 {
     std::string texture;                // Its name, found as addReference finds it
@@ -63,9 +64,9 @@ public:
     static auto declareDepth(render_graph::ResourceDeclarations& declarations, const std::optional<DepthTile>& tile = std::nullopt) -> render_graph::ResourceId;
     /// @brief The rendering area of a depth target: the tile, or all of 'extent'.
     [[nodiscard]] static auto depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D extent) -> rhi::Rect2D;
-    /// @brief Whether the depth target 'depth' (declareDepth's) has the tile's layer: false for a layer past the
-    ///        texture's current count, which a pass then doesn't draw.
-    [[nodiscard]] static auto hasDepthLayer(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile,
+    /// @brief Whether the depth target 'depth' (declareDepth's) has the tile: false for a layer past the texture's
+    ///        current count or a rect outside its current extent, which a pass then doesn't draw.
+    [[nodiscard]] static auto hasDepthTile(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile,
         render_graph::ResourceId depth) -> bool;
 
     template<typename T, typename... Args>
@@ -101,8 +102,9 @@ private:
     bool m_hadCamera{ false };
 };
 
-/// @brief Adds the callback pass "Shadow Atlas", which creates "ShadowAtlas" (shadowAtlasExtent,
-///        GeometryPass::depthFormat) and clears it, before the spot and point shadow views draw their tiles into it (DepthTile).
+/// @brief Adds the callback pass "Shadow Atlas", which creates "ShadowAtlas" (shadowAtlasExtent until no shadow view
+///        uses it and it is resized, shadowAtlasSize; GeometryPass::depthFormat) and clears it, before the spot and point
+///        shadow views draw their tiles into it (DepthTile).
 auto addShadowAtlasPass(render_graph::GraphBuilder& graph) -> void;
 
 /// @brief Adds the callback pass "Directional Shadow Map", which creates the view's "DirectionalShadowMap"

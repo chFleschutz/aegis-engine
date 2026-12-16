@@ -86,6 +86,8 @@ struct Options
                                 // (see SceneShell::checkCulling and checkOcclusion; that needs 45 frames)
     bool cascades{ false };     // With --scene: remove the directional light, give it back with one cascade, then raise its
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
+    bool shadowAtlas{ false };  // With --scene: turn the spot light's castsShadows off, then the point light's on and off, and
+                                // check "ShadowAtlas" is full only while one casts (see SceneShell::checkShadowAtlas)
     bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
                                 // assets, and load the scene again at two thirds (see SceneShell::checkUnload)
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the

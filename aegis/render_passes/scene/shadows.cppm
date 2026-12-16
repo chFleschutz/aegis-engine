@@ -91,6 +91,12 @@ struct ShadowMapSize
 ///        1x1 layer without a light. The cascades past the light's count have no layer, so they cost no memory.
 [[nodiscard]] auto directionalShadowMapSize(const std::optional<FrameScene::DirectionalLight>& light) -> ShadowMapSize;
 
+/// @brief The extent "ShadowAtlas" needs for 'scene', whose shadow views fitShadowViews gave their cameras:
+///        shadowAtlasExtent when any spot or point shadow view has a camera, else 1x1. The tiles keep their places
+///        (shadowAtlasTile), so it is all or nothing; without a camera the shadow views' passes draw nothing, and so
+///        no tile is used.
+[[nodiscard]] auto shadowAtlasSize(const FrameScene& scene) -> rhi::Extent2D;
+
 /// @brief The camera of a directional light's shadow view for the slice of 'camera' between 'near' and 'far' meters
 ///        along its axis (a cascade's, shadowCascadeSplits), with a shadow map of 'extent': an orthographic projection
 ///        looking along the light that covers the bounding sphere of that slice of the camera's frustum, and reaches
