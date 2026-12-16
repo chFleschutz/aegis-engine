@@ -7,7 +7,8 @@ import aegis.reflect;
 
 export namespace aegis::animation
 {
-/// @brief A joint's local transform in its parent joint's space (or the Pose entity's, for a root joint)
+/// @brief A joint's local transform in its parent joint's space after the joint's parent offset (assets::Joint::parentOffset),
+///        or in the Pose entity's space for a root joint
 struct JointTransform
 {
     math::Float3 translation{ 0.0f };
@@ -27,7 +28,8 @@ struct Pose
 
     /// @brief Each joint's local transform, in Skeleton::joints order
     std::vector<JointTransform> joints;
-    /// @brief Each joint's matrix in the Pose entity's space: its parent's matrix times its local transform's
+    /// @brief Each joint's matrix in the Pose entity's space: its parent's matrix times its parent offset times its local
+    ///        transform's
     std::vector<math::Float4x4> matrices;
     /// @brief The matrices of the update before, for motion vectors (the same as 'matrices' after a rebuild)
     std::vector<math::Float4x4> previousMatrices;
