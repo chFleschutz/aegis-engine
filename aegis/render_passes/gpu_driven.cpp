@@ -79,7 +79,7 @@ namespace detail
 auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
     std::size_t entrySize) -> std::expected<bool, render_graph::Error>
 {
-    const auto grown = grownCapacity(capacity, required);
+    const auto grown = render_graph::detail::grownCapacity(capacity, required);
     if (grown == capacity)
         return false;
     if (auto resized = pool.resizeBuffer(buffer, entrySize * grown); !resized)

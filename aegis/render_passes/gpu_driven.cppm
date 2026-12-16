@@ -13,18 +13,8 @@ import aegis.math;
 
 export namespace aegis::render_passes::detail
 {
-/// @brief The capacity a growable buffer moves to so that 'required' entries fit: 'current' when they
-///        already do, else the next power of two (or 'required' itself beyond 2^31). Never shrinks.
-[[nodiscard]] constexpr auto grownCapacity(std::uint32_t current, std::uint32_t required) noexcept -> std::uint32_t
-{
-    if (required <= current)
-        return current;
-    constexpr std::uint32_t largestPowerOfTwo{ 1u << 31 };
-    return required > largestPowerOfTwo ? required : std::bit_ceil(required);
-}
-
 /// @brief Grows 'buffer', which holds 'capacity' entries of 'entrySize' bytes, until 'required' entries fit
-///        (grownCapacity); its contents are not kept. For a pass's prepare: execute then records into a buffer
+///        (render_graph::detail::grownCapacity); its contents are not kept. For a pass's prepare: execute then records into a buffer
 ///        that holds the frame.
 /// @return Whether the buffer grew, or the pool's error with the sizes; the old buffer and 'capacity' stay then.
 [[nodiscard]] auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
