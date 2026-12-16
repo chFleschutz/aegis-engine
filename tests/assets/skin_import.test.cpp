@@ -4,6 +4,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 import aegis.core;
 import aegis.math;
 

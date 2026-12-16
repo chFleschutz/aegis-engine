@@ -330,7 +330,7 @@ auto runUi([[maybe_unused]] const Options& options) -> int
 #ifdef AEGIS_TEST_EXAMPLES
     std::vector<std::string> errors;
     {
-        auto engine = Engine::create({
+        auto engine = createTestEngine({
             .title = "aegis-test",
             .width = uiExtent.x,
             .height = uiExtent.y,

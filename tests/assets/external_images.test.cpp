@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 import aegis.core;
 
 using namespace aegis;
@@ -41,7 +42,7 @@ struct TempRoot
 
     [[nodiscard]] auto scan() const -> std::unique_ptr<ProjectStore>
     {
-        auto store = ProjectStore::open({ .scan = { .roots = { { path } } } });
+        auto store = ProjectStore::open({ .scan = { .roots = { { path } } }, .importer = &assets::importer() });
         REQUIRE(store);
         return std::move(*store);
     }

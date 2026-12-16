@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.asset_library.gpu;
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.math;
 import aegis.paths;
 import aegis.render_graph;
@@ -83,7 +84,7 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
     // The engine cube, for its material.
-    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
+    auto cube = loadModel({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
     const auto material = cube->meshes.at(0).primitives.at(0).material.shared();

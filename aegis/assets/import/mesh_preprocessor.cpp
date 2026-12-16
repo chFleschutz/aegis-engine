@@ -2,8 +2,9 @@ module;
 #include <meshoptimizer.h>
 #include <mikktspace.h>
 
-module aegis.assets.data;
+module aegis.assets.importers;
 import std;
+import aegis.assets.data;
 import aegis.math;
 
 namespace aegis::assets

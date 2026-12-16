@@ -3,8 +3,9 @@ module;
 #include <fastgltf/tools.hpp>
 #include <fastgltf/types.hpp>
 
-module aegis.assets.data;
+module aegis.assets.importers;
 import std;
+import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 

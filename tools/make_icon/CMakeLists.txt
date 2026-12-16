@@ -4,4 +4,4 @@
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
 add_executable(aegis-make-icon make_icon.cpp)
-target_link_libraries(aegis-make-icon PRIVATE stb)
+target_link_libraries(aegis-make-icon PRIVATE stb-image)

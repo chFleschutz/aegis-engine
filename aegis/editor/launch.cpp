@@ -6,10 +6,11 @@ import aegis.engine;
 
 namespace aegis::editor
 {
-auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject) -> int
+auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int
 {
     EditorShell* shell = nullptr; // The engine owns it once created
-    return launchGame(game, argc, argv, configuredProject,
+    return launchGame(game, argc, argv, configuredProject, importer,
         {
             .overview = std::format("The editor of {}: opens, edits and saves the scene files of its project.", game.name),
             .shellOptions = optionsHelp,
@@ -21,6 +22,8 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
             },
             // The editor's scene document owns the current scene
             .onStartupScene = [&shell](assets::AssetId scene) { shell->setStartupScene(scene); },
+            // The editor flavor always links the importers, which a cook needs for what the import cache lacks
+            .cook = true,
         });
 }
 }

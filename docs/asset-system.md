@@ -60,11 +60,26 @@ my_game/
 │  ├─ cache/                      import cache and index; safe to delete at any time
 │  ├─ editor/                     per-user editor state (imgui.ini, cameras; see editor.md)
 │  └─ saved/                      what development runs write: save games, logs, screenshots
-├─ build/                         CMake build trees and exports (build/export/<platform>/)
+├─ build/                         CMake build trees and exports (build/export/<preset>/<Name>/)
 ├─ .gitignore                     /.aegis/  /build/  /CMakeUserPresets.json
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
 ```
 
+- **A shipped game writes to the user's folders, not to `.aegis/saved/`:** it has no project folder.
+  Each folder is named after the game's target (`GameModule::name`, `Examples`), so renaming the
+  project file's display `name` orphans nothing, and is made on its first write (`paths::userData`,
+  `paths::userState`, `paths::userCache`):
+
+  | What           | Windows                            | Linux (default)                                                      |
+  | -------------- | ---------------------------------- | -------------------------------------------------------------------- |
+  | save games     | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
+  | log            | `%LOCALAPPDATA%\<game>\logs\`      | `$XDG_STATE_HOME/<game>/logs/` (`~/.local/state/<game>/logs/`)       |
+  | pipeline cache | `%LOCALAPPDATA%\<game>\pipelines\` | `$XDG_CACHE_HOME/<game>/pipelines/` (`~/.cache/<game>/pipelines/`)   |
+
+  The log, `<game>.log`, holds the last run's messages, which also go to stderr; the run before is
+  kept as `<game>.previous.log`. Without a folder's variable (or `HOME`) the game logs that and runs
+  without what goes there. Development runs (Debug, Development, Release) keep `.aegis/saved/`,
+  stderr and `paths::cache()/pipelines`.
 - **The engine owns only these names.** Any other file or folder at the root (`docs/`, `tools/`,
   `tests/`, `screenshots/`, `README.md`) is the user's; the engine never scans, writes or deletes
   it. Unlisted names stay free; a reserved name is not created until it is used.
@@ -97,15 +112,18 @@ my_game/
 
   `src/` is optional in the format: a content-only project (once scripting exists) runs on a
   prebuilt player.
-- **The engine is a subproject** (a submodule at `engine/`, `FetchContent` or `AEGIS_ENGINE_DIR`).
-  The editor links the game module ([`0007-engine-hosts-the-game.md`](adr/0007-engine-hosts-the-game.md)), so a prebuilt, installed editor can't load a game's types
-  until game modules are DLLs, and an installed package of C++ modules makes the consumer rebuild
-  their BMIs anyway. A submodule also pins the exact engine version; `project.aegis`'s engine
-  version becomes a check. An installed package (`find_package(Aegis)`, defining the same
-  `Aegis::Engine`) can come with DLL game modules; this answers #134's question for now.
+- **The engine is a subproject** (a submodule at `engine/`, `FetchContent` or `AEGIS_ENGINE_DIR`;
+  [`0019-engine-is-a-subproject.md`](adr/0019-engine-is-a-subproject.md)). The editor links the
+  game module ([`0007-engine-hosts-the-game.md`](adr/0007-engine-hosts-the-game.md)), so a prebuilt,
+  installed editor can't load a game's types until game modules are DLLs, and an installed package
+  of C++ modules makes the consumer rebuild their BMIs anyway. A submodule also pins the exact
+  engine version; `project.aegis`'s engine version becomes a check. An installed package
+  (`find_package(Aegis)`, defining the same `Aegis::Engine`) can come with DLL game modules. The
+  export is `cmake --install` of a Shipping build: one folder per game under
+  `build/export/<preset>/` (`games/README.md`, "Shipping a game").
 - **`.aegis/` is everything local:** `cache/` is regenerated and "clear cache" deletes only it;
   `editor/` and `saved/` aren't disposable, so they live beside it. A shipped game writes to the
-  user's data folder instead (#134, #168).
+  user's folders instead (see the shipped game's folders above).
 - **The template's `.gitattributes`** keeps the files the editor writes LF on every platform, so
   sidecars and scenes don't show line-ending diffs on Windows, and lists binary content for Git LFS,
   the normal choice for a game project (not chosen for the engine repository, see below).
@@ -479,7 +497,14 @@ from `shaders/`), C++ scripts (attached by registered name).
 
 ## Code structure
 
-- **Import** (CPU, no rhi, no scene): source bytes → `ImageData`, `ModelData`. Tested with doctest.
+- **Import** (CPU, no rhi, no scene): source bytes → `ImageData`, `ModelData`, `TextureData`. Tested with doctest.
+  The decoders are a library of their own, `aegis-assets-import` (module `aegis.assets.importers`,
+  `aegis/assets/import/`): glTF and OBJ import, image decoding, mesh preprocessing and CPU mips, the only target
+  that links fastgltf, tinyobjloader, stb_image, meshoptimizer and MikkTSpace (`tools/check-confined-uses.sh`).
+  The import cache reaches them through one seam, **`assets::Importer`** (`aegis.assets.data`'s `:importer`:
+  `importModel` and `importTexture`), whose one implementation is `assets::importer()`. Everything else, the
+  data types they produce included, stays in `aegis-assets-data`, so a shipped game, which passes no importer,
+  links no decoder.
 - **Database** (CPU, development builds): scans the project and engine content, owns sidecars, the
   index and the import cache.
 - **Store** (`assets::AssetStore`, `aegis.assets.data`): where the library finds an asset by ID and reads
@@ -488,6 +513,17 @@ from `shaders/`), C++ scripts (attached by registered name).
 - **Library** (`AssetLibrary`, runtime): `load<T>(AssetId)` → `AssetRef<T>`, deduplicated by ID,
   creating GPU objects from imported data. It reads every asset through its store: the project
   (importing on a miss) or, in a shipped game, the pak.
+- **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
+  (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
+  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `createEngine` give it
+  `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
+  runtime flavor of a Shipping build: `LaunchFlavor::shipped`). The importer is a
+  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`
+  (null in a shipped game, which links no importer),
+  which hand it to `openProjectStore` (a `ProjectStore` or `ImportCache` without one fails a miss with
+  `FileNotFound`); the game's code never chooses it. The launcher also reads the project file and hands it over
+  parsed (`AppDesc::projectFile`), so the engine reads no file of its own; `--dump-asset` opens its own read-only
+  `ProjectStore`, without an importer, in the launcher.
 
 **`AssetRef<T>`**, not `AssetHandle` (`…Handle` means a pooled rhi resource): the ID plus a shared
 slot `{state, T}`, pending, ready or failed. The serializer writes only the ID, and the cook step finds
@@ -510,7 +546,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Where things live:** `aegis::AssetLibrary` (`aegis/asset_library/asset_library.*`, target
   `aegis-asset-library`) loads assets by `AssetId` and caches them by ID; components store
   `AssetRef<T>` (`MeshRenderer`, `Sky`). It finds and reads assets through its `assets::AssetStore`
-  (`AssetLibrary::store()`), by default the development store (`assets::ProjectStore`, `AssetLibrary::projectStore()`),
+  (`AssetLibrary::store()`), in development the one `openProjectStore` opens (`assets::ProjectStore`, `AssetLibrary::projectStore()`),
   whose `assets::AssetDatabase` scans two roots: the project content (`paths::projectContent`, the samples for now, the
   only project folder scanned; dot-files and dot-folders are skipped; `AssetStore::projectRoot`) and the engine content
   (named in code as `assets::engine::white`, ...; `AssetStore::engineRoot`). Nothing but the development store and the
@@ -518,7 +554,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   (`AssetStore::read`), the material templates by their IDs (`loadEngineTemplates`), and the UI's default font is the
   engine's font asset (`assets::engine::defaultFont`), which the engine gives `ui::ControlTree::setDefaultFont`. The
   editor's operations (rescan, `addFile`, a model's new parts, sidecar writes, a model's dependencies for hot reload,
-  `--dump-asset`'s `ProjectStore::dump`) are the development store's: with another store (`AssetLibrary::create(store)`)
+  `--dump-asset`'s `ProjectStore::dump`) are the development store's: with another store
   `projectStore()` is null, `rescan` and `addFile` fail with `Unsupported`, and the rest do nothing.
 - **Asset types and their loaders:** each asset type (a C++ type with `static constexpr std::string_view
   assetType`) loads through the asset loader registered for it in the library's `AssetCache`
@@ -540,7 +576,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of
   their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below.
-- **Requests:** `AssetLibrary::request<T>(id)` returns at once; `AssetLibrary::Desc::jobs` (a `core::JobSystem`,
+- **Requests:** `AssetLibrary::request<T>(id)` returns at once; the `jobs` `AssetLibrary::create` takes (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
   unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
   runs on the main thread: it takes copies of what the CPU work reads from the database and gives an `AssetJob`, whose
@@ -628,17 +664,20 @@ slot; a **request** returns at once and the asset is **published** into its slot
   (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF: a reload loads
   synchronously.
   `aegis-test --hot-reload` checks it on a temporary project.
-- **Testing it:** `AssetLibrary::create(sources)` makes a library with no device: scene files, audio clips and a
-  game's types load as usual, the GPU types fail with no fallback. `AssetLibrary::create(store)` makes one on another
-  store (the tests' `MemoryStore`). `tests/asset_library/asset_library.test.cpp`
+- **Testing it:** `AssetLibrary::create(store)` makes a library with no device, on the development store
+  (`openProjectStore(sources, &assets::importer())`) or another (the tests' `MemoryStore`): scene files, audio clips and a game's types load
+  as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`
   covers each operation through it on temporary projects; what needs a device (the GPU types' loads,
   `createMaterial`, `copyMaterial`) is `aegis-test`'s `verifyAssetLibrary`. Logic of a GPU loader that needs no device
   goes into an `aegis::detail` function of its own partition (`:model_parts`, `:material_file`) with its own tests.
-- **Two modules, two targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
-  the CPU side: IDs, the asset store and the development store, the database, sidecars, importers, the import cache, material template files, the loaded
-  `Model` and their data. It imports `aegis.rhi.types` (target `aegis-rhi-types`), never `aegis.rhi`, so rhi
-  edits don't rebuild it and it links no GPU library. `aegis.assets` (`aegis/assets/`, `aegis-assets`)
-  re-exports it and adds what needs a device (`Texture`, `StaticMesh`, `Material`, the loader). New code that
+- **Three modules, three targets:** `aegis.assets.data` (`aegis/assets/data/`, target `aegis-assets-data`) is
+  the CPU side: IDs, the asset store and the development store, the database, sidecars, the `Importer` interface,
+  the import cache, the pak, material template files, the loaded `Model` and their data.
+  `aegis.assets.importers` (`aegis/assets/import/`, `aegis-assets-import`) holds the decoders behind `Importer`;
+  the launchers, the tests and `aegis-test` (whose `tests/device/loaders.cpp` loads models, textures and
+  environments by path) link it. Neither imports `aegis.rhi`, only `aegis.rhi.types` (target `aegis-rhi-types`), so
+  rhi edits don't rebuild them and they link no GPU library. `aegis.assets` (`aegis/assets/`, `aegis-assets`)
+  re-exports `aegis.assets.data` and adds what needs a device (`Texture`, `StaticMesh`, `Material`, the loader). New code that
   needs no device goes in `data/`.
 - **Naming GPU assets without the GPU:** `aegis.assets.data` declares `StaticMesh`, `Material`, `Texture` and
   `Environment` (`:asset_types`, `extern "C++"`, see `docs/agent-notes.md`), so the world's components, scene
@@ -691,7 +730,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
-  (`AssetLibrary::Desc::jobs`): its embedded images decode in jobs and its primitives' meshes are
+  (the `jobs` `AssetLibrary::create` takes): its embedded images decode in jobs and its primitives' meshes are
   preprocessed with `parallelFor`. The results are put together in import order and the entry is
   written on the calling thread, byte for byte what a sequential import writes; without a job system
   the import runs on the calling thread.
@@ -710,9 +749,14 @@ slot; a **request** returns at once and the asset is **published** into its slot
   of reimport is a file: its parts are matched by key, matched parts' slots get the new contents,
   removed parts fall back and new parts are added (hot reload, #143). The manifest maps a changed
   `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
-- **Cook** (`<Name>-Editor --cook <out>`): follow `AssetRef`s from the project's scenes (plus an
-  "always include" list), import what the cache lacks, compile native files to binary, pack with an
-  ID table. Importers then leave the shipped executable.
+- **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
+  (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
+  take the whole engine content and what `project.aegis` lists under `cook.include` (assets only code
+  loads by path), import what the cache lacks, copy native files as they are (compiling them to
+  binary is #752), and pack them with an ID table (`PakWriter`), `project.aegis` as a named blob. No
+  window, device or GPU: the types come from `registerEngineTypes` and the game's `registerTypes`. The
+  same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it
+  was. Importers then leave the shipped executable.
 
 ## Formats and libraries
 
@@ -740,7 +784,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   for now; meshoptimizer's vertex/index codecs and zstd come later, under a new version.
 - **Model entries** are JSON (glaze) until models load as scenes (#140).
 - **Cooked scenes and save games** stay JSON at first; glaze's BEVE is the binary option.
-- **Debugging:** `<Name>-Editor --dump-asset <id>` prints a cache entry as text (#137), found
+- **Debugging:** `<Name> --dump-asset <id>` (either flavor) prints a cache entry as text (#137), found
   through the asset's current key: a model, a mesh, or a texture (a texture file, an environment or
   a model's embedded texture).
 
