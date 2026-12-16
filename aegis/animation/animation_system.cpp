@@ -55,6 +55,13 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
         registry.markStaticDirty(entity);
 }
 
+// Whether the Animator's entity or one below it holds a scene instance still loading (PendingInstance), whose
+// entities its clips' channels may name
+auto waitsForInstance(const world::Registry& registry, world::Entity animator) -> bool
+{
+    return std::ranges::any_of(registry.subtree(animator), [&](world::Entity entity) { return registry.has<PendingInstance>(entity); });
+}
+
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
 {
     return weight >= 1.0f ? to : math::lerp(from, to, weight);
@@ -342,11 +349,24 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
 
         auto& bound = impl.bound[id];
         const bool stale = bound.hierarchyVersion != registry.hierarchyVersion() || bound.poseVersion != impl.poseVersion;
-        if (stale || bound.current.clip != clip)
-            bound.current = impl.bind(registry, entity, clip);
-        if (stale || bound.fadeFrom.clip != fadeFrom)
-            bound.fadeFrom = impl.bind(registry, entity, fadeFrom);
-        bound.hierarchyVersion = registry.hierarchyVersion();
+        const bool rebindCurrent = stale || bound.current.clip != clip;
+        const bool rebindFadeFrom = stale || bound.fadeFrom.clip != fadeFrom;
+        if ((rebindCurrent || rebindFadeFrom) && waitsForInstance(registry, entity))
+        {
+            // Its channels' targets arrive with the instance: bind nothing, warn about nothing, and bind again next
+            // update (the registry's hierarchy version is never 0 once an entity exists)
+            bound.current = Binding{ .clip = clip, .targets = {} };
+            bound.fadeFrom = Binding{ .clip = fadeFrom, .targets = {} };
+            bound.hierarchyVersion = 0;
+        }
+        else
+        {
+            if (rebindCurrent)
+                bound.current = impl.bind(registry, entity, clip);
+            if (rebindFadeFrom)
+                bound.fadeFrom = impl.bind(registry, entity, fadeFrom);
+            bound.hierarchyVersion = registry.hierarchyVersion();
+        }
         bound.poseVersion = impl.poseVersion;
 
         if (!edit && animator.playing)

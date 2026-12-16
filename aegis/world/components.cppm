@@ -115,6 +115,14 @@ struct DynamicTag
 {
 };
 
+/// @brief Marks the holder of a scene instance whose scene is still loading: it has none of the instance's entities
+///        yet, and they are created below it once the scene has published, when the tag comes off.
+/// @note Not registered, so a scene file never holds it (a save game keeps it as "pending"); instantiating the saved
+///       holder again marks it again while the scene is still loading.
+struct PendingInstance
+{
+};
+
 /// @brief Marks a static entity whose global transform must be recomputed (Registry::markStaticDirty).
 ///        The TransformSystem recomputes it with its descendants and removes the tag.
 struct StaticDirtyTag
