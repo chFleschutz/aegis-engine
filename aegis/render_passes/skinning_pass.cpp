@@ -46,7 +46,7 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
             if (m_skinned++ == 0)
             {
                 // The output half this frame writes was last read two frames ago, by any shader stage of either path.
-                cmd.memoryBarrier(rhi::ResourceState::shaderRead(rhi::ShaderStage::All), rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute));
+                cmd.memoryBarrier(rhi::ResourceState::shaderRead(rhi::ShaderStage::All), computeStorage);
                 cmd.bindPipeline(*m_pipeline);
             }
             // Without last frame's pose in the other buffer, this frame's goes there too: no motion from the pose.
@@ -69,7 +69,7 @@ auto SkinningPass::execute(render_graph::ResourcePool& /*pool*/, const render_gr
 
     // Culling reads the mesh blocks, the geometry passes the vertices: every later stage of the frame.
     if (m_skinned > 0)
-        cmd.memoryBarrier(rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute), rhi::ResourceState::shaderRead(rhi::ShaderStage::All));
+        cmd.memoryBarrier(computeStorage, rhi::ResourceState::shaderRead(rhi::ShaderStage::All));
 }
 
 namespace detail

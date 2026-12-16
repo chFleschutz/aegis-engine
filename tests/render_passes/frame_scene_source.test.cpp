@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 
 namespace
 {

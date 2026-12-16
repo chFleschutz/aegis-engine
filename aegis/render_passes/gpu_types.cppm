@@ -3,11 +3,8 @@ module;
 
 export module aegis.render_passes:gpu_types;
 import std;
-import :frame_scene;
-import :instance_store;
-import :instance_transform;
+import aegis.render_passes.scene;
 import :pipeline_cache;
-import :shadows;
 import aegis.render_graph;
 import aegis.rhi;
 import aegis.math;

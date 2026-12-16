@@ -1,6 +1,6 @@
 export module aegis.render_passes:ambient_occlusion;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :pipeline_library;
 import :scene_update_pass;
 import aegis.render_graph;

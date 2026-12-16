@@ -37,3 +37,11 @@ struct ShaderEntry
     return (size + groupSize - 1) / groupSize;
 }
 }
+
+namespace aegis::render_passes
+{
+// The states of an image or buffer between compute dispatches, for a pass's hand-written transitions and barriers:
+// written as storage, then read (sampled or loaded) by the next dispatch.
+inline constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+inline constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
+}

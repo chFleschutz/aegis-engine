@@ -416,6 +416,11 @@ public:
             if (auto checked = checkCascades(frame); !checked)
                 m_result.errors.push_back(std::format("Cascades check failed: {}", checked.error()));
         }
+        if (m_options.shadowAtlas)
+        {
+            if (auto checked = checkShadowAtlas(frame); !checked)
+                m_result.errors.push_back(std::format("Shadow atlas check failed: {}", checked.error()));
+        }
         if (m_options.lateReady)
         {
             if (auto checked = checkLateReady(frame); !checked)
@@ -1378,6 +1383,81 @@ private:
         return {};
     }
 
+    // --shadow-atlas: "ShadowAtlas" follows the spot and point lights' castsShadows, each frame after an edit: the test
+    // scene's casting spot light (full), its shadow off (1x1), the point light's on (full), off (1x1), the spot light's
+    // on again (full). The graph and its passes stay the same, and every frame renders validation-clean.
+    auto checkShadowAtlas(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        constexpr std::uint32_t spotOffFrame{ 1 }; // Frame 0 rendered the scene's lights
+        constexpr std::uint32_t pointOnFrame{ 2 };
+        constexpr std::uint32_t pointOffFrame{ 3 };
+        constexpr std::uint32_t spotOnFrame{ 4 };
+        constexpr std::uint32_t lastFrame{ 5 };
+        if (m_frame < spotOffFrame || m_frame > lastFrame)
+            return {};
+
+        auto& registry = frame.world.registry();
+        // What the last frame rendered with: shadowAtlasExtent while a light casts, else 1x1.
+        const auto check = [&](bool used) -> std::expected<void, std::string> {
+            const auto atlas = frame.frameGraph.declarations().find(render_passes::names::shadowAtlas);
+            if (!atlas)
+                return std::unexpected{ std::format("the frame graph has no \"{}\"", render_passes::names::shadowAtlas) };
+            const auto extent = frame.frameGraph.pool().extent(*atlas);
+            const auto expected = used ? render_passes::shadowAtlasExtent : rhi::Extent2D{ 1, 1 };
+            if (extent != expected)
+                return std::unexpected{ std::format("frame {}: the atlas is {}x{}, expected {}x{}", m_frame, extent.x, extent.y, expected.x, expected.y) };
+            if (&frame.frameGraph != m_atlasGraph || frame.frameGraph.passes() != m_atlasPasses)
+                return std::unexpected{ std::format("frame {}: the frame graph or its passes were recreated", m_frame) };
+            return {};
+        };
+
+        if (m_frame == spotOffFrame)
+        {
+            for (auto&& [entity, light] : registry.view<SpotLight>().each())
+            {
+                if (light.castsShadows)
+                    m_atlasSpot = world::Entity{ entity };
+            }
+            for (auto&& [entity, light] : registry.view<PointLight>().each())
+            {
+                if (!light.castsShadows)
+                    m_atlasPoint = world::Entity{ entity };
+            }
+            if (!m_atlasSpot || !m_atlasPoint)
+                return std::unexpected{ std::format("{} needs a spot light that casts shadows and a point light that doesn't", m_options.sceneFile) };
+            m_atlasGraph = &frame.frameGraph;
+            m_atlasPasses = frame.frameGraph.passes();
+            if (auto checked = check(true); !checked)
+                return checked;
+            registry.get<SpotLight>(m_atlasSpot).castsShadows = false;
+        }
+        else if (m_frame == pointOnFrame)
+        {
+            if (auto checked = check(false); !checked)
+                return checked;
+            registry.get<PointLight>(m_atlasPoint).castsShadows = true;
+        }
+        else if (m_frame == pointOffFrame)
+        {
+            if (auto checked = check(true); !checked)
+                return checked;
+            registry.get<PointLight>(m_atlasPoint).castsShadows = false;
+        }
+        else if (m_frame == spotOnFrame)
+        {
+            if (auto checked = check(false); !checked)
+                return checked;
+            registry.get<SpotLight>(m_atlasSpot).castsShadows = true;
+        }
+        else if (m_frame == lastFrame)
+        {
+            if (auto checked = check(true); !checked)
+                return checked;
+            std::println("Shadow atlas verified: \"{}\" follows the casting lights (spot, none, point, none, spot) in the same frame graph", render_passes::names::shadowAtlas);
+        }
+        return {};
+    }
+
     // --save-game: a script saves the world to a save slot, the shell destroys one root entity and moves another, and
     // the script loads the slot back. Called once per frame at the safe point, after the engine ran the loads scripts
     // asked for. Frame saveAskFrame attaches SaveGameAsker to a new entity, which asks for the save in update
@@ -1878,6 +1958,10 @@ private:
     DirectionalLight m_cascadeLight;                                       // --cascades: the light as the scene file left it
     const render_graph::FrameGraph* m_cascadeGraph{ nullptr };             // --cascades: the graph of the first check
     std::vector<render_graph::RenderPass*> m_cascadePasses;                // --cascades: its passes
+    world::Entity m_atlasSpot;                                             // --shadow-atlas: the scene's casting spot light
+    world::Entity m_atlasPoint;                                            // --shadow-atlas: the scene's point light, not casting
+    const render_graph::FrameGraph* m_atlasGraph{ nullptr };               // --shadow-atlas: the graph of the first check
+    std::vector<render_graph::RenderPass*> m_atlasPasses;                  // --shadow-atlas: its passes
     MeshRenderer m_lateSource;                                             // --late-ready: a drawn renderer of the scene
     std::size_t m_lateBaseline{ 0 };                                       // --late-ready: the static instances before
     render_passes::DrawCounts m_cullingBefore;                             // --culling: the main view's counts before the cube
