@@ -9,7 +9,8 @@
 #       INCLUDE_DIRS <dir> ...           # slangc -I, searched for imported modules
 #       MODULES     <m.slang> ...)       # imported-only files; fallback dependencies, see AEGIS_SHADER_DEPFILES
 #
-# Creates the custom target <target>, which builds every .spv. Each one is compiled with the flags
+# Creates the custom target <target>, which builds every .spv, with OUTPUT_DIR in its property AEGIS_SHADER_OUTPUT_DIR
+# (where aegis_add_game's install rules find the engine's shaders). Each one is compiled with the flags
 # below (one recipe, so no shader can silently differ; slangc warnings are errors) and then checked
 # with spirv-val when the Vulkan SDK ships it next to slangc. A shader that fails validation is
 # deleted, so the next build redoes it.
@@ -235,4 +236,5 @@ function(aegis_add_shaders target)
     endforeach()
 
     add_custom_target(${target} DEPENDS ${outputs})
+    set_target_properties(${target} PROPERTIES AEGIS_SHADER_OUTPUT_DIR "${S_OUTPUT_DIR}")
 endfunction()

@@ -101,7 +101,8 @@
             "inherits": "linux-clang",
             "displayName": "Linux Clang Shipping",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Shipping"
+                "CMAKE_BUILD_TYPE": "Shipping",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/export/${presetName}"
             }
         },
         {
@@ -133,7 +134,8 @@
             "inherits": "windows-clang",
             "displayName": "Windows Clang Shipping",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Shipping"
+                "CMAKE_BUILD_TYPE": "Shipping",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/export/${presetName}"
             }
         },
         {

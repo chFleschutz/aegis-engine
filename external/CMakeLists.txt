@@ -1,4 +1,8 @@
+# No subproject installs anything: `cmake --install` lays out the Shipping games and nothing else
+# (cmake/AegisGame.cmake). Each is turned off through its own option, or added EXCLUDE_FROM_ALL when it has none (its
+# targets then build only where something links them).
 set(ENTT_INCLUDE_HEADERS ON)
+set(ENTT_INSTALL OFF)
 add_subdirectory(entt)
 
 # enkiTS: the task scheduler behind core::JobSystem. Its scheduler only, built here instead of through its CMakeLists.txt,
@@ -12,7 +16,7 @@ set_target_properties(enkits PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
 target_compile_options(enkits PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 
 set(FASTGLTF_COMPILE_AS_CPP20 ON)
-add_subdirectory(fastgltf)
+add_subdirectory(fastgltf EXCLUDE_FROM_ALL)
 # Development (cmake/AegisBuildTypes.cmake) turns simdjson's development checks into `__assume`s with
 # side effects, which Clang warns about and fastgltf builds with its own -Werror.
 target_compile_options(
@@ -21,8 +25,10 @@ target_compile_options(
 )
 
 set(GLFW_BUILD_DOCS OFF)
+set(GLFW_INSTALL OFF)
 add_subdirectory(glfw)
 
+set(GLM_BUILD_INSTALL OFF)
 add_subdirectory(glm)
 
 # No prototypes: ImGui's Vulkan backend keeps its own function pointers, which render_graph::UiPass
@@ -87,6 +93,7 @@ target_link_libraries(ktx PRIVATE libzstd_static)
 set_target_properties(ktx PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
 target_compile_options(ktx PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
+set(MESHOPT_INSTALL OFF)
 add_subdirectory(meshoptimizer)
 
 # stb is header-only, one target per use, so a shipped game links no image decoder:
@@ -102,8 +109,9 @@ target_include_directories(stb-truetype SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 add_library(stb-image-write INTERFACE)
 target_include_directories(stb-image-write SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_subdirectory(tinyobjloader)
+add_subdirectory(tinyobjloader EXCLUDE_FROM_ALL)
 
+set(VMA_ENABLE_INSTALL OFF)
 add_subdirectory(vma)
 
 set(DOCTEST_WITH_TESTS OFF)
@@ -115,6 +123,7 @@ add_subdirectory(doctest)
 # glaze is header-only; its templates are heavy, so only .cpp files include it.
 set(glaze_DEVELOPER_MODE OFF)
 set(glaze_BUILD_EXAMPLES OFF)
+set(glaze_INSTALL OFF)
 add_subdirectory(glaze)
 
 # xxHash: XXH3_64 for entity ID derivation and cache keys. Its implementation is compiled once here;
