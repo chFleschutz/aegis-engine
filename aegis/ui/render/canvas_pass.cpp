@@ -15,9 +15,6 @@ namespace
 {
 // Quads the buffer holds before it first grows
 constexpr std::uint32_t initialQuadCapacity{ 256 };
-// Each instance draws nine quads of two triangles: a nine-slice texture's slices. Every other kind collapses all but
-// the first to nothing in the vertex stage.
-constexpr std::uint32_t verticesPerQuad{ 9 * 6 };
 }
 
 CanvasPass::CanvasPass(render_graph::ResourceDeclarations& declarations, const CanvasSource& source, GlyphAtlasImages& atlases,
@@ -113,7 +110,7 @@ auto CanvasPass::execute(render_graph::ResourcePool& pool, const render_graph::F
             .sampler = m_sampler,
             .encodeSrgb = m_desc.targetEncodes ? 0u : 1u,
         });
-        cmd.draw(verticesPerQuad, draw.quadCount);
+        cmd.draw(draw.verticesPerQuad, draw.quadCount);
     }
     cmd.endRendering();
 }

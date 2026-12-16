@@ -4,6 +4,7 @@ import aegis.assets.data;
 import aegis.math;
 import :control;
 import :draw_list;
+import :text_layout;
 
 export namespace aegis::ui
 {
@@ -80,5 +81,7 @@ private:
     float m_minimum{ 0.0f };
     float m_maximum{ 100.0f };
     bool m_showPercentage{ false };
+    // The percentage as draw last laid it out, made again when it, the font, its size or the bar's size changes
+    mutable TextLayoutCache m_percentage;
 };
 }

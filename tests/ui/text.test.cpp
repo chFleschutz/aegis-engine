@@ -215,6 +215,8 @@ TEST_SUITE("ui::Font")
         // Inter keeps these in an extension lookup (type 9) that wraps pair adjustments
         CHECK(font->kerning(U'A', U'V') == doctest::Approx(-140.0f * interEmScale));
         CHECK(font->kerning(U'T', U'o') == doctest::Approx(-160.0f * interEmScale));
+        // By glyph index, as TextLayout kerns
+        CHECK(font->glyphKerning(font->glyph(U'A').index, font->glyph(U'V').index) == font->kerning(U'A', U'V'));
         const TextLayout layout = TextLayout::create(*font, { .text = "AV", .fontSize = 32.0f });
         CHECK(layout.size.x < (font->glyph(U'A').advance + font->glyph(U'V').advance) * 32.0f);
     }
@@ -342,6 +344,69 @@ TEST_SUITE("ui::TextLayout")
         CHECK(layout.glyphs.back().codepoint == U'…');
     }
 
+    TEST_CASE("wraps each line at the last word that fits")
+    {
+        auto font = inter();
+        const float fontSize = 16.0f;
+        const std::string text = "Wave 7.5 of the night arrives at the gate, so AV towers kern their Tower labels while the players wait for "
+                                 "the next round of the long evening to begin";
+        // At each width, the lines a greedy fit of whole words gives, each measured with the trailing word on it
+        for (float width = 60.0f; width < 400.0f; width += 3.0f)
+        {
+            CAPTURE(width);
+            std::int32_t expectedLines = 1;
+            float widest = 0.0f;
+            std::string line;
+            for (const auto part : std::views::split(text, ' '))
+            {
+                const std::string word{ std::string_view{ part } };
+                const std::string candidate = line.empty() ? word : line + " " + word;
+                if (!line.empty() && advancesAndKerning(*font, candidate, fontSize) > width)
+                {
+                    widest = std::max(widest, advancesAndKerning(*font, line, fontSize));
+                    ++expectedLines;
+                    line = word;
+                }
+                else
+                {
+                    line = candidate;
+                }
+            }
+            widest = std::max(widest, advancesAndKerning(*font, line, fontSize));
+            const TextLayout layout = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { width, 0.0f }, .wrap = true });
+            CHECK(layout.lineCount == expectedLines);
+            CHECK(layout.size.x == doctest::Approx(widest));
+        }
+    }
+
+    TEST_CASE("keeps the most of a line that fits before the ellipsis")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        const std::string text = "AVATAR.Towers.7.5.Wave";
+        const Glyph& mark = font->glyph(U'…');
+        const auto markKerning = [&](char last) { return font->glyphKerning(font->glyph(static_cast<char32_t>(last)).index, mark.index); };
+        // Some of its glyphs kern with the ellipsis, so the kerning before it is part of what is measured
+        REQUIRE(std::ranges::any_of(text, [&](char c) { return markKerning(c) != 0.0f; }));
+        // The width of the text's first `count` characters with the ellipsis after them
+        const auto withMark = [&](std::size_t count) {
+            const std::string prefix = text.substr(0, count);
+            return advancesAndKerning(*font, prefix, fontSize) + (markKerning(prefix.back()) + mark.advance) * fontSize;
+        };
+        for (float width = 40.0f; width < advancesAndKerning(*font, text, fontSize); width += 2.0f)
+        {
+            CAPTURE(width);
+            const TextLayout layout = TextLayout::create(*font, { .text = text, .fontSize = fontSize, .box = { width, 0.0f }, .ellipsis = true });
+            REQUIRE(layout.elided);
+            REQUIRE(layout.glyphs.back().codepoint == U'…');
+            const std::size_t kept = layout.glyphs.size() - 1;
+            REQUIRE(kept > 0);
+            REQUIRE(kept < text.size());
+            CHECK(withMark(kept) <= width);
+            CHECK(withMark(kept + 1) > width);
+        }
+    }
+
     TEST_CASE("centers the lines in the box")
     {
         auto font = inter();
@@ -375,6 +440,53 @@ TEST_SUITE("ui::TextLayout")
         const TextLayout layout = TextLayout::create(*font, { .text = "\xFF", .fontSize = 20.0f });
         REQUIRE(layout.glyphs.size() == 1);
         CHECK(layout.glyphs[0].codepoint == U'�');
+    }
+}
+
+TEST_SUITE("ui::TextLayoutCache")
+{
+    // Whether `cached` is what TextLayout::create makes of `desc` with `font`
+    auto matchesFresh(const TextLayout& cached, Font& font, const TextLayoutDesc& desc) -> bool
+    {
+        const TextLayout fresh = TextLayout::create(font, desc);
+        if (cached.size != fresh.size || cached.lineCount != fresh.lineCount || cached.elided != fresh.elided || cached.glyphs.size() != fresh.glyphs.size())
+            return false;
+        for (std::size_t i = 0; i < fresh.glyphs.size(); ++i)
+        {
+            const GlyphQuad& a = cached.glyphs[i];
+            const GlyphQuad& b = fresh.glyphs[i];
+            if (a.codepoint != b.codepoint || a.rect.position != b.rect.position || a.rect.size != b.rect.size || a.atlasRect != b.atlasRect)
+                return false;
+        }
+        return true;
+    }
+
+    TEST_CASE("lays the text out again when the text, the font or a field changes")
+    {
+        auto font = inter();
+        auto otherFont = inter({ .baseSize = 32.0f });
+        TextLayoutCache cache;
+        // The desc's text is a view: the cache keeps its own copy, so changing the string in place is a change
+        std::string text = "Hello world";
+        TextLayoutDesc desc{ .text = text, .fontSize = 20.0f, .box = { 200.0f, 50.0f } };
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+
+        text = "Hello there";
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.fontSize = 24.0f;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.box = { 60.0f, 50.0f };
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.horizontalAlign = HorizontalAlign::End;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.verticalAlign = VerticalAlign::Bottom;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.wrap = true;
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
+        desc.ellipsis = true;
+        CHECK(matchesFresh(cache.get(*otherFont, desc), *otherFont, desc));
+        CHECK(matchesFresh(cache.get(*font, desc), *font, desc));
     }
 }
 

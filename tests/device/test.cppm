@@ -99,7 +99,9 @@ struct Options
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
-                                // through its pause menu (see runGameplay); --compare checks the last run's last frame
+                                // through its pause menu, by a click and by the platform's keys (see runGameplay);
+                                // --compare checks the last timed run's last frame, and the frame its pause menu shows in
+                                // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
@@ -118,8 +120,9 @@ inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
-// --gameplay: the target's size, small since it renders about 1400 frames.
-inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
+// --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
+// resolution, large enough that its text and the pause menu's are legible in the reference images.
+inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 

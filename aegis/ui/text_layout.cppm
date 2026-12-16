@@ -67,6 +67,23 @@ struct TextLayout
     [[nodiscard]] static auto create(Font& font, const TextLayoutDesc& desc) -> TextLayout;
 };
 
+// A TextLayout kept between frames, for a control that lays the same text out every frame: get lays it out again only
+// when the font, the text or another field of the desc changed since the last call.
+class TextLayoutCache
+{
+public:
+    // `desc`'s text laid out with `font`, made again when it differs from the last call's. The reference stays valid
+    // until the next call.
+    [[nodiscard]] auto get(Font& font, const TextLayoutDesc& desc) -> const TextLayout&;
+
+private:
+    // What the layout was made from; m_desc.text stays empty, m_text holds it
+    const Font* m_font{ nullptr };
+    std::string m_text;
+    TextLayoutDesc m_desc;
+    std::optional<TextLayout> m_layout;
+};
+
 // The codepoints of UTF-8 `text`, with U+FFFD for each byte that does not start a valid sequence (an overlong form, a
 // surrogate, a value past U+10FFFF or a sequence cut short).
 [[nodiscard]] auto decodeUtf8(std::string_view text) -> std::u32string;
