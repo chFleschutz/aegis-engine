@@ -24,3 +24,4 @@ issues and commits still resolve through the last column.
 | [0016](0016-own-retained-ui-for-games-and-editor.md) | An own retained UI library serves games and, later, the editor | Accepted | |
 | [0017](0017-joints-are-pose-data-not-entities.md) | A skeleton's joints are data in a pose, not entities | Accepted | |
 | [0018](0018-device-picks-geometry-path-settings-pick-effects.md) | The device picks the geometry path; graphics settings and presets pick the rest | Accepted | |
+| [0019](0019-engine-is-a-subproject.md) | A game uses the engine as a subproject; an installed package waits for DLL game modules | Accepted | |
