@@ -148,6 +148,16 @@ void Viewport::leaveUiMode(EditorContext& editor)
     m_hoverCurrent = false;
 }
 
+auto Viewport::uiModeCanvas(const EditorContext& editor) const -> world::Entity
+{
+    auto* world = editor.editWorld();
+    if (!m_uiMode || editor.playing() || !world)
+        return {};
+    const auto& registry = world->registry();
+    const auto entity = registry.find(m_uiMode->canvas);
+    return entity && registry.has<UiCanvas>(entity) ? entity : world::Entity{};
+}
+
 auto Viewport::uiCanvas(EditorContext& editor) -> UiCanvas*
 {
     if (!m_uiMode)
@@ -222,7 +232,7 @@ void Viewport::drawUiModeLabel(EditorContext& editor)
     else if (!laidOut(tree))
     {
         label = std::format("{}: not laid out", name);
-        tooltip = "The canvas is not laid out (hidden, or not drawn yet), so its controls have no outlines; edit them in the UI Document panel and the Inspector";
+        tooltip = "The canvas is not laid out (not drawn yet), so its controls have no outlines; edit them in the UI Document panel and the Inspector";
         warn = true;
     }
     else

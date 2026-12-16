@@ -63,11 +63,11 @@ auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
 /// @brief The offsets that keep a control of the UI document 'document' where it is on screen as a child of another:
 ///        offsetsKeepingRect with the rectangles of the edit world's canvas that shows the document (uiCanvasShowing,
 ///        preferring the selected entity), as its last layout left them. None, so a move keeps the control's offsets,
-///        without such a canvas or when it was not laid out (a hidden one) or lacks one of the controls.
+///        without such a canvas or when it was not laid out (a hidden one outside UI mode) or lacks one of the controls.
 [[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
 
 /// @brief Where the controls of 'tree' (a canvas's) and their parents are, as its last layout left them: none for a
-///        tree that was not laid out (a hidden canvas, or one not drawn yet), and none for the root, a control the tree
+///        tree that was not laid out (a hidden canvas outside UI mode, or one not drawn yet), and none for the root, a control the tree
 ///        lacks (not published yet) or one layout skips (it or an ancestor is invisible).
 [[nodiscard]] auto shownRects(const ui::ControlTree* tree) -> FindShownRect;
 
