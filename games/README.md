@@ -63,7 +63,8 @@ build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gamepla
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
-shaders in `shaders/`; copy or archive it as it is. Nothing else installs: the subprojects under
+shaders in `shaders/`; copy or archive it as it is. The install takes every game, so build them all
+first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
 `external/` have their install rules turned off, and installing another build type installs
 nothing. A shipped game writes its saves and logs to the user's folders (#749), never beside itself.
 A game outside this repository gets the same rules: it builds the engine as a subproject

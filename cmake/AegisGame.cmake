@@ -247,7 +247,7 @@ function(aegis_add_game name)
             set_property(GLOBAL PROPERTY _AEGIS_INSTALL_SAID TRUE)
             install(
                 CODE
-                    "message(STATUS \"Nothing installed: only a Shipping build installs its games (the *-shipping presets)\")"
+                    "message(STATUS \"No game installed: only a Shipping build installs its games (the *-shipping presets)\")"
             )
         endif()
     endif()
