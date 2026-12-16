@@ -7,13 +7,6 @@ import aegis.rhi;
 
 namespace aegis::render_passes
 {
-namespace
-{
-// The states of "NoisyAmbientOcclusion" around the hand-written transition between the two dispatches.
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
-constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
-}
-
 AmbientOcclusionPass::AmbientOcclusionPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, Settings& settings, std::uint32_t view) :
     m_scene{ scene },

@@ -8,13 +8,6 @@ import aegis.math;
 
 namespace aegis::render_passes
 {
-namespace
-{
-// The states of the bloom chain's hand-written transitions between its compute dispatches.
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
-constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
-}
-
 // Temporal anti-aliasing -----------------------------------------------------------------------------
 
 TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,

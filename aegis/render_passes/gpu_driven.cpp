@@ -14,8 +14,6 @@ namespace
 {
 constexpr std::uint32_t initialCapacity = InstanceUpdatePass::initialStaticCapacity + InstanceUpdatePass::initialDynamicCapacity;
 constexpr std::size_t indirectCommandSize{ 3 * sizeof(std::uint32_t) }; // VkDrawMeshTasksIndirectCommandEXT
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
-constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
 
 // A pass of phase None or First creates its view's culling buffers; the phase-2 pass references them.
 auto createsBuffers(OcclusionPhase phase) -> bool
