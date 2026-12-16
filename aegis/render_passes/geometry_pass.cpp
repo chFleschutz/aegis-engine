@@ -86,11 +86,16 @@ auto GeometryPass::depthArea(const std::optional<DepthTile>& tile, rhi::Extent2D
     return tile && tile->rect ? *tile->rect : rhi::Rect2D{ .extent = extent };
 }
 
-auto GeometryPass::hasDepthLayer(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile, render_graph::ResourceId depth) -> bool
+auto GeometryPass::hasDepthTile(const render_graph::ResourcePool& pool, const std::optional<DepthTile>& tile, render_graph::ResourceId depth) -> bool
 {
-    if (!tile || !tile->layer)
+    if (!tile)
         return true;
-    return *tile->layer < pool.device().get(pool.texture(depth).image).arrayLayers();
+    if (tile->layer && *tile->layer >= pool.device().get(pool.texture(depth).image).arrayLayers())
+        return false;
+    if (!tile->rect)
+        return true;
+    const auto extent = pool.extent(depth);
+    return tile->rect->x + tile->rect->extent.x <= extent.x && tile->rect->y + tile->rect->extent.y <= extent.y;
 }
 
 auto GeometryPass::name() const -> std::string_view
@@ -112,7 +117,7 @@ auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<vo
     if (m_previousModels)
     {
         const auto count = m_scene.current().instances.instanceCount();
-        if (auto grown = detail::growBuffer(pool, *m_previousModels, m_previousModelCapacity, count, sizeof(math::Float3x4)); !grown)
+        if (auto grown = pool.reserveBuffer(*m_previousModels, count, sizeof(math::Float3x4)); !grown)
             return std::unexpected{ std::move(grown.error()) };
     }
     return m_renderSystems.prepare(m_scene.current());
@@ -120,8 +125,9 @@ auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<vo
 
 auto GeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    // A cascade past the light's count: its layer of the shadow map doesn't exist, and the view has no camera.
-    if (!hasDepthLayer(pool, m_tile, m_depth))
+    // A cascade past the light's count, or a tile of a 1x1 atlas: its layer or tile doesn't exist, and the view has no
+    // camera.
+    if (!hasDepthTile(pool, m_tile, m_depth))
     {
         m_hadCamera = false;
         return;

@@ -1,7 +1,7 @@
 export module aegis.render_passes:view_draw_counts;
 import std;
 import :static_mesh_render_system;
-import :view_plan;
+import aegis.render_passes.scene;
 import aegis.render_graph;
 
 export namespace aegis::render_passes

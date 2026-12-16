@@ -7,6 +7,16 @@ import aegis.rhi;
 
 export namespace aegis::render_graph::detail
 {
+/// @brief The capacity a growable buffer moves to so that 'required' entries fit: 'current' when they
+///        already do, else the next power of two (or 'required' itself beyond 2^31). Never shrinks.
+[[nodiscard]] constexpr auto grownCapacity(std::uint32_t current, std::uint32_t required) noexcept -> std::uint32_t
+{
+    if (required <= current)
+        return current;
+    constexpr std::uint32_t largestPowerOfTwo{ 1u << 31 };
+    return required > largestPowerOfTwo ? required : std::bit_ceil(required);
+}
+
 /// @brief A change of the output's extent (FrameGraph::resized(output)).
 struct OutputResize
 {
@@ -88,6 +98,9 @@ public:
     /// @brief The storage image slot of the texture's view, for a texture some pass declares with a storage
     ///        usage (Usage::StorageRead or StorageWrite).
     [[nodiscard]] auto storageDescriptor(ResourceId handle) const -> rhi::StorageImageDescriptor;
+    /// @brief The sampled image slot of the texture's view, for a texture some pass declares as sampled. Of a history
+    ///        pair: of the image texture() returns.
+    [[nodiscard]] auto sampledDescriptor(ResourceId handle) const -> rhi::SampledImageDescriptor;
     /// @brief A view of mip 'mip' alone, across every layer, of a texture the graph creates with more than one mip, with
     ///        the bindless descriptors its merged usage allows. Of a history pair: of the image texture() returns. The
     ///        handle stays valid across a resize, which recreates the view with the texture; a resize to a tiny extent
@@ -124,6 +137,11 @@ public:
     ///        its contents are not copied. Passes fetch buffers and addresses per frame, so the next
     ///        lookup sees the new one; barriers on buffers are global, so they need no update.
     [[nodiscard]] auto resizeBuffer(ResourceId handle, std::size_t size) -> std::expected<void, Error>;
+    /// @brief Makes room for 'count' entries of 'entrySize' bytes in each copy of a buffer the graph creates, growing
+    ///        it to detail::grownCapacity entries with resizeBuffer when they don't fit; its contents are not kept. For
+    ///        a pass's prepare: execute then records into a buffer that holds the frame.
+    /// @return Whether the buffer grew, or the pool's error with the sizes; the old buffer stays then.
+    [[nodiscard]] auto reserveBuffer(ResourceId handle, std::uint32_t count, std::size_t entrySize) -> std::expected<bool, Error>;
 
 private:
     struct CreatedTexture

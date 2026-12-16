@@ -13,7 +13,8 @@ import aegis.animation;
 import aegis.assets;
 import aegis.core;
 import aegis.math;
-import aegis.render_passes;
+import aegis.render_graph;
+import aegis.render_passes.scene;
 import aegis.rhi;
 import aegis.world;
 

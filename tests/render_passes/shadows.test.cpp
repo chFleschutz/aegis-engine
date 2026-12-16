@@ -2,7 +2,7 @@
 
 import std;
 import aegis.math;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 import aegis.rhi;
 
 namespace math = aegis::math;
@@ -775,5 +775,53 @@ TEST_SUITE("render_passes::directionalShadowMapSize")
             const auto used = shadowCascadeSplits(light, camera({}, { 0.0f, 1.0f, 0.0f }).projection).size();
             CHECK(directionalShadowMapSize(light).layers == used);
         }
+    }
+}
+
+TEST_SUITE("render_passes::shadowAtlasSize")
+{
+    TEST_CASE("without a casting spot or point light the atlas is 1x1")
+    {
+        const InstanceStore instances;
+        // A directional light's cascades and lights that don't cast use no tile.
+        FrameScene scene{
+            .instances = instances,
+            .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }),
+            .directionalLight = FrameScene::DirectionalLight{},
+            .pointLights = { { .position = { 2.0f, 0.0f, 0.0f }, .castsShadows = false } },
+            .spotLights = { { .position = { 1.0f, 0.0f, 0.0f }, .castsShadows = false } },
+        };
+        fitShadowViews(scene);
+        CHECK(shadowAtlasSize(scene) == aegis::rhi::Extent2D{ 1, 1 });
+    }
+
+    TEST_CASE("a casting spot or point light gives the atlas its full extent")
+    {
+        const InstanceStore instances;
+        for (const bool spot : { true, false })
+        {
+            CAPTURE(spot);
+            FrameScene scene{
+                .instances = instances,
+                .views = shadowedViews({ { .name = "Main", .camera = camera({}, { 0.0f, 1.0f, 0.0f }) } }),
+                .pointLights = { { .position = { 2.0f, 0.0f, 0.0f }, .castsShadows = !spot } },
+                .spotLights = { { .position = { 1.0f, 0.0f, 0.0f }, .castsShadows = spot } },
+            };
+            fitShadowViews(scene);
+            CHECK(shadowAtlasSize(scene) == shadowAtlasExtent);
+        }
+    }
+
+    TEST_CASE("without a main view camera the casting lights use no tile")
+    {
+        const InstanceStore instances;
+        FrameScene scene{
+            .instances = instances,
+            .views = shadowedViews({ { .name = "Main" } }),
+            .pointLights = { { .position = { 2.0f, 0.0f, 0.0f }, .castsShadows = true } },
+            .spotLights = { { .position = { 1.0f, 0.0f, 0.0f }, .castsShadows = true } },
+        };
+        fitShadowViews(scene);
+        CHECK(shadowAtlasSize(scene) == aegis::rhi::Extent2D{ 1, 1 });
     }
 }

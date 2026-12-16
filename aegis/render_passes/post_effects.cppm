@@ -1,7 +1,7 @@
 export module aegis.render_passes:post_effects;
 import std;
 import :draw_order;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_types;
 import :pipeline_library;
 import :render_system;

@@ -295,6 +295,73 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(std::abs(math::dot(rotation, expected)) > 1.0f - 1.0e-5f);
     }
 
+    TEST_CASE("steps a restored world exactly as the saved one, its boxes toppling")
+    {
+        Fixture original;
+        // A body made and gone before the others shifts the IDs Jolt gives them: a restored world, which makes them in
+        // another order, steps alike only if it gives them their saved IDs and solver state back
+        const auto gone = original.addBox({ 8.0f, 8.0f, 0.5f }, math::Float3{ 0.5f }, std::nullopt);
+        const auto ground = original.addFloor();
+        std::vector<world::Entity> boxes;
+        for (int i = 0; i < 4; ++i)
+            boxes.push_back(original.addBox({ 0.3f * static_cast<float>(i), 0.0f, 0.5f + 1.05f * static_cast<float>(i) }, math::Float3{ 0.5f }, RigidBody{}));
+        original.world.begin();
+        original.registry().destroy(gone);
+        original.run(20);
+        REQUIRE(original.system().setLinearVelocity(boxes.back(), { 3.0f, 1.0f, 0.0f }));
+        original.run(10); // Saved mid-topple: the boxes touch each other and the floor
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        CHECK_FALSE(original.registry().get<Collider>(ground).physicsState.empty());
+        restored.world.begin();
+        original.run(90);
+        restored.run(90);
+
+        for (const auto box : boxes)
+        {
+            const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+            REQUIRE(copy);
+            const auto location = restored.location(copy);
+            const auto expected = original.location(box);
+            CHECK(location.x == expected.x);
+            CHECK(location.y == expected.y);
+            CHECK(location.z == expected.z);
+        }
+    }
+
+    TEST_CASE("plays on from the saved motion when a body's physics state can't be read")
+    {
+        Fixture original;
+        const auto box = original.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = 0.0f });
+        original.world.begin();
+        original.run(30);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(box));
+        REQUIRE(copy);
+        restored.registry().get<Collider>(copy).physicsState = "not a state";
+        restored.world.begin();
+        CHECK(restored.system().hasBody(copy));
+        CHECK(restored.registry().get<Collider>(copy).physicsState.empty());
+        original.run(10);
+        restored.run(10);
+        CHECK(near(restored.location(copy), original.location(box), 1.0e-3f));
+    }
+
+    TEST_CASE("clears the physics state a snapshot wrote at the next step")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 10.0f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(1);
+        fixture.system().onSnapshot(fixture.registry());
+        REQUIRE_FALSE(fixture.registry().get<Collider>(box).physicsState.empty());
+        fixture.run(1);
+        CHECK(fixture.registry().get<Collider>(box).physicsState.empty());
+    }
+
     TEST_CASE("starts a body made after a snapshot from its Transform again")
     {
         Fixture fixture;

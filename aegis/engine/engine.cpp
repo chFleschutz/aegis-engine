@@ -727,18 +727,8 @@ void Engine::resetWorld()
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases) -> void
 {
-    auto viewDesc = desc;
-    viewDesc.lights = render_passes::addSharedPasses(graph, desc).lights;
-    for (const auto index : desc.views.declarationOrder())
-    {
-        const auto view = render_passes::ViewContext::of(desc.views, index);
-        graph.beginScope(view.name, view.extent);
-        if (desc.views.view(index).kind == render_passes::ViewKind::Shadow)
-            render_passes::addShadowPasses(graph, viewDesc, view);
-        else
-        {
-            if (desc.views.view(index).shadow)
-                render_passes::addDirectionalShadowMapPass(graph);
+    render_passes::addDefaultPasses(graph, desc,
+        [&game, &shell, canvases](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& viewDesc, const render_passes::ViewContext& view) {
             if (game)
                 game(graph, viewDesc, view);
             else
@@ -748,10 +738,7 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
                 graph.add<ui::CanvasPass>(canvases->source, canvases->atlases, viewDesc.pipelines,
                     ui::CanvasPass::Desc{ .view = view.index, .targetEncodes = viewDesc.targetEncodes() });
             shell.buildGraph(graph, viewDesc, view);
-        }
-        graph.endScope();
-    }
-    render_passes::addOutputPasses(graph, viewDesc);
+        });
 }
 
 void Engine::setShell(std::unique_ptr<Shell> shell)
@@ -1031,6 +1018,13 @@ auto Engine::run() -> int
         const auto scene = frameScene(shown, instances, views);
         // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
         if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
+        {
+            log::fatal("{}", describe(followed.error()));
+            exitCode = exitFailure;
+            break;
+        }
+        // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
+        if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
         {
             log::fatal("{}", describe(followed.error()));
             exitCode = exitFailure;

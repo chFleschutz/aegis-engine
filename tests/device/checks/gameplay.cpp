@@ -119,8 +119,9 @@ constexpr double quickLoadSeconds{ 4.5 };
 constexpr std::uint32_t restoreFrames{ 5 };
 // The fixed steps after the save at which the restored ball is compared with the saved run's
 constexpr std::uint64_t restoreCompareSteps{ 120 };
-// How far apart they may lie, in meters: the restored world creates the spawned crate's body at another time, so
-// Jolt's body IDs differ, and starts without the solver's warm start, and the ball rolls on the Floor meanwhile
+// How far apart they may lie, in meters. The restored bodies keep their saved Jolt IDs, motion, sleep and cached contacts
+// (Collider::physicsState), so the restored world steps exactly as the saved one did; this only allows for what a save
+// game does not hold (a body whose collision mesh is still loading when the world restores).
 constexpr float restoreTolerance{ 0.01f };
 // The frames of the run: up to the load, the restored world playing from the save to the load's time again, and a
 // second more
@@ -731,14 +732,6 @@ private:
             if (m_saveFrame && !m_loadFrame)
                 m_track.insert_or_assign(steps, location);
             return;
-        }
-        // TEMPORARY diagnostic for PR #816's CI failure: how the restored ball drifts from the saved run
-        if (const auto saved = m_track.find(steps); saved != m_track.end() && steps <= *m_run.restoredSteps + restoreCompareSteps)
-        {
-            const auto offset = steps - *m_run.restoredSteps;
-            if (offset <= 3 || offset % 10 == 0)
-                std::println("DIAG step {} (+{}): ball ({:.5f}, {:.5f}, {:.5f}) saved ({:.5f}, {:.5f}, {:.5f}) distance {:.5f}", steps, offset, location.x, location.y, location.z,
-                    saved->second.x, saved->second.y, saved->second.z, math::length(location - saved->second));
         }
         if (steps != *m_run.restoredSteps + restoreCompareSteps || m_run.restoredDistance)
             return;
