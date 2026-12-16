@@ -103,6 +103,13 @@ struct Collider
     /// @brief The name of the body's collision layer (CollisionLayers, from the project file); empty is Default. An
     ///        unknown name warns at begin and puts the body on Default.
     std::string layer;
+
+    // A state field (saved in save games, not scene files): the PhysicsSystem writes it when a save game captures the
+    // world (PhysicsSystem::onSnapshot), and the body made next restores it and clears it.
+    /// @brief The body's state in the physics world at the last fixed step, as Jolt keeps it (encoded): its body ID, its
+    ///        motion and sleep, and the contacts the solver carries into the next step. A body made from it takes the
+    ///        same ID and state, so a restored world steps as the saved one did. Empty for none.
+    std::string physicsState;
 };
 
 /// @brief Walks its entity through a playing world as a character: an upright capsule that slides along walls, climbs
@@ -146,6 +153,9 @@ struct CharacterController
     math::Float3 stepLocation{ 0.0f };
     /// @brief Whether the fields above hold a saved motion: the character made next starts from them, and clears it
     bool stepPoseSet{ false };
+    /// @brief The character's and its inner body's state in the physics world at the last fixed step, as Jolt keeps
+    ///        it (encoded), as Collider::physicsState is a body's; empty for none
+    std::string physicsState;
 };
 
 /// @brief Registers RigidBody, Collider and CharacterController (see world::registerComponent), so a scene file saves
