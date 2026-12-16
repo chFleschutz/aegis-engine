@@ -24,7 +24,10 @@ export namespace aegis::physics
 ///   scales the shape), and dynamic and kinematic ones a DynamicTag; each entity with a CharacterController becomes a
 ///   character at its global location, with a DynamicTag; it makes them in the order of their entities' StableIds. A
 ///   body or character whose stepPoseSet is set (restored from a save game, see onSnapshot) starts instead at its saved
-///   pose with its saved velocity, and the flag is cleared. A Collider, RigidBody or CharacterController added or
+///   pose with its saved velocity, and the flag is cleared. One with a saved physics state (Collider::physicsState,
+///   CharacterController::physicsState) takes its saved Jolt body ID, made before the others so none takes it, and gets
+///   Jolt's saved state back once all are made: its motion, its sleep and the contacts the solver warm-starts from, so the
+///   restored world steps exactly as the saved one would have. A Collider, RigidBody or CharacterController added or
 ///   removed later changes the bodies at the next fixed step; a removed Collider, CharacterController or entity loses
 ///   its body or character at once.
 /// - Each fixed step moves the kinematic bodies to their entity's pose and the characters by their desired velocity
@@ -74,9 +77,11 @@ public:
     void onFixedUpdate(world::Registry& registry, float stepSeconds) override;
     void onUpdate(world::Registry& registry, float deltaSeconds) override;
     /// @brief Writes each dynamic body's velocities and pose at the last step into its RigidBody's state fields, and
-    ///        each character's velocity and feet into its CharacterController's, and sets their stepPoseSet
-    /// @note The next fixed step clears the flags again: this world's bodies keep moving, so one made for them later
-    ///       starts from its Transform.
+    ///        each character's velocity and feet into its CharacterController's, and sets their stepPoseSet; writes each
+    ///        body's and character's physics state (its Jolt body ID and Jolt's state of it) into its Collider's or
+    ///        CharacterController's physicsState
+    /// @note The next fixed step clears the flags and physics states again: this world's bodies keep moving, so one
+    ///       made for them later starts from its Transform.
     void onSnapshot(world::Registry& registry) override;
 
     /// @brief The number of bodies in the simulation, static ones included

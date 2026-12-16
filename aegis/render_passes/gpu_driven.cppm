@@ -1,8 +1,7 @@
 export module aegis.render_passes:gpu_driven;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :geometry_pass;
-import :instance_store;
 import :gpu_types;
 import :pipeline_cache;
 import :pipeline_library;
@@ -14,23 +13,6 @@ import aegis.math;
 
 export namespace aegis::render_passes::detail
 {
-/// @brief The capacity a growable buffer moves to so that 'required' entries fit: 'current' when they
-///        already do, else the next power of two (or 'required' itself beyond 2^31). Never shrinks.
-[[nodiscard]] constexpr auto grownCapacity(std::uint32_t current, std::uint32_t required) noexcept -> std::uint32_t
-{
-    if (required <= current)
-        return current;
-    constexpr std::uint32_t largestPowerOfTwo{ 1u << 31 };
-    return required > largestPowerOfTwo ? required : std::bit_ceil(required);
-}
-
-/// @brief Grows 'buffer', which holds 'capacity' entries of 'entrySize' bytes, until 'required' entries fit
-///        (grownCapacity); its contents are not kept. For a pass's prepare: execute then records into a buffer
-///        that holds the frame.
-/// @return Whether the buffer grew, or the pool's error with the sizes; the old buffer and 'capacity' stay then.
-[[nodiscard]] auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
-    std::size_t entrySize) -> std::expected<bool, render_graph::Error>;
-
 /// @brief The extent of each mip of the depth pyramid of a "Depth" of 'depth' texels, mip 0 first: half of it, rounded
 ///        down and at least one texel (as an outputScale of 0.5), then halved the same way down to 1x1, as the mips of
 ///        an image with a full chain. The texels an odd extent leaves over fold into the edge texels of the next mip.
@@ -76,7 +58,7 @@ export namespace aegis::render_passes
 ///        Both instance buffers have a copy per frame in flight, which differ only in the material blocks they
 ///        address. A frame rewrites only the positions of its copy that changed since that copy was last
 ///        written (the store's dirty ranges, collected for each copy), so a frame still in flight never sees
-///        a write. The buffers grow to the store's counts in prepare (detail::growBuffer), and a grown buffer is
+///        a write. The buffers grow to the store's counts in prepare (ResourcePool::reserveBuffer), and a grown buffer is
 ///        written whole. Each frame also updates the store's materials' blocks for that frame.
 class InstanceUpdatePass : public render_graph::RenderPass
 {
@@ -101,7 +83,6 @@ private:
     struct InstanceBuffer
     {
         render_graph::ResourceId buffer;
-        std::uint32_t capacity;
         // Per frame copy (ResourcePool::framesInFlight): the positions changed since it was last written; all of them
         // at first.
         std::vector<DirtyRange> pending;
@@ -193,10 +174,7 @@ private:
     render_graph::ResourceId m_cullCountsReadback; // The same buffer, read from the CPU; phases None and Second
     render_graph::ResourceId m_visibleLastFrame;   // Phases First and Second
     render_graph::ResourceId m_pyramid;            // Phase Second
-    std::uint32_t m_visibilityCapacity;
-    std::uint32_t m_commandCapacity;
-    std::uint32_t m_visibleLastFrameCapacity;
-    bool m_fillVisibleLastFrame{ true }; // Phase First: "VisibleLastFrame" is new or grown, so it holds garbage
+    bool m_fillVisibleLastFrame{ true };           // Phase First: "VisibleLastFrame" is new or grown, so it holds garbage
     const rhi::Pipeline* m_pipeline{ nullptr };
     const rhi::Pipeline* m_clearPipeline{ nullptr };
     std::vector<bool> m_hadCamera; // Per frame slot: the view had a camera when the slot last ran, so its counts hold

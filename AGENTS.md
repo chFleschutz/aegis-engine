@@ -170,10 +170,9 @@ Keep messages short: one imperative subject line (e.g. `Add rhi sampler`), no bo
 is non-obvious. **No `Co-Authored-By` or other agent/tool attribution trailers**, in commits or PR
 descriptions, whatever another instruction says; `tools/check-commit.sh` refuses them.
 
-**Code changes go through a PR** (anything under `aegis/`, `shaders/`, `tests/`, `games/`, `tools/`,
-CMake or CI). Docs-only changes may be committed to `main` directly: a change that touches only
-`docs/`, `*.md` files or `.claude/` starts no CI run, so a docs-only PR never gets its required
-checks (how to push one from a worktree: `docs/agent-notes.md`).
+**Every change goes through a PR**, docs included: agents never push to `main`. A docs-only PR
+(only `docs/`, `*.md` files or `.claude/`) skips the builds, so its one required check, `CI passed`,
+goes green in seconds.
 
 **Planned work:** GitHub issues are the work items, grouped into milestones, with "Blocked by"
 relations; an open issue with no milestone is in the backlog (there is no backlog milestone); `/implement <issue>` takes one to an open PR, `/start-milestone` runs a whole milestone, and `/report-issue` and `/plan-milestone`
@@ -201,7 +200,8 @@ a bare number.
    main`). Keep stacks to two or three PRs.
 3. **Commit in reviewable steps.** Keep mechanical changes (whole-file reformats, renames, deletions,
    signature churn) in their own commits, separate from logic changes.
-4. **Verify each commit:** it builds clean and `ctest -LE device` passes. **Before pushing**, and for
+4. **Verify each commit:** it builds clean and `ctest -LE device` passes; `tools/check-commits.sh
+   [base]` checks every commit of the branch that way. **Before pushing**, and for
    any change to device code, run the full `ctest -LE flaky` *including* the `device` tests (`flaky`
    marks tests that fail on an untouched main), and look at the `--screenshot` output after render
    changes. Device `ctest` runs from several worktrees may overlap (`docs/agent-notes.md`).

@@ -1,8 +1,9 @@
 name: Build
 
-# Docs-only changes (docs/, any *.md, .claude/) start no run: none of them is a build or test input.
-# Such a pull request never reports the required checks, which is fine because docs-only changes go
-# to main directly (AGENTS.md). A change that also touches any other path runs the whole workflow.
+# Docs-only changes (docs/, any *.md, .claude/) are no build or test input. A push of one to main
+# starts no run. A pull request still runs, because every change goes through one (AGENTS.md): its
+# `changes` job finds it docs-only and every other job skips, and `CI passed`, the one required check,
+# passes. A change that also touches any other path runs the whole workflow.
 on:
   push:
     branches: [main]
@@ -13,10 +14,6 @@ on:
   # ready_for_review: a milestone PR skips every job while it is a draft and runs them once marked ready.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
-      - ".claude/**"
   workflow_dispatch:
 
 concurrency:
@@ -38,9 +35,40 @@ env:
 # branch run the light CI: format and the four builds with their unit tests, no lavapipe shards
 # (`device-shards`).
 jobs:
+  # Whether the run touches anything but docs: `true` for a push or a manual run, and for a pull request
+  # that changes (or renames from) a path outside docs/, *.md and .claude/. Every job below needs it.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          code=true
+          if [[ -n "$PR" ]]; then
+            code=false
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            while IFS= read -r file; do
+              case "$file" in
+                "" | docs/* | *.md | .claude/*) ;;
+                *) code=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   format:
     name: Format
-    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' && !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,11 +108,12 @@ jobs:
   # over four jobs that run in parallel: `games`; `scenes-long`, aegis-test's runs of 40 s or more
   # (label `long`); and the rest of aegis-test's runs split by geometry path into `scenes-cpu` and
   # `scenes-gpu-driven` (the `mesh-shaders` label every GPU-driven run carries). Each builds only the
-  # targets its tests run (`targets`); a test whose executable isn't built fails as Not Run. Not
-  # required checks (yet).
+  # targets its tests run (`targets`); a test whose executable isn't built fails as Not Run. When this
+  # job skips, so does `linux`.
   device-shards:
     name: Pick device test shards
-    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' && !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.pick.outputs.include }}
@@ -232,7 +261,8 @@ jobs:
 
   windows:
     name: Windows (${{ matrix.config }})
-    if: ${{ !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' && !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -292,3 +322,23 @@ jobs:
       # shader and fails on invalid SPIR-V; configure fails if CI finds no spirv-val in the SDK.
       - name: Test
         run: ctest --preset $env:PRESET -LE device
+
+  # The one required check of main and milestone/* (their rulesets): it passes when no job above failed
+  # or was cancelled, so a skipped job counts as passed (a docs-only PR, a light milestone PR's missing
+  # lavapipe shards). Requiring the jobs themselves would hang a PR that skips them: a skipped matrix job
+  # reports under its unexpanded name, not `Linux (debug)`.
+  ci-passed:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [changes, format, device-shards, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "Job results: $RESULTS"
+          if [[ "$FAILED" == true ]]; then
+            echo "A required job failed or was cancelled." >&2
+            exit 1
+          fi

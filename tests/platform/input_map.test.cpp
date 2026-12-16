@@ -218,6 +218,28 @@ TEST_SUITE("platform::InputState actions")
         CHECK_FALSE(state.action("Fire").down());
     }
 
+    TEST_CASE("an input bound to a captured key reads as up, other keys and the gamepad still read")
+    {
+        auto state = makeState();
+        state.beginFrame();
+        state.apply(press(Key::Space));
+        state.apply(press(Key::D));
+        const std::array captured{ Key::Space };
+        state.setCaptured(false, false, captured);
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK_FALSE(state.action("Jump").pressed());
+        CHECK(state.axis("MoveX") == 1.0f);
+
+        state.beginFrame();
+        state.apply(pad({ GamepadButton::A }, { { GamepadAxis::LeftX, -1.0f } }));
+        state.apply(release(Key::D));
+        state.setCaptured(false, false, captured);
+        CHECK(state.gamepadDown(GamepadButton::A));
+        CHECK(state.action("Jump").down());
+        CHECK(state.action("Jump").pressed());
+        CHECK(state.axis("MoveX") == -1.0f);
+    }
+
     TEST_CASE("releasing the capture over a held key is no new press")
     {
         auto state = makeState();

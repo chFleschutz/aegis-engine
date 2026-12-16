@@ -53,6 +53,8 @@ struct Options
     std::string screenshot;     // Headless: save the last frame here as PNG
     std::string compare;        // Headless: fail unless the last frame matches this reference PNG (see compareToReference())
     int tolerance{ 0 };         // With --compare: the largest per-channel difference (0-255) a pixel may have
+    std::string image;          // Compare this PNG with --compare instead of a frame, with no device (see compareImage):
+                                // a game's screenshot against its reference
     bool noOverlay{ false };    // With --scene: leave the stats window out, its per-frame timings change every run
     bool view{ false };         // With --scene: render through a second camera into a view of its own size, which
                                 // --screenshot and --compare then read (see viewExtent)
@@ -89,6 +91,8 @@ struct Options
                                 // (see SceneShell::checkCulling and checkOcclusion; that needs 45 frames)
     bool cascades{ false };     // With --scene: remove the directional light, give it back with one cascade, then raise its
                                 // count to three, and check each cascade's shadow map follows (see SceneShell::checkCascades)
+    bool shadowAtlas{ false };  // With --scene: turn the spot light's castsShadows off, then the point light's on and off, and
+                                // check "ShadowAtlas" is full only while one casts (see SceneShell::checkShadowAtlas)
     bool unload{ false };       // With --scene: switch to an empty scene a third of the way in, which must release the scene's
                                 // assets, and load the scene again at two thirds (see SceneShell::checkUnload)
     bool materialFile{ false }; // Headless: a scene in a temporary project renders with its material file, and again after the
@@ -99,7 +103,9 @@ struct Options
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
-                                // through its pause menu (see runGameplay); --compare checks the last run's last frame
+                                // through its pause menu, by a click and by the platform's keys (see runGameplay);
+                                // --compare checks the last timed run's last frame, and the frame its pause menu shows in
+                                // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
@@ -118,8 +124,9 @@ inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
-// --gameplay: the target's size, small since it renders about 1400 frames.
-inline constexpr rhi::Extent2D gameplayExtent{ 320, 240 };
+// --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
+// resolution, large enough that its text and the pause menu's are legible in the reference images.
+inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 
@@ -149,6 +156,9 @@ auto runUi(const Options& options) -> int;
 // project. Returns the exit code.
 auto runCanvas(const Options& options) -> int;
 
+// checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
+// next to it. Creates no device. Returns the exit code.
+auto compareImage(const Options& options) -> int;
 // checks/material_file.cpp: --material-file, a scene that names a material file rendered three times by fresh engines: the
 // file, the file changed, and an edited copy applied to the loaded material. Needs no sample project. Returns the exit code.
 auto runMaterialFile(const Options& options) -> int;
@@ -205,6 +215,7 @@ public:
 
     // checks/skinning.cpp
     auto verifySkinning(bool gpuDriven) -> std::expected<void, std::string>;
+    auto verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<void, std::string>;
 
     // checks/depth_pyramid.cpp
     auto verifyDepthPyramid() -> std::expected<void, std::string>;

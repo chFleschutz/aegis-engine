@@ -1,4 +1,4 @@
-export module aegis.render_passes:shadows;
+export module aegis.render_passes.scene:shadows;
 import std;
 import :frame_scene;
 import aegis.math;
@@ -90,6 +90,12 @@ struct ShadowMapSize
 ///        a layer per cascade of the light (light->shadowCascades, clamped as shadowCascadeSplits clamps it), or one
 ///        1x1 layer without a light. The cascades past the light's count have no layer, so they cost no memory.
 [[nodiscard]] auto directionalShadowMapSize(const std::optional<FrameScene::DirectionalLight>& light) -> ShadowMapSize;
+
+/// @brief The extent "ShadowAtlas" needs for 'scene', whose shadow views fitShadowViews gave their cameras:
+///        shadowAtlasExtent when any spot or point shadow view has a camera, else 1x1. The tiles keep their places
+///        (shadowAtlasTile), so it is all or nothing; without a camera the shadow views' passes draw nothing, and so
+///        no tile is used.
+[[nodiscard]] auto shadowAtlasSize(const FrameScene& scene) -> rhi::Extent2D;
 
 /// @brief The camera of a directional light's shadow view for the slice of 'camera' between 'near' and 'far' meters
 ///        along its axis (a cascade's, shadowCascadeSplits), with a shadow map of 'extent': an orthographic projection

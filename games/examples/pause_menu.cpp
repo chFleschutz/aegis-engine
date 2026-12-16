@@ -47,7 +47,7 @@ public:
             canvas.visible = false;
             context.setTimeScale(resumeScale(canvas));
         }
-        // The keys reach scripts only while no canvas has the keyboard, so this sees no Escape while the menu shows
+        // A modal canvas keeps every key from scripts, so this sees no Escape while the menu shows
         else if (!canvas.visible && context.input().action(action).pressed())
         {
             canvas.visible = true;

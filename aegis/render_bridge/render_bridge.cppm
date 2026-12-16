@@ -2,7 +2,8 @@ export module aegis.render_bridge;
 
 import std;
 import aegis.assets;
-import aegis.render_passes;
+import aegis.render_graph;
+import aegis.render_passes.scene;
 import aegis.world;
 
 // Between the world and the render graph, which knows no world: the instance store follows the world's mesh

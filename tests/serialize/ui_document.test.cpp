@@ -21,6 +21,7 @@ using aegis::ui::ControlId;
 using aegis::ui::ControlState;
 using aegis::ui::ControlTree;
 using aegis::ui::FlatStyleBox;
+using aegis::ui::FocusMode;
 using aegis::ui::Margin;
 using aegis::ui::registerControl;
 using aegis::ui::registerControls;
@@ -228,14 +229,20 @@ TEST_SUITE("serialize::ui_document")
         bar.setName("Bar");
         bar.setId(ControlId{ 2 });
         bar.fraction = 0.75f;
+        auto& play = tree.root().emplaceChild<aegis::ui::Button>("Play");
+        play.setName("Play");
+        play.setId(ControlId{ 3 });
+        play.setFocusMode(FocusMode::Click);
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
         REQUIRE(saved.has_value());
         const std::string text = aegis::serialize::writeUiDocument(*saved);
         CHECK(text.contains(R"("types": {
+    "Button": 1,
     "HealthBar": 1,
     "Row": 1
   })"));
+        CHECK(text.contains(R"("focusMode": "Click")"));
         auto document = parse(text, types);
         REQUIRE(document.has_value());
         auto loaded = aegis::serialize::instantiate(*document, types);
@@ -245,6 +252,10 @@ TEST_SUITE("serialize::ui_document")
         REQUIRE(loadedBar != nullptr);
         CHECK(loadedBar->fraction == 0.75f);
         CHECK(loadedBar->id() == ControlId{ 2 });
+        auto* loadedPlay = loaded->find<aegis::ui::Button>("Play");
+        REQUIRE(loadedPlay != nullptr);
+        CHECK(loadedPlay->focusMode() == FocusMode::Click);
+        CHECK(loadedBar->focusMode() == FocusMode::None);
     }
 
     TEST_CASE("reads a document that leaves out fields and children")

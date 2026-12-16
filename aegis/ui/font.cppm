@@ -119,6 +119,8 @@ public:
     // What the pen moves by between `left` and `right` on top of the left glyph's advance: usually 0, negative to
     // bring a pair closer.
     [[nodiscard]] auto kerning(char32_t left, char32_t right) const -> float;
+    // The same between two glyphs by their index (Glyph::index), for text whose glyphs are already looked up.
+    [[nodiscard]] auto glyphKerning(std::uint32_t left, std::uint32_t right) const -> float;
 
     [[nodiscard]] auto atlas() -> GlyphAtlas& { return m_atlas; }
     [[nodiscard]] auto atlas() const -> const GlyphAtlas& { return m_atlas; }

@@ -13,11 +13,11 @@ enum class InputKey : std::uint8_t
 {
     None = 0,
     Tab = 1 << 0,    // Moves the focus; backwards with Shift held
-    Enter = 1 << 1,  // Presses the focused Button
-    Space = 1 << 2,  // Presses the focused Button
+    Enter = 1 << 1,  // Presses the focused Button or CheckBox
+    Space = 1 << 2,  // Presses the focused Button or CheckBox
     Left = 1 << 3,   // Steps the focused Slider down
     Right = 1 << 4,  // Steps the focused Slider up
-    Escape = 1 << 5, // A cancel event for the root, while the tree is modal or holds the focus
+    Escape = 1 << 5, // A cancel event for the root while the tree is modal; drops the focus of a tree that isn't
 };
 AEGIS_FLAGS(InputKey)
 
@@ -41,5 +41,13 @@ enum class MouseFilter : std::uint8_t
 {
     Stop,   // A hit target: it takes the pointer, and the controls below it and the game don't see it
     Ignore, // The pointer passes to the controls below it, and past the UI to the game
+};
+
+// What gives a control the focus (the glossary's Focus mode), as Godot's Control.focus_mode.
+enum class FocusMode : std::uint8_t
+{
+    None,  // Never takes the focus: a press presses it and leaves the focus where it was
+    Click, // Takes the focus when the primary button goes down on it; Tab skips it
+    All,   // Takes the focus by a click and by Tab
 };
 }

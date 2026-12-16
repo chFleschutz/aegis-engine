@@ -162,8 +162,18 @@ private:
         m_out.draws.push_back(CanvasDraw{ .firstQuad = static_cast<std::uint32_t>(m_out.quads.size()), .clip = clip() });
     }
 
+    // Appends `quad` to the current draw, or to a new one under the same clip when its vertex count differs
     auto push(const CanvasQuad& quad) -> void
     {
+        const std::uint32_t vertices = verticesPerQuad(quad.kind);
+        if (CanvasDraw& draw = m_out.draws.back(); draw.quadCount == 0)
+        {
+            draw.verticesPerQuad = vertices;
+        }
+        else if (draw.verticesPerQuad != vertices)
+        {
+            m_out.draws.push_back(CanvasDraw{ .firstQuad = static_cast<std::uint32_t>(m_out.quads.size()), .verticesPerQuad = vertices, .clip = draw.clip });
+        }
         m_out.quads.push_back(quad);
         ++m_out.draws.back().quadCount;
     }

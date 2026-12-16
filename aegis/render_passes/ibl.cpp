@@ -7,8 +7,7 @@ namespace aegis::render_passes
 {
 namespace
 {
-// The maps are written by compute dispatches, then sampled by whatever shader reads them.
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
+// The maps are written by compute dispatches (computeStorage), then sampled by whatever shader reads them.
 constexpr auto sampled = rhi::ResourceState::shaderRead(rhi::ShaderStage::All);
 
 // An assets failure keeps its rhi cause.
