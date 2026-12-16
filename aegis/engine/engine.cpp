@@ -115,25 +115,31 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
-// AppDesc::pipelineCache: a shipped game keeps none, since paths::cache() is in the build tree until it gets a user
-// data folder (#749)
-#ifdef AEGIS_SHIPPING
-constexpr bool PIPELINE_CACHE_AVAILABLE{ false };
-#else
-constexpr bool PIPELINE_CACHE_AVAILABLE{ true };
-#endif
-
-// Where the device's pipeline cache is kept across runs (AppDesc::pipelineCache)
-auto pipelineCachePath(const rhi::Device& device) -> std::filesystem::path
+// The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
+auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
-    return paths::cache() / "pipelines" / device.pipelineCacheName();
+    if (!desc.pipelineCache)
+        return {};
+    if (!desc.pipelineCacheFolder.empty())
+        return desc.pipelineCacheFolder;
+#ifdef AEGIS_SHIPPING
+    return {}; // paths::cache() is a build tree's, if set at all: only a shipped game's launcher names a folder
+#else
+    return paths::cache() / "pipelines";
+#endif
+}
+
+// The device's pipeline cache file in 'folder', named after the device that was picked
+auto pipelineCachePath(const rhi::Device& device, const std::filesystem::path& folder) -> std::filesystem::path
+{
+    return folder / device.pipelineCacheName();
 }
 
 // Gives the device the pipeline cache an earlier run stored. A missing file is a first run; an unreadable one warns.
 // Either way the cache stays empty.
-auto loadPipelineCache(rhi::Device& device) -> void
+auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder) -> void
 {
-    const auto path = pipelineCachePath(device);
+    const auto path = pipelineCachePath(device, folder);
     std::error_code error;
     if (!std::filesystem::exists(path, error) && !error)
         return;
@@ -157,7 +163,7 @@ auto loadPipelineCache(rhi::Device& device) -> void
 // Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
 // that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
 // leave a half or mixed file under the real name. A failure warns and carries on.
-auto savePipelineCache(const rhi::Device& device) -> void
+auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void
 {
     const auto data = device.pipelineCacheData();
     if (!data)
@@ -166,7 +172,7 @@ auto savePipelineCache(const rhi::Device& device) -> void
         return;
     }
 
-    const auto path = pipelineCachePath(device);
+    const auto path = pipelineCachePath(device, folder);
     auto temporary = path;
     temporary += std::format(".{:08x}.tmp", std::random_device{}());
     std::error_code error;
@@ -494,12 +500,16 @@ auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::fil
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
+    const auto file = std::format("{}.save", slot);
+    if (!m_desc.saveFolder.empty())
+        return m_desc.saveFolder / file;
 #ifdef AEGIS_SHIPPING
-    // In development a save game goes into the project, which a shipped game doesn't have (#749 gives it a user data folder)
-    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': a shipped game has no user data folder yet", slot)) };
+    // In development a save game goes into the project, which a Shipping build doesn't have: only a shipped game's
+    // launcher names a folder, its user data folder
+    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
 #else
     const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
-    return paths::saved(project) / std::format("{}.save", slot);
+    return paths::saved(project) / file;
 #endif
 }
 
@@ -817,8 +827,8 @@ Engine::~Engine()
     m_shell->onShutdown();
     m_shell.reset();
     // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
-    if (m_gpu && m_desc.pipelineCache && PIPELINE_CACHE_AVAILABLE)
-        savePipelineCache(*m_gpu->device);
+    if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
+        savePipelineCache(*m_gpu->device, folder);
 }
 
 auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
@@ -1158,8 +1168,8 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to create the Vulkan device ({})", rhi::describe(device.error()))) };
     created->device = std::move(*device);
     // Before the renderer, which creates the first pipelines. The file is named after the device that was picked.
-    if (desc.pipelineCache && PIPELINE_CACHE_AVAILABLE)
-        loadPipelineCache(*created->device);
+    if (const auto folder = pipelineCacheFolder(desc); !folder.empty())
+        loadPipelineCache(*created->device, folder);
 
     auto renderer = renderer::Renderer::create({
         .context = *created->context,

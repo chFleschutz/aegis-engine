@@ -30,12 +30,13 @@ The presets `windows-clang-shipping` and `linux-clang-shipping` build the `Shipp
 it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside it, which the target
 `<Name>-cook` writes with `<Name>-Editor --cook` before every build of `<Name>`, and links no importer
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
-`--dump-asset` are refused), falls back to no folder of the build or source tree, keeps no pipeline
-cache and can't save games until it gets a user data folder (#749), and opens no console on
-Windows. Its shaders come from `shaders/` beside it or `AEGIS_SHADER_DIR`; the install lays the
-folder out ("Shipping a game" below). `<Name>-Editor` and `aegis-test` build too and still link the importers, since the
-cook runs the editor on the project; like every Shipping target they keep no pipeline cache and
-save no games. Release still runs on loose content, so release builds are tested without a cook.
+`--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
+console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
+(`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
+`AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Editor` and
+`aegis-test` build too and still link the importers, since the cook runs the editor on the project;
+they keep no pipeline cache and save no games. Release still runs on loose content, so release
+builds are tested without a cook.
 
 ```
 cmake --preset windows-clang-shipping
@@ -45,7 +46,9 @@ build\windows-clang-shipping\games\examples\Examples.exe --scene scenes/gameplay
 ```
 
 `ctest --preset windows-clang-shipping` hands the tests the build and source folders through the
-environment (the test preset's `environment`), since a Shipping build has none compiled in. Shipping
+environment (the test preset's `environment`), since a Shipping build has none compiled in, and
+points the user folders (`APPDATA` and `LOCALAPPDATA`, or `XDG_*_HOME`) at `build/<preset>/user/`, so
+the games it runs write nothing into your account. Shipping
 is single-config only: a multi-config generator offers Debug, Development and Release.
 
 ## Shipping a game
@@ -66,8 +69,9 @@ DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and 
 shaders in `shaders/`; copy or archive it as it is. The install takes every game, so build them all
 first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
 `external/` have their install rules turned off, and installing another build type installs
-nothing. A shipped game writes nothing beside itself: its saves and logs go to the user's folders
-once it has a user data folder (#749).
+nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to
+the user's folders (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`,
+"Project layout").
 A game outside this repository gets the same rules: it builds the engine as a subproject
 ([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
 installs with its own preset's `CMAKE_INSTALL_PREFIX`. There is no archive or installer yet (no

@@ -64,14 +64,21 @@ struct AppDesc
     std::filesystem::path frameTimes;
     /// @brief GPU-driven rendering (mesh shaders) where the device supports it; false renders CPU-driven.
     bool gpuDriven{ true };
-    /// @brief Keep the Vulkan pipeline cache in `paths::cache()/pipelines` across runs: read after the device is
+    /// @brief Keep the Vulkan pipeline cache in 'pipelineCacheFolder' across runs: read after the device is
     ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
-    ///        so device tests don't depend on what earlier runs compiled. A Shipping build ignores it and keeps none,
-    ///        until a shipped game has a user data folder (#749).
+    ///        so device tests don't depend on what earlier runs compiled.
     bool pipelineCache{ true };
+    /// @brief Where the pipeline cache is kept: a shipped game's launcher puts it in `paths::userCache(game)/pipelines`.
+    ///        Empty: `paths::cache()/pipelines`, except in a Shipping build, which then keeps none (its cache() is
+    ///        the build tree's, if any).
+    std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
     std::filesystem::path project;
+    /// @brief Where save games go: a shipped game's launcher puts them in `paths::userData(game)/saves`.
+    ///        Empty: `paths::saved(project)`, as development runs write, except in a Shipping build, which then
+    ///        saves nowhere (Engine::saveGame fails).
+    std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
     AssetStoreFactory assetStore;
@@ -528,7 +535,8 @@ public:
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
-    ///        (serialize::snapshot) in `<project>/.aegis/saved/<slot>.save` (paths::saved), the folder created if
+    ///        (serialize::snapshot) in `<slot>.save` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
+    ///        `paths::userData(game)/saves/` for a shipped game), the folder created if
     ///        needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
     ///        deferred command at the start of the world's update (World::defer), where a script's saveGame runs it.
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
