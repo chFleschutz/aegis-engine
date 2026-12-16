@@ -41,11 +41,6 @@ auto phaseName(OcclusionPhase phase, std::string_view none, std::string_view fir
     return none;
 }
 
-auto sampledDescriptor(const render_graph::ResourcePool& pool, render_graph::ResourceId texture) -> rhi::SampledImageDescriptor
-{
-    return *pool.device().get(pool.texture(texture).view).sampledDescriptor();
-}
-
 auto gpuKey(Technique technique, const assets::MaterialVariant& variant) -> PipelineKey
 {
     // Mirrored instances keep the counter-clockwise front face: the mesh shader flips their winding.
@@ -76,23 +71,6 @@ auto makeInstance(const Instance& instance, const detail::GpuTransform& gpuTrans
 
 namespace detail
 {
-auto growBuffer(render_graph::ResourcePool& pool, render_graph::ResourceId buffer, std::uint32_t& capacity, std::uint32_t required,
-    std::size_t entrySize) -> std::expected<bool, render_graph::Error>
-{
-    const auto grown = render_graph::detail::grownCapacity(capacity, required);
-    if (grown == capacity)
-        return false;
-    if (auto resized = pool.resizeBuffer(buffer, entrySize * grown); !resized)
-    {
-        auto error = resized.error();
-        error.message = std::format("{} entries need {} bytes, the buffer holds {}: {}", required, entrySize * grown,
-            entrySize * capacity, error.message);
-        return std::unexpected{ std::move(error) };
-    }
-    capacity = grown;
-    return true;
-}
-
 auto depthPyramidExtents(rhi::Extent2D depth) -> std::vector<rhi::Extent2D>
 {
     const auto half = [](rhi::Extent2D extent) { return rhi::Extent2D{ std::max(1u, extent.x / 2), std::max(1u, extent.y / 2) }; };
@@ -154,12 +132,10 @@ InstanceUpdatePass::InstanceUpdatePass(render_graph::ResourceDeclarations& decla
     m_static{
         .buffer = declarations.addBuffer(names::staticInstances, render_graph::access::hostWrite,
             { .size = sizeof(InstanceData) * initialStaticCapacity, .perFrame = true }),
-        .capacity = initialStaticCapacity,
     },
     m_dynamic{
         .buffer = declarations.addBuffer(names::dynamicInstances, render_graph::access::hostWrite,
             { .size = sizeof(InstanceData) * initialDynamicCapacity, .perFrame = true }),
-        .capacity = initialDynamicCapacity,
     },
     m_drawBatchData{ declarations.addBuffer(names::drawBatches, render_graph::access::hostWrite,
         { .size = sizeof(DrawBatchData) * InstanceStore::maxDrawBatches, .perFrame = true }) }
@@ -189,7 +165,7 @@ auto InstanceUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expec
 auto InstanceUpdatePass::grow(render_graph::ResourcePool& pool, InstanceBuffer& buffer, std::uint32_t count)
     -> std::expected<void, render_graph::Error>
 {
-    auto grown = detail::growBuffer(pool, buffer.buffer, buffer.capacity, count, sizeof(InstanceData));
+    auto grown = pool.reserveBuffer(buffer.buffer, count, sizeof(InstanceData));
     if (!grown)
         return std::unexpected{ std::move(grown.error()) };
     // A new buffer starts empty in every copy.
@@ -208,7 +184,7 @@ auto InstanceUpdatePass::write(render_graph::ResourcePool& pool, InstanceBuffer&
         pending = pending.merged(dirty);
 
     buffer.written = static_cast<std::uint32_t>(instances.size());
-    assert(buffer.written <= buffer.capacity && "The instance buffer was not grown in prepare");
+    assert(buffer.written <= pool.bufferSize(buffer.buffer) / sizeof(InstanceData) && "The instance buffer was not grown in prepare");
     const auto range = buffer.pending[frameIndex].clipped(buffer.written);
     buffer.pending[frameIndex] = {};
     if (range.empty())
@@ -266,10 +242,7 @@ CullingPass::CullingPass(render_graph::ResourceDeclarations& declarations, const
     m_visibleLastFrame{ phase == OcclusionPhase::First    ? declarations.addBuffer(names::visibleLastFrame, render_graph::access::transferDst, { .size = sizeof(std::uint32_t) * initialCapacity })
                         : phase == OcclusionPhase::Second ? declarations.addReference(names::visibleLastFrame, render_graph::access::storageWriteCompute)
                                                           : render_graph::ResourceId{} },
-    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::access::sampledCompute) : render_graph::ResourceId{} },
-    m_visibilityCapacity{ initialCapacity },
-    m_commandCapacity{ initialCapacity },
-    m_visibleLastFrameCapacity{ initialCapacity }
+    m_pyramid{ phase == OcclusionPhase::Second ? declarations.addReference(names::depthPyramid, render_graph::access::sampledCompute) : render_graph::ResourceId{} }
 {
 }
 
@@ -311,13 +284,13 @@ auto CullingPass::prepare(render_graph::ResourcePool& pool) -> std::expected<voi
     // Culling writes each instance at its batch's offset plus its slot, so both buffers need an entry per instance in
     // the store; "VisibleLastFrame" one per instance ID.
     const auto registered = m_scene.current().instances.instanceCount();
-    if (auto grown = detail::growBuffer(pool, m_visibility, m_visibilityCapacity, registered, sizeof(std::uint32_t)); !grown)
+    if (auto grown = pool.reserveBuffer(m_visibility, registered, sizeof(std::uint32_t)); !grown)
         return std::unexpected{ std::move(grown.error()) };
-    if (auto grown = detail::growBuffer(pool, m_commands, m_commandCapacity, registered, indirectCommandSize); !grown)
+    if (auto grown = pool.reserveBuffer(m_commands, registered, indirectCommandSize); !grown)
         return std::unexpected{ std::move(grown.error()) };
     if (m_phase == OcclusionPhase::First)
     {
-        auto grown = detail::growBuffer(pool, m_visibleLastFrame, m_visibleLastFrameCapacity, registered, sizeof(std::uint32_t));
+        auto grown = pool.reserveBuffer(m_visibleLastFrame, registered, sizeof(std::uint32_t));
         if (!grown)
             return std::unexpected{ std::move(grown.error()) };
         // A grown buffer does not keep its contents.
@@ -390,7 +363,7 @@ auto CullingPass::execute(render_graph::ResourcePool& pool, const render_graph::
         .dynamicCount = store.dynamicInstanceCount(),
         .phase = m_phase,
         .occlusion = second && occlusion() ? 1u : 0u,
-        .pyramid = second ? sampledDescriptor(pool, m_pyramid) : rhi::SampledImageDescriptor{},
+        .pyramid = second ? pool.sampledDescriptor(m_pyramid) : rhi::SampledImageDescriptor{},
         // "Depth" follows the scope, which the pyramid reduces.
         .depthSize = math::Uint2{ frameInfo.extent.x, frameInfo.extent.y },
     });
@@ -593,7 +566,7 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
     // Phase 2 culls the meshlets of what it draws against the depth pyramid too, while occlusion is on.
     const bool occlusion = second && (!m_occlusion || m_occlusion->occlusion);
     const auto occlusionFlags = occlusion ? GeometryFlags::Occlusion : GeometryFlags::None;
-    const auto pyramid = second ? sampledDescriptor(pool, m_pyramid) : rhi::SampledImageDescriptor{};
+    const auto pyramid = second ? pool.sampledDescriptor(m_pyramid) : rhi::SampledImageDescriptor{};
     const auto depthExtent = pool.extent(m_depth);
 
     const auto& commands = pool.buffer(m_commands);
@@ -690,7 +663,7 @@ auto DepthPyramidPass::execute(render_graph::ResourcePool& pool, const render_gr
             cmd.transitionImageLayout(view(mip - 1), computeStorage, computeRead);
         cmd.pushConstants(DepthPyramidConstants{
             .output = *device.get(view(mip)).storageDescriptor(),
-            .input = mip == 0 ? sampled(pool.texture(m_depth).view) : sampled(view(mip - 1)),
+            .input = mip == 0 ? pool.sampledDescriptor(m_depth) : sampled(view(mip - 1)),
         });
         cmd.dispatch(groupCount(extents[mip].x, computeGroupSize), groupCount(extents[mip].y, computeGroupSize));
     }

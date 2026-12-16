@@ -52,7 +52,6 @@ auto AmbientOcclusionPass::createResources(render_graph::ResourcePool& pool) -> 
 
 auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& device = pool.device();
     const auto& cmd = frameInfo.cmd;
     const auto noisyView = pool.texture(m_noisy).view;
     const auto& scene = m_scene.current();
@@ -68,7 +67,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
         return;
     }
 
-    const auto depth = *device.get(pool.texture(m_depth).view).sampledDescriptor();
+    const auto depth = pool.sampledDescriptor(m_depth);
     const auto extent = pool.extent(m_output);
     const auto dispatch = [&] { cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize)); };
 
@@ -90,7 +89,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
     cmd.pushConstants(AmbientOcclusionDenoiseConstants{
         .camera = pool.bufferAddress(m_cameraData),
         .output = pool.storageDescriptor(m_output),
-        .input = *device.get(noisyView).sampledDescriptor(),
+        .input = pool.sampledDescriptor(m_noisy),
         .depth = depth,
         .normal = pool.storageDescriptor(m_normal),
     });

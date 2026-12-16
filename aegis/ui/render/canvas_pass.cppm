@@ -42,7 +42,6 @@ private:
     Desc m_desc;
     render_graph::ResourceId m_final;
     render_graph::ResourceId m_quadBuffer; // "CanvasQuads", the frame's CanvasQuad entries
-    std::uint32_t m_capacity;              // Entries the quad buffer holds
     const rhi::Pipeline* m_pipeline{ nullptr };
     rhi::SamplerDescriptor m_sampler{ 0 };
     detail::CanvasQuads m_quads; // Packed in prepare, written and drawn in execute

@@ -60,8 +60,6 @@ auto TemporalAaPass::createResources(render_graph::ResourcePool& pool) -> std::e
 
 auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& device = pool.device();
-    const auto sampled = [&](render_graph::ResourceId id) { return *device.get(pool.texture(id).view).sampledDescriptor(); };
     const auto camera = m_scene.current().camera(m_view);
     // Without a camera the view draws nothing worth keeping: start over once it has one.
     const bool cut = !camera || camera->cut;
@@ -71,9 +69,9 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
     cmd.pushConstants(TemporalAaConstants{
         .output = pool.storageDescriptor(m_temporalColor),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
-        .depth = sampled(m_depth),
-        .motion = sampled(m_motion),
-        .history = { sampled(m_history), m_sampler },
+        .depth = pool.sampledDescriptor(m_depth),
+        .motion = pool.sampledDescriptor(m_motion),
+        .history = { pool.sampledDescriptor(m_history), m_sampler },
         .historyWeight = detail::historyWeight(pool.isFresh(m_temporalColor), cut, m_settings),
     });
     const auto extent = pool.extent(m_temporalColor);

@@ -112,7 +112,7 @@ auto GeometryPass::prepare(render_graph::ResourcePool& pool) -> std::expected<vo
     if (m_previousModels)
     {
         const auto count = m_scene.current().instances.instanceCount();
-        if (auto grown = detail::growBuffer(pool, *m_previousModels, m_previousModelCapacity, count, sizeof(math::Float3x4)); !grown)
+        if (auto grown = pool.reserveBuffer(*m_previousModels, count, sizeof(math::Float3x4)); !grown)
             return std::unexpected{ std::move(grown.error()) };
     }
     return m_renderSystems.prepare(m_scene.current());
