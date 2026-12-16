@@ -1,6 +1,3 @@
-module;
-#include <cassert>
-
 module aegis.render_passes;
 import std;
 import aegis.rhi;
@@ -91,9 +88,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
 
 auto AmbientOcclusionPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "AmbientOcclusionPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 namespace detail

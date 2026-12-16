@@ -73,9 +73,7 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
 
 auto TemporalAaPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "TemporalAaPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Auto exposure --------------------------------------------------------------------------------------
@@ -265,9 +263,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
 
 auto BloomPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "BloomPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Point lights ---------------------------------------------------------------------------------------

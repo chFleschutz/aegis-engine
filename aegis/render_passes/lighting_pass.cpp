@@ -1,6 +1,3 @@
-module;
-#include <cassert>
-
 module aegis.render_passes;
 import std;
 import aegis.assets;
@@ -168,9 +165,7 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
 
 auto LightingPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "LightingPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Light culling --------------------------------------------------------------------------------------

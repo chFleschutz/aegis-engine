@@ -251,11 +251,7 @@ auto CullingPass::name() const -> std::string_view
 
 auto CullingPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    if (!m_settings)
-        return std::nullopt;
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "CullingPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = m_settings };
+    return m_settings ? std::optional{ passSettingsOf(*m_settings) } : std::nullopt;
 }
 
 auto CullingPass::createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error>
