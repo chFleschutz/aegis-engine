@@ -190,6 +190,12 @@ struct AnimationSystem::Impl
                 warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
                 continue;
             }
+            // Its JointAttachment rewrites its Transform after sampling, in the same update
+            if (registry.has<JointAttachment>(*node))
+            {
+                warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
+                continue;
+            }
             binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });
         }
         return binding;

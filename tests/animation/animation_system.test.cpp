@@ -699,6 +699,25 @@ TEST_SUITE("animation")
         CHECK(near(fixture.registry().get<Transform>(tail).location, fixture.joint(root, 0).translation));
     }
 
+    TEST_CASE("Animator leaves out a channel that drives an entity with a JointAttachment and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        // The clip moves the hip and the sword, which follows the spine
+        const auto root = fixture.addCharacter(makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Sword", { 0.0f, 0.0f, 0.0f }, { 5.0f, 5.0f, 5.0f }) }));
+        const auto sword = fixture.registry().create("Sword");
+        REQUIRE(fixture.registry().setParent(sword, root));
+        fixture.registry().add<animation::JointAttachment>(sword, animation::JointAttachment{ .joint = "spine" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        // The hip's channel still plays; the sword's Transform is the attachment's
+        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.registry().get<Transform>(sword).matrix(), fixture.registry().get<Pose>(root).matrices.at(1)));
+        const auto count = std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'Sword'") && text.contains("follows a joint"); });
+        CHECK(count == 1);
+    }
+
     TEST_CASE("JointAttachment in edit mode follows the pose the game starts with, untagged")
     {
         Fixture fixture;
