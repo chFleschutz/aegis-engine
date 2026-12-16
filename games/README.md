@@ -66,7 +66,8 @@ DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and 
 shaders in `shaders/`; copy or archive it as it is. The install takes every game, so build them all
 first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
 `external/` have their install rules turned off, and installing another build type installs
-nothing. A shipped game writes its saves and logs to the user's folders (#749), never beside itself.
+nothing. A shipped game writes nothing beside itself: its saves and logs go to the user's folders
+once it has a user data folder (#749).
 A game outside this repository gets the same rules: it builds the engine as a subproject
 ([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
 installs with its own preset's `CMAKE_INSTALL_PREFIX`. There is no archive or installer yet (no
