@@ -129,8 +129,9 @@ public:
     virtual auto inputCapture() const -> InputCapture;
     // The cursor in the pixels of the view that shows the game, which its canvases point with; none by default.
     virtual auto gameCursor() const -> std::optional<math::Float2>;
-    // Whether the shown world's canvases draw this frame; true by default.
-    virtual auto showsCanvases() const -> bool;
+    // Which of the shown world's canvases draw this frame: All (the visible ones, the default), None, or Only one,
+    // even a hidden one (UI mode's).
+    virtual auto shownCanvases() const -> CanvasFilter;
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
     virtual void onShutdown();
 };

@@ -19,7 +19,7 @@ export namespace aegis::editor
 ///        entity's menu (drawEntityMenu), keeping a selection the entity belongs to, or the Create menu on empty space. A scene or model dragged from the content browser is instantiated on the ground under the cursor.
 ///        Overlays sit on the image: the tool buttons top left; top right the camera speed and the stats toggle, the navigation
 ///        gizmo below them, and the stats box below that while it is on; none of them in the game view. The "Show UI" tool button
-///        hides the game's canvases in edit mode (showsCanvases); in play mode they always show.
+///        hides the game's canvases in edit mode (showsCanvases), and turning it off leaves UI mode; in play mode they always show.
 ///        In UI mode (edit mode only) the viewport edits the controls of one UI document on the canvas of the edit world that
 ///        shows it, instead of entities; that canvas is the only one drawn, even one that is hidden (uiModeCanvas). A click
 ///        picks the control under the cursor (pickControl), outlines mark the hovered and the selected controls, and

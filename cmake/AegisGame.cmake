@@ -33,7 +33,7 @@
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`),
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
-# <document>, which fails unless a canvas of the scene shows the document). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # Writes <build>/<name>-resources/<name>.rc from the project file of 'project' (see aegis_add_game) and sets 'out_rc' to
 # it, or to nothing when the file names neither an icon nor an "a.b.c[.d]" version. With an icon it also adds
 # <name>-icon, the target that builds the .ico the .rc names.
