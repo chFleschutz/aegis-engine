@@ -60,7 +60,7 @@ my_game/
 │  ├─ cache/                      import cache and index; safe to delete at any time
 │  ├─ editor/                     per-user editor state (imgui.ini, cameras; see editor.md)
 │  └─ saved/                      what development runs write: save games, logs, screenshots
-├─ build/                         CMake build trees and exports (build/export/<platform>/)
+├─ build/                         CMake build trees and exports (build/export/<preset>/<Name>/)
 ├─ .gitignore                     /.aegis/  /build/  /CMakeUserPresets.json
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
 ```
@@ -112,12 +112,15 @@ my_game/
 
   `src/` is optional in the format: a content-only project (once scripting exists) runs on a
   prebuilt player.
-- **The engine is a subproject** (a submodule at `engine/`, `FetchContent` or `AEGIS_ENGINE_DIR`).
-  The editor links the game module ([`0007-engine-hosts-the-game.md`](adr/0007-engine-hosts-the-game.md)), so a prebuilt, installed editor can't load a game's types
-  until game modules are DLLs, and an installed package of C++ modules makes the consumer rebuild
-  their BMIs anyway. A submodule also pins the exact engine version; `project.aegis`'s engine
-  version becomes a check. An installed package (`find_package(Aegis)`, defining the same
-  `Aegis::Engine`) can come with DLL game modules; this answers #134's question for now.
+- **The engine is a subproject** (a submodule at `engine/`, `FetchContent` or `AEGIS_ENGINE_DIR`;
+  [`0019-engine-is-a-subproject.md`](adr/0019-engine-is-a-subproject.md)). The editor links the
+  game module ([`0007-engine-hosts-the-game.md`](adr/0007-engine-hosts-the-game.md)), so a prebuilt,
+  installed editor can't load a game's types until game modules are DLLs, and an installed package
+  of C++ modules makes the consumer rebuild their BMIs anyway. A submodule also pins the exact
+  engine version; `project.aegis`'s engine version becomes a check. An installed package
+  (`find_package(Aegis)`, defining the same `Aegis::Engine`) can come with DLL game modules. The
+  export is `cmake --install` of a Shipping build: one folder per game under
+  `build/export/<preset>/` (`games/README.md`, "Shipping a game").
 - **`.aegis/` is everything local:** `cache/` is regenerated and "clear cache" deletes only it;
   `editor/` and `saved/` aren't disposable, so they live beside it. A shipped game writes to the
   user's folders instead (see the shipped game's folders above).
