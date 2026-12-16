@@ -50,13 +50,13 @@ void ProgressBar::draw(DrawList& list) const
         return;
     const float fontSize = themeFontSize();
     const std::string text = std::format("{}%", static_cast<int>(std::round(filled * 100.0f)));
-    const TextLayout layout = TextLayout::create(*font, {
-                                                            .text = text,
-                                                            .fontSize = fontSize,
-                                                            .box = area.size / list.scale(),
-                                                            .horizontalAlign = HorizontalAlign::Center,
-                                                            .verticalAlign = VerticalAlign::Center,
-                                                        });
+    const TextLayout& layout = m_percentage.get(*font, {
+                                                           .text = text,
+                                                           .fontSize = fontSize,
+                                                           .box = area.size / list.scale(),
+                                                           .horizontalAlign = HorizontalAlign::Center,
+                                                           .verticalAlign = VerticalAlign::Center,
+                                                       });
     list.addText(area.position, layout, font, fontSize, themeColor("fontColor").value_or(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }),
         themeColor("fontOutlineColor").value_or(math::Float4{}), themeConstant("outlineSize").value_or(0.0f));
 }

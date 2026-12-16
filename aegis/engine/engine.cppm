@@ -146,18 +146,26 @@ class Engine;
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
 struct InputCapture
 {
-    bool keyboard{ false };
+    bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
     bool mouse{ false };
+    std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
 };
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
-///        they last took input ('canvases'), the pointer as the mouse.
+///        they last took input ('canvases'), the pointer as the mouse. The keys a canvas with the focus reads become
+///        their platform keys: Tab with both Shift keys, Enter with KeyPadEnter, Space, Left and Right.
 [[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
 /// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'. Tab, Left and Right
 ///        count as pressed when they went down or repeated this frame, so holding them keeps moving the focus or a
 ///        Slider; Enter, Space and Escape only when they went down.
 [[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame;
+
+/// @brief The order the engine lays each canvas's tree out on the main views of 'views': the indices of views() of kind
+///        Main in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
+///        keeps are those of the view laid out last, which input reads (routeCanvasInput): the game view's. An empty
+///        'gameView', or one the plan lacks, keeps the plan's order.
+[[nodiscard]] auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view gameView) -> std::vector<std::uint32_t>;
 
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
@@ -595,6 +603,10 @@ public:
     /// @brief The last frame's image of the view 'name' (FrameContext::views) as RGBA8 rows, its "Final" rounded,
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
     [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>;
+    /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
+    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
+    ///        the first, which has none to read yet; headless only.
+    [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
 
     /// @brief Replaces the shell (GameShell by default), such as with the editor (editor::EditorShell). Call it
     ///        before run().
@@ -609,8 +621,9 @@ public:
     [[nodiscard]] auto headless() const -> bool { return !m_platform->window; }
 
     /// @brief The input every world's scripts read when headless: the project's input map, and nothing down until a
-    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). Null
-    ///        with a window, whose input comes from the platform.
+    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). The
+    ///        canvases take their input from it too, with no cursor, and keep what they consume from the scripts as
+    ///        with a window. Null with a window, whose input comes from the platform.
     [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
 
 private:
@@ -666,6 +679,9 @@ private:
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
     ///        without a camera of its own, or the window.
     [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;
+    /// @brief The shell's view target that shows the game (gameViewExtent's); null without views of the shell's own,
+    ///        when the one main view shows it, onto the window.
+    [[nodiscard]] auto gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*;
     /// @brief Gives every world's main camera the aspect of what it renders into (gameViewExtent).
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
@@ -676,12 +692,17 @@ private:
     /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
     ///        render, and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed. Not headless.
+    /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
+    [[nodiscard]] auto inputState() const -> const platform::InputState&;
+    /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
+    void setCaptured(const InputCapture& capture);
+    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed.
     void captureInput();
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
-    ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
-    ///        view that shows the game ('views', as updateCameraAspect picks it). A frame from the platform's input
-    ///        captures what the canvases consume once they routed it, before the world's scripts update.
+    ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
+    ///        checks applied) and the shell's gameCursor, in the view that shows the game ('views', as
+    ///        updateCameraAspect picks it). A frame from that input captures what the canvases consume once they
+    ///        routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);

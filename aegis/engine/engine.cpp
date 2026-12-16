@@ -344,29 +344,47 @@ auto GameShell::gameCursor() const -> std::optional<math::Float2>
     return m_engine ? m_engine->windowCursor() : std::nullopt;
 }
 
+namespace
+{
+// The platform keys of the canvases' keys
+struct CanvasKey
+{
+    platform::Key key;
+    ui::InputKey uiKey;
+    bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
+};
+constexpr std::array<CanvasKey, 7> CANVAS_KEYS{ {
+    { platform::Key::Tab, ui::InputKey::Tab, true },
+    { platform::Key::Enter, ui::InputKey::Enter, false },
+    { platform::Key::KeyPadEnter, ui::InputKey::Enter, false },
+    { platform::Key::Space, ui::InputKey::Space, false },
+    { platform::Key::Left, ui::InputKey::Left, true },
+    { platform::Key::Right, ui::InputKey::Right, true },
+    { platform::Key::Escape, ui::InputKey::Escape, false },
+} };
+}
+
 auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture
 {
-    return { .keyboard = shell.keyboard || canvases.keyboardConsumed, .mouse = shell.mouse || canvases.pointerConsumed };
+    InputCapture capture{
+        .keyboard = shell.keyboard || canvases.keyboardConsumed,
+        .mouse = shell.mouse || canvases.pointerConsumed,
+        .keys = std::move(shell.keys),
+    };
+    for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
+    {
+        if (core::hasFlag(canvases.keysConsumed, uiKey))
+            capture.keys.push_back(key);
+    }
+    // Shift+Tab moves the focus back
+    if (core::hasFlag(canvases.keysConsumed, ui::InputKey::Tab))
+        capture.keys.insert(capture.keys.end(), { platform::Key::LeftShift, platform::Key::RightShift });
+    return capture;
 }
 
 auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
 {
     using platform::Key;
-    struct KeyMapping
-    {
-        Key key;
-        ui::InputKey uiKey;
-        bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
-    };
-    constexpr std::array<KeyMapping, 7> keys{ {
-        { Key::Tab, ui::InputKey::Tab, true },
-        { Key::Enter, ui::InputKey::Enter, false },
-        { Key::KeyPadEnter, ui::InputKey::Enter, false },
-        { Key::Space, ui::InputKey::Space, false },
-        { Key::Left, ui::InputKey::Left, true },
-        { Key::Right, ui::InputKey::Right, true },
-        { Key::Escape, ui::InputKey::Escape, false },
-    } };
     ui::InputFrame frame{
         .cursor = cursor,
         .primaryDown = state.mouseDown(platform::MouseButton::Left),
@@ -374,7 +392,7 @@ auto canvasInputFrame(const platform::InputState& state, std::optional<math::Flo
         .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
         .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
     };
-    for (const auto& [key, uiKey, repeats] : keys)
+    for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
     {
         if (state.keyPressed(key) || (repeats && state.keyRepeated(key)))
             frame.keysPressed |= uiKey;
@@ -1028,10 +1046,12 @@ auto Engine::run() -> int
         }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
-        // The shown world's canvases, laid out at each main view's extent; the canvas passes draw them, unless the shell
-        // hides them
+        // The shown world's canvases, laid out at each main view's extent, the game view's last, as input reads its
+        // layout; the canvas passes draw them, unless the shell hides them
         const ui::CanvasFrame hiddenCanvases;
-        const auto& canvases = m_shell->showsCanvases() ? m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), renderer.extent(), contentScale())
+        const auto* gameView = gameViewTarget(views);
+        const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
+        const auto& canvases = m_shell->showsCanvases() ? m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), gameViewName, renderer.extent(), contentScale())
                                                         : hiddenCanvases;
         const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
         // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
@@ -1231,10 +1251,22 @@ bool Engine::resize()
     return true;
 }
 
+auto Engine::inputState() const -> const platform::InputState&
+{
+    return m_platform->input ? m_platform->input->state() : m_platform->headlessInput;
+}
+
+void Engine::setCaptured(const InputCapture& capture)
+{
+    if (m_platform->input)
+        m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys);
+    else
+        m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys);
+}
+
 void Engine::captureInput()
 {
-    const auto capture = withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed);
-    m_platform->input->setCaptured(capture.keyboard, capture.mouse);
+    setCaptured(withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed));
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
@@ -1243,10 +1275,12 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     const auto feed = std::exchange(m_canvasFeed, std::nullopt);
     auto& shown = m_renderRequest ? *m_renderRequest : world();
     const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
-    if (update == m_updates.end() || update->mode != world::UpdateMode::Play || (!feed && !m_platform->input))
+    if (update == m_updates.end() || update->mode != world::UpdateMode::Play)
     {
-        // No canvas takes input this frame, so none keeps it from the game
+        // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
+        // again, from this frame's update)
         m_canvasInput.consumed = {};
+        captureInput();
         return;
     }
 
@@ -1257,11 +1291,10 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         m_canvasInput.frame = *feed;
     else
     {
-        // The canvases read past what they consumed themselves, but not past what the shell keeps
-        auto& input = *m_platform->input;
-        const auto shell = m_shell->inputCapture();
-        input.setCaptured(shell.keyboard, shell.mouse);
-        m_canvasInput.frame = canvasInputFrame(input.state(), m_shell->gameCursor());
+        // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
+        // input is the one checks apply events to, which the scripts read with the same capture.
+        setCaptured(m_shell->inputCapture());
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_shell->gameCursor());
         captureInput();
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
         m_canvasInput.routed = [this] { captureInput(); };
@@ -1310,17 +1343,24 @@ void Engine::resetClocks(core::FrameClock::Clock::time_point now)
 
 auto Engine::gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D
 {
+    if (const auto* target = gameViewTarget(views))
+        return target->extent;
+    return m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
+}
+
+auto Engine::gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*
+{
     // The main camera renders into the first view without a camera of its own, or onto the window.
     const auto& targets = m_presentation->views();
     if (targets.empty())
-        return m_platform->window ? rhi::Extent2D{ m_platform->window->extent() } : m_gpu->renderer->extent();
+        return nullptr;
     const auto throughMain = std::ranges::find_if(targets, [&](const ViewTarget& target) {
         const auto view = std::ranges::find_if(views, [&](const RenderView& each) {
             return (each.name.empty() ? render_passes::names::mainView : std::string_view{ each.name }) == target.name;
         });
         return view == views.end() || !view->camera;
     });
-    return throughMain != targets.end() ? throughMain->extent : targets.front().extent;
+    return throughMain != targets.end() ? &*throughMain : &targets.front();
 }
 
 void Engine::updateCameraAspect(const std::vector<RenderView>& views)
@@ -1439,6 +1479,17 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
         return std::unexpected{ std::format("the frame graph renders no view '{}'", name) };
     m_gpu->device->waitIdle();
     return readBack(m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
+}
+
+auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
+{
+    if (!m_gpu || !m_gpu->renderer)
+        return std::unexpected{ "reading the frame needs the renderer" };
+    const auto& renderer = *m_gpu->renderer;
+    if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
+        return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
+    m_gpu->device->waitIdle();
+    return readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
 }
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with

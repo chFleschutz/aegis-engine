@@ -71,10 +71,15 @@ if(AEGIS_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# The math benchmark (tools/bench_math): off by default, never run by ctest.
-option(AEGIS_BUILD_BENCHMARKS "Build aegis-bench-math, the aegis.math vs glm benchmark" OFF)
+# The benchmarks (tools/bench_math, tools/bench_ui): off by default, never run by ctest.
+option(
+    AEGIS_BUILD_BENCHMARKS
+    "Build aegis-bench-math (aegis.math vs glm) and aegis-bench-ui (the UI's per-frame cost)"
+    OFF
+)
 if(AEGIS_BUILD_BENCHMARKS)
     add_subdirectory(tools/bench_math)
+    add_subdirectory(tools/bench_ui)
 endif()
 
 # The icon converter (tools/make_icon): aegis_add_game builds a game's Windows .ico with it.

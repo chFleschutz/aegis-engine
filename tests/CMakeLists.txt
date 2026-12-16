@@ -395,10 +395,15 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # and comes to rest, the looping ambient hum starts on begin and still plays at the end, the first push plays one more
     # sound, the moving platform's child follows it in the same frame, and the ball reaching the goal zone raises the gate
     # through the zone's entity reference and scores on the HUD (#534). Escape opens the pause menu, which stops the
-    # simulation, and a click on its Resume button continues it. Headless runs mix without an audio device, so this runs
-    # the same on every machine.
+    # simulation, and a click on its Resume button continues it. A short run then drives the menu through the platform
+    # keys alone, as a player's reach the canvases: Tab, Space on its CheckBox, Left on its Slider and Escape, which the
+    # modal menu keeps from the Pause action. Headless runs mix without an audio device, so this runs the same on every
+    # machine.
     aegis_add_device_test(aegis-test-gameplay ARGS --headless --gameplay LABELS long)
-    # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD (see the reference images below).
+    # At 640x360 it takes 280 s on CI's lavapipe (#778), near the default 300 s
+    set_tests_properties(aegis-test-gameplay PROPERTIES TIMEOUT 600)
+    # Its last frame (the last run's, at 1/144 s) against a reference that shows the HUD, and that run's frame the pause
+    # menu shows in against gameplay-menu.png beside it (see the reference images below).
     aegis_add_golden_test(
         aegis-test-golden-gameplay
         REFERENCE gameplay.png
