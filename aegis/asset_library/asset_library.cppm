@@ -431,27 +431,27 @@ public:
     /// @brief Whether 'entry' is the main asset of a .gltf, .glb or .obj file, which loads as a Model and as a Scene.
     [[nodiscard]] static auto isModelFile(const assets::AssetEntry& entry) -> bool;
 
-    /// @brief A part of a model file (a mesh, a material or an embedded texture) as a T: its slot, filled by loading
-    ///        the model. While a reload runs, only the parts its new load filled are there. 'what' names the kind of part.
+    /// @brief The prepare step of a part of a model file (a mesh, a material or an embedded texture) as a T ('what'
+    ///        names the kind of part): it requests its model, whose request reserves its parts' slots and whose upload
+    ///        fills them, so the cache then gives the part's slot. A part the model's request does not reserve (its model
+    ///        published already, or the part is of another type) gets an upload with no job that waits for the model and
+    ///        takes the part it filled: while a reload runs, only a part its model's new load filled.
     template<Asset T>
-    auto loadPart(assets::AssetId id, std::string_view what) -> Loaded<T>
+    auto requestPart(assets::AssetId id, std::string_view what) -> std::expected<AssetJob<T>, std::string>
     {
-        auto entry = loadOwner(id, what);
-        if (!entry)
-            return std::unexpected{ std::move(entry.error()) };
-        if (auto ref = m_cache->find<T>(id); ref && partFilled(id))
-            return ref->shared();
-        return std::unexpected{ std::format("'{}' has no {} '{}'", entry->path, what, entry->key) };
-    }
-
-    /// @brief A request's prepare step of a part of a model file: it requests its model, whose request reserves its
-    ///        parts' slots and whose upload fills them, so the cache then returns the part's slot. Anything else (an
-    ///        unknown ID, a part the model's sidecar does not list) loads at once.
-    template<Asset T>
-    auto requestPart(assets::AssetId id) -> std::expected<AssetJob<T>, std::string>
-    {
-        requestOwner(id);
-        return AssetJob<T>{};
+        auto part = requestOwner(id, what);
+        if (!part)
+            return std::unexpected{ std::move(part.error()) };
+        return AssetJob<T>{
+            .upload = AssetUpload<T>{
+                .request = [context = *this, owner = part->owner] { return context.requestModel(owner); },
+                .upload = [context = *this, id, what = std::format("'{}' has no {} '{}'", part->path, what, part->key)]() -> Loaded<T> {
+                    if (auto ref = context.m_cache->find<T>(id); ref && ref->state() == assets::AssetState::Ready && context.partFilled(id))
+                        return ref->shared();
+                    return std::unexpected{ what };
+                },
+            },
+        };
     }
 
     /// @brief Reads the sidecar registerModelParts adds new parts to. It is rewritten only when it is in the exact
@@ -470,10 +470,17 @@ public:
     auto resolveExternalImages(const assets::AssetEntry& entry, assets::ModelData& model) const -> void;
 
 private:
-    // Loads the model file the part 'id' belongs to; its entry, or why it is no part.
-    auto loadOwner(assets::AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>;
-    // Requests the model file the part 'id' belongs to, if it is one.
-    auto requestOwner(assets::AssetId id) -> void;
+    // A part of a model file, as requestOwner finds it.
+    struct PartOwner
+    {
+        std::string path;      // Of its file
+        std::string key;       // Of the part in it
+        assets::AssetId owner; // The file's main asset, invalid if the database has none
+    };
+    // Requests the model file the part 'id' belongs to; the part, or why it is none ('what' names the kind of part).
+    auto requestOwner(assets::AssetId id, std::string_view what) -> std::expected<PartOwner, std::string>;
+    // Requests the model 'owner' (none if invalid) and names it: what a part's upload waits for.
+    auto requestModel(assets::AssetId owner) const -> std::vector<TypedAssetId>;
     // Whether a part's slot has its contents: always, but while a reload runs, only if its model's new load filled it.
     [[nodiscard]] auto partFilled(assets::AssetId id) const -> bool;
 

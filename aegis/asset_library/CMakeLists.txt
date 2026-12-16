@@ -28,7 +28,13 @@ target_sources(
                 material_file.cppm
                 model_parts.cppm
                 typed_asset_id.cppm
-    PRIVATE asset_cache.cpp asset_library.cpp cook.cpp load_queue.cpp material_file.cpp model_parts.cpp
+    PRIVATE
+        asset_cache.cpp
+        asset_library.cpp
+        cook.cpp
+        load_queue.cpp
+        material_file.cpp
+        model_parts.cpp
 )
 
 add_subdirectory(gpu)

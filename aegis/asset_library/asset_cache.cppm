@@ -64,14 +64,16 @@ struct AssetJob
 template<class T>
 struct AssetLoader
 {
-    /// @brief Makes the asset 'id' names, or says why it cannot (the message of the failed slot). It may load
+    /// @brief Makes the asset 'id' names on the calling thread, or says why it cannot (the message of the failed slot),
+    ///        for a type without a prepare step, or an ID its prepare step gives no work for (a scene file). It may load
     ///        other assets, and fill the slots of parts it makes along the way (AssetCache::fill).
     std::function<std::expected<std::shared_ptr<T>, std::string>(assets::AssetId id)> load;
-    /// @brief Starts a background load of 'id' for a request (AssetCache::request), on the main thread: it reads what
-    ///        the job needs (copies of database entries), may request or reserve other assets, and gives the job, or why
-    ///        'id' cannot load (a failed slot with the fallback). A job without a run or upload step starts nothing: the
-    ///        request returns the slot of 'id' if the prepare step reserved it (a part, which its model's request reserves
-    ///        and its upload fills), and otherwise loads 'id' synchronously. Empty: a request loads synchronously, as load.
+    /// @brief Starts a load of 'id', on the main thread: it reads what the job needs (copies of database entries), may
+    ///        request or reserve other assets, and gives the job, or why 'id' cannot load (a failed slot with the
+    ///        fallback). A request (AssetCache::request) runs the job on a worker and publishes it later; a load or a
+    ///        reload runs the same steps at once, the job on the calling thread. A job without a run or upload step starts
+    ///        nothing: 'id' gets the slot the prepare step reserved (a part, which its model's request reserves and its
+    ///        upload fills), and otherwise loads through 'load'. Empty: every load goes through 'load'.
     std::function<std::expected<AssetJob<T>, std::string>(assets::AssetId id)> prepare;
     /// @brief What a failed load of 'id' holds instead (engine content, so a broken reference still draws); empty or
     ///        returning null for none.
@@ -113,7 +115,8 @@ struct ReadiedAsset
 ///
 /// A request (request) returns at once: with a job system, an unknown ID gets a Pending slot and its loader's prepare
 /// step starts a job that does the CPU work on a worker; update() publishes the finished jobs at the frame's safe
-/// point. A load of an ID whose job is in flight waits for that job and publishes it at once.
+/// point. A load is a request that finishes at once: it runs the same steps, its job on the calling thread. A load of
+/// an ID whose job is in flight waits for that job and publishes it at once.
 ///
 /// Slots are strong: a loaded asset stays until collect() erases the slots nothing outside the cache holds (a scene
 /// switch calls it), and loading a collected ID again loads it anew under the same ID.
@@ -211,11 +214,13 @@ public:
         return it != m_types.end() && it->second.loader;
     }
 
-    /// @brief The asset 'id' names as a T, loaded by T's loader on first use. A failed load fills a failed slot with
-    ///        the loader's fallback, if any. A T without a loader, or whose loader is not ready, gives a failed
-    ///        reference of its own, with no fallback, that the cache does not keep. A slot that a job in flight fills (of
-    ///        'id', or of the model 'id' is a part of) is waited for and published at once, out of the requests' order.
-    ///        What the load logs is about 'id' (log::SubjectScope), as is what a reload logs.
+    /// @brief The asset 'id' names as a T, loaded by T's loader on first use: a request that finishes at once, its job
+    ///        run on the calling thread, the assets its upload waits for finished first, and its upload with no budget.
+    ///        A failed load fills a failed slot with the loader's fallback, if any. A T without a loader, or whose loader
+    ///        is not ready, gives a failed reference of its own, with no fallback, that the cache does not keep. A slot
+    ///        that a job in flight fills (of 'id', or of the model 'id' is a part of) is waited for and published at
+    ///        once, out of the requests' order. What the load logs is about 'id' (log::SubjectScope), as is what a
+    ///        reload logs.
     template<Asset T>
     auto load(assets::AssetId id) -> assets::AssetRef<T>
     {
@@ -225,22 +230,30 @@ public:
             return *ref;
         const log::SubjectScope subject{ log::Subject::asset(id.value) }; // What the loader and its failure log is about
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(typeEntry<T>().loader);
-        if (!loader || !loader->load)
+        if (!loader || (!loader->load && !loader->prepare))
             return notLoaded<T>(id, std::format("no asset loader for the asset type '{}'", assets::AssetTypeName<T>::value), true);
         if (loader->ready && !loader->ready())
             return notLoaded<T>(id, std::format("the asset loader of the asset type '{}' cannot load now", assets::AssetTypeName<T>::value), loader->logFailures);
 
-        // A slot of 'id' that the loader reserves and this load then fills was never handed out pending
-        m_loading.emplace_back(typeid(T*), id);
-        auto loaded = loader->load(id);
-        auto ref = [&] {
-            if (loaded)
-                return fill<T>(id, std::move(*loaded));
-            auto fallback = loader->fallback ? loader->fallback(id) : nullptr;
-            return fail<T>(id, std::move(loaded.error()), std::move(fallback), loader->logFailures);
-        }();
-        m_loading.pop_back();
-        return ref;
+        const Loading loading{ *this, TypedAssetId::of<T>(id) };
+        if (!loader->prepare)
+            return loadStep<T>(id, *loader);
+        auto job = loader->prepare(id);
+        if (auto ref = find<T>(id))
+        {
+            // Reserved by the prepare step: a part, which the request of its model fills
+            if (auto pending = m_queue.filler(TypedAssetId::of<T>(id)))
+                m_queue.finish(pending);
+            return *ref;
+        }
+        if (!job)
+            return failLoad<T>(id, *loader, std::move(job.error()));
+        if (!job->run && !job->upload)
+            return loadStep<T>(id, *loader);
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        m_queue.push(pending);
+        m_queue.finish(pending);
+        return assets::AssetRef<T>{ id, slotOf<T>(id) };
     }
 
     /// @brief Requests the asset 'id' names as a T: returns at once. A known ID gives its slot as it is. An unknown one,
@@ -262,13 +275,14 @@ public:
         if (auto ref = find<T>(id))
             return *ref; // Reserved by the prepare step: a part, which its model's upload fills
         if (!job)
-        {
-            auto fallback = loader->fallback ? loader->fallback(id) : nullptr;
-            return fail<T>(id, std::move(job.error()), std::move(fallback), loader->logFailures);
-        }
+            return failLoad<T>(id, *loader, std::move(job.error()));
         if (!job->run && !job->upload)
-            return load<T>(id);
-        return start<T>(id, loader, std::move(*job));
+        {
+            const Loading loading{ *this, TypedAssetId::of<T>(id) };
+            return loadStep<T>(id, *loader);
+        }
+        m_queue.push(pendingLoad<T>(id, loader, std::move(*job), false));
+        return assets::AssetRef<T>{ id, slotOf<T>(id) };
     }
 
     /// @brief The frame's safe point for requests: publishes the jobs that finished, in the order they were requested,
@@ -417,9 +431,80 @@ private:
     template<Asset T>
     friend class TypedPendingLoad; // Fills or fails the slot of its asset
 
-    // Starts a request of 'id' as a T on a new Pending slot: its job, or its upload at once (AssetJob::upload).
+    // Marks a load or a reload running on the calling thread while it lives: a slot of its own that it fills, and a slot
+    // it creates (m_loadCreated), were never handed out pending, so neither is readied.
+    class Loading
+    {
+    public:
+        Loading(AssetCache& cache, const TypedAssetId& asset) :
+            m_cache{ cache }
+        {
+            m_cache.m_loading.push_back(asset);
+        }
+        ~Loading()
+        {
+            m_cache.m_loading.pop_back();
+            if (m_cache.m_loading.empty())
+                m_cache.m_loadCreated.clear(); // What a request made meanwhile is handed out from now on
+        }
+        Loading(const Loading&) = delete;
+        auto operator=(const Loading&) -> Loading& = delete;
+        Loading(Loading&&) = delete;
+        auto operator=(Loading&&) -> Loading& = delete;
+
+    private:
+        AssetCache& m_cache;
+    };
+
+    // Loads 'id' as a T through its loader's load step, for a loader without a prepare step or a job that does no work.
+    // A Loading of it runs.
     template<Asset T>
-    auto start(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job) -> assets::AssetRef<T>
+    auto loadStep(assets::AssetId id, const AssetLoader<T>& loader) -> assets::AssetRef<T>
+    {
+        if (!loader.load)
+            return failLoad<T>(id, loader, "its loader's prepare step gives no work for it, and the loader has no load step");
+        auto loaded = loader.load(id);
+        if (!loaded)
+            return failLoad<T>(id, loader, std::move(loaded.error()));
+        return fill<T>(id, std::move(*loaded));
+    }
+
+    // Fails the slot of 'id' as a T with its loader's fallback, logged if the loader logs failures.
+    template<Asset T>
+    auto failLoad(assets::AssetId id, const AssetLoader<T>& loader, std::string message) -> assets::AssetRef<T>
+    {
+        auto fallback = loader.fallback ? loader.fallback(id) : nullptr;
+        return fail<T>(id, std::move(message), std::move(fallback), loader.logFailures);
+    }
+
+    // The new contents of 'id' as a T for a reload, made as a load makes them but published into no slot: through the
+    // prepare step, with the job run on the calling thread, or the load step. A Loading of it runs.
+    template<Asset T>
+    auto loadContents(assets::AssetId id, const std::shared_ptr<const AssetLoader<T>>& loader) -> Loaded<T>
+    {
+        if (!loader->prepare)
+            return loader->load(id);
+        auto job = loader->prepare(id);
+        if (!job)
+            return std::unexpected{ std::move(job.error()) };
+        if (!job->run && !job->upload)
+        {
+            if (!loader->load)
+                return std::unexpected{ std::string{ "its loader's prepare step gives no work for it, and the loader has no load step" } };
+            return loader->load(id);
+        }
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        m_queue.settle(*pending);
+        auto loaded = pending->upload();
+        m_queue.releaseFills(*pending, loaded ? std::nullopt : std::optional{ loaded.error() });
+        return loaded;
+    }
+
+    // A load of 'id' as a T on its slot, Pending if it is new: its job submitted for a request, or run on the calling
+    // thread ('here') for a load, or its upload at once (AssetJob::upload). A request or a load puts it in the queue.
+    template<Asset T>
+    auto pendingLoad(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job, bool here)
+        -> std::shared_ptr<TypedPendingLoad<T>>
     {
         const auto slot = slotOf<T>(id);
         const auto result = std::make_shared<typename TypedPendingLoad<T>::Result>();
@@ -441,6 +526,13 @@ private:
             *result = std::move(*job.upload);
             load->state = PendingLoad::State::Prepared;
         }
+        else if (here)
+        {
+            // Never behind other requests' jobs; what it logs is about 'id', as a job's is
+            const log::SubjectScope subject{ log::Subject::asset(id.value) };
+            *result = job.run();
+            load->state = PendingLoad::State::Prepared;
+        }
         else
         {
             // What the job logs is about 'id', on a worker or on a thread that runs it while it waits
@@ -449,8 +541,7 @@ private:
                 *result = run();
             });
         }
-        m_queue.push(std::move(load));
-        return assets::AssetRef<T>{ id, slot };
+        return load;
     }
 
     template<Asset T>
@@ -489,15 +580,16 @@ private:
             return false;
         const auto slot = std::static_pointer_cast<assets::AssetSlot<T>>(found->second);
         const auto loader = std::static_pointer_cast<const AssetLoader<T>>(type.loader);
-        if (slot->state == assets::AssetState::Pending || !loader || !loader->load || (loader->ready && !loader->ready()))
+        if (slot->state == assets::AssetState::Pending || !loader || (!loader->load && !loader->prepare) || (loader->ready && !loader->ready()))
             return false;
         const log::SubjectScope subject{ log::Subject::asset(id.value) };
+        const Loading loading{ *this, TypedAssetId::of<T>(id) };
 
         // Only an object of this ID's own is updated in place, never the fallback a failed first load shares
         bool inPlace = loader->update && slot->value;
         if (inPlace && slot->state == assets::AssetState::Failed && loader->fallback)
             inPlace = loader->fallback(id) != slot->value;
-        auto loaded = loader->load(id);
+        auto loaded = loadContents<T>(id, loader);
         if (loaded)
         {
             if (inPlace)
@@ -546,7 +638,7 @@ private:
         const auto slot = type->second.slots.find(id);
         if (slot == type->second.slots.end() || !type->second.pending(slot->second.get()))
             return;
-        if (std::ranges::contains(m_loading, std::pair<std::type_index, assets::AssetId>{ typeid(T*), id }))
+        if (std::ranges::contains(m_loading, TypedAssetId::of<T>(id)) || m_loadCreated.contains(slot->second.get()))
             return;
         m_readied.push_back({ id, assets::AssetTypeName<T>::value });
     }
@@ -557,7 +649,11 @@ private:
         m_mainThread.assertSameThread();
         auto& slot = typeEntry<T>().slots[id];
         if (!slot)
+        {
             slot = std::make_shared<assets::AssetSlot<T>>();
+            if (!m_loading.empty())
+                m_loadCreated.insert(slot.get());
+        }
         return std::static_pointer_cast<assets::AssetSlot<T>>(slot);
     }
 
@@ -590,10 +686,11 @@ private:
     static void logReloadFailure(std::string_view assetType, assets::AssetId id, const std::string& message);
 
     std::unordered_map<std::type_index, TypeEntry> m_types;
-    std::map<std::string, std::type_index, std::less<>> m_names;        // The asset type names that have a loader
-    std::vector<std::pair<std::type_index, assets::AssetId>> m_loading; // The loads running, of each type and ID
-    std::vector<ReadiedAsset> m_readied;                                // Since the last takeReadied
-    core::ThreadCheck m_mainThread;                                     // The thread that created the cache
+    std::map<std::string, std::type_index, std::less<>> m_names; // The asset type names that have a loader
+    std::vector<TypedAssetId> m_loading;                         // The loads and reloads running on this thread (Loading)
+    std::unordered_set<const void*> m_loadCreated;               // The slots created while one ran (Loading)
+    std::vector<ReadiedAsset> m_readied;                         // Since the last takeReadied
+    core::ThreadCheck m_mainThread;                              // The thread that created the cache
     // The requests in flight; null jobs: a request loads. Last, so it goes first: it waits for the jobs still running.
     LoadQueue m_queue;
 };
@@ -628,18 +725,22 @@ public:
         return !(prepared && *prepared && (*prepared)->stage) || (*prepared)->stage();
     }
 
+    /// @brief Runs the upload step, once the job is done and what it waits for has published: the asset, or why it failed.
+    [[nodiscard]] auto upload() -> Loaded<T>
+    {
+        auto& prepared = *m_result;
+        if (!prepared)
+            return std::unexpected{ std::string{ "its job did not run" } };
+        if (!*prepared)
+            return std::unexpected{ std::move(prepared->error()) };
+        if (!(*prepared)->upload)
+            return std::unexpected{ std::string{ "its job gave no upload step" } };
+        return (*prepared)->upload();
+    }
+
     [[nodiscard]] auto publish(AssetCache& cache) -> std::optional<std::string> override
     {
-        auto loaded = [&]() -> Loaded<T> {
-            auto& prepared = *m_result;
-            if (!prepared)
-                return std::unexpected{ std::string{ "its job did not run" } };
-            if (!*prepared)
-                return std::unexpected{ std::move(prepared->error()) };
-            if (!(*prepared)->upload)
-                return std::unexpected{ std::string{ "its job gave no upload step" } };
-            return (*prepared)->upload();
-        }();
+        auto loaded = upload();
         if (loaded)
         {
             cache.fill<T>(asset.id, std::move(*loaded));

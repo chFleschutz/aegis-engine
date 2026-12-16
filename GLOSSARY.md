@@ -451,7 +451,7 @@ Writing a game's pak: every asset its scenes reach and its listed extras, import
 _Avoid_: bake, package, export (the whole shipped folder)
 
 **Request**:
-Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
+Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load is a request that finishes at once: its job runs on the calling thread, and the asset is ready or failed when it returns.
 _Avoid_: async load, prefetch
 
 **Load queue**:
