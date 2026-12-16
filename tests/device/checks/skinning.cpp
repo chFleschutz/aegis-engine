@@ -365,7 +365,7 @@ auto Harness::verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
     // The engine cube, for its material.
-    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
+    auto cube = loadModel({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
     const auto material = cube->meshes.at(0).primitives.at(0).material.shared();
