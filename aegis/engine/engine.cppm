@@ -55,6 +55,11 @@ struct AppDesc
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
     std::string screenshot;
+    /// @brief run() waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup, so
+    ///        the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
+    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
+    ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
+    bool waitForStartupAssets{ false };
     /// @brief With a shell's views: the screenshot shows each view's target only, not the window's whole frame
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,
     ///        named after the view (`shot-Play.png` for `shot.png`).
@@ -107,7 +112,7 @@ inline constexpr int exitUsage{ 2 };
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
 ///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
-///        without --frames stops after 600 frames.
+///        without --frames stops after 600 frames, and waits for its startup assets (AppDesc::waitForStartupAssets).
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
 
 /// @brief The same for main's argc and argv.
@@ -488,8 +493,8 @@ public:
     ///        components (world::registerComponent) and scripts (scripting::registerScript) here before loadScene.
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
-    /// @brief Starts the shell, builds the frame graph (buildFrameGraph) and runs until the window closes or
-    ///        AppDesc::frames have rendered.
+    /// @brief Starts the shell, waits for the startup assets with AppDesc::waitForStartupAssets, builds the frame graph
+    ///        (buildFrameGraph) and runs until the window closes or AppDesc::frames have rendered.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
     [[nodiscard]] auto run() -> int;
@@ -538,10 +543,10 @@ public:
     ///        and scripts the file gives them. Register the game's types first (types()). It returns once the entities
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
-    ///        published (serialize::PendingInstance). A headless run calls waitForAssets() after it, so its frames
-    ///        see every asset and entity. The world begins with its next update. Once the scene's assets are requested,
-    ///        the assets nothing holds any more are released (AssetLibrary::collect): what only the old scene used, so
-    ///        what both use stays loaded.
+    ///        published (serialize::PendingInstance). A headless game run waits for them before its first frame
+    ///        (AppDesc::waitForStartupAssets), so its frames see every asset and entity. The world begins with its next
+    ///        update. Once the scene's assets are requested, the assets nothing holds any more are released
+    ///        (AssetLibrary::collect): what only the old scene used, so what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
@@ -568,8 +573,9 @@ public:
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
-    ///        pending get their entities (serialize::placePendingInstances). What a headless run calls after loading
-    ///        its scene, so its first frame sees the whole scene.
+    ///        pending get their entities (serialize::placePendingInstances). What run() calls before the first frame
+    ///        with AppDesc::waitForStartupAssets, and a test after loading its scene, so the first frame sees the whole
+    ///        scene.
     void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any

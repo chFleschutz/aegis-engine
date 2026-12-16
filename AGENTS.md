@@ -200,7 +200,8 @@ a bare number.
    main`). Keep stacks to two or three PRs.
 3. **Commit in reviewable steps.** Keep mechanical changes (whole-file reformats, renames, deletions,
    signature churn) in their own commits, separate from logic changes.
-4. **Verify each commit:** it builds clean and `ctest -LE device` passes. **Before pushing**, and for
+4. **Verify each commit:** it builds clean and `ctest -LE device` passes; `tools/check-commits.sh
+   [base]` checks every commit of the branch that way. **Before pushing**, and for
    any change to device code, run the full `ctest -LE flaky` *including* the `device` tests (`flaky`
    marks tests that fail on an untouched main), and look at the `--screenshot` output after render
    changes. Device `ctest` runs from several worktrees may overlap (`docs/agent-notes.md`).

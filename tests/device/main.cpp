@@ -6,9 +6,12 @@ namespace aegis::test
 auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
 {
     Options options;
+    std::string_view notForImage; // The first option --image doesn't take
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const std::string_view arg{ args[i] };
+        if (notForImage.empty() && arg != "--image" && arg != "--compare" && arg != "--tolerance")
+            notForImage = arg;
         if (arg == "--headless")
         {
             options.headless = true;
@@ -148,6 +151,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         {
             options.compare = args[++i];
         }
+        else if (arg == "--image" && i + 1 < args.size())
+        {
+            options.image = args[++i];
+        }
         else if (arg == "--tolerance" && i + 1 < args.size())
         {
             const std::string_view value{ args[++i] };
@@ -196,6 +203,15 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         }
     }
 
+    // Two files compared, nothing rendered: no other check's option applies
+    if (!options.image.empty())
+    {
+        if (options.compare.empty())
+            return std::unexpected{ "--image compares a file with a reference, so it needs --compare <png>" };
+        if (!notForImage.empty())
+            return std::unexpected{ std::format("--image renders nothing, so it takes no other option than --compare and --tolerance, got '{}'", notForImage) };
+        return options;
+    }
     if (options.autoExposure)
     {
         if (options.sceneFile != testSceneFile)
@@ -325,10 +341,12 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 
+    if (!options->image.empty())
+        return aegis::test::compareImage(*options);
     if (options->gameplay)
         return aegis::test::runGameplay(*options);
     if (options->ui)

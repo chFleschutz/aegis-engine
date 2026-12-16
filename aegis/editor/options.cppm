@@ -22,6 +22,9 @@ struct EditorOptions
     bool fold{ false };
     /// @brief --editor-check-stats: check that during play the statistics count the play world (StatisticsCheck).
     bool checkStats{ false };
+    /// @brief --editor-no-timings: leave the frame rate and the CPU and GPU times out of the status bar, which change
+    ///        every run, so a screenshot of the editor repeats (a reference image).
+    bool noTimings{ false };
 };
 
 /// @brief The editor's options for the help text (helpText's 'shellOptions').
@@ -33,6 +36,7 @@ inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-full-viewport", "Start in full viewport." },
     OptionHelp{ "--editor-fold", "Start with the right column folded into the side rail and the Inspector\nin its flyout." },
     OptionHelp{ "--editor-check-stats", "Check that during play the statistics count the play world (a test,\nwith --editor-play)." },
+    OptionHelp{ "--editor-no-timings", "Leave the frame rate and the CPU and GPU times out of the status bar\n(a reference image)." },
 };
 
 /// @brief Reads the editor's options.

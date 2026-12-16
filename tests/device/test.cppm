@@ -53,6 +53,8 @@ struct Options
     std::string screenshot;     // Headless: save the last frame here as PNG
     std::string compare;        // Headless: fail unless the last frame matches this reference PNG (see compareToReference())
     int tolerance{ 0 };         // With --compare: the largest per-channel difference (0-255) a pixel may have
+    std::string image;          // Compare this PNG with --compare instead of a frame, with no device (see compareImage):
+                                // a game's screenshot against its reference
     bool noOverlay{ false };    // With --scene: leave the stats window out, its per-frame timings change every run
     bool view{ false };         // With --scene: render through a second camera into a view of its own size, which
                                 // --screenshot and --compare then read (see viewExtent)
@@ -154,6 +156,9 @@ auto runUi(const Options& options) -> int;
 // project. Returns the exit code.
 auto runCanvas(const Options& options) -> int;
 
+// checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
+// next to it. Creates no device. Returns the exit code.
+auto compareImage(const Options& options) -> int;
 // checks/material_file.cpp: --material-file, a scene that names a material file rendered three times by fresh engines: the
 // file, the file changed, and an edited copy applied to the loaded material. Needs no sample project. Returns the exit code.
 auto runMaterialFile(const Options& options) -> int;
