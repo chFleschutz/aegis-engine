@@ -134,7 +134,9 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .activeWhen("shape", ShapeType::Mesh, ShapeType::Convex)
         .field("offset", &Collider::offset, { .step = 0.05, .unit = "m", .tooltip = "The shape's center in the entity's space" })
         .field("sensor", &Collider::sensor, { .tooltip = "A trigger volume: reports what enters and leaves it, but nothing collides with it" })
-        .field("layer", &Collider::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" });
+        .field("layer", &Collider::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" })
+        .field("physicsState", &Collider::physicsState, { .readOnly = true, .tooltip = "The body's saved physics state", .advanced = true })
+        .state();
     if (auto status = collider->status(); !status)
         return status;
 
@@ -156,6 +158,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("stepLocation", &CharacterController::stepLocation, { .unit = "m" })
         .state()
         .field("stepPoseSet", &CharacterController::stepPoseSet)
+        .state()
+        .field("physicsState", &CharacterController::physicsState, { .readOnly = true, .tooltip = "The character's saved physics state", .advanced = true })
         .state();
     return character->status();
 }

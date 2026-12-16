@@ -70,7 +70,7 @@ auto InputState::sourceState(const InputSource& source) const -> SourceState
     return core::match(
         source,
         [&](Key key) -> SourceState {
-            if (m_keyboardCaptured)
+            if (keyCaptured(key))
                 return {};
             return bits(m_keysDown, m_keysDownBefore, m_keysPressed, m_keysReleased, index<KEY_COUNT>(static_cast<int>(key)));
         },

@@ -476,8 +476,8 @@ they hold.
 | `Environment` | `.hdr` with the environment importer (the `.hdr` default) | sky cube, irradiance, prefiltered maps |
 | `Scene` | `.scene`, or a glTF/OBJ import (the file's main asset) | entities; also prefabs and models |
 | `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load; no fallback, a missing clip is silent |
-| `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`) |
-| `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names |
+| `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`); format: [`game-ui.md`](game-ui.md) |
+| `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names; format and properties: [`game-ui.md`](game-ui.md#themes-theme) |
 | `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas) on load; a broken font falls back to the engine content's Inter |
 
 - A glTF needs no runtime `Model` type: it imports as a `Scene` with mesh, material and texture

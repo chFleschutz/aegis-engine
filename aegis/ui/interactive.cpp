@@ -38,18 +38,19 @@ void drawFocus(const Control& control, DrawList& list)
 }
 }
 
-Button::Button()
+BaseButton::BaseButton()
 {
     setMouseFilter(MouseFilter::Stop);
+    setFocusMode(FocusMode::All);
 }
 
-Button::Button(std::string text) :
-    Button()
+BaseButton::BaseButton(std::string text) :
+    BaseButton()
 {
     m_text = std::move(text);
 }
 
-auto Button::stateStyleBox() const -> const StyleBox*
+auto BaseButton::stateStyleBox() const -> const StyleBox*
 {
     switch (themeState())
     {
@@ -62,7 +63,7 @@ auto Button::stateStyleBox() const -> const StyleBox*
     return themeStyleBox("normal");
 }
 
-void Button::drawText(DrawList& list, const Rect& area, bool centered) const
+void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
 {
     if (m_text.empty() || list.scale() <= 0.0f)
         return;
@@ -70,21 +71,21 @@ void Button::drawText(DrawList& list, const Rect& area, bool centered) const
     if (!font)
         return;
     const float fontSize = themeFontSize();
-    const TextLayout layout = TextLayout::create(*font, {
-                                                            .text = m_text,
-                                                            .fontSize = fontSize,
-                                                            .box = area.size / list.scale(),
-                                                            .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
-                                                            .verticalAlign = VerticalAlign::Center,
-                                                        });
+    const TextLayout& layout = m_drawnText.get(*font, {
+                                                          .text = m_text,
+                                                          .fontSize = fontSize,
+                                                          .box = area.size / list.scale(),
+                                                          .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
+                                                          .verticalAlign = VerticalAlign::Center,
+                                                      });
     list.addText(area.position, layout, font, fontSize, themeColor("fontColor").value_or(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }),
         themeColor("fontOutlineColor").value_or(math::Float4{}), themeConstant("outlineSize").value_or(0.0f));
 }
 
-auto Button::textSize() const -> math::Float2
+auto BaseButton::textSize() const -> math::Float2
 {
     const assets::AssetRef<Font> font = themeFont();
-    return font ? TextLayout::create(*font, { .text = m_text, .fontSize = themeFontSize() }).size : math::Float2{};
+    return font ? m_measuredText.get(*font, { .text = m_text, .fontSize = themeFontSize() }).size : math::Float2{};
 }
 
 void Button::draw(DrawList& list) const
@@ -101,13 +102,13 @@ auto Button::contentMinimumSize() const -> math::Float2
     return textSize() + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
-void Button::pointerReleased(bool over, std::vector<ControlEvent>& events)
+void BaseButton::pointerReleased(bool over, std::vector<ControlEvent>& events)
 {
     if (over)
         activate(events);
 }
 
-void Button::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void BaseButton::keyPressed(InputKey key, std::vector<ControlEvent>& events)
 {
     if (key == InputKey::Enter || key == InputKey::Space)
         activate(events);
@@ -161,6 +162,7 @@ void CheckBox::activate(std::vector<ControlEvent>& events)
 Slider::Slider()
 {
     setMouseFilter(MouseFilter::Stop);
+    setFocusMode(FocusMode::All);
 }
 
 auto Slider::ratio() const -> float

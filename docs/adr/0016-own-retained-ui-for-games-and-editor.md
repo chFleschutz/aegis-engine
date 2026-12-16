@@ -63,6 +63,8 @@ the editor's property model and undo stack work on reflected types, not entities
 - **Left for later:** text shaping beyond Latin-1, accessibility (a retained tree keeps it possible), world-space and
   split-screen canvases, gamepad focus navigation, UI documents placed inside others, state transitions and
   data binding.
+- **What authors write:** [`docs/game-ui.md`](../game-ui.md) documents the `.ui` and `.theme` formats, every
+  control's fields and theme properties, and what scripts use.
 
 → [M35 Game UI](https://github.com/chFleschutz/aegis-engine/milestone/36): the control tree
 ([#668](https://github.com/chFleschutz/aegis-engine/issues/668)), UI documents

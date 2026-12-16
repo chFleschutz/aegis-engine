@@ -118,6 +118,7 @@ TEST_SUITE("ui::registerControls")
             CHECK(info->findField("visible") != nullptr);
             CHECK(info->findField("disabled") != nullptr);
             CHECK(info->findField("mouseFilter") != nullptr);
+            CHECK(info->findField("focusMode") != nullptr);
             CHECK(createControl(types, name).has_value());
         }
 
@@ -156,6 +157,13 @@ TEST_SUITE("ui::registerControls")
         REQUIRE(boxInfo->setText(box->get(), "mouseFilter", "Ignore").has_value());
         CHECK(dynamic_cast<CheckBox*>(box->get())->checked());
         CHECK(box->get()->mouseFilter() == MouseFilter::Ignore);
+        CHECK(box->get()->focusMode() == FocusMode::All);
+        REQUIRE(boxInfo->setText(box->get(), "focusMode", "Click").has_value());
+        CHECK(box->get()->focusMode() == FocusMode::Click);
+
+        auto plain = createControl(types, "Control");
+        REQUIRE(plain.has_value());
+        CHECK(plain->get()->focusMode() == FocusMode::None);
 
         auto slider = createControl(types, "Slider");
         REQUIRE(slider.has_value());

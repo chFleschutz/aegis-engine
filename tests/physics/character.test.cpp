@@ -334,6 +334,44 @@ TEST_SUITE("physics::CharacterController")
         CHECK(math::length(feet - original.location(character)) < 1.0e-3f);
     }
 
+    TEST_CASE("pushes a box on after a save game exactly as the saved character")
+    {
+        Fixture original;
+        // A body made and gone before the others shifts the IDs Jolt gives them, as in the physics_system tests
+        const auto gone = original.addBox({ 8.0f, 8.0f, 0.5f }, math::Float3{ 0.5f });
+        original.addFloor();
+        const auto character = original.addCharacter(math::Float3{ 0.0f });
+        const auto box = original.addBox({ 1.2f, 0.2f, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .mass = 10.0f });
+        original.addBox({ 2.3f, -0.1f, 0.5f }, math::Float3{ 0.5f }, RigidBody{ .mass = 10.0f }); // Which the first pushes
+        original.world.begin();
+        original.registry().destroy(gone);
+        original.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        original.run(40); // Saved mid-push
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto characterCopy = restored.registry().find(original.registry().get<StableId>(character));
+        const auto boxCopy = restored.registry().find(original.registry().get<StableId>(box));
+        REQUIRE(characterCopy);
+        REQUIRE(boxCopy);
+        restored.world.begin();
+        restored.controller(characterCopy).desiredVelocity = original.controller(character).desiredVelocity; // Not saved
+        original.run(60);
+        restored.run(60);
+
+        CHECK(original.location(box).x > 2.0f);
+        const auto expectedBox = original.location(box);
+        const auto restoredBox = restored.location(boxCopy);
+        CHECK(restoredBox.x == expectedBox.x);
+        CHECK(restoredBox.y == expectedBox.y);
+        CHECK(restoredBox.z == expectedBox.z);
+        const auto expectedFeet = original.location(character);
+        const auto restoredFeet = restored.location(characterCopy);
+        CHECK(restoredFeet.x == expectedFeet.x);
+        CHECK(restoredFeet.y == expectedFeet.y);
+        CHECK(restoredFeet.z == expectedFeet.z);
+    }
+
     TEST_CASE("is no character with a height not above twice its radius")
     {
         Fixture fixture;

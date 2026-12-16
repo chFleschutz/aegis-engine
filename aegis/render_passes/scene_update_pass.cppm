@@ -2,7 +2,7 @@ export module aegis.render_passes:scene_update_pass;
 import std;
 import aegis.math;
 import aegis.rhi;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_types;
 import :post_effects;
 import aegis.render_graph;
