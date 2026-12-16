@@ -187,8 +187,8 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   checks or another commit's, start it again. Confirm the result is for the pushed commit
   (`gh pr view <pr> --json headRefOid`).
 - On failure, fix with a new commit and push; after 3 failed attempts, stop and report.
-- `main` is protected: the required checks are `Format` and `Linux`/`Windows` × debug/release, and the
-  branch must be up to date. If the PR goes `BEHIND` (`gh pr view <pr> --json mergeStateStatus`), run
+- `main` is protected: the one required check is `CI passed` (green when no other job failed), and
+  the branch must be up to date. If the PR goes `BEHIND` (`gh pr view <pr> --json mergeStateStatus`), run
   `gh pr update-branch <pr>`.
   If it is `DIRTY` (conflicts), merge `main` into the branch: in a Claude desktop worktree with the
   app's `sync_with_base_branch` tool (it merges on the host and lists the conflicts), elsewhere with
