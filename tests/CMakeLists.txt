@@ -270,6 +270,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # "ShadowAtlas" is full only while a spot or point light casts a shadow, in the same frame graph, on both paths, while
+    # the UI shows a view: resizing it must leave its texture registered.
+    aegis_add_device_test(
+        aegis-test-scene-shadow-atlas
+        ARGS --headless --scene --view --shadow-atlas --frames 30
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-shadow-atlas
+        ARGS --headless --gpu-driven --view --shadow-atlas --frames 30
+        LABELS mesh-shaders
+    )
+
     # A script spawns the engine's cube while frames are in flight and destroys it again, on both geometry paths.
     aegis_add_device_test(
         aegis-test-scene-spawn

@@ -9,6 +9,6 @@ aegis_add_test(
         aegis-assets
         aegis-math
         aegis-reflect
-        aegis-render-passes
+        aegis-render-passes-scene
         aegis-world
 )

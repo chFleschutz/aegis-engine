@@ -5,7 +5,7 @@ import aegis.animation;
 import aegis.asset_library;
 import aegis.assets;
 import aegis.render_bridge;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 import aegis.world;
 
 // Meshes and materials need a device, so these renderers draw nothing: the cases check what the bridge

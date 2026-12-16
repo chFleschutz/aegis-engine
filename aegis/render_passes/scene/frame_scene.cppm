@@ -1,7 +1,7 @@
 module;
 #include <cassert>
 
-export module aegis.render_passes:frame_scene;
+export module aegis.render_passes.scene:frame_scene;
 import std;
 import aegis.math;
 import aegis.rhi;
@@ -217,4 +217,11 @@ public:
 private:
     const FrameScene* m_current{ nullptr };
 };
+}
+
+export namespace aegis::render_passes::names
+{
+// The view the world renders through when the shell asks for none: the main camera, presented. Its resources are
+// scoped to it like any view's ("Main/Depth", see scopedName).
+inline constexpr std::string_view mainView{ "Main" };
 }

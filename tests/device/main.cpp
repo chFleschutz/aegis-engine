@@ -60,6 +60,11 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.cascades = true;
         }
+        else if (arg == "--shadow-atlas")
+        {
+            options.scene = true;
+            options.shadowAtlas = true;
+        }
         else if (arg == "--unload")
         {
             options.scene = true;
@@ -259,8 +264,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--views adds an unlit cube of its own, so it can't run with --unlit" };
     if (options.doubleSided && (options.unlit || options.views))
         return std::unexpected{ "--double-sided counts the pixels of the unlit colour, as --unlit and --views do, so it can't run with either" };
-    if (options.sceneFile != testSceneFile && (options.mirror || options.mutateScene || options.worlds || options.unlit || options.blend || options.doubleSided || options.view || options.views))
-        return std::unexpected{ "--mirror, --mutate-scene, --worlds, --unlit, --blend, --blend-swap, --double-sided, --view and --views are written for the test scene, so they can't run with --scene-file" };
+    if (options.sceneFile != testSceneFile && (options.mirror || options.mutateScene || options.worlds || options.unlit || options.blend || options.doubleSided || options.view || options.views || options.shadowAtlas))
+        return std::unexpected{ "--mirror, --mutate-scene, --worlds, --unlit, --blend, --blend-swap, --double-sided, --view, --views and --shadow-atlas are written for the test scene, so they can't run with --scene-file" };
     if (options.spawn && options.mutateScene)
         return std::unexpected{ "--spawn and --mutate-scene both count the static instances, so they can't run together" };
     if (options.lateReady && (options.spawn || options.mutateScene))
@@ -269,6 +274,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--culling needs at least 20 frames to add the cube and wait for its counts" };
     if (options.cascades && options.frames != 0 && options.frames < 5)
         return std::unexpected{ "--cascades needs at least 5 frames to remove the light, give it back and raise its cascade count" };
+    if (options.shadowAtlas && options.frames != 0 && options.frames < 6)
+        return std::unexpected{ "--shadow-atlas needs at least 6 frames to turn the lights' shadows off, on, off and on again" };
     if (options.lateReady && options.frames != 0 && options.frames < 10)
         return std::unexpected{ "--late-ready needs at least 10 frames to fill the mesh slot and see it drawn" };
     if (options.spawn && options.frames != 0 && options.frames < 30)
@@ -282,7 +289,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         // Every other scene option adds to the scene, or keeps a world of its own, across the switch
         const bool sceneOptions = options.mutateScene || options.spawn || options.mirror || options.unlit ||
                                   options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess ||
-                                  options.movingCamera || options.autoExposure || options.lateReady || options.cascades || options.culling ||
+                                  options.movingCamera || options.autoExposure || options.lateReady || options.cascades || options.shadowAtlas || options.culling ||
                                   options.resetDuringLoad || options.saveGame;
         if (sceneOptions)
             return std::unexpected{ "--unload counts the assets of the scene file alone, so it takes no other scene option than --gpu-driven and --scene-file" };
@@ -294,7 +301,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         // Every other scene option keeps entities of the first load, which the reset destroys
         const bool sceneOptions = options.mutateScene || options.spawn || options.mirror || options.unlit ||
                                   options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess ||
-                                  options.movingCamera || options.autoExposure || options.lateReady || options.cascades || options.culling ||
+                                  options.movingCamera || options.autoExposure || options.lateReady || options.cascades || options.shadowAtlas || options.culling ||
                                   options.saveGame;
         if (sceneOptions)
             return std::unexpected{ "--reset-during-load loads the scene file twice, so it takes no other scene option than --gpu-driven and --scene-file" };
@@ -308,7 +315,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         // --gpu-driven picks its geometry path too; every other scene option is written for the test scene.
         const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
                                   options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
-                                  options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
+                                  options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.shadowAtlas || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
         if (!options.headless || !options.compare.empty() || sceneOptions)
             return std::unexpected{ "--material-file and --hot-reload render a project of their own headless, so they need --headless and take no other scene option than --gpu-driven, nor --compare" };
         options.scene = false;
@@ -334,7 +341,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 

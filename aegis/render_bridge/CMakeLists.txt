@@ -6,7 +6,8 @@ target_link_libraries(
     aegis-render-bridge
     PUBLIC
         aegis-assets # The environment extractFrameScene takes
-        aegis-render-passes # FrameScene and InstanceStore
+        aegis-render-graph # The render_graph::Error the instance store returns
+        aegis-render-passes-scene # FrameScene and InstanceStore
         aegis-world
         EnTT::EnTT # Follows the world's component signals
     PRIVATE

@@ -8,13 +8,6 @@ import aegis.math;
 
 namespace aegis::render_passes
 {
-namespace
-{
-// The states of the bloom chain's hand-written transitions between its compute dispatches.
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
-constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
-}
-
 // Temporal anti-aliasing -----------------------------------------------------------------------------
 
 TemporalAaPass::TemporalAaPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
@@ -60,8 +53,6 @@ auto TemporalAaPass::createResources(render_graph::ResourcePool& pool) -> std::e
 
 auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& device = pool.device();
-    const auto sampled = [&](render_graph::ResourceId id) { return *device.get(pool.texture(id).view).sampledDescriptor(); };
     const auto camera = m_scene.current().camera(m_view);
     // Without a camera the view draws nothing worth keeping: start over once it has one.
     const bool cut = !camera || camera->cut;
@@ -71,9 +62,9 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
     cmd.pushConstants(TemporalAaConstants{
         .output = pool.storageDescriptor(m_temporalColor),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
-        .depth = sampled(m_depth),
-        .motion = sampled(m_motion),
-        .history = { sampled(m_history), m_sampler },
+        .depth = pool.sampledDescriptor(m_depth),
+        .motion = pool.sampledDescriptor(m_motion),
+        .history = { pool.sampledDescriptor(m_history), m_sampler },
         .historyWeight = detail::historyWeight(pool.isFresh(m_temporalColor), cut, m_settings),
     });
     const auto extent = pool.extent(m_temporalColor);
@@ -82,9 +73,7 @@ auto TemporalAaPass::execute(render_graph::ResourcePool& pool, const render_grap
 
 auto TemporalAaPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "TemporalAaPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Auto exposure --------------------------------------------------------------------------------------
@@ -274,9 +263,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
 
 auto BloomPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "BloomPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Point lights ---------------------------------------------------------------------------------------
