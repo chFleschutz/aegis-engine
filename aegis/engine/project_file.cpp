@@ -208,6 +208,31 @@ auto readPhysics(const Node& physicsNode) -> Result<physics::CollisionLayers>
     }
     return layers;
 }
+
+auto readCook(const Node& cook) -> Result<std::vector<std::string>>
+{
+    if (auto kind = expectKind(cook, Node::Kind::Object, "'cook'"); !kind)
+        return std::unexpected{ std::move(kind.error()) };
+    if (auto keys = checkKeys(cook, "'cook'", { "include" }); !keys)
+        return std::unexpected{ std::move(keys.error()) };
+
+    std::vector<std::string> include;
+    if (const auto* paths = cook.find("include"))
+    {
+        if (auto kind = expectKind(*paths, Node::Kind::Array, "'include'"); !kind)
+            return std::unexpected{ std::move(kind.error()) };
+        for (const auto& item : paths->items)
+        {
+            auto path = readString(item, "a path in 'include'");
+            if (!path)
+                return std::unexpected{ std::move(path.error()) };
+            if (path->empty())
+                return makeError(ErrorCode::InvalidData, "a path in 'include' needs a path in the content", item.line);
+            include.push_back(std::move(*path));
+        }
+    }
+    return include;
+}
 }
 
 auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>
@@ -217,7 +242,7 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         return std::unexpected{ std::move(root.error()) };
     if (auto kind = expectKind(*root, Node::Kind::Object, "the project file"); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(*root, "the project file", { "name", "version", "icon", "input", "physics" }); !keys)
+    if (auto keys = checkKeys(*root, "the project file", { "name", "version", "icon", "input", "physics", "cook" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
 
     ProjectFile file;
@@ -246,6 +271,13 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         if (!layers)
             return std::unexpected{ std::move(layers.error()) };
         file.physics = std::move(*layers);
+    }
+    if (const auto* cook = root->find("cook"))
+    {
+        auto include = readCook(*cook);
+        if (!include)
+            return std::unexpected{ std::move(include.error()) };
+        file.cookInclude = std::move(*include);
     }
     return file;
 }

@@ -27,6 +27,7 @@ aegis_add_test(
         aegis-assets
         aegis-serialize # The engine content's template files, read as aegis.assets loads them
         aegis-assets-data
+        aegis-assets-import # The importers, and the import cache and stores import with them
         aegis-core
         aegis-math
         aegis-rhi

@@ -3,14 +3,18 @@
 #   Development  Debug with optimisation: NDEBUG stays undefined (asserts and validation on), Debug
 #                runtime and debug info; for day-to-day runs
 #   Release      optimised, NDEBUG
+#   Shipping     Release's flags plus AEGIS_SHIPPING: a game as it ships, on its cooked pak (aegis_add_game cooks it) with
+#                no importer, no folder of the build or source tree and, on Windows, no console. Single-config
+#                generators only: aegis_add_game picks its links with if(), since aegis_forbid_links skips generator
+#                expressions, so a multi-config generator's CMAKE_CONFIGURATION_TYPES leave it out.
 # Included right after project(): the flags need the compiler, and the MSVC runtime and debug-info
 # defaults must be set before any target exists.
 
-set(AEGIS_BUILD_TYPES Debug Development Release)
+set(AEGIS_BUILD_TYPES Debug Development Release Shipping)
 
 get_property(AEGIS_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(AEGIS_MULTI_CONFIG)
-    set(CMAKE_CONFIGURATION_TYPES ${AEGIS_BUILD_TYPES} CACHE STRING "Build types" FORCE)
+    set(CMAKE_CONFIGURATION_TYPES Debug Development Release CACHE STRING "Build types" FORCE)
 else()
     if(NOT CMAKE_BUILD_TYPE)
         set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
@@ -54,3 +58,13 @@ endif()
 
 # Imported targets with per-config files: Development links their Debug ones, matching the runtime.
 set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT Debug Release)
+
+# Shipping compiles and links as Release does; AEGIS_SHIPPING tells the code it ships.
+foreach(lang C CXX)
+    set(CMAKE_${lang}_FLAGS_SHIPPING "${CMAKE_${lang}_FLAGS_RELEASE}")
+endforeach()
+foreach(kind EXE SHARED MODULE STATIC)
+    set(CMAKE_${kind}_LINKER_FLAGS_SHIPPING "${CMAKE_${kind}_LINKER_FLAGS_RELEASE}")
+endforeach()
+set(CMAKE_MAP_IMPORTED_CONFIG_SHIPPING Release)
+add_compile_definitions($<$<CONFIG:Shipping>:AEGIS_SHIPPING>)

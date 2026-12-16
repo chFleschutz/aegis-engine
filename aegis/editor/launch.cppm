@@ -10,7 +10,9 @@ export namespace aegis::editor
 {
 /// @brief The editor flavor's launcher: runGame (aegis.game) with the editor's shell (EditorShell) installed before the
 ///        game's onStartup, its options (--editor-*) checked before the engine starts and listed by --help, and the
-///        startup scene handed to the shell's scene document.
+///        startup scene handed to the shell's scene document. It cooks the game's assets for --cook <pak>
+///        (LaunchFlavor::cook).
 /// @return The exit code for main.
-[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject = {}) -> int;
+[[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int;
 }
