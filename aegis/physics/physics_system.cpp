@@ -31,6 +31,7 @@ module;
 #include <Jolt/Physics/Collision/ShapeFilter.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/StateRecorder.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <cstdarg>
@@ -603,6 +604,215 @@ void writePose(world::Registry& registry, world::Entity entity, const math::Floa
     if (rotation)
         transform.rotation = local.rotation;
 }
+
+// A StateRecorder over bytes in memory: one entity's part of the physics state (Collider::physicsState).
+class ByteRecorder final : public JPH::StateRecorder
+{
+public:
+    ByteRecorder() = default;
+
+    explicit ByteRecorder(std::string bytes) :
+        m_bytes{ std::move(bytes) }
+    {
+    }
+
+    void WriteBytes(const void* data, std::size_t count) override { m_bytes.append(static_cast<const char*>(data), count); }
+
+    // Past the end it reads zeros and fails.
+    void ReadBytes(void* data, std::size_t count) override
+    {
+        const auto available = std::min(count, m_bytes.size() - m_read);
+        std::memcpy(data, m_bytes.data() + m_read, available);
+        std::memset(static_cast<char*>(data) + available, 0, count - available);
+        m_read += available;
+        m_failed = m_failed || available < count;
+    }
+
+    [[nodiscard]] auto IsEOF() const -> bool override { return m_failed; }
+    [[nodiscard]] auto IsFailed() const -> bool override { return m_failed; }
+
+    // Whether every byte was read, and none past the end
+    [[nodiscard]] auto readAll() const -> bool { return !m_failed && m_read == m_bytes.size(); }
+    [[nodiscard]] auto bytes() && -> std::string { return std::move(m_bytes); }
+
+private:
+    std::string m_bytes;
+    std::size_t m_read{ 0 };
+    bool m_failed{ false };
+};
+
+// Selects one entity's part of the physics state: its body (a character's inner body), and the cached contacts it owns.
+// Jolt keys a contact by its bodies' IDs, the lower first; the first body owns it unless it is static, then the second
+// does (two static bodies never touch). So each contact is in exactly one part, and a static body's part has none.
+class EntityPart final : public JPH::StateRecorderFilter
+{
+public:
+    // 'statics': the IDs of the world's static bodies (BodyID::GetIndexAndSequenceNumber), sorted
+    EntityPart(JPH::BodyID body, std::span<const std::uint32_t> statics) :
+        m_body{ body },
+        m_statics{ statics }
+    {
+    }
+
+    [[nodiscard]] auto ShouldSaveBody(const JPH::Body& body) const -> bool override { return body.GetID() == m_body; }
+    [[nodiscard]] auto ShouldSaveConstraint(const JPH::Constraint&) const -> bool override { return false; }
+
+    [[nodiscard]] auto ShouldSaveContact(const JPH::BodyID& first, const JPH::BodyID& second) const -> bool override
+    {
+        return (std::ranges::binary_search(m_statics, first.GetIndexAndSequenceNumber()) ? second : first) == m_body;
+    }
+
+private:
+    JPH::BodyID m_body;
+    std::span<const std::uint32_t> m_statics;
+};
+
+// Selects nothing: the last part of a restore, which only ends it.
+class NoPart final : public JPH::StateRecorderFilter
+{
+public:
+    [[nodiscard]] auto ShouldSaveBody(const JPH::Body&) const -> bool override { return false; }
+    [[nodiscard]] auto ShouldSaveConstraint(const JPH::Constraint&) const -> bool override { return false; }
+    [[nodiscard]] auto ShouldSaveContact(const JPH::BodyID&, const JPH::BodyID&) const -> bool override { return false; }
+};
+
+// The header of a physics state field. Jolt writes its state in its own memory layout, so a state that another version
+// or precision of Jolt wrote, or one damaged since, is ignored rather than misread.
+struct PhysicsStateHeader
+{
+    std::uint32_t magic;
+    std::uint32_t jolt;     // Jolt's version
+    std::uint32_t real;     // sizeof(JPH::Real): single or double precision positions
+    std::uint32_t body;     // The body's ID (a character's inner body's): its index and sequence number
+    std::uint64_t checksum; // FNV-1a of the state after the header
+};
+
+constexpr std::uint32_t PHYSICS_STATE_MAGIC{ 0x53504541 }; // "AEPS"
+constexpr std::uint32_t JOLT_VERSION{ JPH_VERSION_MAJOR << 16 | JPH_VERSION_MINOR << 8 | JPH_VERSION_PATCH };
+
+auto fnv1a(std::string_view bytes) -> std::uint64_t
+{
+    std::uint64_t hash{ 0xcbf29ce484222325ull };
+    for (const char byte : bytes)
+        hash = (hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3ull;
+    return hash;
+}
+
+constexpr std::string_view BASE64_DIGITS{ "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" };
+
+auto encodeBase64(std::string_view bytes) -> std::string
+{
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t first = 0; first < bytes.size(); first += 3)
+    {
+        const auto count = std::min<std::size_t>(3, bytes.size() - first);
+        std::uint32_t group{ 0 };
+        for (std::size_t i = 0; i < 3; ++i)
+            group = group << 8 | (i < count ? static_cast<std::uint8_t>(bytes[first + i]) : 0u);
+        for (std::size_t i = 0; i < 4; ++i)
+            text.push_back(i <= count ? BASE64_DIGITS[group >> (18 - 6 * i) & 0x3f] : '=');
+    }
+    return text;
+}
+
+auto decodeBase64(std::string_view text) -> std::optional<std::string>
+{
+    if (text.size() % 4 != 0)
+        return std::nullopt;
+    std::string bytes;
+    bytes.reserve(text.size() / 4 * 3);
+    for (std::size_t first = 0; first < text.size(); first += 4)
+    {
+        std::uint32_t group{ 0 };
+        std::size_t padding{ 0 };
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            const char digit = text[first + i];
+            // Padding only in the last two places of the last group
+            if (digit == '=' && first + 4 == text.size() && i >= 2)
+            {
+                ++padding;
+                group <<= 6;
+                continue;
+            }
+            const auto value = BASE64_DIGITS.find(digit);
+            if (value == std::string_view::npos || padding != 0)
+                return std::nullopt;
+            group = group << 6 | static_cast<std::uint32_t>(value);
+        }
+        for (std::size_t i = 0; i < 3 - padding; ++i)
+            bytes.push_back(static_cast<char>(group >> (16 - 8 * i) & 0xff));
+    }
+    return bytes;
+}
+
+// A body's (or a character's) part of Jolt's state at the last step as a physics state field: its ID and, unless it is
+// static, its motion and sleep and the contacts it owns, which Jolt carries into the next step (see EntityPart), then
+// the character's own state. 'statics' are the IDs of the world's static bodies, sorted (see EntityPart).
+auto savePhysicsState(const JPH::PhysicsSystem& physics, JPH::BodyID body, std::span<const std::uint32_t> statics, const JPH::CharacterVirtual* character)
+    -> std::string
+{
+    ByteRecorder recorder;
+    if (!std::ranges::binary_search(statics, body.GetIndexAndSequenceNumber()))
+    {
+        const EntityPart part{ body, statics };
+        physics.SaveState(recorder, JPH::EStateRecorderState::Global | JPH::EStateRecorderState::Bodies | JPH::EStateRecorderState::Contacts, &part);
+    }
+    if (character)
+        character->SaveState(recorder);
+    const auto state = std::move(recorder).bytes();
+    const PhysicsStateHeader header{
+        .magic = PHYSICS_STATE_MAGIC,
+        .jolt = JOLT_VERSION,
+        .real = sizeof(JPH::Real),
+        .body = body.GetIndexAndSequenceNumber(),
+        .checksum = fnv1a(state),
+    };
+    std::string bytes(sizeof(header), '\0');
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    bytes += state;
+    return encodeBase64(bytes);
+}
+
+// A physics state field read back: the body's ID, and the state savePhysicsState wrote after it.
+struct SavedPhysics
+{
+    JPH::BodyID body;
+    std::string state;
+};
+
+auto readPhysicsState(std::string_view field) -> std::expected<SavedPhysics, std::string>
+{
+    const auto bytes = decodeBase64(field);
+    if (!bytes)
+        return std::unexpected{ std::string{ "it is not base64" } };
+    PhysicsStateHeader header{};
+    if (bytes->size() < sizeof(header))
+        return std::unexpected{ std::string{ "it is too short" } };
+    std::memcpy(&header, bytes->data(), sizeof(header));
+    auto state = bytes->substr(sizeof(header));
+    if (header.magic != PHYSICS_STATE_MAGIC || fnv1a(state) != header.checksum)
+        return std::unexpected{ std::string{ "it is damaged" } };
+    if (header.jolt != JOLT_VERSION || header.real != sizeof(JPH::Real))
+        return std::unexpected{ std::string{ "another version of the physics wrote it" } };
+    return SavedPhysics{ .body = JPH::BodyID{ header.body }, .state = std::move(state) };
+}
+
+// The saved physics state a body or character is made from, taken out of its field; none for an empty field or, with a
+// warning, one that can't be read.
+auto takePhysicsState(world::Registry& registry, world::Entity entity, std::string& field) -> std::optional<SavedPhysics>
+{
+    if (field.empty())
+        return std::nullopt;
+    auto saved = readPhysicsState(std::exchange(field, {}));
+    if (!saved)
+    {
+        log::warn("The entity '{}' ignores its saved physics state ({}): it plays on from its saved motion", nameOf(registry, entity), saved.error());
+        return std::nullopt;
+    }
+    return std::move(*saved);
+}
 }
 
 struct PhysicsSystem::Impl
@@ -645,10 +855,12 @@ struct PhysicsSystem::Impl
 
     std::unordered_map<entt::entity, Body> bodies;
     std::unordered_map<entt::entity, Character> characters;
-    std::vector<entt::entity> pending;    // Entities whose Collider or RigidBody came or went since the last step
-    std::vector<entt::entity> waiting;    // Entities whose collider's collision mesh is pending: each step tries again
-    std::vector<entt::entity> saved;      // Entities whose stepPoseSet onSnapshot set: the next step clears it again
-    std::vector<entt::entity> restored;   // Made from a saved motion: they look for their ground once the rest is made
+    std::vector<entt::entity> pending;  // Entities whose Collider or RigidBody came or went since the last step
+    std::vector<entt::entity> waiting;  // Entities whose collider's collision mesh is pending: each step tries again
+    std::vector<entt::entity> saved;    // Entities whose state fields onSnapshot set: the next step clears them again
+    std::vector<entt::entity> restored; // Made from a saved motion: they look for their ground once the rest is made
+    // Made from a saved physics state with their body's saved ID: Jolt gets their states back once the rest is made
+    std::vector<std::pair<entt::entity, std::string>> restoring;
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
     MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
@@ -775,6 +987,7 @@ struct PhysicsSystem::Impl
         waiting.clear();
         saved.clear();
         restored.clear();
+        restoring.clear();
         touching.clear();
         contacts.take();
         meshShapes.clear();
@@ -812,12 +1025,13 @@ struct PhysicsSystem::Impl
             pose.rotation = rigidBody->stepRotation;
         }
 
-        const auto& collider = registry.get<Collider>(entity);
+        auto& collider = registry.get<Collider>(entity);
         if (waitsForMesh(collider))
         {
             waiting.push_back(entity.id());
             return;
         }
+        auto saved = takePhysicsState(registry, entity, collider.physicsState);
         if (motionType != MotionType::Static && std::holds_alternative<MeshShape>(collider.shape))
         {
             log::warn("The entity '{}' has no body: a triangle mesh can only be static (give a moving body a convex hull)", nameOf(registry, entity));
@@ -856,12 +1070,25 @@ struct PhysicsSystem::Impl
             }
         }
 
-        const auto id = physics.GetBodyInterface().CreateAndAddBody(settings, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
-        if (id.IsInvalid())
+        auto& bodyInterface = physics.GetBodyInterface();
+        // A restored body takes its saved ID: Jolt orders the contacts it solves by their bodies' IDs
+        JPH::Body* created = saved ? bodyInterface.CreateBodyWithID(saved->body, settings) : nullptr;
+        if (saved && !created)
+        {
+            log::warn("The entity '{}' ignores its saved physics state: another body has its ID", nameOf(registry, entity));
+            saved.reset();
+        }
+        if (!created)
+            created = bodyInterface.CreateBody(settings);
+        if (!created)
         {
             log::warn("The physics world is full: an entity has no body ({} bodies)", MAX_BODIES);
             return;
         }
+        const auto id = created->GetID();
+        bodyInterface.AddBody(id, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        if (saved && !saved->state.empty())
+            restoring.emplace_back(entity.id(), std::move(saved->state));
         if (rigidBody)
             rigidBody->stepPoseSet = false;
         bodies.emplace(entity.id(), Body{
@@ -899,11 +1126,26 @@ struct PhysicsSystem::Impl
         settings->mInnerBodyShape = *shape;
         settings->mInnerBodyLayer = objectLayer(layerIndex(collisionLayers, registry, entity, controller.layer), true);
 
-        // A restored character starts from its feet at the last step, not the Transform's blended ones
+        // A restored character starts from its feet at the last step, not the Transform's blended ones, and its inner
+        // body takes its saved ID
         const bool fromSave = controller.stepPoseSet;
         const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(globalOf(registry, entity).matrix).location;
+        auto saved = takePhysicsState(registry, entity, controller.physicsState);
+        if (saved)
+            settings->mInnerBodyIDOverride = saved->body;
+        const auto make = [&] {
+            return JPH::Ref<JPH::CharacterVirtual>{ new JPH::CharacterVirtual{ settings, toJoltPosition(feet), JPH::Quat::sIdentity(), toUserData(entity.id()), &physics } };
+        };
+        auto made = make();
+        if (saved && made->GetInnerBodyID() != saved->body)
+        {
+            log::warn("The entity '{}' ignores its saved physics state: another body has its ID", nameOf(registry, entity));
+            saved.reset();
+            settings->mInnerBodyIDOverride = JPH::BodyID{};
+            made = make();
+        }
         Character character{
-            .character = new JPH::CharacterVirtual{ settings, toJoltPosition(feet), JPH::Quat::sIdentity(), toUserData(entity.id()), &physics },
+            .character = std::move(made),
             .layer = settings->mInnerBodyLayer,
             .previousLocation = feet,
             .location = feet,
@@ -912,8 +1154,12 @@ struct PhysicsSystem::Impl
         {
             character.character->SetLinearVelocity(toJolt(controller.velocity));
             controller.stepPoseSet = false;
-            restored.push_back(entity.id());
         }
+        // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
+        if (saved && !saved->state.empty())
+            restoring.emplace_back(entity.id(), std::move(saved->state));
+        else if (fromSave)
+            restored.push_back(entity.id());
         characters.emplace(entity.id(), std::move(character));
         if (!registry.has<DynamicTag>(entity))
             registry.add<DynamicTag>(entity);
@@ -991,8 +1237,51 @@ struct PhysicsSystem::Impl
         }
     }
 
-    // Clears the stepPoseSet that onSnapshot set on this world's own bodies and characters, which keep moving: a body
-    // made for one of them later (its Collider or RigidBody changed) starts from its Transform, not a stale saved pose.
+    // Gives Jolt back the saved states of the bodies and characters just made with their saved IDs, one part each, now
+    // that every body their contacts name exists. A last part without bodies or contacts ends the restore: Jolt then
+    // refreshes the broad phase and takes the restored contacts as the last step's, so the next step warm-starts its
+    // solver from them as the saved world's would have.
+    void restoreStates(world::Registry& registry)
+    {
+        if (restoring.empty())
+            return;
+        for (auto& [handle, state] : std::exchange(restoring, {}))
+        {
+            const world::Entity entity{ handle };
+            ByteRecorder recorder{ std::move(state) };
+            recorder.SetIsLastPart(false);
+            const bool restoredBodies = physics.RestoreState(recorder);
+            if (const auto found = characters.find(handle); found != characters.end())
+            {
+                auto& character = *found->second.character;
+                character.RestoreState(recorder);
+                registry.get<CharacterController>(entity).grounded = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+            }
+            if (!restoredBodies || !recorder.readAll())
+                log::warn("The entity '{}' did not get all of its saved physics state back: it plays on from its saved motion", nameOf(registry, entity));
+        }
+        const NoPart nothing;
+        ByteRecorder last;
+        physics.SaveState(last, JPH::EStateRecorderState::Bodies | JPH::EStateRecorderState::Contacts, &nothing);
+        physics.RestoreState(last);
+    }
+
+    // Gives each of the entities (valid ones, sorted by StableId) a body or character as createBody does. Those with a
+    // saved physics state come first, so no other body takes the ID one of them saved.
+    void createBodies(world::Registry& registry, std::vector<entt::entity>& entities)
+    {
+        std::ranges::stable_partition(entities, [&registry](entt::entity handle) {
+            const world::Entity entity{ handle };
+            return (registry.has<Collider>(entity) && !registry.get<Collider>(entity).physicsState.empty()) || (registry.has<CharacterController>(entity) && !registry.get<CharacterController>(entity).physicsState.empty());
+        });
+        for (const auto entity : entities)
+            createBody(registry, world::Entity{ entity });
+        restoreStates(registry);
+        findGround(registry);
+    }
+
+    // Clears the state fields that onSnapshot set on this world's own bodies and characters, which keep moving: a body
+    // made for one of them later (its Collider or RigidBody changed) starts from its Transform, not a stale saved state.
     void clearSnapshotted(world::Registry& registry)
     {
         for (const auto handle : std::exchange(saved, {}))
@@ -1002,8 +1291,14 @@ struct PhysicsSystem::Impl
                 continue;
             if (registry.has<RigidBody>(entity))
                 registry.get<RigidBody>(entity).stepPoseSet = false;
+            if (registry.has<Collider>(entity))
+                registry.get<Collider>(entity).physicsState.clear();
             if (registry.has<CharacterController>(entity))
-                registry.get<CharacterController>(entity).stepPoseSet = false;
+            {
+                auto& controller = registry.get<CharacterController>(entity);
+                controller.stepPoseSet = false;
+                controller.physicsState.clear();
+            }
         }
     }
 
@@ -1015,14 +1310,15 @@ struct PhysicsSystem::Impl
         pending.clear();
         entities.append_range(std::exchange(waiting, {}));
         sortByStableId(registry, entities);
+        std::vector<entt::entity> valid;
         for (const auto entity : entities)
         {
             if (registry.valid(world::Entity{ entity }))
-                createBody(registry, world::Entity{ entity });
+                valid.push_back(entity);
             else
                 removeBody(entity);
         }
-        findGround(registry);
+        createBodies(registry, valid);
     }
 };
 
@@ -1070,9 +1366,7 @@ void PhysicsSystem::onBegin(world::Registry& registry)
     for (const auto entity : registry.view<CharacterController>())
         entities.push_back(entity);
     sortByStableId(registry, entities);
-    for (const auto entity : entities)
-        m_impl->createBody(registry, world::Entity{ entity });
-    m_impl->findGround(registry);
+    m_impl->createBodies(registry, entities);
 
     std::size_t bodiesWithoutCollider{ 0 };
     for ([[maybe_unused]] const auto entity : registry.view<RigidBody>(entt::exclude<Collider, CharacterController>))
@@ -1142,10 +1436,21 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
     if (!m_impl->running)
         return;
-    const auto& bodyInterface = m_impl->physics.GetBodyInterface();
+    const auto& physics = m_impl->physics;
+    const auto& bodyInterface = physics.GetBodyInterface();
+    std::vector<std::uint32_t> statics;
+    for (const auto& [id, body] : m_impl->bodies)
+    {
+        if (body.motionType == MotionType::Static)
+            statics.push_back(body.id.GetIndexAndSequenceNumber());
+    }
+    std::ranges::sort(statics);
     for (const auto& [id, body] : m_impl->bodies)
     {
         const world::Entity entity{ id };
+        m_impl->saved.push_back(id);
+        if (registry.has<Collider>(entity))
+            registry.get<Collider>(entity).physicsState = savePhysicsState(physics, body.id, statics, nullptr);
         if (body.motionType != MotionType::Dynamic || !registry.has<RigidBody>(entity))
             continue;
         auto& rigidBody = registry.get<RigidBody>(entity);
@@ -1154,7 +1459,6 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         rigidBody.stepLocation = body.location;
         rigidBody.stepRotation = body.rotation;
         rigidBody.stepPoseSet = true;
-        m_impl->saved.push_back(id);
     }
     for (const auto& [id, character] : m_impl->characters)
     {
@@ -1162,6 +1466,8 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
         controller.velocity = fromJolt(JPH::RVec3{ character.character->GetLinearVelocity() });
         controller.stepLocation = character.location;
         controller.stepPoseSet = true;
+        const auto inner = character.character->GetInnerBodyID();
+        controller.physicsState = inner.IsInvalid() ? std::string{} : savePhysicsState(physics, inner, statics, character.character.GetPtr());
         m_impl->saved.push_back(id);
     }
 }
