@@ -130,7 +130,8 @@ struct AnimationSystem::Impl
         pose.previousMatrices = pose.matrices;
     }
 
-    // Composes each joint's matrix down the hierarchy; a parent's index is always lower than its child's
+    // Composes each joint's matrix down the hierarchy, through each joint's parent offset; a parent's index is always
+    // lower than its child's
     static void computeMatrices(Pose& pose)
     {
         const auto& joints = pose.builtFor->joints;
@@ -140,7 +141,7 @@ struct AnimationSystem::Impl
             const auto& local = pose.joints[index];
             const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
             const auto parent = joints[index].parent;
-            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * matrix : matrix;
+            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
         }
     }
 
@@ -187,6 +188,12 @@ struct AnimationSystem::Impl
             if (node == below.end())
             {
                 warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
+                continue;
+            }
+            // Its JointAttachment rewrites its Transform after sampling, in the same update
+            if (registry.has<JointAttachment>(*node))
+            {
+                warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
                 continue;
             }
             binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });

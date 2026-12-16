@@ -154,6 +154,58 @@ auto sameMesh(const assets::MeshData& a, const assets::MeshData& b) -> bool
     return a.vertices.size() == b.vertices.size() && std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(assets::Vertex)) == 0 && a.indices == b.indices && a.meshlets.size() == b.meshlets.size() && std::memcmp(a.meshlets.data(), b.meshlets.data(), a.meshlets.size() * sizeof(assets::Meshlet)) == 0 && a.meshletVertices == b.meshletVertices && a.meshletPrimitives == b.meshletPrimitives;
 }
 
+// Loads the skinned glTF 'gltf' twice, imported then cached, and checks that the cached model is the imported one.
+// Returns the cached model's skeleton.
+auto skinnedRoundTrip(const std::string& gltf) -> assets::Skeleton
+{
+    const Fixture fixture;
+    fixture.write("skinned.gltf", gltf);
+    const auto path = fixture.root / "assets" / "skinned.gltf";
+    const auto first = fixture.cache.loadModel(path, {});
+    REQUIRE(first);
+    CHECK_FALSE(first->cached);
+    const auto second = fixture.cache.loadModel(path, {});
+    REQUIRE(second);
+    CHECK(second->cached);
+
+    const auto& a = first->model;
+    const auto& b = second->model;
+    REQUIRE(a.skeletons.size() == 1);
+    REQUIRE(b.skeletons.size() == 1);
+    CHECK(b.skeletons[0].name == "rig");
+    REQUIRE(b.skeletons[0].joints.size() == a.skeletons[0].joints.size());
+    for (std::size_t i = 0; i < a.skeletons[0].joints.size(); ++i)
+    {
+        const auto& x = a.skeletons[0].joints[i];
+        const auto& y = b.skeletons[0].joints[i];
+        CAPTURE(x.name);
+        CHECK(y.name == x.name);
+        CHECK(y.parent == x.parent);
+        CHECK(y.translation == x.translation);
+        CHECK(y.rotation == x.rotation);
+        CHECK(y.scale == x.scale);
+        CHECK(y.parentOffset == x.parentOffset);
+        CHECK(y.inverseBind == x.inverseBind);
+        CHECK(y.radius == x.radius);
+    }
+    CHECK(b.skeletons[0].joints[1].radius > 0.0f);
+    REQUIRE(b.nodes.size() == a.nodes.size());
+    for (std::size_t i = 0; i < a.nodes.size(); ++i)
+    {
+        CHECK(b.nodes[i].skeleton == a.nodes[i].skeleton);
+        CHECK(b.nodes[i].joint == a.nodes[i].joint);
+    }
+    CHECK(b.nodes[0].skeleton == 0u);
+    CHECK(b.nodes[1].joint == 0u);
+    CHECK(b.skeletonJointNodes == a.skeletonJointNodes);
+    CHECK_FALSE(b.skeletonJointNodes.at(0).empty());
+    const auto& mesh = b.meshes.at(0).primitives.at(0).mesh;
+    CHECK_FALSE(mesh.skinWeights.empty());
+    CHECK(mesh.skinWeights == a.meshes.at(0).primitives.at(0).mesh.skinWeights);
+    CHECK(sameMesh(mesh, a.meshes.at(0).primitives.at(0).mesh));
+    return b.skeletons.at(0);
+}
+
 auto png() -> std::span<const std::byte>
 {
     return std::as_bytes(std::span{ pngBytes });
@@ -251,50 +303,20 @@ TEST_SUITE("assets::ImportCache")
 
     TEST_CASE("a skinned model's skeletons, weights and joint nodes survive the cache")
     {
-        const Fixture fixture;
-        fixture.write("skinned.gltf", skinnedGltf);
-        const auto path = fixture.root / "assets" / "skinned.gltf";
-        const auto first = fixture.cache.loadModel(path, {});
-        REQUIRE(first);
-        CHECK_FALSE(first->cached);
-        const auto second = fixture.cache.loadModel(path, {});
-        REQUIRE(second);
-        CHECK(second->cached);
+        skinnedRoundTrip(skinnedGltf);
+    }
 
-        const auto& a = first->model;
-        const auto& b = second->model;
-        REQUIRE(a.skeletons.size() == 1);
-        REQUIRE(b.skeletons.size() == 1);
-        CHECK(b.skeletons[0].name == "rig");
-        REQUIRE(b.skeletons[0].joints.size() == a.skeletons[0].joints.size());
-        for (std::size_t i = 0; i < a.skeletons[0].joints.size(); ++i)
-        {
-            const auto& x = a.skeletons[0].joints[i];
-            const auto& y = b.skeletons[0].joints[i];
-            CAPTURE(x.name);
-            CHECK(y.name == x.name);
-            CHECK(y.parent == x.parent);
-            CHECK(y.translation == x.translation);
-            CHECK(y.rotation == x.rotation);
-            CHECK(y.scale == x.scale);
-            CHECK(y.inverseBind == x.inverseBind);
-            CHECK(y.radius == x.radius);
-        }
-        CHECK(b.skeletons[0].joints[1].radius > 0.0f);
-        REQUIRE(b.nodes.size() == a.nodes.size());
-        for (std::size_t i = 0; i < a.nodes.size(); ++i)
-        {
-            CHECK(b.nodes[i].skeleton == a.nodes[i].skeleton);
-            CHECK(b.nodes[i].joint == a.nodes[i].joint);
-        }
-        CHECK(b.nodes[0].skeleton == 0u);
-        CHECK(b.nodes[1].joint == 0u);
-        CHECK(b.skeletonJointNodes == a.skeletonJointNodes);
-        CHECK_FALSE(b.skeletonJointNodes.at(0).empty());
-        const auto& mesh = b.meshes.at(0).primitives.at(0).mesh;
-        CHECK_FALSE(mesh.skinWeights.empty());
-        CHECK(mesh.skinWeights == a.meshes.at(0).primitives.at(0).mesh.skinWeights);
-        CHECK(sameMesh(mesh, a.meshes.at(0).primitives.at(0).mesh));
+    TEST_CASE("a skinned model's parent offsets survive the cache")
+    {
+        // helper, between upper and tip, moves and turns, so tip has a parent offset
+        std::string gltf{ skinnedGltf };
+        const std::string_view from{ R"({ "name": "helper", "children": [3] })" };
+        const auto at = gltf.find(from);
+        REQUIRE(at != std::string::npos);
+        gltf.replace(at, from.size(), R"({ "name": "helper", "translation": [1, 0, 0], "rotation": [0, 0, 0.7071068, 0.7071068], "children": [3] })");
+        const auto skeleton = skinnedRoundTrip(gltf);
+        REQUIRE(skeleton.joints.size() == 3);
+        CHECK(skeleton.joints[2].parentOffset != math::Float4x4::identity());
     }
 
     TEST_CASE("a model's animation clips survive the cache")
