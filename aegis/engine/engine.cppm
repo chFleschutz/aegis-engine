@@ -380,12 +380,9 @@ struct CanvasPassSources
     ui::GlyphAtlasImages& atlases;
 };
 
-/// @brief Declares the frame graph's passes in the engine's order: the passes the views share
-///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the shadow views
-///        first), in its scope, for a main view render_passes::addDirectionalShadowMapPass if it has shadow views, then
-///        the game's ('game', or render_passes::addScenePasses if it is empty), with 'canvases' a ui::CanvasPass drawing
-///        the view's canvases, and the shell's (Shell::buildGraph), and for a shadow view the engine's
-///        (render_passes::addShadowPasses); then the output passes (render_passes::addOutputPasses).
+/// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
+///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then with 'canvases' a
+///        ui::CanvasPass drawing the view's canvases, then the shell's (Shell::buildGraph).
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
