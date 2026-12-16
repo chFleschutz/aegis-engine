@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 
 namespace
 {
@@ -119,7 +120,7 @@ struct Fixture
         write("tex.png", std::string{ reinterpret_cast<const char*>(pngBytes.data()), pngBytes.size() });
         write("hit.wav", "RIFF and some samples");
         write("levels/start.scene", sceneText);
-        auto opened = ProjectStore::open({ .scan = { .roots = { { root / "content" } }, .createSidecars = true }, .importCache = root / "cache" });
+        auto opened = ProjectStore::open({ .scan = { .roots = { { root / "content" } }, .createSidecars = true }, .importCache = root / "cache", .importer = &assets::importer() });
         REQUIRE(opened);
         project = std::move(*opened);
         pakPath = root / "Paked.pak";

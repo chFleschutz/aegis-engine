@@ -11,7 +11,7 @@ export namespace aegis
 inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 
 /// @brief The project file, `<project>/project.aegis`: the project's settings. So far the game's name, version and icon,
-///        its input map and collision layers.
+///        its input map, collision layers and what the cook takes besides what the scenes reach.
 ///
 /// JSON (comments allowed), every key optional, an unknown key an error:
 /// @code
@@ -24,7 +24,9 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 ///     "deadZone": 0.15 },
 ///   "physics": {
 ///     "layers": ["Player", "Debris"],
-///     "ignore": [["Player", "Debris"]] } }
+///     "ignore": [["Player", "Debris"]] },
+///   "cook": {
+///     "include": ["dialogue/", "levels/bonus.json"] } }
 /// @endcode
 /// 'name' is the window title (the game can still change it) and, with 'version', the Windows executable's product
 /// name and version. 'version' is free text that nothing compares; where it is "a.b.c" or "a.b.c.d" it is also the
@@ -34,6 +36,8 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 /// 'negative' and 'positive' are keys, mouse buttons or gamepad buttons; a gamepad axis is bound with 'axis'.
 /// 'layers' names the collision layers after Default, which comes first without being listed, up to 16 in all; each
 /// pair in 'ignore' names two layers (Default too, or one twice) whose bodies don't collide.
+/// 'include' names assets the cook (`--cook`) puts into the pak though no scene reaches them, those code loads by path,
+/// by their paths in the project's content; a folder means every asset under it.
 struct ProjectFile
 {
     /// @brief Empty when not set, as are 'version' and 'icon'.
@@ -43,11 +47,14 @@ struct ProjectFile
     std::string icon;
     platform::InputMap input;
     physics::CollisionLayers physics;
+    /// @brief The paths of cook.include, as the file lists them.
+    std::vector<std::string> cookInclude;
 };
 
 /// @brief Reads a project file's text. serialize::ErrorCode::Syntax for text that is not JSON, InvalidData for JSON of
 ///        the wrong shape (an unknown key, input name or layer name, a name taken twice, a dead zone outside [0, 1),
-///        more than 16 layers, a name, version or icon that is not a string, an empty icon path), with its line.
+///        more than 16 layers, a name, version or icon that is not a string, an empty icon path, a cook.include entry
+///        that is not a path), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
 
 /// @brief Reads the project file of the folder 'project'. A folder without one has the default settings (an empty

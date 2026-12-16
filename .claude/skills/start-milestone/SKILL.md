@@ -80,6 +80,12 @@ brief in c, with "merge origin/main into the milestone branch, resolve, build an
 > filed, and a note for later issues of this milestone if one needs it. If you stop without a
 > PR, report the question exactly as you posted it on the issue.
 
+**Who starts it:** the app starts a session only from the turn the owner's own message began (and
+the session reports chained to it). On a turn a wakeup or a session's report began, propose the
+session as a card instead (`start_session`, initiation `own_initiative`) and end the turn's message
+with "Start #<n>?"; the owner's answer starts it with the card's `proposal_id`. Waiting on CI inside
+the turn the owner began (`gh pr checks <pr> --watch`) keeps the next start in that turn.
+
 **Two at once:** with one session running, go back to a and start a second. Two is the cap
 until a third is measured: each session builds its own worktree, and each build already uses all of
 the PC's 12 threads.
@@ -98,30 +104,34 @@ the report:
   repos/{owner}/{repo}/compare/milestone/<slug>...<branch> --jq .behind_by` is 0), so its checks
   built what the merge produces. When another issue merged first or main was synced since, run `gh
   pr update-branch <pr>` and gate again once its checks rerun; a conflict goes back to the session;
-- its body has the **Real GPU** line and its **Notes** name the spec check's and `/code-review`'s
-  findings as fixed or left with a reason;
+- its body's **Notes** name the spec check's and `/code-review`'s findings as fixed or left with a
+  reason (`tools/merge-into-milestone.sh` refuses a body without its **Real GPU:** and **Spec
+  check:** lines);
 - the issue has no `needs-design` label.
 
 Then `tools/merge-into-milestone.sh <pr> <n>` (it merges with a merge commit and closes the issue),
-`tools/remove-worktree.sh <branch> --delete-branch`, and update the ledger: tick the issue, copy
+`tools/remove-worktree.sh <branch> --delete-branch` (when it says a process holds the folder, the
+issue session's shell still does: retry at the next wakeup), and update the ledger: tick the issue, copy
 the PR's **Provisional** notes and filed issues. A point that fails goes back to the session (follow
 up with it, not a new one); after 3 rounds, park the issue. Then pick again (a).
 
 **f. Parked.** A session that stopped with an owner question (it labels the issue `needs-design`):
-add the question to **Parked**, send the owner a push notification with the question and its
-options, and pick again. Only issues that don't depend on a parked one go on. **Pause** when 2 issues
+add the question to **Parked**, give the owner the question and its options in the turn's message,
+and pick again. Only issues that don't depend on a parked one go on. **Pause** when 2 issues
 are parked or nothing unblocked is left.
 
-**Pause** means: notification ("M<n> paused: <why>"), the ledger up to date, and no new session
+**Pause** means: the turn's message says "M<n> paused: <why>", the ledger up to date, and no new session
 until the owner answers; a session still running finishes and is gated as usual (d, e). The owner
 answers in the issue (`/grill <n>` fills its **Decisions** and removes the label) and tells you to
 go on; the issue is ready again.
 
 ## 3. Finish
-When every issue is merged: start one last session (same brief form) to sync main as in 2b, build,
+When every issue is merged: start one last session (same brief form) to make its worktree with
+`tools/new-worktree.sh milestone-final/<slug> origin/milestone/<slug>` (it checks out the samples,
+which a plain `git worktree add` leaves out), sync main as in 2b and push to `milestone/<slug>`,
 run the full `ctest -LE flaky` with device tests, write the result into the ledger's **Real GPU**
-line, and report. Then `gh pr ready <pr>` (the full CI with the lavapipe shards runs now), and send
-the notification "M<n> ready for review: <PR link>". Done when the PR is ready and its CI green.
+line, and report. Then `gh pr ready <pr>` (the full CI with the lavapipe shards runs now), and end
+the turn's message with "M<n> ready for review: <PR link>". Done when the PR is ready and its CI green.
 
 **Review changes:** when the owner says the milestone PR has comments, start one session to
 address them with commits pushed straight onto `milestone/<slug>`, rerunning the checks the change

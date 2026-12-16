@@ -2,6 +2,7 @@
 
 import std;
 import aegis.assets.data;
+import aegis.assets.importers;
 import aegis.math;
 
 namespace math = aegis::math;

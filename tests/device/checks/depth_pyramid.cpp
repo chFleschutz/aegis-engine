@@ -99,7 +99,7 @@ auto Harness::verifyDepthPyramid() -> std::expected<void, std::string>
     auto defaults = assets::DefaultAssets::create(*m_device, *templates);
     if (!defaults)
         return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
-    auto cube = assets::Loader::load({ .device = *m_device, .defaults = *defaults },
+    auto cube = loadModel({ .device = *m_device, .defaults = *defaults },
         paths::content() / "cube.obj");
     if (!cube)
         return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };

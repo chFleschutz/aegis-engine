@@ -14,8 +14,8 @@ unexpectedly, check `docs/agent-notes.md`: gotchas from past sessions.
 
 CMake ≥4.5 (for `import std`) + Ninja via presets (`build/<preset>/`): `windows-clang-*`,
 `linux-clang-*` and `windows-msvc-*` (which doesn't build yet; `docs/agent-notes.md`), each
-`-debug` / `-dev` / `-release`. Default `windows-clang-debug`; on Linux `linux-clang-debug`. Main
-library target: `aegis-engine`.
+`-debug` / `-dev` / `-release` (clang also `-shipping`). Default `windows-clang-debug`; on Linux
+`linux-clang-debug`. Main library target: `aegis-engine`.
 
     cmake --preset windows-clang-debug
     cmake --build --preset windows-clang-debug
@@ -23,8 +23,9 @@ library target: `aegis-engine`.
 - **Day-to-day runs: `windows-clang-dev` / `linux-clang-dev`**, the `Development` build type
   (`cmake/AegisBuildTypes.cmake`): Debug with optimisation, so asserts and validation stay on and a
   headless `aegis-test` Sponza run takes about half as long. Keep `-debug` for stepping through code.
-  `CMAKE_BUILD_TYPE` is `Debug`, `Development` or `Release`; generator expressions that mean "not
-  Release" name both (`$<CONFIG:Debug,Development>`).
+  `CMAKE_BUILD_TYPE` is `Debug`, `Development`, `Release` or `Shipping` (Release plus the cook, a game
+  as it ships; single-config only, `games/README.md`); generator expressions that mean "not Release"
+  name Debug and Development (`$<CONFIG:Debug,Development>`), and "optimised" Release and Shipping.
 - **While iterating, build the one target that checks the change** (`cmake --build --preset <preset>
   --target <target>`): the module's `aegis-tests-<module>`, `aegis-test` for device code, one example
   for a visual check. Build everything before committing ("Verify each commit" is unchanged).

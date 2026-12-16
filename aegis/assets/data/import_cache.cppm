@@ -3,6 +3,7 @@ import std;
 import :asset_store;
 import :error;
 import :image_data;
+import :importer;
 import :model_data;
 import :sidecar;
 import :texture_data;
@@ -91,24 +92,28 @@ class ImportCache
 {
 public:
     /// @param directory The cache's folder (`<project>/.aegis/cache/imported`); empty for none, which always imports.
-    explicit ImportCache(std::filesystem::path directory = {}) :
-        m_directory{ std::move(directory) }
+    /// @param importer What imports a source on a miss; it outlives the cache. Null for none: a miss fails, so only
+    ///        what the cache already holds can be read.
+    explicit ImportCache(std::filesystem::path directory = {}, const Importer* importer = nullptr) :
+        m_directory{ std::move(directory) },
+        m_importer{ importer }
     {
     }
 
     /// @brief The model file 'source', imported with 'settings': read from the entry of its current key if there is
-    ///        one, else imported (importModel) and written to that entry. An entry that cannot be read is imported
-    ///        again; one that cannot be written is logged and the import is returned. An import runs its parts on
-    ///        'jobs' (see importGltf); the entry is written on the calling thread.
-    /// @return The errors of importModel.
+    ///        one, else imported (Importer::importModel) and written to that entry. An entry that cannot be read is
+    ///        imported again; one that cannot be written is logged and the import is returned. An import runs its parts
+    ///        on 'jobs'; the entry is written on the calling thread.
+    /// @return ErrorCode::FileNotFound for a miss without an importer, or the errors of Importer::importModel.
     [[nodiscard]] auto loadModel(const std::filesystem::path& source, const ImportSettings& settings, core::JobSystem* jobs = nullptr) const
         -> std::expected<ModelLoad, Error>;
 
     /// @brief The texture of the encoded image 'encoded' (PNG, JPEG, Radiance HDR, ...): read from the entry of its
-    ///        key if there is one, else decoded (or made from 'decoded', the pixels an import already has), given a
-    ///        full mip chain (an environment map keeps mip 0 only) and written to that entry. An entry that cannot be
-    ///        read is made again; one that cannot be written is logged and the texture is returned.
-    /// @return The errors of decodeImage and textureFromImage.
+    ///        key if there is one, else imported (Importer::importTexture: decoded, or made from 'decoded', the pixels an
+    ///        import already has, with a full mip chain; an environment map keeps mip 0 only) and written to that entry.
+    ///        An entry that cannot be read is made again; one that cannot be written is logged and the texture is
+    ///        returned.
+    /// @return ErrorCode::FileNotFound for a miss without an importer, or the errors of Importer::importTexture.
     [[nodiscard]] auto loadTexture(std::span<const std::byte> encoded, const TextureImport& import, const ImageData* decoded = nullptr) const
         -> std::expected<TextureLoad, Error>;
 
@@ -185,6 +190,10 @@ public:
     [[nodiscard]] auto directory() const noexcept -> const std::filesystem::path& { return m_directory; }
 
 private:
+    // The import on a miss: Importer::importModel, or ErrorCode::FileNotFound without an importer.
+    [[nodiscard]] auto importModel(const std::filesystem::path& source, core::JobSystem* jobs) const -> std::expected<ModelData, Error>;
+
     std::filesystem::path m_directory;
+    const Importer* m_importer;
 };
 }

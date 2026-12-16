@@ -30,6 +30,60 @@ A windowed run has no pass/fail signal (validation errors only go to stderr), so
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and
 reports stderr's `[error]` lines.
 
+## Shipping builds
+
+The presets `windows-clang-shipping` and `linux-clang-shipping` build the `Shipping` type
+(`cmake/AegisBuildTypes.cmake`): Release's flags, so no validation layers, plus `AEGIS_SHIPPING`. In
+it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside it, which the target
+`<Name>-cook` writes with `<Name>-Editor --cook` before every build of `<Name>`, and links no importer
+(the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
+`--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
+console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
+(`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
+`AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Editor` and
+`aegis-test` build too and still link the importers, since the cook runs the editor on the project;
+they keep no pipeline cache and save no games. Release still runs on loose content, so release
+builds are tested without a cook.
+
+```
+cmake --preset windows-clang-shipping
+cmake --build --preset windows-clang-shipping --target Examples
+set AEGIS_SHADER_DIR=%CD%\build\windows-clang-shipping\shaders
+build\windows-clang-shipping\games\examples\Examples.exe --scene scenes/gameplay.scene
+```
+
+`ctest --preset windows-clang-shipping` hands the tests the build and source folders through the
+environment (the test preset's `environment`), since a Shipping build has none compiled in, and
+points the user folders (`APPDATA` and `LOCALAPPDATA`, or `XDG_*_HOME`) at `build/<preset>/user/`, so
+the games it runs write nothing into your account. Shipping
+is single-config only: a multi-config generator offers Debug, Development and Release.
+
+## Shipping a game
+
+`cmake --install` of a Shipping build lays out each game as a folder that runs on any machine with a
+Vulkan driver, without the source or build tree, the cache or the SDK. The `*-shipping` presets
+install into `build/export/<preset>/`:
+
+```
+cmake --preset windows-clang-shipping
+cmake --build --preset windows-clang-shipping
+cmake --install build/windows-clang-shipping
+build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gameplay.scene
+```
+
+Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
+DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
+shaders in `shaders/`; copy or archive it as it is. The install takes every game, so build them all
+first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
+`external/` have their install rules turned off, and installing another build type installs
+nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to
+the user's folders (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`,
+"Project layout").
+A game outside this repository gets the same rules: it builds the engine as a subproject
+([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
+installs with its own preset's `CMAKE_INSTALL_PREFIX`. There is no archive or installer yet (no
+CPack).
+
 ## The samples submodule
 
 The sample project (the examples' scenes and the assets the device tests load) is the opt-in

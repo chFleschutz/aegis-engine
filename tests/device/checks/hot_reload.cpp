@@ -577,7 +577,7 @@ auto runHotReload(const Options& options) -> int
     std::vector<std::string> errors;
     std::vector<std::string> counts;
     {
-        auto engine = Engine::create({
+        auto engine = createTestEngine({
             .title = "aegis-test",
             .width = sceneExtent.x,
             .height = sceneExtent.y,

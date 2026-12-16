@@ -51,7 +51,11 @@ for rev in HEAD "refs/heads/$branch"; do
 done
 
 # --force is needed because the worktree contains submodules; the checks above stand in for it.
-git -C "$main" worktree remove --force "$dir"
+if ! git -C "$main" worktree remove --force "$dir"; then
+    echo "error: a process still holds $dir (on Windows: the worktree's Claude session, a build or" >&2
+    echo "an editor); close it and run this again" >&2
+    exit 1
+fi
 if [[ $delete_branch -eq 1 ]]; then
     git -C "$main" branch -D "$branch"
 fi
