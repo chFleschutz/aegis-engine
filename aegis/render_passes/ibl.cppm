@@ -20,10 +20,6 @@ public:
 
     [[nodiscard]] static auto create(rhi::Device& device) -> std::expected<Ibl, render_graph::Error>;
 
-    /// @brief An environment from a Radiance .hdr: cube (width / 4 per face), irradiance
-    ///        and prefiltered map.
-    [[nodiscard]] auto loadEnvironment(const std::filesystem::path& hdr) -> std::expected<std::shared_ptr<assets::Environment>, render_graph::Error>;
-
     /// @brief An environment around an existing cube map (e.g. a solid-color default).
     [[nodiscard]] auto environmentFrom(std::shared_ptr<assets::Texture> cube) -> std::expected<std::shared_ptr<assets::Environment>, render_graph::Error>;
 

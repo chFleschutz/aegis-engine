@@ -365,7 +365,7 @@ private:
             return std::unexpected{ assets::describe(imageKeys.error()) };
         assets::applyEmbeddedImageSettings(sidecar, *imageKeys, imported->model);
         auto shape = detail::modelShape(imported->model);
-        auto model = assets::Loader::prepare(std::move(imported->model), &m_context.store());
+        auto model = assets::Loader::prepare(std::move(imported->model), m_context.store());
         if (!model)
             return std::unexpected{ assets::describe(model.error()) };
         return PreparedModelFile{ .model = std::move(*model), .keys = std::move(keys), .imageKeys = std::move(*imageKeys), .shape = std::move(shape) };

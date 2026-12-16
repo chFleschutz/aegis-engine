@@ -6,6 +6,7 @@ import :asset_store;
 import :error;
 import :image_data;
 import :import_cache;
+import :importer;
 import :sidecar;
 import aegis.core;
 
@@ -28,6 +29,10 @@ public:
         std::filesystem::path importCache;
         /// @brief Deletes the import cache's old entries once, at open (ImportCache::evict).
         bool evict{ false };
+        /// @brief What imports a source on an import cache miss (assets::importer() from aegis.assets.importers); it
+        ///        outlives the store. Null for none: a load the import cache misses fails (`--dump-asset`'s read-only
+        ///        store).
+        const Importer* importer{ nullptr };
     };
 
     /// @brief Scans the roots of 'desc' and opens its import cache.

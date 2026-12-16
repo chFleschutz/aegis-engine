@@ -16,10 +16,18 @@
 # icon, converted at build time by aegis-make-icon (tools/make_icon), and its 'name' and 'version' as the file's version
 # resource where 'version' is "a.b.c" or "a.b.c.d". Configure reads project.aegis and runs again when it changes.
 # Both look up the project as paths::locate does: --project, then project/ next to the executable, then PROJECT
-# (compiled in as AEGIS_GAME_PROJECT_DIR, development builds only). The shaders and the engine content are
+# (compiled in as AEGIS_GAME_PROJECT_DIR, except into a Shipping <Name>). The shaders and the engine content are
 # looked up the same way (paths::shaders, paths::content). Nothing is copied: a development build has nothing
 # next to its executables and uses the build and source trees, so it never sees stale data; laying out a
-# copied or installed game is the export step's job (#134). With tests on, <Name> renders headless as a
+# copied game is the install's job (Shipping only, below).
+# In a Shipping build (cmake/AegisBuildTypes.cmake) <Name> is the game as it ships: it runs on <Name>.pak beside it,
+# which the target <Name>-cook writes (<Name>-Editor --cook) before every build of <Name>, links no importer, has no
+# AEGIS_GAME_PROJECT_DIR and opens no console on Windows; the configure fails if it links a decoder. Its shaders come
+# from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor still links the importers and finds the project, for the
+# cook, but like every Shipping target it has no configured engine content, so a run by hand needs
+# AEGIS_CONTENT_DIR. `cmake --install` of a Shipping build gives <prefix>/<Name>/, a folder that runs as it is: <Name>,
+# its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/. Nothing else installs, and installing any
+# other build type installs nothing and says so. With tests on, <Name> renders headless as a
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
@@ -140,6 +148,72 @@ function(_aegis_game_resources name project out_rc)
     set(${out_rc} "${dir}/${name}.rc" PARENT_SCOPE)
 endfunction()
 
+# The Shipping build of the runtime flavor <name>: it runs on <name>.pak beside it, which <name>-cook writes on every
+# build with <name>-Editor --cook (a cook that changes nothing leaves the pak as it was). It links no importer and
+# opens no console on Windows; the configure fails if anything pulls a decoder into it.
+function(_aegis_ship_game name)
+    # The editor finds the game's project through AEGIS_GAME_PROJECT_DIR; a Shipping aegis.paths has no configured
+    # engine content, so the cook names it.
+    cmake_path(SET engine_content NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../content")
+    add_custom_target(
+        ${name}-cook
+        COMMAND
+            ${CMAKE_COMMAND} -E env "AEGIS_CONTENT_DIR=${engine_content}"
+            $<TARGET_FILE:${name}-Editor> --cook $<TARGET_FILE_DIR:${name}>/${name}.pak
+        COMMENT "Cooking ${name}.pak"
+        VERBATIM
+    )
+    add_dependencies(${name}-cook ${name}-Editor)
+    add_dependencies(${name} ${name}-cook)
+
+    # GUI subsystem, with main() still the entry point
+    if(WIN32)
+        set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE ON)
+        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            target_link_options(${name} PRIVATE /ENTRY:mainCRTStartup)
+        else()
+            target_link_options(${name} PRIVATE -Wl,/ENTRY:mainCRTStartup)
+        endif()
+    endif()
+
+    # aegis/assets/import/CMakeLists.txt names the decoders; it is configured before any game
+    get_property(decoders GLOBAL PROPERTY AEGIS_DECODER_LIBRARIES)
+    if(NOT decoders)
+        message(
+            FATAL_ERROR
+            "aegis_add_game(${name}): no AEGIS_DECODER_LIBRARIES to keep out of the Shipping game"
+        )
+    endif()
+    aegis_forbid_links(${name} FORBID aegis-assets-import ${decoders})
+endfunction()
+
+# The install of the Shipping game <name>: <prefix>/<name>/ holds what it reads, <name> with its runtime DLLs, <name>.pak
+# and the engine's compiled shaders in shaders/ (paths::shaders() falls back to that folder beside the executable),
+# surface layouts (surfaces/*.layout.json) included. The layout stubs' SPIR-V is a by-product nothing loads.
+function(_aegis_install_game name)
+    if(NOT TARGET compile_shaders)
+        message(
+            FATAL_ERROR
+            "aegis_add_game(${name}): a Shipping game installs the engine's shaders, so COMPILE_SHADERS must be ON"
+        )
+    endif()
+    get_target_property(shaders compile_shaders AEGIS_SHADER_OUTPUT_DIR)
+    install(TARGETS ${name} RUNTIME DESTINATION ${name})
+    install(
+        FILES $<TARGET_RUNTIME_DLLS:${name}> "$<TARGET_FILE_DIR:${name}>/${name}.pak"
+        DESTINATION ${name}
+    )
+    install(
+        DIRECTORY "${shaders}/"
+        DESTINATION ${name}/shaders
+        FILES_MATCHING
+        PATTERN "*.spv"
+        PATTERN "*.layout.json"
+        PATTERN "*.layout.spv" EXCLUDE
+        PATTERN "CMakeFiles" EXCLUDE
+    )
+endfunction()
+
 function(aegis_add_game name)
     cmake_parse_arguments(G "" "PROJECT;EDITOR_SELECT" "SOURCES;SCENES" ${ARGN})
     if(NOT G_SOURCES OR NOT G_PROJECT)
@@ -155,6 +229,30 @@ function(aegis_add_game name)
     foreach(target IN ITEMS ${name} ${name}-Editor)
         add_executable(${target} "${launcher}")
         target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
+    endforeach()
+    # The engine defines it in its own folders only; a project that add_subdirectory()s the engine calls this from its own
+    foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
+        target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+    endforeach()
+    # The launcher passes the importers to the development store, which a shipped game doesn't open
+    set(developed ${name}-Editor)
+    if(CMAKE_BUILD_TYPE STREQUAL "Shipping")
+        _aegis_ship_game(${name})
+        _aegis_install_game(${name})
+    else()
+        list(APPEND developed ${name})
+        # Said once, however many games
+        get_property(said GLOBAL PROPERTY _AEGIS_INSTALL_SAID)
+        if(NOT said)
+            set_property(GLOBAL PROPERTY _AEGIS_INSTALL_SAID TRUE)
+            install(
+                CODE
+                    "message(STATUS \"No game installed: only a Shipping build installs its games (the *-shipping presets)\")"
+            )
+        endif()
+    endif()
+    foreach(target IN LISTS developed)
+        target_link_libraries(${target} PRIVATE aegis-assets-import)
         target_compile_definitions(${target} PRIVATE AEGIS_GAME_PROJECT_DIR="${G_PROJECT}")
     endforeach()
     target_link_libraries(${name}-Editor PRIVATE aegis-editor)

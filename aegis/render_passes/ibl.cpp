@@ -70,18 +70,6 @@ Ibl::Ibl(rhi::Device& device, rhi::Pipeline equirectToCube, rhi::Pipeline irradi
 {
 }
 
-auto Ibl::loadEnvironment(const std::filesystem::path& hdr) -> std::expected<std::shared_ptr<assets::Environment>, render_graph::Error>
-{
-    auto equirect = assets::Texture::loadEquirectangular(*m_device, hdr);
-    if (!equirect)
-        return fromAssets(equirect.error(), "Failed to load environment");
-
-    auto cube = cubeFromEquirectangular(**equirect);
-    if (!cube)
-        return std::unexpected{ cube.error() };
-    return environmentFrom(std::move(*cube));
-}
-
 auto Ibl::environmentFrom(std::shared_ptr<assets::Texture> cube) -> std::expected<std::shared_ptr<assets::Environment>, render_graph::Error>
 {
     auto irradianceMap = irradiance(*cube);

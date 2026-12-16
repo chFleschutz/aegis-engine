@@ -2048,7 +2048,7 @@ auto runScene(const Options& options) -> int
             frameFile = std::filesystem::temp_directory_path() / std::format("aegis-test-{:016x}.png", std::random_device{}() * 0x100000001ull);
     }
 
-    auto engine = Engine::create({
+    auto engine = createTestEngine({
         .title = "aegis-test",
         .width = sceneExtent.x,
         .height = sceneExtent.y,

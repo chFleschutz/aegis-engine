@@ -45,7 +45,7 @@ struct ModelGpuSkeleton
     std::vector<std::uint32_t> jointNodes;
 };
 
-/// @brief The GPU objects of one ModelData (what Loader::load builds): meshes with their materials, indexed like
+/// @brief The GPU objects of one ModelData (what Loader::upload builds): meshes with their materials, indexed like
 ///        ModelData::meshes, and the node hierarchy. Plain shared data: instantiating a Model N times shares
 ///        its meshes and materials.
 struct Model

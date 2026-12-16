@@ -933,6 +933,13 @@ auto ImportCache::dependencies(const std::filesystem::path& source, const Import
     return std::move(*dependencies);
 }
 
+auto ImportCache::importModel(const std::filesystem::path& source, core::JobSystem* jobs) const -> std::expected<ModelData, Error>
+{
+    if (!m_importer)
+        return makeError(ErrorCode::FileNotFound, std::format("'{}' is not imported, and this store has no importer", source.generic_string()));
+    return m_importer->importModel(source, jobs);
+}
+
 auto ImportCache::loadModel(const std::filesystem::path& source, const ImportSettings& settings, core::JobSystem* jobs) const
     -> std::expected<ModelLoad, Error>
 {
@@ -1007,16 +1014,9 @@ auto ImportCache::loadTexture(std::span<const std::byte> encoded, const TextureI
         damaged = std::filesystem::exists(directory, error);
     }
 
-    const auto pixelFormat = import.environment ? PixelFormat::RGBA32F : PixelFormat::RGBA8;
-    std::optional<ImageData> ownDecoded;
-    if (!decoded || decoded->format != pixelFormat)
-    {
-        auto image = decodeImage(encoded, import.name, pixelFormat);
-        if (!image)
-            return std::unexpected{ std::move(image.error()) };
-        decoded = &ownDecoded.emplace(std::move(*image));
-    }
-    auto texture = textureFromImage(*decoded, { .srgb = import.srgb, .mips = !import.environment });
+    if (!m_importer)
+        return makeError(ErrorCode::FileNotFound, std::format("'{}' is not imported, and this store has no importer", import.name));
+    auto texture = m_importer->importTexture(encoded, import, decoded);
     if (!texture)
         return std::unexpected{ std::move(texture.error()) };
     if (m_directory.empty())
