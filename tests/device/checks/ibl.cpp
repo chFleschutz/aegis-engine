@@ -15,9 +15,9 @@ auto Harness::verifyIbl() -> std::expected<void, std::string>
     auto ibl = render_passes::Ibl::create(*m_device);
     if (!ibl)
         return std::unexpected{ std::format("IBL pipelines: {}", describe(ibl.error())) };
-    auto environment = ibl->loadEnvironment(paths::projectContent(paths::project()) / "environments/KloppenheimSky.hdr");
+    auto environment = loadEnvironment(*m_device, *ibl, paths::projectContent(paths::project()) / "environments/KloppenheimSky.hdr");
     if (!environment)
-        return std::unexpected{ std::format("IBL environment: {}", describe(environment.error())) };
+        return std::unexpected{ std::format("IBL environment: {}", environment.error()) };
     auto brdfLut = ibl->brdfLut();
     if (!brdfLut)
         return std::unexpected{ std::format("IBL BRDF LUT: {}", describe(brdfLut.error())) };

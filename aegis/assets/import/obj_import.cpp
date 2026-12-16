@@ -1,8 +1,9 @@
 module;
 #include <tiny_obj_loader.h>
 
-module aegis.assets.data;
+module aegis.assets.importers;
 import std;
+import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 

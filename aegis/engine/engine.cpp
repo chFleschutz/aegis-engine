@@ -97,20 +97,6 @@ auto parseCount(std::string_view option, std::string_view value) -> std::expecte
     return count;
 }
 
-// The asset library's folders: the standard ones, or the game's project with its `.aegis` folder (the import cache
-// in AEGIS_CACHE_DIR if it is set, so checkouts can share one).
-auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
-{
-    auto sources = AssetLibrary::Sources::standard();
-    if (!desc.project.empty())
-    {
-        sources.project = desc.project;
-        sources.indexFile = desc.project / ".aegis" / "index";
-        sources.importCache = paths::cacheOverride().value_or(desc.project / ".aegis" / "cache") / "imported";
-    }
-    return sources;
-}
-
 // The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
 auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, std::string>
 {
@@ -129,17 +115,31 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
-// Where the device's pipeline cache is kept across runs (AppDesc::pipelineCache)
-auto pipelineCachePath(const rhi::Device& device) -> std::filesystem::path
+// The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
+auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
-    return paths::cache() / "pipelines" / device.pipelineCacheName();
+    if (!desc.pipelineCache)
+        return {};
+    if (!desc.pipelineCacheFolder.empty())
+        return desc.pipelineCacheFolder;
+#ifdef AEGIS_SHIPPING
+    return {}; // paths::cache() is a build tree's, if set at all: only a shipped game's launcher names a folder
+#else
+    return paths::cache() / "pipelines";
+#endif
+}
+
+// The device's pipeline cache file in 'folder', named after the device that was picked
+auto pipelineCachePath(const rhi::Device& device, const std::filesystem::path& folder) -> std::filesystem::path
+{
+    return folder / device.pipelineCacheName();
 }
 
 // Gives the device the pipeline cache an earlier run stored. A missing file is a first run; an unreadable one warns.
 // Either way the cache stays empty.
-auto loadPipelineCache(rhi::Device& device) -> void
+auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder) -> void
 {
-    const auto path = pipelineCachePath(device);
+    const auto path = pipelineCachePath(device, folder);
     std::error_code error;
     if (!std::filesystem::exists(path, error) && !error)
         return;
@@ -163,7 +163,7 @@ auto loadPipelineCache(rhi::Device& device) -> void
 // Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
 // that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
 // leave a half or mixed file under the real name. A failure warns and carries on.
-auto savePipelineCache(const rhi::Device& device) -> void
+auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void
 {
     const auto data = device.pipelineCacheData();
     if (!data)
@@ -172,7 +172,7 @@ auto savePipelineCache(const rhi::Device& device) -> void
         return;
     }
 
-    const auto path = pipelineCachePath(device);
+    const auto path = pipelineCachePath(device, folder);
     auto temporary = path;
     temporary += std::format(".{:08x}.tmp", std::random_device{}());
     std::error_code error;
@@ -196,6 +196,31 @@ auto savePipelineCache(const rhi::Device& device) -> void
 auto makeError(EngineErrorCode code, std::string message) -> EngineError
 {
     return EngineError{ .code = code, .message = std::move(message) };
+}
+
+auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
+{
+    auto sources = AssetLibrary::Sources::standard();
+    if (!desc.project.empty())
+    {
+        sources.project = desc.project;
+        sources.indexFile = desc.project / ".aegis" / "index";
+        sources.importCache = paths::cacheOverride().value_or(desc.project / ".aegis" / "cache") / "imported";
+    }
+    return sources;
+}
+
+auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
+{
+    return world::registerComponents(types)
+        .and_then([&types] { return serialize::registerComponents(types); })
+        .and_then([&types] { return scripting::registerKinematicMovementController(types); })
+        .and_then([&types] { return audio::registerComponents(types); })
+        .and_then([&types] { return physics::registerComponents(types); })
+        .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
+        .and_then([&types] { return ui::registerControls(types); })
+        .and_then([&types] { return registerUiCanvas(types); })
+        .and_then([&types] { return types.validate(); });
 }
 
 auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
@@ -375,13 +400,59 @@ auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
     return std::move(*text);
 }
 
-auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>
 {
-    const auto desc = parseArgs(argc, argv);
+    auto file = loadProjectFile(desc.project.empty() ? paths::project() : desc.project);
+    if (!file)
+        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
+    desc.projectFile = std::move(*file);
+    desc.assetStore = [importer](const AssetLibrary::Sources& sources) { return openProjectStore(sources, importer); };
+    return {};
+}
+
+auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expected<void, EngineError>
+{
+    auto opened = assets::PakStore::open(pak);
+    if (!opened)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to open the game's pak: {}", assets::describe(opened.error()))) };
+
+    // The project file the cook put in, or the defaults of a project without one
+    auto named = (*opened)->readNamed(PROJECT_FILE_NAME);
+    if (named)
+    {
+        const std::string_view text{ reinterpret_cast<const char*>(named->data()), named->size() };
+        auto file = parseProjectFile(text);
+        if (!file)
+            return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("The project file in '{}' is invalid: {}", pak.string(), serialize::describe(file.error()))) };
+        desc.projectFile = std::move(*file);
+    }
+    else if (named.error().code == assets::ErrorCode::FileNotFound)
+        desc.projectFile = {};
+    else
+        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file from the pak: {}", assets::describe(named.error()))) };
+
+    // Hands over the store opened here, whatever the folders: the engine asks once
+    auto store = std::make_shared<std::unique_ptr<assets::PakStore>>(std::move(*opened));
+    desc.assetStore = [store, pak](const AssetLibrary::Sources&) -> std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError> {
+        if (!*store)
+            return makeError(AssetLibraryErrorCode::Unsupported, std::format("The store of the pak '{}' was handed over already", pak.string()));
+        return std::unique_ptr<assets::AssetStore>{ std::move(*store) };
+    };
+    return {};
+}
+
+auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
+{
+    auto desc = parseArgs(argc, argv);
     if (!desc)
     {
         log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
         return std::unexpected{ exitUsage };
+    }
+    if (auto used = useDevelopmentProject(*desc, importer); !used)
+    {
+        log::fatal("{}", describe(used.error()));
+        return std::unexpected{ exitFailure };
     }
     auto engine = Engine::create(*desc);
     if (!engine)
@@ -429,8 +500,17 @@ auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::fil
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
+    const auto file = std::format("{}.save", slot);
+    if (!m_desc.saveFolder.empty())
+        return m_desc.saveFolder / file;
+#ifdef AEGIS_SHIPPING
+    // In development a save game goes into the project, which a Shipping build doesn't have: only a shipped game's
+    // launcher names a folder, its user data folder
+    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
+#else
     const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
-    return paths::saved(project) / std::format("{}.save", slot);
+    return paths::saved(project) / file;
+#endif
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
@@ -606,7 +686,7 @@ void Engine::setUpWorld(world::World& world)
         world.addSystem<scripting::ScriptSystem>(m_platform->input->state(), m_platform->input.get());
     else
         world.addSystem<scripting::ScriptSystem>(m_platform->headlessInput); // Scripts see the input map, and what checks apply
-    world.addSystem<physics::PhysicsSystem>(m_collisionLayers);              // After the scripts, whose fixed steps move kinematic bodies
+    world.addSystem<physics::PhysicsSystem>(m_desc.projectFile.physics);     // After the scripts, whose fixed steps move kinematic bodies
     world.addSystem<UiCanvasSystem>(*m_assets, m_types, &m_canvasInput);     // PreUpdate: the scripts find this frame's trees and events
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
@@ -670,6 +750,9 @@ Engine::Engine(const AppDesc& desc) :
 
 auto Engine::create(const AppDesc& desc) -> std::expected<std::unique_ptr<Engine>, EngineError>
 {
+    // Before anything is made: the engine has no store of its own to fall back on
+    if (!desc.assetStore)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "The engine needs an asset store (AppDesc::assetStore)") };
     std::unique_ptr<Engine> engine{ new Engine{ desc } };
     if (auto initialized = engine->initialize(); !initialized)
         return std::unexpected{ std::move(initialized.error()) };
@@ -686,16 +769,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
             return std::unexpected{ std::move(timer.error()) };
         m_frameTimer = std::move(*timer);
     }
-    auto registered = world::registerComponents(m_types)
-                          .and_then([this] { return serialize::registerComponents(m_types); })
-                          .and_then([this] { return scripting::registerKinematicMovementController(m_types); })
-                          .and_then([this] { return audio::registerComponents(m_types); })
-                          .and_then([this] { return physics::registerComponents(m_types); })
-                          .and_then([this] { return animation::registerComponents(m_types); }) // A skinned model's scene names them
-                          .and_then([this] { return ui::registerControls(m_types); })
-                          .and_then([this] { return registerUiCanvas(m_types); })
-                          .and_then([this] { return m_types.validate(); })
-                          .and_then([] { return render_passes::validatePassSettingsTypes(); });
+    auto registered = registerEngineTypes(m_types).and_then([] { return render_passes::validatePassSettingsTypes(); });
     if (!registered)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
     auto platform = Platform::create(m_desc);
@@ -704,8 +778,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
     m_platform = std::move(*platform);
     if (m_platform->window)
         m_platform->window->setCloseHandler([this] { return m_shell->canClose(); });
-    if (auto loaded = loadProjectFile(); !loaded)
-        return loaded;
+    applyProjectFile();
     auto gpu = Gpu::create(m_desc, m_platform->window.get());
     if (!gpu)
         return std::unexpected{ std::move(gpu.error()) };
@@ -754,8 +827,8 @@ Engine::~Engine()
     m_shell->onShutdown();
     m_shell.reset();
     // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
-    if (m_gpu && m_desc.pipelineCache)
-        savePipelineCache(*m_gpu->device);
+    if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
+        savePipelineCache(*m_gpu->device, folder);
 }
 
 auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
@@ -1035,28 +1108,24 @@ auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_
     return created;
 }
 
-auto Engine::loadProjectFile() -> std::expected<void, EngineError>
+void Engine::applyProjectFile()
 {
-    auto file = aegis::loadProjectFile(m_desc.project.empty() ? paths::project() : m_desc.project);
-    if (!file)
-        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file {}", file.error())) };
+    const auto& file = m_desc.projectFile;
     if (m_platform->input)
-        m_platform->input->setMap(std::move(file->input));
+        m_platform->input->setMap(file.input);
     else
-        m_platform->headlessInput.setMap(std::move(file->input));
-    m_collisionLayers = std::move(file->physics);
-    m_projectIcon = std::move(file->icon);
+        m_platform->headlessInput.setMap(file.input);
     // The game's code can still change it, and the editor does
-    if (m_platform->window && !file->name.empty())
-        m_platform->window->setTitle(file->name);
-    return {};
+    if (m_platform->window && !file.name.empty())
+        m_platform->window->setTitle(file.name);
 }
 
 void Engine::showProjectIcon()
 {
-    if (!m_platform->window || m_projectIcon.empty())
+    const auto& icon = m_desc.projectFile.icon;
+    if (!m_platform->window || icon.empty())
         return;
-    const auto id = m_assets->id(m_projectIcon);
+    const auto id = m_assets->id(icon);
     if (!id)
     {
         log::warn("The project's icon is not shown: {}", describe(id.error()));
@@ -1066,7 +1135,7 @@ void Engine::showProjectIcon()
     const auto* entry = store.find(*id);
     if (!entry || !entry->key.empty() || assets::importerFor(entry->path) != "texture")
     {
-        log::warn("The project's icon '{}' is not shown: it is not an image file", m_projectIcon);
+        log::warn("The project's icon '{}' is not shown: it is not an image file", icon);
         return;
     }
     // The texture asset's import, mip 0 of which is the image as it is
@@ -1079,7 +1148,7 @@ void Engine::showProjectIcon()
     const auto& texture = loaded->texture;
     if (texture.format == assets::TextureFormat::RGBA32Float)
     {
-        log::warn("The project's icon '{}' is not shown: it is an HDR image", m_projectIcon);
+        log::warn("The project's icon '{}' is not shown: it is an HDR image", icon);
         return;
     }
     const auto size = std::size_t{ texture.width } * texture.height * assets::bytesPerTexel(texture.format);
@@ -1099,8 +1168,8 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to create the Vulkan device ({})", rhi::describe(device.error()))) };
     created->device = std::move(*device);
     // Before the renderer, which creates the first pipelines. The file is named after the device that was picked.
-    if (desc.pipelineCache)
-        loadPipelineCache(*created->device);
+    if (const auto folder = pipelineCacheFolder(desc); !folder.empty())
+        loadPipelineCache(*created->device, folder);
 
     auto renderer = renderer::Renderer::create({
         .context = *created->context,
@@ -1119,7 +1188,12 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     auto bakeEnvironment = environmentBaker(*m_gpu->device);
     if (!bakeEnvironment)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(bakeEnvironment.error())) };
-    auto assets = AssetLibrary::create({ .sources = assetSources(m_desc), .jobs = &m_jobs });
+    auto store = m_desc.assetStore(assetSources(m_desc));
+    if (!store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
+    if (!*store)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, "The asset store factory (AppDesc::assetStore) gave no store") };
+    auto assets = AssetLibrary::create(std::move(*store), &m_jobs);
     if (!assets)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(assets.error())) };
     m_assets.emplace(std::move(*assets));

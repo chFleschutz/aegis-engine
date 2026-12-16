@@ -3,8 +3,9 @@
 #
 #   tools/merge-into-milestone.sh <pr> <issue>
 #
-# Refuses unless the PR's base is a milestone/* branch, it is not a draft, it merges cleanly and every
-# check on its head commit passed. Agents never merge into main (AGENTS.md); `gh pr merge` stays
+# Refuses unless the PR's base is a milestone/* branch, it is not a draft, it merges cleanly, every
+# check on its head commit passed and its body has the **Real GPU:** and **Spec check:** lines of
+# the implement skill's template. Agents never merge into main (AGENTS.md); `gh pr merge` stays
 # denied in .claude/settings.json, and this script is the narrow way around it.
 
 set -euo pipefail
@@ -31,6 +32,13 @@ if [[ "$state" != CLEAN ]]; then
     echo "error: PR #$pr is $state, not CLEAN (behind, conflicting or checks not green)" >&2
     exit 1
 fi
+body=$(gh pr view "$pr" --json body --jq .body)
+for line in '**Real GPU:**' '**Spec check:**'; do
+    if [[ "$body" != *"$line"* ]]; then
+        echo "error: PR #$pr's body has no $line line (.claude/skills/implement/SKILL.md, section 5)" >&2
+        exit 1
+    fi
+done
 # Exit status 0 only when every check passed (8: still pending).
 if ! gh pr checks "$pr" >/dev/null; then
     echo "error: PR #$pr has checks that are failing or pending" >&2

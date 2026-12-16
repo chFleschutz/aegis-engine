@@ -7,6 +7,7 @@ import std;
 import aegis.asset_library;
 import aegis.asset_library.gpu; // loadEngineTemplates
 import aegis.assets;
+import aegis.assets.importers;
 import aegis.audio;
 import aegis.core;
 import aegis.math;
@@ -15,7 +16,7 @@ import aegis.reflect;
 import aegis.serialize;
 import aegis.world;
 
-// AssetLibrary without a device (AssetLibrary::create(Sources)): what it does that needs no GPU. Loading the GPU
+// AssetLibrary without a device (on openProjectStore, createLibrary): what it does that needs no GPU. Loading the GPU
 // asset types, createMaterial and copyMaterial succeed only with a device; aegis-test's verifyAssetLibrary checks those.
 
 namespace
@@ -24,6 +25,12 @@ using namespace aegis;
 using assets::AssetId;
 using assets::AssetRef;
 using assets::AssetState;
+
+// A library on the development store of 'sources', as the engine's launcher gives it
+auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
+{
+    return openProjectStore(sources, &assets::importer()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+}
 
 constexpr AssetId levelId{ 0x00000000000000a1 };
 constexpr AssetId propId{ 0x00000000000000a2 };
@@ -243,7 +250,7 @@ public:
     // A library of the project; with 'jobs', requests load in the background
     [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
-        auto library = AssetLibrary::create(sources(), jobs);
+        auto library = createLibrary(sources(), jobs);
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }
@@ -448,7 +455,7 @@ TEST_SUITE("AssetLibrary::create")
         TempProject project;
         auto sources = project.sources();
         sources.project = project.root() / "missing";
-        const auto library = AssetLibrary::create(sources);
+        const auto library = createLibrary(sources);
         REQUIRE_FALSE(library);
         CHECK(library.error().code == AssetLibraryErrorCode::ReadFailed);
         CHECK(library.error().assets);
@@ -604,11 +611,11 @@ TEST_SUITE("AssetLibrary::load")
         auto sources = project.sources();
         sources.importCache = project.root() / "imported";
         {
-            auto first = AssetLibrary::create(sources);
+            auto first = createLibrary(sources);
             REQUIRE(first);
             REQUIRE(first->load<assets::CollisionMesh>(cubeMeshId).state() == AssetState::Ready);
         }
-        auto library = AssetLibrary::create(sources);
+        auto library = createLibrary(sources);
         REQUIRE(library);
         const auto cached = library->store().loadModel(*library->store().find(cubeId), nullptr);
         REQUIRE(cached);
@@ -663,11 +670,11 @@ TEST_SUITE("AssetLibrary::load")
         auto sources = project.sources();
         sources.importCache = project.root() / "imported";
         {
-            auto first = AssetLibrary::create(sources);
+            auto first = createLibrary(sources);
             REQUIRE(first);
             REQUIRE(first->load<assets::Skeleton>(rigId).state() == AssetState::Ready);
         }
-        auto library = AssetLibrary::create(sources);
+        auto library = createLibrary(sources);
         REQUIRE(library);
         const auto cached = library->store().loadModel(*library->store().find(skinnedId), nullptr);
         REQUIRE(cached);
@@ -729,11 +736,11 @@ TEST_SUITE("AssetLibrary::load")
         auto sources = project.sources();
         sources.importCache = project.root() / "imported";
         {
-            auto first = AssetLibrary::create(sources);
+            auto first = createLibrary(sources);
             REQUIRE(first);
             REQUIRE(first->load<assets::AnimationClip>(walkId).state() == AssetState::Ready);
         }
-        auto library = AssetLibrary::create(sources);
+        auto library = createLibrary(sources);
         REQUIRE(library);
         const auto cached = library->store().loadModel(*library->store().find(animatedId), nullptr);
         REQUIRE(cached);
@@ -1725,7 +1732,7 @@ TEST_SUITE("AssetLibrary::projectStore")
         writeLevel(project);
         auto sources = project.sources();
         sources.importCache = project.root() / "imported";
-        auto library = AssetLibrary::create(sources);
+        auto library = createLibrary(sources);
         REQUIRE(library);
         const auto tone = library->find("sounds/tone.wav");
         REQUIRE(tone);
