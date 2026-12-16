@@ -211,7 +211,8 @@ auto userFolder(UserFolder kind, std::string_view game, const Environment& envir
         }
         std::unreachable();
     }();
-    if (auto base = environment(rule.variable); !base.empty())
+    // The XDG spec ignores a relative value. has_root_directory, not is_absolute, so the rule is the same on Windows.
+    if (auto base = environment(rule.variable); !base.empty() && base.has_root_directory())
         return base / name;
     if (auto home = environment("HOME"); !home.empty())
         return home / rule.underHome / name;

@@ -50,7 +50,8 @@ public:
         std::error_code kept;
         if (!error && std::filesystem::exists(file, kept))
             std::filesystem::rename(file, folder / std::format("{}.previous.log", game), kept);
-        auto stream = std::make_shared<std::ofstream>(file, std::ios::trunc);
+        // A log that can't be moved aside (another instance still writes it) is appended to, not cut off
+        auto stream = std::make_shared<std::ofstream>(file, kept ? std::ios::app : std::ios::trunc);
         if (error || !*stream)
         {
             log::warn("Could not open the log file '{}'{}", file.string(), error ? std::format(": {}", error.message()) : "");
@@ -98,7 +99,8 @@ auto useShippedGame(const GameModule& game, AppDesc& desc) -> std::optional<int>
         desc.pipelineCacheFolder = *cache / "pipelines";
     else
         log::warn("No folder for the pipeline cache, so pipelines compile again on every run: {}", cache.error());
-    log::info("Pak '{}', shaders '{}', save games '{}'", pak.string(), paths::shaders().string(), desc.saveFolder.string());
+    log::info("Pak '{}', shaders '{}', save games {}", pak.string(), paths::shaders().string(),
+        desc.saveFolder.empty() ? std::string{ "off" } : std::format("'{}'", desc.saveFolder.string()));
     return std::nullopt;
 }
 

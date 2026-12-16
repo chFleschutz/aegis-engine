@@ -65,6 +65,12 @@ TEST_SUITE("paths::userFolder")
         CHECK(userFolder(UserFolder::Cache, "Examples", home, FolderConvention::Xdg) == path{ "/home/u" } / ".cache" / "Examples");
     }
 
+    TEST_CASE("XDG ignores a relative variable, as the spec says")
+    {
+        const auto relative = environment({ { "XDG_DATA_HOME", "data" }, { "HOME", "/home/u" } });
+        CHECK(userFolder(UserFolder::Data, "Examples", relative, FolderConvention::Xdg) == path{ "/home/u" } / ".local" / "share" / "Examples");
+    }
+
     TEST_CASE("XDG without its variable or HOME is an error naming both")
     {
         const auto data = userFolder(UserFolder::Data, "Examples", environment({ { "XDG_STATE_HOME", "/xdg/state" } }), FolderConvention::Xdg);

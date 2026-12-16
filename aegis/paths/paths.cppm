@@ -89,7 +89,8 @@ using Environment = std::function<std::filesystem::path(std::string_view name)>;
 /// @brief The folder 'kind' of 'game' by 'convention', reading the variables through 'environment':
 ///        Windows: `%APPDATA%\<game>` for data, `%LOCALAPPDATA%\<game>` for state and cache;
 ///        Xdg: `$XDG_DATA_HOME/<game>` (else `$HOME/.local/share/<game>`), `$XDG_STATE_HOME/<game>`
-///        (else `$HOME/.local/state/<game>`) and `$XDG_CACHE_HOME/<game>` (else `$HOME/.cache/<game>`).
+///        (else `$HOME/.local/state/<game>`) and `$XDG_CACHE_HOME/<game>` (else `$HOME/.cache/<game>`), a relative
+///        $XDG_* value counting as unset, as the XDG spec has it.
 ///        Nothing is created: each folder is made on its first write.
 /// @return An error naming the variables that are missing, or for an empty 'game'.
 [[nodiscard]] auto userFolder(UserFolder kind, std::string_view game, const Environment& environment,
