@@ -14,6 +14,11 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   PowerShell for Windows-specific work: window capture and long-path deletes.
 - **Long paths:** `git worktree remove` on a worktree under the scratchpad fails with "Filename too
   long". Use `Remove-Item -LiteralPath "\\?\C:\..." -Recurse -Force`, then `git worktree prune`.
+- **`--recursive` leaves the samples out.** `.gitmodules` sets the samples to `update = none`, so
+  `git submodule update --init --recursive` (and a plain `git worktree add`, which checks out no
+  submodule) gives a tree whose configure skips Examples and the sample device tests with one status
+  line, and a green `ctest` that ran neither. Make worktrees with `tools/new-worktree.sh`, or run
+  `tools/init-submodules.sh` in one (M39's final check built and tested twice over this).
 - **The build needs Vulkan SDK 1.4.363.0.** `-DVulkan_ROOT=...` alone doesn't switch a configured
   build dir: the headers path and `SLANGC_EXE` stay cached. Use `--fresh`. A shell started before an
   SDK install keeps the old `VULKAN_SDK`; configure then fails with "Could NOT find Vulkan". Pass

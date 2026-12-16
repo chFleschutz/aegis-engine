@@ -6,6 +6,7 @@ target_sources(
     PRIVATE
         main.cpp
         harness.cpp
+        loaders.cpp
         checks/assets.cpp
         checks/canvas.cpp
         checks/depth_pyramid.cpp
@@ -32,6 +33,7 @@ target_link_libraries(
         aegis-asset-library-gpu # Libraries on the test device, and the engine templates
         aegis-assets
         aegis-assets-data # --canvas's texture and font references
+        aegis-assets-import # The development store's importers, and loaders.cpp's decoding
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
@@ -51,7 +53,8 @@ target_link_libraries(
         aegis-ui-render # --canvas's pass
         aegis-world
         imgui
-        stb # stb_image_write for --screenshot
+        stb-image # The reference images
+        stb-image-write # --screenshot
 )
 
 # --gameplay and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.

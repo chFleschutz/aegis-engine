@@ -7,6 +7,7 @@ export import aegis.assets;
 export import aegis.game;
 import aegis.serialize;
 import aegis.platform;
+import aegis.project_file;
 import aegis.render_bridge;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -63,13 +64,27 @@ struct AppDesc
     std::filesystem::path frameTimes;
     /// @brief GPU-driven rendering (mesh shaders) where the device supports it; false renders CPU-driven.
     bool gpuDriven{ true };
-    /// @brief Keep the Vulkan pipeline cache in `paths::cache()/pipelines` across runs: read after the device is
+    /// @brief Keep the Vulkan pipeline cache in 'pipelineCacheFolder' across runs: read after the device is
     ///        created, written back at shutdown, so a later run creates its pipelines faster. aegis-test turns it off,
     ///        so device tests don't depend on what earlier runs compiled.
     bool pipelineCache{ true };
+    /// @brief Where the pipeline cache is kept: a shipped game's launcher puts it in `paths::userCache(game)/pipelines`.
+    ///        Empty: `paths::cache()/pipelines`, except in a Shipping build, which then keeps none (its cache() is
+    ///        the build tree's, if any).
+    std::filesystem::path pipelineCacheFolder;
     /// @brief The project folder the assets come from, its index kept in `<project>/.aegis`; empty for
     ///        the samples (paths::project()). A game's launcher fills it in through paths::locate.
     std::filesystem::path project;
+    /// @brief Where save games go: a shipped game's launcher puts them in `paths::userData(game)/saves`.
+    ///        Empty: `paths::saved(project)`, as development runs write, except in a Shipping build, which then
+    ///        saves nowhere (Engine::saveGame fails).
+    std::filesystem::path saveFolder;
+    /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
+    ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
+    AssetStoreFactory assetStore;
+    /// @brief The project's settings (input map, collision layers, icon, window title), as the launcher read them
+    ///        (loadProjectFile); the default is what a folder without a project file gives.
+    ProjectFile projectFile;
     /// @brief The scene file the launcher starts with, by its path in the project's content/ folder ("scenes/sponza.scene");
     ///        empty for the game's own (GameModule::startupScene).
     std::string scene;
@@ -115,6 +130,11 @@ inline constexpr int exitUsage{ 2 };
 ///         asset that is not cached (only models, their meshes and textures, and environments are) or one without an
 ///         entry yet.
 [[nodiscard]] auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>;
+
+/// @brief Registers the engine's components, scripts and UI controls in 'types' and validates them: what Engine::create
+///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (`--cook`)
+///        reads scene files with it on a machine without a GPU.
+[[nodiscard]] auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 class Engine;
 
@@ -389,10 +409,10 @@ struct CanvasPassSources
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
-/// @brief parseArgs plus Engine::create for a 'main': a failure is logged and comes back as the exit code
-///        to return (exitUsage for a bad command line, exitFailure when the engine can't start). The shell's options
-///        are left to the shell's onStartup.
-[[nodiscard]] auto createEngine(int argc, char** argv) -> std::expected<std::unique_ptr<Engine>, int>;
+/// @brief parseArgs plus Engine::create for a 'main', on the development store with 'importer' (openProjectStore): a
+///        failure is logged and comes back as the exit code to return (exitUsage for a bad command line, exitFailure
+///        when the engine can't start). The shell's options are left to the shell's onStartup.
+[[nodiscard]] auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>;
 
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
 ///        editor::runGame installs the editor's shell.
@@ -410,16 +430,26 @@ struct LaunchFlavor
     /// @brief Runs once the startup scene file (GameModule::startupScene, or --scene) has loaded, with its ID; null
     ///        for nothing.
     std::function<void(assets::AssetId scene)> onStartupScene;
+    /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
+    ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
+    bool cook{ false };
+    /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
+    ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
+    ///        --project, --dump-asset and --cook.
+    bool shipped{ false };
 };
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
-///        creates the engine and the flavor's shell, registers the game's types and world setup, runs its onStartup,
-///        loads its startup scene and runs the engine. A failure is logged.
+///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
+///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or a
+///        shipped flavor's on its pak (useCookedPak) instead of all of that, and the flavor's shell,
+///        registers the game's types and world setup, runs its onStartup, loads its startup scene and runs the engine. A
+///        failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
 ///         Engine::run's.
 [[nodiscard]] auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
-    const LaunchFlavor& flavor) -> int;
+    const assets::Importer* importer, const LaunchFlavor& flavor) -> int;
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
 ///        game. A game sees it as its GameContext.
@@ -429,7 +459,8 @@ public:
     static constexpr std::uint32_t FRAMES_IN_FLIGHT{ aegis::renderer::Renderer::maxFramesInFlight };
 
     /// @brief Creates the window (unless headless), the device, renderer and assets. The frame graph follows in run().
-    [[nodiscard]] static auto create(const AppDesc& desc = {}) -> std::expected<std::unique_ptr<Engine>, EngineError>;
+    /// @return EngineErrorCode::InvalidArguments without AppDesc::assetStore.
+    [[nodiscard]] static auto create(const AppDesc& desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
 
     Engine(const Engine&) = delete;
     Engine(Engine&&) = delete;
@@ -504,7 +535,8 @@ public:
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
-    ///        (serialize::snapshot) in `<project>/.aegis/saved/<slot>.save` (paths::saved), the folder created if
+    ///        (serialize::snapshot) in `<slot>.save` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
+    ///        `paths::userData(game)/saves/` for a shipped game), the folder created if
     ///        needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
     ///        deferred command at the start of the world's update (World::defer), where a script's saveGame runs it.
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
@@ -618,9 +650,9 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Reads the project file and hands its input map to the input (or the headless state), and its name to the
-    ///        window's title.
-    auto loadProjectFile() -> std::expected<void, EngineError>;
+    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (or the headless state), and its
+    ///        name to the window's title.
+    void applyProjectFile();
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
     ///        logs a warning and leaves the platform's icon. Headless, nothing.
     void showProjectIcon();
@@ -732,8 +764,6 @@ private:
     // assets' imports).
     core::JobSystem m_jobs;
     reflect::TypeRegistry m_types;
-    std::string m_projectIcon;                                                  // The project file's icon, by its path in the content
-    physics::CollisionLayers m_collisionLayers;                                 // The project file's: every world's PhysicsSystem collides by them
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
@@ -766,4 +796,32 @@ namespace aegis
 {
 // The module's own, for its implementation units
 auto makeError(EngineErrorCode code, std::string message) -> EngineError;
+
+/// @brief What a launcher gives a development run: the development store (openProjectStore, with 'importer') as
+///        AppDesc::assetStore, and AppDesc::project's project file (paths::project()'s for an empty one) as
+///        AppDesc::projectFile.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read.
+auto useDevelopmentProject(AppDesc& desc, const assets::Importer* importer) -> std::expected<void, EngineError>;
+
+/// @brief What a launcher gives a shipped game (LaunchFlavor::shipped): the store of the pak 'pak' as
+///        AppDesc::assetStore, which ignores the folders it is given, and the pak's project file (its named blob
+///        `project.aegis`, the defaults without one) as AppDesc::projectFile.
+/// @return EngineErrorCode::AssetsFailed, naming the path, for a pak that cannot be opened; ProjectFailed for a project
+///         file that cannot be read or parsed.
+auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expected<void, EngineError>;
+
+/// @brief The asset library's folders for 'desc' (AssetLibrary::Sources): the standard ones, or the game's project with
+///        its `.aegis` folder (the import cache in AEGIS_CACHE_DIR if it is set, so checkouts can share one).
+auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
+
+/// @brief The cook (`<Name>-Editor --cook <pak>`, docs/asset-system.md "Import cache and cooking"): opens the project of
+///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
+///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
+///        engine content and the project file's cook.include (collectCookSet); and writes them, with the project file
+///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. It writes through `<pak>.tmp`,
+///        and writes nothing when the pak already holds these bytes.
+/// @return EngineErrorCode::ProjectFailed for a project file that cannot be read, TypesFailed if the types do not
+///         register, AssetsFailed listing every asset that failed, or if the pak cannot be written.
+auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
+    -> std::expected<void, EngineError>;
 }

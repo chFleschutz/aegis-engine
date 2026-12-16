@@ -200,6 +200,12 @@ jobs:
           cmake --version
           cmake --preset "$PRESET"
 
+      # A shipped game links no importer: the Shipping configure fails if anything pulls a decoder into one
+      # (aegis_add_game's aegis_forbid_links). Configure only; without the samples it checks Template.
+      - name: Configure Shipping (link check)
+        if: ${{ !matrix.lavapipe && matrix.config == 'release' }}
+        run: cmake --preset linux-clang-shipping
+
       # The lavapipe jobs build only their shard's targets; the unit tests build and run in `Linux (debug)`.
       - name: Build
         run: cmake --build --preset "$PRESET" ${{ matrix.targets && format('--target {0}', matrix.targets) || '' }}

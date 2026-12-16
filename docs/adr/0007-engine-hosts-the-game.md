@@ -20,3 +20,4 @@ Formerly D7. Decided 2026-10-19; the design document behind it, since removed, i
 This settles the former open question F1, how a game uses the engine. What it leaves to the export step
 ([#134](https://github.com/chFleschutz/aegis-engine/issues/134)): install rules, and whether a game outside this repo consumes the engine as a subproject
 ([`0011-subproject-safe-paths.md`](0011-subproject-safe-paths.md) makes that safe) or as an installed package.
+[`0019-engine-is-a-subproject.md`](0019-engine-is-a-subproject.md) answers it: a subproject.

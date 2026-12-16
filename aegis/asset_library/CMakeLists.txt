@@ -14,6 +14,7 @@ target_link_libraries(
         # Decodes audio clips and resolves AudioSource's clip
         aegis-audio
         aegis-paths
+        aegis-ui # The cook reads the fonts and textures of UI documents' and themes' styles
 )
 target_sources(
     aegis-asset-library
@@ -27,7 +28,7 @@ target_sources(
                 material_file.cppm
                 model_parts.cppm
                 typed_asset_id.cppm
-    PRIVATE asset_cache.cpp asset_library.cpp load_queue.cpp material_file.cpp model_parts.cpp
+    PRIVATE asset_cache.cpp asset_library.cpp cook.cpp load_queue.cpp material_file.cpp model_parts.cpp
 )
 
 add_subdirectory(gpu)

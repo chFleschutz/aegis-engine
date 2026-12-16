@@ -83,7 +83,7 @@ TEST_SUITE("engine::parseProjectFile")
 
     TEST_CASE("every key is optional")
     {
-        for (const auto text : { "{}", R"({ "input": {} })", R"({ "input": { "actions": {} } })", R"({ "physics": {} })", R"({ "physics": { "layers": [] } })" })
+        for (const auto text : { "{}", R"({ "input": {} })", R"({ "input": { "actions": {} } })", R"({ "physics": {} })", R"({ "physics": { "layers": [] } })", R"({ "cook": {} })" })
         {
             const auto file = parseProjectFile(text);
             REQUIRE(file.has_value());
@@ -93,6 +93,7 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(file->name.empty());
             CHECK(file->version.empty());
             CHECK(file->icon.empty());
+            CHECK(file->cookInclude.empty());
         }
     }
 
@@ -230,6 +231,33 @@ TEST_SUITE("engine::parseProjectFile")
         const auto full = parseProjectFile(text);
         REQUIRE(full.has_value());
         CHECK(full->physics.count() == physics::CollisionLayers::MAX_LAYERS);
+    }
+
+    TEST_CASE("reads the paths cook.include names, in order")
+    {
+        const auto file = parseProjectFile(R"({ "cook": { "include": ["dialogue/", "levels/bonus.scene"] } })");
+        REQUIRE(file.has_value());
+        CHECK(file->cookInclude == std::vector<std::string>{ "dialogue/", "levels/bonus.scene" });
+    }
+
+    TEST_CASE("rejects a malformed cook section with its line")
+    {
+        // Each case's fault is on its second line.
+        const auto cases = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "{ \"cook\":\n  [] }", "an object" },
+            { "{ \"cook\": {\n  \"includes\": [] } }", "'includes'" },
+            { "{ \"cook\": {\n  \"include\": \"ui/\" } }", "an array" },
+            { "{ \"cook\": { \"include\": [\n  3] } }", "a string" },
+            { "{ \"cook\": { \"include\": [\n  \"\"] } }", "needs a path" },
+        });
+        for (const auto& [text, message] : cases)
+        {
+            CAPTURE(text);
+            const auto error = parseError(text);
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(message));
+            CHECK(error.line == 2);
+        }
     }
 
     TEST_CASE("rejects a malformed physics section with its line")

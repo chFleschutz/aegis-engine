@@ -54,7 +54,7 @@ public:
         rhi::Sampler::Desc sampler{};
     };
 
-    /// @brief The one path from decoded pixels to a texture; the loadFrom* functions end here.
+    /// @brief The one path from decoded pixels to a texture.
     /// @return ErrorCode::UnsupportedFormat if desc.format does not suit image.format, and
     ///         ErrorCode::InvalidArgument, before anything is created, if the pixel count does not
     ///         match the size.
@@ -66,22 +66,6 @@ public:
     /// @return ErrorCode::InvalidArgument, before anything is created, if the pixels do not match the size.
     [[nodiscard]] static auto create(rhi::Device& device, const TextureData& texture, std::string_view name,
         const rhi::Sampler::Desc& sampler = {}) -> std::expected<std::shared_ptr<Texture>, Error>;
-
-    /// @brief Decodes a PNG/JPEG/... file (the format is detected from its contents) into an RGBA8 texture
-    ///        with a full mip chain.
-    /// @param format RGBA8_UNORM or RGBA8_SRGB (color data such as albedo is sRGB).
-    /// @note For .hdr environment maps use loadEquirectangular (and render_passes::Ibl).
-    [[nodiscard]] static auto loadFromFile(rhi::Device& device, const std::filesystem::path& path,
-        rhi::Format format = rhi::Format::RGBA8_UNORM) -> std::expected<std::shared_ptr<Texture>, Error>;
-
-    /// @brief Decodes a Radiance .hdr (equirectangular environment) into an RGBA32_SFLOAT texture,
-    ///        one mip, clamped. render_passes::Ibl turns it into a cube map.
-    [[nodiscard]] static auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& path)
-        -> std::expected<std::shared_ptr<Texture>, Error>;
-
-    /// @brief Like loadFromFile, for an encoded image already in memory (e.g. embedded in a glTF).
-    [[nodiscard]] static auto loadFromMemory(rhi::Device& device, std::span<const std::byte> encoded,
-        rhi::Format format, std::string_view name) -> std::expected<std::shared_ptr<Texture>, Error>;
 
     /// @brief A 1x1 texture of 'color' (RGBA32_SFLOAT).
     [[nodiscard]] static auto solidColor(rhi::Device& device, math::Float4 color, std::string_view name = {})

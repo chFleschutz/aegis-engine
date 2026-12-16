@@ -9,7 +9,8 @@
 #       INCLUDE_DIRS <dir> ...           # slangc -I, searched for imported modules
 #       MODULES     <m.slang> ...)       # imported-only files; fallback dependencies, see AEGIS_SHADER_DEPFILES
 #
-# Creates the custom target <target>, which builds every .spv. Each one is compiled with the flags
+# Creates the custom target <target>, which builds every .spv, with OUTPUT_DIR in its property AEGIS_SHADER_OUTPUT_DIR
+# (where aegis_add_game's install rules find the engine's shaders). Each one is compiled with the flags
 # below (one recipe, so no shader can silently differ; slangc warnings are errors) and then checked
 # with spirv-val when the Vulkan SDK ships it next to slangc. A shader that fails validation is
 # deleted, so the next build redoes it.
@@ -127,7 +128,8 @@ function(_aegis_add_slang_command source spv comment)
             -fvk-use-scalar-layout # C++-compatible packing for device-address reads (modules/README.md)
             -warnings-as-errors all # like the C++ build; a disabled warning stays disabled
             # binding overlap: the bindless arrays alias their bindings (modules/bindless.slang)
-            -warnings-disable 39001 $<$<CONFIG:Debug,Development>:-O0> $<$<CONFIG:Release>:-O3>
+            -warnings-disable 39001 $<$<CONFIG:Debug,Development>:-O0>
+            $<$<CONFIG:Release,Shipping>:-O3>
             $<$<CONFIG:Debug,Development>:-g> # Development's speed-up is on the CPU; shaders as in Debug
             ${validate}
         DEPENDS "${source}" ${module_deps} ${C_DEPENDS} ${depfile_args}
@@ -234,4 +236,5 @@ function(aegis_add_shaders target)
     endforeach()
 
     add_custom_target(${target} DEPENDS ${outputs})
+    set_target_properties(${target} PROPERTIES AEGIS_SHADER_OUTPUT_DIR "${S_OUTPUT_DIR}")
 endfunction()
