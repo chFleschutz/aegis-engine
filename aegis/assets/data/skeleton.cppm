@@ -16,6 +16,10 @@ struct Joint
     math::Float3 translation{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
+    /// @brief From its parent joint's space to the space its translation, rotation and scale are in: the local transforms
+    ///        of the non-joint nodes between them, composed parent side first. The identity when its node is a child of
+    ///        its parent joint's node, and for a root.
+    math::Float4x4 parentOffset = math::Float4x4::identity();
     /// @brief From the space of the meshes it skins to the joint's own space in the bind pose (glTF's
     ///        inverseBindMatrices); identity if the file gives none.
     math::Float4x4 inverseBind = math::Float4x4::identity();
