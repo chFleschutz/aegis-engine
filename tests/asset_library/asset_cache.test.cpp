@@ -1008,10 +1008,12 @@ TEST_SUITE("AssetCache::request")
         CHECK(kiln.uploads == 0);
         CHECK(cache.jobsInFlight() == 1); // Still in the queue, so it shows as loading
 
+        // Staged already: it publishes without staging again, so a budget that is spent doesn't hold it back
         kiln.fired = true;
-        CHECK(cache.update(unlimited()) == 1);
+        CHECK(cache.update([] { return false; }) == 1);
         REQUIRE(requested.state() == assets::AssetState::Ready);
         CHECK_FALSE(requested->waited);
+        CHECK(kiln.stages == 1);
         CHECK(kiln.started == 1);
         CHECK(kiln.uploads == 1);
         CHECK(cache.jobsInFlight() == 0);

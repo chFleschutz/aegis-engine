@@ -63,12 +63,11 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
             // Part by part while the budget lasts; an upload without parts is one. What a part logs is about its asset.
             const log::SubjectScope subject{ log::Subject::asset(load->asset.id.value) };
             load->state = PendingLoad::State::Staging;
-            bool staged = false; // 'stage' returned true: every part is uploaded
-            while (!staged && load->state != PendingLoad::State::Done && !spent && load->ready())
+            while (!load->staged && load->state != PendingLoad::State::Done && !spent && load->ready())
             {
                 spent = !withinBudget();
                 if (!spent)
-                    staged = load->stage();
+                    load->staged = load->stage();
             }
             if (spent)
                 continue;

@@ -55,6 +55,8 @@ struct PendingLoad
     core::JobHandle job;                                               // Done from the start for a load without one
     std::vector<std::pair<TypedAssetId, std::shared_ptr<void>>> waits; // What 'request' named, and their slots
     State state{ State::Running };
+    // 'stage' returned true: every part is uploaded, and a later update that finds it ready publishes it without staging
+    bool staged{ false };
 };
 
 /// @brief An AssetCache's requests in flight, in the order they were requested: runs their jobs on the job system,
