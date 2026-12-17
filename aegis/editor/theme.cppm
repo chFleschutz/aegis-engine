@@ -21,6 +21,9 @@ inline constexpr const char* shown = lucide::eye;
 inline constexpr const char* hidden = lucide::eyeOff;
 // The viewport's toggle of the game's UI canvases in edit mode.
 inline constexpr const char* canvases = lucide::layoutDashboard;
+inline constexpr const char* uiMode = lucide::boxSelect;
+// UI mode's and the inspector's Anchors popup (the anchor presets).
+inline constexpr const char* anchors = lucide::anchor;
 // The viewport's stats overlay toggle, and the mark of its camera speed field.
 inline constexpr const char* stats = lucide::barChart3;
 inline constexpr const char* speed = lucide::gauge;
@@ -73,6 +76,8 @@ inline constexpr const char* none = lucide::ban;
 
 // The Material panel's button that resets a parameter to the template's default.
 inline constexpr const char* resetValue = lucide::rotateCcw;
+// The menu of a row of the inspector's Theme Overrides section (Remove).
+inline constexpr const char* rowMenu = lucide::ellipsisVertical;
 
 // The content browser's folders (the drawer button's folder is a closed one), its roots (the project's content and the
 // engine's), its toolbar's Rescan and view buttons, the breadcrumb's Up button and a grid tile's button that shows a

@@ -279,6 +279,136 @@ auto checkControlName(const ui::Control& control, std::string_view name) -> std:
     return {};
 }
 
+auto newControlId(const ui::ControlTree& tree) -> ui::ControlId
+{
+    ui::ControlId id;
+    while (!id.isValid() || tree.find(id))
+        id = ui::ControlId{ assets::AssetId::generate().value }; // A random 64-bit value, as an asset ID is
+    return id;
+}
+
+auto uniqueChildName(const ui::Control& parent, std::string_view base) -> std::string
+{
+    // "Button 2" counts from "Button"
+    if (const auto space = base.rfind(' '); space != std::string_view::npos && space > 0 && space + 1 < base.size() && std::ranges::all_of(base.substr(space + 1), [](char c) { return c >= '0' && c <= '9'; }))
+    {
+        base = base.substr(0, space);
+    }
+    const auto taken = [&parent](std::string_view name) { return std::ranges::any_of(parent.children(), [name](const auto& child) { return child->name() == name; }); };
+    std::string name{ base };
+    for (int number = 2; taken(name); ++number)
+        name = std::format("{} {}", base, number);
+    return name;
+}
+
+namespace
+{
+// Adds the selected controls of the subtree of 'control' that have no selected ancestor to 'roots', in tree order.
+void collectSelectedRoots(const ui::Control& control, const std::unordered_set<std::uint64_t>& selected, std::vector<ui::ControlId>& roots)
+{
+    if (selected.contains(control.id().value))
+    {
+        roots.push_back(control.id());
+        return;
+    }
+    for (const auto& child : control.children())
+        collectSelectedRoots(*child, selected, roots);
+}
+}
+
+auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>
+{
+    std::unordered_set<std::uint64_t> selected;
+    for (const auto control : selection.controls())
+    {
+        if (control.isValid())
+            selected.insert(control.value);
+    }
+    std::vector<ui::ControlId> roots;
+    collectSelectedRoots(tree.root(), selected, roots);
+    return roots;
+}
+
+auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const reflect::TypeInfo*>
+{
+    std::vector<const reflect::TypeInfo*> controls;
+    for (const auto* type : types.types())
+    {
+        if (type->category == reflect::TypeCategory::Control && type->attachment<ui::ControlFactory>())
+            controls.push_back(type);
+    }
+    std::ranges::sort(controls, {}, &reflect::TypeInfo::name);
+    return controls;
+}
+
+auto controlDropAt(float y) -> ControlDrop
+{
+    if (y < 0.25f)
+        return ControlDrop::Before;
+    return y > 0.75f ? ControlDrop::After : ControlDrop::Into;
+}
+
+auto selectedRootsBelowRoot(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>
+{
+    auto below = selection;
+    below.remove(selection.document(), tree.root().id());
+    return selectedRoots(tree, below);
+}
+
+auto checkControlDrop(const ui::ControlTree& tree, std::span<const ui::ControlId> controls, ui::ControlId target, ControlDrop zone)
+    -> std::expected<ui::ControlId, Error>
+{
+    const auto* targetControl = tree.find(target);
+    if (!targetControl)
+        return makeError(ErrorCode::MissingControl, std::format("the document has no control {:016x} to drop on", target.value));
+    if (!targetControl->parent() && zone != ControlDrop::Into)
+        return makeError(ErrorCode::RootControl, "nothing goes beside the root control");
+    const auto& parent = zone == ControlDrop::Into ? *targetControl : *targetControl->parent();
+
+    std::vector<const ui::Control*> dragged;
+    for (const auto id : controls)
+    {
+        const auto* control = tree.find(id);
+        if (!control)
+            return makeError(ErrorCode::MissingControl, std::format("the document has no control {:016x} to move", id.value));
+        if (!control->parent())
+            return makeError(ErrorCode::RootControl, "the root control can't be moved");
+        for (const auto* above = targetControl; above; above = above->parent())
+        {
+            if (above == control)
+                return makeError(ui::Error{ .code = ui::ErrorCode::InvalidMove, .message = std::format("'{}' can't go into itself", control->name()) },
+                    std::format("cannot move '{}'", control->name()));
+        }
+        dragged.push_back(control);
+    }
+
+    // The parent's children that stay and the dragged controls all end up siblings: their names must differ
+    std::unordered_set<std::string_view> names;
+    for (const auto& child : parent.children())
+    {
+        if (!std::ranges::contains(dragged, child.get()))
+            names.insert(child->name());
+    }
+    for (const auto* control : dragged)
+    {
+        if (!names.insert(control->name()).second)
+            return makeError(ErrorCode::InvalidName, std::format("'{}' would have two children named '{}'", parent.name(), control->name()));
+    }
+    return parent.id();
+}
+
+auto offsetsKeepingRect(const ui::Sides& anchors, const ui::Rect& rect, const ui::Rect& parentRect, float scale) -> ui::Sides
+{
+    // The layout's edge = parent edge + anchor * parent size + offset * scale, solved for the offset
+    const float unit = scale > 0.0f ? scale : 1.0f;
+    return ui::Sides{
+        .left = (rect.left() - parentRect.left() - anchors.left * parentRect.size.x) / unit,
+        .top = (rect.top() - parentRect.top() - anchors.top * parentRect.size.y) / unit,
+        .right = (rect.right() - parentRect.left() - anchors.right * parentRect.size.x) / unit,
+        .bottom = (rect.bottom() - parentRect.top() - anchors.bottom * parentRect.size.y) / unit,
+    };
+}
+
 auto newUiDocumentPath(std::string_view folder, const std::function<bool(std::string_view path)>& taken) -> std::string
 {
     const std::string prefix = folder.empty() ? std::string{} : std::format("{}/", folder);
@@ -293,7 +423,7 @@ auto newUiDocumentText(std::uint64_t asset, const reflect::TypeRegistry& types) 
     ui::ControlTree tree;
     auto& root = tree.root();
     root.setName("Root");
-    root.setId(ui::ControlId{ assets::AssetId::generate().value }); // A random 64-bit value, as an asset ID is
+    root.setId(newControlId(tree));
     root.setAnchors(ui::AnchorPreset::FullRect);
     return canonicalText(tree, types, asset);
 }

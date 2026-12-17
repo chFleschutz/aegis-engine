@@ -81,6 +81,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 ├─ picking          ray against bounding spheres, icon hits in screen space
 ├─ ui_document      the edited UI documents as live control trees (never drawn here), their saved text,
 │                   the selected controls and the rules of a control's name
+├─ theme_overrides  the inspector's Theme Overrides section as data: set overrides, the Add menu's names,
+│                   the values' and style boxes' fields as registered types
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
@@ -127,8 +129,9 @@ public:
     virtual auto inputCapture() const -> InputCapture;
     // The cursor in the pixels of the view that shows the game, which its canvases point with; none by default.
     virtual auto gameCursor() const -> std::optional<math::Float2>;
-    // Whether the shown world's canvases draw this frame; true by default.
-    virtual auto showsCanvases() const -> bool;
+    // Which of the shown world's canvases draw this frame: All (the visible ones, the default), None, or Only one,
+    // even a hidden one (UI mode's).
+    virtual auto shownCanvases() const -> CanvasFilter;
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
     virtual void onShutdown();
 };
@@ -378,7 +381,63 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   dropping what scripts set on it. Save writes the dirty documents atomically in their canonical layout (the first
   save of a hand-written file rewrites it), the `*` and the unsaved-changes prompt cover them, and Don't Save reverts
   them. A file changed on disk reloads: a clean document takes the reloaded one; a dirty one keeps its edits, is
-  published over it and warns. Adding, deleting and moving controls is [#793]; the viewport's UI mode [#794].
+  published over it and warns. The panel changes the tree ([#793]), each change one undo entry, through editor core's
+  `ControlSubtreeEdit` and `ControlMoveEdit` ([#791]): Add (its button, under the active control or the root) and a
+  row's Add Child list `creatableControls` with a search, then select the new control and rename it in its row; F2 or a
+  double click renames in place (Enter or a click elsewhere takes the name, Escape drops it, a refused one shows why);
+  an eye on each row records `visible`, hidden rows dimmed; Delete and Duplicate act on `selectedRoots`, never the
+  root. Delete, Duplicate and Rename are the Edit menu's actions, which act on the controls while the inspector shows
+  them and on the entities otherwise. Dragging rows (the selected roots, in tree order) onto a row's upper or lower
+  edge puts them before or after it, onto its middle into it; `checkControlDrop` refuses the root, a drop beside the
+  root or into a dragged control, and a name the new siblings have, with no drop marker and the reason in a tooltip.
+  A reparented control keeps its place on screen: its offsets come from `offsetsKeepingRect` with the last layout of
+  the edit world's canvas that shows the document (`uiCanvasShowing`: the selected entity, else the first as they
+  draw); without one laid out it keeps its offsets.
+- **UI mode** ([#794]): the viewport edits one UI document's controls on the canvas of the edit world that shows it,
+  where the game draws them (`Viewport::enterUiMode`). Opening a document that a canvas shows enters it on that canvas
+  (`uiCanvasShowing`, preferring the selected entity, so a canvas's Edit button picks its own), and so does the UI
+  tool button, first in the toolbar, for the UI Document panel's document; entering turns "Show UI" on and has the
+  inspector show the document's controls. Esc (after the drawer, the flyout and full viewport took theirs), the
+  button, turning "Show UI" off, Play, another scene, and the canvas's entity or `UiCanvas` going away leave it; the
+  document stays open. In it the camera still moves, but there are no icons, brackets, gizmo or entity picking; the
+  toolbar shows the document's name and the tree's scale (`ControlTree::scale`), or why there are no outlines (no tree
+  yet, a failed document, a canvas not laid out, like the hidden pause menu's). A click picks the topmost visible
+  control under the cursor (`pickControl`: draw order, cut by the ancestors' clipping, mouse filters and the disabled
+  state ignored, the root included) and selects it; Ctrl+click toggles, Shift+click adds, a click outside the root
+  clears. The hovered control gets a thin outline, each selected one an accent outline, and the active one eight
+  handles unless it is the root or a container places it, all from the canvas tree's rectangles of the last layout,
+  mapped through `imageRect()`. Dragging a selected control's body moves every selected root that no container places
+  (`draggedControls`); dragging a handle moves the active control's edges. Both start from the offsets at the press
+  and add the pointer's travel in UI units, so resizing the panel mid-drag doesn't make them drift; with snapping on
+  (Ctrl inverts it, as for the gizmo) moved edges snap to 8 UI units, a move by its left and top edges, keeping the
+  size (`draggedOffsets`). One drag is one undo entry, "Move 'Score'", "Move 3 controls" or "Resize 'Score'": a
+  continuous group of the offset fields' `ControlFieldEdit`s (`setControlOffsets`). `--editor-edit-ui <path>` opens a
+  document in UI mode on the first frame, failing the run if it isn't a UI document, no canvas shows it, or UI mode is
+  left before the end; `aegis_add_game`'s `EDITOR_UI <scene> <document>...` runs it headless per document
+  (`game-examples-editor-ui-hud`).
+- **Placing and anchoring in UI mode** ([#795]): a type dragged from the UI Document panel's Add list onto the
+  viewport goes under the control under the cursor (`pickControl`, whose outline lights up while it hovers), or the
+  root outside it. It gets the TopLeft preset's anchors and offsets that put its top left corner at the drop point, its
+  minimum size giving its extent (`dropOffsets`, snapped while snapping is on); under a container it is appended and
+  placed by it. It is one undo entry ("Add Button 'Button'", `dropControl`), selected, and renamed in its panel row.
+  The UI-mode toolbar's Anchors popup shows the ten `ui::AnchorPreset`s as diagrams; a pick gives the selected roots
+  that no container places (`draggedControls`) the preset's anchors with offsets that keep their rectangles on the
+  canvas (`anchorControls` with `offsetsKeepingRect`), as Godot's presets do, one entry ("Anchor 'Score' Bottom
+  Right") of anchor and offset `ControlFieldEdit`s. The inspector's Layout group has the same popup above its anchor
+  fields; for a document no laid-out canvas shows it keeps the offsets. The active control's four anchors show as
+  small triangles on its parent's rectangle.
+- **Theme overrides** ([#796]): for one selected control, the inspector's Theme Overrides section, after the property
+  grid, shows the control's own theme properties (`ui::Control::themeOverrides()`), which are not reflected fields, one
+  `ui::ControlState` at a time (a picker, each state with its count). A row per set property, with a ⋮ menu whose Remove
+  drops it: a color (linear, the Color widget), a constant, the font (a `Font` asset slot), the font size, and a style
+  box (Flat or Texture, then its fields one per row, through the registered types `flatStyleBoxType()` and
+  `textureStyleBoxType()`). Add Override offers the color, constant and style box names that the control's
+  `themeType()` has in the default theme or in its nearest loaded theme, in any state, then Font and Font Size, leaving
+  out what the state sets (`addableThemeOverrides`); a new one starts at the value the control gets now
+  (`withThemeOverride`). Each change is one `ControlThemeEdit` of the whole set ("Edit 'Score' Theme Overrides"), a
+  drag one entry. Fonts and textures are written by ID; the canvas requests them. Edit mode gives canvases no input,
+  so Hover, Pressed and Focused show nothing in the viewport, and the section says so; Disabled shows while the
+  control's `disabled` is set. Editing `.theme` files and theme variations is not part of it.
 - **Scene files:** New, Open (a picker over the database's `Scene` entries), Save (Ctrl+S), and Save As
   (an in-editor path field inside the project, which writes a new native file with a new ID and adds
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
@@ -780,8 +839,11 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [#676]: https://github.com/chFleschutz/aegis-engine/issues/676
 [#787]: https://github.com/chFleschutz/aegis-engine/issues/787
+[#791]: https://github.com/chFleschutz/aegis-engine/issues/791
 [#792]: https://github.com/chFleschutz/aegis-engine/issues/792
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
+[#795]: https://github.com/chFleschutz/aegis-engine/issues/795
+[#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

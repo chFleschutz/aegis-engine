@@ -27,8 +27,8 @@ auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view ga
     return order;
 }
 
-auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::ViewPlan& views, std::string_view gameView, rhi::Extent2D output,
-    float contentScale) -> const ui::CanvasFrame&
+auto CanvasFrameBuilder::build(world::Registry& registry, const CanvasFilter& filter, const render_passes::ViewPlan& views, std::string_view gameView,
+    rhi::Extent2D output, float contentScale) -> const ui::CanvasFrame&
 {
     m_frame.views.clear();
     m_frame.textures.clear();
@@ -43,7 +43,7 @@ auto CanvasFrameBuilder::build(world::Registry& registry, const render_passes::V
     std::vector<Shown> shown;
     for (auto&& [entity, canvas] : registry.view<UiCanvas>().each())
     {
-        if (canvas.visible && canvas.tree())
+        if (filter.shows(world::Entity{ entity }, canvas.visible) && canvas.tree())
             shown.push_back({ .sortOrder = canvas.sortOrder, .entity = std::to_underlying(entity), .tree = canvas.tree() });
     }
     if (shown.empty())

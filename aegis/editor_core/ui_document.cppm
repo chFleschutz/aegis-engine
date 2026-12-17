@@ -144,6 +144,52 @@ private:
 /// @return InvalidName with the rule it breaks
 [[nodiscard]] auto checkControlName(const ui::Control& control, std::string_view name) -> std::expected<void, Error>;
 
+/// @brief A random control ID that is not zero and that no control of 'tree' has (64 bits, as an asset ID's).
+[[nodiscard]] auto newControlId(const ui::ControlTree& tree) -> ui::ControlId;
+
+/// @brief A name for a new child of 'parent': 'base', or "base 2", "base 3" and up while a child of 'parent' has the
+///        name. A trailing number on 'base' ("Button 2") is dropped first, so a copy of "Button 2" next to "Button"
+///        is "Button 3".
+[[nodiscard]] auto uniqueChildName(const ui::Control& parent, std::string_view base) -> std::string;
+
+/// @brief The selected controls of 'tree' none of whose ancestors is selected, in tree order (depth first, a parent
+///        before its children): what Delete, Duplicate and a drag act on (a selected control's subtree goes with it).
+///        IDs of no control of the tree are skipped.
+[[nodiscard]] auto selectedRoots(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
+
+/// @brief The control types the UI Document panel's Add menus offer: the registered controls (reflect::TypeCategory::Control)
+///        that have a ui::ControlFactory, sorted by name (the built-in controls register no category).
+[[nodiscard]] auto creatableControls(const reflect::TypeRegistry& types) -> std::vector<const reflect::TypeInfo*>;
+
+/// @brief Where controls dragged onto a row of the UI Document panel go, by the part of the row they are dropped on.
+enum class ControlDrop
+{
+    Before, ///< Before the row's control, among its siblings (the row's upper edge)
+    Into,   ///< Into the row's control, as its last children (the row's middle)
+    After,  ///< After the row's control, among its siblings (the row's lower edge)
+};
+
+/// @brief The part of a row a drop at 'y' falls on, 'y' being the fraction of the row's height from its top: the upper
+///        and lower quarters put the controls before or after the row's control, the middle into it.
+[[nodiscard]] auto controlDropAt(float y) -> ControlDrop;
+
+/// @brief The selected controls of 'tree' that Delete, Duplicate and a drag act on: selectedRoots of the selection
+///        without the root, which stays where it is (so a selected root doesn't hide the other selected controls).
+[[nodiscard]] auto selectedRootsBelowRoot(const ui::ControlTree& tree, const ControlSelection& selection) -> std::vector<ui::ControlId>;
+
+/// @brief Checks a drop of 'controls' (selectedRoots: in tree order, none inside another) on 'target' in 'zone'.
+/// @return The control they become children of; RootControl for the root among 'controls' or a drop before or after
+///         the root; UiFailed (ui::ErrorCode::InvalidMove) for a target that is one of 'controls' or inside one;
+///         InvalidName when two of the new parent's children would share a name; MissingControl for a control or target
+///         that is not in 'tree'
+[[nodiscard]] auto checkControlDrop(const ui::ControlTree& tree, std::span<const ui::ControlId> controls, ui::ControlId target, ControlDrop zone)
+    -> std::expected<ui::ControlId, Error>;
+
+/// @brief The offsets in UI units that place a control with 'anchors' at 'rect' inside 'parentRect' (the inverse of the
+///        anchors-and-offsets layout). Both rectangles are in pixels, with 'scale' pixels per UI unit, as the last
+///        layout left them; a scale at or below zero counts as 1.
+[[nodiscard]] auto offsetsKeepingRect(const ui::Sides& anchors, const ui::Rect& rect, const ui::Rect& parentRect, float scale) -> ui::Sides;
+
 /// @brief The path of a new UI document file in 'folder' (with '/', empty for the root): "New UI Document.ui", or
 ///        "New UI Document 2.ui" and up while 'taken' says the path is in use.
 [[nodiscard]] auto newUiDocumentPath(std::string_view folder, const std::function<bool(std::string_view path)>& taken) -> std::string;
