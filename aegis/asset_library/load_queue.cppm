@@ -13,13 +13,14 @@ class AssetCache;
 namespace aegis
 {
 /// @brief A requested load that has not published yet: its job, then its upload (AssetUpload). AssetCache's request
-///        makes one (a TypedPendingLoad<T>) and its LoadQueue runs it to its end; a load makes one with its job done
-///        and finishes it at once, and a reload settles one outside the queue (LoadQueue::settle).
+///        makes one (a TypedPendingLoad<T>) with its job not started, and its LoadQueue runs it to its end; a load makes
+///        one with its job done and finishes it at once, and a reload settles one outside the queue (LoadQueue::settle).
 struct PendingLoad
 {
     /// @brief Where a request in flight is, in order. Only the main thread reads or sets it.
     enum class State
     {
+        Queued,   // Its job waits in the queue for room among the loads in flight (LoadQueue::loadsInFlight): not started
         Running,  // Its job runs on a worker, or waits to: no upload yet
         Prepared, // Its job finished (or it had none): its request step has not run
         Waiting,  // Its request step ran: it waits for the assets that step named to publish
@@ -48,6 +49,7 @@ struct PendingLoad
     // The slots of 'asset' and 'fills', which collect leaves while they are here. The load is wanted while one of them
     // has an owner besides the cache's table and this.
     std::vector<std::shared_ptr<void>> held;
+    std::function<void()> work;                                        // Its job's body while it is Queued
     core::JobHandle job;                                               // Done from the start for a load without one
     std::vector<std::pair<TypedAssetId, std::shared_ptr<void>>> waits; // What 'request' named, and their slots
     State state{ State::Running };
@@ -60,8 +62,9 @@ class LoadQueue
 {
 public:
     /// @brief The queue of 'cache', whose jobs run on 'jobs' (null: the cache's requests are loads, which pass
-    ///        through the queue only while they run).
-    LoadQueue(AssetCache& cache, core::JobSystem* jobs);
+    ///        through the queue only while they run), at most 'loadsInFlight' of them at once (0: twice the job
+    ///        system's workers).
+    LoadQueue(AssetCache& cache, core::JobSystem* jobs, std::size_t loadsInFlight);
     /// @brief Waits for the jobs still running: their closures read the loaders' owner (the library's import cache).
     ~LoadQueue();
 
@@ -74,10 +77,15 @@ public:
     /// @brief The job system the loads' jobs run on, or null.
     [[nodiscard]] auto jobs() const -> core::JobSystem* { return m_jobs; }
 
-    /// @brief Puts a request at the end of the queue: Running with its job submitted, or Prepared without a job.
+    /// @brief How many loads may run or wait to publish at once: the rest stay Queued (see start).
+    [[nodiscard]] auto loadsInFlight() const -> std::size_t { return m_limit; }
+
+    /// @brief Puts a request at the end of the queue: Queued with its job, which starts once there is room, or
+    ///        Prepared without a job.
     auto push(std::shared_ptr<PendingLoad> load) -> void;
 
-    /// @brief AssetCache::update: publishes or drops the loads whose jobs finished.
+    /// @brief AssetCache::update: publishes or drops the loads whose jobs finished, drops the queued ones nobody wants
+    ///        any more without running them, then starts queued ones while there is room.
     /// @return How many it published or dropped.
     auto update(const std::function<bool()>& withinBudget) -> std::size_t;
 
@@ -111,8 +119,17 @@ public:
 private:
     // Whether a load in flight is wanted: a slot of it has an owner besides the cache.
     [[nodiscard]] static auto wanted(const PendingLoad& load) -> bool;
-    // Whether a load's upload can run: its job finished (Running becomes Prepared) and it is not Done.
+    // Whether a load's upload can run: its job finished (Running becomes Prepared) and it is not Queued or Done.
     [[nodiscard]] static auto prepared(PendingLoad& load) -> bool;
+    // Whether a load takes room among the loads in flight: its job runs, or its output waits to upload. A Waiting load
+    // does not: it waits for loads that may still be queued, which room it held would keep from starting.
+    [[nodiscard]] static auto inFlight(const PendingLoad& load) -> bool;
+    // Submits the jobs of queued loads, in request order, while fewer than m_limit loads are in flight.
+    auto start() -> void;
+    // Submits a queued load's job, whatever the room: Queued becomes Running.
+    auto submit(PendingLoad& load) -> void;
+    // Runs a queued load's job on the calling thread, for a finish that cannot wait for room: Queued becomes Prepared.
+    static auto runHere(PendingLoad& load) -> void;
     // Runs a prepared load's request step once, recording what its upload waits for: Prepared becomes Waiting.
     auto requestWaits(PendingLoad& load) -> void;
     // Whether a load's upload still waits for an asset that another load in flight fills.
@@ -128,6 +145,7 @@ private:
 
     AssetCache& m_cache;
     core::JobSystem* m_jobs{ nullptr };
+    std::size_t m_limit{ 0 };                          // Loads in flight at most (inFlight)
     std::vector<std::shared_ptr<PendingLoad>> m_loads; // In the order they were requested
     // The loads whose finish is running, innermost last: a finish skips them among what it waits for, which breaks a
     // cycle of uploads that wait for each other

@@ -78,6 +78,15 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
+    /// @brief How a library loads, besides its store and job system.
+    struct Desc
+    {
+        // How many requests may run their jobs, or hold their output until it uploads, at once; the rest wait in
+        // request order. It bounds the memory and the workers that opening a large scene takes. 0: twice the job
+        // system's workers.
+        std::uint32_t loadsInFlight{ 0 };
+    };
+
     /// @brief A library that loads from 'store': the development store (openProjectStore) or a shipped game's. It
     ///        registers the loaders of the engine's types that need no device. Until registerGpuAssets gives it the GPU
     ///        types, those fail to load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail
@@ -88,6 +97,9 @@ public:
     ///        still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as the
     ///        engine's does).
     [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs = nullptr)
+        -> std::expected<AssetLibrary, AssetLibraryError>;
+    /// @brief create, loading as 'desc' says.
+    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, const Desc& desc)
         -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,

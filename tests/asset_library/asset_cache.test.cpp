@@ -1143,3 +1143,276 @@ TEST_SUITE("AssetCache::load")
         CHECK(cache.jobsInFlight() == 0);
     }
 }
+
+namespace
+{
+// An asset whose job holds its CPU data until it is let go (a decoded texture): it records how many jobs run at once
+// and the order the jobs and the uploads ran in.
+struct Line
+{
+    static constexpr std::string_view assetType{ "Line" };
+};
+
+constexpr std::uint64_t firstLine{ 0x7000 };
+constexpr std::uint64_t firstFreeLine{ 0x7f00 }; // The jobs of this line and the ones after never wait for the go
+constexpr assets::AssetId freeLine{ 0x7ffe };
+constexpr assets::AssetId freeReload{ 0x7fff };
+
+struct LineTiming
+{
+    std::atomic<bool> held{ true }; // The jobs wait until it is false
+    std::atomic<int> running{ 0 };
+    std::atomic<int> mostRunning{ 0 };
+    std::mutex mutex;
+    std::vector<assets::AssetId> ran;      // The jobs, in the order they began; guarded by 'mutex'
+    std::vector<std::thread::id> threads;  // The thread each of them ran on; guarded by 'mutex'
+    std::vector<assets::AssetId> uploaded; // The uploads, in the order they ran (main thread)
+
+    auto started() -> std::size_t
+    {
+        const std::scoped_lock lock{ mutex };
+        return ran.size();
+    }
+    auto hasRun(assets::AssetId id) -> bool
+    {
+        const std::scoped_lock lock{ mutex };
+        return std::ranges::contains(ran, id);
+    }
+};
+
+auto registerLineLoader(AssetCache& cache, LineTiming& timing) -> void
+{
+    REQUIRE(cache.registerLoader<Line>({
+        .load = [](assets::AssetId) -> Loaded<Line> { return std::unexpected{ "requested only" }; },
+        .prepare = [&timing](assets::AssetId id) -> std::expected<AssetJob<Line>, std::string> {
+            return AssetJob<Line>{ .run = [&timing, id]() -> std::expected<AssetUpload<Line>, std::string> {
+                {
+                    const std::scoped_lock lock{ timing.mutex };
+                    timing.ran.push_back(id);
+                    timing.threads.push_back(std::this_thread::get_id());
+                }
+                const int now = ++timing.running;
+                for (int most = timing.mostRunning; now > most && !timing.mostRunning.compare_exchange_weak(most, now);)
+                {
+                }
+                // A bounded wait: a test that never lets go is slow, not stuck
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while (id.value < firstFreeLine && timing.held && std::chrono::steady_clock::now() < until)
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                --timing.running;
+                return AssetUpload<Line>{ .upload = [&timing, id]() -> Loaded<Line> {
+                    timing.uploaded.push_back(id);
+                    return std::make_shared<Line>();
+                } };
+            } };
+        },
+    }));
+}
+
+// The IDs of 'count' lines, in the order they are requested.
+auto lineIds(std::uint64_t count) -> std::vector<assets::AssetId>
+{
+    std::vector<assets::AssetId> ids;
+    for (std::uint64_t line = 0; line < count; ++line)
+        ids.push_back(assets::AssetId{ firstLine + line });
+    return ids;
+}
+
+// Longer than the jobs a test runs take, with room to spare: a test that runs out of it fails its checks instead of
+// timing out.
+constexpr auto linesSettle = std::chrono::seconds{ 2 };
+
+// Waits until 'started' jobs began, then a while longer, so that a job that should not start would have.
+auto settleStarted(LineTiming& timing, std::size_t started) -> void
+{
+    const auto until = std::chrono::steady_clock::now() + linesSettle;
+    while (timing.started() < started && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    std::this_thread::sleep_for(jobSettles);
+}
+
+// Updates, as frames do, until no request is in flight: never a finish out of order, as waitForAll's.
+auto updateUntilPublished(AssetCache& cache) -> void
+{
+    const auto until = std::chrono::steady_clock::now() + linesSettle;
+    while (cache.jobsInFlight() != 0 && std::chrono::steady_clock::now() < until)
+    {
+        (void)cache.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+}
+
+// An asset whose upload waits for the free lines its request step requests (a model and its textures).
+struct Chapter
+{
+    static constexpr std::string_view assetType{ "Chapter" };
+};
+
+constexpr assets::AssetId chapter{ 0x7e00 };
+constexpr std::uint64_t chapterLines{ 6 };
+
+auto registerChapterLoader(AssetCache& cache) -> void
+{
+    REQUIRE(cache.registerLoader<Chapter>({
+        .load = [](assets::AssetId) -> Loaded<Chapter> { return std::unexpected{ "requested only" }; },
+        .prepare = [&cache](assets::AssetId) -> std::expected<AssetJob<Chapter>, std::string> {
+            return AssetJob<Chapter>{ .run = [&cache]() -> std::expected<AssetUpload<Chapter>, std::string> {
+                return AssetUpload<Chapter>{
+                    .request = [&cache] {
+                        std::vector<TypedAssetId> lines;
+                        for (std::uint64_t line = 0; line < chapterLines; ++line)
+                        {
+                            (void)cache.request<Line>(assets::AssetId{ firstFreeLine + line });
+                            lines.push_back(TypedAssetId::of<Line>(assets::AssetId{ firstFreeLine + line }));
+                        }
+                        return lines; },
+                    .upload = []() -> Loaded<Chapter> { return std::make_shared<Chapter>(); },
+                };
+            } };
+        },
+    }));
+}
+}
+
+TEST_SUITE("AssetCache loads in flight")
+{
+    TEST_CASE("No more requests than the limit run their jobs at once, and the rest wait queued")
+    {
+        core::JobSystem jobs{ { .threads = 4 } };
+        LineTiming timing;
+        AssetCache cache{ &jobs, 2 };
+        CHECK(cache.loadsInFlight() == 2);
+        registerLineLoader(cache, timing);
+
+        const auto ids = lineIds(6);
+        std::vector<assets::AssetRef<Line>> lines;
+        for (const auto id : ids)
+            lines.push_back(cache.request<Line>(id));
+        settleStarted(timing, 2);
+        CHECK(timing.started() == 2); // Four idle workers: only the limit keeps the others from starting
+        CHECK(cache.jobsInFlight() == 6);
+        CHECK(cache.pendingCount() == 6);
+
+        timing.held = false;
+        cache.waitForAll(); // Ends: the queued requests count as in flight until they publish
+        CHECK(timing.mostRunning <= 2);
+        CHECK(timing.started() == 6);
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(std::ranges::all_of(lines, [](const auto& line) { return line.state() == assets::AssetState::Ready; }));
+    }
+
+    TEST_CASE("Queued requests run and publish in the order they were requested")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        LineTiming timing;
+        timing.held = false;
+        AssetCache cache{ &jobs, 1 };
+        registerLineLoader(cache, timing);
+
+        const auto ids = lineIds(5);
+        std::vector<assets::AssetRef<Line>> lines;
+        for (const auto id : ids)
+            lines.push_back(cache.request<Line>(id));
+        // Each update starts the next once the one before published
+        updateUntilPublished(cache);
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(timing.mostRunning == 1);
+        CHECK(timing.ran == ids);
+        CHECK(timing.uploaded == ids);
+    }
+
+    TEST_CASE("A queued request nothing holds any more is dropped without running its job")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        LineTiming timing;
+        AssetCache cache{ &jobs, 1 };
+        registerLineLoader(cache, timing);
+
+        const auto ids = lineIds(2);
+        const auto kept = cache.request<Line>(ids[0]);
+        (void)cache.request<Line>(ids[1]); // Let go at once, while the first one's job holds the only room
+        settleStarted(timing, 1);
+        CHECK(cache.jobsInFlight() == 2);
+
+        timing.held = false;
+        cache.waitForAll();
+        CHECK(kept.state() == assets::AssetState::Ready);
+        CHECK_FALSE(timing.hasRun(ids[1]));
+        CHECK_FALSE(cache.find<Line>(ids[1]));
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A load or a reload of a queued request runs its job at once and returns it ready")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        LineTiming timing;
+        AssetCache cache{ &jobs, 1 };
+        registerLineLoader(cache, timing);
+
+        const auto ids = lineIds(1);
+        const auto first = cache.request<Line>(ids[0]); // Its job holds the only room until the end
+        const auto queued = cache.request<Line>(freeLine);
+        const auto reloaded = cache.request<Line>(freeReload);
+        settleStarted(timing, 1);
+        CHECK_FALSE(timing.hasRun(freeLine));
+
+        const auto loaded = cache.load<Line>(freeLine);
+        CHECK(loaded.slot() == queued.slot());
+        CHECK(loaded.state() == assets::AssetState::Ready);
+        CHECK(timing.running == 1); // It did not wait for the job that holds the room
+        CHECK(first.state() == assets::AssetState::Pending);
+
+        // A reload finishes the queued request first, then loads it anew, neither waiting for room
+        CHECK(cache.reload<Line>(reloaded.id()));
+        CHECK(reloaded.state() == assets::AssetState::Ready);
+        CHECK(timing.running == 1);
+        CHECK(first.state() == assets::AssetState::Pending);
+
+        timing.held = false;
+
+        cache.waitForAll();
+        CHECK(first.state() == assets::AssetState::Ready);
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A load starts the queued requests it waits for on the workers, past the limit")
+    {
+        core::JobSystem jobs{ { .threads = 3 } };
+        LineTiming timing;
+        AssetCache cache{ &jobs, 1 };
+        registerLineLoader(cache, timing);
+        registerChapterLoader(cache);
+
+        const auto first = cache.request<Line>(lineIds(1)[0]); // Its job holds the only room until the end
+        settleStarted(timing, 1);
+
+        // The chapter's lines queue behind the room: they still run on the two idle workers, not all on this thread
+        const auto loaded = cache.load<Chapter>(chapter);
+        CHECK(loaded.state() == assets::AssetState::Ready);
+        {
+            const std::scoped_lock lock{ timing.mutex };
+            CHECK(timing.ran.size() == chapterLines + 1);
+            CHECK(std::ranges::count_if(timing.threads, [](std::thread::id thread) { return thread != std::this_thread::get_id(); }) > 1);
+        }
+        CHECK(first.state() == assets::AssetState::Pending);
+
+        timing.held = false;
+        cache.waitForAll();
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A request that waits for what its request step requests leaves room for it")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs, 1 };
+        registerBackgroundLoaders(cache);
+
+        // The book's upload waits for the line its request step requests, which the book's room would otherwise hold
+        // back: updates alone, which never finish a load out of order, publish both
+        const auto requested = cache.request<Book>(book);
+        updateUntilPublished(cache);
+        CHECK(cache.jobsInFlight() == 0);
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK(requested->line == "Hello");
+    }
+}
