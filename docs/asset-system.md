@@ -586,10 +586,17 @@ slot; a **request** returns at once and the asset is **published** into its slot
   since `addFile` or a rescan may have changed the database meanwhile, and fails if it is gone. That publishes the slot,
   ready or failed with the loader's fallback, and `takeReadied` reports it to the users that skipped it.
   - *Load queue:* the cache's requests in flight are its `LoadQueue` (`aegis/asset_library/load_queue.cppm`, bodies in
-    `load_queue.cpp`), one `PendingLoad` each, whose state is `Running` (its job runs), `Prepared` (its job finished),
+    `load_queue.cpp`), one `PendingLoad` each, whose state is `Queued` (its job waits for room, below), `Running`
+    (its job runs), `Prepared` (its job finished),
     `Waiting` (its `request` step ran; it waits for those assets to publish), `Staging` (an update with a budget
     uploads its parts) and `Done` (published or dropped). A request with no CPU work gives `AssetJob::upload` instead
     of `run`: it starts no job and enters the queue `Prepared`.
+  - *Loads in flight (#785):* at most `AssetLibrary::Desc::loadsInFlight` requests (default twice the job system's
+    workers) are `Running`, `Prepared` or `Staging` at once, so opening a large scene neither holds most of its decoded
+    data at once nor keeps every worker busy until its last job. The rest wait `Queued` in request order with their
+    slots pending, and `update()` starts them as room frees. It is a count, not a byte limit: a job's output size isn't
+    known before it runs. A `Waiting` request takes no room, since the requests it waits for may still be queued.
+    There are no priorities: a model's external textures queue behind the requests made before them.
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
     database), and its upload fills them; a part it leaves pending fails with its fallback (or, held by nothing, is
     erased). Requesting a part requests its model; a part that request does not reserve (its model published already)
@@ -614,7 +621,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     one), so the main thread keeps a core while a load runs (#784).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
-    the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
+    the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The library holds a running job's slots, so `collect` leaves them.
   - *Scene switches:* `Engine::loadScene` resets the world, instantiates the new scene (which requests its assets)
     and only then collects, so the assets both scenes use keep their slots and are not loaded again; what only the
     old scene used goes. `Engine::newScene` (an empty scene) collects right after the reset.
@@ -639,7 +646,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     `AssetLoader::load` stays for what a prepare step gives no work for (scene files) and for types without one.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
-    then reloads. `waitForAssets()` runs `update()` until no job is in flight. `Engine::loadScene` returns once the
+    then reloads; a queued one runs its job on the calling thread, never waiting for room. `waitForAssets()` runs
+    `update()` until no request is in flight, queued ones included. `Engine::loadScene` returns once the
     entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, the editor's
     open action, `aegis-test`) calls `Engine::waitForAssets()` after it, which also does the safe point's work (the
     static sets, the pending instances' entities), so its frames and screenshots see every asset and entity.
