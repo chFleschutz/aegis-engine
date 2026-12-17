@@ -19,6 +19,7 @@ import aegis.scripting;
 import aegis.ui;
 import aegis.ui.render;
 import :canvas_frames;
+import :frame_timer;
 
 namespace aegis
 {
@@ -704,60 +705,6 @@ Engine::~Engine()
         savePipelineCache(*m_gpu->device, folder);
 }
 
-auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
-{
-    auto timer = std::make_unique<FrameTimer>();
-    timer->file.open(path, std::ios::out | std::ios::trunc | std::ios::binary);
-    if (!timer->file)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--frame-times: can't create '{}'", path.string())) };
-    timer->rows.reserve(ROWS_SIZE);
-    timer->rows = "frame,interval_us,events_us,shell_us,worlds_us,flush_us,prepare_us,render_us\n";
-    return timer;
-}
-
-auto Engine::FrameTimer::begin(Clock::time_point start) -> void
-{
-    if (pending)
-        write(start);
-    pending = false;
-    marks[std::to_underlying(Mark::Begin)] = start;
-}
-
-auto Engine::FrameTimer::rendered(std::uint32_t index) -> void
-{
-    frame = index;
-    pending = true;
-}
-
-auto Engine::FrameTimer::finish() -> void
-{
-    if (pending)
-        write(Clock::now());
-    pending = false;
-    file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
-    rows.clear();
-    file.flush();
-    if (!file)
-        log::warn("Failed to write the frame times; the file may be incomplete");
-}
-
-auto Engine::FrameTimer::write(Clock::time_point end) -> void
-{
-    const auto us = [](Clock::time_point from, Clock::time_point to) {
-        return std::chrono::duration_cast<std::chrono::microseconds>(to - from).count();
-    };
-    const auto at = [this](Mark mark) { return marks[std::to_underlying(mark)]; };
-    std::format_to(std::back_inserter(rows), "{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end), us(at(Mark::Begin), at(Mark::Events)),
-        us(at(Mark::Events), at(Mark::Shell)), us(at(Mark::Shell), at(Mark::Worlds)), us(at(Mark::Worlds), at(Mark::Flush)),
-        us(at(Mark::Flush), at(Mark::Prepare)), us(at(Mark::Prepare), end));
-    // The file is written once the rows fill the reserved memory: every few thousand frames, never a flush
-    if (rows.size() + MAX_ROW_SIZE > ROWS_SIZE)
-    {
-        file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
-        rows.clear();
-    }
-}
-
 auto Engine::useGpuDrivenRendering() const -> bool
 {
     return m_desc.gpuDriven && m_gpu->device->capabilities().meshShaders;
@@ -839,15 +786,13 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Events);
+        mark(timer, FrameTimer::Mark::Events);
         // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
         // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
         // shell also picks the worlds that update and the one that renders.
         runLoadRequests();
         runShell(frameTimeSec);
-        if (timer)
-            timer->mark(FrameTimer::Mark::Shell);
+        mark(timer, FrameTimer::Mark::Shell);
         // A shortcut the shell ran this frame keeps its key from the game's update too.
         if (!headless)
             captureInput();
@@ -865,8 +810,7 @@ auto Engine::run() -> int
         // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
         // derive from them (camera matrices included). In edit mode only the derived ones run.
         updateWorlds(currentFrameBegin);
-        if (timer)
-            timer->mark(FrameTimer::Mark::Worlds);
+        mark(timer, FrameTimer::Mark::Worlds);
         // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
         m_platform->audio->advance(frameTimeSec);
 
@@ -877,8 +821,7 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Flush);
+        mark(timer, FrameTimer::Mark::Flush);
         // The passes draw one world's instances, camera, lights and sky as its last update left them.
         auto& shown = m_renderRequest ? *m_renderRequest : world();
         auto& instances = m_worlds.instances(shown);
@@ -922,8 +865,7 @@ auto Engine::run() -> int
             exitCode = exitFailure;
             break;
         }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Prepare);
+        mark(timer, FrameTimer::Mark::Prepare);
         std::expected<void, render_graph::Error> materials;
         auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
             m_lastFrameIndex = frame.frameIndex;
