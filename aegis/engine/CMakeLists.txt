@@ -42,6 +42,7 @@ target_link_libraries(
 target_sources(
     aegis-engine
     PRIVATE
+        args.cpp
         canvas_frames.cpp
         cook.cpp
         engine.cpp
