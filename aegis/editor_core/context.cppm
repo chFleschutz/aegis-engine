@@ -145,6 +145,14 @@ public:
     /// @brief Whether a rename was requested since; once.
     [[nodiscard]] auto takeRenameRequest() -> bool { return std::exchange(m_renameRequest, false); }
 
+    /// @brief Asks the UI Document panel to put the active control's row into its in-place rename (F2 while the inspector
+    ///        shows controls) at its next draw.
+    void requestControlRename() { m_controlRenameRequest = true; }
+    /// @brief Whether a control rename was requested and not taken yet.
+    [[nodiscard]] auto controlRenameRequested() const -> bool { return m_controlRenameRequest; }
+    /// @brief Whether a control rename was requested since; once.
+    [[nodiscard]] auto takeControlRenameRequest() -> bool { return std::exchange(m_controlRenameRequest, false); }
+
     /// @brief Asks the viewport to frame the selected entity with its camera (F, a double click on a hierarchy row) at its next draw.
     void requestFocus() { m_focusRequest = true; }
     /// @brief Whether a focus was requested since; once.
@@ -178,6 +186,7 @@ private:
     std::optional<std::uint64_t> m_uiDocumentRequest;
     std::optional<std::uint64_t> m_revealRequest;
     bool m_renameRequest{ false };
+    bool m_controlRenameRequest{ false };
     bool m_focusRequest{ false };
     bool m_rescanRequest{ false };
     std::uint64_t m_assetsVersion{ 0 };

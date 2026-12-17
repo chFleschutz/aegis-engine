@@ -10,11 +10,50 @@ module aegis.editor;
 import std;
 import aegis.editor.core;
 import aegis.reflect;
+import aegis.ui;
 import :theme;
 import :widgets;
 
 namespace aegis::editor
 {
+auto drawAnchorPresets(const std::optional<ui::Sides>& current) -> std::optional<ui::AnchorPreset>
+{
+    const float scale = theme::scale();
+    const float side = std::round(ImGui::GetFrameHeight() * 1.5f);
+    const float inset = std::round(5.0f * scale);                // From the button's edge to the parent's rectangle
+    const float mark = std::max(std::round(2.0f * scale), 1.0f); // Half the side of an anchored point
+    std::optional<ui::AnchorPreset> picked;
+    for (std::size_t i = 0; i < anchorPresets.size(); ++i)
+    {
+        const auto preset = anchorPresets[i];
+        const auto anchors = ui::presetAnchors(preset);
+        if (i % 5 != 0)
+            ImGui::SameLine();
+        ImGui::PushID(static_cast<int>(i));
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##preset", ImVec2{ side, side }))
+            picked = preset;
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::SetItemTooltip("%s", std::string{ anchorPresetName(preset) }.c_str());
+        ImGui::PopID();
+
+        // The button, the parent's rectangle in it, and the anchored part: a point, an edge or all of it
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 max{ min.x + side, min.y + side };
+        const bool lit = anchors == current;
+        drawList->AddRectFilled(min, max, theme::packed(hovered ? theme::bgFrameHover : theme::bgFrame), ImGui::GetStyle().FrameRounding);
+        if (lit)
+            drawList->AddRect(min, max, theme::packed(theme::accent), ImGui::GetStyle().FrameRounding, 0, scale);
+        const ImVec2 parentMin{ min.x + inset, min.y + inset };
+        const float size = side - 2.0f * inset;
+        drawList->AddRect(parentMin, ImVec2{ parentMin.x + size, parentMin.y + size }, theme::packed(theme::textMuted), 0.0f, 0, scale);
+        const ImVec2 markMin{ parentMin.x + anchors.left * size - mark, parentMin.y + anchors.top * size - mark };
+        const ImVec2 markMax{ parentMin.x + anchors.right * size + mark, parentMin.y + anchors.bottom * size + mark };
+        drawList->AddRectFilled(markMin, markMax, theme::packed(lit || hovered ? theme::accentHover : theme::accent));
+    }
+    return picked;
+}
+
 auto barButton(const char* label) -> bool
 {
     const ImGuiStyle& style = ImGui::GetStyle();

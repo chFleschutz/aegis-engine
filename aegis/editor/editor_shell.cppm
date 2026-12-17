@@ -33,8 +33,10 @@ export namespace aegis::editor
 ///        console next to stderr, and the user's preferences are read at startup and saved when they change
 ///        (`<config>/Aegis/editor.json`, none when headless). `--editor-panels all` opens every panel at startup but the floating ones,
 ///        `--editor-select <name>` selects the first entity of that name, `--editor-play` clicks Play after the first frame,
-///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped)
-///        and `--editor-fold` starts with the right column folded and the Inspector in the flyout.
+///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
+///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
+///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end).
+///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
 ///        The panels start docked in the layout of docs/editor.md (View > Reset Layout restores it), in the look of
 ///        `ui/theme.h` scaled by the monitor's content scale and the UI-scale preference; the menus and shortcuts
 ///        come from one ActionRegistry. The drawer panels (Content, Console, the debug panels) open in the drawer, a
@@ -65,8 +67,10 @@ public:
     /// @brief While the game has the input, the cursor on the viewport's image in the pixels of the view it shows
     ///        (Viewport::viewCursor); otherwise none, so the canvases get no pointer, as the game gets no input.
     [[nodiscard]] auto gameCursor() const -> std::optional<math::Float2> override;
-    /// @brief In play mode always; in edit mode while the viewport's "Show UI" is on.
-    [[nodiscard]] auto showsCanvases() const -> bool override;
+    /// @brief The visible canvases in play mode. In edit mode the canvas UI mode edits (Viewport::uiModeCanvas), even a
+    ///        hidden one, and no other; outside UI mode the visible canvases while the viewport's "Show UI" is on, and
+    ///        none while it is off.
+    [[nodiscard]] auto shownCanvases() const -> CanvasFilter override;
     /// @brief The viewport's view while it is open: the editor camera at the panel's settled size.
     [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
@@ -166,6 +170,11 @@ private:
     void startPlay(FrameContext& frame);
     /// @brief Destroys the play world. Not while the panels draw: play.toggle is deferred.
     void stopPlay(FrameContext& frame);
+    /// @brief --editor-edit-ui: asks to open the UI document at that path, whose UI mode follows as drawUi opens it;
+    ///        false, logging the failure, for a path that is no UI document of the project.
+    auto requestEditUi(FrameContext& frame) -> bool;
+    /// @brief --editor-edit-ui: whether the canvas UI mode edits has a laid out tree, as the canvases it draws have.
+    [[nodiscard]] auto uiModeCanvasLaidOut() const -> bool;
     /// @brief Selects the first entity created with that Name, or warns that there is none (--editor-select).
     void selectByName(std::string_view name);
     /// @brief Asks for this frame's updates: the edit world in edit mode, or the play world.
@@ -235,6 +244,9 @@ private:
     bool m_drawing{ false };                               // While drawUi draws the panels: no world may be swapped
     bool m_foldOnFirstFrame{ false };                      // --editor-fold
     std::unique_ptr<StatisticsCheck> m_statisticsCheck;    // --editor-check-stats
+    std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
+    std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
+    bool m_editUiFailed{ false };                          // Its failure was logged
     bool m_showTimings{ true };                            // Off with --editor-no-timings
     RollingAverage<20> m_gpuMs;                            // The frame graph's GPU time, which varies from frame to frame
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan

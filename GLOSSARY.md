@@ -571,6 +571,10 @@ _Avoid_: focusable, tab stop (for the mode itself)
 What a control did in response to input (`ControlEvent`): pressed, value changed or cancel, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
 _Avoid_: signal, callback, UI message
 
+**UI mode**:
+The editor viewport's state, in edit mode only, in which it edits the controls of one UI document on the canvas of the scene that shows it: a click picks a control instead of an entity, and dragging moves or resizes the selected controls by their offsets.
+_Avoid_: UI editor, layout mode, design view
+
 ### Tests
 
 **Device test**:

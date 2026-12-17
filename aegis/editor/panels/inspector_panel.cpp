@@ -818,7 +818,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
     std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select,
-    const std::function<void(std::uint64_t document)>& openDocument)
+    const std::function<void(std::uint64_t document)>& openDocument, const std::function<void(const std::string& group)>& groupHeader)
 {
     // A field that means nothing for one of the edited objects (a sphere Collider's half extents) has no row
     auto rows = drawOrder(propertyRows(type));
@@ -864,6 +864,8 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
                 ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
                 ImGui::SeparatorText(row.group.c_str());
                 ImGui::PopStyleColor();
+                if (groupHeader)
+                    groupHeader(row.group);
             }
             else if (i > 0)
             {
@@ -1185,7 +1187,7 @@ private:
         if (!activeControl)
         {
             (void)editor.takeRenameRequest(); // No name to edit
-            drawCenteredHint("Select a control in the UI Document panel");
+            drawCenteredHint("Select a control in the UI Document panel or, in UI mode, the viewport");
             return;
         }
         // The selected controls that exist, the active one first: the reference for the values shown
@@ -1228,8 +1230,285 @@ private:
             if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, widgetActive); !written)
                 log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
         };
-        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive);
+        // The Layout group's anchor presets, above its anchor fields
+        const auto groupHeader = [&](const std::string& group) {
+            if (group == "Layout")
+                drawAnchorsButton(*document, *activeControl, editor, frame);
+        };
+        drawPropertyGrid(*type, objects.front(), false, projectDatabase(frame.assets), edit, [&] { editor.undoStack().seal(); }, {}, mixed, inactive, nullptr, {}, {}, groupHeader);
+        if (controls.size() == 1) // Override sets of several controls differ: they are edited one control at a time
+            drawThemeOverrides(*document, *activeControl, editor, frame);
         ImGui::PopID();
+    }
+
+    // The active control's own theme overrides (ui::Control::themeOverrides), one state at a time: a row per property the
+    // state sets, with a menu that removes it, a style box's fields under its row, and the Add Override menu with the
+    // names the themes have for the control's type. Each change is one ControlThemeEdit of the whole set; a drag extends
+    // one. The edit is recorded after the rows are drawn, since it replaces the maps they read.
+    void drawThemeOverrides(const EditedUiDocument& document, const ui::Control& control, EditorContext& editor, FrameContext& frame)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
+        ImGui::SeparatorText("Theme Overrides");
+        ImGui::PopStyleColor();
+        ImGui::PushID("##themeOverrides");
+
+        // The state picker, each state with the number of properties it sets
+        const auto setCount = [&control](ui::ControlState state) { return setThemeOverrides(control.themeOverrides()[state]).size(); };
+        const auto stateLabel = [&](ui::ControlState state) {
+            const auto count = setCount(state);
+            return count == 0 ? std::string{ controlStateName(state) } : std::format("{} ({})", controlStateName(state), count);
+        };
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("State");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##state", stateLabel(m_themeState).c_str()))
+        {
+            for (const auto state : controlStates)
+            {
+                if (ImGui::Selectable(stateLabel(state).c_str(), state == m_themeState))
+                    m_themeState = state;
+                if (state == m_themeState)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("The state whose overrides are shown; a state without one takes the Normal state's");
+        const auto state = m_themeState;
+        if (state == ui::ControlState::Hover || state == ui::ControlState::Pressed || state == ui::ControlState::Focused)
+            drawHint("Canvases take no input in edit mode: the viewport doesn't show this state.");
+        else if (state == ui::ControlState::Disabled && !control.disabled())
+            drawHint("The viewport shows this state while the control's Disabled field is set.");
+
+        std::optional<ui::ThemeStates> changed; // The new set, recorded after the rows
+        bool continuous = false;
+        bool released = false;
+        const auto change = [&](ui::ThemeStates overrides) {
+            changed = std::move(overrides);
+            continuous = ImGui::IsItemActive();
+        };
+        const auto& database = projectDatabase(frame.assets);
+        const ui::ThemeProperties& properties = control.themeOverrides()[state];
+        const auto set = setThemeOverrides(properties);
+        if (set.empty())
+            ImGui::TextDisabled("This state sets no property: the control's themes give them all.");
+        else if (ImGui::BeginTable("##overrides", 3, ImGuiTableFlags_SizingStretchProp))
+        {
+            ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelMaxShare * ImGui::GetContentRegionAvail().x);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Menu", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+            for (const auto& property : set)
+            {
+                ImGui::PushID(static_cast<int>(property.kind));
+                ImGui::PushID(property.name.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                const std::string label = themeOverrideLabel(property);
+                ImGui::TextUnformatted(label.c_str());
+                if (!property.name.empty())
+                    ImGui::SetItemTooltip("%s", property.name.c_str());
+
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                const ui::StyleBox* box = property.kind == ThemeOverrideKind::StyleBox ? &properties.styleBoxes.at(property.name) : nullptr;
+                if (box)
+                {
+                    // The kind of box: a change starts the other kind afresh, keeping the content margins
+                    const bool textured = std::holds_alternative<ui::TextureStyleBox>(*box);
+                    if (ImGui::BeginCombo("##kind", textured ? "Texture" : "Flat"))
+                    {
+                        for (const bool kind : { false, true })
+                        {
+                            if (ImGui::Selectable(kind ? "Texture" : "Flat", kind == textured) && kind != textured)
+                            {
+                                auto overrides = control.themeOverrides();
+                                overrides[state].styleBoxes[property.name] = withStyleBoxKind(*box, kind);
+                                change(std::move(overrides));
+                                continuous = false;
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::SetItemTooltip("Flat: a rounded rectangle with a border and a shadow. Texture: a nine-slice texture.");
+                }
+                else if (const auto* field = themeValueField(property.kind))
+                {
+                    const auto row = propertyRow(*field);
+                    const auto value = themeOverrideValue(properties, property);
+                    if (const auto edited = value ? drawPropertyValue(themeValueType(), row, *value, database, true) : std::nullopt)
+                    {
+                        auto overrides = control.themeOverrides();
+                        if (setThemeOverrideValue(overrides[state], property, *edited))
+                            change(std::move(overrides));
+                    }
+                    released |= ImGui::IsItemDeactivated();
+                }
+
+                ImGui::TableNextColumn();
+                if (theme::iconButton(theme::icons::rowMenu, "##menu"))
+                    ImGui::OpenPopup("##row");
+                if (ImGui::BeginPopup("##row"))
+                {
+                    if (ImGui::MenuItem("Remove"))
+                    {
+                        change(withoutThemeOverride(control.themeOverrides(), state, property));
+                        continuous = false;
+                    }
+                    ImGui::EndPopup();
+                }
+                if (box)
+                    released |= drawStyleBoxFields(control, state, property.name, *box, database, change);
+                ImGui::PopID();
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        drawAddOverride(control, state, frame, change);
+        ImGui::PopID();
+
+        if (changed)
+        {
+            if (auto edited = editControlTheme(editWorld(editor, frame), editor.undoStack(), document.asset(), control.id(), std::move(*changed), continuous); !edited)
+                log::warn("Cannot set the theme overrides of '{}' in '{}': {}", control.name(), document.fileName(), describe(edited.error()));
+        }
+        if (released)
+            editor.undoStack().seal();
+    }
+
+    // A style box override's fields, a row each under its row, through the registered type of its kind. An edit writes a
+    // copy of the overrides with 'change'. Whether a field's widget was let go.
+    template<class Change>
+    static auto drawStyleBoxFields(const ui::Control& control, ui::ControlState state, const std::string& name, const ui::StyleBox& box,
+        const assets::AssetDatabase& database, const Change& change) -> bool
+    {
+        const bool textured = std::holds_alternative<ui::TextureStyleBox>(box);
+        const reflect::TypeInfo& type = textured ? textureStyleBoxType() : flatStyleBoxType();
+        const void* object = std::visit([](const auto& kind) -> const void* { return &kind; }, box);
+        bool released = false;
+        for (const auto& field : type.fields)
+        {
+            ImGui::PushID(field.name.c_str());
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Indent();
+            ImGui::AlignTextToFramePadding();
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::textDim);
+            const auto row = propertyRow(field);
+            ImGui::TextUnformatted(row.label.c_str());
+            ImGui::PopStyleColor();
+            if (!field.meta.tooltip.empty())
+                ImGui::SetItemTooltip("%s", field.meta.tooltip.c_str());
+            ImGui::Unindent();
+
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (const auto edited = drawPropertyValue(type, row, field.getter(object), database, true))
+            {
+                auto overrides = control.themeOverrides();
+                auto& copy = overrides[state].styleBoxes.at(name);
+                void* target = std::visit([](auto& kind) -> void* { return &kind; }, copy);
+                if (auto written = field.setter(target, *edited); written)
+                    change(std::move(overrides));
+            }
+            released |= ImGui::IsItemDeactivated();
+            ImGui::TableNextColumn();
+            ImGui::PopID();
+        }
+        return released;
+    }
+
+    // The Add Override button and its menu: what addableThemeOverrides offers for the state, by kind. A property added
+    // starts at the value the control gets now.
+    template<class Change>
+    void drawAddOverride(const ui::Control& control, ui::ControlState state, FrameContext& frame, const Change& change)
+    {
+        ImGui::Spacing();
+        const std::string label = std::format("{} Add Override", theme::icons::create);
+        if (ImGui::Button(label.c_str(), ImVec2{ -FLT_MIN, 0.0f }))
+            ImGui::OpenPopup("##addOverride");
+        ImGui::SetNextWindowSizeConstraints(ImVec2{ ImGui::GetItemRectSize().x, 0.0f }, ImVec2{ FLT_MAX, ImGui::GetTextLineHeightWithSpacing() * 20.0f });
+        ImGui::SetNextWindowPos(ImVec2{ ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y }, ImGuiCond_Appearing); // Under the button, as wide as it
+        if (!ImGui::BeginPopup("##addOverride"))
+            return;
+
+        // The control's nearest theme that is loaded: the edited tree's references have no slots, so they are looked up,
+        // and held until the menu opens again, so a theme no canvas holds stays loaded for the next time
+        std::vector<assets::AssetRef<ui::Theme>> held;
+        const auto ready = [&](const assets::AssetRef<ui::Theme>& theme) -> const ui::Theme* {
+            held.push_back(frame.assets.request<ui::Theme>(theme.id()));
+            return held.back().get();
+        };
+        const ui::Theme* nearest = nearestReadyTheme(control, ready);
+        if (!nearest && std::ranges::any_of(held, [](const auto& theme) { return theme.get() == nullptr; }))
+            ImGui::TextDisabled("Loading the control's theme...");
+        m_heldThemes = std::move(held);
+        const auto addable = addableThemeOverrides(control, nearest, state);
+        std::optional<ThemeOverrideKind> heading;
+        for (const auto& property : addable)
+        {
+            const auto group = property.kind == ThemeOverrideKind::FontSize ? ThemeOverrideKind::Font : property.kind;
+            if (heading != group)
+            {
+                heading = group;
+                ImGui::SeparatorText(group == ThemeOverrideKind::Color ? "Colors" : group == ThemeOverrideKind::Constant ? "Constants"
+                                                                                : group == ThemeOverrideKind::StyleBox   ? "Style Boxes"
+                                                                                                                         : "Font");
+            }
+            ImGui::PushID(static_cast<int>(property.kind));
+            const std::string item = themeOverrideLabel(property);
+            if (ImGui::Selectable(item.c_str()))
+                change(withThemeOverride(control, nearest, state, property));
+            if (!property.name.empty())
+                ImGui::SetItemTooltip("%s", property.name.c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
+    }
+
+    // A dimmed, wrapped note under the state picker.
+    static void drawHint(const char* text)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, theme::textMuted);
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+    }
+
+    ui::ControlState m_themeState{ ui::ControlState::Normal }; // The state the Theme Overrides section shows
+    std::vector<assets::AssetRef<ui::Theme>> m_heldThemes;     // The themes the Add Override menu last looked up
+
+    // The Anchors button and its popup: an anchor preset for the selected roots that no container places
+    // (draggedControls). Each keeps the rectangle a canvas of the edit world shows it at; for a document no canvas shows
+    // (or a canvas not laid out), the offsets stay.
+    static void drawAnchorsButton(const EditedUiDocument& document, const ui::Control& active, EditorContext& editor, FrameContext& frame)
+    {
+        const auto controls = draggedControls(document.tree(), editor.controlSelection());
+        ImGui::BeginDisabled(controls.empty());
+        const std::string label = std::format("{} Anchors", theme::icons::anchors);
+        if (ImGui::Button(label.c_str()))
+            ImGui::OpenPopup("##anchorPresets");
+        ImGui::EndDisabled();
+        if (controls.empty())
+            ImGui::SetItemTooltip("The root and a container's children are not placed by their anchors");
+        else
+            ImGui::SetItemTooltip("Give the selected controls an anchor preset, keeping them where a canvas shows them (or their offsets, where none does)");
+        if (!ImGui::BeginPopup("##anchorPresets"))
+            return;
+        if (controls.empty())
+        {
+            ImGui::CloseCurrentPopup(); // The selection changed under it
+            ImGui::EndPopup();
+            return;
+        }
+        if (const auto preset = drawAnchorPresets(active.anchors()))
+        {
+            // A canvas that doesn't show the document's edits yet (published at the end of the frame) keeps the offsets
+            const auto shown = document.unpublished() ? FindShownRect{} : shownRectsOnCanvas(editor, document.asset());
+            if (auto anchored = anchorControls(editWorld(editor, frame), editor.undoStack(), document.asset(), controls, *preset, shown); !anchored)
+                log::warn("Cannot anchor the controls in '{}': {}", document.fileName(), describe(anchored.error()));
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     // "N controls" in the read-only name field, and the type whose fields the grid shows.

@@ -21,4 +21,8 @@ aegis_add_game(
     PROJECT project
     SCENES scenes/smoke.scene
     EDITOR_SELECT "Pulsing Light" # A point light with a script: its Inspector shows both
+    EDITOR_UI
+        scenes/gameplay.scene
+        ui/hud.ui
+        ui/pause.ui # The HUD's and the pause menu's controls in UI mode
 )

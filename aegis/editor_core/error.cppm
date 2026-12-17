@@ -2,6 +2,7 @@ export module aegis.editor.core:error;
 import std;
 import aegis.reflect;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 
 export namespace aegis::editor
@@ -30,6 +31,9 @@ enum class ErrorCode
     MissingDocument,    // A UI document an edit names is not open in the editor (EditedUiDocuments)
     MissingControl,     // A control an edit names by its control ID is not in its UI document
     InvalidName,        // A control name that is empty, has a '/' or is a sibling's (checkControlName)
+    RootControl,        // The root control of a UI document, which can't be deleted, duplicated or moved
+    TakenControlId,     // A control ID an edit restores is zero or in its UI document already
+    UiFailed,           // The control tree refused a change, or a control could not be created; the cause is in Error::ui
 };
 
 struct Error
@@ -39,6 +43,7 @@ struct Error
     std::optional<serialize::Error> serialize;      // Set when a scene capture, instantiation or file write is the cause
     std::optional<reflect::Error> reflect;          // Set when the type registry is the cause
     std::optional<world::HierarchyError> hierarchy; // Set when the hierarchy is the cause
+    std::optional<ui::Error> ui;                    // Set when a control tree or the control factory is the cause
     std::string assets;                             // The asset library's error text, until it returns a typed error (#342)
 };
 
@@ -63,6 +68,12 @@ struct Error
 [[nodiscard]] inline auto makeError(world::HierarchyError cause, std::string message) -> std::unexpected<Error>
 {
     return std::unexpected{ Error{ .code = ErrorCode::HierarchyFailed, .message = std::move(message), .hierarchy = cause } };
+}
+
+/// @brief Wraps a refusal of a control tree or the control factory; the code is ErrorCode::UiFailed.
+[[nodiscard]] inline auto makeError(const ui::Error& cause, std::string message) -> std::unexpected<Error>
+{
+    return std::unexpected{ Error{ .code = ErrorCode::UiFailed, .message = std::move(message), .ui = cause } };
 }
 
 /// @brief Wraps the asset library's error text; the code is ErrorCode::AssetFailed.

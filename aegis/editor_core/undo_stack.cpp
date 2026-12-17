@@ -10,8 +10,8 @@ namespace aegis::editor
 {
 namespace
 {
-// Field, component, override, rename, material, control field and control rename edits merge while continuous; they
-// have an 'open' flag and a target.
+// Field, component, override, rename, material, control field, control rename and control theme edits merge while
+// continuous; they have an 'open' flag and a target.
 template<class T>
 concept Mergeable = requires(T edit) {
     { edit.open } -> std::convertible_to<bool>;
@@ -42,6 +42,10 @@ void extendWith(ControlFieldEdit& edit, ControlFieldEdit&& next)
 void extendWith(ControlRenameEdit& edit, ControlRenameEdit&& next)
 {
     edit.newName = std::move(next.newName);
+}
+void extendWith(ControlThemeEdit& edit, ControlThemeEdit&& next)
+{
+    edit.newOverrides = std::move(next.newOverrides);
 }
 void extendWith(OverrideEdit& edit, OverrideEdit&& next)
 {
@@ -100,6 +104,8 @@ auto changesNothing(const Edit& edit) -> bool
         return sameValue(controlField->oldValue, controlField->newValue);
     if (const auto* controlRename = std::get_if<ControlRenameEdit>(&edit))
         return controlRename->oldName == controlRename->newName;
+    if (const auto* controlTheme = std::get_if<ControlThemeEdit>(&edit))
+        return controlTheme->oldOverrides == controlTheme->newOverrides;
     if (const auto* move = std::get_if<MoveEdit>(&edit))
         return move->oldPlace.parent == move->newPlace.parent && (!move->newPlace.parent || move->oldPlace.index == move->newPlace.index);
     return false;
