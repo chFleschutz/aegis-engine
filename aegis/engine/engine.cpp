@@ -104,14 +104,26 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     if (!created)
         return std::unexpected{ std::format("failed to create the IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    return [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
-        auto cube = ibl->cubeFromEquirectangular(equirect);
-        if (!cube)
-            return std::unexpected{ render_graph::describe(cube.error()) };
-        auto environment = ibl->environmentFrom(std::move(*cube));
-        if (!environment)
-            return std::unexpected{ render_graph::describe(environment.error()) };
-        return std::move(*environment);
+    return [ibl](std::shared_ptr<const assets::Texture> equirect) -> std::expected<EnvironmentBake, std::string> {
+        auto bake = ibl->bake(std::move(equirect));
+        if (!bake)
+            return std::unexpected{ render_graph::describe(bake.error()) };
+        // The pipelines outlive the bake that runs them: it goes first, waiting for the GPU if it is not done
+        struct Baking
+        {
+            std::shared_ptr<render_passes::Ibl> ibl;
+            render_passes::PendingBake bake;
+        };
+        auto baking = std::make_shared<Baking>(Baking{ .ibl = ibl, .bake = std::move(*bake) });
+        return EnvironmentBake{
+            .done = [baking] { return baking->bake.done(); },
+            .take = [baking]() -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
+                auto environment = baking->bake.take();
+                if (!environment)
+                    return std::unexpected{ render_graph::describe(environment.error()) };
+                return std::move(*environment);
+            },
+        };
     };
 }
 

@@ -486,7 +486,9 @@ they hold.
   of `Environment`.
 - Environment baking needs the GPU (`render_passes::Ibl`). The engine hands it to the GPU assets as
   `GpuAssetsDesc::bakeEnvironment`, so loading assets doesn't link the render passes. It stays at
-  load time for now and can move into the editor's import later; the type doesn't change.
+  load time for now and can move into the editor's import later; the type doesn't change. The baked
+  maps are not cached: every load bakes again, without the CPU waiting for it (#783, under *Upload
+  budget* below).
 
 **Not assets:** the project file, save games and editor settings (user data), engine shaders (built
 from `shaders/`), C++ scripts (attached by registered name).
@@ -617,6 +619,16 @@ slot; a **request** returns at once and the asset is **published** into its slot
     together. The first upload of an update goes whatever its size and time: a part larger than the budget uploads
     whole, and is logged at info. `load` and `waitForAssets()` ignore both limits, so headless runs and reference
     images are the same on every machine.
+  - *GPU work (#783):* an upload that waits for the GPU says so with `AssetUpload::ready`, and `update()` skips it,
+    as one that waits for other assets, until it is ready. An environment's one part (its stage step) creates the
+    equirectangular texture and starts the bake (`render_passes::Ibl::bake`: the cube, its mips, the irradiance and
+    the prefiltered maps in one command buffer, one submit through `render_graph::submitPending`), and the environment
+    publishes in the first update after the GPU is done; meanwhile its `Sky` is lit by the default environment. The
+    budget doesn't count the bake, only the equirectangular texture's bytes. Waiting for its bake, the request stays
+    `Staging` and takes room among the loads in flight, which bounds the textures held by bakes in flight; it waits for
+    no queued request, so the room it holds cannot keep its bake from finishing. A load, a reload and `waitForAssets()`
+    run the upload at once, which starts the bake if no update did and waits for it. A request dropped while its bake
+    runs waits for it as it goes (at most one bake's GPU time).
   - *Worker threads:* the engine's `core::JobSystem` has one worker fewer than `core::defaultJobThreads()` (at least
     one), so the main thread keeps a core while a load runs (#784).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
