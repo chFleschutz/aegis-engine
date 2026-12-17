@@ -546,6 +546,9 @@ tokens, not this structure.
   slim line apart: the frame rate, the CPU time (the frame less the time the renderer waited for the GPU and the
   display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes; each
   in a slot as wide as its widest usual value, in tabular digits, so nothing moves as they change.
+  Left of them, while asset requests are in flight (`AssetLibrary::jobsInFlight`, those held back included), a spinner
+  and "Loading N assets" ([#787]), its tooltip the count of Pending slots; nothing once the last one publishes. Loads
+  report no progress and aren't cancellable, so it has neither.
 - **Full viewport** ([#323]): F11, the menu bar's button left of the scene name (Lucide `maximize-2`) or View →
   Full Viewport give the viewport the whole window. The menu bar, the status bar and every panel are hidden, and the
   viewport keeps its toolbar, icons and gizmo. A small bar centered at its top holds Play, Pause and Step and the
@@ -776,6 +779,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [#676]: https://github.com/chFleschutz/aegis-engine/issues/676
+[#787]: https://github.com/chFleschutz/aegis-engine/issues/787
 [#792]: https://github.com/chFleschutz/aegis-engine/issues/792
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
