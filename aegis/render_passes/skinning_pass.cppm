@@ -1,6 +1,6 @@
 export module aegis.render_passes:skinning_pass;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :pipeline_library;
 import aegis.assets;
 import aegis.math;

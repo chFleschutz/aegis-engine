@@ -3,7 +3,7 @@
 import std;
 import aegis.assets;
 import aegis.math;
-import aegis.render_passes;
+import aegis.render_passes.scene;
 
 // A skinned instance's joint palette and its bounds, from the joint matrices of a pose. The skeleton is a chain of two
 // joints along +y, its root one metre up and its tip one metre above: each joint's inverse bind matrix undoes its

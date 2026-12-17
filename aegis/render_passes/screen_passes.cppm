@@ -1,6 +1,6 @@
 export module aegis.render_passes:screen_passes;
 import std;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_types;
 import :names;
 import :pipeline_library;

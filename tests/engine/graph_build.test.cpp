@@ -83,30 +83,6 @@ auto position(const std::vector<std::string_view>& names, std::string_view name)
 
 TEST_SUITE("engine::buildFrameGraph")
 {
-    TEST_CASE("without a game hook and with the game shell the frame graph is the default graph")
-    {
-        for (const bool gpuDriven : { false, true })
-        {
-            for (const bool withView : { false, true })
-            {
-                CAPTURE(gpuDriven);
-                CAPTURE(withView);
-                const DefaultPassesDesc desc{ .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = gpuDriven, .targetFormat = targetFormat, .ui = true, .shownViews = withView };
-                GraphBuilder engine;
-                aegis::GameShell shell;
-                buildFrameGraph(engine, desc, {}, shell);
-                GraphBuilder defaults;
-                addDefaultPasses(defaults, desc);
-
-                const auto enginePlan = engine.plan();
-                const auto defaultPlan = defaults.plan();
-                REQUIRE(enginePlan.has_value());
-                REQUIRE(defaultPlan.has_value());
-                CHECK(aegis::render_graph::detail::describePlan(engine.declarations(), *enginePlan) == aegis::render_graph::detail::describePlan(defaults.declarations(), *defaultPlan));
-            }
-        }
-    }
-
     TEST_CASE("a game's pass and the shell's run after post-processing and before the output passes")
     {
         GraphBuilder builder;

@@ -55,6 +55,11 @@ struct AppDesc
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
     std::string screenshot;
+    /// @brief run() waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup, so
+    ///        the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
+    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
+    ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
+    bool waitForStartupAssets{ false };
     /// @brief With a shell's views: the screenshot shows each view's target only, not the window's whole frame
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,
     ///        named after the view (`shot-Play.png` for `shot.png`).
@@ -107,7 +112,7 @@ inline constexpr int exitUsage{ 2 };
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
 ///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
-///        without --frames stops after 600 frames.
+///        without --frames stops after 600 frames, and waits for its startup assets (AppDesc::waitForStartupAssets).
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
 
 /// @brief The same for main's argc and argv.
@@ -141,18 +146,26 @@ class Engine;
 /// @brief Which input a shell keeps from the game this frame (its UI has it).
 struct InputCapture
 {
-    bool keyboard{ false };
+    bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
     bool mouse{ false };
+    std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
 };
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
-///        they last took input ('canvases'), the pointer as the mouse.
+///        they last took input ('canvases'), the pointer as the mouse. The keys a canvas with the focus reads become
+///        their platform keys: Tab with both Shift keys, Enter with KeyPadEnter, Space, Left and Right.
 [[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
 /// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'. Tab, Left and Right
 ///        count as pressed when they went down or repeated this frame, so holding them keeps moving the focus or a
 ///        Slider; Enter, Space and Escape only when they went down.
 [[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame;
+
+/// @brief The order the engine lays each canvas's tree out on the main views of 'views': the indices of views() of kind
+///        Main in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
+///        keeps are those of the view laid out last, which input reads (routeCanvasInput): the game view's. An empty
+///        'gameView', or one the plan lacks, keeps the plan's order.
+[[nodiscard]] auto canvasLayoutOrder(const render_passes::ViewPlan& views, std::string_view gameView) -> std::vector<std::uint32_t>;
 
 /// @brief What a shell renders the world through instead of the window: a camera, and a target of its own size.
 struct RenderView
@@ -237,6 +250,11 @@ public:
     ///        maxShadowCascades layers. Call once the frame scene is built and before the graph is prepared.
     [[nodiscard]] auto followLight(const std::optional<render_passes::FrameScene::DirectionalLight>& light)
         -> std::expected<void, EngineError>;
+    /// @brief Sizes "ShadowAtlas" for 'scene', whose shadow views have their cameras (render_passes::shadowAtlasSize),
+    ///        if that changed since the last frame: waits for the frames in flight and recreates that texture alone,
+    ///        keeping the graph and its passes. A new graph starts with it at shadowAtlasExtent. Call once the frame
+    ///        scene is built and before the graph is prepared.
+    [[nodiscard]] auto followShadowAtlas(const render_passes::FrameScene& scene) -> std::expected<void, EngineError>;
     /// @brief Follows the renderer's resized target, unless the graph renders into views of its own. The renderer
     ///        waited for the frames in flight.
     [[nodiscard]] auto targetResized() -> std::expected<void, EngineError>;
@@ -289,6 +307,8 @@ private:
     render_passes::ViewPlan m_viewPlan;
     // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
     render_passes::ShadowMapSize m_shadowMapSize;
+    // The extent of "ShadowAtlas", which followShadowAtlas gives the frame's spot and point shadow views'.
+    rhi::Extent2D m_shadowAtlasExtent{ render_passes::shadowAtlasExtent };
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
@@ -401,12 +421,9 @@ struct CanvasPassSources
     ui::GlyphAtlasImages& atlases;
 };
 
-/// @brief Declares the frame graph's passes in the engine's order: the passes the views share
-///        (render_passes::addSharedPasses); for each view of desc.views in its declaration order (the shadow views
-///        first), in its scope, for a main view render_passes::addDirectionalShadowMapPass if it has shadow views, then
-///        the game's ('game', or render_passes::addScenePasses if it is empty), with 'canvases' a ui::CanvasPass drawing
-///        the view's canvases, and the shell's (Shell::buildGraph), and for a shadow view the engine's
-///        (render_passes::addShadowPasses); then the output passes (render_passes::addOutputPasses).
+/// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
+///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then with 'canvases' a
+///        ui::CanvasPass drawing the view's canvases, then the shell's (Shell::buildGraph).
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
@@ -477,8 +494,8 @@ public:
     ///        components (world::registerComponent) and scripts (scripting::registerScript) here before loadScene.
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
-    /// @brief Starts the shell, builds the frame graph (buildFrameGraph) and runs until the window closes or
-    ///        AppDesc::frames have rendered.
+    /// @brief Starts the shell, waits for the startup assets with AppDesc::waitForStartupAssets, builds the frame graph
+    ///        (buildFrameGraph) and runs until the window closes or AppDesc::frames have rendered.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
     [[nodiscard]] auto run() -> int;
@@ -527,10 +544,10 @@ public:
     ///        and scripts the file gives them. Register the game's types first (types()). It returns once the entities
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
-    ///        published (serialize::PendingInstance). A headless run calls waitForAssets() after it, so its frames
-    ///        see every asset and entity. The world begins with its next update. Once the scene's assets are requested,
-    ///        the assets nothing holds any more are released (AssetLibrary::collect): what only the old scene used, so
-    ///        what both use stays loaded.
+    ///        published (serialize::PendingInstance). A headless game run waits for them before its first frame
+    ///        (AppDesc::waitForStartupAssets), so its frames see every asset and entity. The world begins with its next
+    ///        update. Once the scene's assets are requested, the assets nothing holds any more are released
+    ///        (AssetLibrary::collect): what only the old scene used, so what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
@@ -557,8 +574,9 @@ public:
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
-    ///        pending get their entities (serialize::placePendingInstances). What a headless run calls after loading
-    ///        its scene, so its first frame sees the whole scene.
+    ///        pending get their entities (serialize::placePendingInstances). What run() calls before the first frame
+    ///        with AppDesc::waitForStartupAssets, and a test after loading its scene, so the first frame sees the whole
+    ///        scene.
     void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
@@ -590,6 +608,10 @@ public:
     /// @brief The last frame's image of the view 'name' (FrameContext::views) as RGBA8 rows, its "Final" rounded,
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
     [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>;
+    /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
+    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
+    ///        the first, which has none to read yet; headless only.
+    [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
 
     /// @brief Replaces the shell (GameShell by default), such as with the editor (editor::EditorShell). Call it
     ///        before run().
@@ -604,8 +626,9 @@ public:
     [[nodiscard]] auto headless() const -> bool { return !m_platform->window; }
 
     /// @brief The input every world's scripts read when headless: the project's input map, and nothing down until a
-    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). Null
-    ///        with a window, whose input comes from the platform.
+    ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). The
+    ///        canvases take their input from it too, with no cursor, and keep what they consume from the scripts as
+    ///        with a window. Null with a window, whose input comes from the platform.
     [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
 
 private:
@@ -661,6 +684,9 @@ private:
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
     ///        without a camera of its own, or the window.
     [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;
+    /// @brief The shell's view target that shows the game (gameViewExtent's); null without views of the shell's own,
+    ///        when the one main view shows it, onto the window.
+    [[nodiscard]] auto gameViewTarget(const std::vector<RenderView>& views) const -> const ViewTarget*;
     /// @brief Gives every world's main camera the aspect of what it renders into (gameViewExtent).
     void updateCameraAspect(const std::vector<RenderView>& views);
     /// @brief This frame's scene of the world 'shown': the main camera's view, or one per view the graph renders,
@@ -671,12 +697,17 @@ private:
     /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
     ///        render, and ends the frame.
     void runShell(float deltaSeconds);
-    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed. Not headless.
+    /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
+    [[nodiscard]] auto inputState() const -> const platform::InputState&;
+    /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
+    void setCaptured(const InputCapture& capture);
+    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed.
     void captureInput();
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
-    ///        frame feedCanvasInput gave, or else one from the platform's input and the shell's gameCursor, in the
-    ///        view that shows the game ('views', as updateCameraAspect picks it). A frame from the platform's input
-    ///        captures what the canvases consume once they routed it, before the world's scripts update.
+    ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
+    ///        checks applied) and the shell's gameCursor, in the view that shows the game ('views', as
+    ///        updateCameraAspect picks it). A frame from that input captures what the canvases consume once they
+    ///        routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);

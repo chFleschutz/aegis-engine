@@ -136,9 +136,13 @@ auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::Inp
             own.keysPressed = ui::InputKey::None;
             own.shiftDown = false;
         }
+        own.keysPressed &= ~result.keysConsumed;
+        if (core::hasFlag(result.keysConsumed, ui::InputKey::Tab))
+            own.shiftDown = false;
         const auto handled = canvas->tree->handleInput(own);
         result.pointerConsumed = result.pointerConsumed || handled.pointerConsumed;
         result.keyboardConsumed = result.keyboardConsumed || handled.keyboardConsumed;
+        result.keysConsumed |= handled.keysConsumed;
         for (const auto& event : handled.events)
             result.events.push_back(canvasEvent(*canvas, event));
     }
@@ -253,7 +257,7 @@ void UiCanvasSystem::routeInput(world::Registry& registry)
     auto routed = routeCanvasInput(canvases, m_input->frame, m_input->viewSize);
     for (auto& event : routed.events)
         std::visit([&registry](auto& each) { registry.events().emit(std::move(each)); }, event);
-    m_input->consumed = { .pointerConsumed = routed.pointerConsumed, .keyboardConsumed = routed.keyboardConsumed };
+    m_input->consumed = { .pointerConsumed = routed.pointerConsumed, .keyboardConsumed = routed.keyboardConsumed, .keysConsumed = routed.keysConsumed };
     m_input->target = nullptr;
     if (m_input->routed)
         m_input->routed();

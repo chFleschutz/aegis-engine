@@ -31,9 +31,10 @@ auto hits(const Candidate& candidate, math::Float2 point) -> bool
     return contains(candidate.control->rect(), point) && (!candidate.clip || contains(*candidate.clip, point));
 }
 
-auto canFocus(const Control& control) -> bool
+// Whether Tab may move the focus to the control
+auto tabStop(const Control& control) -> bool
 {
-    return control.focusable() && !control.disabled();
+    return control.focusMode() == FocusMode::All && !control.disabled();
 }
 }
 
@@ -59,7 +60,7 @@ public:
             control.m_pressed = false;
             control.m_focused = false;
         }
-        if (control.m_focused && (focused || !control.focusable()))
+        if (control.m_focused && (focused || control.focusMode() == FocusMode::None))
             control.m_focused = false;
         if (control.m_focused)
             focused = &control;
@@ -153,7 +154,8 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
                 pressed = hit;
                 pressed->m_pressed = true;
                 captured = true;
-                setFocus(canFocus(*hit) ? hit : nullptr);
+                if (hit->focusMode() != FocusMode::None)
+                    setFocus(hit);
                 hit->pointerPressed(*frame.cursor, events);
             }
             else
@@ -180,10 +182,12 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
     // The keyboard
     if (core::hasFlag(frame.keysPressed, InputKey::Tab))
     {
+        // The tab stops, and the focused control where it sits among them when it is none (focus mode Click), so
+        // Tab moves on from there
         std::vector<Control*> order;
         for (const Candidate& candidate : walk.candidates)
         {
-            if (canFocus(*candidate.control))
+            if (tabStop(*candidate.control) || candidate.control == focused)
                 order.push_back(candidate.control);
         }
         if (!order.empty())
@@ -207,9 +211,17 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
                 focused->keyPressed(key, events);
         }
     }
-    if (core::hasFlag(frame.keysPressed, InputKey::Escape) && (m_modal || focused))
-        events.push_back(ControlEvent{ .control = m_root->id(), .kind = ControlEventKind::Cancel });
-    result.keyboardConsumed = m_modal || focused != nullptr;
+    if (core::hasFlag(frame.keysPressed, InputKey::Escape))
+    {
+        // A modal tree cancels; a HUD lets go of the focus and leaves Escape to the game (its pause, say)
+        if (m_modal)
+            events.push_back(ControlEvent{ .control = m_root->id(), .kind = ControlEventKind::Cancel });
+        else
+            setFocus(nullptr);
+    }
+    result.keyboardConsumed = m_modal;
+    if (focused)
+        result.keysConsumed = InputKey::Tab | InputKey::Enter | InputKey::Space | InputKey::Left | InputKey::Right;
     return result;
 }
 }

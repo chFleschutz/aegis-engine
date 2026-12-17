@@ -62,6 +62,31 @@ auto compareToReference(const Options& options, std::span<const std::byte> pixel
         options.compare, differing, options.tolerance, maxDelta, note) };
 }
 
+auto compareImage(const Options& options) -> int
+{
+    int width{ 0 };
+    int height{ 0 };
+    int channels{ 0 };
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image{
+        stbi_load(options.image.c_str(), &width, &height, &channels, 4), &stbi_image_free
+    };
+    if (!image)
+    {
+        std::println("Failed to read the image '{}'", options.image);
+        return 1;
+    }
+    // The diff image goes next to the compared one, as it goes next to --screenshot for a frame
+    Options compared = options;
+    compared.screenshot = options.image;
+    const auto pixels = std::as_bytes(std::span{ image.get(), static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4 });
+    if (auto matched = compareToReference(compared, pixels, rhi::Extent2D{ static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height) }); !matched)
+    {
+        std::println("{}: {}", options.image, matched.error());
+        return 1;
+    }
+    return 0;
+}
+
 auto savePng(const std::string& path, std::span<const std::byte> pixels, rhi::Extent2D extent) -> std::expected<void, std::string>
 {
     if (!stbi_write_png(path.c_str(), static_cast<int>(extent.x), static_cast<int>(extent.y), 4, pixels.data(), static_cast<int>(extent.x * 4)))

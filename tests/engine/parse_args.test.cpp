@@ -30,6 +30,17 @@ TEST_SUITE("engine::parseArgs")
         CHECK(desc->shellOptions.empty());
     }
 
+    TEST_CASE("waits for the startup assets in a headless run only")
+    {
+        const auto headless = parse({ "--headless" });
+        REQUIRE(headless.has_value());
+        CHECK(headless->waitForStartupAssets);
+        const auto windowed = parse({ "--frames", "10" });
+        REQUIRE(windowed.has_value());
+        CHECK_FALSE(windowed->waitForStartupAssets);
+        CHECK_FALSE(AppDesc{}.waitForStartupAssets);
+    }
+
     TEST_CASE("collects unknown options for the shell in their order")
     {
         const auto desc = parse({ "--editor-play", "--headless", "--editor-select", "Helmet", "--bogus" });

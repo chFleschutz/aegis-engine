@@ -4,6 +4,8 @@ import std;
 import aegis.engine;
 import aegis.math;
 import aegis.platform;
+import aegis.render_passes;
+import aegis.rhi;
 import aegis.ui;
 import aegis.world;
 
@@ -171,6 +173,83 @@ TEST_SUITE("engine canvas input")
         CHECK(presses(routeCanvasInput(canvases, keys(ui::InputKey::Space), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Top" } } });
     }
 
+    TEST_CASE("a canvas below one with the focus still gets the keys that one doesn't read")
+    {
+        auto top = makeTree();
+        auto& focused = addButton(top.root(), "Top", 2, 10.0f, 10.0f);
+        top.layout(viewSize);
+        auto below = makeTree();
+        auto& lower = addButton(below.root(), "Below", 3, 300.0f, 10.0f);
+        below.layout(viewSize);
+        const std::array canvases{
+            CanvasInputTarget{ .entity = entity(1), .tree = &top, .sortOrder = 1 },
+            CanvasInputTarget{ .entity = entity(2), .tree = &below, .sortOrder = 0 },
+        };
+        static_cast<void>(click(canvases, 350.0f, 30.0f));
+        REQUIRE(below.focused() == &lower);
+        static_cast<void>(routeCanvasInput(canvases, keys(ui::InputKey::Tab), viewSize));
+        REQUIRE(top.focused() == &focused);
+        CHECK(below.focused() == &lower); // The top took Tab
+
+        // The keys the top reads press its Button only
+        CHECK(presses(routeCanvasInput(canvases, keys(ui::InputKey::Enter | ui::InputKey::Space), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Top" } }, std::pair{ entity(1), std::string{ "Top" } } });
+
+        // Escape drops the top's focus and reaches the modal canvas below, which cancels
+        below.setModal(true);
+        const auto escaped = routeCanvasInput(canvases, keys(ui::InputKey::Escape), viewSize);
+        CHECK(top.focused() == nullptr);
+        REQUIRE(escaped.events.size() == 1);
+        const auto* cancel = std::get_if<CanvasCancelled>(&escaped.events.front());
+        REQUIRE(cancel != nullptr);
+        CHECK(cancel->canvas == entity(2));
+    }
+
+    TEST_CASE("the game keeps W while a HUD Button has the focus and loses every key under a modal canvas")
+    {
+        using platform::Key;
+        auto hud = makeTree();
+        auto& jump = addButton(hud.root(), "Jump", 2, 10.0f, 10.0f);
+        hud.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &hud } };
+
+        platform::InputMap map;
+        REQUIRE(map.addAction("Forward", { Key::W }));
+        REQUIRE(map.addAction("Jump", { Key::Space }));
+        platform::InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        for (const Key key : { Key::W, Key::Space, Key::Tab, Key::LeftShift })
+            state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
+        const auto gameSees = [&](const CanvasInputResult& consumed) {
+            const auto capture = withCanvasCapture({}, consumed);
+            state.setCaptured(capture.keyboard, capture.mouse, capture.keys);
+        };
+
+        const auto clicked = click(canvases, 50.0f, 30.0f);
+        REQUIRE(hud.focused() == &jump);
+        CHECK_FALSE(clicked.keyboardConsumed);
+        gameSees(clicked);
+        CHECK(state.keyDown(Key::W));
+        CHECK(state.action("Forward").down());
+        CHECK_FALSE(state.keyDown(Key::Space)); // Presses the focused Button instead
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK_FALSE(state.keyDown(Key::Tab));
+        CHECK_FALSE(state.keyDown(Key::LeftShift));
+
+        // Escape drops the focus and leaves every key to the game again
+        const auto escaped = routeCanvasInput(canvases, keys(ui::InputKey::Escape), viewSize);
+        CHECK(escaped.events.empty());
+        CHECK(hud.focused() == nullptr);
+        gameSees(escaped);
+        CHECK(state.keyDown(Key::Space));
+        CHECK(state.keyDown(Key::W));
+
+        hud.setModal(true);
+        gameSees(routeCanvasInput(canvases, ui::InputFrame{}, viewSize));
+        CHECK_FALSE(state.keyDown(Key::W));
+        CHECK_FALSE(state.action("Forward").down());
+    }
+
     TEST_CASE("a hidden canvas takes nothing")
     {
         auto hidden = makeTree();
@@ -213,6 +292,43 @@ TEST_SUITE("engine canvas input")
         addButton(fresh.root(), "Fresh", 3, 0.0f, 0.0f);
         const std::array unlaid{ CanvasInputTarget{ .entity = entity(2), .tree = &fresh } };
         CHECK_FALSE(routeCanvasInput(unlaid, move(5.0f, 5.0f), viewSize).pointerConsumed);
+    }
+
+    TEST_CASE("canvases are laid out on the game view last")
+    {
+        using render_passes::ViewPlan;
+        // The main views come first in the plan; the shadow views after them are no canvas's
+        const auto plan = ViewPlan::create({ .views = { { .name = "Play" }, { .name = "Edit" }, { .name = "Map" } }, .shadows = true });
+
+        CHECK(canvasLayoutOrder(plan, "Play") == std::vector<std::uint32_t>{ 1, 2, 0 });
+        CHECK(canvasLayoutOrder(plan, "Edit") == std::vector<std::uint32_t>{ 0, 2, 1 });
+        CHECK(canvasLayoutOrder(plan, "Map") == std::vector<std::uint32_t>{ 0, 1, 2 });
+        // No game view of its own, or one the plan lacks: the plan's order
+        CHECK(canvasLayoutOrder(plan, "") == std::vector<std::uint32_t>{ 0, 1, 2 });
+        CHECK(canvasLayoutOrder(plan, "Gone") == std::vector<std::uint32_t>{ 0, 1, 2 });
+    }
+
+    TEST_CASE("a click at a Button's place in the game view presses it beside a main view of another aspect ratio")
+    {
+        using render_passes::ViewPlan;
+        // The game view comes first; a wider view after it would leave its layout in the tree if laid out last
+        const auto plan = ViewPlan::create({ .views = {
+                                                 { .name = "Play", .extent = rhi::Extent2D{ 800, 600 } },
+                                                 { .name = "Wide", .extent = rhi::Extent2D{ 1600, 600 } },
+                                             } });
+        auto tree = makeTree();
+        addButton(tree.root(), "Start", 2, 300.0f, 10.0f);
+        // As CanvasFrameBuilder::build lays the tree out
+        for (const auto index : canvasLayoutOrder(plan, "Play"))
+        {
+            const auto extent = *plan.view(index).extent;
+            tree.layout({ static_cast<float>(extent.x), static_cast<float>(extent.y) });
+        }
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &tree } };
+
+        const auto clicked = click(canvases, 350.0f, 30.0f);
+        CHECK(clicked.pointerConsumed);
+        CHECK(presses(clicked) == std::vector<std::pair<world::Entity, std::string>>{ { entity(1), "Start" } });
     }
 
     TEST_CASE("a value change carries its control's ID, path and value")
@@ -275,6 +391,17 @@ TEST_SUITE("engine canvas input")
         const auto shellAlone = withCanvasCapture({ .mouse = true }, none);
         CHECK(shellAlone.mouse);
         CHECK_FALSE(shellAlone.keyboard);
+        CHECK(shellAlone.keys.empty());
+
+        using platform::Key;
+        const CanvasInputResult focused{ .keysConsumed = ui::InputKey::Tab | ui::InputKey::Enter | ui::InputKey::Space };
+        const auto fromFocus = withCanvasCapture({ .keys = { Key::F1 } }, focused);
+        CHECK_FALSE(fromFocus.keyboard);
+        auto keys = fromFocus.keys;
+        std::ranges::sort(keys);
+        auto expected = std::vector{ Key::F1, Key::Tab, Key::LeftShift, Key::RightShift, Key::Enter, Key::KeyPadEnter, Key::Space };
+        std::ranges::sort(expected);
+        CHECK(keys == expected);
     }
 
     TEST_CASE("held Tab, Left and Right repeat in the canvases' input, Enter, Space and Escape don't")

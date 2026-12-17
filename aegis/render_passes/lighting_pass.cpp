@@ -1,6 +1,3 @@
-module;
-#include <cassert>
-
 module aegis.render_passes;
 import std;
 import aegis.assets;
@@ -26,7 +23,7 @@ auto LightUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expected
 {
     const auto& scene = m_scene.current();
     const auto count = static_cast<std::uint32_t>(scene.pointLights.size() + scene.spotLights.size());
-    if (auto grown = detail::growBuffer(pool, m_lights, m_capacity, count, sizeof(LightData)); !grown)
+    if (auto grown = pool.reserveBuffer(m_lights, count, sizeof(LightData)); !grown)
         return std::unexpected{ std::move(grown.error()) };
     return {};
 }
@@ -34,7 +31,6 @@ auto LightUpdatePass::prepare(render_graph::ResourcePool& pool) -> std::expected
 auto LightUpdatePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto lights = detail::packLights(m_scene.current());
-    assert(lights.size() <= m_capacity && "The light buffer was not grown in prepare");
     if (!lights.empty())
         pool.write(m_lights, std::as_bytes(std::span{ lights }));
 }
@@ -121,13 +117,12 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
     std::optional<detail::ShadowMapInput> shadow;
     if (m_shadowView)
     {
-        const auto& device = pool.device();
         shadow = detail::ShadowMapInput{
             .view = *m_shadowView,
-            .map = { *device.get(pool.texture(m_shadowMap).view).sampledDescriptor(), m_shadowSampler },
+            .map = { pool.sampledDescriptor(m_shadowMap), m_shadowSampler },
         };
         if (m_shadowAtlas)
-            shadow->atlas = rhi::TextureDescriptor{ *device.get(pool.texture(*m_shadowAtlas).view).sampledDescriptor(), m_shadowSampler };
+            shadow->atlas = rhi::TextureDescriptor{ pool.sampledDescriptor(*m_shadowAtlas), m_shadowSampler };
     }
     std::optional<detail::LightClusterInput> clusters;
     if (m_settings.clusteredLights)
@@ -147,7 +142,7 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
         .lighting = pool.bufferAddress(m_uniforms),
         .camera = pool.bufferAddress(m_cameraData),
         .sceneColor = pool.storageDescriptor(m_sceneColor),
-        .depth = *pool.device().get(pool.texture(m_depth).view).sampledDescriptor(),
+        .depth = pool.sampledDescriptor(m_depth),
         .gBuffer = {
             pool.storageDescriptor(m_gBuffer[0]),
             pool.storageDescriptor(m_gBuffer[1]),
@@ -170,9 +165,7 @@ auto LightingPass::execute(render_graph::ResourcePool& pool, const render_graph:
 
 auto LightingPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "LightingPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 // Light culling --------------------------------------------------------------------------------------

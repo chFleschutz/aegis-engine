@@ -40,14 +40,16 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
             else
                 return invalid(std::format("--editor-panels takes 'all', got '{}'", *option.value));
         }
-        else if (name == "--editor-play" || name == "--editor-full-viewport" || name == "--editor-fold" || name == "--editor-check-stats")
+        else if (name == "--editor-play" || name == "--editor-full-viewport" || name == "--editor-fold" || name == "--editor-check-stats" ||
+                 name == "--editor-no-timings")
         {
             if (option.value)
                 return invalid(std::format("{} takes no value, got '{}'", name, *option.value));
             auto& flag = name == "--editor-play"            ? parsed.play
                          : name == "--editor-full-viewport" ? parsed.fullViewport
                          : name == "--editor-fold"          ? parsed.fold
-                                                            : parsed.checkStats;
+                         : name == "--editor-check-stats"   ? parsed.checkStats
+                                                            : parsed.noTimings;
             flag = true;
         }
         else

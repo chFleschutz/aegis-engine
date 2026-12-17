@@ -194,6 +194,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
     m_editUi = options->editUi;
+    m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
     if (!engine.headless() && !engine.project().empty())
     {
@@ -1097,7 +1098,8 @@ void EditorShell::drawStatusBar(FrameContext& frame)
         const float left = ImGui::GetCursorPosX();
 
         // The key hints centered between the selection and the timings, which keep their place as the numbers change
-        const float timings = drawTimings(frame, ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x);
+        const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
+        const float timings = m_showTimings ? drawTimings(frame, right) : right;
         drawKeyHints(keyHints(), left, timings - ImGui::GetWindowPos().x);
     }
     ImGui::End();

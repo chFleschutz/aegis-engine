@@ -212,6 +212,69 @@ TEST_SUITE("ui::scaleFactor")
         CHECK(tree.scale() == doctest::Approx(2.0f / 3.0f));
         checkRect(bar, 0.0f, 660.0f, 1280.0f, 60.0f);
     }
+
+    TEST_CASE("the samples' HUD lays out at 2560x1440 at twice its rectangles at 1280x720")
+    {
+        // A copy of the samples' ui/hud.ui (the gameplay scene's HUD), its controls and their layout fields
+        ControlTree tree{ ScaleSettings{} };
+        tree.root().setName("Root");
+        tree.root().setAnchors(AnchorPreset::FullRect);
+        auto& hud = tree.root().emplaceChild<Control>();
+        hud.setName("Hud");
+        hud.setAnchors(AnchorPreset::FullRect);
+        hud.setOffsets({ .left = 48.0f, .top = 40.0f, .right = -48.0f, .bottom = -40.0f });
+        auto& score = hud.emplaceChild<Label>();
+        score.setName("Score");
+        score.setOffsets({ .left = 0.0f, .top = 0.0f, .right = 640.0f, .bottom = 80.0f });
+        score.setText("Score: 0");
+        score.setFontSize(64.0f);
+        auto& icon = hud.emplaceChild<TextureRect>();
+        icon.setName("Icon");
+        icon.setAnchors({ .left = 1.0f, .top = 0.0f, .right = 1.0f, .bottom = 0.0f });
+        icon.setOffsets({ .left = -96.0f, .top = 0.0f, .right = 0.0f, .bottom = 96.0f });
+        icon.setStretch(TextureStretch::KeepAspect);
+        auto& progress = hud.emplaceChild<ProgressBar>();
+        progress.setName("Progress");
+        progress.setAnchors({ .left = 0.0f, .top = 1.0f, .right = 0.0f, .bottom = 1.0f });
+        progress.setOffsets({ .left = 0.0f, .top = -32.0f, .right = 560.0f, .bottom = 0.0f });
+        auto& hint = hud.emplaceChild<Label>();
+        hint.setName("Hint");
+        hint.setAnchors(AnchorPreset::BottomRight);
+        hint.setOffsets({ .left = -860.0f, .top = -56.0f, .right = 0.0f, .bottom = 0.0f });
+        hint.setText("WASD to walk, E for a crate, Esc to pause");
+        hint.setHorizontalTextAlign(HorizontalAlign::End);
+        hint.setVerticalTextAlign(VerticalAlign::Bottom);
+
+        // Every control's rectangle, in tree order
+        const auto rects = [&tree] {
+            std::vector<std::pair<std::string, Rect>> found;
+            const auto visit = [&found](this const auto& self, const Control& control) -> void {
+                found.emplace_back(control.name(), control.rect());
+                for (const auto& child : control.children())
+                    self(*child);
+            };
+            visit(tree.root());
+            return found;
+        };
+        tree.layout({ 1280.0f, 720.0f });
+        const auto small = rects();
+        tree.layout({ 2560.0f, 1440.0f });
+        const auto large = rects();
+
+        REQUIRE(small.size() == 6);
+        REQUIRE(large.size() == small.size());
+        for (std::size_t i = 0; i < small.size(); ++i)
+        {
+            CAPTURE(small[i].first);
+            const auto& [position, size] = small[i].second;
+            CHECK(size.x > 0.0f);
+            CHECK(size.y > 0.0f);
+            CHECK(large[i].second.position.x == doctest::Approx(2.0f * position.x));
+            CHECK(large[i].second.position.y == doctest::Approx(2.0f * position.y));
+            CHECK(large[i].second.size.x == doctest::Approx(2.0f * size.x));
+            CHECK(large[i].second.size.y == doctest::Approx(2.0f * size.y));
+        }
+    }
 }
 
 TEST_SUITE("ui::Control::insertChild")
@@ -404,6 +467,20 @@ TEST_SUITE("ui::ControlTree lookup")
         CHECK(hud.tree.find<Column>("Hud") == nullptr);
         CHECK(hud.tree.find<Row>("Hud/Score") == nullptr);
         CHECK(hud.tree.find<Row>("Ammo") == nullptr);
+    }
+
+    TEST_CASE("finds a CheckBox as a BaseButton but not as a Button")
+    {
+        ControlTree tree = unscaledTree();
+        auto& play = tree.root().emplaceChild<Button>("Play");
+        play.setName("Play");
+        auto& music = tree.root().emplaceChild<CheckBox>("Music");
+        music.setName("Music");
+        CHECK(tree.find<Button>("Play") == &play);
+        CHECK(tree.find<BaseButton>("Play") == &play);
+        CHECK(tree.find<CheckBox>("Music") == &music);
+        CHECK(tree.find<BaseButton>("Music") == &music);
+        CHECK(tree.find<Button>("Music") == nullptr);
     }
 
     TEST_CASE("takes a root of another type")

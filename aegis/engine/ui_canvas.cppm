@@ -18,9 +18,10 @@ export namespace aegis
 {
 /// @brief Shows a UI document over the views (the glossary's Canvas). The canvas system (UiCanvasSystem) makes the
 ///        document's control tree once the document is ready, and every main view lays it out at its own extent and
-///        draws it, after the scene and before the shell's passes. The tree is an instance: another document, or a hot
-///        reload of this one, makes a new tree, dropping what changed at run time. A canvas whose document is pending
-///        or failed to load shows nothing.
+///        draws it, after the scene and before the shell's passes. The view that shows the game lays it out last, so
+///        the tree keeps that view's layout, which input reads (routeCanvasInput). The tree is an instance: another
+///        document, or a hot reload of this one, makes a new tree, dropping what changed at run time. A canvas whose
+///        document is pending or failed to load shows nothing.
 struct UiCanvas
 {
     assets::AssetRef<serialize::UiDocument> document;
@@ -114,8 +115,8 @@ struct ControlValueChanged
     float value{ 0.0f };
 };
 
-/// @brief Escape went to a canvas that is modal or holds the focus (ui::ControlEventKind::Cancel), as when a pause menu
-///        closes. A world event, as ControlPressed is.
+/// @brief Escape went to a modal canvas (ui::ControlEventKind::Cancel), as when a pause menu closes; on a canvas that
+///        isn't modal, Escape only drops the focus. A world event, as ControlPressed is.
 struct CanvasCancelled
 {
     world::Entity canvas;
@@ -138,8 +139,10 @@ struct CanvasInputResult
 {
     /// @brief A canvas took the pointer (ui::InputResult::pointerConsumed): the game doesn't see its buttons.
     bool pointerConsumed{ false };
-    /// @brief A canvas took the keyboard (ui::InputResult::keyboardConsumed): the game doesn't see the keys.
+    /// @brief A canvas took the whole keyboard (ui::InputResult::keyboardConsumed): the game doesn't see the keys.
     bool keyboardConsumed{ false };
+    /// @brief The keys the canvases with the focus read (ui::InputResult::keysConsumed): the game doesn't see these.
+    ui::InputKey keysConsumed{ ui::InputKey::None };
     /// @brief The world events of what the controls did, the top canvas's first, each canvas's in the order it happened.
     std::vector<CanvasEvent> events;
 };
@@ -147,9 +150,11 @@ struct CanvasInputResult
 /// @brief Feeds one frame of input to the visible canvases of 'canvases' (in any order), from the top down: by sort
 ///        order, then entity, the reverse of the order they draw in. 'frame' has its cursor in the pixels of the view
 ///        that shows the game, of 'viewSize' pixels; each tree gets it in its own pixels, scaled by its root's size at
-///        the last layout (none for a tree not laid out yet, or a cursor outside the tree). The first canvas that takes
-///        the pointer takes it from the canvases below it, which get no cursor and no buttons; the first that takes
-///        the keyboard takes the keys from them. A hidden canvas takes nothing and gets nothing.
+///        the last layout, which the engine makes the game view's (canvasLayoutOrder); none for a tree not laid out
+///        yet, or a cursor outside the tree. The first canvas that takes the pointer takes it from the canvases below
+///        it, which get no cursor and no buttons; the first that takes the whole keyboard takes the keys from them, and
+///        one with the focus the keys it reads (the others still reach them). A hidden canvas takes nothing and gets
+///        nothing.
 /// @return What they consumed, and their events, each control's with its control path.
 [[nodiscard]] auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::InputFrame& frame, math::Float2 viewSize)
     -> CanvasInputResult;

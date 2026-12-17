@@ -180,7 +180,7 @@ private:
     /// @brief Asks for this frame's updates: the edit world in edit mode, or the play world.
     void updateWorlds(FrameContext& frame);
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
-    ///        average CPU and GPU times and the frame rate at the right.
+    ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
     void drawStatusBar(FrameContext& frame);
     /// @brief The CPU time, the GPU time and the frame rate, ending at 'right' on the bar's line, each in a slot of the
     ///        width its widest usual value takes, so neither they nor what is laid out left of them move as they change.
@@ -247,6 +247,7 @@ private:
     std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
+    bool m_showTimings{ true };                            // Off with --editor-no-timings
     RollingAverage<20> m_gpuMs;                            // The frame graph's GPU time, which varies from frame to frame
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
     std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it

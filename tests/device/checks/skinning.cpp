@@ -344,4 +344,157 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
         path);
     return {};
 }
+
+// An instance with a skeleton and a full palette whose mesh has no skin weights, on one path: GPU skinning leaves it
+// alone, so it is drawn undeformed from its mesh's own block, and both paths must cull it by that block's sphere, not
+// by its pose's. Its pose moves its one joint 100 m aside, out of the view, while its quad stands in front of the
+// camera: InstanceStore::dynamicBounds() holds its mesh's sphere, and the quad is drawn.
+auto Harness::verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<void, std::string>
+{
+    constexpr auto framesInFlight = renderer::Renderer::maxFramesInFlight;
+    constexpr rhi::Extent2D extent{ 64, 64 };
+    const std::string_view path{ gpuDriven ? "GPU-driven" : "CPU-driven" };
+
+    const auto content = assets::ProjectStore::open({ .scan = { .roots = { { paths::content(), true } } } });
+    if (!content)
+        return std::unexpected{ std::format("Engine content: {}", assets::describe(content.error())) };
+    auto templates = loadEngineTemplates(**content, paths::shaders());
+    if (!templates)
+        return std::unexpected{ std::format("Material templates: {}", describe(templates.error())) };
+    auto defaults = assets::DefaultAssets::create(*m_device, *templates);
+    if (!defaults)
+        return std::unexpected{ std::format("Default assets: {}", assets::describe(defaults.error())) };
+    // The engine cube, for its material.
+    auto cube = loadModel({ .device = *m_device, .defaults = *defaults }, paths::content() / "cube.obj");
+    if (!cube)
+        return std::unexpected{ std::format("Loading the engine cube: {}", assets::describe(cube.error())) };
+    const auto material = cube->meshes.at(0).primitives.at(0).material.shared();
+
+    // A quad facing the camera (-y), 0.5 wide and 2 high, with no skin weights.
+    auto meshData = assets::MeshPreprocessor::process({
+        .positions = { { -0.25f, 0.0f, -1.0f }, { 0.25f, 0.0f, -1.0f }, { -0.25f, 0.0f, 1.0f }, { 0.25f, 0.0f, 1.0f } },
+        .indices = { 0, 1, 2, 2, 1, 3 },
+    });
+    if (!meshData)
+        return std::unexpected{ std::format("Building the unweighted quad: {}", assets::describe(meshData.error())) };
+    auto mesh = assets::StaticMesh::create(*m_device, *meshData, "UnweightedQuad");
+    if (!mesh)
+        return std::unexpected{ std::format("Creating the unweighted quad: {}", assets::describe(mesh.error())) };
+    if ((*mesh)->skinned())
+        return std::unexpected{ "The unweighted quad has skin weights" };
+    if (auto flushed = flushAndWait(); !flushed)
+        return flushed;
+
+    auto skeleton = std::make_shared<assets::Skeleton>();
+    skeleton->joints.push_back({ .name = "Root", .inverseBind = translation(0.0f, 0.0f, 0.0f), .radius = 1.5f });
+
+    render_passes::InstanceStore store;
+    const auto model = translationRows(0.0f, 0.0f, 0.0f);
+    const auto add = store.add({ .model = model, .mesh = *mesh, .material = material, .skeleton = skeleton, .palette = { translationRows(100.0f, 0.0f, 0.0f) } },
+        material->variant(), true);
+    if (!add)
+        return std::unexpected{ std::format("Adding the unweighted quad: {}", render_graph::describe(add.error())) };
+    const auto bounds = store.dynamicBounds()[0];
+    const auto meshBounds = render_passes::detail::worldBoundingSphere(model, (*mesh)->bounds());
+    if (bounds.center != meshBounds.center || bounds.radius != meshBounds.radius)
+    {
+        return std::unexpected{ std::format("Skeleton without skin weights ({}): its bounds are ({}, {}, {}) r {}, want its mesh's ({}, {}, {}) r {}", path,
+            bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius, meshBounds.center.x, meshBounds.center.y, meshBounds.center.z,
+            meshBounds.radius) };
+    }
+
+    auto readback = m_device->createBuffer({
+        .name = "UnweightedAlbedoReadback",
+        .size = std::size_t{ extent.x } * extent.y * 4, // RGBA8
+        .usage = rhi::BufferUsage::TransferDst,
+        .memory = rhi::MemoryUsage::CpuRead,
+    });
+    if (!readback)
+        return std::unexpected{ "Failed to create the unweighted quad's readback buffer" };
+    auto motionReadback = m_device->createBuffer({
+        .name = "UnweightedMotionReadback",
+        .size = std::size_t{ extent.x } * extent.y * 4, // RG16_SFLOAT
+        .usage = rhi::BufferUsage::TransferDst,
+        .memory = rhi::MemoryUsage::CpuRead,
+    });
+    if (!motionReadback)
+    {
+        m_device->free(*readback);
+        return std::unexpected{ "Failed to create the unweighted quad's motion readback buffer" };
+    }
+
+    std::expected<void, std::string> result;
+    {
+        render_passes::FrameSceneSource source;
+        render_passes::PipelineLibrary pipelines;
+        render_graph::GraphBuilder builder;
+        builder.add<render_passes::SceneUpdatePass>(source, 0u);
+        if (gpuDriven)
+            builder.add<render_passes::InstanceUpdatePass>(source);
+        auto& skinning = builder.add<render_passes::SkinningPass>(source, pipelines);
+        if (gpuDriven)
+        {
+            builder.add<render_passes::CullingPass>(source, pipelines);
+            builder.add<render_passes::DrawCompactionPass>(source, pipelines);
+            builder.add<render_passes::GpuDrivenGeometryPass>(source, pipelines);
+        }
+        else
+        {
+            builder.add<render_passes::GeometryPass>(source, pipelines).addRenderSystem<render_passes::StaticMeshRenderSystem>();
+        }
+        builder.add<GBufferReadbackPass>(*readback, *motionReadback);
+        auto created = render_graph::FrameGraph::create(*m_device, std::move(builder), extent, framesInFlight);
+        if (!created)
+        {
+            m_device->free(*readback);
+            m_device->free(*motionReadback);
+            return std::unexpected{ std::format("Compiling the unweighted quad's graph: {}", describe(created.error())) };
+        }
+        auto& graph = **created;
+
+        // From 3 m in front of the quad, looking along +y at it.
+        const math::Float3 eye{ 0.0f, -3.0f, 0.0f };
+        const render_passes::FrameScene::Camera camera{
+            .view = math::viewMatrix(eye, math::world::forward<float>),
+            .projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 100.0f),
+            .position = eye,
+            .cut = true,
+        };
+
+        result = [&]() -> std::expected<void, std::string> {
+            render_passes::FrameScene scene{ .instances = store, .views = { { .name = "Main", .camera = camera } } };
+            const auto bound = source.bind(scene);
+            if (auto prepared = graph.prepare(); !prepared)
+                return std::unexpected{ std::format("Preparing the frame: {}", describe(prepared.error())) };
+            if (auto updated = store.updateMaterials(*m_device, 0, framesInFlight); !updated)
+                return std::unexpected{ std::format("Updating the materials: {}", describe(updated.error())) };
+            if (auto updated = store.updateSkinning(*m_device, 0, framesInFlight); !updated)
+                return std::unexpected{ std::format("Updating the skinning: {}", describe(updated.error())) };
+            auto ran = submitAndWait("UnweightedQuadFrame", [&](const auto& cmd) { graph.execute(cmd, 0, {}); });
+            if (!ran)
+                return std::unexpected{ ran.error() };
+            store.endFrame();
+
+            if (skinning.skinnedCount() != 0)
+                return std::unexpected{ std::format("{} instances skinned, want none", skinning.skinnedCount()) };
+            // The quad's middle, which the camera looks at.
+            std::vector<std::byte> pixels(std::size_t{ extent.x } * extent.y * 4);
+            m_device->get(*readback).read(pixels.data(), pixels.size());
+            const auto offset = (std::size_t{ extent.y / 2 } * extent.x + extent.x / 2) * 4;
+            const bool covered = std::any_of(pixels.begin() + static_cast<std::ptrdiff_t>(offset), pixels.begin() + static_cast<std::ptrdiff_t>(offset + 3),
+                [](std::byte value) { return value != std::byte{ 0 }; });
+            if (!covered)
+                return std::unexpected{ "The quad in front of the camera is not drawn: culled by its pose's bounds" };
+            return {};
+        }();
+        m_device->waitIdle();
+    }
+    m_device->free(*readback);
+    m_device->free(*motionReadback);
+    if (!result)
+        return std::unexpected{ std::format("Skeleton without skin weights ({}): {}", path, result.error()) };
+
+    std::println("Skeleton without skin weights verified ({}): a posed instance whose mesh has none is culled by its mesh's bounds", path);
+    return {};
+}
 }

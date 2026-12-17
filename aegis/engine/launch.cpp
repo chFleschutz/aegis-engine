@@ -261,9 +261,8 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         if (flavor.onStartupScene)
             flavor.onStartupScene(*id);
     }
-    // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) renders them from its first frame
-    if (engine.headless())
-        engine.waitForAssets();
+    // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) waits for them in run()
+    // (AppDesc::waitForStartupAssets, which parseArgs sets for --headless)
     return engine.run();
 }
 }

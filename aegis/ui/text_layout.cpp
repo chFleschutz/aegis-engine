@@ -8,27 +8,50 @@ namespace
 {
 constexpr char32_t replacementCharacter = 0xFFFD;
 
+// A codepoint and its glyph, looked up once for the whole layout
+struct ShapedGlyph
+{
+    char32_t codepoint{ 0 };
+    const Glyph* glyph{ nullptr };
+};
+
+using ShapedLine = std::vector<ShapedGlyph>;
+
+auto shape(Font& font, std::u32string_view text) -> ShapedLine
+{
+    ShapedLine shaped;
+    shaped.reserve(text.size());
+    for (const char32_t codepoint : text)
+        shaped.push_back({ .codepoint = codepoint, .glyph = &font.glyph(codepoint) });
+    return shaped;
+}
+
+auto kerning(const Font& font, const ShapedGlyph& left, const ShapedGlyph& right) -> float
+{
+    return font.glyphKerning(left.glyph->index, right.glyph->index);
+}
+
 // The width of `line` at `fontSize`: its glyphs' advances and the kerning between them
-auto measure(Font& font, std::u32string_view line, float fontSize) -> float
+auto measure(const Font& font, std::span<const ShapedGlyph> line, float fontSize) -> float
 {
     float width = 0.0f;
     for (std::size_t i = 0; i < line.size(); ++i)
     {
         if (i > 0)
-            width += font.kerning(line[i - 1], line[i]);
-        width += font.glyph(line[i]).advance;
+            width += kerning(font, line[i - 1], line[i]);
+        width += line[i].glyph->advance;
     }
     return width * fontSize;
 }
 
-void trimTrailingSpaces(std::u32string& line)
+void trimTrailingSpaces(ShapedLine& line)
 {
-    while (!line.empty() && line.back() == U' ')
+    while (!line.empty() && line.back().codepoint == U' ')
         line.pop_back();
 }
 
 // Appends `paragraph`'s lines to `lines`, each broken at its last space before it grows wider than `width`
-void wrapParagraph(Font& font, std::u32string_view paragraph, float fontSize, float width, std::vector<std::u32string>& lines)
+void wrapParagraph(const Font& font, std::span<const ShapedGlyph> paragraph, float fontSize, float width, std::vector<ShapedLine>& lines)
 {
     std::size_t start = 0;
     while (true)
@@ -37,10 +60,15 @@ void wrapParagraph(Font& font, std::u32string_view paragraph, float fontSize, fl
         // hang past its end.
         std::optional<std::size_t> breakAt;
         bool hasWord = false;
+        // The width of the line so far, from its start through `end`, in ems: summed as measure sums it
+        float lineWidth = 0.0f;
         std::size_t end = start;
         for (; end < paragraph.size(); ++end)
         {
-            if (paragraph[end] == U' ')
+            if (end > start)
+                lineWidth += kerning(font, paragraph[end - 1], paragraph[end]);
+            lineWidth += paragraph[end].glyph->advance;
+            if (paragraph[end].codepoint == U' ')
             {
                 // Spaces before the line's first word indent it and never break it
                 if (hasWord)
@@ -48,30 +76,50 @@ void wrapParagraph(Font& font, std::u32string_view paragraph, float fontSize, fl
                 continue;
             }
             hasWord = true;
-            if (breakAt && measure(font, paragraph.substr(start, end - start + 1), fontSize) > width)
+            if (breakAt && lineWidth * fontSize > width)
                 break;
         }
         if (end == paragraph.size())
         {
-            lines.emplace_back(paragraph.substr(start));
+            lines.emplace_back(std::from_range, paragraph.subspan(start));
             return;
         }
-        std::u32string line{ paragraph.substr(start, *breakAt - start) };
+        ShapedLine line{ std::from_range, paragraph.subspan(start, *breakAt - start) };
         trimTrailingSpaces(line);
         lines.push_back(std::move(line));
         start = *breakAt;
-        while (start < paragraph.size() && paragraph[start] == U' ')
+        while (start < paragraph.size() && paragraph[start].codepoint == U' ')
             ++start;
     }
 }
 
 // `line` cut until it fits `width` with `mark` after it, then `mark` appended; just `mark` when nothing fits
-auto ellipsize(Font& font, std::u32string line, std::u32string_view mark, float fontSize, float width) -> std::u32string
+auto ellipsize(const Font& font, ShapedLine line, std::span<const ShapedGlyph> mark, float fontSize, float width) -> ShapedLine
 {
-    while (!line.empty() && measure(font, line + std::u32string{ mark }, fontSize) > width)
-        line.pop_back();
+    // The width of the line's first n glyphs, in ems, for each n: summed as measure sums it
+    std::vector<float> prefix(line.size() + 1, 0.0f);
+    for (std::size_t i = 0; i < line.size(); ++i)
+        prefix[i + 1] = prefix[i] + (i > 0 ? kerning(font, line[i - 1], line[i]) : 0.0f) + line[i].glyph->advance;
+    // The width of the first n glyphs with the mark after them, as measure would sum it
+    const auto withMark = [&](std::size_t n) {
+        float width = prefix[n];
+        for (std::size_t j = 0; j < mark.size(); ++j)
+        {
+            if (j > 0)
+                width += kerning(font, mark[j - 1], mark[j]);
+            else if (n > 0)
+                width += kerning(font, line[n - 1], mark[0]);
+            width += mark[j].glyph->advance;
+        }
+        return width * fontSize;
+    };
+    std::size_t kept = line.size();
+    while (kept > 0 && withMark(kept) > width)
+        --kept;
+    line.resize(kept);
     trimTrailingSpaces(line);
-    return line.append(mark);
+    line.append_range(mark);
+    return line;
 }
 
 // How much of the space left over goes before the text, for each alignment
@@ -154,32 +202,47 @@ auto decodeUtf8(std::string_view text) -> std::u32string
     return codepoints;
 }
 
+auto TextLayoutCache::get(Font& font, const TextLayoutDesc& desc) -> const TextLayout&
+{
+    const bool same = m_layout && m_font == &font && m_text == desc.text && m_desc.fontSize == desc.fontSize && m_desc.box == desc.box && m_desc.horizontalAlign == desc.horizontalAlign && m_desc.verticalAlign == desc.verticalAlign && m_desc.wrap == desc.wrap && m_desc.ellipsis == desc.ellipsis;
+    if (!same)
+    {
+        m_font = &font;
+        m_text = desc.text;
+        m_desc = desc;
+        m_desc.text = {};
+        m_layout = TextLayout::create(font, desc);
+    }
+    return *m_layout;
+}
+
 auto TextLayout::create(Font& font, const TextLayoutDesc& desc) -> TextLayout
 {
     const float fontSize = desc.fontSize;
     const float lineHeight = font.lineHeight() * fontSize;
     const math::Float2 box = desc.box;
 
-    std::vector<std::u32string> lines;
+    std::vector<ShapedLine> lines;
     const std::u32string text = decodeUtf8(desc.text);
+    const ShapedLine shaped = shape(font, text);
     // Empty text is one empty line, as is the text after a final line break
     for (std::size_t start = 0; start <= text.size();)
     {
         const std::size_t end = std::min(text.find(U'\n', start), text.size());
-        std::u32string_view view = std::u32string_view{ text }.substr(start, end - start);
+        std::span<const ShapedGlyph> paragraph = std::span{ shaped }.subspan(start, end - start);
         start = end + 1;
-        if (view.ends_with(U'\r'))
-            view.remove_suffix(1);
+        if (!paragraph.empty() && paragraph.back().codepoint == U'\r')
+            paragraph = paragraph.first(paragraph.size() - 1);
         if (desc.wrap && box.x > 0.0f)
-            wrapParagraph(font, view, fontSize, box.x, lines);
+            wrapParagraph(font, paragraph, fontSize, box.x, lines);
         else
-            lines.emplace_back(view);
+            lines.emplace_back(std::from_range, paragraph);
     }
 
     TextLayout layout;
     if (desc.ellipsis)
     {
-        const std::u32string_view mark = font.hasGlyph(U'…') ? U"…" : U"...";
+        const ShapedLine mark = shape(font, font.hasGlyph(U'…') ? U"…" : U"...");
         bool cutLast = false;
         if (box.y > 0.0f && lineHeight > 0.0f)
         {
@@ -204,7 +267,7 @@ auto TextLayout::create(Font& font, const TextLayoutDesc& desc) -> TextLayout
             else
             {
                 trimTrailingSpaces(lines[i]);
-                lines[i].append(mark);
+                lines[i].append_range(mark);
             }
             layout.elided = true;
         }
@@ -225,18 +288,18 @@ auto TextLayout::create(Font& font, const TextLayoutDesc& desc) -> TextLayout
     const float top = (alignHeight - layout.size.y) * spaceBefore(desc.verticalAlign);
     for (std::size_t i = 0; i < lines.size(); ++i)
     {
-        const std::u32string& line = lines[i];
+        const ShapedLine& line = lines[i];
         const float baseline = top + static_cast<float>(i) * lineHeight + font.ascent() * fontSize;
         float pen = (alignWidth - widths[i]) * spaceBefore(desc.horizontalAlign);
         for (std::size_t k = 0; k < line.size(); ++k)
         {
             if (k > 0)
-                pen += font.kerning(line[k - 1], line[k]) * fontSize;
-            const Glyph& glyph = font.glyph(line[k]);
+                pen += kerning(font, line[k - 1], line[k]) * fontSize;
+            const Glyph& glyph = *line[k].glyph;
             if (!glyph.atlasRect.isEmpty())
             {
                 layout.glyphs.push_back({
-                    .codepoint = line[k],
+                    .codepoint = line[k].codepoint,
                     .rect = { .position = { pen + glyph.offset.x * fontSize, baseline + glyph.offset.y * fontSize }, .size = glyph.size * fontSize },
                     .atlasRect = glyph.atlasRect,
                 });
