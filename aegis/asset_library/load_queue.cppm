@@ -126,6 +126,8 @@ private:
     [[nodiscard]] static auto inFlight(const PendingLoad& load) -> bool;
     // Submits the jobs of queued loads, in request order, while fewer than m_limit loads are in flight.
     auto start() -> void;
+    // Submits a queued load's job, whatever the room: Queued becomes Running.
+    auto submit(PendingLoad& load) -> void;
     // Runs a queued load's job on the calling thread, for a finish that cannot wait for room: Queued becomes Prepared.
     static auto runHere(PendingLoad& load) -> void;
     // Runs a prepared load's request step once, recording what its upload waits for: Prepared becomes Waiting.

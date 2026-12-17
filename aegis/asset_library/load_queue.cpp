@@ -137,6 +137,13 @@ auto LoadQueue::settle(PendingLoad& load) -> void
         m_finishing.push_back(&load);
     // A copy: finishing one may finish others, which changes nothing here but the queue
     const auto waits = load.waits;
+    // What it waits for is needed now: the queued ones start on the workers past the limit, as a load ignores the upload
+    // budget, rather than one after another on this thread
+    for (const auto& [asset, slot] : waits)
+    {
+        if (auto other = filler(asset); other && other->state == PendingLoad::State::Queued)
+            submit(*other);
+    }
     for (const auto& [asset, slot] : waits)
     {
         if (auto other = filler(asset); other && !std::ranges::contains(m_finishing, other.get()))
@@ -219,10 +226,15 @@ auto LoadQueue::start() -> void
     {
         if ((*load)->state != PendingLoad::State::Queued)
             continue;
-        (*load)->job = core::submit(m_jobs, std::exchange((*load)->work, {}));
-        (*load)->state = PendingLoad::State::Running;
+        submit(**load);
         --room;
     }
+}
+
+auto LoadQueue::submit(PendingLoad& load) -> void
+{
+    load.job = core::submit(m_jobs, std::exchange(load.work, {}));
+    load.state = PendingLoad::State::Running;
 }
 
 auto LoadQueue::runHere(PendingLoad& load) -> void
