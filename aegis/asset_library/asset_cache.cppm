@@ -126,10 +126,12 @@ struct ReadiedAsset
 class AssetCache
 {
 public:
-    /// @brief A cache whose requests load in the background on 'jobs'; null: a request is a load. The destructor waits
-    ///        for the jobs still running, so 'jobs' must outlive the cache, or go first (which finishes every job).
-    explicit AssetCache(core::JobSystem* jobs = nullptr) :
-        m_queue{ *this, jobs }
+    /// @brief A cache whose requests load in the background on 'jobs'; null: a request is a load. At most
+    ///        'loadsInFlight' requests run their jobs or wait to upload at once (0: twice the job system's workers); the
+    ///        rest wait Queued, in request order. The destructor waits for the jobs still running, so 'jobs' must outlive
+    ///        the cache, or go first (which finishes every job).
+    explicit AssetCache(core::JobSystem* jobs = nullptr, std::size_t loadsInFlight = 0) :
+        m_queue{ *this, jobs, loadsInFlight }
     {
     }
     ~AssetCache() = default;
@@ -258,7 +260,8 @@ public:
 
     /// @brief Requests the asset 'id' names as a T: returns at once. A known ID gives its slot as it is. An unknown one,
     ///        with a job system and a loader with a prepare step, gets a Pending slot, and the prepare step's job runs on a
-    ///        worker (one per type and ID), or its upload waits without a job (AssetJob::upload); update() publishes it.
+    ///        worker (one per type and ID) once fewer than the cache's loads in flight run or wait to upload (Queued until
+    ///        then), or its upload waits without a job (AssetJob::upload); update() publishes it.
     ///        A prepare step that fails gives a failed slot, with the fallback. Without a job system or a prepare step, it
     ///        is load.
     template<Asset T>
@@ -290,6 +293,9 @@ public:
     ///        nothing outside the cache holds any more is dropped instead: it uploads nothing and its pending slots are
     ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied.
     ///
+    ///        A queued request nothing outside the cache holds is dropped before its job ran. Once the update is through, it
+    ///        starts the queued requests' jobs while there is room among the loads in flight.
+    ///
     ///        'withinBudget', if given, is asked before each upload and before each part of one (AssetUpload::stage):
     ///        once it says no, the update uploads nothing more (it still drops), and the jobs left, a partly uploaded one
     ///        included, go on in the next update. An upload whose last part is done publishes at once, so its slots
@@ -300,8 +306,11 @@ public:
     /// @brief Runs update() until no job is in flight, helping run the jobs meanwhile.
     auto waitForAll() -> void;
 
-    /// @brief How many requested loads have not published yet.
+    /// @brief How many requested loads have not published yet, queued ones included.
     [[nodiscard]] auto jobsInFlight() const -> std::size_t { return m_queue.size(); }
+
+    /// @brief How many requests may run their jobs or wait to upload at once (see the constructor).
+    [[nodiscard]] auto loadsInFlight() const -> std::size_t { return m_queue.loadsInFlight(); }
 
     /// @brief request for the asset type named 'assetType', known only at run time (see loadSlot).
     /// @return Null for a type the cache never saw.
@@ -500,8 +509,9 @@ private:
         return loaded;
     }
 
-    // A load of 'id' as a T on its slot, Pending if it is new: its job submitted for a request, or run on the calling
-    // thread ('here') for a load, or its upload at once (AssetJob::upload). A request or a load puts it in the queue.
+    // A load of 'id' as a T on its slot, Pending if it is new: its job Queued for a request (the queue starts it), or
+    // run on the calling thread ('here') for a load, or its upload at once (AssetJob::upload). A request or a load puts
+    // it in the queue.
     template<Asset T>
     auto pendingLoad(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job, bool here)
         -> std::shared_ptr<TypedPendingLoad<T>>
@@ -535,11 +545,12 @@ private:
         }
         else
         {
-            // What the job logs is about 'id', on a worker or on a thread that runs it while it waits
-            load->job = m_queue.jobs()->submit([result, id, run = std::move(job.run)] {
+            // What the job logs is about 'id', on a worker or on a thread that finishes it
+            load->work = [result, id, run = std::move(job.run)] {
                 const log::SubjectScope subject{ log::Subject::asset(id.value) };
                 *result = run();
-            });
+            };
+            load->state = PendingLoad::State::Queued;
         }
         return load;
     }

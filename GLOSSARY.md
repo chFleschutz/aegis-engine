@@ -455,7 +455,7 @@ Asking the library for an asset without waiting: the `AssetRef` comes back pendi
 _Avoid_: async load, prefetch
 
 **Load queue**:
-The asset cache's requests in flight, in the order they were made: each runs its job (if it has CPU work), waits for the assets its upload needs, and is published or dropped at a safe point.
+The asset cache's requests in flight, in the order they were made: each runs its job (if it has CPU work), waits for the assets its upload needs, and is published or dropped at a safe point. Only so many run their jobs or wait to upload at once (*loads in flight*); the rest wait *queued*, in order.
 _Avoid_: in-flight list, job list
 
 **Publish**:
