@@ -553,11 +553,40 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (!byTime)
         return std::unexpected{ byTime.error() };
 
+    // Under a budget a requested environment starts its bake in the update that uploads its equirectangular texture, and
+    // publishes in a later one once the GPU is done (the CPU doesn't wait for it), with its baked cube
+    constexpr std::string_view skyPath{ "environments/KloppenheimSky.hdr" };
+    const auto skyFile = budgeted->find(skyPath);
+    if (!skyFile)
+        return std::unexpected{ std::format("'{}' has no ID in the database", skyPath) };
+    (void)budgeted->takeReadied();
+    const auto sky = budgeted->request<assets::Environment>(*skyFile);
+    std::size_t skyUpdates{ 0 };
+    std::optional<rhi::TimelineValue> skyBatch;
+    const auto skyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
+    while (budgeted->jobsInFlight() != 0)
+    {
+        if (std::chrono::steady_clock::now() > skyDeadline)
+            return std::unexpected{ "A requested environment under a budget did not publish within 60 s" };
+        budgeted->update();
+        auto flushed = m_device->flushUploads();
+        if (!flushed)
+            return std::unexpected{ std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())) };
+        if (*flushed)
+            skyBatch = **flushed;
+        ++skyUpdates;
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+    if (sky.state() != assets::AssetState::Ready || !sky->skybox || m_device->get(sky->skybox->image()).extent().x != 512)
+        return std::unexpected{ std::format("A requested environment under a budget must turn ready with its 512 cube: {}", sky.slot()->message) };
+    if (skyBatch)
+        (void)m_device->graphicsQueue().wait(*skyBatch);
+
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
                  "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
                  "published after its texture, a model published after {} updates of its parts under a 1 MB upload budget and "
-                 "after {} with no upload time",
-        parts, *byBytes + 1, *byTime + 1);
+                 "after {} with no upload time, a requested environment baked and published after {} updates",
+        parts, *byBytes + 1, *byTime + 1, skyUpdates);
     return {};
 }
 }
