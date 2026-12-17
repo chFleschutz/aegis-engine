@@ -681,7 +681,12 @@ private:
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
     ///        logs a warning and leaves the platform's icon. Headless, nothing.
     void showProjectIcon();
-    bool resize();
+    /// @brief Resizes the renderer to the window, then the frame graph to the renderer's target (targetResized).
+    [[nodiscard]] auto resize() -> std::expected<void, EngineError>;
+    /// @brief One iteration of run's loop, begun at 'begin': the window's events, the shell, the worlds' update and the
+    ///        rendered frame (docs/editor.md, "Frame loop").
+    /// @return True for a rendered frame, false for one skipped while the window is minimized; an error ends the run.
+    [[nodiscard]] auto frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>;
     /// @brief The extent of the view that shows the game, which the main camera renders into: the first of 'views'
     ///        without a camera of its own, or the window.
     [[nodiscard]] auto gameViewExtent(const std::vector<RenderView>& views) const -> rhi::Extent2D;

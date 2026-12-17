@@ -147,6 +147,9 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
 
 ### Frame loop (owned by `Engine::run`)
 
+`Engine::run` loops over `Engine::frame`, which runs steps 1 to 5 once and returns a failure as an
+`EngineError` that `run` logs.
+
 ```
 1. platform     window events; input update. Capture flags come from the shell (viewport focus), not raw ImGui flags;
                 the frame graph follows the views (RenderView names and extents) the shell asked for last frame
