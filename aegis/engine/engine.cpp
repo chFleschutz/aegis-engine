@@ -3,9 +3,6 @@ module;
 #include <cassert>
 #include <cstdlib>
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb/stb_image_write.h>
-
 module aegis.engine;
 
 import std;
@@ -19,6 +16,7 @@ import aegis.scripting;
 import aegis.ui;
 import aegis.ui.render;
 import :canvas_frames;
+import :device_files;
 import :frame_timer;
 
 namespace aegis
@@ -104,69 +102,6 @@ auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 #else
     return paths::cache() / "pipelines";
 #endif
-}
-
-// The device's pipeline cache file in 'folder', named after the device that was picked
-auto pipelineCachePath(const rhi::Device& device, const std::filesystem::path& folder) -> std::filesystem::path
-{
-    return folder / device.pipelineCacheName();
-}
-
-// Gives the device the pipeline cache an earlier run stored. A missing file is a first run; an unreadable one warns.
-// Either way the cache stays empty.
-auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder) -> void
-{
-    const auto path = pipelineCachePath(device, folder);
-    std::error_code error;
-    if (!std::filesystem::exists(path, error) && !error)
-        return;
-
-    std::vector<std::byte> data;
-    std::ifstream file{ path, std::ios::binary };
-    if (!error)
-    {
-        const auto size = std::filesystem::file_size(path, error);
-        if (!error)
-            data.resize(size);
-    }
-    if (error || !file || !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
-    {
-        log::warn("Could not read the pipeline cache {}; pipelines compile without it", path.string());
-        return;
-    }
-    device.loadPipelineCache(data);
-}
-
-// Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
-// that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
-// leave a half or mixed file under the real name. A failure warns and carries on.
-auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void
-{
-    const auto data = device.pipelineCacheData();
-    if (!data)
-    {
-        log::warn("Could not read the pipeline cache from the device: {}", rhi::describe(data.error()));
-        return;
-    }
-
-    const auto path = pipelineCachePath(device, folder);
-    auto temporary = path;
-    temporary += std::format(".{:08x}.tmp", std::random_device{}());
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    {
-        std::ofstream file{ temporary, std::ios::binary | std::ios::trunc };
-        file.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size()));
-        if (!file)
-            error = std::make_error_code(std::errc::io_error);
-    }
-    if (!error)
-        std::filesystem::rename(temporary, path, error);
-    if (error)
-    {
-        log::warn("Could not write the pipeline cache {}: {}", path.string(), error.message());
-        std::filesystem::remove(temporary, error);
-    }
 }
 }
 
@@ -1221,57 +1156,6 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
     return scene;
 }
 
-auto Engine::readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
-{
-    // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
-    const auto state = view ? rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment) : rhi::ResourceState::colorAttachment;
-    const std::size_t texelSize{ view ? 4 * sizeof(std::uint16_t) : 4 };
-    const auto byteSize = std::size_t{ extent.x } * extent.y * texelSize;
-
-    auto readback = m_gpu->device->createBuffer({
-        .name = "ScreenshotReadback",
-        .size = byteSize,
-        .usage = rhi::BufferUsage::TransferDst,
-        .memory = rhi::MemoryUsage::CpuRead,
-    });
-    if (!readback)
-        return std::unexpected{ "failed to create the readback buffer" };
-
-    auto pool = m_gpu->device->createCommandPool({ .name = "ScreenshotReadback", .queueFamily = m_gpu->device->graphicsQueue().family() });
-    if (!pool)
-        return std::unexpected{ "failed to create the command pool" };
-    auto cmd = m_gpu->device->createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
-    if (!cmd)
-        return std::unexpected{ "failed to create the command buffer" };
-
-    // The image goes back to the state it was in, so the next frame's barriers still hold.
-    const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
-    cmd->begin(true);
-    cmd->transitionImageLayout(image.view, state, rhi::ResourceState::copySrc);
-    cmd->copyImageToBuffer(image.image, m_gpu->device->get(*readback), regions);
-    cmd->transitionImageLayout(image.view, rhi::ResourceState::copySrc, state);
-    cmd->end();
-    auto submitted = m_gpu->device->graphicsQueue().submit(*cmd);
-    if (!submitted)
-        return std::unexpected{ "failed to submit the readback" };
-    m_gpu->device->graphicsQueue().wait(*submitted);
-
-    std::vector<std::byte> pixels(byteSize);
-    m_gpu->device->get(*readback).read(pixels.data(), byteSize);
-    m_gpu->device->free(*readback);
-    if (view)
-    {
-        // RGBA16F to RGBA8, rounded to the nearest.
-        std::vector<std::uint16_t> halves(byteSize / sizeof(std::uint16_t));
-        std::memcpy(halves.data(), pixels.data(), byteSize);
-        pixels.resize(halves.size());
-        std::ranges::transform(halves, pixels.begin(), [](std::uint16_t half) {
-            return static_cast<std::byte>(std::lround(std::clamp(math::halfToFloat(half), 0.0f, 1.0f) * 255.0f));
-        });
-    }
-    return pixels;
-}
-
 auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>
 {
     const auto& targets = m_presentation->views();
@@ -1279,7 +1163,7 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
     if (view == targets.end())
         return std::unexpected{ std::format("the frame graph renders no view '{}'", name) };
     m_gpu->device->waitIdle();
-    return readBack(m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
+    return readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
 }
 
 auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
@@ -1290,7 +1174,7 @@ auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
         return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
     m_gpu->device->waitIdle();
-    return readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+    return readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
 }
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
@@ -1302,19 +1186,17 @@ auto Engine::saveScreenshot() -> std::expected<void, std::string>
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
         return std::unexpected{ "screenshots need the headless RGBA8 target" };
 
-    const auto write = [](const std::string& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, std::string> {
-        constexpr int channels{ 4 };
-        if (!stbi_write_png(path.c_str(), static_cast<int>(extent.x), static_cast<int>(extent.y), channels, pixels.data(),
-                static_cast<int>(extent.x) * channels))
-            return std::unexpected{ std::format("failed to write '{}'", path) };
-        log::info("Screenshot saved: {}", path);
+    const auto write = [](const std::filesystem::path& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, std::string> {
+        if (auto written = writePng(path, extent, pixels); !written)
+            return written;
+        log::info("Screenshot saved: {}", path.string());
         return {};
     };
 
     const auto& targets = m_presentation->views();
     if (targets.empty() || !m_desc.screenshotView)
     {
-        const auto pixels = readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+        const auto pixels = readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         return write(m_desc.screenshot, renderer.extent(), *pixels);
@@ -1323,13 +1205,13 @@ auto Engine::saveScreenshot() -> std::expected<void, std::string>
     const std::filesystem::path path{ m_desc.screenshot };
     for (const auto& view : targets)
     {
-        const auto pixels = readBack(m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
+        const auto pixels = readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         const auto viewPath = targets.size() == 1
                                   ? path
                                   : path.parent_path() / std::format("{}-{}{}", path.stem().string(), view.name, path.extension().string());
-        if (auto written = write(viewPath.string(), view.extent, *pixels); !written)
+        if (auto written = write(viewPath, view.extent, *pixels); !written)
             return written;
     }
     return {};

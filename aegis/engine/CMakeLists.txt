@@ -44,6 +44,7 @@ target_sources(
     PRIVATE
         args.cpp
         canvas_frames.cpp
+        device_files.cpp
         frame_timer.cpp
         cook.cpp
         engine.cpp
@@ -58,6 +59,7 @@ target_sources(
         FILE_SET CXX_MODULES
             FILES
                 canvas_frames.cppm
+                device_files.cppm
                 engine.cppm
                 frame_timer.cppm
                 game.cppm
