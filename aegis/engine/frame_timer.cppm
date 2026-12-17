@@ -7,7 +7,7 @@ import aegis.game;
 
 namespace aegis
 {
-/// @brief The frame-time log (AppDesc::frameTimes): run() marks when each phase of a frame ends, and the frame's row
+/// @brief The frame-time log (AppDesc::frameTimes): frame() marks when each phase of a frame ends, and the frame's row
 ///        is written when the next one starts. Columns, in microseconds: interval_us from this frame's start to the
 ///        next's; events_us the window's events and input, up to the shell; shell_us runShell; worlds_us the asset
 ///        library's update and updateWorlds; flush_us Device::flushUploads; prepare_us FrameGraph::prepare and the
