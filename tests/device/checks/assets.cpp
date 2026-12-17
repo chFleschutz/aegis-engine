@@ -568,13 +568,18 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     {
         if (std::chrono::steady_clock::now() > skyDeadline)
             return std::unexpected{ "A requested environment under a budget did not publish within 60 s" };
+        const auto before = m_device->queuedUploadBytes();
         budgeted->update();
+        const auto queued = m_device->queuedUploadBytes() - before;
         auto flushed = m_device->flushUploads();
         if (!flushed)
             return std::unexpected{ std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())) };
         if (*flushed)
             skyBatch = **flushed;
         ++skyUpdates;
+        // The update that uploads the equirectangular texture starts the bake, and does not wait for it
+        if (queued != 0 && std::ranges::contains(budgeted->takeReadied().reloaded, *skyFile))
+            return std::unexpected{ "A requested environment under a budget must not publish in the update that starts its bake" };
         std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
     }
     if (sky.state() != assets::AssetState::Ready || !sky->skybox || m_device->get(sky->skybox->image()).extent().x != 512)
