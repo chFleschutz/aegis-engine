@@ -51,6 +51,7 @@ public:
 
     /// @brief Bakes the environment of 'equirect': its cube with all its mips, the irradiance and the prefiltered maps,
     ///        recorded into one command buffer and submitted once, without waiting (render_graph::submitPending).
+    ///        'equirect' must not be null.
     [[nodiscard]] auto bake(std::shared_ptr<const assets::Texture> equirect) -> std::expected<PendingBake, render_graph::Error>;
 
     [[nodiscard]] auto cubeFromEquirectangular(const assets::Texture& equirect)

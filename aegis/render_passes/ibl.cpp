@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 module aegis.render_passes;
 import std;
 import aegis.assets;
@@ -188,6 +192,7 @@ auto Ibl::recordPrefiltered(const rhi::CommandBuffer& cmd, const assets::Texture
 
 auto Ibl::bake(std::shared_ptr<const assets::Texture> equirect) -> std::expected<PendingBake, render_graph::Error>
 {
+    assert(equirect);
     // Four faces span the equirectangular image's width.
     const auto size = m_device->get(equirect->image()).extent().x / 4;
     auto cube = target("EnvironmentCube", size, rhi::Image::fullMipChain, 1);

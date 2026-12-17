@@ -186,14 +186,14 @@ private:
                 auto equirect = prepareEnvironment(entry);
                 if (!equirect)
                     return std::unexpected{ std::move(equirect.error()) };
-                auto bake = std::make_shared<EnvironmentUpload>(EnvironmentUpload{ .equirect = std::move(*equirect) });
+                auto upload = std::make_shared<EnvironmentUpload>(EnvironmentUpload{ .equirect = std::move(*equirect) });
                 // One part, which starts the bake; the environment publishes in a later update, once the GPU is done
                 return AssetUpload<assets::Environment>{
-                    .stage = [this, id, bake] {
-                        startBake(id, *bake);
+                    .stage = [this, id, upload] {
+                        startBake(id, *upload);
                         return true; },
-                    .ready = [bake] { return !bake->bake || bake->bake->done(); },
-                    .upload = [this, id, bake] { return finishBake(id, *bake); },
+                    .ready = [upload] { return !upload->bake || upload->bake->done(); },
+                    .upload = [this, id, upload] { return finishBake(id, *upload); },
                 };
             },
         };
