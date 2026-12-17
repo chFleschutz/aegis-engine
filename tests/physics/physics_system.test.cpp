@@ -310,7 +310,7 @@ TEST_SUITE("physics::PhysicsSystem")
         original.world.begin();
         original.registry().destroy(gone);
         original.run(20);
-        REQUIRE(original.system().setLinearVelocity(boxes.back(), { 3.0f, 1.0f, 0.0f }));
+        REQUIRE(physics::setLinearVelocity(original.registry(), boxes.back(), { 3.0f, 1.0f, 0.0f }));
         original.run(10); // Saved mid-topple: the boxes touch each other and the floor
 
         Fixture restored;
