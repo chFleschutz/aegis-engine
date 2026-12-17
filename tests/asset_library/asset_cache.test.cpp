@@ -1163,9 +1163,13 @@ struct LineTiming
     std::atomic<bool> held{ true }; // The jobs wait until it is false
     std::atomic<int> running{ 0 };
     std::atomic<int> mostRunning{ 0 };
+    // The free lines' jobs wait until this many of them ran at once (0: never), or one of them gave up waiting
+    std::atomic<int> freeTogether{ 0 };
+    std::atomic<int> freeRunning{ 0 };
+    std::atomic<int> mostFreeRunning{ 0 };
+    std::atomic<bool> gaveUp{ false };
     std::mutex mutex;
     std::vector<assets::AssetId> ran;      // The jobs, in the order they began; guarded by 'mutex'
-    std::vector<std::thread::id> threads;  // The thread each of them ran on; guarded by 'mutex'
     std::vector<assets::AssetId> uploaded; // The uploads, in the order they ran (main thread)
 
     auto started() -> std::size_t
@@ -1180,6 +1184,14 @@ struct LineTiming
     }
 };
 
+// Raises 'most' to 'now' if that is more.
+auto raiseTo(std::atomic<int>& most, int now) -> void
+{
+    for (int seen = most; now > seen && !most.compare_exchange_weak(seen, now);)
+    {
+    }
+}
+
 auto registerLineLoader(AssetCache& cache, LineTiming& timing) -> void
 {
     REQUIRE(cache.registerLoader<Line>({
@@ -1189,16 +1201,26 @@ auto registerLineLoader(AssetCache& cache, LineTiming& timing) -> void
                 {
                     const std::scoped_lock lock{ timing.mutex };
                     timing.ran.push_back(id);
-                    timing.threads.push_back(std::this_thread::get_id());
                 }
-                const int now = ++timing.running;
-                for (int most = timing.mostRunning; now > most && !timing.mostRunning.compare_exchange_weak(most, now);)
-                {
-                }
+                raiseTo(timing.mostRunning, ++timing.running);
+                const bool free = id.value >= firstFreeLine;
+                if (free)
+                    raiseTo(timing.mostFreeRunning, ++timing.freeRunning);
+                const auto waits = [&timing, free] {
+                    if (!free)
+                        return timing.held.load();
+                    return timing.mostFreeRunning < timing.freeTogether && !timing.gaveUp;
+                };
                 // A bounded wait: a test that never lets go is slow, not stuck
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-                while (id.value < firstFreeLine && timing.held && std::chrono::steady_clock::now() < until)
+                while (waits() && std::chrono::steady_clock::now() < until)
                     std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                if (free)
+                {
+                    if (waits())
+                        timing.gaveUp = true; // The rest do not wait: a test that fails is slow once, not for each
+                    --timing.freeRunning;
+                }
                 --timing.running;
                 return AssetUpload<Line>{ .upload = [&timing, id]() -> Loaded<Line> {
                     timing.uploaded.push_back(id);
@@ -1386,14 +1408,15 @@ TEST_SUITE("AssetCache loads in flight")
         const auto first = cache.request<Line>(lineIds(1)[0]); // Its job holds the only room until the end
         settleStarted(timing, 1);
 
-        // The chapter's lines queue behind the room: they still run on the two idle workers, not all on this thread
+        // The chapter's lines queue behind the room: the load submits them all, so the two idle workers run them at
+        // once. Run one after another on this thread, two never run at once. Each waits (bounded) until two ran at once,
+        // so a worker that is scheduled late, or this thread running one no worker took yet, changes nothing.
+        timing.freeTogether = 2;
         const auto loaded = cache.load<Chapter>(chapter);
         CHECK(loaded.state() == assets::AssetState::Ready);
-        {
-            const std::scoped_lock lock{ timing.mutex };
-            CHECK(timing.ran.size() == chapterLines + 1);
-            CHECK(std::ranges::count_if(timing.threads, [](std::thread::id thread) { return thread != std::this_thread::get_id(); }) > 1);
-        }
+        CHECK(timing.started() == chapterLines + 1);
+        CHECK(timing.mostFreeRunning.load() >= 2);
+        CHECK_FALSE(timing.gaveUp.load());
         CHECK(first.state() == assets::AssetState::Pending);
 
         timing.held = false;
