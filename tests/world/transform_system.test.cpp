@@ -183,7 +183,39 @@ TEST_SUITE("world::TransformSystem static dirty")
     }
 }
 
-TEST_SUITE("world::detail::toLocal")
+TEST_SUITE("world::globalFromTransforms")
+{
+    TEST_CASE("equals the GlobalTransform the TransformSystem writes at begin")
+    {
+        // Three levels with rotations and non-uniform scales, so the child is sheared
+        Registry registry;
+        const auto root = registry.create("root", { 1.0f, -2.0f, 3.0f }, quarterTurnZ(), { 2.0f, 1.0f, 0.5f });
+        const auto middle = registry.create("middle", { 0.5f, 1.5f, -1.0f },
+            math::Quat::fromAxisAngle(math::normalize(math::Float3{ 1.0f, 1.0f, 0.0f }), 0.7f), { 1.0f, 3.0f, 1.0f });
+        const auto leaf = registry.create("leaf", { -1.0f, 0.25f, 2.0f },
+            math::Quat::fromAxisAngle(math::Float3{ 1.0f, 0.0f, 0.0f }, 0.3f), { 0.5f, 0.5f, 2.0f });
+        REQUIRE(registry.setParent(middle, root));
+        REQUIRE(registry.setParent(leaf, middle));
+
+        // Read before any system ran: the GlobalTransforms are still the identity
+        const auto expectedRoot = aegis::world::globalFromTransforms(registry, root);
+        const auto expectedMiddle = aegis::world::globalFromTransforms(registry, middle);
+        const auto expectedLeaf = aegis::world::globalFromTransforms(registry, leaf);
+        CHECK(registry.get<GlobalTransform>(leaf).matrix == math::Float4x4::identity());
+        const auto local = [&registry](aegis::world::Entity entity) { return registry.get<Transform>(entity).matrix(); };
+        CHECK(expectedLeaf.matrix == local(root) * local(middle) * local(leaf));
+
+        TransformSystem system;
+        system.onBegin(registry);
+
+        CHECK(registry.get<GlobalTransform>(root).matrix == expectedRoot.matrix);
+        CHECK(registry.get<GlobalTransform>(middle).matrix == expectedMiddle.matrix);
+        CHECK(registry.get<GlobalTransform>(leaf).matrix == expectedLeaf.matrix);
+        CHECK(expectedLeaf.matrix != expectedMiddle.matrix);
+    }
+}
+
+TEST_SUITE("world::toLocal")
 {
     TEST_CASE("is the inverse of compose")
     {
@@ -191,8 +223,8 @@ TEST_SUITE("world::detail::toLocal")
         const Transform local{ { 0.5f, 1.5f, -1.0f }, math::Quat::fromAxisAngle(math::normalize(math::Float3{ 1.0f, 1.0f, 0.0f }), 0.7f),
             math::Float3{ 0.5f, 0.5f, 0.5f } };
 
-        const auto global = aegis::world::detail::compose(parent, local);
-        const auto back = aegis::world::detail::toLocal(parent, global.matrix);
+        const auto global = aegis::world::compose(parent, local);
+        const auto back = aegis::world::toLocal(parent, global.matrix);
 
         CHECK(near(back.location, local.location));
         CHECK(near(back.scale, local.scale));
@@ -204,7 +236,7 @@ TEST_SUITE("world::detail::toLocal")
     {
         const Transform world{ { 3.0f, 4.0f, 5.0f }, quarterTurnZ(), { 1.0f, 2.0f, 3.0f } };
 
-        const auto local = aegis::world::detail::toLocal(GlobalTransform{}, world.matrix());
+        const auto local = aegis::world::toLocal(GlobalTransform{}, world.matrix());
 
         CHECK(near(local.location, world.location));
         CHECK(near(local.scale, world.scale));

@@ -450,6 +450,91 @@ TEST_SUITE("world::Registry")
     }
 }
 
+TEST_SUITE("world::Registry hierarchy reads")
+{
+    TEST_CASE("parent is null for a root and the parent for a child")
+    {
+        Registry registry;
+        const auto parent = registry.create("parent");
+        const auto child = registry.create("child");
+        REQUIRE(registry.setParent(child, parent));
+
+        CHECK(registry.parent(parent) == Entity{});
+        CHECK(registry.parent(child) == parent);
+
+        SUBCASE("and null again after removeParent")
+        {
+            REQUIRE(registry.removeParent(child));
+            CHECK(registry.parent(child) == Entity{});
+        }
+    }
+
+    TEST_CASE("children is empty for a leaf")
+    {
+        Registry registry;
+        const auto leaf = registry.create("leaf");
+
+        CHECK(registry.children(leaf).empty());
+        CHECK(std::ranges::to<std::vector>(registry.children(leaf)).empty());
+    }
+
+    TEST_CASE("children lists a parent's children in link order")
+    {
+        Registry registry;
+        const auto parent = registry.create("parent");
+        const auto first = registry.create("first");
+        const auto second = registry.create("second");
+        const auto third = registry.create("third");
+        REQUIRE(registry.setParent(first, parent));
+        REQUIRE(registry.setParent(second, parent));
+        REQUIRE(registry.setParent(third, parent));
+
+        CHECK(std::ranges::to<std::vector>(registry.children(parent)) == std::vector{ first, second, third });
+
+        SUBCASE("also after insertChild reordered them")
+        {
+            REQUIRE(registry.insertChild(parent, third, 0));
+            REQUIRE(registry.insertChild(parent, first, 1));
+
+            std::vector<Entity> visited;
+            for (const auto child : registry.children(parent))
+                visited.push_back(child);
+            CHECK(visited == std::vector{ third, first, second });
+            CHECK(visited == childrenOf(registry, parent));
+        }
+    }
+
+    TEST_CASE("subtree of a leaf is the leaf")
+    {
+        Registry registry;
+        const auto leaf = registry.create("leaf");
+
+        CHECK(registry.subtree(leaf) == std::vector{ leaf });
+    }
+
+    TEST_CASE("subtree lists parents before their children and siblings first to last")
+    {
+        // root -> a -> (a1, a2), root -> b -> b1, and an entity outside the subtree
+        Registry registry;
+        const auto outside = registry.create("outside");
+        const auto root = registry.create("root");
+        const auto a = registry.create("a");
+        const auto b = registry.create("b");
+        const auto a1 = registry.create("a1");
+        const auto a2 = registry.create("a2");
+        const auto b1 = registry.create("b1");
+        REQUIRE(registry.setParent(root, outside));
+        REQUIRE(registry.setParent(a, root));
+        REQUIRE(registry.setParent(b, root));
+        REQUIRE(registry.setParent(a1, a));
+        REQUIRE(registry.setParent(a2, a));
+        REQUIRE(registry.setParent(b1, b));
+
+        CHECK(registry.subtree(root) == std::vector{ root, a, a1, a2, b, b1 });
+        CHECK(registry.subtree(b) == std::vector{ b, b1 });
+    }
+}
+
 TEST_SUITE("world::Registry::hierarchyVersion")
 {
     TEST_CASE("moves when an entity is created or destroyed")

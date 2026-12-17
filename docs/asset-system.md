@@ -469,7 +469,7 @@ they hold.
 |---|---|---|
 | `Texture` | `.png` `.jpg` `.hdr`, later `.ktx2`, or an embedded image | 2D and cube; sidecar (or the model's entry) holds sRGB, mips, sampler |
 | `StaticMesh` | sub-asset of `.gltf` `.glb` `.obj` | vertices, indices, meshlets; a skinned mesh's vertices also carry four joints and weights each (`MeshData::skinWeights`) |
-| `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
+| `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, parent offset (the non-joint nodes between a joint and its parent), inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
 | `AnimationClip` | sub-asset of `.gltf` `.glb` (an animation) | duration and channels: the target node's name, the property (translation, rotation, scale), the interpolation (step, linear, cubic spline) and the keys as the file stores them, node-local; read from the model's import, no device |
 | `Material` | `.material`, or a glTF sub-asset | parameter values for a template (today's `MaterialInstance`) |
 | `MaterialTemplate` | `.template` in engine content (PBR, unlit) | its surface shader and parameter list, checked against the shader's reflected block (`shaders/modules/README.md`); no project templates until game shaders are content (#372) |

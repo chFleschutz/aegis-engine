@@ -22,7 +22,6 @@ public:
     }
 
     void onAttach(Registry& registry) override { log("attach", registry); }
-    void onReset(Registry& registry) override { log("reset", registry); }
     void onDetach(Registry& registry) override { log("detach", registry); }
 
 private:
@@ -34,6 +33,61 @@ private:
 
     std::vector<std::string>& m_log;
     const Registry& m_expected;
+};
+
+// Records whether the registry has it as its context in onAttach and onDetach
+class Probe : public System
+{
+public:
+    Probe(bool& atAttach, bool& atDetach) :
+        m_atAttach(atAttach),
+        m_atDetach(atDetach)
+    {
+    }
+
+    void onAttach(Registry& registry) override { m_atAttach = registry.context<Probe>() == this; }
+    void onDetach(Registry& registry) override { m_atDetach = registry.context<Probe>() == this; }
+
+private:
+    bool& m_atAttach;
+    bool& m_atDetach;
+};
+
+// Records whether a Probe is still the registry's context in its onDetach
+class Watcher : public System
+{
+public:
+    explicit Watcher(bool& seen) :
+        m_seen(seen)
+    {
+    }
+    void onDetach(Registry& registry) override { m_seen = registry.context<Probe>() != nullptr; }
+
+private:
+    bool& m_seen;
+};
+
+// A system that runs in UpdateMode::Edit or not, by its parameter
+template<bool Edit>
+class Starter : public System
+{
+public:
+    [[nodiscard]] auto runsInEdit() const -> bool override { return Edit; }
+};
+
+// Counts the snapshots; the tag makes distinct types, one per system a world holds
+template<int Tag>
+class Counter : public System
+{
+public:
+    explicit Counter(int& count) :
+        m_count(count)
+    {
+    }
+    void onSnapshot(Registry&) override { ++m_count; }
+
+private:
+    int& m_count;
 };
 }
 
@@ -121,7 +175,7 @@ TEST_SUITE("world::World")
         CHECK(scene.mainCamera() == second);
     }
 
-    TEST_CASE("addSystem attaches a system, and reset detaches it once the scene is empty")
+    TEST_CASE("addSystem attaches a system, and reset detaches it while the scene still has its entities")
     {
         std::vector<std::string> log;
         {
@@ -131,12 +185,80 @@ TEST_SUITE("world::World")
             CHECK(log == std::vector<std::string>{ "attach+entities" });
 
             scene.reset();
-            CHECK(log == std::vector<std::string>{ "attach+entities", "reset+entities", "detach" });
+            CHECK(log == std::vector<std::string>{ "attach+entities", "detach+entities" });
 
             log.clear();
             scene.addSystem<Lifecycle>(log, scene.registry());
         }
-        CHECK(log == std::vector<std::string>{ "attach", "reset", "detach" }); // The destructor resets
+        CHECK(log == std::vector<std::string>{ "attach", "detach" }); // The destructor resets
+    }
+
+    TEST_CASE("addSystem makes the system the registry's context from onAttach until every system has detached")
+    {
+        bool atAttach = false;
+        bool atDetach = false;
+        bool seenByLater = false;
+        World world;
+        world.addSystem<Probe>(atAttach, atDetach);
+        world.addSystem<Watcher>(seenByLater); // Detaches after the probe
+        CHECK(atAttach);
+        CHECK(world.registry().context<Probe>() != nullptr);
+        CHECK(world.registry().context<Watcher>() != nullptr);
+
+        world.reset();
+        CHECK(atDetach);
+        CHECK(seenByLater);
+        CHECK(world.registry().context<Probe>() == nullptr);
+        CHECK(world.registry().context<Watcher>() == nullptr);
+    }
+
+    TEST_CASE("after reset a world takes a system of the same type again")
+    {
+        bool atAttach = false;
+        bool atDetach = false;
+        World world;
+        world.addSystem<Probe>(atAttach, atDetach);
+        world.reset();
+        atAttach = false;
+        world.addSystem<Probe>(atAttach, atDetach);
+        CHECK(atAttach);
+        CHECK(world.registry().context<Probe>() != nullptr);
+    }
+
+    TEST_CASE("World::begun is true from begin until reset")
+    {
+        World world;
+        CHECK_FALSE(world.begun());
+        world.begin();
+        CHECK(world.begun());
+        world.reset();
+        CHECK_FALSE(world.begun());
+        world.begin(aegis::world::UpdateMode::Edit);
+        CHECK(world.begun());
+    }
+
+    TEST_CASE("System::begun is true only for the systems whose onBegin ran")
+    {
+        SUBCASE("a world begun in Play begins every system")
+        {
+            World world;
+            world.addSystem<Starter<false>>();
+            world.addSystem<Starter<true>>();
+            CHECK_FALSE(world.registry().context<Starter<false>>()->begun());
+            CHECK_FALSE(world.registry().context<Starter<true>>()->begun());
+            world.begin();
+            CHECK(world.registry().context<Starter<false>>()->begun());
+            CHECK(world.registry().context<Starter<true>>()->begun());
+        }
+        SUBCASE("a world begun in Edit begins only the systems that run in Edit")
+        {
+            World world;
+            world.addSystem<Starter<false>>();
+            world.addSystem<Starter<true>>();
+            world.begin(aegis::world::UpdateMode::Edit);
+            CHECK_FALSE(world.registry().context<Starter<false>>()->begun());
+            CHECK(world.registry().context<Starter<true>>()->begun());
+        }
     }
 
     TEST_CASE("each world has a clock of its own, which a reset keeps")
@@ -173,23 +295,10 @@ TEST_SUITE("world::World")
 
     TEST_CASE("snapshotSystems asks every system for its live state")
     {
-        class Counter : public System
-        {
-        public:
-            explicit Counter(int& count) :
-                m_count(count)
-            {
-            }
-            void onSnapshot(Registry&) override { ++m_count; }
-
-        private:
-            int& m_count;
-        };
-
         int count = 0;
         World world;
-        world.addSystem<Counter>(count);
-        world.addSystem<Counter>(count);
+        world.addSystem<Counter<0>>(count);
+        world.addSystem<Counter<1>>(count);
         world.snapshotSystems();
         CHECK(count == 2);
     }

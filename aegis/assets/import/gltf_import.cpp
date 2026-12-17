@@ -591,9 +591,23 @@ private:
                 .scale = { trs.scale.x(), trs.scale.y(), trs.scale.z() },
                 .inverseBind = inverseBinds[fileJoint],
             };
-            // Ancestors come earlier in the walk, so theirs are already in jointAt
-            for (auto ancestor = walk[jointPositions[fileJoint]].parent; ancestor != noParent && !joint.parent; ancestor = walk[ancestor].parent)
+            // Ancestors come earlier in the walk, so theirs are already in jointAt. The non-joint nodes passed on the way
+            // to the parent joint make up its parent offset; a root's are the model scene's entities above the Pose, so
+            // the offset gathered on its way to the scene root is dropped.
+            auto offset = math::Float4x4::identity();
+            for (auto ancestor = walk[jointPositions[fileJoint]].parent; ancestor != noParent; ancestor = walk[ancestor].parent)
+            {
                 joint.parent = jointAt[ancestor];
+                if (joint.parent)
+                    break;
+                const auto& between = std::get<fastgltf::TRS>(m_gltf.nodes[walk[ancestor].node].transform);
+                const auto local = math::transformMatrix(math::Float3{ between.translation.x(), between.translation.y(), between.translation.z() },
+                    math::Quat::fromXyzw(between.rotation.x(), between.rotation.y(), between.rotation.z(), between.rotation.w()),
+                    math::Float3{ between.scale.x(), between.scale.y(), between.scale.z() });
+                offset = local * offset;
+            }
+            if (joint.parent)
+                joint.parentOffset = offset;
             skeleton.joints.push_back(std::move(joint));
         }
         m_model.skeletons.push_back(std::move(skeleton));

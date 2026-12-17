@@ -116,6 +116,51 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(joints[2].inverseBind == expected);
     }
 
+    TEST_CASE("a joint below a non-joint node keeps that node's transform as its parent offset")
+    {
+        // helper, between upper and tip, moves by 1 along x and turns by 90 degrees about z
+        const auto model = import(skinned(R"({ "name": "helper", "children": [3] })",
+            R"({ "name": "helper", "translation": [1, 0, 0], "rotation": [0, 0, 0.7071068, 0.7071068], "children": [3] })"));
+        REQUIRE(model);
+        const auto& joints = model->skeletons.at(0).joints;
+        REQUIRE(joints.size() == 3);
+        CHECK(joints[0].parentOffset == math::Float4x4::identity());
+        CHECK(joints[1].parentOffset == math::Float4x4::identity());
+
+        // Rows: x goes to y, y to minus x, then the move along x
+        const auto& offset = joints[2].parentOffset;
+        const std::array<std::array<float, 4>, 4> expected{ { { 0, -1, 0, 1 }, { 1, 0, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } } };
+        for (std::size_t row = 0; row < 4; ++row)
+        {
+            for (std::size_t column = 0; column < 4; ++column)
+            {
+                CAPTURE(row);
+                CAPTURE(column);
+                CHECK(offset[row, column] == doctest::Approx(expected[row][column]).epsilon(1e-5));
+            }
+        }
+        // tip keeps its own node's transform, the values a clip's keys replace
+        CHECK(joints[2].parent == 1u);
+        CHECK(joints[2].translation == math::Float3{ 0, 1, 0 });
+        CHECK(joints[2].rotation == math::Quat::fromXyzw(0.0f, 0.0f, 0.6f, 0.8f));
+        CHECK(joints[2].scale == math::Float3{ 1, 1, 1 });
+    }
+
+    TEST_CASE("a root joint's non-joint ancestors are no parent offset")
+    {
+        // A transformed node above root: the model scene's entities above the Pose place it
+        auto text = skinned(R"({ "name": "helper", "children": [3] })", R"({ "name": "helper", "children": [3] }, { "name": "base", "translation": [0, 0, 3], "children": [1] })");
+        const auto at = text.find(R"("nodes": [0, 1] })");
+        REQUIRE(at != std::string::npos);
+        text.replace(at, std::string_view{ R"("nodes": [0, 1] })" }.size(), R"("nodes": [0, 5] })");
+        const auto model = import(text);
+        REQUIRE(model);
+        const auto& joints = model->skeletons.at(0).joints;
+        REQUIRE(joints.size() == 3);
+        CHECK(joints[0].name == "root");
+        CHECK(joints[0].parentOffset == math::Float4x4::identity());
+    }
+
     TEST_CASE("the weights index the skeleton's joints, normalized and quantized")
     {
         const auto model = import(skinned());

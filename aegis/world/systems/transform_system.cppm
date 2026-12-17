@@ -4,7 +4,7 @@ import std;
 import :registry;
 import :system;
 
-export namespace aegis::world::detail
+export namespace aegis::world
 {
 /// @brief Composes the global transform of a child from its parent's global transform and its own local transform
 /// @note The product of the matrices (parent * local), so the parent's rotation and scale apply to the child's
@@ -13,6 +13,19 @@ export namespace aegis::world::detail
 
 /// @brief Converts a world matrix into the local transform of an entity below the given parent (inverse of compose)
 [[nodiscard]] auto toLocal(const GlobalTransform& parentGlobal, const math::Float4x4& world) -> Transform;
+
+/// @brief The entity's global transform composed from the Transforms of it and its ancestors, root first, starting
+///        from the identity: what the TransformSystem computes for it
+/// @note Read the GlobalTransform component instead, unless it may be stale: before the TransformSystem has run (at
+///       begin), or in the same update as a script that moved the entity or an ancestor. The entity must be alive.
+[[nodiscard]] auto globalFromTransforms(const Registry& registry, Entity entity) -> GlobalTransform;
+}
+
+export namespace aegis::world::detail
+{
+// The editor still names them here; they go once it calls world::compose and world::toLocal (#852)
+using world::compose;
+using world::toLocal;
 }
 
 export namespace aegis::world

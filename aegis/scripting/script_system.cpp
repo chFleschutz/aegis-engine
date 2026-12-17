@@ -20,6 +20,12 @@ void ScriptSystem::onAttach(world::Registry& registry)
     registry.addDestroyListener(this, [this](world::Registry& owner, world::Entity entity) { destroyScripts(owner, entity); });
 }
 
+void ScriptSystem::onDetach(world::Registry& registry)
+{
+    destroyAll(registry);
+    registry.removeDestroyListener(this);
+}
+
 void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
 {
     // Scripts spawn and destroy entities, which a view over Scripts must not see happen

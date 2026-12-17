@@ -22,7 +22,7 @@ struct Counts
     int setUp{ 0 };
     int begun{ 0 };         // Mover::onBegin, in either mode
     int gameplayBegun{ 0 }; // Gameplay::onBegin, in Play only
-    int reset{ 0 };
+    int reset{ 0 };         // Mover::onDetach
 };
 
 // By the world's address, which stays valid in the map after the world is gone.
@@ -44,7 +44,7 @@ public:
         for (auto&& [entity, transform] : registry.view<aegis::Transform>().each())
             transform.location.x += deltaSeconds;
     }
-    void onReset(Registry&) override { ++m_counts.reset; }
+    void onDetach(Registry&) override { ++m_counts.reset; }
 
 private:
     Counts& m_counts;
