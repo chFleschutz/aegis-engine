@@ -1214,12 +1214,28 @@ auto lineIds(std::uint64_t count) -> std::vector<assets::AssetId>
     return ids;
 }
 
+// Longer than the jobs a test runs take, with room to spare: a test that runs out of it fails its checks instead of
+// timing out.
+constexpr auto linesSettle = std::chrono::seconds{ 2 };
+
 // Waits until 'started' jobs began, then a while longer, so that a job that should not start would have.
 auto settleStarted(LineTiming& timing, std::size_t started) -> void
 {
-    for (int wait = 0; wait < 5'000 && timing.started() < started; ++wait)
+    const auto until = std::chrono::steady_clock::now() + linesSettle;
+    while (timing.started() < started && std::chrono::steady_clock::now() < until)
         std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
     std::this_thread::sleep_for(jobSettles);
+}
+
+// Updates, as frames do, until no request is in flight: never a finish out of order, as waitForAll's.
+auto updateUntilPublished(AssetCache& cache) -> void
+{
+    const auto until = std::chrono::steady_clock::now() + linesSettle;
+    while (cache.jobsInFlight() != 0 && std::chrono::steady_clock::now() < until)
+    {
+        (void)cache.update();
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
 }
 }
 
@@ -1262,12 +1278,8 @@ TEST_SUITE("AssetCache loads in flight")
         std::vector<assets::AssetRef<Line>> lines;
         for (const auto id : ids)
             lines.push_back(cache.request<Line>(id));
-        // Update by update, as frames do: each starts the next once the one before published
-        for (int wait = 0; wait < 5'000 && cache.jobsInFlight() != 0; ++wait)
-        {
-            (void)cache.update();
-            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
-        }
+        // Each update starts the next once the one before published
+        updateUntilPublished(cache);
         CHECK(cache.jobsInFlight() == 0);
         CHECK(timing.mostRunning == 1);
         CHECK(timing.ran == ids);
@@ -1334,11 +1346,7 @@ TEST_SUITE("AssetCache loads in flight")
         // The book's upload waits for the line its request step requests, which the book's room would otherwise hold
         // back: updates alone, which never finish a load out of order, publish both
         const auto requested = cache.request<Book>(book);
-        for (int wait = 0; wait < 5'000 && cache.jobsInFlight() != 0; ++wait)
-        {
-            (void)cache.update();
-            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
-        }
+        updateUntilPublished(cache);
         CHECK(cache.jobsInFlight() == 0);
         REQUIRE(requested.state() == assets::AssetState::Ready);
         CHECK(requested->line == "Hello");
