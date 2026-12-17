@@ -647,7 +647,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     `AssetLoader::load` stays for what a prepare step gives no work for (scene files) and for types without one.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
-    then reloads; a queued one runs its job on the calling thread, never waiting for room. `waitForAssets()` runs
+    then reloads; a queued one runs its job on the calling thread, never waiting for room, and the queued requests a
+    load's upload waits for start on the workers past the limit. `waitForAssets()` runs
     `update()` until no request is in flight, queued ones included. `Engine::loadScene` returns once the
     entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, the editor's
     open action, `aegis-test`) calls `Engine::waitForAssets()` after it, which also does the safe point's work (the
