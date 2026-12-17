@@ -6,16 +6,17 @@ import aegis.core;
 
 namespace aegis
 {
-LoadQueue::LoadQueue(AssetCache& cache, core::JobSystem* jobs) :
+LoadQueue::LoadQueue(AssetCache& cache, core::JobSystem* jobs, std::size_t loadsInFlight) :
     m_cache{ cache },
-    m_jobs{ jobs }
+    m_jobs{ jobs },
+    m_limit{ loadsInFlight != 0 ? loadsInFlight : 2 * std::size_t{ jobs ? jobs->threads() : 1 } }
 {
 }
 
 LoadQueue::~LoadQueue()
 {
     // A job's closures read the loaders' owner (the library's import cache). A job system that went first finished
-    // every job.
+    // every job. A queued load's job never started.
     for (const auto& load : m_loads)
     {
         if (!load->job.done())
@@ -26,6 +27,7 @@ LoadQueue::~LoadQueue()
 auto LoadQueue::push(std::shared_ptr<PendingLoad> load) -> void
 {
     m_loads.push_back(std::move(load));
+    start();
 }
 
 auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
@@ -36,6 +38,13 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
     const auto loads = m_loads;
     for (const auto& load : loads)
     {
+        if (load->state == PendingLoad::State::Queued && !wanted(*load))
+        {
+            // Never started: dropped without running its job
+            drop(load);
+            ++handled;
+            continue;
+        }
         if (!prepared(*load))
             continue;
         if (!wanted(*load))
@@ -68,6 +77,7 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
             publish(load);
         ++handled;
     }
+    start();
     return handled;
 }
 
@@ -116,7 +126,9 @@ auto LoadQueue::finish(const std::shared_ptr<PendingLoad>& load) -> void
 auto LoadQueue::settle(PendingLoad& load) -> void
 {
     m_cache.m_mainThread.assertSameThread();
-    if (!load.job.done())
+    if (load.state == PendingLoad::State::Queued)
+        runHere(load);
+    else if (!load.job.done())
         core::wait(m_jobs, load.job);
     (void)prepared(load);
     requestWaits(load);
@@ -191,7 +203,34 @@ auto LoadQueue::prepared(PendingLoad& load) -> bool
 {
     if (load.state == PendingLoad::State::Running && load.job.done())
         load.state = PendingLoad::State::Prepared;
-    return load.state != PendingLoad::State::Running && load.state != PendingLoad::State::Done;
+    return load.state != PendingLoad::State::Queued && load.state != PendingLoad::State::Running && load.state != PendingLoad::State::Done;
+}
+
+auto LoadQueue::inFlight(const PendingLoad& load) -> bool
+{
+    return load.state == PendingLoad::State::Running || load.state == PendingLoad::State::Prepared || load.state == PendingLoad::State::Staging;
+}
+
+auto LoadQueue::start() -> void
+{
+    const auto taken = static_cast<std::size_t>(std::ranges::count_if(m_loads, [](const auto& load) { return inFlight(*load); }));
+    auto room = m_limit - std::min(m_limit, taken);
+    for (auto load = m_loads.begin(); room != 0 && load != m_loads.end(); ++load)
+    {
+        if ((*load)->state != PendingLoad::State::Queued)
+            continue;
+        (*load)->job = core::submit(m_jobs, std::exchange((*load)->work, {}));
+        (*load)->state = PendingLoad::State::Running;
+        --room;
+    }
+}
+
+auto LoadQueue::runHere(PendingLoad& load) -> void
+{
+    // Never behind other requests' jobs, as a load's own
+    const auto work = std::exchange(load.work, {});
+    work();
+    load.state = PendingLoad::State::Prepared;
 }
 
 auto LoadQueue::requestWaits(PendingLoad& load) -> void

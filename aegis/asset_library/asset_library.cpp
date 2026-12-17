@@ -35,12 +35,12 @@ public:
     template<class T>
     using Prepared = std::expected<T, std::string>;
 
-    // With 'jobs', requests load in the background
-    Impl(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) :
+    // With 'jobs', requests load in the background, at most 'loadsInFlight' at once
+    Impl(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, std::uint32_t loadsInFlight) :
         m_store{ std::move(store) },
         m_project{ dynamic_cast<assets::ProjectStore*>(m_store.get()) },
         m_jobs{ jobs },
-        m_cache{ jobs }
+        m_cache{ jobs, loadsInFlight }
     {
     }
 
@@ -1010,7 +1010,12 @@ auto openProjectStore(const AssetLibrary::Sources& sources, const assets::Import
 
 auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs) -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    auto impl = std::make_unique<Impl>(std::move(store), jobs);
+    return create(std::move(store), jobs, Desc{});
+}
+
+auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, const Desc& desc) -> std::expected<AssetLibrary, AssetLibraryError>
+{
+    auto impl = std::make_unique<Impl>(std::move(store), jobs, desc.loadsInFlight);
     if (auto registered = impl->registerLoaders(); !registered)
         return std::unexpected{ std::move(registered.error()) };
     (void)impl->defaultEnvironment();
