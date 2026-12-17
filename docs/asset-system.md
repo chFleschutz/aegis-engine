@@ -621,7 +621,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     one), so the main thread keeps a core while a load runs (#784).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
-    the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The library holds a running job's slots, so `collect` leaves them.
+    the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The
+    library holds a running job's slots, so `collect` leaves them.
   - *Scene switches:* `Engine::loadScene` resets the world, instantiates the new scene (which requests its assets)
     and only then collects, so the assets both scenes use keep their slots and are not loaded again; what only the
     old scene used goes. `Engine::newScene` (an empty scene) collects right after the reset.
