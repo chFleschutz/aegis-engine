@@ -4,6 +4,7 @@ import std;
 import aegis.editor.core;
 import aegis.reflect;
 import aegis.serialize;
+import aegis.ui;
 import aegis.world;
 
 namespace
@@ -40,6 +41,12 @@ TEST_SUITE("editor::Error")
         const auto moved = makeError(aegis::world::HierarchyError::Cycle, "cannot move the entity").error();
         CHECK(moved.code == ErrorCode::HierarchyFailed);
         CHECK(describe(moved) == std::format("HierarchyFailed: cannot move the entity ({})", aegis::world::describe(aegis::world::HierarchyError::Cycle)));
+
+        const auto uiCause = aegis::ui::makeError(aegis::ui::ErrorCode::InvalidMove, "into itself").error();
+        const auto refused = makeError(uiCause, "cannot move 'Hud'").error();
+        CHECK(refused.code == ErrorCode::UiFailed);
+        REQUIRE(refused.ui.has_value());
+        CHECK(describe(refused) == std::format("UiFailed: cannot move 'Hud' ({})", aegis::ui::describe(uiCause)));
     }
 
     TEST_CASE("the asset library's text is kept apart from the message")

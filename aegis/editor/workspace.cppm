@@ -100,6 +100,9 @@ private:
     void syncFullViewport();
     /// @brief Esc leaves full viewport, once the drawer and the popups are closed and while the game doesn't have the keyboard.
     void leaveFullViewportOnEscape(bool drawerWasShown);
+    // Esc leaves the viewport's UI mode when nothing else took it ('taken': the drawer, the flyout or full viewport
+    // was shown as the frame began), no popup is open and no text is being typed.
+    void leaveUiModeOnEscape(bool taken);
     /// @brief Whether the window 'title' is docked in the right column while it is folded: its contents go in the flyout.
     [[nodiscard]] auto inFoldedColumn(std::string_view title) const -> bool;
     /// @brief The column panel whose window is titled 'title'; null if there is none.

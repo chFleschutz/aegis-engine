@@ -1052,13 +1052,12 @@ auto Engine::run() -> int
         }
         // The passes read it until the end of this frame's iteration.
         const auto boundScene = m_presentation->frameScene().bind(scene);
-        // The shown world's canvases, laid out at each main view's extent, the game view's last, as input reads its
-        // layout; the canvas passes draw them, unless the shell hides them
-        const ui::CanvasFrame hiddenCanvases;
+        // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
+        // input reads its layout; the canvas passes draw them
         const auto* gameView = gameViewTarget(views);
         const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
-        const auto& canvases = m_shell->showsCanvases() ? m_canvasFrames->build(shown.registry(), m_presentation->viewPlan(), gameViewName, renderer.extent(), contentScale())
-                                                        : hiddenCanvases;
+        const auto& canvases = m_canvasFrames->build(shown.registry(), m_shell->shownCanvases(), m_presentation->viewPlan(), gameViewName, renderer.extent(),
+            contentScale());
         const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
         // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
         // lights) is created before it; failing that ends the run, as a failed frame does.

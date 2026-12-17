@@ -4,6 +4,7 @@ import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
 import aegis.reflect;
+import aegis.ui;
 import aegis.world;
 
 // The changes the menus, the shortcuts and the panels make to the world the panels show, each as one undo entry, and
@@ -54,6 +55,37 @@ auto pasteText(EditorContext& editor, FrameContext& frame, std::string_view text
 /// @brief Unpacks the scene instances the selected roots hold (unpackInstance) as one undo entry; false if none holds
 ///        one or every unpack failed (logged).
 auto unpackSelected(EditorContext& editor, FrameContext& frame) -> bool;
+
+/// @brief The canvas (UiCanvas) of 'registry' that shows the UI document 'asset': 'preferred' when it shows it (the
+///        selected entity), else the first by sort order, then entity, as they draw; null for none.
+[[nodiscard]] auto uiCanvasShowing(world::Registry& registry, std::uint64_t asset, world::Entity preferred) -> world::Entity;
+
+/// @brief The offsets that keep a control of the UI document 'document' where it is on screen as a child of another:
+///        offsetsKeepingRect with the rectangles of the edit world's canvas that shows the document (uiCanvasShowing,
+///        preferring the selected entity), as its last layout left them. None, so a move keeps the control's offsets,
+///        without such a canvas or when it was not laid out (a hidden one outside UI mode) or lacks one of the controls.
+[[nodiscard]] auto keepRectOnCanvas(EditorContext& editor, std::uint64_t document) -> KeepRect;
+
+/// @brief Where the controls of 'tree' (a canvas's) and their parents are, as its last layout left them: none for a
+///        tree that was not laid out (a hidden canvas outside UI mode, or one not drawn yet), and none for the root, a control the tree
+///        lacks (not published yet) or one layout skips (it or an ancestor is invisible).
+[[nodiscard]] auto shownRects(const ui::ControlTree* tree) -> FindShownRect;
+
+/// @brief shownRects of the edit world's canvas that shows the UI document 'document' (uiCanvasShowing, preferring the
+///        selected entity); none without such a canvas.
+[[nodiscard]] auto shownRectsOnCanvas(EditorContext& editor, std::uint64_t document) -> FindShownRect;
+
+/// @brief The selected controls the control actions (Delete, Duplicate) act on: selectedRootsBelowRoot of the selected
+///        controls' document (the root can't be deleted or duplicated); none if the document is not open.
+[[nodiscard]] auto editableSelectedControls(const EditorContext& editor) -> std::vector<ui::ControlId>;
+
+/// @brief Deletes the selected controls (editableSelectedControls) as one undo entry and prunes the control selection;
+///        false if there are none or every delete failed (logged).
+auto deleteSelectedControls(EditorContext& editor, FrameContext& frame) -> bool;
+
+/// @brief Duplicates the selected controls (editableSelectedControls) as one undo entry and selects the copies; false if
+///        there are none or a copy failed (logged).
+auto duplicateSelectedControls(EditorContext& editor, FrameContext& frame) -> bool;
 
 /// @brief Instantiates the scene or model 'asset' under 'parent' (a root for a null one), at 'location' if given,
 ///        undoably, and selects it; false if it failed (logged).
