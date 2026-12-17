@@ -1154,7 +1154,8 @@ struct Line
 };
 
 constexpr std::uint64_t firstLine{ 0x7000 };
-constexpr assets::AssetId freeLine{ 0x7fff }; // Its job never waits for the go
+constexpr assets::AssetId freeLine{ 0x7ffe };   // Its job never waits for the go
+constexpr assets::AssetId freeReload{ 0x7fff }; // Nor does its
 
 struct LineTiming
 {
@@ -1193,7 +1194,7 @@ auto registerLineLoader(AssetCache& cache, LineTiming& timing) -> void
                 }
                 // A bounded wait: a test that never lets go is slow, not stuck
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
-                while (id != freeLine && timing.held && std::chrono::steady_clock::now() < until)
+                while (id != freeLine && id != freeReload && timing.held && std::chrono::steady_clock::now() < until)
                     std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
                 --timing.running;
                 return AssetUpload<Line>{ .upload = [&timing, id]() -> Loaded<Line> {
@@ -1317,7 +1318,7 @@ TEST_SUITE("AssetCache loads in flight")
         const auto ids = lineIds(1);
         const auto first = cache.request<Line>(ids[0]); // Its job holds the only room until the end
         const auto queued = cache.request<Line>(freeLine);
-        const auto reloaded = cache.request<Line>(assets::AssetId{ firstLine + 1 });
+        const auto reloaded = cache.request<Line>(freeReload);
         settleStarted(timing, 1);
         CHECK_FALSE(timing.hasRun(freeLine));
 
@@ -1327,10 +1328,13 @@ TEST_SUITE("AssetCache loads in flight")
         CHECK(timing.running == 1); // It did not wait for the job that holds the room
         CHECK(first.state() == assets::AssetState::Pending);
 
-        // A reload finishes the queued request first, then loads it anew: its job waits until the end too
-        timing.held = false;
+        // A reload finishes the queued request first, then loads it anew, neither waiting for room
         CHECK(cache.reload<Line>(reloaded.id()));
         CHECK(reloaded.state() == assets::AssetState::Ready);
+        CHECK(timing.running == 1);
+        CHECK(first.state() == assets::AssetState::Pending);
+
+        timing.held = false;
 
         cache.waitForAll();
         CHECK(first.state() == assets::AssetState::Ready);
