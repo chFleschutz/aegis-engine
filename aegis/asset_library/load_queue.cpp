@@ -56,7 +56,7 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
         if (spent)
             continue;
         requestWaits(*load);
-        if (waiting(*load))
+        if (waiting(*load) || !load->ready())
             continue;
         if (withinBudget)
         {
@@ -64,7 +64,7 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
             const log::SubjectScope subject{ log::Subject::asset(load->asset.id.value) };
             load->state = PendingLoad::State::Staging;
             bool staged = false; // 'stage' returned true: every part is uploaded
-            while (!staged && load->state != PendingLoad::State::Done && !spent)
+            while (!staged && load->state != PendingLoad::State::Done && !spent && load->ready())
             {
                 spent = !withinBudget();
                 if (!spent)
@@ -74,7 +74,13 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
                 continue;
         }
         if (load->state != PendingLoad::State::Done)
+        {
+            // A part may have started GPU work its upload waits for (an environment's bake): it publishes in a later
+            // update, once that is done
+            if (!load->ready())
+                continue;
             publish(load);
+        }
         ++handled;
     }
     start();

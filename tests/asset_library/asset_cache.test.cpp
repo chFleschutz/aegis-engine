@@ -664,6 +664,59 @@ struct OnePartBudget
     }
 };
 
+// An asset whose stage step starts work its upload waits for, outside the CPU (an environment's bake on the GPU): its
+// upload is ready before the work starts and once the kiln has fired.
+struct Pot
+{
+    static constexpr std::string_view assetType{ "Pot" };
+
+    bool waited{ false }; // Its upload ran before the kiln fired, so it would have waited for it
+};
+
+constexpr assets::AssetId pot{ 0x7777 };
+
+// The work of the pots' uploads.
+struct Kiln
+{
+    bool fired{ false }; // The work is done
+    int started{ 0 };    // How many pots started it, in their stage step or in their upload
+    int stages{ 0 };     // How often a stage step ran
+    int uploads{ 0 };
+};
+
+// Registers the pots' loader, whose requests have no job (AssetJob::upload).
+auto registerPotLoader(AssetCache& cache, Kiln& kiln) -> void
+{
+    REQUIRE(cache.registerLoader<Pot>({
+        .load = [](assets::AssetId) -> Loaded<Pot> { return std::unexpected{ "requested only" }; },
+        .prepare = [&kiln](assets::AssetId) -> std::expected<AssetJob<Pot>, std::string> {
+            auto started = std::make_shared<bool>(false);
+            const auto start = [&kiln, started] {
+                if (!std::exchange(*started, true))
+                    ++kiln.started;
+            };
+            return AssetJob<Pot>{ .upload = AssetUpload<Pot>{
+                                      .stage = [&kiln, start] {
+                                          ++kiln.stages;
+                                          start();
+                                          return true; },
+                                      .ready = [&kiln, started] { return !*started || kiln.fired; },
+                                      .upload = [&kiln, start]() -> Loaded<Pot> {
+                                          start();
+                                          ++kiln.uploads;
+                                          return std::make_shared<Pot>(Pot{ .waited = !kiln.fired });
+                                      },
+                                  } };
+        },
+    }));
+}
+
+// A budget that never runs out
+auto unlimited() -> std::function<bool()>
+{
+    return [] { return true; };
+}
+
 // Loads that set the order of waitForAll's steps: a loose knot, whose job waits for a go, and two tied knots whose
 // uploads wait for each other's pages, so that an update publishes neither.
 struct Knot
@@ -931,6 +984,87 @@ TEST_SUITE("AssetCache::request")
             CHECK(loaded->uploaded == scrollParts - 1);
             CHECK(cache.jobsInFlight() == 0);
         }
+    }
+
+    TEST_CASE("An update skips a request whose upload is not ready, publishes the ones behind it, and publishes it once ready")
+    {
+        core::JobSystem jobs{ { .threads = 1 } };
+        AssetCache cache{ &jobs };
+        Kiln kiln;
+        registerPotLoader(cache, kiln);
+        registerBackgroundLoaders(cache);
+        const auto requested = cache.request<Pot>(pot);
+        const auto behind = cache.request<Dialogue>(hello);
+
+        for (int update = 0; update < 10'000 && behind.state() == assets::AssetState::Pending; ++update)
+        {
+            (void)cache.update(unlimited());
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK(behind.state() == assets::AssetState::Ready);
+        CHECK(requested.state() == assets::AssetState::Pending);
+        CHECK(kiln.started == 1);
+        CHECK(kiln.stages == 1); // Not asked again while it is not ready
+        CHECK(kiln.uploads == 0);
+        CHECK(cache.jobsInFlight() == 1); // Still in the queue, so it shows as loading
+
+        kiln.fired = true;
+        CHECK(cache.update(unlimited()) == 1);
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK_FALSE(requested->waited);
+        CHECK(kiln.started == 1);
+        CHECK(kiln.uploads == 1);
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A load, waitForAll and an update without a budget publish an upload that is not ready, which waits itself")
+    {
+        core::JobSystem jobs{ { .threads = 1 } };
+        AssetCache cache{ &jobs };
+        Kiln kiln;
+        registerPotLoader(cache, kiln);
+        const auto requested = cache.request<Pot>(pot);
+
+        SUBCASE("waitForAll")
+        {
+            (void)cache.update(unlimited()); // Starts the work
+            REQUIRE(kiln.started == 1);
+            cache.waitForAll();
+        }
+        SUBCASE("A load")
+        {
+            (void)cache.update(unlimited());
+            REQUIRE(kiln.started == 1);
+            const auto loaded = cache.load<Pot>(pot);
+            CHECK(loaded.get() == requested.get());
+        }
+        SUBCASE("An update without a budget, which skips the stage step: the upload starts the work")
+        {
+            CHECK(cache.update() == 1);
+            CHECK(kiln.stages == 0);
+        }
+        REQUIRE(requested.state() == assets::AssetState::Ready);
+        CHECK(requested->waited);
+        CHECK(kiln.started == 1);
+        CHECK(kiln.uploads == 1);
+        CHECK(cache.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("A request whose upload is not ready is dropped once nobody holds it")
+    {
+        core::JobSystem jobs{ { .threads = 1 } };
+        AssetCache cache{ &jobs };
+        Kiln kiln;
+        registerPotLoader(cache, kiln);
+        {
+            const auto requested = cache.request<Pot>(pot);
+            (void)cache.update(unlimited());
+            REQUIRE(kiln.started == 1);
+        }
+        CHECK(cache.update(unlimited()) == 1);
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(kiln.uploads == 0);
+        CHECK_FALSE(cache.find<Pot>(pot));
     }
 
     TEST_CASE("A request whose prepare step gives an upload starts no job, and an update publishes it")

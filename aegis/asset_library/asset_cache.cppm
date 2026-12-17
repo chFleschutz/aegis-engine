@@ -37,6 +37,11 @@ struct AssetUpload
     ///        uploads the parts left itself, so an update without a budget, or a load that waits, skips this step.
     ///        Empty: 'upload' is one part.
     std::function<bool()> stage;
+    /// @brief Whether 'upload' can run now without waiting (for GPU work that 'stage' started: an environment's bake),
+    ///        asked on the main thread before each part and before the upload: an update (AssetCache::update) skips the
+    ///        request while it says no, as one that waits for the assets 'request' named, and goes on with the rest. A
+    ///        load, a reload, and the requests a load finishes don't ask: 'upload' then waits itself. Empty: always ready.
+    std::function<bool()> ready;
     /// @brief Makes the asset on the main thread at the safe point (AssetCache::update): its GPU objects and the
     ///        bookkeeping. The database may have changed since the request: it finds what it needs again by ID.
     std::function<Loaded<T>()> upload;
@@ -289,7 +294,8 @@ public:
     }
 
     /// @brief The frame's safe point for requests: publishes the jobs that finished, in the order they were requested,
-    ///        once the assets their uploads wait for (AssetUpload::request) have published. A finished job whose slots
+    ///        once the assets their uploads wait for (AssetUpload::request) have published and their uploads are ready
+    ///        (AssetUpload::ready); it goes on with the rest meanwhile. A finished job whose slots
     ///        nothing outside the cache holds any more is dropped instead: it uploads nothing and its pending slots are
     ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied.
     ///
@@ -734,6 +740,12 @@ public:
     {
         const auto& prepared = *m_result;
         return !(prepared && *prepared && (*prepared)->stage) || (*prepared)->stage();
+    }
+
+    [[nodiscard]] auto ready() -> bool override
+    {
+        const auto& prepared = *m_result;
+        return !(prepared && *prepared && (*prepared)->ready) || (*prepared)->ready();
     }
 
     /// @brief Runs the upload step, once the job is done and what it waits for has published: the asset, or why it failed.
