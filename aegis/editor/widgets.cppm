@@ -4,6 +4,7 @@ import aegis.assets;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.reflect;
+import aegis.ui;
 import aegis.world;
 import :actions;
 
@@ -47,11 +48,13 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        their button calls 'select' with the entity named; without a registry they show the ID, read-only.
 ///        An asset slot of a UI document has an Edit button while it names one, which calls 'openDocument' with it
 ///        (EditorContext::requestOpenUiDocument); none without it.
+///        'groupHeader', if set, is called with each group's name below its sub-header, before its rows: what a caller
+///        draws there (the Layout group's Anchors button) goes above them.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
     const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
     const std::function<void()>& released = {}, std::span<const std::string> overridden = {}, std::span<const MixedField> mixed = {},
     std::span<const std::string> inactive = {}, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
-    const std::function<void(std::uint64_t document)>& openDocument = {});
+    const std::function<void(std::uint64_t document)>& openDocument = {}, const std::function<void(const std::string& group)>& groupHeader = {});
 
 /// @brief The widget of the property grid's row 'row' (of a field of 'type') showing 'value': for a grid of the panel's own
 ///        (the Material panel's). The new value when it was edited this frame; ImGui's last item is the widget.
@@ -79,6 +82,15 @@ void drawEntityMenu(ActionRegistry& actions, EditorContext& editor, FrameContext
 /// @brief The StableId of the hierarchy row dragged onto the item of the open drag and drop target (entityPayloadType),
 ///        once dropped. Call between BeginDragDropTarget and EndDragDropTarget.
 [[nodiscard]] auto acceptEntityPayload() -> std::optional<StableId>;
+
+/// @brief The drag and drop payload type of a control type dragged from the UI Document panel's Add list onto the
+///        viewport in UI mode: the registered type's name, ending in a null character.
+inline constexpr const char* controlTypePayloadType = "AEGIS_CONTROL_TYPE";
+
+/// @brief The anchor presets (anchorPresets) as a grid of buttons, five to a row, each a small diagram of where it
+///        anchors a control in its parent, for a popup; the one clicked, if any. The preset 'current' equals (the active
+///        control's anchors), if any, is lit.
+[[nodiscard]] auto drawAnchorPresets(const std::optional<ui::Sides>& current) -> std::optional<ui::AnchorPreset>;
 
 /// @brief A button in the menu bar, the status bar or a top bar: shorter than a frame by an inset above and below, its
 ///        label padded within. It aligns to the bar's text, which a bar puts its padding down (AlignTextToFramePadding),

@@ -4,7 +4,8 @@
 #       SOURCES <a.cpp> ...     # the game's code; one file uses AEGIS_GAME_MODULE (aegis/launch/game_module.h)
 #       PROJECT <dir>           # the game's project folder, its data
 #       [SCENES <path> ...]     # scene files of the project to run as device tests (--scene)
-#       [EDITOR_SELECT <name>]) # an entity of the first scene the editor test selects (--editor-select)
+#       [EDITOR_SELECT <name>]  # an entity of the first scene the editor test selects (--editor-select)
+#       [EDITOR_UI <scene> <document> ...]) # UI documents the editor edits in UI mode on that scene's canvases
 #
 # Creates
 # - <Name>-module: the game's sources, compiled once. An OBJECT library, because a static one would let the
@@ -30,7 +31,9 @@
 # other build type installs nothing and says so. With tests on, <Name> renders headless as a
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
-# -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`),
+# and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
+# <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
 # their last frame to <build>/screenshots/<test>.png; in a Debug build each has a golden test, <test>-golden, when the
 # engine has its reference image (tests/device/golden/game-<name>.png, game-<name>-editor.png; tests/README.md,
@@ -219,9 +222,13 @@ function(_aegis_install_game name)
 endfunction()
 
 function(aegis_add_game name)
-    cmake_parse_arguments(G "" "PROJECT;EDITOR_SELECT" "SOURCES;SCENES" ${ARGN})
+    cmake_parse_arguments(G "" "PROJECT;EDITOR_SELECT" "SOURCES;SCENES;EDITOR_UI" ${ARGN})
     if(NOT G_SOURCES OR NOT G_PROJECT)
         message(FATAL_ERROR "aegis_add_game(${name}) needs SOURCES and PROJECT")
+    endif()
+    list(LENGTH G_EDITOR_UI editor_ui_count)
+    if(editor_ui_count EQUAL 1)
+        message(FATAL_ERROR "aegis_add_game(${name}): EDITOR_UI needs a scene, then UI documents")
     endif()
     cmake_path(ABSOLUTE_PATH G_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
     # Relative to this file, so a project that add_subdirectory()s the engine can call it too.
@@ -456,6 +463,31 @@ function(aegis_add_game name)
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load;Editor statistics check failed"
             )
+        endif()
+        # UI mode on a canvas of the scene: each document opens in it on the first frame and stays in it, its outlines
+        # and toolbar drawn over the viewport (the screenshot). Not `slow`: CI's lavapipe games shard runs them (a
+        # scene-loading editor run takes ~50 s there).
+        if(G_EDITOR_UI)
+            list(POP_FRONT G_EDITOR_UI ui_scene)
+            foreach(document IN LISTS G_EDITOR_UI)
+                cmake_path(GET document STEM stem)
+                string(TOLOWER "game-${lowered}-editor-ui-${stem}" ui_test)
+                add_test(
+                    NAME ${ui_test}
+                    COMMAND
+                        ${name}-Editor --headless --frames 60 --width 1280 --height 720 --scene
+                        ${ui_scene} --editor-edit-ui ${document} --screenshot
+                        "${PROJECT_BINARY_DIR}/screenshots/${ui_test}.png"
+                )
+                set_tests_properties(
+                    ${ui_test}
+                    PROPERTIES
+                        LABELS "device;game;editor"
+                        RESOURCE_LOCK gpu
+                        TIMEOUT 300
+                        FAIL_REGULAR_EXPRESSION "Failed to load;Editor UI check failed"
+                )
+            endforeach()
         endif()
     endif()
 endfunction()

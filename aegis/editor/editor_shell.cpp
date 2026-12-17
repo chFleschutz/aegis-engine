@@ -150,7 +150,7 @@ EditorShell::EditorShell()
 
     m_workspace.add(makeScenePanel(m_actions));
     m_workspace.add(makeInspectorPanel());
-    m_workspace.add(makeUiDocumentPanel()); // A column panel after the two the default layout stacks
+    m_workspace.add(makeUiDocumentPanel(m_actions)); // A column panel after the two the default layout stacks
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
@@ -193,6 +193,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     m_foldOnFirstFrame = options->fold;
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
+    m_editUi = options->editUi;
     m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
     if (!engine.headless() && !engine.project().empty())
@@ -234,6 +235,15 @@ void EditorShell::onShutdown()
 {
     if (m_statisticsCheck)
         m_statisticsCheck->onShutdown();
+    if (m_editUiAsset && !m_editUiFailed)
+    {
+        if (m_viewport.uiModeDocument() != *m_editUiAsset)
+            log::error("Editor UI check failed: UI mode on '{}' was left before the run ended", m_editUi);
+        else if (!uiModeCanvasLaidOut())
+            log::error("Editor UI check failed: the canvas UI mode edits '{}' on was never laid out, so it was not drawn", m_editUi);
+        else
+            log::info("Editor UI check passed: '{}' was edited in UI mode on its drawn canvas until the run ended", m_editUi);
+    }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
     savePreferencesIfChanged();
@@ -275,9 +285,15 @@ auto EditorShell::gameCursor() const -> std::optional<math::Float2>
     return m_viewport.givesInputToGame() ? m_viewport.viewCursor() : std::nullopt;
 }
 
-auto EditorShell::showsCanvases() const -> bool
+auto EditorShell::shownCanvases() const -> CanvasFilter
 {
-    return m_context.playing() || m_viewport.showsCanvases();
+    if (m_context.playing())
+        return {};
+    if (m_viewport.uiMode())
+        return { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_context) };
+    if (!m_viewport.showsCanvases())
+        return { .kind = CanvasFilter::Kind::None };
+    return {};
 }
 
 void EditorShell::onFrame(FrameContext& frame)
@@ -291,7 +307,14 @@ void EditorShell::onFrame(FrameContext& frame)
     if (m_document.update(std::chrono::steady_clock::now()))
         autosave(frame);
 
+    // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
+    const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
     drawUi(frame);
+    if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
+    {
+        log::error("Editor UI check failed: no canvas of the scene shows '{}', so it is not edited in UI mode", m_editUi);
+        m_editUiFailed = true;
+    }
     publishUiDocuments(frame); // Before the worlds update, so their canvases rebuild this frame
     updateWorlds(frame);
     if (m_statisticsCheck)
@@ -325,6 +348,8 @@ void EditorShell::drawUi(FrameContext& frame)
     m_actions.handleShortcuts(frame, m_viewport.givesInputToGame());
     if (m_context.renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
+    if (m_context.controlRenameRequested())
+        m_workspace.reveal(panels::uiDocument); // The control's row is there
     if (m_context.materialRequested())
     {
         m_workspace.reveal(panels::material); // It takes the request when it draws
@@ -380,6 +405,8 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
 {
     assert(!m_drawing && "A scene action replaces the world while the panels draw: run it from runSceneActions");
     std::optional<std::uint64_t> opened;
+    if (action.kind != SceneAction::Kind::Quit)
+        m_viewport.leaveUiMode(m_context); // Its canvas is in the scene being replaced
     switch (action.kind)
     {
     case SceneAction::Kind::Quit:
@@ -560,6 +587,8 @@ void EditorShell::openUiDocument(std::uint64_t asset, FrameContext& frame)
         }
     }
     m_context.showUiDocument(asset);
+    // On the canvas of the edit world that shows it (the selected entity's, a canvas's Edit button), if one does
+    m_viewport.enterUiMode(m_context, asset);
     m_workspace.reveal(panels::uiDocument);
     ImGui::SetWindowFocus(windowName(panels::uiDocument).c_str()); // Also selects its tab
 }
@@ -905,6 +934,7 @@ void EditorShell::startPlay(FrameContext& frame)
     m_playWorld = &play;
     m_playedFrames = 0;
     m_play.play();
+    m_viewport.leaveUiMode(m_context); // UI mode is for edit mode
     m_viewport.setGameView(true);
     m_workspace.play(m_context.preferences().fullViewportOnPlay);
 }
@@ -922,6 +952,30 @@ void EditorShell::stopPlay(FrameContext& frame)
     m_viewport.setGameView(false);
     frame.engine.restoreCursor(); // The game may have hidden it
     m_workspace.stop();
+}
+
+auto EditorShell::requestEditUi(FrameContext& frame) -> bool
+{
+    const auto id = frame.assets.find(m_editUi);
+    const auto* entry = id ? projectDatabase(frame.assets).find(*id) : nullptr;
+    if (!entry || entry->type != serialize::UiDocument::assetType)
+    {
+        log::error("Editor UI check failed: '{}' is not a UI document of the project", m_editUi);
+        m_editUiFailed = true;
+        return false;
+    }
+    m_editUiAsset = id->value;
+    m_context.requestOpenUiDocument(id->value);
+    return true;
+}
+
+auto EditorShell::uiModeCanvasLaidOut() const -> bool
+{
+    const auto entity = m_viewport.uiModeCanvas(m_context);
+    if (!entity)
+        return false;
+    const auto* tree = m_context.editWorld()->registry().get<UiCanvas>(entity).tree();
+    return tree && tree->root().rect().size.x > 0.0f && tree->root().rect().size.y > 0.0f;
 }
 
 void EditorShell::selectByName(std::string_view name)
@@ -1144,9 +1198,13 @@ auto EditorShell::keyHints() const -> std::vector<KeyHint>
     {
         if (m_viewport.gameView())
             return { { "Click", "give the game the input" }, { m_actions.shortcut("play.release"), "take it back" } };
+        if (m_viewport.uiMode())
+            return { { "Click", "pick a control" }, { "Drag", "move or resize" }, { "Ctrl", "invert snap" }, { "Esc", "leave UI mode" }, { "RMB", "fly" }, { "Alt+LMB", "orbit" } };
         return { { "Q", "select" }, { "W", "move" }, { "E", "rotate" }, { "R", "scale" }, { m_actions.shortcut("edit.focus"), "focus" }, { "RMB", "fly" }, { "Alt+LMB", "orbit" }, { "MMB", "pan" } };
     }
     if (m_workspace.hovers(panels::scene))
+        return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
+    if (m_workspace.hovers(panels::uiDocument))
         return { { m_actions.shortcut("edit.rename"), "rename" }, { "Drag", "reparent" }, { m_actions.shortcut("edit.duplicate"), "duplicate" }, { m_actions.shortcut("edit.delete"), "delete" } };
     return {};
 }
@@ -1196,6 +1254,10 @@ void EditorShell::buildActions()
     // The entity actions act on the entities only while the inspector shows them: with controls inspected, Delete or
     // Duplicate would reach entities out of view
     const auto hasSelection = [this] { return m_context.inspected() == Inspected::Entities && static_cast<bool>(m_context.selectedEntity()); };
+    // Delete, Duplicate and Rename act on the selected controls while the inspector shows them: one action per chord, so
+    // neither the Hierarchy nor the UI Document panel takes the other's shortcuts
+    const auto controlsInspected = [this] { return m_context.inspected() == Inspected::Controls; };
+    const auto hasControls = [this, controlsInspected] { return controlsInspected() && !editableSelectedControls(m_context).empty(); };
 
     m_actions.add({ .id = "file.new",
         .label = "New",
@@ -1254,14 +1316,14 @@ void EditorShell::buildActions()
         .label = "Duplicate",
         .icon = theme::icons::duplicate,
         .chord = chord(Key::D),
-        .enabled = hasSelection,
-        .run = [this](FrameContext& frame) { duplicateSelected(m_context, frame); } });
+        .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? duplicateSelectedControls(m_context, frame) : duplicateSelected(m_context, frame); } });
     m_actions.add({ .id = "edit.delete",
         .label = "Delete",
         .icon = theme::icons::destroy,
         .chord = chord(Key::Delete, false),
-        .enabled = hasSelection,
-        .run = [this](FrameContext& frame) { destroySelected(m_context, frame); } });
+        .enabled = [hasSelection, hasControls] { return hasSelection() || hasControls(); },
+        .run = [this, controlsInspected](FrameContext& frame) { controlsInspected() ? deleteSelectedControls(m_context, frame) : destroySelected(m_context, frame); } });
     m_actions.add({ .id = "edit.unpack",
         .label = "Unpack",
         .icon = theme::icons::unpack,
@@ -1272,8 +1334,8 @@ void EditorShell::buildActions()
         .label = "Rename",
         .icon = theme::icons::rename,
         .chord = chord(Key::F2, false),
-        .enabled = [this, hasSelection] { return hasSelection() || (m_context.inspected() == Inspected::Controls && m_context.controlSelection().controls().size() == 1); },
-        .run = [this](FrameContext&) { m_context.requestRename(); } });
+        .enabled = [this, hasSelection, controlsInspected] { return hasSelection() || (controlsInspected() && m_context.controlSelection().controls().size() == 1); },
+        .run = [this, controlsInspected](FrameContext&) { controlsInspected() ? m_context.requestControlRename() : m_context.requestRename(); } });
     m_actions.add({ .id = "edit.focus",
         .label = "Focus",
         .icon = theme::icons::focus,

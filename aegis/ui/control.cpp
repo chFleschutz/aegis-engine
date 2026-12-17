@@ -21,21 +21,27 @@ auto fitAxis(SizeAlign align, float start, float length, float minimum) -> std::
 }
 }
 
-void Control::setAnchors(AnchorPreset preset)
+auto presetAnchors(AnchorPreset preset) -> Sides
 {
     switch (preset)
     {
-    case AnchorPreset::TopLeft: m_anchors = { 0.0f, 0.0f, 0.0f, 0.0f }; break;
-    case AnchorPreset::TopRight: m_anchors = { 1.0f, 0.0f, 1.0f, 0.0f }; break;
-    case AnchorPreset::BottomLeft: m_anchors = { 0.0f, 1.0f, 0.0f, 1.0f }; break;
-    case AnchorPreset::BottomRight: m_anchors = { 1.0f, 1.0f, 1.0f, 1.0f }; break;
-    case AnchorPreset::Center: m_anchors = { 0.5f, 0.5f, 0.5f, 0.5f }; break;
-    case AnchorPreset::TopWide: m_anchors = { 0.0f, 0.0f, 1.0f, 0.0f }; break;
-    case AnchorPreset::BottomWide: m_anchors = { 0.0f, 1.0f, 1.0f, 1.0f }; break;
-    case AnchorPreset::LeftWide: m_anchors = { 0.0f, 0.0f, 0.0f, 1.0f }; break;
-    case AnchorPreset::RightWide: m_anchors = { 1.0f, 0.0f, 1.0f, 1.0f }; break;
-    case AnchorPreset::FullRect: m_anchors = { 0.0f, 0.0f, 1.0f, 1.0f }; break;
+    case AnchorPreset::TopLeft: return { 0.0f, 0.0f, 0.0f, 0.0f };
+    case AnchorPreset::TopRight: return { 1.0f, 0.0f, 1.0f, 0.0f };
+    case AnchorPreset::BottomLeft: return { 0.0f, 1.0f, 0.0f, 1.0f };
+    case AnchorPreset::BottomRight: return { 1.0f, 1.0f, 1.0f, 1.0f };
+    case AnchorPreset::Center: return { 0.5f, 0.5f, 0.5f, 0.5f };
+    case AnchorPreset::TopWide: return { 0.0f, 0.0f, 1.0f, 0.0f };
+    case AnchorPreset::BottomWide: return { 0.0f, 1.0f, 1.0f, 1.0f };
+    case AnchorPreset::LeftWide: return { 0.0f, 0.0f, 0.0f, 1.0f };
+    case AnchorPreset::RightWide: return { 1.0f, 0.0f, 1.0f, 1.0f };
+    case AnchorPreset::FullRect: return { 0.0f, 0.0f, 1.0f, 1.0f };
     }
+    return {};
+}
+
+void Control::setAnchors(AnchorPreset preset)
+{
+    m_anchors = presetAnchors(preset);
 }
 
 auto Control::themeState() const -> ControlState

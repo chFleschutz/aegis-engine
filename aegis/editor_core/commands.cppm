@@ -8,6 +8,7 @@ import aegis.ui;
 import aegis.world;
 import :edits;
 import :error;
+import :ui_document;
 import :undo_stack;
 
 // The editor's structural edits: each changes the world and records an edit on the undo stack, so undo and redo
@@ -113,6 +114,47 @@ auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t
 /// @return InvalidName for a name checkControlName refuses, MissingDocument or MissingControl (nothing changed then)
 auto renameControl(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string name,
     bool continuous = false) -> std::expected<void, Error>;
+
+/// @brief Gives the control 'control' of the UI document 'document' (open in EditWorld::uiDocuments) the theme overrides
+///        'overrides' (ControlThemeEdit): one property added, changed or removed. With 'continuous' (a drag) the next
+///        edit of the same control's overrides extends it.
+/// @return MissingDocument or MissingControl (nothing changed then)
+auto editControlTheme(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, ui::ThemeStates overrides,
+    bool continuous = false) -> std::expected<void, Error>;
+
+/// @brief Adds a default control of the registered control type 'typeName' as the last child of 'parent' of the UI
+///        document 'document' (open in EditWorld::uiDocuments; newControlEdit), as one undo entry.
+/// @return The new control's ID; MissingDocument, MissingControl for a parent that is not in the document, UiFailed for a
+///         type that can't be created (nothing changed then)
+auto addControl(const EditWorld& world, UndoStack& history, std::uint64_t document, std::string_view typeName, ui::ControlId parent)
+    -> std::expected<ui::ControlId, Error>;
+
+/// @brief Deletes 'controls' of the UI document 'document' (selectedRoots: none inside another) with their subtrees, as one
+///        undo entry ("Delete 2 controls"). A control that fails is skipped and the others are still deleted. The caller
+///        prunes the ControlSelection.
+/// @return The first failure: MissingDocument, MissingControl, RootControl for the root
+auto deleteControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls)
+    -> std::expected<void, Error>;
+
+/// @brief Copies 'controls' of the UI document 'document' (selectedRoots) with their subtrees, each right after its
+///        control (duplicateControlEdit), as one undo entry ("Duplicate 2 controls").
+/// @return The copies in the order of 'controls', or the first failure (MissingDocument, MissingControl, RootControl);
+///         the copies made before it stay then
+auto duplicateControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls)
+    -> std::expected<std::vector<ui::ControlId>, Error>;
+
+/// @brief The offsets that keep 'control' where it is on screen as a child of 'newParent' (offsetsKeepingRect with the
+///        rectangles of a canvas that shows the document); none keeps its offsets.
+using KeepRect = std::function<std::optional<ui::Sides>(const ui::Control& control, const ui::Control& newParent)>;
+
+/// @brief Moves 'controls' of the UI document 'document' (selectedRoots: in tree order, none inside another) as a drop on
+///        'target' in 'zone' does (checkControlDrop), keeping their order, as one undo entry ("Move 2 controls"): before
+///        or after 'target' the first goes there and each next one after the one before it; into it they become its
+///        last children. A control that changes its parent gets the offsets 'keepRect' gives; one that stays among its
+///        siblings keeps its offsets.
+/// @return What checkControlDrop refuses (nothing changed then), MissingDocument, or the first move that failed
+auto moveControls(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls, ui::ControlId target,
+    ControlDrop zone, const KeepRect& keepRect = {}) -> std::expected<void, Error>;
 
 /// @brief Renames 'entity'. With 'continuous' (the name is still being typed) the next rename extends this one.
 auto renameEntity(const EditWorld& world, UndoStack& history, world::Entity entity, std::string name, bool continuous = false)
