@@ -1,10 +1,9 @@
 export module aegis.render_passes:lighting_pass;
 import std;
 import :ambient_occlusion;
-import :frame_scene;
+import aegis.render_passes.scene;
 import :gpu_types;
 import :pipeline_library;
-import :shadows;
 import aegis.render_graph;
 import aegis.assets;
 import aegis.rhi;
@@ -14,7 +13,7 @@ export namespace aegis::render_passes
 {
 /// @brief Writes the frame's point and spot lights into "Lights" (a per-frame buffer of LightData, point lights
 ///        first), which the lighting passes of all views read. The buffer grows with the light count in prepare
-///        (detail::growBuffer).
+///        (ResourcePool::reserveBuffer).
 class LightUpdatePass : public render_graph::RenderPass
 {
 public:
@@ -31,7 +30,6 @@ public:
 private:
     const FrameSceneSource& m_scene;
     render_graph::ResourceId m_lights;
-    std::uint32_t m_capacity{ initialCapacity };
 };
 
 /// @brief Deferred PBR lighting: G-buffer, with each pixel's position unprojected from the view's "Depth" through its

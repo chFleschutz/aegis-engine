@@ -1,19 +1,9 @@
-module;
-#include <cassert>
-
 module aegis.render_passes;
 import std;
 import aegis.rhi;
 
 namespace aegis::render_passes
 {
-namespace
-{
-// The states of "NoisyAmbientOcclusion" around the hand-written transition between the two dispatches.
-constexpr auto computeStorage = rhi::ResourceState::storageWrite(rhi::ShaderStage::Compute);
-constexpr auto computeRead = rhi::ResourceState::shaderRead(rhi::ShaderStage::Compute);
-}
-
 AmbientOcclusionPass::AmbientOcclusionPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene,
     PipelineLibrary& pipelines, Settings& settings, std::uint32_t view) :
     m_scene{ scene },
@@ -52,7 +42,6 @@ auto AmbientOcclusionPass::createResources(render_graph::ResourcePool& pool) -> 
 
 auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& device = pool.device();
     const auto& cmd = frameInfo.cmd;
     const auto noisyView = pool.texture(m_noisy).view;
     const auto& scene = m_scene.current();
@@ -68,7 +57,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
         return;
     }
 
-    const auto depth = *device.get(pool.texture(m_depth).view).sampledDescriptor();
+    const auto depth = pool.sampledDescriptor(m_depth);
     const auto extent = pool.extent(m_output);
     const auto dispatch = [&] { cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize)); };
 
@@ -90,7 +79,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
     cmd.pushConstants(AmbientOcclusionDenoiseConstants{
         .camera = pool.bufferAddress(m_cameraData),
         .output = pool.storageDescriptor(m_output),
-        .input = *device.get(noisyView).sampledDescriptor(),
+        .input = pool.sampledDescriptor(m_noisy),
         .depth = depth,
         .normal = pool.storageDescriptor(m_normal),
     });
@@ -99,9 +88,7 @@ auto AmbientOcclusionPass::execute(render_graph::ResourcePool& pool, const rende
 
 auto AmbientOcclusionPass::settings() -> std::optional<render_graph::PassSettings>
 {
-    const auto* type = passSettingsTypes().find<Settings>();
-    assert(type && "AmbientOcclusionPass::Settings is registered in passSettingsTypes");
-    return render_graph::PassSettings{ .type = *type, .object = &m_settings };
+    return passSettingsOf(m_settings);
 }
 
 namespace detail

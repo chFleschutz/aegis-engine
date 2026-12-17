@@ -1,4 +1,4 @@
-module aegis.render_passes;
+module aegis.render_passes.scene;
 import std;
 
 namespace aegis::render_passes

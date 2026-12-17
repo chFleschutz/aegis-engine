@@ -39,12 +39,14 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(options->fullViewport);
         CHECK_FALSE(options->fold);
         CHECK_FALSE(options->checkStats);
+        CHECK_FALSE(options->noTimings);
     }
 
     TEST_CASE("reads every editor option")
     {
         const auto options = parse({ valued("--editor-panels", "all"), valued("--editor-select", "Helmet"), flag("--editor-play"),
-            valued("--editor-stop", "10"), flag("--editor-full-viewport"), flag("--editor-fold"), flag("--editor-check-stats") });
+            valued("--editor-stop", "10"), flag("--editor-full-viewport"), flag("--editor-fold"), flag("--editor-check-stats"),
+            flag("--editor-no-timings") });
         REQUIRE(options.has_value());
         CHECK(options->allPanels);
         CHECK(options->select == "Helmet");
@@ -53,6 +55,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->fullViewport);
         CHECK(options->fold);
         CHECK(options->checkStats);
+        CHECK(options->noTimings);
     }
 
     TEST_CASE("rejects an unknown option by name")

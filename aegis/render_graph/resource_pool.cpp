@@ -223,7 +223,16 @@ auto ResourcePool::bind(ResourceId handle, rhi::BufferHandle buffer) -> void
 
 auto ResourcePool::storageDescriptor(ResourceId handle) const -> rhi::StorageImageDescriptor
 {
-    return *m_device.get(texture(handle).view).storageDescriptor();
+    const auto descriptor = m_device.get(texture(handle).view).storageDescriptor();
+    assert(descriptor && "Frame graph texture has no storage descriptor: no pass declares it with a storage usage");
+    return *descriptor;
+}
+
+auto ResourcePool::sampledDescriptor(ResourceId handle) const -> rhi::SampledImageDescriptor
+{
+    const auto descriptor = m_device.get(texture(handle).view).sampledDescriptor();
+    assert(descriptor && "Frame graph texture has no sampled descriptor: no pass declares it as sampled");
+    return *descriptor;
 }
 
 auto ResourcePool::format(ResourceId handle) const -> rhi::Format
@@ -275,6 +284,7 @@ auto ResourcePool::bufferAddress(ResourceId handle) const -> rhi::DeviceAddress
 auto ResourcePool::write(ResourceId handle, std::span<const std::byte> data, std::size_t offset) const -> void
 {
     const auto copyOffset = bufferOffset(handle); // Asserts outside a recorded frame, even with nothing to write
+    assert(offset + data.size() <= bufferSize(handle) && "Write past the end of a frame graph buffer's copy");
     if (data.empty())
         return;
     buffer(handle).write(data.data(), data.size(), copyOffset + offset);
@@ -314,6 +324,23 @@ auto ResourcePool::resizeBuffer(ResourceId handle, std::size_t size) -> std::exp
     if (created->memory == rhi::MemoryUsage::CpuRead)
         created->hostCopy.assign(created->size, std::byte{ 0 }); // What read returns until the next frame: the new buffer's zeros
     return {};
+}
+
+auto ResourcePool::reserveBuffer(ResourceId handle, std::uint32_t count, std::size_t entrySize) -> std::expected<bool, Error>
+{
+    assert(entrySize > 0 && "A buffer's entries need a size");
+    const auto capacity = static_cast<std::uint32_t>(bufferSize(handle) / entrySize);
+    const auto grown = detail::grownCapacity(capacity, count);
+    if (grown == capacity)
+        return false;
+    if (auto resized = resizeBuffer(handle, entrySize * grown); !resized)
+    {
+        auto error = resized.error();
+        error.message = std::format("{} entries need {} bytes, the buffer holds {}: {}", count, entrySize * grown,
+            entrySize * capacity, error.message);
+        return std::unexpected{ std::move(error) };
+    }
+    return true;
 }
 
 auto ResourcePool::createBuffer(const std::string& name, const BufferDesc& desc, rhi::BufferUsage usage,

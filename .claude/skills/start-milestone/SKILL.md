@@ -38,6 +38,9 @@ after every change:
 **Follow-ups filed:** #<n>, #<n>
 
 **Real GPU:** <the final session's full ctest: passed | not run, why>
+
+**Try it** (checking the result by hand, from the final session)
+- #<n>: <command>; <what to do, and what you should see>
 ```
 
 `Closes #<n>` lines are left out: each issue is closed when it merges into the milestone branch.
@@ -130,8 +133,15 @@ When every issue is merged: start one last session (same brief form) to make its
 `tools/new-worktree.sh milestone-final/<slug> origin/milestone/<slug>` (it checks out the samples,
 which a plain `git worktree add` leaves out), sync main as in 2b and push to `milestone/<slug>`,
 run the full `ctest -LE flaky` with device tests, write the result into the ledger's **Real GPU**
-line, and report. Then `gh pr ready <pr>` (the full CI with the lavapipe shards runs now), and end
-the turn's message with "M<n> ready for review: <PR link>". Done when the PR is ready and its CI green.
+line, write the ledger's **Try it** list, and report. **Try it** has one entry per merged issue: for a
+change a player or editor user sees, the commands to build and run it from a checkout of
+`milestone/<slug>` (target, executable, `--scene`) and what to do and look for; for an internal
+change, the test, reference image or doc that shows it. Then `gh pr ready <pr>` (the full CI with
+the lavapipe shards runs now). Once its CI is green, end the turn's message with the **summary**:
+"M<n> ready for review: <PR link>", then one line per issue in merge order (its number, merge sha
+and what changed, in plain words), the provisional decisions most worth confirming, and the **Try
+it** entries as commands the owner can paste, each in its own code block. Done when the PR is
+ready, its CI green, and the summary covers every merged issue.
 
 **Review changes:** when the owner says the milestone PR has comments, start one session to
 address them with commits pushed straight onto `milestone/<slug>`, rerunning the checks the change

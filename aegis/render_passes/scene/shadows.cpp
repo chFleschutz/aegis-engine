@@ -1,4 +1,4 @@
-module aegis.render_passes;
+module aegis.render_passes.scene;
 import std;
 import aegis.math;
 import aegis.rhi;
@@ -140,6 +140,12 @@ auto directionalShadowMapSize(const std::optional<FrameScene::DirectionalLight>&
     if (!light)
         return { .extent = { 1, 1 }, .layers = 1 };
     return { .extent = shadowMapExtent, .layers = std::clamp(light->shadowCascades, 1u, maxShadowCascades) };
+}
+
+auto shadowAtlasSize(const FrameScene& scene) -> rhi::Extent2D
+{
+    const bool used = std::ranges::any_of(scene.views, [](const FrameScene::View& view) { return view.tile && view.camera; });
+    return used ? shadowAtlasExtent : rhi::Extent2D{ 1, 1 };
 }
 
 auto shadowCascadeSplits(const FrameScene::DirectionalLight& light, const math::Float4x4& projection) -> std::vector<float>

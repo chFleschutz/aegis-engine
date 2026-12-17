@@ -135,17 +135,26 @@ auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
     graph.add<PresentPass>(desc.targetFormat, finals.front());
 }
 
-auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void
+auto addDefaultPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const MainViewPasses& mainView) -> void
 {
     auto viewDesc = desc;
     viewDesc.lights = addSharedPasses(graph, desc).lights;
     for (const auto index : desc.views.declarationOrder())
     {
         const auto view = ViewContext::of(desc.views, index);
+        const auto& described = desc.views.view(index);
         graph.beginScope(view.name, view.extent);
-        if (desc.views.view(index).shadow)
-            addDirectionalShadowMapPass(graph);
-        addScenePasses(graph, viewDesc, view);
+        if (described.kind == ViewKind::Shadow)
+            addShadowPasses(graph, viewDesc, view);
+        else
+        {
+            if (described.shadow)
+                addDirectionalShadowMapPass(graph);
+            if (mainView)
+                mainView(graph, viewDesc, view);
+            else
+                addScenePasses(graph, viewDesc, view);
+        }
         graph.endScope();
     }
     addOutputPasses(graph, viewDesc);
