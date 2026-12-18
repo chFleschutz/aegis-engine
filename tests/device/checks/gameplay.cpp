@@ -485,7 +485,7 @@ private:
                 if (auto pixels = frame.engine.readFrame())
                     m_run.menuFrame = std::move(*pixels);
                 else
-                    error(std::format("reading the frame '{}' shows in back failed: {}", pauseName, pixels.error()));
+                    error(std::format("reading the frame '{}' shows in back failed: {}", pauseName, describe(pixels.error())));
             }
             // The tree is laid out at the view's extent, which shows the game: the cursor is in both their pixels
             m_resumeAt = resume->rect().position + resume->rect().size * 0.5f;

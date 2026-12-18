@@ -374,7 +374,7 @@ private:
 
         auto pixels = m_engine->readView(render_passes::names::mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         const auto redPixels = colourPixels(*pixels, red);
         const auto bluePixels = colourPixels(*pixels, blue);
         const auto checkerPixels = colourPixels(*pixels, magenta);
