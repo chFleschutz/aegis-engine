@@ -225,44 +225,22 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
     }
     auto& engine = **created;
 
-    if (game.registerTypes)
-    {
-        if (auto registered = game.registerTypes(engine.types()).and_then([&engine] { return engine.types().validate(); }); !registered)
-        {
-            log::fatal("Failed to register the types of {}: {}", game.name, reflect::describe(registered.error()));
-            return exitFailure;
-        }
-    }
-    if (game.setupWorld)
-        engine.setWorldSetup([&engine, setup = game.setupWorld](world::World& world) { setup(engine, world); });
-    if (flavor.createShell)
-        engine.setShell(flavor.createShell());
-    if (game.onStartup)
-    {
-        if (auto started = game.onStartup(engine); !started)
-        {
-            log::fatal("{} failed to start: {}", game.name, describe(started.error()));
-            return exitFailure;
-        }
-    }
-    if (const std::string_view scene = desc->scene.empty() ? game.startupScene : desc->scene; !scene.empty())
-    {
-        const auto id = engine.assets().find(scene);
-        if (!id)
-        {
-            log::fatal("No scene file '{}' in the project of {}", scene, game.name);
-            return exitFailure;
-        }
-        if (auto loaded = engine.loadScene(*id); !loaded)
-        {
-            log::fatal("{}", describe(loaded.error()));
-            return exitFailure;
-        }
-        if (flavor.onStartupScene)
-            flavor.onStartupScene(*id);
-    }
-    // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) waits for them in run()
+    // A window draws while the scene's assets arrive; a headless run (a test, a screenshot) waits for them in start()
     // (AppDesc::waitForStartupAssets, which parseArgs sets for --headless)
+    std::function<std::unique_ptr<Shell>(Engine&)> createShell;
+    if (flavor.createShell)
+        createShell = [&flavor](Engine&) { return flavor.createShell(); };
+    if (auto started = engine.start({ .game = &game, .createShell = std::move(createShell) }); !started)
+    {
+        // A bad shell option is a bad command line
+        if (started.error().code == EngineErrorCode::InvalidArguments)
+        {
+            log::error("{}", describe(started.error()));
+            return exitUsage;
+        }
+        log::fatal("{}", describe(started.error()));
+        return exitFailure;
+    }
     return engine.run();
 }
 }
