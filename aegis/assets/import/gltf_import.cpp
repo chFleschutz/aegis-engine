@@ -1207,7 +1207,9 @@ auto gltfImages(const std::filesystem::path& path) -> std::expected<std::vector<
         return makeError(ErrorCode::FileNotFound, std::format("Cannot read the glTF '{}'", path.string()));
 
     // No buffer's bytes are needed: a binary chunk goes to memory nothing reads (the getter writes none of it), and a
-    // data URI is not decoded
+    // data URI is not decoded. This holds as long as fastgltf fills mapped memory only through the getter's read and
+    // the decode callback (fastgltf.cpp, loadGltfBinary and decodeDataUri): check both when updating it, since the
+    // memory handed out is one byte
     fastgltf::Parser parser;
     parser.setBufferAllocationCallback([](std::uint64_t, void*) {
         static std::byte unused{};

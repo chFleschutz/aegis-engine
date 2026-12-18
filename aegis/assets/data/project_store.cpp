@@ -58,7 +58,7 @@ auto ProjectStore::loadModel(const AssetEntry& entry, core::JobSystem* jobs) con
 auto ProjectStore::modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error>
 {
     if (!m_importer)
-        return makeError(ErrorCode::FileNotFound, std::format("'{}' cannot be read: this store has no importer", entry.path));
+        return makeError(ErrorCode::UnsupportedFormat, std::format("'{}' cannot be parsed: this store has no importer", entry.path));
     return m_importer->modelImages(absolutePath(entry));
 }
 

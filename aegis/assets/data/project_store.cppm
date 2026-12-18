@@ -45,7 +45,7 @@ public:
 
     [[nodiscard]] auto loadModel(const AssetEntry& entry, core::JobSystem* jobs) const -> std::expected<ModelLoad, Error> override;
     /// @brief Read from the source by the importer (Importer::modelImages), so it holds for an import not cached yet.
-    /// @return ErrorCode::FileNotFound without an importer, or the errors of Importer::modelImages.
+    /// @return ErrorCode::UnsupportedFormat without an importer, or the errors of Importer::modelImages.
     [[nodiscard]] auto modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error> override;
     [[nodiscard]] auto loadTexture(const AssetEntry& entry, const TextureImport& import) const -> std::expected<TextureLoad, Error> override;
     [[nodiscard]] auto loadEmbeddedTexture(std::span<const std::byte> encoded, const TextureImport& import, const ImageData* decoded) const
