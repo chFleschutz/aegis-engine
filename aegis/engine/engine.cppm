@@ -340,8 +340,8 @@ struct ShellReply
     /// @brief The world that renders this frame (FrameContext::render); none: the main world.
     world::World* render{ nullptr };
     /// @brief The input the game doesn't see: after onFrame, before the worlds update, so a shortcut the UI ran this
-    ///        frame keeps its key from the game, and at the next frame's start, before the input is read. None by
-    ///        default.
+    ///        frame keeps its key from the game, and (with a window) at the next frame's start, before the input is
+    ///        read. None by default.
     InputCapture capture;
     /// @brief The cursor in the pixels of the view that shows the game, which the canvases of the shown world take
     ///        their pointer from; none when the game has no pointer (the default).
