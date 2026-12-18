@@ -481,6 +481,10 @@ public:
     /// @brief Resolves the external images of the model file 'entry' to their textures' IDs (assets::resolveExternalImages).
     auto resolveExternalImages(const assets::AssetEntry& entry, assets::ModelData& model) const -> void;
 
+    /// @brief The textures the external images of the model file 'entry' name, read from the store without importing
+    ///        it (assets::externalTextures): what a model's request requests with it (AssetJob::early).
+    [[nodiscard]] auto externalTextures(const assets::AssetEntry& entry) const -> std::vector<TypedAssetId>;
+
 private:
     // A part of a model file, as requestOwner finds it.
     struct PartOwner

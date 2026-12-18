@@ -62,6 +62,11 @@ struct AssetJob
     /// @brief Other slots, reserved pending by the prepare step, that the upload fills (a model's parts). Those it
     ///        leaves pending fail with their loader's fallback once it published.
     std::vector<TypedAssetId> fills;
+    /// @brief Assets the upload will wait for that the prepare step knows before the job runs (a model's external
+    ///        textures, which its request step names once its import is done): the cache requests them right after it
+    ///        queues the job, so they load beside it and take room among the loads in flight behind it (a load or a
+    ///        reload requests them before it runs the job). The load holds them until it publishes or is dropped.
+    std::vector<TypedAssetId> early;
 };
 
 /// @brief The asset loader of the asset type T: how an AssetCache makes an asset of it from its ID, and what a
@@ -257,7 +262,10 @@ public:
             return failLoad<T>(id, *loader, std::move(job.error()));
         if (!job->run && !job->upload)
             return loadStep<T>(id, *loader);
+        // Before its job runs here, so they load on the workers meanwhile
+        auto early = requestEarly(job->early);
         const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        pending->early = std::move(early);
         m_queue.push(pending);
         m_queue.finish(pending);
         return assets::AssetRef<T>{ id, slotOf<T>(id) };
@@ -289,7 +297,10 @@ public:
             const Loading loading{ *this, TypedAssetId::of<T>(id) };
             return loadStep<T>(id, *loader);
         }
-        m_queue.push(pendingLoad<T>(id, loader, std::move(*job), false));
+        const auto early = std::move(job->early);
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), false);
+        m_queue.push(pending);
+        pending->early = requestEarly(early); // Behind it in the queue
         return assets::AssetRef<T>{ id, slotOf<T>(id) };
     }
 
@@ -508,7 +519,9 @@ private:
                 return std::unexpected{ std::string{ "its loader's prepare step gives no work for it, and the loader has no load step" } };
             return loader->load(id);
         }
+        auto early = requestEarly(job->early);
         const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        pending->early = std::move(early);
         m_queue.settle(*pending);
         auto loaded = pending->upload();
         m_queue.releaseFills(*pending, loaded ? std::nullopt : std::optional{ loaded.error() });
@@ -696,6 +709,9 @@ private:
         return assets::AssetRef<T>{ id, std::make_shared<assets::AssetSlot<T>>(assets::AssetSlot<T>{ assets::AssetState::Failed, nullptr, std::move(message) }) };
     }
 
+    // Requests the assets of AssetJob::early, as their types' requests; their slots, which the load holds. A type the
+    // cache never saw is left out.
+    auto requestEarly(std::span<const TypedAssetId> early) -> std::vector<std::shared_ptr<void>>;
     // Records 'name' as the asset type name of 'type', unless another type has it or 'type' has a loader already.
     auto claimName(std::string_view name, std::type_index type, bool hasLoader) -> std::expected<void, AssetLibraryError>;
     static void logFailure(std::string_view assetType, assets::AssetId id, const std::string& message, bool fallback);

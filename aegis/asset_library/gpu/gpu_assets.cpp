@@ -200,7 +200,9 @@ private:
     }
 
     // A model's request reserves the slots of the parts its sidecar names (the database's entries of its file), which
-    // its upload fills; its external textures are requested once its import is done, and its upload waits for them.
+    // its upload fills. Its external textures are requested with it, from the URIs the store reads without importing
+    // the file (AssetJob::early), so they decode beside its import; its request step requests them again by the
+    // import's images, which a texture in flight already is, and its upload waits for them.
     auto requestModel(AssetId id) -> std::expected<AssetJob<assets::Model>, std::string>
     {
         const auto* found = m_context.store().find(id);
@@ -245,6 +247,7 @@ private:
                 };
             },
             .fills = std::move(parts),
+            .early = m_context.externalTextures(entry),
         };
     }
 

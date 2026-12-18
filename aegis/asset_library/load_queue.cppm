@@ -51,6 +51,9 @@ struct PendingLoad
     // The slots of 'asset' and 'fills', which collect leaves while they are here. The load is wanted while one of them
     // has an owner besides the cache's table and this.
     std::vector<std::shared_ptr<void>> held;
+    // The slots of the assets requested with it (AssetJob::early), which it keeps wanted until it is Done: its request
+    // step names those its upload waits for
+    std::vector<std::shared_ptr<void>> early;
     std::function<void()> work;                                        // Its job's body while it is Queued
     core::JobHandle job;                                               // Done from the start for a load without one
     std::vector<std::pair<TypedAssetId, std::shared_ptr<void>>> waits; // What 'request' named, and their slots

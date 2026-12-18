@@ -598,7 +598,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     data at once nor keeps every worker busy until its last job. The rest wait `Queued` in request order with their
     slots pending, and `update()` starts them as room frees. It is a count, not a byte limit: a job's output size isn't
     known before it runs. A `Waiting` request takes no room, since the requests it waits for may still be queued.
-    There are no priorities: a model's external textures queue behind the requests made before them.
+    There are no priorities: a model's external textures queue behind the requests made before them, and right
+    behind their model.
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
     database), and its upload fills them; a part it leaves pending fails with its fallback (or, held by nothing, is
     erased). Requesting a part requests its model; a part that request does not reserve (its model published already)
@@ -606,6 +607,16 @@ slot; a **request** returns at once and the asset is **published** into its slot
     `AssetUpload::request` runs once the job is done, requests what the upload takes and names it, and the upload
     runs once those have published. A model's external textures are requested that way,
     so its upload (`assets::ModelUpload`: textures, then meshes, then materials) finds them published.
+  - *Early requests (#786):* what an upload will wait for and the prepare step knows already goes in
+    `AssetJob::early`: the cache requests it right after it queues the job, so it loads beside the job and queues
+    behind it, and the request holds it until it publishes or is dropped. A model's request reads its external images'
+    URIs from the store without importing the file (`AssetStore::modelImages`: the development store parses a `.gltf`'s
+    JSON or a `.glb`'s JSON chunk, no buffer, through `Importer::modelImages`; a pak reads the cooked `model.json`; an
+    `.obj` has none, its import reads no `.mtl`) and maps them to texture IDs as the import's are mapped
+    (`assets::externalTextures`, `AssetLoaderContext::externalTextures`). So on a cold open the textures decode while
+    the model imports. Its request step still resolves the imported images (with their sRGB warnings) and names the
+    textures its upload waits for, which are in flight already; a texture only the parts the import leaves out use is
+    requested too, and dropped or collected once the model is done.
   - *Material files:* the job reads and parses the file, resolves its template and converts its values
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
@@ -651,7 +662,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
     prefab that names a member of a model instance it holds stays unmapped while that model is pending (it finds
     nothing).
   - *Loads (#781):* `load<T>` of a type whose loader has `prepare` runs a request's steps at once: the prepare step,
-    its job's `run` on the calling thread (never behind other requests' jobs), the `request` step, whose assets it
+    its early requests, its job's `run` on the calling thread (never behind other requests' jobs), the `request` step, whose assets it
     finishes first (a material file's textures, a model's external textures), then the upload with no budget. A
     reload (`AssetCache::reload`) runs the same steps and gives the slot it had the new contents. Neither reports
     what it made to `takeReadied`: no user saw it pending. A part an upload leaves pending that nothing outside the
