@@ -175,6 +175,20 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     const auto options = parseOptions(engine.desc().shellOptions);
     if (!options)
         return std::unexpected{ options.error() };
+    for (const auto& name : options->panels)
+    {
+        const Panel* panel = m_workspace.find(name);
+        if (panel && panel->placement() == Placement::Drawer)
+            continue;
+        std::string drawers;
+        for (const auto& candidate : m_workspace.panels())
+        {
+            if (candidate->placement() == Placement::Drawer)
+                drawers += std::format("{}{}", drawers.empty() ? "" : ", ", candidate->name());
+        }
+        return std::unexpected{ EngineError{ .code = EngineErrorCode::InvalidArguments,
+            .message = std::format("--editor-panels names drawer panels ({}) or 'all', got '{}'", drawers, name) } };
+    }
     m_engine = &engine;
     m_context.setTypes(engine.types()); // The UI documents' unsaved changes are compared through them
     theme::loadFonts(paths::content() / "fonts");
@@ -182,6 +196,7 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
     if (options->allPanels)
         m_workspace.openAll();
+    m_workspace.pinPanels(options->panels);
     m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made here
     m_document.opened(m_startupScene ? std::optional{ m_startupScene->value } : std::nullopt);
     if (!options->select.empty())

@@ -592,7 +592,10 @@ tokens, not this structure.
   the drawer. Like any docked panel they can be dragged to another node; one that appears floating (pinned in the
   layout file without a node, or dragged out before) docks below the viewport again. The pinned panels are kept
   with the layout. `--editor-panels all` pins every drawer panel, so the
-  `game-<name>-editor` screenshot shows them.
+  `game-<name>-editor` screenshot shows them, but only the front tab of a node draws: Content.
+  `--editor-panels <names>` (comma-separated, e.g. `Statistics,Profiler`) pins only the drawer panels named and
+  brings the first to the front, closing nothing; an unknown name fails the start and lists the drawer panels. The
+  `game-<name>-editor-statistics`, `-profiler` and `-renderer` runs each pin one debug panel this way.
 - **Dock chrome:** the viewport is the central node and has no tab bar (it can't be closed); no node shows the
   window menu or the close-all button, each tab has its own close button.
 - **Debug panels** (Renderer, Profiler, Statistics) start closed; the Debug menu shows them in the drawer, or brings a pinned one to the front (they

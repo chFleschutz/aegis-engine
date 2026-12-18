@@ -32,6 +32,7 @@ export namespace aegis::editor
 ///        `<project>/.aegis/editor/imgui.ini` (none, like the autosaves, when headless or without a project). Log messages fill the
 ///        console next to stderr, and the user's preferences are read at startup and saved when they change
 ///        (`<config>/Aegis/editor.json`, none when headless). `--editor-panels all` opens every panel at startup but the floating ones,
+///        `--editor-panels <names>` pins the drawer panels named (an unknown name fails the start),
 ///        `--editor-select <name>` selects the first entity of that name, `--editor-play` clicks Play after the first frame,
 ///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
 ///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
