@@ -108,9 +108,10 @@ public:
 
     void draw(EditorContext& editor, FrameContext&) override
     {
-        drawPauseButton(editor);
+        // Before the button, so a click on Pause keeps this frame's rows with this frame's history
         if (!m_paused)
             m_cpu = cpuRows(Profiler::instance());
+        drawPauseButton(editor);
         const FrameTimeHistory& history = m_paused ? m_frozen : editor.frameTimes();
 
         ImGui::SameLine();

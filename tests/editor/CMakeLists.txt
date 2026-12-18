@@ -11,9 +11,9 @@ aegis_add_test(
         context.test.cpp
         drawers.test.cpp
         editor_camera.test.cpp
-        frame_time_history.test.cpp
         edits.test.cpp
         error.test.cpp
+        frame_time_history.test.cpp
         full_viewport.test.cpp
         hierarchy.test.cpp
         inspector.test.cpp
