@@ -33,6 +33,7 @@ TEST_SUITE("editor::parseOptions")
         const auto options = parse({});
         REQUIRE(options.has_value());
         CHECK_FALSE(options->allPanels);
+        CHECK(options->panels.empty());
         CHECK(options->select.empty());
         CHECK_FALSE(options->play);
         CHECK_FALSE(options->stopAfter);
@@ -60,6 +61,50 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->noTimings);
     }
 
+    TEST_CASE("reads the panels --editor-panels names")
+    {
+        const auto list = parse({ valued("--editor-panels", "Statistics,Profiler,Renderer") });
+        REQUIRE(list.has_value());
+        CHECK_FALSE(list->allPanels);
+        CHECK(list->panels == std::vector<std::string>{ "Statistics", "Profiler", "Renderer" });
+
+        const auto one = parse({ valued("--editor-panels", "Renderer") });
+        REQUIRE(one.has_value());
+        CHECK(one->panels == std::vector<std::string>{ "Renderer" });
+    }
+
+    TEST_CASE("reads all as every panel and not as a panel name")
+    {
+        const auto options = parse({ valued("--editor-panels", "all") });
+        REQUIRE(options.has_value());
+        CHECK(options->allPanels);
+        CHECK(options->panels.empty());
+    }
+
+    TEST_CASE("keeps the last --editor-panels")
+    {
+        const auto named = parse({ valued("--editor-panels", "all"), valued("--editor-panels", "Profiler") });
+        REQUIRE(named.has_value());
+        CHECK_FALSE(named->allPanels);
+        CHECK(named->panels == std::vector<std::string>{ "Profiler" });
+
+        const auto all = parse({ valued("--editor-panels", "Profiler"), valued("--editor-panels", "all") });
+        REQUIRE(all.has_value());
+        CHECK(all->allPanels);
+        CHECK(all->panels.empty());
+    }
+
+    TEST_CASE("rejects an empty panel name in the list")
+    {
+        for (const char* names : { "", ",", "Statistics,", ",Statistics", "Statistics,,Profiler" })
+        {
+            const auto options = parse({ valued("--editor-panels", names) });
+            REQUIRE_FALSE(options.has_value());
+            CHECK(options.error().code == aegis::EngineErrorCode::InvalidArguments);
+            CHECK(options.error().message.contains("--editor-panels"));
+        }
+    }
+
     TEST_CASE("rejects an unknown option by name")
     {
         const auto options = parse({ flag("--editor-play"), flag("--bogus") });
@@ -72,7 +117,6 @@ TEST_SUITE("editor::parseOptions")
     {
         CHECK_FALSE(parse({ flag("--editor-select") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-panels") }).has_value());
-        CHECK_FALSE(parse({ valued("--editor-panels", "some") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-edit-ui") }).has_value());
     }
 

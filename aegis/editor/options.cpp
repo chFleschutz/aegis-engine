@@ -35,10 +35,24 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
                     return invalid(std::format("--editor-stop takes a number of frames of at least 1, got '{}'", text));
                 parsed.stopAfter = frames;
             }
-            else if (*option.value == "all")
-                parsed.allPanels = true;
             else
-                return invalid(std::format("--editor-panels takes 'all', got '{}'", *option.value));
+            {
+                // The last --editor-panels counts
+                parsed.allPanels = *option.value == "all";
+                parsed.panels.clear();
+                if (parsed.allPanels)
+                    continue;
+                const auto empty = [&] { return invalid(std::format("--editor-panels takes 'all' or panel names separated by commas, got '{}'", *option.value)); };
+                if (option.value->empty()) // split gives no part at all
+                    return empty();
+                for (const auto part : std::views::split(std::string_view{ *option.value }, ','))
+                {
+                    const std::string_view panel{ part.begin(), part.end() };
+                    if (panel.empty())
+                        return empty();
+                    parsed.panels.emplace_back(panel);
+                }
+            }
         }
         else if (name == "--editor-play" || name == "--editor-full-viewport" || name == "--editor-fold" || name == "--editor-check-stats" ||
                  name == "--editor-no-timings")

@@ -10,6 +10,9 @@ struct EditorOptions
 {
     /// @brief --editor-panels all: open every docked panel at startup (not the ImGui demo) and pin the drawer panels.
     bool allPanels{ false };
+    /// @brief --editor-panels <name>,<name>...: pin these drawer panels (Panel::name()) at startup, the first one in
+    ///        front of its dock node; empty for none. The shell checks the names, which it knows (EditorShell::onStartup).
+    std::vector<std::string> panels;
     /// @brief --editor-select <name>: select the first entity of that Name once the scene has loaded; empty selects none.
     std::string select;
     /// @brief --editor-play: enter play after the first frame.
@@ -33,6 +36,7 @@ struct EditorOptions
 /// @brief The editor's options for the help text (helpText's 'shellOptions').
 inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-panels all", "Open every docked panel at startup and pin the drawer panels." },
+    OptionHelp{ "--editor-panels <names>", "Pin these drawer panels at startup, the first one in front (a test;\ncomma-separated, e.g. Statistics,Profiler)." },
     OptionHelp{ "--editor-select <name>", "Select the first entity of this name once the scene has loaded." },
     OptionHelp{ "--editor-play", "Enter play after the first frame." },
     OptionHelp{ "--editor-stop <frames>", "Stop play once it has run this many frames (a test, with --editor-play)." },
