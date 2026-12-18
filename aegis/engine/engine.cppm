@@ -188,7 +188,7 @@ struct RenderView
     rhi::Extent2D extent;
 };
 
-/// @brief A view the frame graph renders into a target of its own this frame (Shell::renderViews).
+/// @brief A view the frame graph renders into a target of its own this frame (ShellReply::renderViews).
 struct ViewTarget
 {
     std::string name;
@@ -245,8 +245,8 @@ public:
     [[nodiscard]] auto uiTexture(rhi::ImageViewHandle view) -> std::uint64_t;
 
     /// @brief Replaces the frame graph with one rendering the main camera onto the renderer's target, or, with
-    ///        'views', each of them into a target of its own. Frames in flight must have finished.
-    [[nodiscard]] auto buildGraph(std::vector<ViewTarget> views = {}) -> std::expected<void, EngineError>;
+    ///        'views' (the shell's), each of them into a target of its own. Frames in flight must have finished.
+    [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views = {}) -> std::expected<void, EngineError>;
     /// @brief Rebuilds or resizes the frame graph for the shell's views, if they changed since the last frame. Waits
     ///        for the frames in flight first.
     [[nodiscard]] auto followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>;
@@ -286,6 +286,9 @@ private:
 
     explicit Presentation(const Desc& desc);
 
+    /// @brief buildGraph for the shell's views as targets (viewTargets).
+    [[nodiscard]] auto build(std::vector<ViewTarget> views) -> std::expected<void, EngineError>;
+
     /// @brief Releases every texture uiTexture handed out, before the views the UI shows are recreated. The GPU is idle.
     void releaseTextures();
     /// @brief Releases what uiTexture handed out for 'views' alone, before they are recreated. The GPU is idle.
@@ -317,9 +320,49 @@ private:
     rhi::Extent2D m_shadowAtlasExtent{ render_passes::shadowAtlasExtent };
 };
 
+/// @brief What the shell tells the engine about one frame (its shell reply): which worlds update and which one renders,
+///        who receives input, where the game's cursor is, which canvases show and which views render. Each frame's
+///        starts from these defaults and the shell fills it in onFrame (FrameContext::reply); the first frame's comes
+///        from Shell::onStartup. The engine reads the last frame's before onFrame (the capture at the frame's start,
+///        the views the frame graph follows) and this frame's after it. A skipped frame (a minimized window) runs no
+///        shell and keeps the last.
+struct ShellReply
+{
+    /// @brief A world the shell updates this frame, and how (FrameContext::update).
+    struct WorldUpdate
+    {
+        world::World* world;
+        world::UpdateMode mode;
+    };
+
+    /// @brief The worlds that update this frame, each once; the others stand still. None by default.
+    std::vector<WorldUpdate> updates;
+    /// @brief The world that renders this frame (FrameContext::render); none: the main world.
+    world::World* render{ nullptr };
+    /// @brief The input the game doesn't see: after onFrame, before the worlds update, so a shortcut the UI ran this
+    ///        frame keeps its key from the game, and at the next frame's start, before the input is read. None by
+    ///        default.
+    InputCapture capture;
+    /// @brief The cursor in the pixels of the view that shows the game, which the canvases of the shown world take
+    ///        their pointer from; none when the game has no pointer (the default).
+    std::optional<math::Float2> gameCursor;
+    /// @brief Which of the shown world's canvases draw this frame (the visible ones by default). The others are neither
+    ///        laid out nor drawn, so give them no input meanwhile (EditorShell filters them only in edit mode, where
+    ///        canvases get no input).
+    CanvasFilter shownCanvases;
+    /// @brief The views to render, each into a target of its own; none (the default) renders the main camera onto the
+    ///        window (or, headless, the offscreen target). The cameras follow this frame's after onFrame; the frame
+    ///        graph follows them at the next frame's start, rebuilt when the list of view names changes and resized
+    ///        when a view's extent changes. So a change of the views the UI makes reaches the graph a frame later, and
+    ///        the graph's textures the UI shows stay valid until they are drawn. Keep an extent steady while a panel
+    ///        is being dragged.
+    std::vector<RenderView> renderViews;
+};
+
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
 ///        and no world is being updated or rendered, so the shell can read and write the worlds directly. Here it
-///        also decides which worlds update this frame (update) and which one renders (render).
+///        also replies what the frame does (reply), such as which worlds update this frame (update) and which one
+///        renders (render).
 struct FrameContext
 {
     /// @brief The engine, which creates and destroys worlds (Engine::createWorld).
@@ -333,13 +376,15 @@ struct FrameContext
     /// @brief Read-only introspection: the passes, their resources and timings. It stays as it is until the
     ///        frame has rendered, so its textures can be shown in the UI (Presentation::uiTexture).
     render_graph::FrameGraph& frameGraph;
-    /// @brief The views the frame graph renders this frame (the shell's last renderViews), in that order; empty when
+    /// @brief The views the frame graph renders this frame (the last frame's ShellReply::renderViews), in that order; empty when
     ///        it renders onto the window. Only their images are in a state the UI can show.
     std::span<const ViewTarget> views;
     Presentation& presentation;
     const renderer::Renderer& renderer;
     /// @brief The time since the last frame, which the UI runs by; each world updates by its own (World::clock).
     float deltaSeconds;
+    /// @brief This frame's reply, at the defaults until the shell fills it; update and render write into it.
+    ShellReply& reply;
 
     /// @brief Updates 'world', one of the engine's, in 'mode' this frame, by its own clock, once onFrame has returned
     ///        (so this frame's edits show). A world begins with its first update. A world the shell doesn't update
@@ -369,31 +414,15 @@ public:
     /// @brief Runs once, at the end of Engine::start: after the game's types, its onStartup and the startup scene
     ///        (Engine::startupScene) have loaded, and before run() builds the frame graph (buildGraph). Reads the shell's
     ///        options (AppDesc::shellOptions); EngineErrorCode::InvalidArguments for an unknown or malformed one makes
-    ///        the launcher return exitUsage.
-    virtual auto onStartup(Engine& engine) -> std::expected<void, EngineError> { return {}; }
-    /// @brief The safe point, once per frame: build the UI, apply edits and update the worlds that should: Play runs
-    ///        the game, Edit only the systems that opt in (see FrameContext).
+    ///        the launcher return exitUsage. 'first' is the reply the first frame reads before its onFrame (the views
+    ///        run() builds the frame graph with, the capture), at the defaults unless the shell fills it.
+    virtual auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> { return {}; }
+    /// @brief The safe point, once per frame: build the UI, apply edits, update the worlds that should (Play runs the
+    ///        game, Edit only the systems that opt in) and reply what the frame does (FrameContext::reply).
     virtual void onFrame(FrameContext& frame) = 0;
     /// @brief Asked when the user closes the window: false keeps it open, e.g. to ask about unsaved changes first and
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
-    /// @brief The input the game doesn't see this frame; asked before the input is read, and again after onFrame,
-    ///        before the worlds update, so a shortcut the UI ran this frame keeps its key from the game.
-    [[nodiscard]] virtual auto inputCapture() const -> InputCapture { return {}; }
-    /// @brief The cursor in the pixels of the view that shows the game, which the canvases of the shown world take
-    ///        their pointer from; none when the game has no pointer (none by default). Asked after onFrame, before the
-    ///        worlds update.
-    [[nodiscard]] virtual auto gameCursor() const -> std::optional<math::Float2> { return std::nullopt; }
-    /// @brief Which of the shown world's canvases draw this frame (the visible ones by default); asked after the worlds
-    ///        update. The others are neither laid out nor drawn, so give them no input meanwhile (EditorShell filters
-    ///        them only in edit mode, where canvases get no input).
-    [[nodiscard]] virtual auto shownCanvases() const -> CanvasFilter { return {}; }
-    /// @brief The views to render, each into a target of its own; none renders the main camera onto the window (or,
-    ///        headless, the offscreen target). Asked before onFrame for the frame graph, which is rebuilt when the list
-    ///        of view names changes and resized when a view's extent changes, and after it for the cameras: a change
-    ///        of the views the UI makes applies from the next frame, so the graph's textures the UI shows stay valid
-    ///        until they are drawn. Keep an extent steady while a panel is being dragged.
-    [[nodiscard]] virtual auto renderViews() const -> std::vector<RenderView> { return {}; }
     /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and
     ///        before the output passes (UI, present), so they can draw onto the view's "Final", such as the editor's
     ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
@@ -410,12 +439,9 @@ class GameShell final : public Shell
 {
 public:
     /// @brief Rejects any shell option: the runtime takes none.
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override;
-    void onFrame(FrameContext& frame) override { frame.update(frame.world, world::UpdateMode::Play); }
-    [[nodiscard]] auto gameCursor() const -> std::optional<math::Float2> override;
-
-private:
-    const Engine* m_engine{ nullptr }; // From onStartup
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
+    /// @brief Plays the main world, its canvases at the window's cursor.
+    void onFrame(FrameContext& frame) override;
 };
 
 /// @brief Declares the passes that render the scene, in place of the engine's (Engine::setGraphBuild).
@@ -618,7 +644,7 @@ public:
     [[nodiscard]] auto windowCursor() const -> std::optional<math::Float2>;
 
     /// @brief Replaces this frame's canvas input from the platform with 'frame', its cursor in the pixels of the view
-    ///        that shows the game (Shell::gameCursor's): what a headless check clicks and types with. At the safe
+    ///        that shows the game (ShellReply::gameCursor's): what a headless check clicks and types with. At the safe
     ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it.
     void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
 
@@ -652,14 +678,7 @@ public:
     [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
 
 private:
-    friend struct FrameContext; // Its update and render ask for this frame's updates and rendered world
-
-    // FrameContext::update: a world the shell updates this frame, and how.
-    struct WorldUpdate
-    {
-        world::World* world;
-        world::UpdateMode mode;
-    };
+    friend struct FrameContext; // Its asserts and instances read the worlds
 
     /// @brief The OS's devices: the window and its input (none headless), the input state scripts read when headless,
     ///        and the audio (without a device headless). The worlds' systems read the input and play through the audio.
@@ -730,21 +749,23 @@ private:
     ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
-    /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and pick the worlds that update and
-    ///        render, and ends the frame.
+    /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and reply (m_reply, from the
+    ///        defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
     [[nodiscard]] auto inputState() const -> const platform::InputState&;
     /// @brief Keeps 'capture' from the game: from the platform's input, or headless from the headless one.
     void setCaptured(const InputCapture& capture);
-    /// @brief Keeps from the game what the shell's inputCapture asks for and what the canvases consumed.
-    void captureInput();
+    /// @brief Keeps from the game what 'reply''s capture asks for and what the canvases consumed.
+    void captureInput(const ShellReply& reply);
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
     ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
-    ///        checks applied) and the shell's gameCursor, in the view that shows the game ('views', as
+    ///        checks applied) and this frame's reply's gameCursor, in the view that shows the game ('views', as
     ///        updateCameraAspect picks it). A frame from that input captures what the canvases consume once they
     ///        routed it, before the world's scripts update.
     void prepareCanvasInput(const std::vector<RenderView>& views);
+    /// @brief The world this frame renders: this frame's reply's, or the main world.
+    [[nodiscard]] auto shownWorld() -> world::World& { return m_reply.render ? *m_reply.render : world(); }
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.
     void updateWorlds(core::FrameClock::Clock::time_point now);
     /// @brief Restarts every clock at 'now', so the time until then (a minimized window) is no part of the next delta.
@@ -791,9 +812,11 @@ private:
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
     // The worlds last of these: their entities hold the assets and their registries point at the spawner.
     Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
-    world::World* m_mainWorld{ nullptr };          // The first of m_worlds
-    std::vector<WorldUpdate> m_updates;            // This frame's, from the shell (FrameContext::update)
-    world::World* m_renderRequest{ nullptr };      // This frame's, from the shell (FrameContext::render); none for the main world
+    world::World* m_mainWorld{ nullptr }; // The first of m_worlds
+    // The shell's replies: this frame's, which it fills in onFrame, and the last frame's, which the frame reads before
+    // onFrame (the first frame's from Shell::onStartup). destroyWorld keeps either from naming a gone world.
+    ShellReply m_reply;
+    ShellReply m_lastReply;
     const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
     /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
     struct CameraSource

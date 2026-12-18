@@ -464,7 +464,7 @@ TEST_SUITE("engine canvas input")
         const CanvasFilter all;
         CHECK(all.shows(entity(1), true));
         CHECK_FALSE(all.shows(entity(1), false));
-        CHECK(GameShell{}.shownCanvases().kind == CanvasFilter::Kind::All);
+        CHECK(ShellReply{}.shownCanvases.kind == CanvasFilter::Kind::All);
 
         const CanvasFilter none{ .kind = CanvasFilter::Kind::None };
         CHECK_FALSE(none.shows(entity(1), true));

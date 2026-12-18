@@ -282,7 +282,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_input = engine.headlessInput();
         if (!m_input)
@@ -599,7 +599,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
         m_input = engine.headlessInput();
@@ -782,7 +782,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_input = engine.headlessInput();
         if (!m_input)

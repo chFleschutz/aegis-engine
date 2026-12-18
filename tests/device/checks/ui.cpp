@@ -142,9 +142,10 @@ public:
     {
     }
 
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override
+    auto onStartup(Engine& /*engine*/, ShellReply& first) -> std::expected<void, EngineError> override
     {
-        return { RenderView{ .name = std::string{ uiViewName }, .extent = uiExtent } };
+        first.renderViews = currentViews();
+        return {};
     }
 
     void onFrame(FrameContext& frame) override
@@ -162,9 +163,15 @@ public:
             }
         }
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
 
 private:
+    [[nodiscard]] static auto currentViews() -> std::vector<RenderView>
+    {
+        return { RenderView{ .name = std::string{ uiViewName }, .extent = uiExtent } };
+    }
+
     auto step(FrameContext& frame) -> std::expected<void, std::string>
     {
         if (m_frame == 0)

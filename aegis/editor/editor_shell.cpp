@@ -170,7 +170,7 @@ EditorShell::~EditorShell()
     log::removeSink(m_logSink);
 }
 
-auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
+auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
 {
     const auto options = parseOptions(engine.desc().shellOptions);
     if (!options)
@@ -258,44 +258,41 @@ void EditorShell::onShutdown()
     m_workspace.removeSettingsHandler();
 }
 
-auto EditorShell::renderViews() const -> std::vector<RenderView>
-{
-    if (auto view = m_viewport.renderView())
-        return { std::move(*view) };
-    return {};
-}
-
 auto EditorShell::canClose() -> bool
 {
     return m_document.canClose();
 }
 
-auto EditorShell::inputCapture() const -> InputCapture
+void EditorShell::reply(ShellReply& reply) const
 {
+    // ImGui's capture flags change only in NewFrame, and a chord is a held key: as the engine reads them later this
+    // frame and at the next frame's start
     const auto& io = ImGui::GetIO();
-    // The play world's game has it, but for the key of an editor chord until it is released
     if (m_viewport.givesInputToGame())
-        return { .keyboard = m_actions.chordHeld() };
-    if (m_context.playing())
-        return { .keyboard = true, .mouse = true };
-    const bool viewport = m_viewport.capturesInput();
-    return { .keyboard = io.WantCaptureKeyboard || viewport, .mouse = io.WantCaptureMouse || viewport };
-}
+    {
+        // The play world's game has it, but for the key of an editor chord until it is released
+        reply.capture = { .keyboard = m_actions.chordHeld() };
+        reply.gameCursor = m_viewport.viewCursor();
+    }
+    else if (m_context.playing())
+        reply.capture = { .keyboard = true, .mouse = true };
+    else
+    {
+        const bool viewport = m_viewport.capturesInput();
+        reply.capture = { .keyboard = io.WantCaptureKeyboard || viewport, .mouse = io.WantCaptureMouse || viewport };
+    }
 
-auto EditorShell::gameCursor() const -> std::optional<math::Float2>
-{
-    return m_viewport.givesInputToGame() ? m_viewport.viewCursor() : std::nullopt;
-}
+    // In play the visible canvases, the default
+    if (!m_context.playing())
+    {
+        if (m_viewport.uiMode())
+            reply.shownCanvases = { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_context) };
+        else if (!m_viewport.showsCanvases())
+            reply.shownCanvases = { .kind = CanvasFilter::Kind::None };
+    }
 
-auto EditorShell::shownCanvases() const -> CanvasFilter
-{
-    if (m_context.playing())
-        return {};
-    if (m_viewport.uiMode())
-        return { .kind = CanvasFilter::Kind::Only, .only = m_viewport.uiModeCanvas(m_context) };
-    if (!m_viewport.showsCanvases())
-        return { .kind = CanvasFilter::Kind::None };
-    return {};
+    if (auto view = m_viewport.renderView())
+        reply.renderViews.push_back(std::move(*view));
 }
 
 void EditorShell::onFrame(FrameContext& frame)
@@ -332,6 +329,7 @@ void EditorShell::onFrame(FrameContext& frame)
     // Not while a value is being dragged: that would write the file every frame
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
         savePreferencesIfChanged();
+    reply(frame.reply);
 }
 
 void EditorShell::drawUi(FrameContext& frame)
