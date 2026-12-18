@@ -143,15 +143,15 @@ auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> 
     return {};
 }
 
-auto GameShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
+auto GameShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
 {
-    m_engine = &engine;
     return rejectShellOptions(engine.desc().shellOptions);
 }
 
-auto GameShell::gameCursor() const -> std::optional<math::Float2>
+void GameShell::onFrame(FrameContext& frame)
 {
-    return m_engine ? m_engine->windowCursor() : std::nullopt;
+    frame.update(frame.world, world::UpdateMode::Play);
+    frame.reply.gameCursor = frame.engine.windowCursor();
 }
 
 namespace
@@ -274,8 +274,8 @@ auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expec
 void FrameContext::update(world::World& world, world::UpdateMode mode)
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::update: not one of the engine's worlds");
-    auto& updates = engine.m_updates;
-    if (const auto found = std::ranges::find(updates, &world, &Engine::WorldUpdate::world); found != updates.end())
+    auto& updates = reply.updates;
+    if (const auto found = std::ranges::find(updates, &world, &ShellReply::WorldUpdate::world); found != updates.end())
         found->mode = mode;
     else
         updates.push_back({ .world = &world, .mode = mode });
@@ -284,7 +284,7 @@ void FrameContext::update(world::World& world, world::UpdateMode mode)
 void FrameContext::render(world::World& world)
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::render: not one of the engine's worlds");
-    engine.m_renderRequest = &world;
+    reply.render = &world;
 }
 
 auto FrameContext::instances(const world::World& world) const -> const render_passes::InstanceStore&
@@ -466,9 +466,12 @@ auto Engine::createWorld() -> world::World&
 void Engine::destroyWorld(world::World& world)
 {
     assert(&world != m_mainWorld && "Engine::destroyWorld: the main world is never destroyed");
-    std::erase_if(m_updates, [&world](const WorldUpdate& update) { return update.world == &world; });
-    if (m_renderRequest == &world)
-        m_renderRequest = nullptr;
+    for (auto* reply : { &m_reply, &m_lastReply })
+    {
+        std::erase_if(reply->updates, [&world](const ShellReply::WorldUpdate& update) { return update.world == &world; });
+        if (reply->render == &world)
+            reply->render = nullptr;
+    }
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
     if (m_saveGames)
@@ -662,7 +665,8 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
     if (m_desc.waitForStartupAssets)
         waitForAssets();
-    if (auto started = m_shell->onStartup(*this); !started)
+    // The first frame's last reply, which run() builds the frame graph for
+    if (auto started = m_shell->onStartup(*this, m_lastReply); !started)
         return failed("The shell failed to start", std::move(started.error()));
     m_shellStarted = true;
     // And what the shell's onStartup requested
@@ -702,8 +706,9 @@ auto Engine::run() -> int
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
 
-    // Once the game's passes (setGraphBuild) and the shell, with its options, are known (start).
-    if (auto created = m_presentation->buildGraph(); !created)
+    // Once the game's passes (setGraphBuild) and the shell, with its options, are known (start), for the views the
+    // shell's onStartup asked for, which the first frame follows.
+    if (auto created = m_presentation->buildGraph(m_lastReply.renderViews); !created)
     {
         log::fatal("{}", describe(created.error()));
         return exitFailure;
@@ -778,27 +783,28 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
                 return std::unexpected{ resized.error() };
         }
 
-        // The shell decides what the game doesn't see, from the UI it built last frame.
-        captureInput();
+        // The shell decided what the game doesn't see in its last reply, from the UI it built last frame.
+        captureInput(m_lastReply);
         m_platform->input->update();
     }
     // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
     const float frameTimeSec = m_clock.tick(begin);
     // The graph follows the views the shell's UI asked for last frame, before this frame's UI shows their textures.
-    if (auto followed = m_presentation->followViews(m_shell->renderViews()); !followed)
+    if (auto followed = m_presentation->followViews(m_lastReply.renderViews); !followed)
         return std::unexpected{ followed.error() };
     mark(timer, FrameTimer::Mark::Events);
     // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
     // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
-    // shell also picks the worlds that update and the one that renders.
+    // shell also replies: the worlds that update and the one that renders, the input, the cursor, the canvases and
+    // the views; the rest of the frame reads this reply.
     runLoadRequests();
     runShell(frameTimeSec);
     mark(timer, FrameTimer::Mark::Shell);
     // A shortcut the shell ran this frame keeps its key from the game's update too.
     if (!headless)
-        captureInput();
+        captureInput(m_reply);
     // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
-    const auto views = m_shell->renderViews();
+    const auto& views = m_reply.renderViews;
     updateCameraAspect(views);
     // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
     // from those scripts in the same update (captureInput, through CanvasInput::routed).
@@ -820,7 +826,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to flush uploads: {}", rhi::describe(flushed.error()))) };
     mark(timer, FrameTimer::Mark::Flush);
     // The passes draw one world's instances, camera, lights and sky as its last update left them.
-    auto& shown = m_renderRequest ? *m_renderRequest : world();
+    auto& shown = shownWorld();
     auto& instances = m_worlds.instances(shown);
     // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
     if (&shown != m_lastRendered)
@@ -842,7 +848,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // input reads its layout; the canvas passes draw them
     const auto* gameView = gameViewTarget(views);
     const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
-    const auto& canvases = m_canvasFrames->build(shown.registry(), m_shell->shownCanvases(), m_presentation->viewPlan(), gameViewName, renderer.extent(),
+    const auto& canvases = m_canvasFrames->build(shown.registry(), m_reply.shownCanvases, m_presentation->viewPlan(), gameViewName, renderer.extent(),
         contentScale());
     const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
     // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
@@ -872,6 +878,8 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     }
     // Frame Time less this is the CPU's time (the editor's status bar)
     Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+    // The next frame reads it before its shell runs
+    m_lastReply = std::exchange(m_reply, {});
     return true;
 }
 
@@ -1017,23 +1025,23 @@ void Engine::setCaptured(const InputCapture& capture)
         m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys);
 }
 
-void Engine::captureInput()
+void Engine::captureInput(const ShellReply& reply)
 {
-    setCaptured(withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed));
+    setCaptured(withCanvasCapture(reply.capture, m_canvasInput.consumed));
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 {
     m_canvasInput.target = nullptr;
     const auto feed = std::exchange(m_canvasFeed, std::nullopt);
-    auto& shown = m_renderRequest ? *m_renderRequest : world();
-    const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
-    if (update == m_updates.end() || update->mode != world::UpdateMode::Play)
+    auto& shown = shownWorld();
+    const auto update = std::ranges::find(m_reply.updates, &shown, &ShellReply::WorldUpdate::world);
+    if (update == m_reply.updates.end() || update->mode != world::UpdateMode::Play)
     {
         // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
         // again, from this frame's update)
         m_canvasInput.consumed = {};
-        captureInput();
+        captureInput(m_reply);
         return;
     }
 
@@ -1046,19 +1054,18 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     {
         // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
         // input is the one checks apply events to, which the scripts read with the same capture.
-        setCaptured(m_shell->inputCapture());
-        m_canvasInput.frame = canvasInputFrame(inputState(), m_shell->gameCursor());
-        captureInput();
+        setCaptured(m_reply.capture);
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor);
+        captureInput(m_reply);
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
-        m_canvasInput.routed = [this] { captureInput(); };
+        m_canvasInput.routed = [this] { captureInput(m_reply); };
     }
     m_canvasInput.target = &shown.registry();
 }
 
 void Engine::runShell(float deltaSeconds)
 {
-    m_updates.clear();
-    m_renderRequest = nullptr;
+    m_reply = {}; // Each frame's reply starts from the defaults
     m_presentation->beginFrame(m_gpu->renderer->extent(), deltaSeconds);
     FrameContext frame{
         .engine = *this,
@@ -1070,6 +1077,7 @@ void Engine::runShell(float deltaSeconds)
         .presentation = *m_presentation,
         .renderer = *m_gpu->renderer,
         .deltaSeconds = deltaSeconds,
+        .reply = m_reply,
     };
     m_shell->onFrame(frame);
     m_presentation->endFrame();
@@ -1079,8 +1087,8 @@ void Engine::updateWorlds(core::FrameClock::Clock::time_point now)
 {
     for (auto* each : m_worlds.all())
     {
-        const auto update = std::ranges::find(m_updates, each, &WorldUpdate::world);
-        if (update == m_updates.end())
+        const auto update = std::ranges::find(m_reply.updates, each, &ShellReply::WorldUpdate::world);
+        if (update == m_reply.updates.end())
             each->clock().reset(now); // It stands still: the time until it updates again is no step
         else
             m_worlds.update(*each, each->clock().tick(now), update->mode);

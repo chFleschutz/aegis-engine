@@ -329,9 +329,10 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        first.renderViews = currentViews();
         // Counts the warnings that name B or the texture, next to stderr
         m_sink = log::addSink([this](const log::Message& message) {
             if (message.level == log::Level::Warn && message.text.contains(meshB.toString()))
@@ -356,13 +357,14 @@ public:
         if (auto stepped = step(frame); !stepped)
             m_errors.push_back(stepped.error());
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
-
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override { return { RenderView{ .extent = sceneExtent } }; }
 
     [[nodiscard]] auto counts() const -> const std::vector<std::string>& { return m_counts; }
 
 private:
+    [[nodiscard]] static auto currentViews() -> std::vector<RenderView> { return { RenderView{ .extent = sceneExtent } }; }
+
     auto step(FrameContext& frame) -> std::expected<void, std::string>
     {
         if (m_frame == partRemoveFrame || m_frame == partRestoreFrame)

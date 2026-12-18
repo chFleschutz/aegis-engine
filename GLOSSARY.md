@@ -287,6 +287,10 @@ _Avoid_: primary selection, lead entity
 **Safe point**:
 The moment in each frame when the shell runs: input has been read, and no world is being updated or rendered.
 
+**Shell reply**:
+What the shell tells the engine about one frame: which worlds update and which one renders, who receives input, where the game's cursor is, which canvases show and which views render. The shell gives one each frame, at the safe point.
+_Avoid_: frame decision, frame plan (the view plan is the frame graph's views)
+
 **Input action**:
 A named button a game reads instead of a key ("Jump"): down while any of its inputs (keys, mouse buttons, gamepad buttons or axes) is.
 _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)

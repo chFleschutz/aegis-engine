@@ -321,9 +321,10 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        first.renderViews = currentViews(); // The graph follows the view from the first frame on
         if (m_options.spawn)
         {
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
@@ -483,10 +484,13 @@ public:
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
 
-    // The view's camera replaces the main one once the update has given it its matrices (from the second frame).
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override
+private:
+    // The views of the next frame's graph, from m_frame, m_viewsShown, m_movingCamera and viewCamera(). The view's
+    // camera replaces the main one once the update has given it its matrices (from the second frame).
+    [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
     {
         // --post-process: through the main camera into a view, then onto the target, so the frame graph is rebuilt
         // halfway and the last frame shows whether the settings survived it.
@@ -513,7 +517,6 @@ public:
         return { RenderView{ .camera = viewCamera(), .extent = m_result.view } };
     }
 
-private:
     // The first frame: the edits the options ask for on the scene as the file left it.
     void setUp(world::World& world)
     {
