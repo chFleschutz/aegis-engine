@@ -61,7 +61,7 @@ struct Animator
     bool stateSet{ false };
 
     // Run-time state of a start and a cross-fade (animation::crossFade), never saved: a restored save game shows the
-    // clip it fades to, at once
+    // clip it fades to, at once, and has no start waiting for its clip
     /// @brief The clip it fades from; none when it isn't fading
     assets::AssetRef<assets::AnimationClip> fadeFrom;
     /// @brief The seconds into 'fadeFrom' it is at
