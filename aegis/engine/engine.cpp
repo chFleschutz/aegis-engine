@@ -821,14 +821,14 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
     mark(timer, FrameTimer::Mark::Prepare);
     std::expected<void, render_graph::Error> materials;
-    auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
-        m_lastFrameIndex = frame.frameIndex;
-        materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
+    auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& info) {
+        m_lastFrameIndex = info.frameIndex;
+        materials = instances.updateMaterials(device, info.frameIndex, FRAMES_IN_FLIGHT);
         if (materials)
-            materials = instances.updateSkinning(device, frame.frameIndex, FRAMES_IN_FLIGHT);
+            materials = instances.updateSkinning(device, info.frameIndex, FRAMES_IN_FLIGHT);
         if (!materials)
             return; // Nothing drawn: the frame fails below
-        frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
+        frameGraph.execute(info.cmd, info.frameIndex, info.target);
         // Recorded: the next frame needs only what changes after this one.
         instances.endFrame();
     });
