@@ -650,7 +650,6 @@ auto Engine::run() -> int
     const bool headless = this->headless();
     auto* window = m_platform->window.get();
     auto& device = *m_gpu->device;
-    auto& renderer = *m_gpu->renderer;
     auto* timer = m_frameTimer.get();
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
@@ -690,143 +689,15 @@ auto Engine::run() -> int
         if (timer)
             timer->begin(currentFrameBegin);
 
-        if (!headless)
-        {
-            window->update();
-            if (window->isMinimized())
-            {
-                window->waitEvents();
-                resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
-                continue;
-            }
-            if (window->wasResized() || renderer.needsResize())
-            {
-                if (!resize())
-                {
-                    exitCode = exitFailure;
-                    break;
-                }
-            }
-
-            // The shell decides what the game doesn't see, from the UI it built last frame.
-            captureInput();
-            m_platform->input->update();
-        }
-        // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
-        const float frameTimeSec = m_clock.tick(currentFrameBegin);
-        // The graph follows the views the shell's UI asked for last frame, before this frame's UI shows their textures.
-        if (auto followed = m_presentation->followViews(m_shell->renderViews()); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        mark(timer, FrameTimer::Mark::Events);
-        // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
-        // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
-        // shell also picks the worlds that update and the one that renders.
-        runLoadRequests();
-        runShell(frameTimeSec);
-        mark(timer, FrameTimer::Mark::Shell);
-        // A shortcut the shell ran this frame keeps its key from the game's update too.
-        if (!headless)
-            captureInput();
-        // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
-        const auto views = m_shell->renderViews();
-        updateCameraAspect(views);
-        // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
-        // from those scripts in the same update (captureInput, through CanvasInput::routed).
-        prepareCanvasInput(views);
-        // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
-        // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
-        // static set.
-        m_assets->update();
-        takePublishedAssets();
-        // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
-        // derive from them (camera matrices included). In edit mode only the derived ones run.
-        updateWorlds(currentFrameBegin);
-        mark(timer, FrameTimer::Mark::Worlds);
-        // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
-        m_platform->audio->advance(frameTimeSec);
-
-        // Rendering: uploads queued this frame (or while loading) go first, on the same queue.
-        if (auto flushed = device.flushUploads(); !flushed)
-        {
-            log::fatal("Failed to flush uploads: {}", rhi::describe(flushed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        mark(timer, FrameTimer::Mark::Flush);
-        // The passes draw one world's instances, camera, lights and sky as its last update left them.
-        auto& shown = m_renderRequest ? *m_renderRequest : world();
-        auto& instances = m_worlds.instances(shown);
-        // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
-        if (&shown != m_lastRendered)
-        {
-            instances.markAllDirty();
-            m_lastRendered = &shown;
-        }
-        m_worlds.sync(shown);
-        const auto scene = frameScene(shown, instances, views);
-        // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
-        if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
-        if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // The passes read it until the end of this frame's iteration.
-        const auto boundScene = m_presentation->frameScene().bind(scene);
-        // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
-        // input reads its layout; the canvas passes draw them
-        const auto* gameView = gameViewTarget(views);
-        const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
-        const auto& canvases = m_canvasFrames->build(shown.registry(), m_shell->shownCanvases(), m_presentation->viewPlan(), gameViewName, renderer.extent(),
-            contentScale());
-        const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
-        // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
-        // lights) is created before it; failing that ends the run, as a failed frame does.
-        auto& frameGraph = m_presentation->frameGraph();
-        if (auto prepared = frameGraph.prepare(); !prepared)
-        {
-            log::fatal("Failed to prepare a frame: {}", render_graph::describe(prepared.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        mark(timer, FrameTimer::Mark::Prepare);
-        std::expected<void, render_graph::Error> materials;
-        auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
-            m_lastFrameIndex = frame.frameIndex;
-            materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
-            if (materials)
-                materials = instances.updateSkinning(device, frame.frameIndex, FRAMES_IN_FLIGHT);
-            if (!materials)
-                return; // Nothing drawn: the run ends below
-            frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
-            // Recorded: the next frame needs only what changes after this one.
-            instances.endFrame();
-        });
+        auto rendered = frame(currentFrameBegin);
         if (!rendered)
         {
-            log::fatal("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()));
+            log::fatal("{}", describe(rendered.error()));
             exitCode = exitFailure;
             break;
         }
-        if (!materials)
-        {
-            log::fatal("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // Frame Time less this is the CPU's time (the editor's status bar)
-        Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+        if (!*rendered)
+            continue; // Minimized
         if (timer)
             timer->rendered(frames);
         ++frames;
@@ -851,6 +722,126 @@ auto Engine::run() -> int
         exitCode = exitFailure;
     }
     return exitCode;
+}
+
+auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>
+{
+    const bool headless = this->headless();
+    auto* window = m_platform->window.get();
+    auto& device = *m_gpu->device;
+    auto& renderer = *m_gpu->renderer;
+    auto* timer = m_frameTimer.get();
+
+    if (!headless)
+    {
+        window->update();
+        if (window->isMinimized())
+        {
+            window->waitEvents();
+            resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
+            return false;
+        }
+        if (window->wasResized() || renderer.needsResize())
+        {
+            if (auto resized = resize(); !resized)
+                return std::unexpected{ resized.error() };
+        }
+
+        // The shell decides what the game doesn't see, from the UI it built last frame.
+        captureInput();
+        m_platform->input->update();
+    }
+    // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
+    const float frameTimeSec = m_clock.tick(begin);
+    // The graph follows the views the shell's UI asked for last frame, before this frame's UI shows their textures.
+    if (auto followed = m_presentation->followViews(m_shell->renderViews()); !followed)
+        return std::unexpected{ followed.error() };
+    mark(timer, FrameTimer::Mark::Events);
+    // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
+    // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
+    // shell also picks the worlds that update and the one that renders.
+    runLoadRequests();
+    runShell(frameTimeSec);
+    mark(timer, FrameTimer::Mark::Shell);
+    // A shortcut the shell ran this frame keeps its key from the game's update too.
+    if (!headless)
+        captureInput();
+    // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
+    const auto views = m_shell->renderViews();
+    updateCameraAspect(views);
+    // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
+    // from those scripts in the same update (captureInput, through CanvasInput::routed).
+    prepareCanvasInput(views);
+    // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
+    // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
+    // static set.
+    m_assets->update();
+    takePublishedAssets();
+    // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
+    // derive from them (camera matrices included). In edit mode only the derived ones run.
+    updateWorlds(begin);
+    mark(timer, FrameTimer::Mark::Worlds);
+    // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
+    m_platform->audio->advance(frameTimeSec);
+
+    // Rendering: uploads queued this frame (or while loading) go first, on the same queue.
+    if (auto flushed = device.flushUploads(); !flushed)
+        return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to flush uploads: {}", rhi::describe(flushed.error()))) };
+    mark(timer, FrameTimer::Mark::Flush);
+    // The passes draw one world's instances, camera, lights and sky as its last update left them.
+    auto& shown = m_renderRequest ? *m_renderRequest : world();
+    auto& instances = m_worlds.instances(shown);
+    // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
+    if (&shown != m_lastRendered)
+    {
+        instances.markAllDirty();
+        m_lastRendered = &shown;
+    }
+    m_worlds.sync(shown);
+    const auto scene = frameScene(shown, instances, views);
+    // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
+    if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
+        return std::unexpected{ followed.error() };
+    // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
+    if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
+        return std::unexpected{ followed.error() };
+    // The passes read it until the end of this frame's iteration.
+    const auto boundScene = m_presentation->frameScene().bind(scene);
+    // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
+    // input reads its layout; the canvas passes draw them
+    const auto* gameView = gameViewTarget(views);
+    const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
+    const auto& canvases = m_canvasFrames->build(shown.registry(), m_shell->shownCanvases(), m_presentation->viewPlan(), gameViewName, renderer.extent(),
+        contentScale());
+    const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
+    // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
+    // lights) is created before it; failing that ends the run, as a failed frame does.
+    auto& frameGraph = m_presentation->frameGraph();
+    if (auto prepared = frameGraph.prepare(); !prepared)
+        return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
+    mark(timer, FrameTimer::Mark::Prepare);
+    std::expected<void, render_graph::Error> materials;
+    auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& info) {
+        m_lastFrameIndex = info.frameIndex;
+        materials = instances.updateMaterials(device, info.frameIndex, FRAMES_IN_FLIGHT);
+        if (materials)
+            materials = instances.updateSkinning(device, info.frameIndex, FRAMES_IN_FLIGHT);
+        if (!materials)
+            return; // Nothing drawn: the frame fails below
+        frameGraph.execute(info.cmd, info.frameIndex, info.target);
+        // Recorded: the next frame needs only what changes after this one.
+        instances.endFrame();
+    });
+    if (!rendered)
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()))) };
+    if (!materials)
+    {
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed,
+            std::format("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()))) };
+    }
+    // Frame Time less this is the CPU's time (the editor's status bar)
+    Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+    return true;
 }
 
 auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_ptr<Platform>, EngineError>
@@ -973,18 +964,13 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     return {};
 }
 
-bool Engine::resize()
+auto Engine::resize() -> std::expected<void, EngineError>
 {
     auto& renderer = *m_gpu->renderer;
     if (auto resized = renderer.resize(rhi::Extent2D{ m_platform->window->extent() }); !resized)
-    {
-        log::fatal("Failed to resize the renderer: {}", renderer::describe(resized.error()));
-        return false;
-    }
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to resize the renderer: {}", renderer::describe(resized.error()))) };
     m_platform->window->resetResized();
-    if (auto followed = m_presentation->targetResized(); !followed)
-        log::fatal("{}", describe(followed.error()));
-    return true;
+    return m_presentation->targetResized();
 }
 
 auto Engine::inputState() const -> const platform::InputState&
