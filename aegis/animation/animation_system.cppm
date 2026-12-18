@@ -16,11 +16,15 @@ export namespace aegis::animation
 ///   Animator's entity, depth first, whose Name is the channel's (node animation). A playing world tags that entity and
 ///   everything below it with DynamicTag. A channel that binds to nothing, or whose keys don't fit it (isValid), is
 ///   left out, with one warning per clip and channel.
-/// - Each update it advances a playing Animator's time by the delta times its speed: wrapped when it loops, else stopped
-///   at the clip's end (or its start, playing backwards). It samples the clip at that time into the bound joints and the
-///   bound entities' Transforms; during a cross-fade it samples the clip it fades from first and blends towards the new
-///   one (lerp, slerp for rotations), by the share of the fade gone. Then it computes every Pose's matrices down the
-///   joint hierarchy, keeping the last ones for motion vectors.
+/// - Each update it starts every Pose from its skeleton's bind pose (see Pose). It advances a playing Animator's time by
+///   the delta times its speed: wrapped when it loops, else stopped at the clip's end (or its start, playing backwards).
+///   It samples the clip at that time into the bound joints and the bound entities' Transforms; during a cross-fade it
+///   samples the clip it fades from first and blends towards the new one (lerp, slerp for rotations), by the share of
+///   the fade gone. A joint property that only the clip faded from drives fades to its bind value the same way. A fade to
+///   a clip still loading holds the clip it fades from and starts once the new clip has loaded. Then it computes every
+///   Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+/// - While a scene instance below an Animator loads (PendingInstance), it binds the targets that exist and leaves out a
+///   channel that names nothing yet without a warning; the instance's targets join once it is placed.
 /// - Right after, it writes each JointAttachment's Transform from its joint's new matrix (see JointAttachment), parents
 ///   before children, so an attached entity never lags its joint. A playing world tags it and everything below it with
 ///   DynamicTag. A joint the Pose doesn't have, or no Pose at or above the parent, leaves the Transform alone, with one

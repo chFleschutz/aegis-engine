@@ -18,7 +18,9 @@ struct JointTransform
 
 /// @brief An entity's pose of a Skeleton: each joint's local transform and its matrix in the entity's space. Joints are
 ///        data here, not entities: a character adds one entity, and its pose is a dense array in the skeleton's order.
-///        An Animator at or above the entity moves it (AnimationSystem).
+///        An Animator at or above the entity moves it (AnimationSystem). Each update starts the joints from the
+///        skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
+///        and so does a Pose that no Animator drives.
 /// @note Only 'skeleton' is saved. The other members are run-time state, never saved: the AnimationSystem sets them to
 ///       the skeleton's bind pose whenever they don't match it (a new world such as the editor's play copy, a changed or
 ///       reloaded skeleton) and recomputes the matrices each update. They are empty while the skeleton isn't loaded.

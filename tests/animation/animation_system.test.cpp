@@ -94,6 +94,19 @@ auto makeClip(std::vector<AnimationChannel> channels, std::uint64_t id = 100) ->
     return assets::AssetRef<AnimationClip>::ready(assets::AssetId{ id }, std::move(clip));
 }
 
+// A clip still loading: its slot stays Pending until load fills it, as the AssetLibrary does
+auto pendingClip(std::uint64_t id) -> assets::AssetRef<AnimationClip>
+{
+    return assets::AssetRef<AnimationClip>{ assets::AssetId{ id }, std::make_shared<assets::AssetSlot<AnimationClip>>() };
+}
+
+// Fills a pendingClip's slot with a clip of these channels
+void load(const assets::AssetRef<AnimationClip>& pending, std::vector<AnimationChannel> channels)
+{
+    pending.slot()->value = makeClip(std::move(channels)).shared();
+    pending.slot()->state = assets::AssetState::Ready;
+}
+
 // The hip walks from x = 0 to x = 2 and the spine turns by 90 degrees over a second; the prop rises by 1
 auto walkClip() -> assets::AssetRef<AnimationClip>
 {
@@ -343,6 +356,35 @@ TEST_SUITE("animation")
         CHECK(near(fixture.registry().get<Transform>(prop).location, { 0.0f, 1.0f, 0.0f }));
     }
 
+    TEST_CASE("Animator in edit mode shows the bind pose once its clip is cleared or it is removed")
+    {
+        Fixture fixture;
+        // Time 0 of the clip differs from the bind pose: the hip starts at x = 5
+        const auto clip = makeClip({ translation("hip", { 5.0f, 0.0f, 1.0f }, { 7.0f, 0.0f, 1.0f }) });
+        const auto root = fixture.addCharacter(clip);
+        fixture.world.begin(world::UpdateMode::Edit);
+        fixture.run(1, 0.1f, world::UpdateMode::Edit);
+        REQUIRE(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+
+        SUBCASE("clip cleared")
+        {
+            fixture.registry().get<Animator>(root).clip = {};
+            fixture.run(1, 0.1f, world::UpdateMode::Edit);
+            CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 0.0f, 1.0f }));
+
+            // Giving the clip back shows its first frame again
+            fixture.registry().get<Animator>(root).clip = clip;
+            fixture.run(1, 0.1f, world::UpdateMode::Edit);
+            CHECK(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+        }
+        SUBCASE("Animator removed")
+        {
+            fixture.registry().remove<Animator>(root);
+            fixture.run(1, 0.1f, world::UpdateMode::Edit);
+            CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 0.0f, 1.0f }));
+        }
+    }
+
     TEST_CASE("Animator in a paused play world holds its pose")
     {
         Fixture fixture;
@@ -471,6 +513,63 @@ TEST_SUITE("animation")
         CHECK(fixture.registry().get<Animator>(root).clip == run);
     }
 
+    TEST_CASE("Animator cross-fade blends each joint linearly towards its bind pose or its new clip")
+    {
+        // The walk holds the hip at x = 3; the run holds the hip and the spine turned by 90 degrees. Only the walk drives
+        // the hip's translation and only the run the spine, so the hip's translation fades to its bind value although
+        // the run drives its rotation.
+        const auto walk = makeClip({ translation("hip", { 3.0f, 0.0f, 1.0f }, { 3.0f, 0.0f, 1.0f }) }, 100);
+        const auto run = makeClip({ rotation("hip", aroundZ(90.0f), aroundZ(90.0f)), rotation("spine", aroundZ(90.0f), aroundZ(90.0f)) }, 101);
+        for (const float step : { 0.25f, 0.125f })
+        {
+            CAPTURE(step);
+            Fixture fixture;
+            const auto root = fixture.addCharacter(walk);
+            fixture.world.begin();
+            fixture.run(1, 0.1f);
+            REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
+
+            // The same values at each quarter of the fade, whatever the step
+            const int steps = static_cast<int>(0.25f / step);
+            for (int quarter = 1; quarter <= 3; ++quarter)
+            {
+                CAPTURE(quarter);
+                fixture.run(steps, step);
+                const float share = static_cast<float>(quarter) * 0.25f;
+                CHECK(near(fixture.joint(root, 0).translation, { 3.0f * (1.0f - share), 0.0f, 1.0f }));
+                CHECK(near(fixture.joint(root, 0).rotation, aroundZ(90.0f * share)));
+                CHECK(near(fixture.joint(root, 1).translation, { 0.0f, 0.0f, 0.5f }));
+                CHECK(near(fixture.joint(root, 1).rotation, aroundZ(90.0f * share)));
+            }
+        }
+    }
+
+    TEST_CASE("Animator cross-fading to a clip still loading holds the clip it fades from")
+    {
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        const auto run = pendingClip(101);
+        REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
+
+        // The walk at 0.25 s, not the bind pose, and the fade waits
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            fixture.run(1, 0.25f);
+            CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
+            CHECK(near(fixture.joint(root, 1).rotation, aroundZ(22.5f)));
+        }
+        CHECK(fixture.registry().get<Animator>(root).fadeElapsed == doctest::Approx(0.0f));
+
+        // Loaded, the run holds the hip at x = 4: half the fade blends it with the walk at 0.75 s, and the spine, which
+        // only the walk turns (by 67.5 degrees then), halfway to its bind pose
+        load(run, { translation("hip", { 4.0f, 0.0f, 1.0f }, { 4.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 0).translation, { 2.75f, 0.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 1).rotation, aroundZ(33.75f)));
+    }
+
     TEST_CASE("Animator setClip plays another clip from its start")
     {
         Fixture fixture;
@@ -481,6 +580,22 @@ TEST_SUITE("animation")
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
         fixture.run(1, 1.0f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator setClip to a clip that drives fewer joints leaves the others at their bind pose")
+    {
+        Fixture fixture;
+        // The walk drives the hip and the spine
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+        REQUIRE(near(fixture.joint(root, 1).rotation, aroundZ(45.0f)));
+
+        REQUIRE(animation::setClip(fixture.registry(), root, makeClip({ translation("hip", { 0.0f, 3.0f, 1.0f }, { 0.0f, 5.0f, 1.0f }) }, 102)));
+        fixture.run(1, 0.5f);
+        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 1.0f }));
+        CHECK(near(fixture.joint(root, 1).translation, { 0.0f, 0.0f, 0.5f }));
+        CHECK(near(fixture.joint(root, 1).rotation, math::Quat::identity()));
     }
 
     TEST_CASE("Animator leaves out a channel with no target and warns once")
@@ -573,6 +688,36 @@ TEST_SUITE("animation")
         CHECK(capture.warnings.empty());
         CHECK(near(registry.get<Transform>(node).location, { 2.0f, 0.0f, 0.0f }));
         CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+    }
+
+    TEST_CASE("Animator waiting for an instance pending below it keeps animating the joints it has")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+
+        // A script spawns a model still loading below the character and plays a clip that animates the hip and it
+        const auto holder = registry.create("Weapon");
+        registry.add<PendingInstance>(holder);
+        REQUIRE(registry.setParent(holder, root));
+        REQUIRE(animation::setClip(registry, root, makeClip({ translation("hip", { 0.0f, 1.0f, 1.0f }, { 0.0f, 3.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 1.5f, 1.0f }));
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 2.0f, 1.0f }));
+        CHECK(capture.warnings.empty());
+
+        // The instance is placed: its entity joins the clip's targets
+        registry.remove<PendingInstance>(holder);
+        const auto node = registry.create("Node_0");
+        REQUIRE(registry.setParent(node, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(registry.get<Transform>(node).location, { 3.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 2.5f, 1.0f }));
     }
 
     TEST_CASE("Animator binds a Pose added later")

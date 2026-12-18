@@ -82,6 +82,26 @@ void apply(const AnimationChannel& channel, float seconds, float weight, math::F
     case AnimationProperty::Scale: scale = blend(scale, sampleVector(channel, seconds), weight); break;
     }
 }
+
+// Sets each of the Pose's joints to its skeleton's bind pose (Pose::builtFor's)
+void bindPose(Pose& pose)
+{
+    const auto& joints = pose.builtFor->joints;
+    pose.joints.resize(joints.size());
+    for (std::size_t index = 0; index < joints.size(); ++index)
+        pose.joints[index] = JointTransform{ .translation = joints[index].translation, .rotation = joints[index].rotation, .scale = joints[index].scale };
+}
+
+// Blends one property of a joint towards its bind value by 'weight'
+void blendToBind(JointTransform& joint, const assets::Joint& bind, AnimationProperty property, float weight)
+{
+    switch (property)
+    {
+    case AnimationProperty::Translation: joint.translation = blend(joint.translation, bind.translation, weight); break;
+    case AnimationProperty::Rotation: joint.rotation = blend(joint.rotation, bind.rotation, weight); break;
+    case AnimationProperty::Scale: joint.scale = blend(joint.scale, bind.scale, weight); break;
+    }
+}
 }
 
 struct AnimationSystem::Impl
@@ -123,9 +143,7 @@ struct AnimationSystem::Impl
             pose.previousMatrices.clear();
             return;
         }
-        pose.joints.reserve(skeleton->joints.size());
-        for (const auto& joint : skeleton->joints)
-            pose.joints.push_back(JointTransform{ .translation = joint.translation, .rotation = joint.rotation, .scale = joint.scale });
+        bindPose(pose);
         computeMatrices(pose);
         pose.previousMatrices = pose.matrices;
     }
@@ -146,8 +164,9 @@ struct AnimationSystem::Impl
     }
 
     // Binds the clip's channels below the Animator's entity: to the joints of that name in its Poses, else to the first
-    // entity below it of that name
-    auto bind(world::Registry& registry, world::Entity animator, std::shared_ptr<AnimationClip> clip) -> Binding
+    // entity below it of that name. Without 'warnMissing' a channel that names neither is left out without a warning
+    // (its entity may arrive with a scene instance still loading).
+    auto bind(world::Registry& registry, world::Entity animator, std::shared_ptr<AnimationClip> clip, bool warnMissing) -> Binding
     {
         Binding binding{ .clip = std::move(clip), .targets = {} };
         if (!binding.clip)
@@ -187,7 +206,8 @@ struct AnimationSystem::Impl
             const auto node = std::ranges::find_if(below, [&](world::Entity entity) { return registry.get<Name>(entity).name == channel.target; });
             if (node == below.end())
             {
-                warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
+                if (warnMissing)
+                    warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
                 continue;
             }
             // Its JointAttachment rewrites its Transform after sampling, in the same update
@@ -228,6 +248,29 @@ struct AnimationSystem::Impl
             const auto before = transform;
             apply(channel, seconds, weight, transform.location, transform.rotation, transform.scale);
             moved(registry, entity, before, edit);
+        }
+    }
+
+    // Blends each joint property that 'from' drives and 'to' doesn't towards its bind value by 'weight': during a
+    // cross-fade, a joint that only the clip faded from drives fades to the bind pose. Node targets have no bind value.
+    static void fadeToBind(world::Registry& registry, const Binding& from, const Binding& to, float weight)
+    {
+        if (!from.clip)
+            return;
+        const auto property = [](const Binding& binding, const Target& target) { return binding.clip->channels[target.channel].property; };
+        for (const auto& target : from.targets)
+        {
+            const world::Entity entity{ target.entity };
+            if (target.joint == NODE || !registry.valid(entity) || !registry.has<Pose>(entity))
+                continue;
+            auto& pose = registry.get<Pose>(entity);
+            if (target.joint >= pose.joints.size())
+                continue;
+            const bool driven = to.clip && std::ranges::any_of(to.targets, [&](const Target& other) {
+                return other.entity == target.entity && other.joint == target.joint && property(to, other) == property(from, target);
+            });
+            if (!driven)
+                blendToBind(pose.joints[target.joint], pose.builtFor->joints[target.joint], property(from, target), weight);
         }
     }
 
@@ -337,8 +380,13 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
     auto& impl = *m_impl;
     const bool edit = registry.time().mode == world::UpdateMode::Edit;
 
+    // Each update starts from the bind pose, so a joint no clip drives shows it
     for (auto&& [entity, pose] : registry.view<Pose>().each())
+    {
         impl.ensureBuilt(pose);
+        if (pose.builtFor)
+            bindPose(pose);
+    }
 
     // Bindings of Animators that are gone
     std::erase_if(impl.bound, [&](const auto& entry) {
@@ -350,31 +398,36 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
     {
         const world::Entity entity{ id };
         auto clip = animator.clip.shared();
-        if (!clip)
-            continue;
         auto fadeFrom = animator.fadeFrom.shared();
+        // Neither clip loaded: its Poses show the bind pose
+        if (!clip && !fadeFrom)
+            continue;
 
         auto& bound = impl.bound[id];
         const bool stale = bound.hierarchyVersion != registry.hierarchyVersion() || bound.poseVersion != impl.poseVersion;
         const bool rebindCurrent = stale || bound.current.clip != clip;
         const bool rebindFadeFrom = stale || bound.fadeFrom.clip != fadeFrom;
-        if ((rebindCurrent || rebindFadeFrom) && waitsForInstance(registry, entity))
+        if (rebindCurrent || rebindFadeFrom)
         {
-            // Its channels' targets arrive with the instance: bind nothing, warn about nothing, and bind again next
-            // update (the registry's hierarchy version is never 0 once an entity exists)
-            bound.current = Binding{ .clip = clip, .targets = {} };
-            bound.fadeFrom = Binding{ .clip = fadeFrom, .targets = {} };
-            bound.hierarchyVersion = 0;
-        }
-        else
-        {
+            // While a scene instance below it loads, it binds the targets that exist without warning about the rest,
+            // and binds again next update (the registry's hierarchy version is never 0 once an entity exists), so the
+            // instance's targets join once it is placed
+            const bool waiting = waitsForInstance(registry, entity);
             if (rebindCurrent)
-                bound.current = impl.bind(registry, entity, clip);
+                bound.current = impl.bind(registry, entity, clip, !waiting);
             if (rebindFadeFrom)
-                bound.fadeFrom = impl.bind(registry, entity, fadeFrom);
-            bound.hierarchyVersion = registry.hierarchyVersion();
+                bound.fadeFrom = impl.bind(registry, entity, fadeFrom, !waiting);
+            bound.hierarchyVersion = waiting ? 0 : registry.hierarchyVersion();
         }
         bound.poseVersion = impl.poseVersion;
+
+        if (!clip)
+        {
+            // A fade to a clip still loading holds the clip it fades from, where it is; the fade starts once the new
+            // clip has loaded
+            Impl::sample(registry, bound.fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), 1.0f, edit);
+            continue;
+        }
 
         if (!edit && animator.playing)
         {
@@ -410,8 +463,10 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
 
         if (fadeFrom)
         {
+            const float weight = animator.fadeElapsed / animator.fadeDuration;
             Impl::sample(registry, bound.fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), 1.0f, edit);
-            Impl::sample(registry, bound.current, clipTime(animator.time, clip->duration, animator.loop), animator.fadeElapsed / animator.fadeDuration, edit);
+            Impl::sample(registry, bound.current, clipTime(animator.time, clip->duration, animator.loop), weight, edit);
+            Impl::fadeToBind(registry, bound.fadeFrom, bound.current, weight);
         }
         else
             Impl::sample(registry, bound.current, clipTime(animator.time, clip->duration, animator.loop), 1.0f, edit);
