@@ -99,6 +99,8 @@ struct Options
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
+    bool memory{ false };       // Headless: create a frame graph with a resource of each kind on a device of its own, and check
+                                // the device's memory stats and the sizes the graph reports (see runMemory)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
@@ -155,6 +157,11 @@ auto runUi(const Options& options) -> int;
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
 // project. Returns the exit code.
 auto runCanvas(const Options& options) -> int;
+
+// checks/memory.cpp: --memory, the device's memory stats per heap (Device::memoryStats) before, with and after a frame graph
+// holding a resource of each kind, and the sizes its pool reports (ResourcePool::memorySize), on a device of its own. Needs
+// no sample project. Returns the exit code.
+auto runMemory(const Options& options) -> int;
 
 // checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
 // next to it. Creates no device. Returns the exit code.

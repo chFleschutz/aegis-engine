@@ -142,6 +142,9 @@ if(TARGET compile_shaders)
     # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
     # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
     aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
+    # Device memory per heap and the frame graph's resource sizes (#938): a graph of its own on a device of its own,
+    # so it runs without the samples.
+    aegis_add_device_test(aegis-test-memory ARGS --headless --memory)
     aegis_add_golden_test(
         aegis-test-golden-canvas
         REFERENCE canvas.png
