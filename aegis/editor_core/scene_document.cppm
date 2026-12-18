@@ -62,7 +62,7 @@ public:
     [[nodiscard]] auto unsaved() const -> bool { return m_context.unsaved(); }
 
     /// @brief The edit world now holds 'scene' as its file has it, or a new scene (none): at startup, the scene the
-    ///        launcher loaded, and after New, Open or a scene that failed to load. Forgets the selection, the history,
+    ///        engine loaded (Engine::start), and after New, Open or a scene that failed to load. Forgets the selection, the history,
     ///        the autosave timing and the recovery offer (offerRecovery offers the new scene's).
     void opened(std::optional<std::uint64_t> scene);
     /// @brief Restore replaced the edit world with the autosave: the scene keeps its file and ID, so Save writes the

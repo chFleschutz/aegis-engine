@@ -142,9 +142,10 @@ public:
     {
     }
 
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override
+    auto onStartup(Engine& /*engine*/, ShellReply& first) -> std::expected<void, EngineError> override
     {
-        return { RenderView{ .name = std::string{ uiViewName }, .extent = uiExtent } };
+        first.renderViews = currentViews();
+        return {};
     }
 
     void onFrame(FrameContext& frame) override
@@ -162,9 +163,15 @@ public:
             }
         }
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
 
 private:
+    [[nodiscard]] static auto currentViews() -> std::vector<RenderView>
+    {
+        return { RenderView{ .name = std::string{ uiViewName }, .extent = uiExtent } };
+    }
+
     auto step(FrameContext& frame) -> std::expected<void, std::string>
     {
         if (m_frame == 0)
@@ -190,7 +197,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_beforePress = std::move(*pixels);
             const auto* press = tree->find("Panel/Press");
             const auto* count = tree->find<ui::Label>("Panel/Count");
@@ -219,7 +226,7 @@ private:
                     count ? count->text() : std::string{ "(none)" }) };
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             const Image counted{ &*pixels, uiExtent };
             const Image before{ &m_beforePress, uiExtent };
             if (const auto share = changedShare(counted, before, m_countRect); share < countCoverage)
@@ -229,7 +236,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_shown = std::move(*pixels);
             const auto* title = tree->find("Panel/Title");
             const auto* press = tree->find("Panel/Press");
@@ -243,7 +250,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_hidden = std::move(*pixels);
             if (auto checked = checkShown(); !checked)
                 return checked;
@@ -279,7 +286,7 @@ private:
                 return std::unexpected{ "after the document field changed, the tree is not the other document's" };
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             const Image switched{ &*pixels, uiExtent };
             const Image hidden{ &m_hidden, uiExtent };
             const auto& banner = tree->find("Banner")->rect();
@@ -337,6 +344,7 @@ auto runUi([[maybe_unused]] const Options& options) -> int
             .headless = true,
             .frames = uiFrames,
             .screenshot = options.screenshot,
+            .waitForStartupAssets = true,
             .screenshotView = true,
             .pipelineCache = false,
         });
@@ -345,32 +353,18 @@ auto runUi([[maybe_unused]] const Options& options) -> int
             std::println(stderr, "--ui: failed to create the engine: {}", describe(engine.error()));
             return 1;
         }
-        // The game's types and systems, as the launcher sets them up
+        // The game with its types, systems and onStartup, as the launcher starts it
         const auto game = aegis::launch::gameModule();
-        if (game.registerTypes)
+        const auto started = (*engine)->start({
+            .game = &game,
+            .createShell = [&errors](Engine&) { return std::make_unique<UiShell>(errors); },
+            .scene = uiSceneFile,
+        });
+        if (!started)
         {
-            if (auto registered = game.registerTypes((*engine)->types()); !registered)
-            {
-                std::println(stderr, "--ui: registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
-                return 1;
-            }
-        }
-        if (game.setupWorld)
-            (*engine)->setWorldSetup([&engine = **engine, setup = game.setupWorld](world::World& world) { setup(engine, world); });
-        (*engine)->setShell(std::make_unique<UiShell>(errors));
-
-        const auto scene = (*engine)->assets().find(uiSceneFile);
-        if (!scene)
-        {
-            std::println(stderr, "--ui: '{}' is not in the sample project", uiSceneFile);
+            std::println(stderr, "--ui: {}", describe(started.error()));
             return 1;
         }
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-        {
-            std::println(stderr, "--ui: {}", describe(loaded.error()));
-            return 1;
-        }
-        (*engine)->waitForAssets();
         if ((*engine)->run() != exitSuccess)
             errors.push_back("the engine's run failed (see the log)");
     }

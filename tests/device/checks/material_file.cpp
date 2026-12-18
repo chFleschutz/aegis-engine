@@ -177,11 +177,9 @@ auto render(const Options& options, const std::filesystem::path& project, const 
         if (options.gpuDriven && !(*engine)->useGpuDrivenRendering())
             return std::unexpected{ std::string{ skipMeshShaders } };
 
-        const auto scene = (*engine)->assets().find(sceneFile);
-        if (!scene)
-            return std::unexpected{ std::format("'{}' is not in the temporary project", sceneFile) };
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-            return std::unexpected{ describe(loaded.error()) };
+        if (auto started = (*engine)->start({ .scene = sceneFile }); !started)
+            return std::unexpected{ describe(started.error()) };
+        // The scene's assets loaded, for 'prepare' to change
         (*engine)->waitForAssets();
         if (prepare)
         {
