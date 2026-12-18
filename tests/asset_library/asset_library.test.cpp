@@ -347,6 +347,10 @@ public:
     {
         return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
     }
+    [[nodiscard]] auto modelImages(const assets::AssetEntry& entry) const -> std::expected<std::vector<std::string>, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
     [[nodiscard]] auto loadTexture(const assets::AssetEntry& entry, const assets::TextureImport&) const -> std::expected<assets::TextureLoad, assets::Error> override
     {
         return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));

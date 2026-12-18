@@ -860,6 +860,20 @@ auto modelEntryFiles(std::span<const std::byte> json, std::string_view name) -> 
     return files;
 }
 
+auto modelEntryImages(std::span<const std::byte> json, std::string_view name) -> std::expected<std::vector<std::string>, Error>
+{
+    const auto entry = parseEntry(json, name);
+    if (!entry)
+        return std::unexpected{ entry.error() };
+    std::vector<std::string> uris;
+    for (const auto& image : entry->images)
+    {
+        if (!image.uri.empty())
+            uris.push_back(image.uri);
+    }
+    return uris;
+}
+
 auto readModelEntry(std::span<const std::byte> json, std::string_view name, const ModelEntryFileReader& readFile) -> std::expected<ModelData, Error>
 {
     const auto entry = parseEntry(json, name);

@@ -44,6 +44,9 @@ public:
     [[nodiscard]] auto entries() const -> std::span<const AssetEntry> override;
 
     [[nodiscard]] auto loadModel(const AssetEntry& entry, core::JobSystem* jobs) const -> std::expected<ModelLoad, Error> override;
+    /// @brief Read from the source by the importer (Importer::modelImages), so it holds for an import not cached yet.
+    /// @return ErrorCode::FileNotFound without an importer, or the errors of Importer::modelImages.
+    [[nodiscard]] auto modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error> override;
     [[nodiscard]] auto loadTexture(const AssetEntry& entry, const TextureImport& import) const -> std::expected<TextureLoad, Error> override;
     [[nodiscard]] auto loadEmbeddedTexture(std::span<const std::byte> encoded, const TextureImport& import, const ImageData* decoded) const
         -> std::expected<TextureLoad, Error> override;
@@ -80,10 +83,11 @@ public:
     [[nodiscard]] auto dump(AssetId id) const -> std::expected<std::string, Error>;
 
 private:
-    ProjectStore(AssetDatabase database, ImportCache importCache);
+    ProjectStore(AssetDatabase database, ImportCache importCache, const Importer* importer);
 
     AssetDatabase m_database;
     ImportCache m_importCache;
+    const Importer* m_importer; // Null for none (Desc::importer)
     // The roots' folders, fixed at open: the loads read them on workers while the main thread changes the database
     std::vector<std::filesystem::path> m_roots;
 };
