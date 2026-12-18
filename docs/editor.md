@@ -79,6 +79,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 ├─ play_session     Edit -> Playing <-> Paused -> Edit, step
 ├─ editor_camera    fly/orbit/pan/dolly/focus math -> view, projection and picking rays
 ├─ picking          ray against bounding spheres, icon hits in screen space
+├─ frame_time_history the last 300 frames' frame, CPU and GPU times, and each GPU pass's average and
+│                   maximum by name, for the Profiler panel and the status bar
 ├─ ui_document      the edited UI documents as live control trees (never drawn here), their saved text,
 │                   the selected controls and the rules of a control's name
 ├─ theme_overrides  the inspector's Theme Overrides section as data: set overrides, the Add menu's names,
@@ -600,14 +602,23 @@ tokens, not this structure.
   window menu or the close-all button, each tab has its own close button.
 - **Debug panels** (Renderer, Profiler, Statistics) start closed; the Debug menu shows them in the drawer, or brings a pinned one to the front (they
   are wide tables) and lists the ImGui demo and the style editor (`ImGui::ShowStyleEditor`, for live tuning).
+- **Profiler panel** ([#942]): the frame, CPU and GPU times of the last 300 frames as lines on one scale
+  (`ImGui::PlotLines`; the scale's top and the 16.7 ms and 33.3 ms levels marked at its left, a frame's three times on
+  hover), their 50-frame averages and the frame rate above. Below, the CPU scopes (`Profiler`) by name, and the GPU passes
+  of the frame graph grouped by scope, one tree row per view with its summed average ("Unscoped" for the passes outside
+  any), in execution order, then the total; each row with its average and maximum over 50 frames and its share of the
+  frame time (CPU) or the GPU total (GPU). A pass keeps its times across a graph rebuild while its name stays. Pause
+  freezes the graph and the tables while the frames go on. The history lives in the editor (`FrameTimeHistory` in
+  `aegis.editor.core`), not in `Profiler`: a game's frame does none of this work.
 - **Status bar:** the Content and Console buttons at the left, each its icon and name (Lucide `folder` and `terminal`,
   lit while the drawer shows their panel), the console's warning and error counts inside the Console button while
   there are any, then, a slim line apart, the selection. The bar is a frame tall plus an inset above and below, around its buttons. The middle shows the keys for what the cursor is over, each key with what it does
   ("Q select W move E rotate R scale"): the gizmo and camera keys over the viewport, the fly keys while the right mouse
   button is held, F2 and drag to reparent over the hierarchy (the chords from the action registry). At the right, a
   slim line apart: the frame rate, the CPU time (the frame less the time the renderer waited for the GPU and the
-  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes; each
-  in a slot as wide as its widest usual value, in tabular digits, so nothing moves as they change.
+  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
+  averaged over the last 50 frames (`FrameTimeHistory`, which the shell feeds every frame); each in a slot as wide as
+  its widest usual value, in tabular digits, so nothing moves as they change.
 - **Full viewport** ([#323]): F11, the menu bar's button left of the scene name (Lucide `maximize-2`) or View →
   Full Viewport give the viewport the whole window. The menu bar, the status bar and every panel are hidden, and the
   viewport keeps its toolbar, icons and gizmo. A small bar centered at its top holds Play, Pause and Step and the
@@ -844,5 +855,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
+[#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

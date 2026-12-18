@@ -322,6 +322,8 @@ void EditorShell::onFrame(FrameContext& frame)
     if (m_document.update(std::chrono::steady_clock::now()))
         autosave(frame);
 
+    recordFrameTimes(frame);
+
     // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
     const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
     drawUi(frame);
@@ -395,7 +397,7 @@ void EditorShell::drawUi(FrameContext& frame)
     if (!m_workspace.fullViewport())
     {
         m_workspace.drawRail();
-        drawStatusBar(frame);
+        drawStatusBar();
         drawStyleEditor();
     }
     m_palette.draw(frame);
@@ -1084,7 +1086,7 @@ void EditorShell::restoreAutosave(const std::filesystem::path& file, FrameContex
     m_document.restored();
 }
 
-void EditorShell::drawStatusBar(FrameContext& frame)
+void EditorShell::drawStatusBar()
 {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float height = theme::statusBarHeight();
@@ -1114,27 +1116,37 @@ void EditorShell::drawStatusBar(FrameContext& frame)
 
         // The key hints centered between the selection and the timings, which keep their place as the numbers change
         const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
-        const float timings = m_showTimings ? drawTimings(frame, right) : right;
+        const float timings = m_showTimings ? drawTimings(right) : right;
         drawKeyHints(keyHints(), left, timings - ImGui::GetWindowPos().x);
     }
     ImGui::End();
 }
 
-auto EditorShell::drawTimings(FrameContext& frame, float right) -> float
+void EditorShell::recordFrameTimes(const FrameContext& frame)
 {
-    // Rolling averages: the frame's time, the part of it the renderer waited for the GPU and the display (the rest is
-    // the CPU's work), and the frame graph's passes on the GPU
-    const double frameMs = Profiler::instance().time("Frame Time");
-    const double cpuMs = std::max(frameMs - Profiler::instance().time("Frame Wait"), 0.0);
-    double gpuMs = 0.0;
+    // The last frame's: the profiler records "Frame Time" as a frame ends, after the shell's frame
+    const auto& profiler = Profiler::instance();
+    if (!profiler.times().contains("Frame Time"))
+        return; // No frame has ended yet
+    const double frameMs = profiler.lastTime("Frame Time");
+    const double cpuMs = std::max(frameMs - profiler.lastTime("Frame Wait"), 0.0);
+    m_passTimes.clear();
     for (const auto& timing : frame.frameGraph.timings())
-        gpuMs += timing.gpuMs;
-    m_gpuMs.add(gpuMs);
+        m_passTimes.push_back({ .name = timing.name, .gpuMs = timing.gpuMs });
+    m_context.frameTimes().add(frameMs, cpuMs, m_passTimes);
+}
+
+auto EditorShell::drawTimings(float right) -> float
+{
+    // Rolling averages: the frame's time, the part of it the renderer did not wait for the GPU and the display (the
+    // CPU's work), and the frame graph's passes on the GPU
+    const auto& times = m_context.frameTimes();
+    const double frameMs = times.average(FrameTime::Frame);
     const double fps = frameMs > 0.0 ? 1000.0 / frameMs : 0.0;
     const std::array slots{
         TimingSlot{ .label = "", .number = std::format("{:.0f}", fps), .unit = " fps", .widest = "000" },
-        TimingSlot{ .label = "CPU ", .number = std::format("{:.2f}", cpuMs), .unit = " ms", .widest = "00.00" },
-        TimingSlot{ .label = "GPU ", .number = std::format("{:.2f}", m_gpuMs.average()), .unit = " ms", .widest = "00.00" },
+        TimingSlot{ .label = "CPU ", .number = std::format("{:.2f}", times.average(FrameTime::Cpu)), .unit = " ms", .widest = "00.00" },
+        TimingSlot{ .label = "GPU ", .number = std::format("{:.2f}", times.average(FrameTime::Gpu)), .unit = " ms", .widest = "00.00" },
     };
 
     // Right to left, each slot's label, number and unit together at its right end (the room kept for a wider number is
