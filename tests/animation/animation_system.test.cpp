@@ -186,8 +186,10 @@ void saveAndRestore(world::World& from, world::World& to, std::span<const assets
 
     const auto resolve = [](auto& ref, const auto& loaded) {
         const auto found = std::ranges::find(loaded, ref.id(), [](const auto& asset) { return asset.id(); });
-        REQUIRE(found != std::ranges::end(loaded));
-        ref = *found;
+        // CHECK, not REQUIRE: the hook runs inside restore, which a thrown REQUIRE would unwind
+        CHECK(found != std::ranges::end(loaded));
+        if (found != std::ranges::end(loaded))
+            ref = *found;
     };
     const auto prepare = [&](const reflect::TypeInfo& type, void* component) {
         if (type.type == typeid(Animator))
