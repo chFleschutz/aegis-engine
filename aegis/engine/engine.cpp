@@ -694,7 +694,7 @@ auto Engine::loadStartupScene(std::string_view scene, const GameModule* game) ->
 
 auto Engine::run() -> int
 {
-    assert(m_started && "Engine::run: start() must run first");
+    assert(m_shellStarted && "Engine::run: start() must have succeeded first");
     const bool headless = this->headless();
     auto* window = m_platform->window.get();
     auto& device = *m_gpu->device;

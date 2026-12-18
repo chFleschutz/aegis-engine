@@ -520,7 +520,7 @@ public:
     [[nodiscard]] auto startupScene() const -> std::optional<assets::AssetId> { return m_startupScene; }
 
     /// @brief Builds the frame graph (buildFrameGraph) and runs until the window closes or AppDesc::frames have
-    ///        rendered. start() must have run.
+    ///        rendered. start() must have succeeded.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
     [[nodiscard]] auto run() -> int;
