@@ -735,11 +735,11 @@ auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::Def
                 game(graph, viewDesc, view);
             else
                 render_passes::addScenePasses(graph, viewDesc, view);
-            // The game's UI over its scene, under the shell's overlays
+            // The shell's overlays draw in the world (debug lines), so under the game's UI, which draws over both
+            shell.buildGraph(graph, viewDesc, view);
             if (canvases)
                 graph.add<ui::CanvasPass>(canvases->source, canvases->atlases, viewDesc.pipelines,
                     ui::CanvasPass::Desc{ .view = view.index, .targetEncodes = viewDesc.targetEncodes() });
-            shell.buildGraph(graph, viewDesc, view);
         });
 }
 

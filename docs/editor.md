@@ -156,8 +156,9 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point)
                 Presentation: ImGui::Render() -> draw data ready
 3. simulate     the worlds the shell updated in onFrame: deferred commands, then the phases
-4. render       one world W; each view's scene passes, in its scope, through its camera into its target;
-                the UI pass then records the ready draw data onto the swapchain image
+4. render       one world W; each view's passes, in its scope, through its camera into its target: the game's
+                scene passes, the shell's (Shell::buildGraph: world overlays such as a DebugLinePass), then the
+                game's canvases over both; the UI pass then records the ready draw data onto the swapchain image
 5. present
 ```
 
@@ -504,7 +505,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 
 - A pivot choice for the gizmo of several entities (multi-selection and multi-edit are done).
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
-- Grid and debug drawing (light ranges, camera frusta, bounds). This needs a debug-line pass in the render graph.
+- Grid and debug drawing (light ranges, camera frusta, bounds): `render_passes::DebugLinePass` ([#935]) draws a
+  `DebugLines` list of world-space segments onto a view's "Final", dimmed behind its geometry; the editor's use of it
+  is [#940].
 - Render debug views (G-buffer channels, wireframe, overdraw), an orthographic editor camera and a view menu for them.
 - Asset thumbnails (textures directly; meshes and materials through an offscreen preview render).
 - "Extract material" ([#245]): a model's material moved into a material file, which the Material panel ([#141]) edits.
@@ -855,6 +858,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
+[#935]: https://github.com/chFleschutz/aegis-engine/issues/935
+[#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
