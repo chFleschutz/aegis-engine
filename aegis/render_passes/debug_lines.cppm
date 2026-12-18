@@ -42,7 +42,7 @@ public:
     void sphere(math::Float3 center, float radius, const math::Float4x4& transform, math::Float4 color);
     /// @brief Appends a cone from 'apex' along 'axis' (any length but zero) for 'length', 'angle' radians wide from
     ///        the axis to its side: its rim circle (debugCircleSegments segments) and four edges from the apex to the
-    ///        rim, a quarter turn apart.
+    ///        rim, a quarter turn apart. 'angle' is below a quarter turn.
     void cone(math::Float3 apex, math::Float3 axis, float length, float angle, math::Float4 color);
     /// @brief Appends the 12 edges of the clip-space box (x and y from -1 to 1, depth from 0 to 1) unprojected through
     ///        'inverseViewProjection': a camera's frustum from its near to its far plane.
@@ -50,7 +50,7 @@ public:
     /// @brief Appends a grid in the horizontal plane through 'center' (Z = center.z; the editor's floor is Z = 0): lines
     ///        along X and along Y at the multiples of 'spacing' within 'halfExtent' of the center, so the lines stay put
     ///        while the center moves. Every 'majorEvery'-th line (counted from the world's origin) is 'majorColor'
-    ///        instead; 0 draws none so.
+    ///        instead; 0 draws none so. It appends about 4 * halfExtent / spacing segments: keep the two in proportion.
     void grid(math::Float3 center, float halfExtent, float spacing, math::Float4 color, std::uint32_t majorEvery = 0,
         math::Float4 majorColor = {});
     /// @brief Removes every segment.

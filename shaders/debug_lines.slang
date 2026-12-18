@@ -45,7 +45,7 @@ struct VSOut
 {
     float4 position : SV_Position;
     [vk::location(0)] float viewDepth; // Along the camera's axis
-    [vk::location(1)] float across;    // Pixels from the line's center, across it
+    [vk::location(1)] noperspective float across; // Pixels from the line's center, across it: linear on screen
     [vk::location(2)] nointerpolation float4 color;
 }
 

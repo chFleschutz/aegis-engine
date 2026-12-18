@@ -75,6 +75,7 @@ void DebugLines::sphere(math::Float3 center, float radius, const math::Float4x4&
 
 void DebugLines::cone(math::Float3 apex, math::Float3 axis, float length, float angle, math::Float4 color)
 {
+    assert(angle >= 0.0f && angle < std::numbers::pi_v<float> * 0.5f && "A cone is narrower than a half turn");
     const auto direction = math::normalize(axis);
     // Any vector off the axis gives the rim's plane
     const auto other = std::abs(direction.z) < 0.9f ? math::Float3{ 0.0f, 0.0f, 1.0f } : math::Float3{ 1.0f, 0.0f, 0.0f };
@@ -187,6 +188,8 @@ auto DebugLinePass::execute(render_graph::ResourcePool& pool, const render_graph
         return;
     // Room was made for m_count segments; the lines are not meant to change between prepare and execute
     const auto segments = m_lines.segments().first(std::min<std::size_t>(m_count, m_lines.segments().size()));
+    if (segments.empty())
+        return;
     pool.write(m_segmentBuffer, std::as_bytes(segments));
 
     const auto extent = pool.extent(m_final);
