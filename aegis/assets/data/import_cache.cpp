@@ -13,7 +13,7 @@ namespace aegis::assets
 namespace
 {
 /// Bumped when the model entry's or the manifest's JSON changes shape; one of another version is a miss.
-constexpr std::uint32_t modelEntryVersion{ 5 };
+constexpr std::uint32_t modelEntryVersion{ 6 };
 constexpr std::uint32_t manifestVersion{ 1 };
 constexpr std::string_view modelEntryFile{ "model.json" };
 constexpr std::string_view textureEntryFile{ "texture.ktx2" };
@@ -49,6 +49,8 @@ struct JointEntry
     std::array<float, 3> translation{};
     std::array<float, 4> rotation{ 0.0f, 0.0f, 0.0f, 1.0f };
     std::array<float, 3> scale{ 1.0f, 1.0f, 1.0f };
+    // Row by row; the identity, so an entry without the key reads as no offset
+    std::array<float, 16> parentOffset{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
     std::array<float, 16> inverseBind{}; // Row by row
     float radius{ 0.0f };
 };
@@ -156,7 +158,7 @@ struct glz::meta<aegis::assets::JointEntry>
 {
     using T = aegis::assets::JointEntry;
     static constexpr auto value = object("name", &T::name, "parent", &T::parent, "translation", &T::translation, "rotation", &T::rotation,
-        "scale", &T::scale, "inverseBind", &T::inverseBind, "radius", &T::radius);
+        "scale", &T::scale, "parentOffset", &T::parentOffset, "inverseBind", &T::inverseBind, "radius", &T::radius);
 };
 
 template<>
@@ -615,6 +617,9 @@ auto readModel(const ModelEntry& entry, const ModelEntryFileReader& readFile, st
         model.skeletonJointNodes.push_back(s.nodes);
         for (const auto& j : s.joints)
         {
+            auto parentOffset = math::Float4x4::identity();
+            for (std::size_t i = 0; i < j.parentOffset.size(); ++i)
+                parentOffset[i / 4, i % 4] = j.parentOffset[i];
             auto inverseBind = math::Float4x4::identity();
             for (std::size_t i = 0; i < j.inverseBind.size(); ++i)
                 inverseBind[i / 4, i % 4] = j.inverseBind[i];
@@ -624,6 +629,7 @@ auto readModel(const ModelEntry& entry, const ModelEntryFileReader& readFile, st
                 .translation = { j.translation[0], j.translation[1], j.translation[2] },
                 .rotation = toQuat(j.rotation),
                 .scale = { j.scale[0], j.scale[1], j.scale[2] },
+                .parentOffset = parentOffset,
                 .inverseBind = inverseBind,
                 .radius = j.radius,
             });
@@ -765,6 +771,8 @@ auto writeModel(const ModelData& model, const std::filesystem::path& directory, 
                 .scale = { j.scale.x, j.scale.y, j.scale.z },
                 .radius = j.radius,
             };
+            for (std::size_t i = 0; i < out.parentOffset.size(); ++i)
+                out.parentOffset[i] = j.parentOffset[i / 4, i % 4];
             for (std::size_t i = 0; i < out.inverseBind.size(); ++i)
                 out.inverseBind[i] = j.inverseBind[i / 4, i % 4];
             skeleton.joints.push_back(std::move(out));

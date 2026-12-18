@@ -8,6 +8,7 @@ target_include_directories(aegis-engine PRIVATE ${AEGIS_MODULE_ROOT}/..)
 target_link_libraries(
     aegis-engine
     PUBLIC
+        aegis-animation # aegis.game re-exports it: scripts play, stop and cross-fade an Animator's clips
         aegis-asset-library
         aegis-assets
         aegis-assets-data # UiCanvas names its document by an AssetRef; aegis.game re-exports it
@@ -32,7 +33,6 @@ target_link_libraries(
 target_link_libraries(
     aegis-engine
     PRIVATE
-        aegis-animation # Engine adds the AnimationSystem to its worlds and registers the components a skinned model's scene names
         aegis-asset-library-gpu # Engine::createAssets registers the GPU asset types
         aegis-paths # launchGame locates the project
         imgui::imgui # Presentation: the ImGui context and its GLFW backend
@@ -42,7 +42,10 @@ target_link_libraries(
 target_sources(
     aegis-engine
     PRIVATE
+        args.cpp
         canvas_frames.cpp
+        device_files.cpp
+        frame_timer.cpp
         cook.cpp
         engine.cpp
         game.cpp
@@ -56,7 +59,9 @@ target_sources(
         FILE_SET CXX_MODULES
             FILES
                 canvas_frames.cppm
+                device_files.cppm
                 engine.cppm
+                frame_timer.cppm
                 game.cppm
                 project_file.cppm
                 scene_defaults.cppm

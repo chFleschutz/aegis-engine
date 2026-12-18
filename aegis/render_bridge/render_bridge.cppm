@@ -150,7 +150,6 @@ private:
         world::World world;
         render_passes::InstanceStore instances;
         InstanceBridge bridge{ instances }; // Goes first, disconnecting from the world while it exists
-        bool begun{ false };                // Since the world was created or last reset
     };
 
     [[nodiscard]] auto entry(const world::World& world) -> Entry&;

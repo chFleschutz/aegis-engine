@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 module aegis.world;
 
 import std;
@@ -19,6 +23,12 @@ auto removeCameraMatrices(entt::registry& registry, entt::entity entity) -> void
 {
     registry.remove<CameraMatrices>(entity);
 }
+}
+
+auto ChildIterator::operator++() -> ChildIterator&
+{
+    m_child = m_registry->get<Siblings>(m_child).next;
+    return *this;
 }
 
 Registry::Registry()
@@ -70,7 +80,7 @@ void Registry::destroySubtree(Entity root)
     std::vector<Entity> entities{ root };
     for (std::size_t i = 0; i < entities.size(); ++i)
     {
-        for (auto child = get<Children>(entities[i]).first; child; child = get<Siblings>(child).next)
+        for (const auto child : children(entities[i]))
             entities.push_back(child);
     }
     for (const auto entity : entities | std::views::reverse)
@@ -112,12 +122,43 @@ auto Registry::removeParent(Entity entity) -> std::expected<void, HierarchyError
 
 auto Registry::isInSubtree(Entity entity, Entity root) const -> bool
 {
-    for (Entity current = entity; current; current = m_registry.get<Parent>(current.id()).entity)
+    for (Entity current = entity; current; current = parent(current))
     {
         if (current == root)
             return true;
     }
     return false;
+}
+
+auto Registry::parent(Entity entity) const -> Entity
+{
+    assert(valid(entity) && "Cannot read the parent: the entity is null or destroyed");
+    return get<Parent>(entity).entity;
+}
+
+auto Registry::children(Entity entity) const -> ChildRange
+{
+    assert(valid(entity) && "Cannot read the children: the entity is null or destroyed");
+    return ChildRange{ *this, get<Children>(entity).first };
+}
+
+auto Registry::subtree(Entity root) const -> std::vector<Entity>
+{
+    assert(valid(root) && "Cannot read the subtree: the entity is null or destroyed");
+    std::vector<Entity> entities;
+    std::vector<Entity> stack{ root };
+    while (!stack.empty())
+    {
+        const auto entity = stack.back();
+        stack.pop_back();
+        entities.push_back(entity);
+        // Push the children last to first, so the first is visited next
+        const auto pushed = stack.size();
+        for (const auto child : children(entity))
+            stack.push_back(child);
+        std::ranges::reverse(stack.begin() + static_cast<std::ptrdiff_t>(pushed), stack.end());
+    }
+    return entities;
 }
 
 auto Registry::addChild(Entity entity, Entity child) -> std::expected<void, HierarchyError>

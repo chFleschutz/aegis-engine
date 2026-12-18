@@ -18,6 +18,7 @@ auto registerPressCounter(aegis::reflect::TypeRegistry& types) -> std::expected<
 auto registerHud(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;            // hud.cpp
 auto registerPauseMenu(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // pause_menu.cpp
 auto registerQuickSave(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // quick_save.cpp
+auto registerClipToggle(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // clip_toggle.cpp
 }
 
 namespace
@@ -101,7 +102,8 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerPressCounter(types); })
         .and_then([&types] { return examples::registerHud(types); })
         .and_then([&types] { return examples::registerPauseMenu(types); })
-        .and_then([&types] { return examples::registerQuickSave(types); });
+        .and_then([&types] { return examples::registerQuickSave(types); })
+        .and_then([&types] { return examples::registerClipToggle(types); });
 }
 }
 

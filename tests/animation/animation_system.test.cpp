@@ -57,6 +57,23 @@ auto makeSkeleton(std::uint64_t id = 1) -> assets::AssetRef<assets::Skeleton>
     return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
 }
 
+// The parent offset of makeOffsetSkeleton's 'tip': a non-joint node between it and 'upper' that moves by 1 along x and
+// turns by 90 degrees about z
+auto helperOffset() -> math::Float4x4
+{
+    return math::transformMatrix(math::Float3{ 1.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::Float3{ 0.0f, 0.0f, 1.0f }, math::radians(90.0f)), math::Float3{ 1.0f });
+}
+
+// A skeleton of two joints: 'upper' at (0, 0, 1) and 'tip' 0.5 above it in the space of the node between them
+auto makeOffsetSkeleton() -> assets::AssetRef<assets::Skeleton>
+{
+    auto skeleton = std::make_shared<assets::Skeleton>();
+    skeleton->name = "Arm";
+    skeleton->joints.push_back(assets::Joint{ .name = "upper", .parent = std::nullopt, .translation = { 0.0f, 0.0f, 1.0f } });
+    skeleton->joints.push_back(assets::Joint{ .name = "tip", .parent = 0u, .translation = { 0.0f, 0.0f, 0.5f }, .parentOffset = helperOffset() });
+    return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ 2 }, std::move(skeleton));
+}
+
 auto translation(std::string target, math::Float3 from, math::Float3 to, float seconds = 1.0f) -> AnimationChannel
 {
     return AnimationChannel{ .target = std::move(target), .property = AnimationProperty::Translation, .interpolation = AnimationInterpolation::Linear, .times = { 0.0f, seconds }, .vectors = { from, to }, .rotations = {} };
@@ -94,7 +111,6 @@ struct Fixture
     Fixture() { world.addSystem<AnimationSystem>(); }
 
     auto registry() -> world::Registry& { return world.registry(); }
-    auto system() -> AnimationSystem& { return *registry().context<AnimationSystem>(); }
 
     // A character: an Animator on the root, a Pose on the root and a named child 'prop'
     auto addCharacter(assets::AssetRef<AnimationClip> clip, bool loop = true) -> world::Entity
@@ -182,10 +198,37 @@ TEST_SUITE("animation")
         // The spine sits half a meter above the hip
         CHECK(near(math::Float3{ pose.matrices[1].column(3) }, { 1.0f, 0.0f, 1.5f }));
 
-        const auto matrix = fixture.system().jointMatrix(root, "spine");
+        const auto matrix = animation::jointMatrix(fixture.registry(), root, "spine");
         REQUIRE(matrix);
         CHECK(near(*matrix, spine));
-        CHECK_FALSE(fixture.system().jointMatrix(root, "tail"));
+        CHECK_FALSE(animation::jointMatrix(fixture.registry(), root, "tail"));
+    }
+
+    TEST_CASE("Animation Pose composes a joint through its parent offset")
+    {
+        Fixture fixture;
+        // One Pose in its bind pose, one played by a clip that turns tip by 90 degrees about z over a second
+        const auto still = fixture.registry().create("Still");
+        fixture.registry().add<Pose>(still, Pose{ .skeleton = makeOffsetSkeleton() });
+        const auto played = fixture.registry().create("Played");
+        fixture.registry().add<Pose>(played, Pose{ .skeleton = makeOffsetSkeleton() });
+        fixture.registry().add<Animator>(played, Animator{ .clip = makeClip({ rotation("tip", aroundZ(0.0f), aroundZ(90.0f)) }) });
+        fixture.world.begin();
+        fixture.run(1, 0.5f);
+
+        const auto upper = math::transformMatrix(math::Float3{ 0.0f, 0.0f, 1.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+        const auto& bind = fixture.registry().get<Pose>(still).matrices;
+        REQUIRE(bind.size() == 2);
+        CHECK(near(bind[0], upper));
+        CHECK(near(bind[1], upper * helperOffset() * math::transformMatrix(math::Float3{ 0.0f, 0.0f, 0.5f }, math::Quat::identity(), math::Float3{ 1.0f })));
+        // The node moves tip by 1 along x; its turn about z leaves tip's height
+        CHECK(near(math::Float3{ bind[1].column(3) }, { 1.0f, 0.0f, 1.5f }));
+
+        const auto& posed = fixture.registry().get<Pose>(played).matrices;
+        REQUIRE(posed.size() == 2);
+        CHECK(near(posed[1], upper * helperOffset() * math::transformMatrix(math::Float3{ 0.0f, 0.0f, 0.5f }, aroundZ(45.0f), math::Float3{ 1.0f })));
+        // Turned by the node's 90 degrees and the clip's 45
+        CHECK(near(math::decomposeTRS(posed[1]).rotation, aroundZ(135.0f)));
     }
 
     TEST_CASE("Animation Pose keeps last update's matrices for motion vectors")
@@ -335,15 +378,25 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(fixture.system().stop(root));
+        REQUIRE(animation::stop(fixture.registry(), root));
         fixture.run(3, 0.25f);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
         CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
 
-        REQUIRE(fixture.system().play(root));
+        REQUIRE(animation::play(fixture.registry(), root));
         fixture.run(1, 0.25f);
         CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
-        CHECK_FALSE(fixture.system().play(fixture.registry().create("No Animator")));
+        CHECK_FALSE(animation::play(fixture.registry(), fixture.registry().create("No Animator")));
+    }
+
+    TEST_CASE("animation::play on a registry without an AnimationSystem sets the Animator playing")
+    {
+        world::Registry registry;
+        const auto entity = registry.create("Character");
+        registry.add<Animator>(entity, Animator{ .clip = walkClip() });
+        REQUIRE_FALSE(registry.get<Animator>(entity).playing);
+        CHECK(animation::play(registry, entity));
+        CHECK(registry.get<Animator>(entity).playing);
     }
 
     TEST_CASE("Animator without playOnBegin waits for play")
@@ -380,7 +433,7 @@ TEST_SUITE("animation")
             CHECK_FALSE(animator.playing);
             CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
             // Play starts it over
-            REQUIRE(fixture.system().play(root));
+            REQUIRE(animation::play(fixture.registry(), root));
             fixture.run(1, 0.25f);
             CHECK(near(fixture.joint(root, 0).translation, { 0.5f, 0.0f, 1.0f }));
         }
@@ -405,7 +458,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walk);
         fixture.world.begin();
         fixture.run(1, 0.1f);
-        REQUIRE(fixture.system().crossFade(root, run, 1.0f));
+        REQUIRE(animation::crossFade(fixture.registry(), root, run, 1.0f));
         fixture.run(1, 0.5f);
 
         CHECK(near(fixture.joint(root, 0).translation, { 2.0f, 0.0f, 1.0f }));
@@ -424,7 +477,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.5f);
-        REQUIRE(fixture.system().setClip(root, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
+        REQUIRE(animation::setClip(fixture.registry(), root, makeClip({ translation("hip", { 0.0f, 3.0f, 0.0f }, { 0.0f, 5.0f, 0.0f }, 2.0f) }, 102)));
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.0f));
         fixture.run(1, 1.0f);
         CHECK(near(fixture.joint(root, 0).translation, { 0.0f, 4.0f, 0.0f }));
@@ -449,6 +502,79 @@ TEST_SUITE("animation")
         CHECK(std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'tail'"); }) == 1);
     }
 
+    TEST_CASE("Animator on a holder whose instance is pending waits for its entities without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto holder = registry.create("BoxAnimated");
+        registry.add<PendingInstance>(holder);
+        registry.add<Animator>(holder, Animator{ .clip = makeClip({ translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }) });
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+
+        CHECK(capture.warnings.empty());
+        CHECK(registry.get<Animator>(holder).time == doctest::Approx(0.25f));
+        CHECK(near(registry.get<Transform>(holder).location, { 0.0f, 0.0f, 0.0f }));
+
+        // The instance is placed: the tag comes off and its entities arrive
+        registry.remove<PendingInstance>(holder);
+        const auto node = registry.create("Node_0");
+        REQUIRE(registry.setParent(node, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(registry.get<Transform>(node).location, { 2.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator above a holder whose instance is pending waits for its entities without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = registry.create("Character");
+        registry.add<Animator>(root, Animator{ .clip = makeClip({ translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }) });
+        const auto holder = registry.create("Model");
+        REQUIRE(registry.setParent(holder, root));
+        registry.add<PendingInstance>(holder);
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(registry.get<Animator>(root).time == doctest::Approx(0.5f));
+
+        registry.remove<PendingInstance>(holder);
+        const auto node = registry.create("Node_0");
+        REQUIRE(registry.setParent(node, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(registry.get<Transform>(node).location, { 3.0f, 0.0f, 0.0f }));
+    }
+
+    TEST_CASE("Animator already bound waits for an instance pending below it without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+
+        // A script spawns a model still loading below the character and plays a clip that animates it
+        const auto holder = registry.create("Weapon");
+        registry.add<PendingInstance>(holder);
+        REQUIRE(registry.setParent(holder, root));
+        REQUIRE(animation::setClip(registry, root, makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Node_0", { 0.0f, 0.0f, 0.0f }, { 4.0f, 0.0f, 0.0f }) }, 101)));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+
+        registry.remove<PendingInstance>(holder);
+        const auto node = registry.create("Node_0");
+        REQUIRE(registry.setParent(node, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(registry.get<Transform>(node).location, { 2.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+    }
+
     TEST_CASE("Animator binds a Pose added later")
     {
         Fixture fixture;
@@ -467,7 +593,7 @@ TEST_SUITE("animation")
         const auto root = fixture.addCharacter(walkClip());
         fixture.world.begin();
         fixture.run(1, 0.25f);
-        REQUIRE(fixture.system().stop(root));
+        REQUIRE(animation::stop(fixture.registry(), root));
         fixture.world.snapshotSystems();
         CHECK(fixture.registry().get<Animator>(root).stateSet);
 
@@ -571,6 +697,25 @@ TEST_SUITE("animation")
         fixture.registry().get<animation::JointAttachment>(tail).joint = "hip";
         fixture.run(1, 0.25f);
         CHECK(near(fixture.registry().get<Transform>(tail).location, fixture.joint(root, 0).translation));
+    }
+
+    TEST_CASE("Animator leaves out a channel that drives an entity with a JointAttachment and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        // The clip moves the hip and the sword, which follows the spine
+        const auto root = fixture.addCharacter(makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), translation("Sword", { 0.0f, 0.0f, 0.0f }, { 5.0f, 5.0f, 5.0f }) }));
+        const auto sword = fixture.registry().create("Sword");
+        REQUIRE(fixture.registry().setParent(sword, root));
+        fixture.registry().add<animation::JointAttachment>(sword, animation::JointAttachment{ .joint = "spine" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        // The hip's channel still plays; the sword's Transform is the attachment's
+        CHECK(near(fixture.joint(root, 0).translation, { 1.0f, 0.0f, 1.0f }));
+        CHECK(near(fixture.registry().get<Transform>(sword).matrix(), fixture.registry().get<Pose>(root).matrices.at(1)));
+        const auto count = std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'Sword'") && text.contains("follows a joint"); });
+        CHECK(count == 1);
     }
 
     TEST_CASE("JointAttachment in edit mode follows the pose the game starts with, untagged")

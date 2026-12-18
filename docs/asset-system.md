@@ -469,7 +469,7 @@ they hold.
 |---|---|---|
 | `Texture` | `.png` `.jpg` `.hdr`, later `.ktx2`, or an embedded image | 2D and cube; sidecar (or the model's entry) holds sRGB, mips, sampler |
 | `StaticMesh` | sub-asset of `.gltf` `.glb` `.obj` | vertices, indices, meshlets; a skinned mesh's vertices also carry four joints and weights each (`MeshData::skinWeights`) |
-| `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
+| `Skeleton` | sub-asset of `.gltf` `.glb` (a skin) | joints in palette order (a parent first): name, parent, bind pose, parent offset (the non-joint nodes between a joint and its parent), inverse bind matrix and the radius of their weighted vertices; read from the model's import, no device |
 | `AnimationClip` | sub-asset of `.gltf` `.glb` (an animation) | duration and channels: the target node's name, the property (translation, rotation, scale), the interpolation (step, linear, cubic spline) and the keys as the file stores them, node-local; read from the model's import, no device |
 | `Material` | `.material`, or a glTF sub-asset | parameter values for a template (today's `MaterialInstance`) |
 | `MaterialTemplate` | `.template` in engine content (PBR, unlit) | its surface shader and parameter list, checked against the shader's reflected block (`shaders/modules/README.md`); no project templates until game shaders are content (#372) |
@@ -517,7 +517,7 @@ from `shaders/`), C++ scripts (attached by registered name).
   (importing on a miss) or, in a shipped game, the pak.
 - **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
   (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
-  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `createEngine` give it
+  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `aegis-test` give it
   `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
   runtime flavor of a Shipping build: `LaunchFlavor::shipped`). The importer is a
   launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`
@@ -671,11 +671,12 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
     callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
     then reloads; a queued one runs its job on the calling thread, never waiting for room, and the queued requests a
-    load's upload waits for start on the workers past the limit. `waitForAssets()` runs
-    `update()` until no request is in flight, queued ones included. `Engine::loadScene` returns once the
-    entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, the editor's
-    open action, `aegis-test`) calls `Engine::waitForAssets()` after it, which also does the safe point's work (the
-    static sets, the pending instances' entities), so its frames and screenshots see every asset and entity.
+    load's upload waits for start on the workers past the limit. `waitForAssets()` runs `update()` until no request
+    is in flight, queued ones included. `Engine::loadScene` returns once the entities exist (#597), so a window draws
+    while the assets arrive; a headless run (the launcher's, `aegis-test`) waits for its startup scene in
+    `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action after loading, through
+    `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the pending instances'
+    entities), so its frames and screenshots see every asset and entity.
   - *What stays synchronous:* scene files, material templates (engine content), a game's type whose loader has no
     `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the
     graphics queue (the transfer queue is #391); a load uploads all of an asset's parts at once.

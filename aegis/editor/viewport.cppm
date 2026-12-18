@@ -62,8 +62,8 @@ public:
     /// @brief Where the image is on screen, as of this frame's draw; none while the panel is hidden.
     [[nodiscard]] auto imageRect() const -> std::optional<Rect> { return m_imageRect; }
     /// @brief The cursor in the pixels of the view the image shows, as of this frame's draw: what the game's canvases
-    ///        point with while the game has the input (EditorShell::gameCursor). None while the cursor is off the image,
-    ///        under a window over it, or on a button drawn on it.
+    ///        point with while the game has the input (EditorShell's ShellReply::gameCursor). None while the cursor is
+    ///        off the image, under a window over it, or on a button drawn on it.
     [[nodiscard]] auto viewCursor() const -> std::optional<math::Float2> { return m_viewCursor; }
     /// @brief Whether the "Show UI" tool button is on (it is at startup, and not saved): the game's canvases show in
     ///        edit mode.
@@ -101,7 +101,8 @@ public:
     /// @brief The asset ID of the UI document UI mode edits; 0 outside UI mode.
     [[nodiscard]] auto uiModeDocument() const -> std::uint64_t { return m_uiMode ? m_uiMode->document : 0; }
     /// @brief The entity of the edit world whose canvas UI mode edits: the only canvas that draws in UI mode, even while
-    ///        it is hidden (EditorShell::shownCanvases). None outside UI mode, or once the entity or its UiCanvas is gone.
+    ///        it is hidden (EditorShell's ShellReply::shownCanvases). None outside UI mode, or once the entity or its
+    ///        UiCanvas is gone.
     [[nodiscard]] auto uiModeCanvas(const EditorContext& editor) const -> world::Entity;
 
 private:

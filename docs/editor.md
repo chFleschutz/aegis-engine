@@ -111,27 +111,45 @@ through commands and actions. Menus, toolbar buttons and keyboard shortcuts all 
 The engine has one extension point (R4, [#83]). A **shell** decides, each frame, what the app shows around
 the game: its UI, which worlds update and render, and who receives input. The launcher picks it: the
 runtime flavor keeps `GameShell` (the engine's default, `runGame`), the editor flavor installs
-`editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) with `Engine::setShell` before the game's
-`onStartup`. `Shell`, `GameShell` and `FrameContext` live in `aegis.engine`,
-next to `Engine` (`aegis/engine/engine.cppm`).
+`editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) through `Engine::start`, which creates the
+shell before the game's `onStartup`. `Shell`, `GameShell`, `ShellReply` and `FrameContext` live in
+`aegis.engine`, next to `Engine` (`aegis/engine/engine.cppm`).
+
+The shell answers the engine through one value per frame, its **shell reply** ([#836]): `onFrame` fills
+`frame.reply`, which starts from the defaults each frame, and the engine calls no other `Shell` function
+during a frame (`buildGraph` only on a rebuild of the frame graph). Something new the shell decides is a field
+of `ShellReply`.
 
 ```cpp
+struct ShellReply
+{
+    std::vector<WorldUpdate> updates;         // frame.update(world, mode): the worlds that update; none by default
+    world::World* render{ nullptr };          // frame.render(world): the world that renders; none: the main world
+    InputCapture capture;                     // The input the game doesn't see; none by default
+    std::optional<math::Float2> gameCursor;   // In the pixels of the view that shows the game, which its canvases
+                                              // point with; none by default
+    CanvasFilter shownCanvases;               // All (the visible ones, the default), None, or Only one, even a
+                                              // hidden one (UI mode's)
+    std::vector<RenderView> renderViews;      // Each into a target of its own (R5); none: the main camera onto
+                                              // the window
+};
+
 class Shell
 {
 public:
-    // Once Engine::run starts: after the project, the game's types and its startup scene have loaded.
-    virtual auto onStartup(Engine& engine) -> std::expected<void, EngineError>;
+    // At the end of Engine::start: after the game's types, its onStartup and its startup scene have loaded.
+    // 'first' is the reply the first frame reads before its onFrame (the views run() builds the graph with).
+    virtual auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError>;
     // The safe point: input has been read and the ImGui frame is open; no world is being updated or rendered.
     // frame.update(world, mode) picks the worlds that update this frame: Play runs every system, Edit only
-    // those that opt in (System::runsInEdit), R8. frame.render(world) picks the one that renders.
+    // those that opt in (System::runsInEdit), R8. frame.render(world) picks the one that renders. The shell
+    // sets the rest of frame.reply here too.
     virtual void onFrame(FrameContext& frame) = 0;
-    // The input the game doesn't see this frame, asked before the input is read.
-    virtual auto inputCapture() const -> InputCapture;
-    // The cursor in the pixels of the view that shows the game, which its canvases point with; none by default.
-    virtual auto gameCursor() const -> std::optional<math::Float2>;
-    // Which of the shown world's canvases draw this frame: All (the visible ones, the default), None, or Only one,
-    // even a hidden one (UI mode's).
-    virtual auto shownCanvases() const -> CanvasFilter;
+    // The window's close request, outside the frame: false keeps the window open (E5, unsaved changes).
+    virtual auto canClose() -> bool;
+    // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays).
+    virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc,
+                            const render_passes::ViewContext& view);
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
     virtual void onShutdown();
 };
@@ -142,18 +160,21 @@ the main world in `Play`, `EditorShell` the edit world in `Edit` or the play wor
 doesn't update stands still, clock included, and begins with its first update. The main world renders
 unless the shell renders another.
 
-Still to come: the views to render (world, camera and target per view, R5 [#192]) and a close veto
-(`canClose`, on the window's close request from [#198], with E5 [#166]).
-
 ### Frame loop (owned by `Engine::run`)
 
+`Engine::run` loops over `Engine::frame`, which runs steps 1 to 5 once and returns a failure as an
+`EngineError` that `run` logs.
+
 ```
-1. platform     window events; input update. Capture flags come from the shell (viewport focus), not raw ImGui flags;
-                the frame graph follows the views (RenderView names and extents) the shell asked for last frame
+1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
+                ImGui flags; the frame graph follows the views (RenderView names and extents) of the last frame's reply
+                (the first frame: the reply onStartup filled). A minimized frame stops here and keeps that reply
 2. UI + edits   Presentation: ImGui NewFrame
-                shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point)
+                shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
+                                           and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
-3. simulate     the worlds the shell updated in onFrame: deferred commands, then the phases
+3. simulate     the capture again (a shortcut's key stays from the game); the reply's cameras and canvas input;
+                the worlds in the reply's updates: deferred commands, then the phases
 4. render       one world W; each view's scene passes, in its scope, through its camera into its target;
                 the UI pass then records the ready draw data onto the swapchain image
 5. present
@@ -217,7 +238,7 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
   button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
-  them, so a play session shows what the game shows. While the game has the input, `EditorShell::gameCursor()` maps
+  them, so a play session shows what the game shows. While the game has the input, the reply's `gameCursor` maps
   the cursor on the image (`Viewport::imageRect()`) into the view's pixels, stretched as the image is while a new size
   settles; off the image, under a window over it or on a button drawn on it, the canvases get no pointer.
 - **Gizmos:** ImGuizmo, drawn into the viewport window's draw list and clipped to the image rect. It has
@@ -445,8 +466,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   writes `.<name>.tmp` next to the scene and renames it over the scene, so a failed save leaves the
   last good file ([#307]). `SceneDocument` (editor core) is the one owner of the current scene and
   decides what waits for the prompt; the shell draws the popups, performs the engine calls it asks for
-  once the panels are drawn, and tells it the scene the launcher loaded (`EditorShell::setStartupScene`)
-  ([#393]).
+  once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
+  `EditorShell::onStartup`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world is dirty, every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never
@@ -845,5 +866,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#794]: https://github.com/chFleschutz/aegis-engine/issues/794
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
+[#836]: https://github.com/chFleschutz/aegis-engine/issues/836
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
