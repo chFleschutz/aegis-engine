@@ -143,6 +143,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         {
             options.ui = true;
         }
+        else if (arg == "--debug-lines")
+        {
+            options.debugLines = true;
+        }
         else if (arg == "--screenshot" && i + 1 < args.size())
         {
             options.screenshot = args[++i];
@@ -310,14 +314,25 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     }
     if (options.materialFile && options.hotReload)
         return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
+    // --gpu-driven picks the geometry path of --material-file, --hot-reload and --debug-lines too; every other scene
+    // option is written for --scene's run.
+    const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
+                              options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
+                              options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.shadowAtlas || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
     if (options.materialFile || options.hotReload)
     {
-        // --gpu-driven picks its geometry path too; every other scene option is written for the test scene.
-        const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
-                                  options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
-                                  options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.shadowAtlas || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
         if (!options.headless || !options.compare.empty() || sceneOptions)
             return std::unexpected{ "--material-file and --hot-reload render a project of their own headless, so they need --headless and take no other scene option than --gpu-driven, nor --compare" };
+        options.scene = false;
+    }
+    if (options.debugLines)
+    {
+        if (!options.headless)
+            return std::unexpected{ "--debug-lines reads its view back from the headless engine, so it needs --headless" };
+        if (sceneOptions || options.gameplay || options.ui || options.canvas || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
+            return std::unexpected{ "--debug-lines renders the test scene for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --ui, --canvas, --material-file, --hot-reload, --frames or --compare" };
+        if (options.noSamples)
+            return std::unexpected{ "--debug-lines loads the sample project, so it can't run with --no-samples" };
         options.scene = false;
     }
     if (options.scene && options.noSamples)
@@ -341,7 +356,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 
@@ -351,6 +366,8 @@ auto main(int argc, char** argv) -> int
         return aegis::test::runGameplay(*options);
     if (options->ui)
         return aegis::test::runUi(*options);
+    if (options->debugLines)
+        return aegis::test::runDebugLines(*options);
     if (options->canvas)
         return aegis::test::runCanvas(*options);
     if (options->scene)
