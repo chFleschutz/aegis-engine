@@ -491,6 +491,103 @@ TEST_SUITE("animation")
         }
     }
 
+    TEST_CASE("Animator played backwards without looping plays from its clip's end")
+    {
+        // A 1 s clip whose frame at 0 holds the hip away from its bind pose, at x = 5
+        const std::vector<AnimationChannel> channels{ translation("hip", { 5.0f, 0.0f, 1.0f }, { 7.0f, 0.0f, 1.0f }) };
+        const auto backwards = makeClip(channels, 103);
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // Four updates of 0.25 s from the clip's end; the joints are checked unless a fade blends them
+        const auto playsToZero = [&](world::Entity root, bool checkJoints) {
+            for (const float time : { 0.75f, 0.5f, 0.25f })
+            {
+                CAPTURE(time);
+                fixture.run(1, 0.25f);
+                CHECK(registry.get<Animator>(root).time == doctest::Approx(time));
+                CHECK(registry.get<Animator>(root).playing);
+            }
+            fixture.run(1, 0.25f);
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(0.0f));
+            CHECK_FALSE(registry.get<Animator>(root).playing);
+            if (checkJoints)
+                CHECK(near(fixture.joint(root, 0).translation, { 5.0f, 0.0f, 1.0f }));
+        };
+
+        SUBCASE("started by playOnBegin")
+        {
+            const auto root = fixture.addCharacter(backwards, false);
+            registry.get<Animator>(root).speed = -1.0f;
+            fixture.world.begin();
+            playsToZero(root, true);
+        }
+        SUBCASE("started by setClip and play")
+        {
+            const auto root = fixture.addCharacter(walkClip(), false);
+            registry.get<Animator>(root).speed = -1.0f;
+            registry.get<Animator>(root).playOnBegin = false;
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            REQUIRE(animation::setClip(registry, root, backwards));
+            REQUIRE(animation::play(registry, root));
+            // A loaded clip starts at once
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(1.0f));
+            playsToZero(root, true);
+        }
+        SUBCASE("started by crossFade")
+        {
+            const auto root = fixture.addCharacter(walkClip(), false);
+            registry.get<Animator>(root).playOnBegin = false;
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            registry.get<Animator>(root).speed = -1.0f;
+            REQUIRE(animation::crossFade(registry, root, backwards, 2.0f));
+            playsToZero(root, false);
+        }
+        SUBCASE("started by play while its clip is still loading")
+        {
+            const auto pending = pendingClip(104);
+            const auto root = fixture.addCharacter(pending, false);
+            registry.get<Animator>(root).speed = -1.0f;
+            registry.get<Animator>(root).playOnBegin = false;
+            fixture.world.begin();
+            REQUIRE(animation::play(registry, root));
+            fixture.run(1, 0.25f);
+            load(pending, channels);
+            playsToZero(root, true);
+        }
+        SUBCASE("a time set right after setClip is kept")
+        {
+            const auto root = fixture.addCharacter(backwards, false);
+            registry.get<Animator>(root).speed = -1.0f;
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            REQUIRE(animation::setClip(registry, root, backwards));
+            registry.get<Animator>(root).time = 0.5f;
+            fixture.run(1, 0.25f);
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(0.25f));
+            CHECK(registry.get<Animator>(root).playing);
+        }
+    }
+
+    TEST_CASE("Animator stopped mid-clip and played while its clip is still loading resumes there")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto pending = pendingClip(104);
+        const auto root = fixture.addCharacter(pending, false);
+        registry.get<Animator>(root).playOnBegin = false;
+        fixture.world.begin();
+        // As a save game restores it
+        registry.get<Animator>(root).time = 0.5f;
+        REQUIRE(animation::play(registry, root));
+        load(pending, { translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }) });
+        fixture.run(1, 0.25f);
+        CHECK(registry.get<Animator>(root).time == doctest::Approx(0.75f));
+        CHECK(registry.get<Animator>(root).playing);
+        CHECK(near(fixture.joint(root, 0).translation, { 1.5f, 0.0f, 1.0f }));
+    }
+
     TEST_CASE("Animator cross-fade blends both clips halfway through the fade")
     {
         Fixture fixture;
