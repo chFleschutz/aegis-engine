@@ -4,6 +4,7 @@ import std;
 import aegis.asset_library;
 import aegis.assets.data;
 import aegis.audio;
+import aegis.core;
 import aegis.world;
 
 namespace
@@ -54,6 +55,22 @@ struct Fixture
             engine->advance(step);
         }
     }
+};
+
+struct LogCapture
+{
+    std::vector<std::string> warnings;
+
+    LogCapture()
+    {
+        log::setSink([this](const log::Message& message) {
+            if (message.level == log::Level::Warn)
+                warnings.emplace_back(message.text);
+        });
+    }
+    LogCapture(const LogCapture&) = delete;
+    auto operator=(const LogCapture&) -> LogCapture& = delete;
+    ~LogCapture() { log::setSink({}); }
 };
 }
 
@@ -222,5 +239,31 @@ TEST_SUITE("audio::AudioSystem")
         (void)cache.fill(clipId, makeClip(0.5f).shared());
         fixture.run(0.1f);
         CHECK(fixture.engine->stats().started == 0);
+    }
+
+    TEST_CASE("a source added to a playing world starts on the next update")
+    {
+        Fixture fixture;
+        LogCapture log;
+        fixture.world.begin();
+        const auto starting = fixture.addSource({ .clip = makeClip(0.5f) });
+        const auto waiting = fixture.addSource({ .clip = makeClip(0.5f), .playOnBegin = false });
+        const auto stopped = fixture.addSource({ .clip = makeClip(0.5f) });
+        audio::stop(fixture.registry(), stopped);
+        CHECK(fixture.engine->stats().started == 0);
+
+        fixture.run(1.0f / 60.0f);
+        CHECK(audio::isPlaying(fixture.registry(), starting));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), waiting));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), stopped));
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(log.warnings.empty());
+
+        // A clip ref with no slot is not loaded: it warns as on begin rather than waiting silently
+        fixture.addSource({ .clip = assets::AssetRef<assets::AudioClip>{ assets::AssetId{ 7 } } });
+        fixture.run(1.0f / 60.0f);
+        REQUIRE(log.warnings.size() == 1);
+        CHECK(log.warnings[0].starts_with("An AudioSource does not play"));
+        CHECK(fixture.engine->stats().started == 1);
     }
 }

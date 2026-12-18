@@ -42,6 +42,21 @@ void restart(Animator& animator, float duration)
         animator.time = duration;
 }
 
+// Starts the Animator as a playing world does at begin: a state restored from a save game is kept (and the flag
+// cleared), else it plays by playOnBegin, its start waiting for the clip
+void startOnBegin(Animator& animator)
+{
+    if (animator.stateSet)
+        animator.stateSet = false;
+    else if (animator.playOnBegin)
+    {
+        animator.playing = true;
+        animator.startPending = true;
+    }
+    else
+        animator.playing = false;
+}
+
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
 // dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
 // instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
@@ -127,6 +142,8 @@ struct AnimationSystem::Impl
     std::unordered_map<entt::entity, Bound> bound;
     // Counts the changes of the Poses' joints (a Pose added or removed, a skeleton rebuilt), which rebind the clips
     std::uint64_t poseVersion{ 0 };
+    // Whether the last begin was a playing world's: an Animator added after it starts by its playOnBegin
+    bool begunInPlay{ false };
     // The channels warned about, by clip and target, so each warns once
     std::set<std::pair<const AnimationClip*, std::string>> warned;
     // The JointAttachments warned about, by entity and joint, so each warns once
@@ -358,12 +375,14 @@ void AnimationSystem::onAttach(world::Registry& registry)
 {
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
+    registry.onConstruct<Animator>().connect<&AnimationSystem::onAnimatorAdded>(this);
 }
 
 void AnimationSystem::onDetach(world::Registry& registry)
 {
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
+    registry.onConstruct<Animator>().disconnect(this);
     m_impl->bound.clear();
 }
 
@@ -372,22 +391,19 @@ void AnimationSystem::onPoseChanged(entt::registry&, entt::entity)
     ++m_impl->poseVersion;
 }
 
+void AnimationSystem::onAnimatorAdded(entt::registry& registry, entt::entity entity)
+{
+    if (m_impl->begunInPlay)
+        startOnBegin(registry.get<Animator>(entity));
+}
+
 void AnimationSystem::onBegin(world::Registry& registry)
 {
-    if (registry.time().mode != world::UpdateMode::Play)
+    m_impl->begunInPlay = registry.time().mode == world::UpdateMode::Play;
+    if (!m_impl->begunInPlay)
         return;
     for (auto&& [entity, animator] : registry.view<Animator>().each())
-    {
-        if (animator.stateSet)
-            animator.stateSet = false;
-        else if (animator.playOnBegin)
-        {
-            animator.playing = true;
-            animator.startPending = true;
-        }
-        else
-            animator.playing = false;
-    }
+        startOnBegin(animator);
 }
 
 void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)

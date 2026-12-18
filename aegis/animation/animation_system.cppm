@@ -37,7 +37,8 @@ export namespace aegis::animation
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
-///   (Animator::stateSet).
+///   (Animator::stateSet); an Animator added to a world whose last begin was a playing one's (a paused one's included)
+///   starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
 ///       setClip or crossFade writes the Animator and shows from the next update: the system runs before scripts
 ///       (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
@@ -69,6 +70,8 @@ private:
     struct Impl;
 
     void onPoseChanged(entt::registry& registry, entt::entity entity);
+    // Starts an Animator added after a playing world began by its playOnBegin, as onBegin does
+    void onAnimatorAdded(entt::registry& registry, entt::entity entity);
 
     std::unique_ptr<Impl> m_impl;
 };
