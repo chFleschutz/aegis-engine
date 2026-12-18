@@ -214,9 +214,9 @@ Still to come: the views to render (world, camera and target per view, R5 [#192]
   while one is hovered, as in Blender), and a click views the pivot from that side, at the same
   distance (the clicked end then points at the viewer; from straight above or below the heading stays). While the
   toggle (kept in the preferences) is on, the stats overlay below the gizmo shows the Statistics panel's summary:
-  entities, draw batches and instances, and the main view's drawn instances of its drawn, culled and occluded ones ("–" when
-  it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an ImGui item, so a click on one neither picks nor
-  starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
+  entities, draw batches and instances, and the main view's drawn instances of its drawn, culled and occluded ones
+  ("–" when it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an
+  ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
   button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
   them, so a play session shows what the game shows. While the game has the input, `EditorShell::gameCursor()` maps
