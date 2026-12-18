@@ -248,7 +248,7 @@ A game's code as the launcher sees it: a `GameModule`, defined once with `AEGIS_
 _Avoid_: game plugin, game DLL
 
 **Game context**:
-What a game's code sees of the engine: a `GameContext`, which the engine implements and the launcher hands to the game module's `onStartup` and `setupWorld`. It names no render type, so a game rebuilds only when what it sees changes.
+What a game's code sees of the engine: a `GameContext`, which the engine implements and hands to the game module's `onStartup` and `setupWorld` (`Engine::start`). It names no render type, so a game rebuilds only when what it sees changes.
 _Avoid_: engine handle, game API
 
 **Flavor**:

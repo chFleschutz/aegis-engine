@@ -337,6 +337,7 @@ auto runUi([[maybe_unused]] const Options& options) -> int
             .headless = true,
             .frames = uiFrames,
             .screenshot = options.screenshot,
+            .waitForStartupAssets = true,
             .screenshotView = true,
             .pipelineCache = false,
         });
@@ -345,32 +346,18 @@ auto runUi([[maybe_unused]] const Options& options) -> int
             std::println(stderr, "--ui: failed to create the engine: {}", describe(engine.error()));
             return 1;
         }
-        // The game's types and systems, as the launcher sets them up
+        // The game with its types, systems and onStartup, as the launcher starts it
         const auto game = aegis::launch::gameModule();
-        if (game.registerTypes)
+        const auto started = (*engine)->start({
+            .game = &game,
+            .createShell = [&errors](Engine&) { return std::make_unique<UiShell>(errors); },
+            .scene = uiSceneFile,
+        });
+        if (!started)
         {
-            if (auto registered = game.registerTypes((*engine)->types()); !registered)
-            {
-                std::println(stderr, "--ui: registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
-                return 1;
-            }
-        }
-        if (game.setupWorld)
-            (*engine)->setWorldSetup([&engine = **engine, setup = game.setupWorld](world::World& world) { setup(engine, world); });
-        (*engine)->setShell(std::make_unique<UiShell>(errors));
-
-        const auto scene = (*engine)->assets().find(uiSceneFile);
-        if (!scene)
-        {
-            std::println(stderr, "--ui: '{}' is not in the sample project", uiSceneFile);
+            std::println(stderr, "--ui: {}", describe(started.error()));
             return 1;
         }
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-        {
-            std::println(stderr, "--ui: {}", describe(loaded.error()));
-            return 1;
-        }
-        (*engine)->waitForAssets();
         if ((*engine)->run() != exitSuccess)
             errors.push_back("the engine's run failed (see the log)");
     }

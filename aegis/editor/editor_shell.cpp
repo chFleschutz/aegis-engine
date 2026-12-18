@@ -183,7 +183,9 @@ auto EditorShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
     if (options->allPanels)
         m_workspace.openAll();
     m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made here
-    m_document.opened(m_startupScene ? std::optional{ m_startupScene->value } : std::nullopt);
+    // The scene file Engine::start loaded is the document's; none starts with a new scene
+    const auto scene = engine.startupScene();
+    m_document.opened(scene ? std::optional{ scene->value } : std::nullopt);
     if (!options->select.empty())
         selectByName(options->select);
     m_playAfterFirstFrame = options->play;

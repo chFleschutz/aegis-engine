@@ -111,15 +111,15 @@ through commands and actions. Menus, toolbar buttons and keyboard shortcuts all 
 The engine has one extension point (R4, [#83]). A **shell** decides, each frame, what the app shows around
 the game: its UI, which worlds update and render, and who receives input. The launcher picks it: the
 runtime flavor keeps `GameShell` (the engine's default, `runGame`), the editor flavor installs
-`editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) with `Engine::setShell` before the game's
-`onStartup`. `Shell`, `GameShell` and `FrameContext` live in `aegis.engine`,
+`editor::EditorShell` (`editor::runGame` in `aegis.editor.launch`) through `Engine::start`, which creates the
+shell before the game's `onStartup`. `Shell`, `GameShell` and `FrameContext` live in `aegis.engine`,
 next to `Engine` (`aegis/engine/engine.cppm`).
 
 ```cpp
 class Shell
 {
 public:
-    // Once Engine::run starts: after the project, the game's types and its startup scene have loaded.
+    // At the end of Engine::start: after the game's types, its onStartup and its startup scene have loaded.
     virtual auto onStartup(Engine& engine) -> std::expected<void, EngineError>;
     // The safe point: input has been read and the ImGui frame is open; no world is being updated or rendered.
     // frame.update(world, mode) picks the worlds that update this frame: Play runs every system, Edit only
@@ -448,8 +448,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   writes `.<name>.tmp` next to the scene and renames it over the scene, so a failed save leaves the
   last good file ([#307]). `SceneDocument` (editor core) is the one owner of the current scene and
   decides what waits for the prompt; the shell draws the popups, performs the engine calls it asks for
-  once the panels are drawn, and tells it the scene the launcher loaded (`EditorShell::setStartupScene`)
-  ([#393]).
+  once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
+  `EditorShell::onStartup`) ([#393]).
 - **Autosave and recovery** ([#307]): while the edit world is dirty, every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never

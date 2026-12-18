@@ -584,6 +584,7 @@ auto runHotReload(const Options& options) -> int
             .headless = true,
             .frames = std::max(options.frames, lastFrame + 1),
             .screenshot = options.screenshot,
+            .waitForStartupAssets = true,
             .screenshotView = true,
             .gpuDriven = options.gpuDriven,
             .pipelineCache = false,
@@ -597,15 +598,17 @@ auto runHotReload(const Options& options) -> int
             return skipExitCode;
         }
 
-        auto shell = std::make_unique<HotReloadShell>(content, errors);
-        const auto* hotReload = shell.get();
-        (*engine)->setShell(std::move(shell));
-        const auto scene = (*engine)->assets().find(sceneFile);
-        if (!scene)
-            return fail(std::format("'{}' is not in the temporary project", sceneFile));
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-            return fail(describe(loaded.error()));
-        (*engine)->waitForAssets();
+        const HotReloadShell* hotReload = nullptr; // The engine owns it
+        const auto started = (*engine)->start({
+            .createShell = [&](Engine&) {
+                auto shell = std::make_unique<HotReloadShell>(content, errors);
+                hotReload = shell.get();
+                return shell;
+            },
+            .scene = sceneFile,
+        });
+        if (!started)
+            return fail(describe(started.error()));
         if ((*engine)->run() != exitSuccess)
             return fail("the run failed (see the errors above)");
         counts = hotReload->counts();

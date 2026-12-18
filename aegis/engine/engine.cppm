@@ -56,8 +56,8 @@ struct AppDesc
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
     std::string screenshot;
-    /// @brief run() waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup, so
-    ///        the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
+    /// @brief Engine::start waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup,
+    ///        so the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
     ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
     ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
     bool waitForStartupAssets{ false };
@@ -141,6 +141,11 @@ inline constexpr int exitUsage{ 2 };
 ///        gives Engine::types() before the game's (GameModule::registerTypes). Needs no device, so the cook (`--cook`)
 ///        reads scene files with it on a machine without a GPU.
 [[nodiscard]] auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
+
+/// @brief Registers the game's components and scripts in 'types' (GameModule::registerTypes; nothing without it), then
+///        validates them: what Engine::start and the cook (cookGame) do after the engine's (registerEngineTypes).
+/// @return EngineErrorCode::TypesFailed, naming the game and the cause.
+[[nodiscard]] auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>;
 
 class Engine;
 
@@ -348,8 +353,8 @@ struct FrameContext
 };
 
 /// @brief Decides, each frame, what the app shows around the game: its UI, which worlds update and render and
-///        who gets the input. The launcher picks it: the runtime installs GameShell (the default), the editor
-///        flavor installs editor::EditorShell. Install it before run() (Engine::setShell).
+///        who gets the input. The launcher picks it: the runtime keeps GameShell (the default), the editor
+///        flavor installs editor::EditorShell. Engine::start creates it (EngineStart::createShell).
 class Shell
 {
 public:
@@ -361,10 +366,10 @@ public:
     auto operator=(const Shell&) -> Shell& = delete;
     auto operator=(Shell&&) -> Shell& = delete;
 
-    /// @brief Runs once Engine::run starts: after the project, the game's types and its startup scene have loaded, and
-    ///        before the frame graph is built (buildGraph). Reads
-    ///        the shell's options (AppDesc::shellOptions); EngineErrorCode::InvalidArguments for an unknown or malformed one
-    ///        makes run() return exitUsage.
+    /// @brief Runs once, at the end of Engine::start: after the game's types, its onStartup and the startup scene
+    ///        (Engine::startupScene) have loaded, and before run() builds the frame graph (buildGraph). Reads the shell's
+    ///        options (AppDesc::shellOptions); EngineErrorCode::InvalidArguments for an unknown or malformed one makes
+    ///        the launcher return exitUsage.
     virtual auto onStartup(Engine& engine) -> std::expected<void, EngineError> { return {}; }
     /// @brief The safe point, once per frame: build the UI, apply edits and update the worlds that should: Play runs
     ///        the game, Edit only the systems that opt in (see FrameContext).
@@ -394,7 +399,8 @@ public:
     ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
     ///        changing): it only declares passes and keeps no state.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) {}
-    /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist.
+    /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist; only after
+    ///        onStartup succeeded.
     virtual void onShutdown() {}
 };
 
@@ -439,11 +445,8 @@ struct LaunchFlavor
     /// @brief Checks the shell's options before the engine starts, so a bad one fails at once (the shell reads them
     ///        again in its onStartup); null rejects any (rejectShellOptions).
     std::function<std::expected<void, EngineError>(std::span<const ShellOption> options)> checkShellOptions;
-    /// @brief The shell to install before the game's onStartup; null keeps GameShell.
+    /// @brief The shell to install before the game's onStartup (EngineStart::createShell); null keeps GameShell.
     std::function<std::unique_ptr<Shell>()> createShell;
-    /// @brief Runs once the startup scene file (GameModule::startupScene, or --scene) has loaded, with its ID; null
-    ///        for nothing.
-    std::function<void(assets::AssetId scene)> onStartupScene;
     /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
     ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
     bool cook{ false };
@@ -457,13 +460,24 @@ struct LaunchFlavor
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
 ///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
 ///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or a
-///        shipped flavor's on its pak (useCookedPak) instead of all of that, and the flavor's shell,
-///        registers the game's types and world setup, runs its onStartup, loads its startup scene and runs the engine. A
-///        failure is logged.
-/// @return The exit code for main: exitUsage for a bad command line, exitFailure when the game can't start, else
-///         Engine::run's.
+///        shipped flavor's on its pak (useCookedPak) instead of all of that, starts the game with the flavor's shell
+///        (Engine::start) and runs the engine. A failure is logged.
+/// @return The exit code for main: exitUsage for a bad command line (a shell option among them), exitFailure when the
+///         game can't start, else Engine::run's.
 [[nodiscard]] auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
     const assets::Importer* importer, const LaunchFlavor& flavor) -> int;
+
+/// @brief What Engine::start starts: the game, the shell around it and the scene.
+struct EngineStart
+{
+    /// @brief Its types, world setup and onStartup; null for none (a check's own scene).
+    const GameModule* game{ nullptr };
+    /// @brief Makes the shell, before the game's onStartup; null (or a null shell) keeps GameShell.
+    std::function<std::unique_ptr<Shell>(Engine& engine)> createShell;
+    /// @brief The scene file to load, by its path in the project, unless AppDesc::scene (--scene) names one; empty for
+    ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
+    std::string_view scene;
+};
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
 ///        game. A game sees it as its GameContext.
@@ -486,12 +500,27 @@ public:
     /// @brief GPU-driven rendering (mesh shaders) when AppDesc asks for it and the device supports it, CPU-driven otherwise.
     [[nodiscard]] auto useGpuDrivenRendering() const -> bool;
 
-    /// @brief The registered components and scripts, the built-in ones included. Register a game's
-    ///        components (world::registerComponent) and scripts (scripting::registerScript) here before loadScene.
+    /// @brief The registered components and scripts, the built-in ones included: start() registers the game's
+    ///        (GameModule::registerTypes) before it loads the startup scene.
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
-    /// @brief Starts the shell, waits for the startup assets with AppDesc::waitForStartupAssets, builds the frame graph
-    ///        (buildFrameGraph) and runs until the window closes or AppDesc::frames have rendered.
+    /// @brief Starts the game, its shell and its scene, everything before the first frame, in this order: registers the
+    ///        game's types (registerGameTypes), sets its world setup (GameModule::setupWorld), creates the shell
+    ///        (EngineStart::createShell), runs the game's onStartup, loads the scene (AppDesc::scene, else
+    ///        EngineStart::scene, else GameModule::startupScene; none when all three are empty), with
+    ///        AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's onStartup and, with
+    ///        AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips its parts. Call it
+    ///        once, after create() and before run(). It logs nothing: the host logs describe() of the error.
+    /// @return The first step's failure, with what failed before its message: EngineErrorCode::TypesFailed, the game's
+    ///         or the shell's onStartup error with its code (InvalidArguments for a bad shell option, which the launcher
+    ///         maps to exitUsage), SceneFailed for a scene file the project lacks or one that doesn't load.
+    [[nodiscard]] auto start(const EngineStart& start) -> std::expected<void, EngineError>;
+
+    /// @brief The scene file start() loaded; none if it loaded none.
+    [[nodiscard]] auto startupScene() const -> std::optional<assets::AssetId> { return m_startupScene; }
+
+    /// @brief Builds the frame graph (buildFrameGraph) and runs until the window closes or AppDesc::frames have
+    ///        rendered. start() must have run.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
     [[nodiscard]] auto run() -> int;
@@ -511,7 +540,7 @@ public:
     [[nodiscard]] auto world() -> world::World& override { return *m_mainWorld; }
 
     /// @brief A new, empty world beside the main one (a play-in-editor copy, a menu beside a level), with the engine's
-    ///        systems and the game's (setWorldSetup), a clock of its own (a fixed step when headless) and instances
+    ///        systems and the game's (GameModule::setupWorld), a clock of its own (a fixed step when headless) and instances
     ///        of its own. Fill it before run() or at the safe point (Shell::onFrame); it begins with its first
     ///        update (FrameContext::update).
     [[nodiscard]] auto createWorld() -> world::World&;
@@ -519,11 +548,6 @@ public:
     /// @brief Destroys a world createWorld made, with its entities and instances, before run() or at the safe point.
     ///        This frame's update and render of it are dropped: the main world renders instead.
     void destroyWorld(world::World& world);
-
-    /// @brief Adds the game's systems to every world, after the engine's (scripts, transforms, cameras): to the worlds
-    ///        there are and to each new one, and again to each one a scene loads into. Set it once, before the first
-    ///        scene loads; the launcher sets GameModule::setupWorld.
-    void setWorldSetup(std::function<void(world::World& world)> setup);
 
     /// @brief Replaces the passes that render the scene with the game's: once per main view, on every rebuild of the
     ///        frame graph, it declares the passes that render the view's scene into "Final" (buildFrameGraph); empty for
@@ -537,11 +561,11 @@ public:
     using GameContext::loadScene;
 
     /// @brief Replaces the main world's entities with the scene file 'scene': its entities with the IDs, components
-    ///        and scripts the file gives them. Register the game's types first (types()). It returns once the entities
+    ///        and scripts the file gives them. The game's types must be registered (start()). It returns once the entities
     ///        exist: the assets they reference are requested and publish at the frame's safe point as they finish,
     ///        and until then their users skip them. An instance of a model file holds no entities until its model has
     ///        published (serialize::PendingInstance). A headless game run waits for them before its first frame
-    ///        (AppDesc::waitForStartupAssets), so its frames see every asset and entity. The world begins with its next
+    ///        (AppDesc::waitForStartupAssets, in start()), so its frames see every asset and entity. The world begins with its next
     ///        update. Once the scene's assets are requested, the assets nothing holds any more are released
     ///        (AssetLibrary::collect): what only the old scene used, so what both use stays loaded.
     /// @return EngineErrorCode::SceneFailed, naming the file and line, if the file does not load; the world is
@@ -570,9 +594,9 @@ public:
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
-    ///        pending get their entities (serialize::placePendingInstances). What run() calls before the first frame
-    ///        with AppDesc::waitForStartupAssets, and a test after loading its scene, so the first frame sees the whole
-    ///        scene.
+    ///        pending get their entities (serialize::placePendingInstances). What start() calls with
+    ///        AppDesc::waitForStartupAssets, so the first frame sees the whole scene, and what a check calls before it
+    ///        changes the loaded assets.
     void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
@@ -608,10 +632,6 @@ public:
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
     ///        the first, which has none to read yet; headless only.
     [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
-
-    /// @brief Replaces the shell (GameShell by default), such as with the editor (editor::EditorShell). Call it
-    ///        before run().
-    void setShell(std::unique_ptr<Shell> shell);
 
     /// @brief The project folder (AppDesc::project); empty for the samples.
     [[nodiscard]] auto project() const -> const std::filesystem::path& { return m_desc.project; }
@@ -663,6 +683,17 @@ private:
     };
 
     explicit Engine(const AppDesc& desc);
+
+    /// @brief Replaces the shell (GameShell by default, which a null 'shell' keeps): start()'s, before the game's
+    ///        onStartup.
+    void setShell(std::unique_ptr<Shell> shell);
+    /// @brief Adds the game's systems to every world, after the engine's (scripts, transforms, cameras): to the worlds
+    ///        there are and to each new one, and again to each one a scene loads into. start() sets it before the
+    ///        first scene loads (GameModule::setupWorld).
+    void setWorldSetup(std::function<void(world::World& world)> setup);
+    /// @brief start()'s scene: the first of AppDesc::scene, 'scene' and 'game''s startupScene that isn't empty, found in
+    ///        the project and loaded (m_startupScene); nothing when all three are empty.
+    [[nodiscard]] auto loadStartupScene(std::string_view scene, const GameModule* game) -> std::expected<void, EngineError>;
 
     /// @brief GameContext::loadScene's: empties the main world, lets 'initialize' create the scene, then releases the
     ///        assets nothing holds any more, after its requests, so the assets it shares with the old scene stay loaded.
@@ -770,6 +801,9 @@ private:
     };
     std::unordered_map<std::string, CameraSource> m_cameraSources; // Last frame's, by view name; a view without a camera has none
     bool m_quit{ false };                                          // quit(): run() ends after this frame
+    bool m_started{ false };                                       // start() ran
+    bool m_shellStarted{ false };                                  // The shell's onStartup succeeded, so it gets onShutdown
+    std::optional<assets::AssetId> m_startupScene;                 // The scene file start() loaded
     // Presentation: its frame graph and UI backend live on the device, and ImGui's GLFW backend chains to the
     // input's callbacks on the window, so it goes before Gpu and Platform.
     std::unique_ptr<Presentation> m_presentation;
