@@ -19,7 +19,7 @@ struct StatisticsSummary
 /// @brief The summary of the world the panels show and of its instances; zeros without a world.
 [[nodiscard]] auto statisticsSummary(const EditorContext& editor, const FrameContext& frame) -> StatisticsSummary;
 
-/// @brief The instances each view of the frame graph 'frame' holds drew and culled (render_passes::viewDrawCounts), in
+/// @brief The instances each view of the frame graph 'frame' holds drew, culled and occluded (render_passes::viewDrawCounts), in
 ///        the view plan's order: the main views, their cascades, then the spot shadow views. During play they are the
 ///        play world's, as the summary is.
 [[nodiscard]] auto viewCounts(const FrameContext& frame) -> std::vector<render_passes::ViewDrawCounts>;
