@@ -96,6 +96,7 @@ target_sources(
                 image_view.cppm
                 imgui_backend.cppm
                 memory.cppm
+                memory_stats.cppm
                 query.cppm
                 queue.cppm
                 resource_handle.cppm

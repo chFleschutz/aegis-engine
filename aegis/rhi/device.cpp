@@ -349,6 +349,12 @@ auto Device::setFrameCompleted(TimelineValue frame) -> void
     assert((!completed || frame <= *completed) && "setFrameCompleted: the GPU has not reached this timeline value");
 #endif
     m_deletionQueue.collect(frame);
+    m_allocator.setCurrentFrame(frame);
+}
+
+auto Device::memoryStats() const -> MemoryStats
+{
+    return m_allocator.memoryStats();
 }
 
 auto Device::upload(BufferHandle dst, std::span<const std::byte> data, std::size_t alignment,
@@ -592,7 +598,7 @@ auto Device::create(const vk::raii::Instance& instance, const vk::raii::SurfaceK
     if (!device)
         return std::unexpected{ device.error() };
 
-    auto allocator = Allocator::create(instance, *device, *physicalDevice);
+    auto allocator = Allocator::create(instance, *device, *physicalDevice, capabilities.memoryBudget);
     if (!allocator)
         return std::unexpected{ allocator.error() };
 
@@ -815,8 +821,16 @@ auto Device::queryCapabilities(const vk::raii::PhysicalDevice& pd) -> Capabiliti
         vk::PhysicalDeviceMeshShaderFeaturesEXT>();
     const auto& meshShaderFeatures = features.get<vk::PhysicalDeviceMeshShaderFeaturesEXT>();
 
+    // Optional: without it VMA estimates usage and budget (MemoryStats::budgetFromDriver).
+    auto availableExtensions = pd.enumerateDeviceExtensionProperties();
+    const bool memoryBudget = availableExtensions.has_value() &&
+                              std::ranges::any_of(*availableExtensions, [](const auto& available) {
+                                  return std::string_view{ available.extensionName } == std::string_view{ vk::EXTMemoryBudgetExtensionName };
+                              });
+
     return Capabilities{
         .meshShaders = meshShaderFeatures.meshShader && meshShaderFeatures.taskShader,
+        .memoryBudget = memoryBudget,
     };
 }
 
@@ -836,6 +850,8 @@ auto Device::queryExtensions(const Capabilities& caps, bool presentation) -> std
     {
         extensions.emplace_back(vk::EXTMeshShaderExtensionName);
     }
+    if (caps.memoryBudget)
+        extensions.emplace_back(vk::EXTMemoryBudgetExtensionName);
 
     return extensions;
 }

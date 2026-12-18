@@ -5,6 +5,7 @@ export module aegis.rhi:memory;
 import std;
 import :common;
 import :fwd;
+import :memory_stats;
 import aegis.rhi.types;
 import vulkan;
 
@@ -34,16 +35,25 @@ public:
         MemoryUsage usage) const
         -> std::expected<ImageAllocation, Error>;
 
+    /// @brief Every heap's use and budget, from vmaGetHeapBudgets.
+    [[nodiscard]] auto memoryStats() const -> MemoryStats;
+
+    /// @brief Tells VMA a frame went by, which fetches the driver's budget anew (with the memory budget extension).
+    auto setCurrentFrame(std::uint64_t frame) const -> void;
+
 private:
+    /// @param memoryBudget Whether the device enabled VK_EXT_memory_budget, for VMA to read the budget from.
     [[nodiscard]] static auto create(
         const vk::raii::Instance& instance,
         const vk::raii::Device& device,
-        const vk::raii::PhysicalDevice& physicalDevice)
+        const vk::raii::PhysicalDevice& physicalDevice,
+        bool memoryBudget)
         -> std::expected<Allocator, Error>;
 
-    explicit Allocator(VmaAllocator allocator);
+    Allocator(VmaAllocator allocator, bool memoryBudget);
 
     VmaAllocator m_allocator;
+    bool m_memoryBudget;
 };
 
 class BufferAllocation
@@ -92,6 +102,8 @@ public:
     auto operator=(ImageAllocation&& other) noexcept -> ImageAllocation&;
 
     [[nodiscard]] auto image() const noexcept -> vk::Image { return m_image; }
+    /// @brief The bytes the allocation takes, alignment included.
+    [[nodiscard]] auto size() const noexcept -> std::size_t { return m_size; }
 
 private:
     [[nodiscard]] static auto create(
@@ -100,10 +112,11 @@ private:
         MemoryUsage usage)
         -> std::expected<ImageAllocation, Error>;
 
-    ImageAllocation(VmaAllocator allocator, VmaAllocation allocation, vk::Image image);
+    ImageAllocation(VmaAllocator allocator, VmaAllocation allocation, vk::Image image, std::size_t size);
 
     VmaAllocator m_allocator;
     VmaAllocation m_allocation;
     vk::Image m_image;
+    std::size_t m_size;
 };
 }

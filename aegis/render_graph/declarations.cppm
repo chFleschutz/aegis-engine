@@ -21,6 +21,13 @@ struct ResourceDescription
     Kind kind;
     Access access;
     std::optional<rhi::Format> format; // Textures only
+    /// @brief Of a texture the declaration creates: as declared (format, extent or output scale, mips, layers,
+    ///        lifetime). Its size now, after a resize, is ResourcePool::extent's.
+    std::optional<TextureDesc> texture;
+    /// @brief Of a buffer the declaration creates: as declared (size, per frame). Its size now is ResourcePool::bufferSize's.
+    std::optional<BufferDesc> buffer;
+    /// @brief The declaration imports the resource: its owner holds the memory, not the graph.
+    bool imported{ false };
 };
 
 /// @brief The name a resource 'name' created in the scope 'scope' has in the graph: "<scope>/<name>", its full name.
