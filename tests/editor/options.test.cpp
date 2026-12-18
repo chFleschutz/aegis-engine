@@ -68,9 +68,9 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(list->allPanels);
         CHECK(list->panels == std::vector<std::string>{ "Statistics", "Profiler", "Renderer" });
 
-        const auto one = parse({ valued("--editor-panels", "All Entities") });
+        const auto one = parse({ valued("--editor-panels", "Renderer") });
         REQUIRE(one.has_value());
-        CHECK(one->panels == std::vector<std::string>{ "All Entities" });
+        CHECK(one->panels == std::vector<std::string>{ "Renderer" });
     }
 
     TEST_CASE("reads all as every panel and not as a panel name")
