@@ -16,7 +16,9 @@ export namespace aegis::animation
 ///   Animator's entity, depth first, whose Name is the channel's (node animation). A playing world tags that entity and
 ///   everything below it with DynamicTag. A channel that binds to nothing, or whose keys don't fit it (isValid), is
 ///   left out, with one warning per clip and channel.
-/// - Each update it starts every Pose from its skeleton's bind pose (see Pose). It advances a playing Animator's time by
+/// - Each update it starts every Pose from its skeleton's bind pose (see Pose). An Animator whose start waits for its
+///   clip (Animator::startPending) starts once the clip has loaded: a time at the end it plays towards moves to the
+///   other end, so a backwards one-shot plays from the clip's end. It advances a playing Animator's time by
 ///   the delta times its speed: wrapped when it loops, else stopped at the clip's end (or its start, playing backwards).
 ///   It samples the clip at that time into the bound joints and the bound entities' Transforms; during a cross-fade it
 ///   samples the clip it fades from first and blends towards the new one (lerp, slerp for rotations), by the share of
@@ -74,7 +76,8 @@ private:
 // For scripts: each writes the entity's Animator, which the AnimationSystem reads at its next update, and needs no
 // AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
 
-/// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over
+/// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
+///        loaded clip, else once it has loaded)
 auto play(world::Registry& registry, world::Entity entity) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
 auto stop(world::Registry& registry, world::Entity entity) -> bool;

@@ -60,8 +60,8 @@ struct Animator
     ///        the flag (AnimationSystem::onSnapshot sets it)
     bool stateSet{ false };
 
-    // Run-time state of a cross-fade (animation::crossFade), never saved: a restored save game shows the clip it
-    // fades to, at once
+    // Run-time state of a start and a cross-fade (animation::crossFade), never saved: a restored save game shows the
+    // clip it fades to, at once, and has no start waiting for its clip
     /// @brief The clip it fades from; none when it isn't fading
     assets::AssetRef<assets::AnimationClip> fadeFrom;
     /// @brief The seconds into 'fadeFrom' it is at
@@ -69,6 +69,9 @@ struct Animator
     /// @brief The seconds of the fade gone and in all
     float fadeElapsed{ 0.0f };
     float fadeDuration{ 0.0f };
+    /// @brief A start (setClip, crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
+    ///        the AnimationSystem moves a time at the end the Animator plays towards to the other end
+    bool startPending{ false };
 };
 
 /// @brief Makes its entity follow one joint of the nearest Pose at or above its parent, at an offset from the joint: how a

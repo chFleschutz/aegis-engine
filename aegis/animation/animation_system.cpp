@@ -32,6 +32,16 @@ struct Binding
     std::vector<Target> targets;
 };
 
+// Starts the Animator over when its time is at the end it plays towards: a forwards one at or past the clip's
+// duration goes to 0, a backwards one at or before 0 to the duration. Any other time is left alone.
+void restart(Animator& animator, float duration)
+{
+    if (animator.speed >= 0.0f && animator.time >= duration)
+        animator.time = 0.0f;
+    else if (animator.speed < 0.0f && animator.time <= 0.0f)
+        animator.time = duration;
+}
+
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
 // dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
 // instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
@@ -370,8 +380,13 @@ void AnimationSystem::onBegin(world::Registry& registry)
     {
         if (animator.stateSet)
             animator.stateSet = false;
+        else if (animator.playOnBegin)
+        {
+            animator.playing = true;
+            animator.startPending = true;
+        }
         else
-            animator.playing = animator.playOnBegin;
+            animator.playing = false;
     }
 }
 
@@ -427,6 +442,13 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             // clip has loaded
             Impl::sample(registry, bound.fadeFrom, clipTime(animator.fadeFromTime, fadeFrom->duration, animator.loop), 1.0f, edit);
             continue;
+        }
+
+        // A start waited for the clip's duration (in edit mode too, so a paused play world shows the clip's start)
+        if (animator.startPending)
+        {
+            restart(animator, clip->duration);
+            animator.startPending = false;
         }
 
         if (!edit && animator.playing)
@@ -496,12 +518,12 @@ auto play(world::Registry& registry, world::Entity entity) -> bool
     auto& animator = registry.get<Animator>(entity);
     if (!animator.playing && !animator.loop)
     {
-        // One that stopped at the end it plays towards starts over
-        const float duration = animator.clip ? animator.clip->duration : 0.0f;
-        if (animator.speed >= 0.0f && animator.time >= duration)
-            animator.time = 0.0f;
-        else if (animator.speed < 0.0f && animator.time <= 0.0f)
-            animator.time = duration;
+        // One that stopped at the end it plays towards starts over; a clip still loading has no duration yet, so the
+        // AnimationSystem does that once it has loaded
+        if (animator.clip)
+            restart(animator, animator.clip->duration);
+        else
+            animator.startPending = true;
     }
     animator.playing = true;
     return true;
@@ -522,6 +544,7 @@ auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<A
     auto& animator = registry.get<Animator>(entity);
     animator.clip = std::move(clip);
     animator.time = 0.0f;
+    animator.startPending = true;
     animator.fadeFrom = {};
     animator.fadeFromTime = 0.0f;
     animator.fadeElapsed = 0.0f;
@@ -545,6 +568,7 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
     animator.fadeDuration = seconds;
     animator.clip = std::move(clip);
     animator.time = 0.0f;
+    animator.startPending = true;
     animator.playing = true;
     return true;
 }
