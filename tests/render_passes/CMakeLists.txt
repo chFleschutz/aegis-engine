@@ -2,6 +2,7 @@ aegis_add_test(
     render_passes
     SOURCES
         auto_exposure.test.cpp
+        debug_lines.test.cpp
         default_graph.test.cpp
         draw_order.test.cpp
         frame_data.test.cpp

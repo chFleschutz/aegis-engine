@@ -431,6 +431,15 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # ui/test_alt.ui shows that document instead.
     aegis_add_device_test(aegis-test-ui ARGS --headless --ui)
 
+    # The debug-line pass (#935): a line through the test scene's helmet drawn whole beside it and dimmed behind its
+    # front, then a box, a sphere and a grid, which --screenshot shows; on both geometry paths.
+    aegis_add_device_test(aegis-test-debug-lines ARGS --headless --debug-lines)
+    aegis_add_device_test(
+        aegis-test-debug-lines-gpu-driven
+        ARGS --headless --debug-lines --gpu-driven
+        LABELS mesh-shaders
+    )
+
     # The scene's reference images (see above).
     aegis_add_golden_test(
         aegis-test-golden-scene

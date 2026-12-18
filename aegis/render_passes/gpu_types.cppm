@@ -403,6 +403,19 @@ struct AmbientOcclusionDenoiseConstants
     rhi::StorageImageDescriptor normal; // The G-buffer's "Normal", world space
 };
 
+/// @brief debug_lines.slang (DebugLinePass)
+struct DebugLineConstants
+{
+    rhi::DeviceAddress segments;       // DebugLines::Segment[], one per instance
+    rhi::DeviceAddress camera;         // The view's CameraData: its unjittered viewProjection, and "Depth" unprojected
+    rhi::SampledImageDescriptor depth; // The view's "Depth"
+    math::Float2 viewSize;             // "Final"'s extent in pixels
+    float width;                       // debugLineWidth
+    float hiddenAlpha;                 // debugLineHiddenAlpha
+    float depthBias;                   // debugLineDepthBias
+    std::uint32_t encodeSrgb;          // 1: "Final" holds encoded values, so the colors are encoded before blending
+};
+
 /// @brief sky_box.slang
 struct SkyBoxConstants
 {

@@ -424,9 +424,10 @@ public:
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
     /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and
-    ///        before the output passes (UI, present), so they can draw onto the view's "Final", such as the editor's
-    ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
-    ///        changing): it only declares passes and keeps no state.
+    ///        before the game's canvases (ui::CanvasPass) and the output passes (UI, present), so they can draw onto the
+    ///        view's "Final" under the game's HUD, as the world does: the editor's overlays in the world, such as its
+    ///        render_passes::DebugLinePass. None by default. Runs in each view's scope on every rebuild of the frame
+    ///        graph (the views changing): it only declares passes and keeps no state.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) {}
     /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist; only after
     ///        onStartup succeeded.
@@ -455,8 +456,8 @@ struct CanvasPassSources
 };
 
 /// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
-///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then with 'canvases' a
-///        ui::CanvasPass drawing the view's canvases, then the shell's (Shell::buildGraph).
+///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then the shell's
+///        (Shell::buildGraph), then with 'canvases' a ui::CanvasPass drawing the view's canvases over both.
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
