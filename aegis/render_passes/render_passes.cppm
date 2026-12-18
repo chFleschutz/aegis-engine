@@ -10,6 +10,7 @@ import std;
 export import aegis.render_graph;
 export import aegis.render_passes.scene;
 export import :ambient_occlusion;
+export import :debug_lines;
 export import :default_graph;
 export import :draw_order;
 export import :forward_pass;
