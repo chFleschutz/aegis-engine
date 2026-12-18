@@ -24,7 +24,7 @@ struct PendingLoad
         Running,  // Its job runs on a worker, or waits to: no upload yet
         Prepared, // Its job finished (or it had none): its request step has not run
         Waiting,  // Its request step ran: it waits for the assets that step named to publish
-        Staging,  // An update with a budget uploads its parts (AssetUpload::stage)
+        Staging,  // An update with a budget uploads its parts (AssetUpload::stage), then waits until it is ready to publish
         Done,     // Published or dropped: no longer in the queue
     };
 
@@ -40,6 +40,8 @@ struct PendingLoad
     [[nodiscard]] virtual auto request() -> std::vector<TypedAssetId> = 0;
     /// @brief AssetUpload::stage: uploads the next part; true once no part is left, or without a stage step.
     [[nodiscard]] virtual auto stage() -> bool = 0;
+    /// @brief AssetUpload::ready: whether the upload can run without waiting; true without a ready step.
+    [[nodiscard]] virtual auto ready() -> bool = 0;
     /// @brief Fills the slot of 'asset' in 'cache', or fails it with its loader's fallback.
     /// @return The failure's message; none once it filled the slot.
     [[nodiscard]] virtual auto publish(AssetCache& cache) -> std::optional<std::string> = 0;
@@ -53,6 +55,8 @@ struct PendingLoad
     core::JobHandle job;                                               // Done from the start for a load without one
     std::vector<std::pair<TypedAssetId, std::shared_ptr<void>>> waits; // What 'request' named, and their slots
     State state{ State::Running };
+    // 'stage' returned true: every part is uploaded, and a later update that finds it ready publishes it without staging
+    bool staged{ false };
 };
 
 /// @brief An AssetCache's requests in flight, in the order they were requested: runs their jobs on the job system,

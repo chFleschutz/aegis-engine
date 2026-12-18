@@ -186,13 +186,14 @@ private:
                 auto equirect = prepareEnvironment(entry);
                 if (!equirect)
                     return std::unexpected{ std::move(equirect.error()) };
+                auto upload = std::make_shared<EnvironmentUpload>(EnvironmentUpload{ .equirect = std::move(*equirect) });
+                // One part, which starts the bake; the environment publishes in a later update, once the GPU is done
                 return AssetUpload<assets::Environment>{
-                    .upload = [this, id, equirect = std::make_shared<assets::TextureData>(std::move(*equirect))]() -> Loaded<assets::Environment> {
-                        const auto found = m_context.uploadEntry(id);
-                        if (!found)
-                            return std::unexpected{ found.error() };
-                        return uploadEnvironment(*found, *equirect);
-                    },
+                    .stage = [this, id, upload] {
+                        startBake(id, *upload);
+                        return true; },
+                    .ready = [upload] { return !upload->bake || upload->bake->done(); },
+                    .upload = [this, id, upload] { return finishBake(id, *upload); },
                 };
             },
         };
@@ -292,13 +293,51 @@ private:
         return std::move(equirect->texture);
     }
 
-    // The cube and its maps are baked on the GPU each load.
-    auto uploadEnvironment(const assets::AssetEntry& entry, const assets::TextureData& equirect) -> Loaded<assets::Environment>
+    // The upload of an environment file: its equirectangular map, then the bake of its cube and maps on the GPU, each
+    // load (they are not cached).
+    struct EnvironmentUpload
     {
-        auto texture = assets::Texture::create(m_device, equirect, entry.path, { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
+        assets::TextureData equirect;        // Its pixels until the texture is created
+        std::optional<EnvironmentBake> bake; // Once started
+        std::optional<std::string> failure;  // Why it could not start
+    };
+
+    // Creates the equirectangular texture of 'upload', the environment 'id', and starts its bake, once: the stage step of
+    // an update with a budget, or the upload's if that did not run. A failure is kept for the upload.
+    auto startBake(AssetId id, EnvironmentUpload& upload) -> void
+    {
+        if (upload.bake || upload.failure)
+            return;
+        const auto found = m_context.uploadEntry(id);
+        if (!found)
+        {
+            upload.failure = found.error();
+            return;
+        }
+        auto texture = assets::Texture::create(m_device, upload.equirect, found->path, { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
+        upload.equirect = {}; // Uploaded, or failed
         if (!texture)
-            return std::unexpected{ assets::describe(texture.error()) };
-        return m_bakeEnvironment(**texture);
+        {
+            upload.failure = assets::describe(texture.error());
+            return;
+        }
+        auto bake = m_bakeEnvironment(std::move(*texture));
+        if (!bake)
+        {
+            upload.failure = std::move(bake.error());
+            return;
+        }
+        upload.bake = std::move(*bake);
+    }
+
+    // The environment 'id' once its bake is done: starts the bake if no stage step did, and waits for it if it is not
+    // done (a load, a reload, waitForAll).
+    auto finishBake(AssetId id, EnvironmentUpload& upload) -> Loaded<assets::Environment>
+    {
+        startBake(id, upload);
+        if (upload.failure)
+            return std::unexpected{ *upload.failure };
+        return upload.bake->take();
     }
 
     // A model file's import with the CPU work of its upload done, and what registerModelParts names its parts by.
