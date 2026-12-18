@@ -76,7 +76,7 @@ private:
     Instance m_instance;
 };
 
-/// @brief Which canvases of a world the engine lays out and draws (Shell::shownCanvases): what a shell shows, apart
+/// @brief Which canvases of a world the engine lays out and draws (ShellReply::shownCanvases): what a shell shows, apart
 ///        from the canvases' own 'visible', which it never changes.
 struct CanvasFilter
 {
@@ -166,7 +166,7 @@ struct CanvasInputResult
 /// @brief The game's input for one world's canvases this frame, and what they consumed. The engine fills it before the
 ///        worlds update; the canvas system of the world it names routes it (routeCanvasInput), emits the events and
 ///        calls 'routed', with which the engine keeps what the canvases consumed from that update's scripts
-///        (Shell::inputCapture's merge).
+///        (the merge with ShellReply::capture).
 struct CanvasInput
 {
     /// @brief The world whose canvases take the input this frame (the shown world, when it plays), by its registry;

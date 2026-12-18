@@ -23,7 +23,7 @@ graph, so an edit to the render modules rebuilds no game. A game that wants its 
 `aegis.engine` in one file and sets them from `onStartup` (`Engine::setGraphBuild`, see `GameContext`).
 
 A headless run (`--headless`) waits for its startup scene's assets before its first frame
-(`AppDesc::waitForStartupAssets`), so its frames show the whole scene from the first one and repeat
+(`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
 from run to run; a windowed run draws while they arrive.
 
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with

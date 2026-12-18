@@ -58,13 +58,10 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
 
     // The engine's types and the game's: what its scene files and UI documents may hold
     reflect::TypeRegistry types;
-    auto registered = registerEngineTypes(types).and_then([&] -> std::expected<void, reflect::Error> {
-        if (!game.registerTypes)
-            return {};
-        return game.registerTypes(types).and_then([&types] { return types.validate(); });
-    });
-    if (!registered)
-        return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the types of {}: {}", game.name, reflect::describe(registered.error()))) };
+    if (auto registered = registerEngineTypes(types); !registered)
+        return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
+    if (auto registered = registerGameTypes(types, game); !registered)
+        return registered;
 
     auto store = desc.assetStore(assetSources(desc));
     if (!store)

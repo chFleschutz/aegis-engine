@@ -56,34 +56,29 @@ public:
     auto operator=(const EditorShell&) -> EditorShell& = delete;
     auto operator=(EditorShell&&) -> EditorShell& = delete;
 
-    /// @brief Reads the editor's options (parseOptions) and fails on a bad one.
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override;
-    /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs).
+    /// @brief Reads the editor's options (parseOptions) and fails on a bad one. The first frame's reply keeps the
+    ///        defaults: the viewport has no view until its first draw gives it an extent.
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
+    /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
-    /// @brief The input the editor's UI or the viewport's camera uses (as of the last frame); the game doesn't see it.
-    ///        While the game has the input (the focused viewport, in play), only an editor chord's key until it is released;
-    ///        in play without it, all of it, so neither the scripts nor the canvases get any.
-    [[nodiscard]] auto inputCapture() const -> InputCapture override;
-    /// @brief While the game has the input, the cursor on the viewport's image in the pixels of the view it shows
-    ///        (Viewport::viewCursor); otherwise none, so the canvases get no pointer, as the game gets no input.
-    [[nodiscard]] auto gameCursor() const -> std::optional<math::Float2> override;
-    /// @brief The visible canvases in play mode. In edit mode the canvas UI mode edits (Viewport::uiModeCanvas), even a
-    ///        hidden one, and no other; outside UI mode the visible canvases while the viewport's "Show UI" is on, and
-    ///        none while it is off.
-    [[nodiscard]] auto shownCanvases() const -> CanvasFilter override;
-    /// @brief The viewport's view while it is open: the editor camera at the panel's settled size.
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
     void onShutdown() override;
 
     [[nodiscard]] auto context() -> EditorContext& { return m_context; }
 
-    /// @brief The scene file the launcher loaded into the main world before run(): the document's scene at startup.
-    ///        None (not called) starts with a new scene.
-    void setStartupScene(assets::AssetId scene) { m_startupScene = scene; }
-
 private:
+    /// @brief Fills the frame's reply, at the end of onFrame, once the UI is built:
+    ///        - capture: the input the editor's UI or the viewport's camera uses, which the game doesn't see. While the
+    ///          game has the input (the focused viewport, in play), only an editor chord's key until it is released; in
+    ///          play without it, all of it, so neither the scripts nor the canvases get any;
+    ///        - gameCursor: while the game has the input, the cursor on the viewport's image in the pixels of the view
+    ///          it shows (Viewport::viewCursor); otherwise none, so the canvases get no pointer, as the game gets no input;
+    ///        - shownCanvases: the visible canvases in play mode. In edit mode the canvas UI mode edits
+    ///          (Viewport::uiModeCanvas), even a hidden one, and no other; outside UI mode the visible canvases while the
+    ///          viewport's "Show UI" is on, and none while it is off;
+    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size.
+    void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
     /// @brief Performs the actions the scene document asks for (SceneDocument::takeAction), once the panels are drawn.
@@ -227,7 +222,6 @@ private:
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };
-    std::optional<assets::AssetId> m_startupScene; // setStartupScene's
     CommandPalette m_palette{ m_context, m_actions, m_workspace, [this](std::uint64_t scene) {
                                  m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };
