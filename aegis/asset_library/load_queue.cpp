@@ -280,6 +280,7 @@ auto LoadQueue::waiting(const PendingLoad& load) const -> bool
 auto LoadQueue::remove(std::shared_ptr<PendingLoad> load) -> void
 {
     load->state = PendingLoad::State::Done;
+    load->early.clear();
     std::erase(m_loads, load);
 }
 

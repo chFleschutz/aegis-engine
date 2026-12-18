@@ -27,9 +27,10 @@ using assets::AssetRef;
 using assets::AssetState;
 
 // A library on the development store of 'sources', as the engine's launcher gives it
-auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr) -> std::expected<AssetLibrary, AssetLibraryError>
+auto createLibrary(const AssetLibrary::Sources& sources, core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {})
+    -> std::expected<AssetLibrary, AssetLibraryError>
 {
-    return openProjectStore(sources, &assets::importer()).and_then([jobs](auto store) { return AssetLibrary::create(std::move(store), jobs); });
+    return openProjectStore(sources, &assets::importer()).and_then([jobs, &desc](auto store) { return AssetLibrary::create(std::move(store), jobs, desc); });
 }
 
 constexpr AssetId levelId{ 0x00000000000000a1 };
@@ -248,9 +249,9 @@ public:
     }
 
     // A library of the project; with 'jobs', requests load in the background
-    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
+    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr, const AssetLibrary::Desc& desc = {}) const -> AssetLibrary
     {
-        auto library = createLibrary(sources(), jobs);
+        auto library = createLibrary(sources(), jobs, desc);
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }
@@ -344,6 +345,10 @@ public:
     [[nodiscard]] auto entries() const -> std::span<const assets::AssetEntry> override { return m_entries; }
 
     [[nodiscard]] auto loadModel(const assets::AssetEntry& entry, core::JobSystem*) const -> std::expected<assets::ModelLoad, assets::Error> override
+    {
+        return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
+    }
+    [[nodiscard]] auto modelImages(const assets::AssetEntry& entry) const -> std::expected<std::vector<std::string>, assets::Error> override
     {
         return assets::makeError(assets::ErrorCode::UnsupportedFormat, std::format("'{}': the memory store imports nothing", entry.path));
     }
@@ -1705,6 +1710,189 @@ TEST_SUITE("AssetLibrary::request")
         CHECK(library.jobsInFlight() == 0);
         // The reload read the new contents, whatever the job read
         CHECK(clip.state() == AssetState::Failed);
+    }
+}
+
+namespace
+{
+// models/helmet/Helmet.gltf, whose two external images have texture assets of their own: albedo.png beside it and
+// textures/normal.png. Only the asset store reads it, never an import.
+constexpr std::string_view helmetGltf{ R"json({ "asset": { "version": "2.0" },
+  "images": [ { "uri": "albedo.png" }, { "uri": "../../textures/normal.png" } ] })json" };
+
+// The IDs of the helmet and its two textures.
+struct Helmet
+{
+    AssetId model;
+    AssetId albedo;
+    AssetId normal;
+};
+
+auto writeHelmet(const TempProject& project) -> void
+{
+    project.write("models/helmet/Helmet.gltf", helmetGltf);
+    project.write("models/helmet/albedo.png", "never decoded");
+    project.write("textures/normal.png", "never decoded");
+}
+
+auto findHelmet(const AssetLibrary& library) -> Helmet
+{
+    const auto model = library.find("models/helmet/Helmet.gltf");
+    const auto albedo = library.find("models/helmet/albedo.png");
+    const auto normal = library.find("textures/normal.png");
+    REQUIRE(model);
+    REQUIRE(albedo);
+    REQUIRE(normal);
+    return { *model, *albedo, *normal };
+}
+
+// What the stand-in loaders' jobs did. A model's job waits for a go, as a long import does, then, if 'awaitTextures',
+// until its textures' jobs began.
+struct StandInJobs
+{
+    std::binary_semaphore go{ 0 };
+    bool awaitTextures{ false };
+    std::atomic<bool> modelDone{ false };
+    std::atomic<std::size_t> texturesWhenModelDone{ 0 }; // How many texture jobs had begun when the model's ended
+    std::mutex mutex;
+    std::vector<AssetId> ran; // The jobs, in the order they began; guarded by 'mutex'
+
+    auto begin(AssetId id) -> void
+    {
+        const std::scoped_lock lock{ mutex };
+        ran.push_back(id);
+    }
+    auto began() -> std::vector<AssetId>
+    {
+        const std::scoped_lock lock{ mutex };
+        return ran;
+    }
+    auto texturesBegun(const Helmet& helmet) -> std::size_t
+    {
+        const std::scoped_lock lock{ mutex };
+        return static_cast<std::size_t>(std::ranges::count_if(ran, [&](AssetId id) { return id == helmet.albedo || id == helmet.normal; }));
+    }
+};
+
+// Waits until 'done', for a few seconds at most: whether it is.
+auto waitUntil(const std::function<bool()>& done) -> bool
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+    while (!done() && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    return done();
+}
+
+// CPU-only stand-ins of the GPU assets' loaders of assets::Model and assets::Texture, which need a device. The model's
+// request is built as the GPU assets build it: its external textures go with it (AssetJob::early) and its request step
+// names them again for its upload to wait for. Both uploads fail: there is no device.
+auto registerStandIns(AssetLibrary& library, StandInJobs& standIn, const Helmet& helmet) -> void
+{
+    auto context = library.loaders();
+    REQUIRE(library.registerLoader<assets::Texture>({
+        .prepare = [&standIn](AssetId id) -> std::expected<AssetJob<assets::Texture>, std::string> {
+            return AssetJob<assets::Texture>{ .run = [&standIn, id]() -> std::expected<AssetUpload<assets::Texture>, std::string> {
+                standIn.begin(id);
+                return AssetUpload<assets::Texture>{ .upload = []() -> Loaded<assets::Texture> { return std::unexpected{ "no device" }; } };
+            } };
+        },
+    }));
+    REQUIRE(library.registerLoader<assets::Model>({
+        .prepare = [&standIn, &helmet, context](AssetId id) -> std::expected<AssetJob<assets::Model>, std::string> {
+            const auto entry = *context.store().find(id);
+            const auto textures = context.externalTextures(entry);
+            return AssetJob<assets::Model>{
+                .run = [&standIn, &helmet, context, id, textures]() -> std::expected<AssetUpload<assets::Model>, std::string> {
+                    standIn.begin(id);
+                    (void)standIn.go.try_acquire_for(std::chrono::seconds{ 5 }); // Bounded: a test that never lets go is slow, not stuck
+                    if (standIn.awaitTextures)
+                        (void)waitUntil([&] { return standIn.texturesBegun(helmet) == 2; });
+                    standIn.texturesWhenModelDone = standIn.texturesBegun(helmet);
+                    standIn.modelDone = true;
+                    return AssetUpload<assets::Model>{
+                        .request = [context, textures] {
+                            for (const auto& texture : textures)
+                                (void)context.cache().request<assets::Texture>(texture.id);
+                            return textures; },
+                        .upload = []() -> Loaded<assets::Model> { return std::unexpected{ "no device" }; },
+                    };
+                },
+                .early = textures,
+            };
+        },
+    }));
+}
+}
+
+TEST_SUITE("AssetLibrary::request")
+{
+    TEST_CASE("a model's request puts its external textures in flight before its job has finished")
+    {
+        TempProject project;
+        writeHelmet(project);
+        core::JobSystem jobs{ { .threads = 4 } };
+        auto library = project.library(&jobs);
+        const auto helmet = findHelmet(library);
+        StandInJobs standIn;
+        registerStandIns(library, standIn, helmet);
+
+        const auto model = library.request<assets::Model>(helmet.model);
+        CHECK(model.state() == AssetState::Pending);
+        CHECK(library.jobsInFlight() == 3);
+        CHECK(waitUntil([&] { return standIn.texturesBegun(helmet) == 2; }));
+        CHECK_FALSE(standIn.modelDone.load()); // Its job waits for the go
+
+        // The model's request holds them, though nothing else does: updates publish them rather than drop them
+        CHECK(waitUntil([&] {
+            library.update();
+            return library.jobsInFlight() == 1;
+        }));
+        standIn.go.release();
+        library.waitForAssets();
+        CHECK(model.state() == AssetState::Failed);
+        CHECK(standIn.texturesWhenModelDone == 2);
+        CHECK(standIn.began().size() == 3); // Its request step found them published: no texture loaded twice
+        CHECK(library.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("a model's external textures take room among the loads in flight behind it")
+    {
+        TempProject project;
+        writeHelmet(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs, { .loadsInFlight = 1 });
+        const auto helmet = findHelmet(library);
+        StandInJobs standIn;
+        registerStandIns(library, standIn, helmet);
+
+        const auto model = library.request<assets::Model>(helmet.model);
+        CHECK(waitUntil([&] { return !standIn.began().empty(); }));
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 20 }); // A texture job that should not start would have
+        CHECK(standIn.began() == std::vector{ helmet.model });        // The textures wait queued behind it
+        CHECK(library.jobsInFlight() == 3);
+
+        standIn.go.release();
+        library.waitForAssets();
+        CHECK(standIn.began() == std::vector{ helmet.model, helmet.albedo, helmet.normal });
+        CHECK(library.jobsInFlight() == 0);
+    }
+
+    TEST_CASE("a load of a model requests its external textures before it imports it, so they load meanwhile")
+    {
+        TempProject project;
+        writeHelmet(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto helmet = findHelmet(library);
+        StandInJobs standIn;
+        standIn.awaitTextures = true;
+        registerStandIns(library, standIn, helmet);
+
+        standIn.go.release();
+        const auto model = library.load<assets::Model>(helmet.model); // Its job runs here, the textures' on the workers
+        CHECK(model.state() == AssetState::Failed);
+        CHECK(standIn.texturesWhenModelDone == 2);
+        CHECK(library.jobsInFlight() == 0);
     }
 }
 

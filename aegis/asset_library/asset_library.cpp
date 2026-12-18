@@ -1079,6 +1079,11 @@ auto AssetLoaderContext::resolveExternalImages(const assets::AssetEntry& entry, 
     assets::resolveExternalImages(m_impl->store(), entry, model);
 }
 
+auto AssetLoaderContext::externalTextures(const assets::AssetEntry& entry) const -> std::vector<TypedAssetId>
+{
+    return assets::externalTextures(m_impl->store(), entry) | std::views::transform([](assets::AssetId id) { return TypedAssetId::of<assets::Texture>(id); }) | std::ranges::to<std::vector>();
+}
+
 auto AssetLoaderContext::requestOwner(AssetId id, std::string_view what) -> std::expected<PartOwner, std::string>
 {
     const auto* found = m_impl->store().find(id);

@@ -16,6 +16,17 @@ auto AssetCache::claimName(std::string_view name, std::type_index type, bool has
     return {};
 }
 
+auto AssetCache::requestEarly(std::span<const TypedAssetId> early) -> std::vector<std::shared_ptr<void>>
+{
+    std::vector<std::shared_ptr<void>> slots;
+    for (const auto& asset : early)
+    {
+        if (const auto type = m_types.find(asset.type); type != m_types.end() && type->second.request)
+            slots.push_back(type->second.request(*this, asset.id));
+    }
+    return slots;
+}
+
 auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_t
 {
     m_mainThread.assertSameThread();

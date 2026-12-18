@@ -985,6 +985,155 @@ TEST_SUITE("assets::importModel")
     }
 }
 
+namespace
+{
+// A scratch folder that removes itself, for the files modelImages reads.
+struct ScratchFolder
+{
+    std::filesystem::path path;
+
+    ScratchFolder()
+    {
+        static std::atomic<int> counter{ 0 };
+        path = std::filesystem::temp_directory_path() / std::format("aegis-model-images-test-{}-{}", assets::AssetId::generate().toString(), counter++);
+        std::filesystem::create_directories(path);
+    }
+    ~ScratchFolder()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+    ScratchFolder(const ScratchFolder&) = delete;
+    auto operator=(const ScratchFolder&) -> ScratchFolder& = delete;
+
+    auto write(std::string_view name, std::span<const std::byte> bytes) const -> std::filesystem::path
+    {
+        const auto file = path / name;
+        std::ofstream{ file, std::ios::binary }.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return file;
+    }
+    auto write(std::string_view name, std::string_view text) const -> std::filesystem::path
+    {
+        return write(name, std::as_bytes(std::span{ text }));
+    }
+};
+
+// A .glb of the JSON chunk 'json' and the binary chunk 'bin', each padded to 4 bytes.
+auto glb(std::string json, std::vector<std::byte> bin) -> std::vector<std::byte>
+{
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+    bin.resize((bin.size() + 3) / 4 * 4);
+    std::vector<std::byte> bytes;
+    const auto put = [&bytes](std::uint32_t value) {
+        const auto raw = std::bit_cast<std::array<std::byte, 4>>(value);
+        bytes.insert(bytes.end(), raw.begin(), raw.end());
+    };
+    put(0x46546C67); // "glTF"
+    put(2);
+    put(static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + bin.size()));
+    put(static_cast<std::uint32_t>(json.size()));
+    put(0x4E4F534A); // "JSON"
+    const auto text = std::as_bytes(std::span{ json });
+    bytes.insert(bytes.end(), text.begin(), text.end());
+    put(static_cast<std::uint32_t>(bin.size()));
+    put(0x004E4942); // "BIN"
+    bytes.insert(bytes.end(), bin.begin(), bin.end());
+    return bytes;
+}
+
+// The URIs of a model's external images, as its import records them.
+auto externalUris(const assets::ModelData& model) -> std::vector<std::string>
+{
+    return model.images | std::views::filter([](const auto& image) { return !image.uri.empty(); }) | std::views::transform(&assets::ModelImage::uri) | std::ranges::to<std::vector>();
+}
+}
+
+TEST_SUITE("assets::modelImages")
+{
+    TEST_CASE("gives the external images of a .gltf as its import records them")
+    {
+        const ScratchFolder folder;
+        const auto bytes = singleMesh(std::format(R"json({}, "material": 0)json", listPrimitive),
+            std::format(R"json("images": [ {{ "uri": "textures/albedo.png" }}, {{ "uri": "normal%20map.png" }}, {{ "uri": "{}" }} ],
+  "textures": [ {{ "source": 0 }}, {{ "source": 1 }}, {{ "source": 2 }} ],
+  "materials": [ {{ "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }} }}, "normalTexture": {{ "index": 1 }},
+    "occlusionTexture": {{ "index": 2 }} }} ])json",
+                pngDataUri()));
+        const auto path = folder.write("Helmet.gltf", bytes);
+
+        const auto images = assets::modelImages(path);
+        REQUIRE(images);
+        CHECK(*images == std::vector<std::string>{ "textures/albedo.png", "normal map.png" });
+        const auto model = assets::importModel(path);
+        REQUIRE(model);
+        CHECK(externalUris(*model) == *images);
+    }
+
+    TEST_CASE("reads none of a .gltf's buffers")
+    {
+        const ScratchFolder folder;
+        const auto path = folder.write("Helmet.gltf", R"json({ "asset": { "version": "2.0" },
+  "buffers": [ { "byteLength": 4, "uri": "missing.bin" } ],
+  "bufferViews": [ { "buffer": 0, "byteLength": 4 } ],
+  "images": [ { "uri": "albedo.png" }, { "bufferView": 0, "mimeType": "image/png" } ] })json");
+
+        CHECK(assets::modelImages(path) == std::vector<std::string>{ "albedo.png" });
+        const auto model = assets::importModel(path); // The import reads the buffer, which does not exist
+        REQUIRE_FALSE(model);
+        CHECK(model.error().code == ErrorCode::FileNotFound);
+    }
+
+    TEST_CASE("gives the external images of a .glb from its JSON chunk, leaving out the ones in its binary chunk")
+    {
+        const ScratchFolder folder;
+        const auto bin = std::as_bytes(std::span{ pngBytes }) | std::ranges::to<std::vector>();
+        const auto json = std::format(R"json({{ "asset": {{ "version": "2.0" }},
+  "buffers": [ {{ "byteLength": {0} }} ],
+  "bufferViews": [ {{ "buffer": 0, "byteLength": {0} }} ],
+  "images": [ {{ "uri": "../textures/albedo.png" }}, {{ "bufferView": 0, "mimeType": "image/png" }}, {{ "uri": "normal.png" }} ] }})json",
+            bin.size());
+        const auto path = folder.write("Helmet.GLB", glb(json, bin));
+
+        CHECK(assets::modelImages(path) == std::vector<std::string>{ "../textures/albedo.png", "normal.png" });
+    }
+
+    TEST_CASE("an .obj has none, though its .mtl names textures: its import reads no .mtl")
+    {
+        const ScratchFolder folder;
+        folder.write("crate.mtl", "newmtl wood\nmap_Kd wood.png\nmap_Bump wood_normal.png\n");
+        const auto path = folder.write("crate.obj", "mtllib crate.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nusemtl wood\nf 1//1 2//1 3//1\n");
+
+        const auto images = assets::modelImages(path);
+        REQUIRE(images);
+        CHECK(images->empty());
+        const auto model = assets::importModel(path);
+        REQUIRE(model);
+        CHECK(model->images.empty());
+    }
+
+    TEST_CASE("reports a missing file, an unknown extension and a file it cannot parse")
+    {
+        const ScratchFolder folder;
+        const auto missing = assets::modelImages(folder.path / "missing.gltf");
+        REQUIRE_FALSE(missing);
+        CHECK(missing.error().code == ErrorCode::FileNotFound);
+
+        const auto unknown = assets::modelImages(folder.write("model.xyz", "x"));
+        REQUIRE_FALSE(unknown);
+        CHECK(unknown.error().code == ErrorCode::UnsupportedFormat);
+
+        const auto broken = assets::modelImages(folder.write("broken.gltf", "this is not glTF"));
+        REQUIRE_FALSE(broken);
+        CHECK(broken.error().code == ErrorCode::DecodeFailed);
+
+        // Cut inside its JSON chunk
+        const auto whole = glb(R"({ "asset": { "version": "2.0" } })", {});
+        const auto truncated = assets::modelImages(folder.write("truncated.glb", std::span{ whole }.first(24)));
+        REQUIRE_FALSE(truncated);
+        CHECK(truncated.error().code == ErrorCode::DecodeFailed);
+    }
+}
+
 TEST_SUITE("assets::applyEmbeddedImageSettings")
 {
     // A material with an embedded albedo, an embedded normal map and an external occlusion map.
