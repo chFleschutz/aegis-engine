@@ -16,11 +16,17 @@ export namespace aegis::animation
 ///   Animator's entity, depth first, whose Name is the channel's (node animation). A playing world tags that entity and
 ///   everything below it with DynamicTag. A channel that binds to nothing, or whose keys don't fit it (isValid), is
 ///   left out, with one warning per clip and channel.
-/// - Each update it advances a playing Animator's time by the delta times its speed: wrapped when it loops, else stopped
-///   at the clip's end (or its start, playing backwards). It samples the clip at that time into the bound joints and the
-///   bound entities' Transforms; during a cross-fade it samples the clip it fades from first and blends towards the new
-///   one (lerp, slerp for rotations), by the share of the fade gone. Then it computes every Pose's matrices down the
-///   joint hierarchy, keeping the last ones for motion vectors.
+/// - Each update it starts every Pose from its skeleton's bind pose (see Pose). An Animator whose start waits for its
+///   clip (Animator::startPending) starts once the clip has loaded: a time at the end it plays towards moves to the
+///   other end, so a backwards one-shot plays from the clip's end. It advances a playing Animator's time by
+///   the delta times its speed: wrapped when it loops, else stopped at the clip's end (or its start, playing backwards).
+///   It samples the clip at that time into the bound joints and the bound entities' Transforms; during a cross-fade it
+///   samples the clip it fades from first and blends towards the new one (lerp, slerp for rotations), by the share of
+///   the fade gone. A joint property that only the clip faded from drives fades to its bind value the same way. A fade to
+///   a clip still loading holds the clip it fades from and starts once the new clip has loaded. Then it computes every
+///   Pose's matrices down the joint hierarchy, keeping the last ones for motion vectors.
+/// - While a scene instance below an Animator loads (PendingInstance), it binds the targets that exist and leaves out a
+///   channel that names nothing yet without a warning; the instance's targets join once it is placed.
 /// - Right after, it writes each JointAttachment's Transform from its joint's new matrix (see JointAttachment), parents
 ///   before children, so an attached entity never lags its joint. A playing world tags it and everything below it with
 ///   DynamicTag. A joint the Pose doesn't have, or no Pose at or above the parent, leaves the Transform alone, with one
@@ -31,7 +37,8 @@ export namespace aegis::animation
 ///   It writes node-animated and attached Transforms there too, and marks the static ones dirty when they change, without
 ///   tagging them: the channels and attachments own those fields, so an inspector edit to them is overwritten.
 /// - At begin, a playing world starts each Animator with playOnBegin, unless its state was restored from a save game
-///   (Animator::stateSet).
+///   (Animator::stateSet); an Animator added to a world whose last begin was a playing one's (a paused one's included)
+///   starts the same way as it is added. A world begun in UpdateMode::Edit (the editor's) starts none.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext). A script's animation::play, stop,
 ///       setClip or crossFade writes the Animator and shows from the next update: the system runs before scripts
 ///       (Phase::Update). Entities added below a node-animated entity later aren't tagged, and renaming an entity
@@ -63,6 +70,8 @@ private:
     struct Impl;
 
     void onPoseChanged(entt::registry& registry, entt::entity entity);
+    // Starts an Animator added after a playing world began by its playOnBegin, as onBegin does
+    void onAnimatorAdded(entt::registry& registry, entt::entity entity);
 
     std::unique_ptr<Impl> m_impl;
 };
@@ -70,7 +79,8 @@ private:
 // For scripts: each writes the entity's Animator, which the AnimationSystem reads at its next update, and needs no
 // AnimationSystem itself. Each returns false, doing nothing, for an entity without an Animator.
 
-/// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over
+/// @brief Starts or continues the Animator's clip where it is; one that stopped at its end starts over (at once with a
+///        loaded clip, else once it has loaded)
 auto play(world::Registry& registry, world::Entity entity) -> bool;
 /// @brief Stops the Animator: its pose holds where it is
 auto stop(world::Registry& registry, world::Entity entity) -> bool;

@@ -18,7 +18,9 @@ struct JointTransform
 
 /// @brief An entity's pose of a Skeleton: each joint's local transform and its matrix in the entity's space. Joints are
 ///        data here, not entities: a character adds one entity, and its pose is a dense array in the skeleton's order.
-///        An Animator at or above the entity moves it (AnimationSystem).
+///        An Animator at or above the entity moves it (AnimationSystem). Each update starts the joints from the
+///        skeleton's bind pose before the Animators sample their clips, so a joint no clip drives shows its bind pose,
+///        and so does a Pose that no Animator drives.
 /// @note Only 'skeleton' is saved. The other members are run-time state, never saved: the AnimationSystem sets them to
 ///       the skeleton's bind pose whenever they don't match it (a new world such as the editor's play copy, a changed or
 ///       reloaded skeleton) and recomputes the matrices each update. They are empty while the skeleton isn't loaded.
@@ -46,7 +48,9 @@ struct Animator
     float speed{ 1.0f };
     /// @brief Starts over at the end (or at the start, playing backwards) instead of stopping there
     bool loop{ true };
-    /// @brief Starts playing when the world begins playing
+    /// @brief Starts playing when the world begins playing, or when it is added to a playing world
+    /// @note Read as the Animator is added to a playing world: a script adds it whole
+    ///       (`registry.add<Animator>(entity, Animator{ ... })`), since a value set after adding it comes too late
     bool playOnBegin{ true };
 
     // State fields (saved in save games, not scene files)
@@ -58,8 +62,8 @@ struct Animator
     ///        the flag (AnimationSystem::onSnapshot sets it)
     bool stateSet{ false };
 
-    // Run-time state of a cross-fade (animation::crossFade), never saved: a restored save game shows the clip it
-    // fades to, at once
+    // Run-time state of a start and a cross-fade (animation::crossFade), never saved: a restored save game shows the
+    // clip it fades to, at once, and has no start waiting for its clip
     /// @brief The clip it fades from; none when it isn't fading
     assets::AssetRef<assets::AnimationClip> fadeFrom;
     /// @brief The seconds into 'fadeFrom' it is at
@@ -67,6 +71,9 @@ struct Animator
     /// @brief The seconds of the fade gone and in all
     float fadeElapsed{ 0.0f };
     float fadeDuration{ 0.0f };
+    /// @brief A start (setClip, crossFade, play, playOnBegin) waits for the clip's duration: once the clip has loaded,
+    ///        the AnimationSystem moves a time at the end the Animator plays towards to the other end
+    bool startPending{ false };
 };
 
 /// @brief Makes its entity follow one joint of the nearest Pose at or above its parent, at an offset from the joint: how a

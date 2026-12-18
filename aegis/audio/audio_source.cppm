@@ -6,8 +6,9 @@ import aegis.reflect;
 
 export namespace aegis::audio
 {
-/// @brief A sound an entity plays, from where the entity is. A playing world's AudioSystem starts it on begin
-///        (playOnBegin) or when a script calls audio::play, and follows the entity's GlobalTransform while it plays.
+/// @brief A sound an entity plays, from where the entity is. A playing world's AudioSystem starts it on begin or when it
+///        is added to a playing world (playOnBegin), or when a script calls audio::play, and follows the entity's
+///        GlobalTransform while it plays.
 struct AudioSource
 {
     assets::AssetRef<assets::AudioClip> clip;
