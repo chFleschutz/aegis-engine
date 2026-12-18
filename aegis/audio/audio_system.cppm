@@ -33,8 +33,9 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
     -> std::expected<void, Error>;
 
 /// @brief Plays a world's sounds through the engine's AudioEngine: starts the AudioSource components that play on
-///        begin, follows the playing ones' GlobalTransform once per frame and places the listener on the world's
-///        main camera. Only a playing world makes sound (it doesn't run in UpdateMode::Edit). It ends its sounds when
+///        begin, and those added to the playing world with playOnBegin at its next update (which reads playOnBegin
+///        then), follows the playing ones' GlobalTransform once per frame and places the listener on the world's main
+///        camera. Only a playing world makes sound (it doesn't run in UpdateMode::Edit). It ends its sounds when
 ///        their entity or AudioSource goes, and all of them when the world is reset or destroyed. A source whose clip is
 ///        still pending (a load that finishes later) waits, and starts at the first update that finds the clip ready.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions play, stop,
@@ -85,10 +86,15 @@ private:
     // Starts the waiting sources whose clip is no longer pending.
     void startWaiting(world::Registry& registry);
     void onSourceDestroyed(entt::registry& registry, entt::entity entity);
+    // Queues an AudioSource added after begin for the next update, which starts it by its playOnBegin
+    void onSourceAdded(entt::registry& registry, entt::entity entity);
+    // Starts the AudioSources added since the last update that play on begin.
+    void startAdded(world::Registry& registry);
 
     AudioEngine* m_engine;
     std::vector<EntitySound> m_sounds;    // The AudioSources playing
     std::vector<world::Entity> m_waiting; // The AudioSources played while their clip is pending
+    std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
     std::vector<SoundId> m_oneShots;      // The one-shots started and not yet seen finished
 };
 }

@@ -5,6 +5,7 @@ aegis_add_test(
         aegis-audio
         aegis-asset-library # audio_system.test.cpp reserves clip slots
         aegis-assets-data
+        aegis-core # audio_system.test.cpp captures the log
         aegis-world
 )
 

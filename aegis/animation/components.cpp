@@ -23,7 +23,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("clip", &Animator::clip, { .tooltip = "The animation clip it plays" })
         .field("speed", &Animator::speed, { .step = 0.05, .tooltip = "1 plays the clip at its own speed, negative backwards" })
         .field("loop", &Animator::loop, { .tooltip = "Starts over at the end instead of stopping there" })
-        .field("playOnBegin", &Animator::playOnBegin, { .tooltip = "Starts playing when the world begins playing" })
+        .field("playOnBegin", &Animator::playOnBegin, { .tooltip = "Starts playing when the world begins playing, or when it is added to a playing world" })
         .field("time", &Animator::time, { .unit = "s" })
         .state()
         .field("playing", &Animator::playing)
