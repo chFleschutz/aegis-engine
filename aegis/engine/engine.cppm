@@ -428,11 +428,6 @@ struct CanvasPassSources
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
-/// @brief parseArgs plus Engine::create for a 'main', on the development store with 'importer' (openProjectStore): a
-///        failure is logged and comes back as the exit code to return (exitUsage for a bad command line, exitFailure
-///        when the engine can't start). The shell's options are left to the shell's onStartup.
-[[nodiscard]] auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>;
-
 /// @brief What a launcher flavor puts around the game (launchGame): runGame's, the runtime's, keeps the defaults;
 ///        editor::runGame installs the editor's shell.
 struct LaunchFlavor

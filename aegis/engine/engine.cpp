@@ -263,28 +263,6 @@ auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expec
     return {};
 }
 
-auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
-{
-    auto desc = parseArgs(argc, argv);
-    if (!desc)
-    {
-        log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
-        return std::unexpected{ exitUsage };
-    }
-    if (auto used = useDevelopmentProject(*desc, importer); !used)
-    {
-        log::fatal("{}", describe(used.error()));
-        return std::unexpected{ exitFailure };
-    }
-    auto engine = Engine::create(*desc);
-    if (!engine)
-    {
-        log::fatal("{}", describe(engine.error()));
-        return std::unexpected{ exitFailure };
-    }
-    return std::move(*engine);
-}
-
 void FrameContext::update(world::World& world, world::UpdateMode mode)
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::update: not one of the engine's worlds");
