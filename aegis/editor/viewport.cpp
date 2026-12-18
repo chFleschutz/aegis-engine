@@ -719,8 +719,8 @@ void Viewport::drawStatsOverlay(const EditorContext& editor, const FrameContext&
         std::pair{ "Entities", std::format("{}", summary.entities) },
         std::pair{ "Draw batches", std::format("{}", summary.drawBatches) },
         std::pair{ "Instances", std::format("{}", summary.instances) },
-        // The main view's drawn instances of its drawn and culled ones
-        std::pair{ "Drawn", drawn ? std::format("{} / {}", drawn->drawn, drawn->drawn + drawn->culled) : std::string{ "–" } },
+        // The main view's drawn instances of its drawn, culled and occluded ones: all of the view's unblended instances
+        std::pair{ "Drawn", drawn ? std::format("{} / {}", drawn->drawn, drawn->drawn + drawn->culled + drawn->occluded) : std::string{ "–" } },
     };
     float labelWidth = 0.0f;
     float valueWidth = 0.0f;
