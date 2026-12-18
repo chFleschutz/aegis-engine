@@ -32,8 +32,9 @@ constexpr std::string_view linesViewName{ "Lines" };
 // The frames the shell acts in (its onFrame, which reads the frame before), in order
 constexpr std::uint32_t cameraFrame{ 1 };  // Places the camera, once the first update has placed the mesh
 constexpr std::uint32_t withoutFrame{ 4 }; // Reads the view without lines, then adds the probe line
-constexpr std::uint32_t probeFrame{ 6 };   // Checks the probe line shown beside the mesh and dimmed behind it, then draws the shapes
-constexpr std::uint32_t shapesFrame{ 9 };  // Checks the shapes changed the view
+constexpr std::uint32_t probeFrame{ 6 };   // Checks the probe line shown beside the mesh and dimmed behind it, then turns temporal AA on
+constexpr std::uint32_t jitterFrame{ 9 };  // Checks the probe line again over the jittered depth, then draws the shapes
+constexpr std::uint32_t shapesFrame{ 12 }; // Checks the shapes changed the view
 constexpr std::uint32_t debugLinesFrames{ shapesFrame + 2 };
 
 // The camera stands this many bounding radii from the mesh's center
@@ -121,6 +122,21 @@ struct MeshBounds
     float worldRadius{ 0.0f };
 };
 
+// Turns temporal AA, and with it the jitter of the views' depth, on or off through its pass's settings
+auto setTemporalAa(render_graph::FrameGraph& graph, bool enabled) -> std::expected<void, std::string>
+{
+    for (auto* pass : graph.passes())
+    {
+        const auto settings = pass->settings();
+        if (!settings || settings->type.name != "TemporalAaSettings")
+            continue;
+        if (auto set = settings->type.setText(settings->object, "enabled", enabled ? "true" : "false"); !set)
+            return std::unexpected{ reflect::describe(set.error()) };
+        return {};
+    }
+    return std::unexpected{ "the frame graph has no temporal AA pass" };
+}
+
 auto firstMeshBounds(world::Registry& registry) -> std::optional<MeshBounds>
 {
     for (auto&& [entity, renderer, global] : registry.view<MeshRenderer, GlobalTransform>().each())
@@ -184,8 +200,8 @@ private:
     {
         if (m_frame == 0)
         {
-            // Frames that follow one another must agree where no line draws: no jitter
-            return disableTemporalAa(frame.frameGraph);
+            // Frames that follow one another must agree where no line draws: no jitter until the probe line was checked
+            return setTemporalAa(frame.frameGraph, false);
         }
         if (m_frame == cameraFrame)
             return placeCamera(frame.world);
@@ -204,8 +220,18 @@ private:
             auto pixels = frame.engine.readView(linesViewName);
             if (!pixels)
                 return std::unexpected{ std::move(pixels.error()) };
-            if (auto probed = checkProbe(*pixels); !probed)
+            if (auto probed = checkProbe(*pixels, true); !probed)
                 return probed;
+            // The lines are drawn unjittered; "Depth" now moves by up to a pixel, which debugLineDepthBias absorbs
+            return setTemporalAa(frame.frameGraph, true);
+        }
+        else if (m_frame == jitterFrame)
+        {
+            auto pixels = frame.engine.readView(linesViewName);
+            if (!pixels)
+                return std::unexpected{ std::move(pixels.error()) };
+            if (auto probed = checkProbe(*pixels, false); !probed)
+                return std::unexpected{ std::format("with temporal AA: {}", probed.error()) };
             m_lines.clear();
             m_lines.box(m_bounds.center - math::Float3{ m_bounds.radius }, m_bounds.center + math::Float3{ m_bounds.radius }, m_bounds.transform, boxColor);
             m_lines.sphere(m_bounds.center, m_bounds.radius, m_bounds.transform, sphereColor);
@@ -268,9 +294,9 @@ private:
         return { (ndc.x * 0.5f + 0.5f) * static_cast<float>(debugLinesExtent.x), (ndc.y * 0.5f + 0.5f) * static_cast<float>(debugLinesExtent.y) };
     }
 
-    // Beside the mesh the probe line draws whole; around the mesh's center, behind its front, dimmed: it changes the
-    // pixels, but none to its own pure green.
-    auto checkProbe(const Pixels& with) const -> std::expected<void, std::string>
+    // Beside the mesh the probe line draws whole; around the mesh's center, behind its front, dimmed: none of the pixels
+    // turns its own pure green, and (with 'changes', comparing with the unjittered view without it) some change.
+    auto checkProbe(const Pixels& with, bool changes) const -> std::expected<void, std::string>
     {
         const auto shown = m_right * (m_bounds.worldRadius * probeShown);
         for (const auto side : { -1.0f, 1.0f })
@@ -284,6 +310,8 @@ private:
         const auto hidden = probe(with, m_without, at, hiddenColumns);
         if (hidden.whole)
             return std::unexpected{ std::format("behind the mesh, around ({:.1f}, {:.1f}), the probe line is drawn whole: the depth test did not dim it", at.x, at.y) };
+        if (!changes)
+            return {};
         if (hidden.changed < hiddenChange)
             return std::unexpected{ std::format("behind the mesh, around ({:.1f}, {:.1f}), the probe line does not show (a channel changed by up to {})", at.x, at.y, hidden.changed) };
         std::println("--debug-lines: the probe line is whole beside the mesh and dimmed behind it (a channel changed by up to {} there)", hidden.changed);
@@ -369,7 +397,7 @@ auto runDebugLines(const Options& options) -> int
         std::println(stderr, "--debug-lines: {}", error);
     if (!errors.empty())
         return 1;
-    std::println("--debug-lines: the box, sphere and grid drew over the view, dimmed where the mesh hides them");
+    std::println("--debug-lines: the probe line drew whole beside the mesh and dimmed behind it, with and without temporal AA, and the box, sphere and grid changed the view");
     return 0;
 }
 }
