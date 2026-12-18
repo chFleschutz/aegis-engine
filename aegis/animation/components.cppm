@@ -48,7 +48,9 @@ struct Animator
     float speed{ 1.0f };
     /// @brief Starts over at the end (or at the start, playing backwards) instead of stopping there
     bool loop{ true };
-    /// @brief Starts playing when the world begins playing
+    /// @brief Starts playing when the world begins playing, or when it is added to a playing world
+    /// @note Read as the Animator is added to a playing world: a script adds it whole
+    ///       (`registry.add<Animator>(entity, Animator{ ... })`), since a value set after adding it comes too late
     bool playOnBegin{ true };
 
     // State fields (saved in save games, not scene files)

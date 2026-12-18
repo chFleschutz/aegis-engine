@@ -846,6 +846,70 @@ TEST_SUITE("animation")
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
     }
 
+    TEST_CASE("Animator added to a playing world starts by playOnBegin")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        // A character a script spawns: its Animator added whole, after its Pose
+        const auto spawn = [&](Animator animator) {
+            const auto root = registry.create("Character");
+            registry.add<Pose>(root, Pose{ .skeleton = makeSkeleton() });
+            registry.add<Animator>(root, std::move(animator));
+            return root;
+        };
+
+        SUBCASE("by playOnBegin, unless stopped before the next update")
+        {
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            const auto starting = spawn(Animator{ .clip = walkClip() });
+            const auto waiting = spawn(Animator{ .clip = walkClip(), .playOnBegin = false });
+            const auto stopped = spawn(Animator{ .clip = walkClip() });
+            REQUIRE(animation::stop(registry, stopped));
+            fixture.run(2, 0.25f);
+
+            CHECK(registry.get<Animator>(starting).playing);
+            CHECK(registry.get<Animator>(starting).time == doctest::Approx(0.5f));
+            CHECK(near(fixture.joint(starting, 0).translation, { 1.0f, 0.0f, 1.0f }));
+            for (const auto still : { waiting, stopped })
+            {
+                CHECK_FALSE(registry.get<Animator>(still).playing);
+                CHECK(registry.get<Animator>(still).time == doctest::Approx(0.0f));
+                CHECK(near(fixture.joint(still, 0).translation, { 0.0f, 0.0f, 1.0f }));
+            }
+        }
+        SUBCASE("a backwards one-shot from its clip's end")
+        {
+            fixture.world.begin();
+            fixture.run(1, 0.25f);
+            const auto root = spawn(Animator{ .clip = walkClip(), .speed = -1.0f, .loop = false });
+            fixture.run(1, 0.25f);
+            CHECK(registry.get<Animator>(root).playing);
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(0.75f));
+            CHECK(near(fixture.joint(root, 0).translation, { 1.5f, 0.0f, 1.0f }));
+        }
+        SUBCASE("in a paused play world, advancing once it resumes")
+        {
+            fixture.world.begin();
+            // A paused play world is updated in edit mode
+            fixture.run(1, 0.25f, world::UpdateMode::Edit);
+            const auto root = spawn(Animator{ .clip = walkClip() });
+            fixture.run(1, 0.25f, world::UpdateMode::Edit);
+            CHECK(registry.get<Animator>(root).playing);
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(0.0f));
+            fixture.run(1, 0.25f);
+            CHECK(registry.get<Animator>(root).time == doctest::Approx(0.25f));
+        }
+        SUBCASE("not in a world begun in edit mode")
+        {
+            fixture.world.begin(world::UpdateMode::Edit);
+            fixture.run(1, 0.25f, world::UpdateMode::Edit);
+            const auto root = spawn(Animator{ .clip = walkClip() });
+            fixture.run(2, 0.25f, world::UpdateMode::Edit);
+            CHECK_FALSE(registry.get<Animator>(root).playing);
+        }
+    }
+
     TEST_CASE("JointAttachment follows its joint along a clip with an offset and no frame of lag")
     {
         Fixture fixture;
