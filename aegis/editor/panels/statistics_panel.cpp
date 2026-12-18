@@ -49,7 +49,8 @@ public:
 
 private:
     // Each view's drawn, culled and occluded instances, "–" for a view without a camera this frame. With occlusion
-    // culling on (GPU-driven main views) the three add up to the view's instances; occluded is 0 elsewhere.
+    // culling on (GPU-driven main views) the three add up to the view's unblended instances (blended ones count as
+    // none); occluded is 0 elsewhere.
     static void drawViews(const FrameContext& frame)
     {
         const auto views = viewCounts(frame);
