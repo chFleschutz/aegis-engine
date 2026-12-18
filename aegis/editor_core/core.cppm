@@ -24,6 +24,8 @@
 //   :hierarchy      HierarchyRow: the rows of the hierarchy panel, in sibling order, with the closed nodes' subtrees left out;
 //                   a Shift+click range over them, and the selected roots the actions act on.
 //   :editor_camera  EditorCamera: the viewport's camera (fly, orbit, pan, dolly, focus), never an entity.
+//   :frame_time_history FrameTimeHistory: the last frames' frame, CPU and GPU times and each GPU pass's, for the Profiler
+//                   panel and the status bar.
 //   :material_document MaterialDocuments: the material files the Material panel edits, their parameters' values and
 //                   saved state, and new material files' names.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
@@ -57,6 +59,7 @@ export import :drawers;
 export import :edits;
 export import :error;
 export import :editor_camera;
+export import :frame_time_history;
 export import :full_viewport;
 export import :hierarchy;
 export import :inspector;

@@ -182,11 +182,14 @@ private:
     void updateWorlds(FrameContext& frame);
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
     ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
-    void drawStatusBar(FrameContext& frame);
+    void drawStatusBar();
     /// @brief The CPU time, the GPU time and the frame rate, ending at 'right' on the bar's line, each in a slot of the
     ///        width its widest usual value takes, so neither they nor what is laid out left of them move as they change.
     ///        Returns where they start.
-    auto drawTimings(FrameContext& frame, float right) -> float;
+    auto drawTimings(float right) -> float;
+    /// @brief Adds the last frame's frame, CPU and GPU times and the frame graph's pass times to the history
+    ///        (EditorContext::frameTimes), whether or not a panel shows them.
+    void recordFrameTimes(const FrameContext& frame);
     /// @brief The active entity's name ("No selection" without one), and how many more are selected.
     [[nodiscard]] auto selectionLabel() const -> std::string;
     /// @brief A button per panel that asks for one (Panel::statusButton: Content, Console): its icon, name and counts, lit
@@ -249,7 +252,7 @@ private:
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
     bool m_showTimings{ true };                            // Off with --editor-no-timings
-    RollingAverage<20> m_gpuMs;                            // The frame graph's GPU time, which varies from frame to frame
+    std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
     std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it
     bool m_clipboardSubtrees{ false };                     // Whether it holds subtrees

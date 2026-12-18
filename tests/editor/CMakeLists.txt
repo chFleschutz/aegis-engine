@@ -13,6 +13,7 @@ aegis_add_test(
         editor_camera.test.cpp
         edits.test.cpp
         error.test.cpp
+        frame_time_history.test.cpp
         full_viewport.test.cpp
         hierarchy.test.cpp
         inspector.test.cpp

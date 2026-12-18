@@ -3,6 +3,7 @@ import std;
 import aegis.reflect;
 import aegis.world;
 import :console;
+import :frame_time_history;
 import :material_document;
 import :preferences;
 import :selection;
@@ -59,6 +60,11 @@ public:
 
     [[nodiscard]] auto console() -> ConsoleBuffer& { return m_console; }
     [[nodiscard]] auto console() const -> const ConsoleBuffer& { return m_console; }
+
+    /// @brief The last frames' times, which the shell adds once a frame (the Profiler panel's graph and tables, the status
+    ///        bar's times).
+    [[nodiscard]] auto frameTimes() -> FrameTimeHistory& { return m_frameTimes; }
+    [[nodiscard]] auto frameTimes() const -> const FrameTimeHistory& { return m_frameTimes; }
 
     [[nodiscard]] auto preferences() -> EditorPreferences& { return m_preferences; }
     [[nodiscard]] auto preferences() const -> const EditorPreferences& { return m_preferences; }
@@ -174,6 +180,7 @@ private:
     UndoStack m_undo;
     UndoStack m_editUndo; // The edit world's history while playing
     ConsoleBuffer m_console;
+    FrameTimeHistory m_frameTimes;
     EditorPreferences m_preferences;
     MaterialDocuments m_materials;
     EditedUiDocuments m_uiDocuments;
