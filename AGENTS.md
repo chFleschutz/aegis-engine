@@ -123,10 +123,10 @@ in CI).
 **Known deviations (current state):** `platform::Window` asserts instead of returning an error, and
 `world` and `scripting` assert on misuse that could be recoverable; components, `Profiler` and
 `Engine` sit directly in `aegis`; `engine/` holds several modules (`aegis.engine`, `aegis.game`,
-`aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of partitions, and some of
-its errors are still `std::string`; `editor/` holds `aegis.editor.launch` (the editor flavor's launcher
-call) beside `aegis.editor`; `Window::glfwWindow()` returns a raw `GLFWwindow*` for the ImGui
-backend.
+`aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of partitions, and
+`loadProjectFile` (`aegis.project_file`) still returns a `std::string` error; `editor/` holds
+`aegis.editor.launch` (the editor flavor's launcher call) beside `aegis.editor`; `Window::glfwWindow()`
+returns a raw `GLFWwindow*` for the ImGui backend.
 
 **Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match`, the
 profiler and the job system; any module may import it.

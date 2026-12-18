@@ -321,9 +321,10 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        first.renderViews = currentViews(); // The graph follows the view from the first frame on
         if (m_options.spawn)
         {
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
@@ -483,10 +484,13 @@ public:
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
 
-    // The view's camera replaces the main one once the update has given it its matrices (from the second frame).
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override
+private:
+    // The views of the next frame's graph, from m_frame, m_viewsShown, m_movingCamera and viewCamera(). The view's
+    // camera replaces the main one once the update has given it its matrices (from the second frame).
+    [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
     {
         // --post-process: through the main camera into a view, then onto the target, so the frame graph is rebuilt
         // halfway and the last frame shows whether the settings survived it.
@@ -513,7 +517,6 @@ public:
         return { RenderView{ .camera = viewCamera(), .extent = m_result.view } };
     }
 
-private:
     // The first frame: the edits the options ask for on the scene as the file left it.
     void setUp(world::World& world)
     {
@@ -603,7 +606,7 @@ private:
             return {};
         auto pixels = m_engine->readView(mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         if (m_frame == cameraCutFrame + 1)
         {
             m_afterCut = std::move(*pixels);
@@ -664,7 +667,7 @@ private:
             return {};
         auto pixels = m_engine->readView(mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         const auto* where = arcadeHeld ? "arcade" : "courtyard";
         const float grey = std::log2(render_passes::middleGrey);
         const float ev = exposedLuminance(*pixels, autoExposureSettings.gamma);
@@ -747,8 +750,8 @@ private:
         const auto read = [&](std::string_view view) -> std::expected<std::vector<std::byte>, std::string> {
             auto pixels = m_engine->readView(view);
             if (!pixels)
-                return std::unexpected{ std::format("reading the view '{}' back failed: {}", view, pixels.error()) };
-            return pixels;
+                return std::unexpected{ std::format("reading the view '{}' back failed: {}", view, describe(pixels.error())) };
+            return std::move(*pixels);
         };
         const auto alone = [&](std::string_view view, ViewsShown next) -> std::expected<void, std::string> {
             m_viewsShown = next;
@@ -2139,6 +2142,9 @@ auto runScene(const Options& options) -> int
         .headless = options.headless,
         .frames = options.frames,
         .screenshot = frameFile.string(),
+        // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load
+        // resets the world while they load
+        .waitForStartupAssets = !options.resetDuringLoad,
         .screenshotView = true,
         .gpuDriven = options.gpuDriven,
         .pipelineCache = false,
@@ -2154,38 +2160,25 @@ auto runScene(const Options& options) -> int
         return skipExitCode;
     }
 
-#ifdef AEGIS_TEST_EXAMPLES
-    // The game's types before its scene loads, as the launcher registers them; the game has no world setup to add
-    const auto game = aegis::launch::gameModule();
-    if (game.registerTypes)
-    {
-        auto& types = (*engine)->types();
-        if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
-        {
-            std::println("Registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
-            return exitFailure;
-        }
-    }
-#endif
-
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
-    (*engine)->setShell(std::make_unique<SceneShell>(options, result));
-    const auto scene = (*engine)->assets().find(options.sceneFile);
-    if (!scene)
+    // The game as the launcher starts it, where aegis-test has it (its samples are the project)
+#ifdef AEGIS_TEST_EXAMPLES
+    const auto game = aegis::launch::gameModule();
+    const GameModule* const gameModule = &game;
+#else
+    const GameModule* const gameModule = nullptr;
+#endif
+    const auto started = (*engine)->start({
+        .game = gameModule,
+        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, result); },
+        .scene = options.sceneFile,
+    });
+    if (!started)
     {
-        std::println("'{}' is not in the sample project", options.sceneFile);
+        std::println("{}", describe(started.error()));
         return exitFailure;
     }
-    if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-    {
-        std::println("{}", describe(loaded.error()));
-        return exitFailure;
-    }
-    // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load resets
-    // the world while they load
-    if (!options.resetDuringLoad)
-        (*engine)->waitForAssets();
 
     auto exitCode = (*engine)->run();
     engine->reset(); // The shell has finished with the result

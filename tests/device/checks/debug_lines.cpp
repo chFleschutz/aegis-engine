@@ -169,9 +169,10 @@ public:
     {
     }
 
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override
+    auto onStartup(Engine& /*engine*/, ShellReply& first) -> std::expected<void, EngineError> override
     {
-        return { RenderView{ .name = std::string{ linesViewName }, .camera = m_camera, .extent = debugLinesExtent } };
+        first.renderViews = currentViews();
+        return {};
     }
 
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override
@@ -191,11 +192,17 @@ public:
             }
         }
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
 
     [[nodiscard]] auto checked() const -> bool { return m_checked; }
 
 private:
+    [[nodiscard]] auto currentViews() const -> std::vector<RenderView>
+    {
+        return { RenderView{ .name = std::string{ linesViewName }, .camera = m_camera, .extent = debugLinesExtent } };
+    }
+
     auto step(FrameContext& frame) -> std::expected<void, std::string>
     {
         if (m_frame == 0)
@@ -209,7 +216,7 @@ private:
         {
             auto pixels = frame.engine.readView(linesViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_without = std::move(*pixels);
             // Through the mesh's center across the view: hidden where it passes behind the mesh's front
             const auto reach = m_right * (m_bounds.worldRadius * probeReach);
@@ -219,7 +226,7 @@ private:
         {
             auto pixels = frame.engine.readView(linesViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             if (auto probed = checkProbe(*pixels, true); !probed)
                 return probed;
             // The lines are drawn unjittered; "Depth" now moves by up to a pixel, which debugLineDepthBias absorbs
@@ -229,7 +236,7 @@ private:
         {
             auto pixels = frame.engine.readView(linesViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             if (auto probed = checkProbe(*pixels, false); !probed)
                 return std::unexpected{ std::format("with temporal AA: {}", probed.error()) };
             m_lines.clear();
@@ -242,7 +249,7 @@ private:
         {
             auto pixels = frame.engine.readView(linesViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             if (const auto share = changedShare(*pixels, m_without); share < shapesCoverage)
                 return std::unexpected{ std::format("the box, sphere and grid changed only {:.2f}% of the view's pixels", share * 100.0) };
             m_checked = true;
@@ -344,6 +351,7 @@ auto runDebugLines(const Options& options) -> int
             .headless = true,
             .frames = debugLinesFrames,
             .screenshot = options.screenshot,
+            .waitForStartupAssets = true,
             .screenshotView = true,
             .gpuDriven = options.gpuDriven,
             .pipelineCache = false,
@@ -358,38 +366,31 @@ auto runDebugLines(const Options& options) -> int
             std::println("{}", skipMeshShaders);
             return skipExitCode;
         }
+        // The game as the launcher starts it, where aegis-test has it (its samples are the project), as runScene does
 #ifdef AEGIS_TEST_EXAMPLES
-        // The game's types before its scene loads, as the launcher registers them (as runScene does)
         const auto game = aegis::launch::gameModule();
-        if (game.registerTypes)
-        {
-            auto& types = (*engine)->types();
-            if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
-            {
-                std::println(stderr, "--debug-lines: registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
-                return 1;
-            }
-        }
+        const GameModule* const gameModule = &game;
+#else
+        const GameModule* const gameModule = nullptr;
 #endif
-        auto shell = std::make_unique<DebugLinesShell>(errors);
-        const auto& linesShell = *shell;
-        (*engine)->setShell(std::move(shell));
-
-        const auto scene = (*engine)->assets().find(testSceneFile);
-        if (!scene)
+        const DebugLinesShell* linesShell{ nullptr };
+        const auto started = (*engine)->start({
+            .game = gameModule,
+            .createShell = [&](Engine&) {
+                auto shell = std::make_unique<DebugLinesShell>(errors);
+                linesShell = shell.get();
+                return shell;
+            },
+            .scene = testSceneFile,
+        });
+        if (!started)
         {
-            std::println(stderr, "--debug-lines: '{}' is not in the sample project", testSceneFile);
+            std::println(stderr, "--debug-lines: {}", describe(started.error()));
             return 1;
         }
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-        {
-            std::println(stderr, "--debug-lines: {}", describe(loaded.error()));
-            return 1;
-        }
-        (*engine)->waitForAssets();
         if ((*engine)->run() != exitSuccess)
             errors.push_back("the engine's run failed (see the log)");
-        checked = linesShell.checked();
+        checked = linesShell && linesShell->checked();
     }
     if (errors.empty() && !checked)
         errors.push_back("the run ended before the shapes were checked");
