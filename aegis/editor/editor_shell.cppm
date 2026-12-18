@@ -79,10 +79,6 @@ public:
 
     [[nodiscard]] auto context() -> EditorContext& { return m_context; }
 
-    /// @brief The scene file the launcher loaded into the main world before run(): the document's scene at startup.
-    ///        None (not called) starts with a new scene.
-    void setStartupScene(assets::AssetId scene) { m_startupScene = scene; }
-
 private:
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
@@ -227,7 +223,6 @@ private:
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };
-    std::optional<assets::AssetId> m_startupScene; // setStartupScene's
     CommandPalette m_palette{ m_context, m_actions, m_workspace, [this](std::uint64_t scene) {
                                  m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };

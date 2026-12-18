@@ -49,8 +49,8 @@ struct EngineError
 
 [[nodiscard]] auto describe(const EngineError& error) -> std::string;
 
-/// @brief What a game sees of the engine (the glossary's Game context): the launcher passes the engine as one to the
-///        game's onStartup and setupWorld (GameModule). It grows only when a game needs more.
+/// @brief What a game sees of the engine (the glossary's Game context): the engine passes itself as one to the game's
+///        onStartup and setupWorld (GameModule, Engine::start). It grows only when a game needs more.
 /// @note A game that wants its own passes imports aegis.engine in one file and, from onStartup, casts its context to
 ///       the Engine it is (`static_cast<Engine&>(context)`) to reach the render API (Engine::setGraphBuild).
 class GameContext
@@ -105,20 +105,21 @@ protected:
 
 /// @brief A game as the launcher sees it. AEGIS_GAME_MODULE (`aegis/launch/game_module.h`) defines the one
 ///        function that returns it; the launcher (`<Game>` and `<Game>-Editor`, see aegis_add_game) hands it to runGame
-///        (or, in the editor flavor, editor::runGame).
+///        (or, in the editor flavor, editor::runGame), which starts it in the engine (Engine::start).
 struct GameModule
 {
     /// @brief The game's name, also the window title.
     std::string_view name;
-    /// @brief The scene file the launcher loads after onStartup, by its path in the project; empty for none.
-    ///        --scene replaces it.
+    /// @brief The scene file the engine loads after onStartup (Engine::start), by its path in the project; empty for
+    ///        none. --scene replaces it.
     std::string_view startupScene;
     /// @brief Registers the game's components and scripts in the engine's types; null for none.
     auto (*registerTypes)(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>{ nullptr };
     /// @brief Adds the game's systems to each world, after the engine's; null for none.
     auto (*setupWorld)(GameContext& context, world::World& world) -> void{ nullptr };
-    /// @brief Runs once the engine is created and the types are registered, e.g. to load the first scene;
-    ///        null for none.
+    /// @brief Runs once the engine is created, the types are registered and the shell exists (Engine::start), e.g. to
+    ///        set the game's passes; null for none. An error stops the start: InvalidArguments makes the launcher return
+    ///        exitUsage, any other exitFailure.
     auto (*onStartup)(GameContext& context) -> std::expected<void, EngineError>{ nullptr };
 };
 

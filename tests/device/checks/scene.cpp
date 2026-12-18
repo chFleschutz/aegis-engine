@@ -2139,6 +2139,9 @@ auto runScene(const Options& options) -> int
         .headless = options.headless,
         .frames = options.frames,
         .screenshot = frameFile.string(),
+        // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load
+        // resets the world while they load
+        .waitForStartupAssets = !options.resetDuringLoad,
         .screenshotView = true,
         .gpuDriven = options.gpuDriven,
         .pipelineCache = false,
@@ -2154,38 +2157,25 @@ auto runScene(const Options& options) -> int
         return skipExitCode;
     }
 
-#ifdef AEGIS_TEST_EXAMPLES
-    // The game's types before its scene loads, as the launcher registers them; the game has no world setup to add
-    const auto game = aegis::launch::gameModule();
-    if (game.registerTypes)
-    {
-        auto& types = (*engine)->types();
-        if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
-        {
-            std::println("Registering the {} game's types failed: {}", game.name, reflect::describe(registered.error()));
-            return exitFailure;
-        }
-    }
-#endif
-
     SceneResult result;
     result.slotsBefore = (*engine)->assets().slotCount();
-    (*engine)->setShell(std::make_unique<SceneShell>(options, result));
-    const auto scene = (*engine)->assets().find(options.sceneFile);
-    if (!scene)
+    // The game as the launcher starts it, where aegis-test has it (its samples are the project)
+#ifdef AEGIS_TEST_EXAMPLES
+    const auto game = aegis::launch::gameModule();
+    const GameModule* const gameModule = &game;
+#else
+    const GameModule* const gameModule = nullptr;
+#endif
+    const auto started = (*engine)->start({
+        .game = gameModule,
+        .createShell = [&](Engine&) { return std::make_unique<SceneShell>(options, result); },
+        .scene = options.sceneFile,
+    });
+    if (!started)
     {
-        std::println("'{}' is not in the sample project", options.sceneFile);
+        std::println("{}", describe(started.error()));
         return exitFailure;
     }
-    if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-    {
-        std::println("{}", describe(loaded.error()));
-        return exitFailure;
-    }
-    // Every frame sees the scene's assets, windowed too, so the checks are deterministic; --reset-during-load resets
-    // the world while they load
-    if (!options.resetDuringLoad)
-        (*engine)->waitForAssets();
 
     auto exitCode = (*engine)->run();
     engine->reset(); // The shell has finished with the result

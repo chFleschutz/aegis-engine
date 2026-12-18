@@ -135,6 +135,14 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
         .and_then([&types] { return types.validate(); });
 }
 
+auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>
+{
+    auto registered = game.registerTypes ? game.registerTypes(types) : std::expected<void, reflect::Error>{};
+    if (auto validated = registered.and_then([&types] { return types.validate(); }); !validated)
+        return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the types of {}: {}", game.name, reflect::describe(validated.error()))) };
+    return {};
+}
+
 auto GameShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
 {
     m_engine = &engine;
@@ -261,28 +269,6 @@ auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expec
         return std::unique_ptr<assets::AssetStore>{ std::move(*store) };
     };
     return {};
-}
-
-auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
-{
-    auto desc = parseArgs(argc, argv);
-    if (!desc)
-    {
-        log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
-        return std::unexpected{ exitUsage };
-    }
-    if (auto used = useDevelopmentProject(*desc, importer); !used)
-    {
-        log::fatal("{}", describe(used.error()));
-        return std::unexpected{ exitFailure };
-    }
-    auto engine = Engine::create(*desc);
-    if (!engine)
-    {
-        log::fatal("{}", describe(engine.error()));
-        return std::unexpected{ exitFailure };
-    }
-    return std::move(*engine);
 }
 
 void FrameContext::update(world::World& world, world::UpdateMode mode)
@@ -633,7 +619,8 @@ Engine::~Engine()
     // still exist; the members then go bottom up. A failed create() leaves the later members empty.
     if (m_gpu)
         m_gpu->device->waitIdle();
-    m_shell->onShutdown();
+    if (m_shellStarted)
+        m_shell->onShutdown(); // No shell ends without its start
     m_shell.reset();
     // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
     if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
@@ -645,8 +632,69 @@ auto Engine::useGpuDrivenRendering() const -> bool
     return m_desc.gpuDriven && m_gpu->device->capabilities().meshShaders;
 }
 
+auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
+{
+    assert(!m_started && "Engine::start: runs once, before run()");
+    m_started = true;
+    const auto* game = start.game;
+    // Each step's error keeps its code; what failed goes before its message
+    const auto failed = [](std::string_view what, EngineError error) {
+        error.message = std::format("{}: {}", what, error.message);
+        return std::unexpected{ std::move(error) };
+    };
+
+    if (game)
+    {
+        if (auto registered = registerGameTypes(types(), *game); !registered)
+            return std::unexpected{ std::move(registered.error()) };
+        if (game->setupWorld)
+            setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
+    }
+    setShell(start.createShell ? start.createShell(*this) : nullptr);
+    if (game && game->onStartup)
+    {
+        if (auto started = game->onStartup(*this); !started)
+            return failed(std::format("{} failed to start", game->name), std::move(started.error()));
+    }
+    if (auto loaded = loadStartupScene(start.scene, game); !loaded)
+        return loaded;
+
+    // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
+    if (auto started = m_shell->onStartup(*this); !started)
+        return failed("The shell failed to start", std::move(started.error()));
+    m_shellStarted = true;
+    // And what the shell's onStartup requested
+    if (m_desc.waitForStartupAssets)
+        waitForAssets();
+    return {};
+}
+
+auto Engine::loadStartupScene(std::string_view scene, const GameModule* game) -> std::expected<void, EngineError>
+{
+    // --scene, then the host's, then the game's
+    if (!m_desc.scene.empty())
+        scene = m_desc.scene;
+    else if (scene.empty() && game)
+        scene = game->startupScene;
+    if (scene.empty())
+        return {};
+    const auto id = assets().find(scene);
+    if (!id)
+    {
+        const auto project = game ? std::format("the project of {}", game->name) : std::string{ "the project" };
+        return std::unexpected{ makeError(EngineErrorCode::SceneFailed, std::format("No scene file '{}' in {}", scene, project)) };
+    }
+    if (auto loaded = loadScene(*id); !loaded)
+        return loaded;
+    m_startupScene = *id;
+    return {};
+}
+
 auto Engine::run() -> int
 {
+    assert(m_shellStarted && "Engine::run: start() must have succeeded first");
     const bool headless = this->headless();
     auto* window = m_platform->window.get();
     auto& device = *m_gpu->device;
@@ -654,24 +702,7 @@ auto Engine::run() -> int
     std::uint32_t frames{ 0 };
     int exitCode{ exitSuccess };
 
-    // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
-    if (m_desc.waitForStartupAssets)
-        waitForAssets();
-    if (auto started = m_shell->onStartup(*this); !started)
-    {
-        // A bad shell option is a bad command line
-        if (started.error().code == EngineErrorCode::InvalidArguments)
-        {
-            log::error("{}", describe(started.error()));
-            return exitUsage;
-        }
-        log::fatal("The shell failed to start: {}", describe(started.error()));
-        return exitFailure;
-    }
-    // And what the shell's onStartup requested
-    if (m_desc.waitForStartupAssets)
-        waitForAssets();
-    // Once the game's passes (setGraphBuild) and the shell, with its options, are known.
+    // Once the game's passes (setGraphBuild) and the shell, with its options, are known (start).
     if (auto created = m_presentation->buildGraph(); !created)
     {
         log::fatal("{}", describe(created.error()));
