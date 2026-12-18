@@ -565,31 +565,12 @@ void sortByStableId(world::Registry& registry, std::vector<entt::entity>& entiti
     entities.erase(first, last);
 }
 
-auto parentOf(world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    if (!registry.has<Parent>(entity))
-        return {};
-    const auto parent = registry.get<Parent>(entity).entity;
-    return registry.valid(parent) ? parent : world::Entity{};
-}
-
-// The entity's global transform composed from the Transforms of it and its ancestors, as the TransformSystem will
-// compute it this frame. Their GlobalTransforms may be older: not yet computed at begin (the TransformSystem begins
-// after this system), or a frame behind a script that moved them.
-auto globalOf(world::Registry& registry, world::Entity entity) -> GlobalTransform
-{
-    const auto& transform = registry.get<Transform>(entity);
-    if (const auto parent = parentOf(registry, entity))
-        return world::detail::compose(globalOf(registry, parent), transform);
-    return GlobalTransform{ .matrix = transform.matrix() };
-}
-
 // Writes a global pose into the entity's Transform, in its parent's space when it has one. Keeps the Transform's scale,
 // and its rotation when 'rotation' is none.
 void writePose(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation)
 {
     auto& transform = registry.get<Transform>(entity);
-    const auto parent = parentOf(registry, entity);
+    const auto parent = registry.parent(entity);
     if (!parent)
     {
         transform.location = location;
@@ -597,9 +578,11 @@ void writePose(world::Registry& registry, world::Entity entity, const math::Floa
             transform.rotation = *rotation;
         return;
     }
-    const auto parentGlobal = globalOf(registry, parent);
-    const auto globalRotation = rotation ? *rotation : math::decomposeTRS(world::detail::compose(parentGlobal, transform).matrix).rotation;
-    const auto local = world::detail::toLocal(parentGlobal, math::transformMatrix(location, globalRotation, parentGlobal.scale() * transform.scale));
+    // Read from the Transforms: the GlobalTransforms are not yet computed at begin (the TransformSystem begins after
+    // this system), and a frame behind a script that moved an ancestor
+    const auto parentGlobal = world::globalFromTransforms(registry, parent);
+    const auto globalRotation = rotation ? *rotation : math::decomposeTRS(world::compose(parentGlobal, transform).matrix).rotation;
+    const auto local = world::toLocal(parentGlobal, math::transformMatrix(location, globalRotation, parentGlobal.scale() * transform.scale));
     transform.location = local.location;
     if (rotation)
         transform.rotation = local.rotation;
@@ -864,7 +847,6 @@ struct PhysicsSystem::Impl
     std::vector<ContactPair> touching;    // Sorted: the pairs that sent a ContactBegin and no ContactEnd yet
     MeshShapes meshShapes;                // Kept until the bodies go (removeAll), so a reloaded mesh changes them at begin
     world::Registry* registry{ nullptr }; // The registry of the world it is attached to: where the contact events go
-    bool running{ false };                // Between onBegin and onReset: bodies exist and follow the signals
 
     explicit Impl(CollisionLayers layers) :
         collisionLayers{ std::move(layers) }
@@ -916,11 +898,10 @@ struct PhysicsSystem::Impl
         touching.erase(first, last);
     }
 
-    // The entity's body while the world plays, if it is dynamic: the only kind velocities, forces and impulses move.
+    // The entity's body, if it is dynamic: the only kind velocities, forces and impulses move. Bodies exist only once
+    // the system has begun.
     [[nodiscard]] auto dynamicBody(world::Entity entity) const -> std::optional<JPH::BodyID>
     {
-        if (!running)
-            return std::nullopt;
         const auto found = bodies.find(entity.id());
         if (found == bodies.end() || found->second.motionType != MotionType::Dynamic)
             return std::nullopt;
@@ -1016,7 +997,7 @@ struct PhysicsSystem::Impl
 
         auto* rigidBody = registry.has<RigidBody>(entity) ? &registry.get<RigidBody>(entity) : nullptr;
         const auto motionType = rigidBody ? rigidBody->motionType : MotionType::Static;
-        auto pose = math::decomposeTRS(globalOf(registry, entity).matrix);
+        auto pose = math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix);
         // A restored dynamic body starts from its pose at the last step, not the Transform's blended one
         const bool fromSave = rigidBody && rigidBody->stepPoseSet && motionType == MotionType::Dynamic;
         if (fromSave)
@@ -1129,7 +1110,7 @@ struct PhysicsSystem::Impl
         // A restored character starts from its feet at the last step, not the Transform's blended ones, and its inner
         // body takes its saved ID
         const bool fromSave = controller.stepPoseSet;
-        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(globalOf(registry, entity).matrix).location;
+        const auto feet = fromSave ? controller.stepLocation : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).location;
         auto saved = takePhysicsState(registry, entity, controller.physicsState);
         if (saved)
             settings->mInnerBodyIDOverride = saved->body;
@@ -1331,7 +1312,6 @@ PhysicsSystem::~PhysicsSystem() = default;
 
 void PhysicsSystem::onAttach(world::Registry& registry)
 {
-    registry.setContext<PhysicsSystem>(*this);
     m_impl->registry = &registry;
     registry.onConstruct<Collider>().connect<&PhysicsSystem::onBodyChanged>(this);
     registry.onConstruct<RigidBody>().connect<&PhysicsSystem::onBodyChanged>(this);
@@ -1344,7 +1324,6 @@ void PhysicsSystem::onAttach(world::Registry& registry)
 void PhysicsSystem::onDetach(world::Registry& registry)
 {
     m_impl->removeAll();
-    m_impl->running = false;
     m_impl->registry = nullptr;
     registry.onConstruct<Collider>().disconnect(this);
     registry.onConstruct<RigidBody>().disconnect(this);
@@ -1352,8 +1331,6 @@ void PhysicsSystem::onDetach(world::Registry& registry)
     registry.onDestroy<Collider>().disconnect(this);
     registry.onConstruct<CharacterController>().disconnect(this);
     registry.onDestroy<CharacterController>().disconnect(this);
-    if (registry.context<PhysicsSystem>() == this)
-        registry.eraseContext<PhysicsSystem>();
 }
 
 void PhysicsSystem::onBegin(world::Registry& registry)
@@ -1375,12 +1352,11 @@ void PhysicsSystem::onBegin(world::Registry& registry)
         log::warn("{} entities have a RigidBody and no Collider: they have no body until they get one", bodiesWithoutCollider);
 
     m_impl->physics.OptimizeBroadPhase();
-    m_impl->running = true;
 }
 
 void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     m_impl->clearSnapshotted(registry);
     m_impl->applyPending(registry);
@@ -1390,7 +1366,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
     {
         if (body.motionType != MotionType::Kinematic)
             continue;
-        const auto pose = math::decomposeTRS(globalOf(registry, world::Entity{ entity }).matrix);
+        const auto pose = math::decomposeTRS(world::globalFromTransforms(registry, world::Entity{ entity }).matrix);
         bodyInterface.MoveKinematic(body.id, toJoltPosition(pose.location), toJolt(pose.rotation), stepSeconds);
     }
 
@@ -1419,7 +1395,7 @@ void PhysicsSystem::onFixedUpdate(world::Registry& registry, float stepSeconds)
 
 void PhysicsSystem::onUpdate(world::Registry& registry, float)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     const float alpha = registry.time().alpha;
     for (const auto& [id, body] : m_impl->bodies)
@@ -1434,7 +1410,7 @@ void PhysicsSystem::onUpdate(world::Registry& registry, float)
 
 void PhysicsSystem::onSnapshot(world::Registry& registry)
 {
-    if (!m_impl->running)
+    if (!begun())
         return;
     const auto& physics = m_impl->physics;
     const auto& bodyInterface = physics.GetBodyInterface();
@@ -1472,22 +1448,6 @@ void PhysicsSystem::onSnapshot(world::Registry& registry)
     }
 }
 
-void PhysicsSystem::onReset(world::Registry&)
-{
-    m_impl->removeAll();
-    m_impl->running = false;
-}
-
-auto PhysicsSystem::gravity() const -> math::Float3
-{
-    return fromJolt(JPH::RVec3{ m_impl->physics.GetGravity() });
-}
-
-void PhysicsSystem::setGravity(const math::Float3& gravity)
-{
-    m_impl->physics.SetGravity(toJolt(gravity));
-}
-
 auto PhysicsSystem::bodyCount() const -> std::size_t
 {
     return m_impl->bodies.size();
@@ -1508,9 +1468,22 @@ auto PhysicsSystem::collisionLayers() const -> const CollisionLayers&
     return m_impl->collisionLayers;
 }
 
-auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers) const
+struct SystemAccess
+{
+    // The simulation of the registry's PhysicsSystem, or null without one
+    static auto impl(const world::Registry& registry) -> PhysicsSystem::Impl*
+    {
+        const auto* system = registry.context<PhysicsSystem>();
+        return system ? system->m_impl.get() : nullptr;
+    }
+};
+
+auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
     -> std::optional<RayHit>
 {
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return std::nullopt;
     const float directionLength = math::length(direction);
     if (!(directionLength > 0.0f) || !(maxDistance > 0.0f))
         return std::nullopt;
@@ -1520,10 +1493,10 @@ auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& dire
     JPH::RayCastResult result;
     const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
-    if (!m_impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, filter))
+    if (!impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, filter))
         return std::nullopt;
 
-    const JPH::BodyLockRead lock{ m_impl->physics.GetBodyLockInterface(), result.mBodyID };
+    const JPH::BodyLockRead lock{ impl->physics.GetBodyLockInterface(), result.mBodyID };
     if (!lock.Succeeded())
         return std::nullopt;
     const auto& body = lock.GetBody();
@@ -1536,161 +1509,119 @@ auto PhysicsSystem::raycast(const math::Float3& origin, const math::Float3& dire
     };
 }
 
-auto PhysicsSystem::overlapSphere(const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) const -> std::vector<world::Entity>
+auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<world::Entity>
 {
-    if (!(radius > 0.0f))
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl || !(radius > 0.0f))
         return {};
     JPH::SphereShape sphere{ radius };
     sphere.SetEmbedded(); // On the stack: no reference may delete it
-    return overlappingEntities(m_impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), ignore, layers);
-}
-
-auto PhysicsSystem::overlapBox(const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
-    LayerMask layers) const -> std::vector<world::Entity>
-{
-    if (!(halfExtents.x > 0.0f && halfExtents.y > 0.0f && halfExtents.z > 0.0f))
-        return {};
-    const float convexRadius = std::min({ JPH::cDefaultConvexRadius, halfExtents.x, halfExtents.y, halfExtents.z });
-    JPH::BoxShape box{ toJolt(halfExtents), convexRadius };
-    box.SetEmbedded();
-    return overlappingEntities(m_impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
-}
-
-auto PhysicsSystem::linearVelocity(world::Entity entity) const -> std::optional<math::Float3>
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (!id)
-        return std::nullopt;
-    return fromJolt(JPH::RVec3{ m_impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
-}
-
-auto PhysicsSystem::angularVelocity(world::Entity entity) const -> std::optional<math::Float3>
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (!id)
-        return std::nullopt;
-    return fromJolt(JPH::RVec3{ m_impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
-}
-
-auto PhysicsSystem::setLinearVelocity(world::Entity entity, const math::Float3& velocity) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
-    return id.has_value();
-}
-
-auto PhysicsSystem::setAngularVelocity(world::Entity entity, const math::Float3& velocity) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().SetAngularVelocity(*id, toJolt(velocity)); // Wakes the body
-    return id.has_value();
-}
-
-auto PhysicsSystem::addForce(world::Entity entity, const math::Float3& force) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().AddForce(*id, toJolt(force), JPH::EActivation::Activate);
-    return id.has_value();
-}
-
-auto PhysicsSystem::addTorque(world::Entity entity, const math::Float3& torque) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().AddTorque(*id, toJolt(torque), JPH::EActivation::Activate);
-    return id.has_value();
-}
-
-auto PhysicsSystem::addImpulse(world::Entity entity, const math::Float3& impulse) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse)); // Wakes the body
-    return id.has_value();
-}
-
-auto PhysicsSystem::addImpulseAt(world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
-{
-    const auto id = m_impl->dynamicBody(entity);
-    if (id)
-        m_impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
-    return id.has_value();
-}
-
-auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
-    -> std::optional<RayHit>
-{
-    const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->raycast(origin, direction, maxDistance, ignore, layers) : std::nullopt;
-}
-
-auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<world::Entity>
-{
-    const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->overlapSphere(center, radius, ignore, layers) : std::vector<world::Entity>{};
+    return overlappingEntities(impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(center)), ignore, layers);
 }
 
 auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation, world::Entity ignore,
     LayerMask layers) -> std::vector<world::Entity>
 {
-    const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->overlapBox(center, halfExtents, rotation, ignore, layers) : std::vector<world::Entity>{};
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl || !(halfExtents.x > 0.0f && halfExtents.y > 0.0f && halfExtents.z > 0.0f))
+        return {};
+    const float convexRadius = std::min({ JPH::cDefaultConvexRadius, halfExtents.x, halfExtents.y, halfExtents.z });
+    JPH::BoxShape box{ toJolt(halfExtents), convexRadius };
+    box.SetEmbedded();
+    return overlappingEntities(impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
 }
 
 auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
 {
-    const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->linearVelocity(entity) : std::nullopt;
+    const auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!id)
+        return std::nullopt;
+    return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
 }
 
 auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
 {
-    const auto* system = registry.context<PhysicsSystem>();
-    return system ? system->angularVelocity(entity) : std::nullopt;
+    const auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!id)
+        return std::nullopt;
+    return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetAngularVelocity(*id) });
 }
 
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->setLinearVelocity(entity, velocity);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
+    return id.has_value();
 }
 
 auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->setAngularVelocity(entity, velocity);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().SetAngularVelocity(*id, toJolt(velocity)); // Wakes the body
+    return id.has_value();
 }
 
 auto addForce(world::Registry& registry, world::Entity entity, const math::Float3& force) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->addForce(entity, force);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().AddForce(*id, toJolt(force), JPH::EActivation::Activate);
+    return id.has_value();
 }
 
 auto addTorque(world::Registry& registry, world::Entity entity, const math::Float3& torque) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->addTorque(entity, torque);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().AddTorque(*id, toJolt(torque), JPH::EActivation::Activate);
+    return id.has_value();
 }
 
 auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->addImpulse(entity, impulse);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse)); // Wakes the body
+    return id.has_value();
 }
 
 auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool
 {
-    auto* system = registry.context<PhysicsSystem>();
-    return system && system->addImpulseAt(entity, impulse, point);
+    auto* impl = SystemAccess::impl(registry);
+    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (id)
+        impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
+    return id.has_value();
+}
+
+auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return std::nullopt;
+    return fromJolt(JPH::RVec3{ impl->physics.GetGravity() });
+}
+
+auto setGravity(world::Registry& registry, const math::Float3& gravity) -> bool
+{
+    auto* impl = SystemAccess::impl(registry);
+    if (impl)
+        impl->physics.SetGravity(toJolt(gravity));
+    return impl != nullptr;
 }
 
 void PhysicsSystem::onBodyChanged(entt::registry&, entt::entity entity)
 {
-    if (m_impl->running)
+    if (begun())
         m_impl->pending.push_back(entity);
 }
 
@@ -1703,7 +1634,7 @@ void PhysicsSystem::onColliderDestroyed(entt::registry&, entt::entity entity)
 void PhysicsSystem::onCharacterDestroyed(entt::registry&, entt::entity entity)
 {
     m_impl->removeCharacter(entity);
-    if (m_impl->running)
+    if (begun())
         m_impl->pending.push_back(entity); // Its Collider, if any, makes a body now
 }
 }

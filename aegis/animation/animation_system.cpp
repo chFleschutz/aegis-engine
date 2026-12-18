@@ -32,31 +32,6 @@ struct Binding
     std::vector<Target> targets;
 };
 
-// The entity's parent, or a null Entity for a root
-auto parentOf(const world::Registry& registry, world::Entity entity) -> world::Entity
-{
-    const auto parent = registry.get<Parent>(entity).entity;
-    return registry.valid(parent) ? parent : world::Entity{};
-}
-
-// Calls 'visit' for 'root' and every entity below it, depth first, parents before their children
-template<typename Visit>
-void forEachInSubtree(const world::Registry& registry, world::Entity root, Visit&& visit)
-{
-    std::vector<world::Entity> stack{ root };
-    while (!stack.empty())
-    {
-        const auto entity = stack.back();
-        stack.pop_back();
-        visit(entity);
-        // Push the children last to first, so the first is visited next
-        std::vector<world::Entity> children;
-        for (auto child = registry.get<Children>(entity).first; child; child = registry.get<Siblings>(child).next)
-            children.push_back(child);
-        stack.insert(stack.end(), children.rbegin(), children.rend());
-    }
-}
-
 // After the animation changed an entity's Transform from 'before': a playing world tags it and everything below it
 // dynamic (checked each time, so one changed in edit mode, a paused play world's, is tagged once it plays); edit mode
 // instead marks a static entity dirty when its Transform changed (a scene file would save the tag).
@@ -66,10 +41,11 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
     {
         if (!registry.has<DynamicTag>(entity))
         {
-            forEachInSubtree(registry, entity, [&](world::Entity below) {
+            for (const auto below : registry.subtree(entity))
+            {
                 if (!registry.has<DynamicTag>(below))
                     registry.add<DynamicTag>(below);
-            });
+            }
         }
         return;
     }
@@ -77,6 +53,13 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
     const bool changed = before.location != transform.location || before.rotation != transform.rotation || before.scale != transform.scale;
     if (changed && !registry.has<DynamicTag>(entity))
         registry.markStaticDirty(entity);
+}
+
+// Whether the Animator's entity or one below it holds a scene instance still loading (PendingInstance), whose
+// entities its clips' channels may name
+auto waitsForInstance(const world::Registry& registry, world::Entity animator) -> bool
+{
+    return std::ranges::any_of(registry.subtree(animator), [&](world::Entity entity) { return registry.has<PendingInstance>(entity); });
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
@@ -147,7 +130,8 @@ struct AnimationSystem::Impl
         pose.previousMatrices = pose.matrices;
     }
 
-    // Composes each joint's matrix down the hierarchy; a parent's index is always lower than its child's
+    // Composes each joint's matrix down the hierarchy, through each joint's parent offset; a parent's index is always
+    // lower than its child's
     static void computeMatrices(Pose& pose)
     {
         const auto& joints = pose.builtFor->joints;
@@ -157,7 +141,7 @@ struct AnimationSystem::Impl
             const auto& local = pose.joints[index];
             const auto matrix = math::transformMatrix(local.translation, local.rotation, local.scale);
             const auto parent = joints[index].parent;
-            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * matrix : matrix;
+            pose.matrices[index] = parent && *parent < index ? pose.matrices[*parent] * joints[index].parentOffset * matrix : matrix;
         }
     }
 
@@ -171,12 +155,13 @@ struct AnimationSystem::Impl
 
         std::vector<world::Entity> poses;
         std::vector<world::Entity> below;
-        forEachInSubtree(registry, animator, [&](world::Entity entity) {
+        for (const auto entity : registry.subtree(animator))
+        {
             if (registry.has<Pose>(entity) && registry.get<Pose>(entity).builtFor)
                 poses.push_back(entity);
             if (entity != animator)
                 below.push_back(entity);
-        });
+        }
 
         const auto& channels = binding.clip->channels;
         for (std::uint32_t index = 0; index < channels.size(); ++index)
@@ -203,6 +188,12 @@ struct AnimationSystem::Impl
             if (node == below.end())
             {
                 warnOnce(*binding.clip, channel, "names no joint or entity below its Animator");
+                continue;
+            }
+            // Its JointAttachment rewrites its Transform after sampling, in the same update
+            if (registry.has<JointAttachment>(*node))
+            {
+                warnOnce(*binding.clip, channel, "drives an entity that follows a joint, which overrides it");
                 continue;
             }
             binding.targets.push_back(Target{ .channel = index, .entity = node->id(), .joint = NODE });
@@ -255,7 +246,7 @@ struct AnimationSystem::Impl
         {
             const world::Entity entity{ id };
             std::size_t depth = 0;
-            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+            for (auto above = registry.parent(entity); above; above = registry.parent(above))
                 ++depth;
             attached.emplace_back(depth, entity);
         }
@@ -267,7 +258,7 @@ struct AnimationSystem::Impl
             // The nearest Pose at or above the parent, and the parent's matrix in that Pose entity's space
             world::Entity poseEntity;
             auto parentInPose = math::Float4x4::identity();
-            for (auto above = parentOf(registry, entity); above; above = parentOf(registry, above))
+            for (auto above = registry.parent(entity); above; above = registry.parent(above))
             {
                 if (registry.has<Pose>(above))
                 {
@@ -297,7 +288,7 @@ struct AnimationSystem::Impl
             const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
             auto& transform = registry.get<Transform>(entity);
             const auto before = transform;
-            transform = world::detail::toLocal(GlobalTransform{ .matrix = parentInPose }, pose.matrices[index] * offset);
+            transform = world::toLocal(GlobalTransform{ .matrix = parentInPose }, pose.matrices[index] * offset);
             moved(registry, entity, before, edit);
         }
     }
@@ -312,8 +303,6 @@ AnimationSystem::~AnimationSystem() = default;
 
 void AnimationSystem::onAttach(world::Registry& registry)
 {
-    registry.setContext<AnimationSystem>(*this);
-    m_registry = &registry;
     registry.onConstruct<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
     registry.onDestroy<Pose>().connect<&AnimationSystem::onPoseChanged>(this);
 }
@@ -323,9 +312,6 @@ void AnimationSystem::onDetach(world::Registry& registry)
     registry.onConstruct<Pose>().disconnect(this);
     registry.onDestroy<Pose>().disconnect(this);
     m_impl->bound.clear();
-    m_registry = nullptr;
-    if (registry.context<AnimationSystem>() == this)
-        registry.eraseContext<AnimationSystem>();
 }
 
 void AnimationSystem::onPoseChanged(entt::registry&, entt::entity)
@@ -370,11 +356,24 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
 
         auto& bound = impl.bound[id];
         const bool stale = bound.hierarchyVersion != registry.hierarchyVersion() || bound.poseVersion != impl.poseVersion;
-        if (stale || bound.current.clip != clip)
-            bound.current = impl.bind(registry, entity, clip);
-        if (stale || bound.fadeFrom.clip != fadeFrom)
-            bound.fadeFrom = impl.bind(registry, entity, fadeFrom);
-        bound.hierarchyVersion = registry.hierarchyVersion();
+        const bool rebindCurrent = stale || bound.current.clip != clip;
+        const bool rebindFadeFrom = stale || bound.fadeFrom.clip != fadeFrom;
+        if ((rebindCurrent || rebindFadeFrom) && waitsForInstance(registry, entity))
+        {
+            // Its channels' targets arrive with the instance: bind nothing, warn about nothing, and bind again next
+            // update (the registry's hierarchy version is never 0 once an entity exists)
+            bound.current = Binding{ .clip = clip, .targets = {} };
+            bound.fadeFrom = Binding{ .clip = fadeFrom, .targets = {} };
+            bound.hierarchyVersion = 0;
+        }
+        else
+        {
+            if (rebindCurrent)
+                bound.current = impl.bind(registry, entity, clip);
+            if (rebindFadeFrom)
+                bound.fadeFrom = impl.bind(registry, entity, fadeFrom);
+            bound.hierarchyVersion = registry.hierarchyVersion();
+        }
         bound.poseVersion = impl.poseVersion;
 
         if (!edit && animator.playing)
@@ -435,11 +434,11 @@ void AnimationSystem::onSnapshot(world::Registry& registry)
         animator.stateSet = true;
 }
 
-auto AnimationSystem::play(world::Entity entity) -> bool
+auto play(world::Registry& registry, world::Entity entity) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     if (!animator.playing && !animator.loop)
     {
         // One that stopped at the end it plays towards starts over
@@ -453,19 +452,19 @@ auto AnimationSystem::play(world::Entity entity) -> bool
     return true;
 }
 
-auto AnimationSystem::stop(world::Entity entity) -> bool
+auto stop(world::Registry& registry, world::Entity entity) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    m_registry->get<Animator>(entity).playing = false;
+    registry.get<Animator>(entity).playing = false;
     return true;
 }
 
-auto AnimationSystem::setClip(world::Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
+auto setClip(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     animator.clip = std::move(clip);
     animator.time = 0.0f;
     animator.fadeFrom = {};
@@ -475,15 +474,15 @@ auto AnimationSystem::setClip(world::Entity entity, assets::AssetRef<AnimationCl
     return true;
 }
 
-auto AnimationSystem::crossFade(world::Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
+auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef<AnimationClip> clip, float seconds) -> bool
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Animator>(entity))
+    if (!registry.valid(entity) || !registry.has<Animator>(entity))
         return false;
-    auto& animator = m_registry->get<Animator>(entity);
+    auto& animator = registry.get<Animator>(entity);
     if (!animator.clip || !(seconds > 0.0f))
     {
-        setClip(entity, std::move(clip));
-        return play(entity);
+        setClip(registry, entity, std::move(clip));
+        return play(registry, entity);
     }
     animator.fadeFrom = std::move(animator.clip);
     animator.fadeFromTime = animator.time;
@@ -495,11 +494,11 @@ auto AnimationSystem::crossFade(world::Entity entity, assets::AssetRef<Animation
     return true;
 }
 
-auto AnimationSystem::jointMatrix(world::Entity entity, std::string_view joint) const -> std::optional<math::Float4x4>
+auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>
 {
-    if (!m_registry || !m_registry->valid(entity) || !m_registry->has<Pose>(entity))
+    if (!registry.valid(entity) || !registry.has<Pose>(entity))
         return std::nullopt;
-    const auto& pose = m_registry->get<Pose>(entity);
+    const auto& pose = registry.get<Pose>(entity);
     if (!pose.builtFor)
         return std::nullopt;
     const auto& joints = pose.builtFor->joints;
