@@ -39,6 +39,7 @@ enum class EngineErrorCode
     ProjectFailed,
     AudioFailed,
     SaveGameFailed,
+    ScreenshotFailed,
 };
 
 struct EngineError

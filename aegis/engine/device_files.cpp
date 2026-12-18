@@ -69,13 +69,24 @@ auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& f
     }
 }
 
-auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
+auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, EngineError>
 {
+    const auto failed = [](std::string_view step, const rhi::Error& cause) {
+        return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to {}: {}", step, rhi::describe(cause))) };
+    };
+
     // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
     const auto state = view ? rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment) : rhi::ResourceState::colorAttachment;
     const std::size_t texelSize{ view ? 4 * sizeof(std::uint16_t) : 4 };
     const auto byteSize = std::size_t{ extent.x } * extent.y * texelSize;
 
+    auto pool = device.createCommandPool({ .name = "ScreenshotReadback", .queueFamily = device.graphicsQueue().family() });
+    if (!pool)
+        return failed("create the readback's command pool", pool.error());
+    auto cmd = device.createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
+    if (!cmd)
+        return failed("create the readback's command buffer", cmd.error());
+    // Created last, so that only the submit's failure has it to free
     auto readback = device.createBuffer({
         .name = "ScreenshotReadback",
         .size = byteSize,
@@ -83,14 +94,7 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
         .memory = rhi::MemoryUsage::CpuRead,
     });
     if (!readback)
-        return std::unexpected{ "failed to create the readback buffer" };
-
-    auto pool = device.createCommandPool({ .name = "ScreenshotReadback", .queueFamily = device.graphicsQueue().family() });
-    if (!pool)
-        return std::unexpected{ "failed to create the command pool" };
-    auto cmd = device.createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
-    if (!cmd)
-        return std::unexpected{ "failed to create the command buffer" };
+        return failed("create the readback buffer", readback.error());
 
     // The image goes back to the state it was in, so the next frame's barriers still hold.
     const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
@@ -101,7 +105,10 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
     cmd->end();
     auto submitted = device.graphicsQueue().submit(*cmd);
     if (!submitted)
-        return std::unexpected{ "failed to submit the readback" };
+    {
+        device.free(*readback);
+        return failed("submit the readback", submitted.error());
+    }
     device.graphicsQueue().wait(*submitted);
 
     std::vector<std::byte> pixels(byteSize);
@@ -120,12 +127,12 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
     return pixels;
 }
 
-auto writePng(const std::filesystem::path& path, rhi::Extent2D extent, std::span<const std::byte> pixels) -> std::expected<void, std::string>
+auto writePng(const std::filesystem::path& path, rhi::Extent2D extent, std::span<const std::byte> pixels) -> std::expected<void, EngineError>
 {
     constexpr int channels{ 4 };
     if (!stbi_write_png(path.string().c_str(), static_cast<int>(extent.x), static_cast<int>(extent.y), channels, pixels.data(),
             static_cast<int>(extent.x) * channels))
-        return std::unexpected{ std::format("failed to write '{}'", path.string()) };
+        return std::unexpected{ makeError(EngineErrorCode::ScreenshotFailed, std::format("Failed to write the PNG '{}'", path.string())) };
     return {};
 }
 }

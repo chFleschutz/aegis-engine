@@ -603,7 +603,7 @@ private:
             return {};
         auto pixels = m_engine->readView(mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         if (m_frame == cameraCutFrame + 1)
         {
             m_afterCut = std::move(*pixels);
@@ -664,7 +664,7 @@ private:
             return {};
         auto pixels = m_engine->readView(mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         const auto* where = arcadeHeld ? "arcade" : "courtyard";
         const float grey = std::log2(render_passes::middleGrey);
         const float ev = exposedLuminance(*pixels, autoExposureSettings.gamma);
@@ -747,8 +747,8 @@ private:
         const auto read = [&](std::string_view view) -> std::expected<std::vector<std::byte>, std::string> {
             auto pixels = m_engine->readView(view);
             if (!pixels)
-                return std::unexpected{ std::format("reading the view '{}' back failed: {}", view, pixels.error()) };
-            return pixels;
+                return std::unexpected{ std::format("reading the view '{}' back failed: {}", view, describe(pixels.error())) };
+            return std::move(*pixels);
         };
         const auto alone = [&](std::string_view view, ViewsShown next) -> std::expected<void, std::string> {
             m_viewsShown = next;

@@ -627,11 +627,15 @@ public:
 
     /// @brief The last frame's image of the view 'name' (FrameContext::views) as RGBA8 rows, its "Final" rounded,
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
-    [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>;
+    /// @return EngineErrorCode::InvalidArguments if this engine has no renderer or renders no view 'name';
+    ///         DeviceFailed if the readback fails.
+    [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, EngineError>;
     /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
     ///        the first, which has none to read yet; headless only.
-    [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, std::string>;
+    /// @return EngineErrorCode::InvalidArguments if this engine has no renderer or its target isn't the headless RGBA8
+    ///         one; DeviceFailed if the readback fails.
+    [[nodiscard]] auto readFrame() -> std::expected<std::vector<std::byte>, EngineError>;
 
     /// @brief The project folder (AppDesc::project); empty for the samples.
     [[nodiscard]] auto project() const -> const std::filesystem::path& { return m_desc.project; }
@@ -758,7 +762,7 @@ private:
     ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
     ///        their entities.
     void takePublishedAssets();
-    auto saveScreenshot() -> std::expected<void, std::string>;
+    auto saveScreenshot() -> std::expected<void, EngineError>;
 
     /// @brief Longest frame time the scene and scripts see.
     static constexpr float MAX_FRAME_DELTA_SEC{ 0.1f };

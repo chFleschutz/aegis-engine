@@ -742,7 +742,7 @@ auto Engine::run() -> int
     {
         if (auto saved = saveScreenshot(); !saved)
         {
-            log::error("Failed to save the screenshot: {}", saved.error());
+            log::error("Failed to save the screenshot: {}", describe(saved.error()));
             exitCode = exitFailure;
         }
     }
@@ -1173,37 +1173,39 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
     return scene;
 }
 
-auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>
+auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::byte>, EngineError>
 {
+    if (!m_gpu || !m_gpu->renderer || !m_presentation)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading a view needs the renderer") };
     const auto& targets = m_presentation->views();
     const auto view = std::ranges::find(targets, name, &ViewTarget::name);
     if (view == targets.end())
-        return std::unexpected{ std::format("the frame graph renders no view '{}'", name) };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("The frame graph renders no view '{}'", name)) };
     m_gpu->device->waitIdle();
     return readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
 }
 
-auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
+auto Engine::readFrame() -> std::expected<std::vector<std::byte>, EngineError>
 {
     if (!m_gpu || !m_gpu->renderer)
-        return std::unexpected{ "reading the frame needs the renderer" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading the frame needs the renderer") };
     const auto& renderer = *m_gpu->renderer;
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
-        return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading the frame needs the headless RGBA8 target") };
     m_gpu->device->waitIdle();
     return readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
 }
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
 // AppDesc::screenshotView each view's target, and writes it as PNG. The device is idle.
-auto Engine::saveScreenshot() -> std::expected<void, std::string>
+auto Engine::saveScreenshot() -> std::expected<void, EngineError>
 {
     // The target's format also decides the view's encoding (PostProcessingPass): RGBA8 gets it gamma encoded.
     const auto& renderer = *m_gpu->renderer;
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
-        return std::unexpected{ "screenshots need the headless RGBA8 target" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Screenshots need the headless RGBA8 target") };
 
-    const auto write = [](const std::filesystem::path& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, std::string> {
+    const auto write = [](const std::filesystem::path& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, EngineError> {
         if (auto written = writePng(path, extent, pixels); !written)
             return written;
         log::info("Screenshot saved: {}", path.string());

@@ -190,7 +190,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_beforePress = std::move(*pixels);
             const auto* press = tree->find("Panel/Press");
             const auto* count = tree->find<ui::Label>("Panel/Count");
@@ -219,7 +219,7 @@ private:
                     count ? count->text() : std::string{ "(none)" }) };
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             const Image counted{ &*pixels, uiExtent };
             const Image before{ &m_beforePress, uiExtent };
             if (const auto share = changedShare(counted, before, m_countRect); share < countCoverage)
@@ -229,7 +229,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_shown = std::move(*pixels);
             const auto* title = tree->find("Panel/Title");
             const auto* press = tree->find("Panel/Press");
@@ -243,7 +243,7 @@ private:
         {
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             m_hidden = std::move(*pixels);
             if (auto checked = checkShown(); !checked)
                 return checked;
@@ -279,7 +279,7 @@ private:
                 return std::unexpected{ "after the document field changed, the tree is not the other document's" };
             auto pixels = frame.engine.readView(uiViewName);
             if (!pixels)
-                return std::unexpected{ std::move(pixels.error()) };
+                return std::unexpected{ describe(pixels.error()) };
             const Image switched{ &*pixels, uiExtent };
             const Image hidden{ &m_hidden, uiExtent };
             const auto& banner = tree->find("Banner")->rect();

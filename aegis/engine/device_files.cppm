@@ -4,6 +4,7 @@
 module aegis.engine:device_files;
 
 import std;
+import aegis.game;
 import aegis.rhi;
 
 namespace aegis
@@ -22,10 +23,12 @@ auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& f
 
 /// @brief Reads 'image' back as RGBA8: the offscreen target, or with 'view' a view's "Final" (RGBA16F, rounded).
 ///        The device is idle.
+/// @return EngineErrorCode::DeviceFailed, naming the step and the device's cause, if a step of the copy fails.
 [[nodiscard]] auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, bool view)
-    -> std::expected<std::vector<std::byte>, std::string>;
+    -> std::expected<std::vector<std::byte>, EngineError>;
 
 /// @brief Writes 'pixels', RGBA8 rows of 'extent', to 'path' as PNG. Logs nothing.
+/// @return EngineErrorCode::ScreenshotFailed, naming the path, if the file can't be written.
 [[nodiscard]] auto writePng(const std::filesystem::path& path, rhi::Extent2D extent, std::span<const std::byte> pixels)
-    -> std::expected<void, std::string>;
+    -> std::expected<void, EngineError>;
 }
