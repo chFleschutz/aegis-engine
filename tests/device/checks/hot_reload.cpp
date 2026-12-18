@@ -329,9 +329,10 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
+        first.renderViews = currentViews();
         // Counts the warnings that name B or the texture, next to stderr
         m_sink = log::addSink([this](const log::Message& message) {
             if (message.level == log::Level::Warn && message.text.contains(meshB.toString()))
@@ -356,13 +357,14 @@ public:
         if (auto stepped = step(frame); !stepped)
             m_errors.push_back(stepped.error());
         ++m_frame;
+        frame.reply.renderViews = currentViews();
     }
-
-    [[nodiscard]] auto renderViews() const -> std::vector<RenderView> override { return { RenderView{ .extent = sceneExtent } }; }
 
     [[nodiscard]] auto counts() const -> const std::vector<std::string>& { return m_counts; }
 
 private:
+    [[nodiscard]] static auto currentViews() -> std::vector<RenderView> { return { RenderView{ .extent = sceneExtent } }; }
+
     auto step(FrameContext& frame) -> std::expected<void, std::string>
     {
         if (m_frame == partRemoveFrame || m_frame == partRestoreFrame)
@@ -374,7 +376,7 @@ private:
 
         auto pixels = m_engine->readView(render_passes::names::mainView);
         if (!pixels)
-            return std::unexpected{ std::format("reading the view back failed: {}", pixels.error()) };
+            return std::unexpected{ std::format("reading the view back failed: {}", describe(pixels.error())) };
         const auto redPixels = colourPixels(*pixels, red);
         const auto bluePixels = colourPixels(*pixels, blue);
         const auto checkerPixels = colourPixels(*pixels, magenta);
@@ -584,6 +586,7 @@ auto runHotReload(const Options& options) -> int
             .headless = true,
             .frames = std::max(options.frames, lastFrame + 1),
             .screenshot = options.screenshot,
+            .waitForStartupAssets = true,
             .screenshotView = true,
             .gpuDriven = options.gpuDriven,
             .pipelineCache = false,
@@ -597,15 +600,17 @@ auto runHotReload(const Options& options) -> int
             return skipExitCode;
         }
 
-        auto shell = std::make_unique<HotReloadShell>(content, errors);
-        const auto* hotReload = shell.get();
-        (*engine)->setShell(std::move(shell));
-        const auto scene = (*engine)->assets().find(sceneFile);
-        if (!scene)
-            return fail(std::format("'{}' is not in the temporary project", sceneFile));
-        if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-            return fail(describe(loaded.error()));
-        (*engine)->waitForAssets();
+        const HotReloadShell* hotReload = nullptr; // The engine owns it
+        const auto started = (*engine)->start({
+            .createShell = [&](Engine&) {
+                auto shell = std::make_unique<HotReloadShell>(content, errors);
+                hotReload = shell.get();
+                return shell;
+            },
+            .scene = sceneFile,
+        });
+        if (!started)
+            return fail(describe(started.error()));
         if ((*engine)->run() != exitSuccess)
             return fail("the run failed (see the errors above)");
         counts = hotReload->counts();

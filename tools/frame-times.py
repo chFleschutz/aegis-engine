@@ -6,7 +6,7 @@ took over 4x the median (the bar #549 measured against). Then each phase's media
 the slow frames, each with the phase that took the most of it. A frame's time is its `interval_us`,
 from its start to the next frame's start; the phases add up to it.
 
-The phases, as `Engine::run` marks them: `events` the window's events and input, `shell` the
+The phases, as `Engine::frame` marks them: `events` the window's events and input, `shell` the
 shell's UI (`runShell`), `worlds` the asset library's update and `updateWorlds`, `flush`
 `Device::flushUploads`, `prepare` the frame scene and `FrameGraph::prepare`, and `render` the rest:
 recording, submitting and waiting for the next frame.

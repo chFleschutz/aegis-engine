@@ -29,6 +29,20 @@ auto planViews(std::span<const ViewTarget> targets) -> render_passes::ViewPlan
         mainViews.push_back({ .name = target.name, .extent = target.extent });
     return render_passes::ViewPlan::create({ .views = std::move(mainViews), .shadows = true });
 }
+
+// The targets of the shell's 'views', each at least 1x1; empty names are mainView's. A name used twice or with a '/' fails.
+auto viewTargets(const std::vector<RenderView>& views) -> std::expected<std::vector<ViewTarget>, EngineError>
+{
+    std::vector<ViewTarget> targets;
+    for (const auto& view : views)
+    {
+        auto name = view.name.empty() ? std::string{ render_passes::names::mainView } : view.name;
+        if (name.contains('/') || std::ranges::contains(targets, name, &ViewTarget::name))
+            return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("The shell's view name '{}' is used twice or has a '/'", name)) };
+        targets.push_back({ .name = std::move(name), .extent = { std::max(view.extent.x, 1u), std::max(view.extent.y, 1u) } });
+    }
+    return targets;
+}
 }
 
 // Image views the UI shows, registered with the backend. A registration no frame asked for during the frames in flight
@@ -207,7 +221,15 @@ void Presentation::releaseTextures(std::span<const rhi::ImageViewHandle> views)
     m_textures->release(views);
 }
 
-auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
+auto Presentation::buildGraph(const std::vector<RenderView>& views) -> std::expected<void, EngineError>
+{
+    auto targets = viewTargets(views);
+    if (!targets)
+        return std::unexpected{ std::move(targets.error()) };
+    return build(std::move(*targets));
+}
+
+auto Presentation::build(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
 {
     m_views = std::move(views);
     m_viewPlan = planViews(m_views);
@@ -243,14 +265,10 @@ auto Presentation::buildGraph(std::vector<ViewTarget> views) -> std::expected<vo
 
 auto Presentation::followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>
 {
-    std::vector<ViewTarget> wanted;
-    for (const auto& view : views)
-    {
-        auto name = view.name.empty() ? std::string{ render_passes::names::mainView } : view.name;
-        if (name.contains('/') || std::ranges::contains(wanted, name, &ViewTarget::name))
-            return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("The shell's view name '{}' is used twice or has a '/'", name)) };
-        wanted.push_back({ .name = std::move(name), .extent = { std::max(view.extent.x, 1u), std::max(view.extent.y, 1u) } });
-    }
+    auto targets = viewTargets(views);
+    if (!targets)
+        return std::unexpected{ std::move(targets.error()) };
+    auto& wanted = *targets;
     const bool sameViews = std::ranges::equal(wanted, m_views, {}, &ViewTarget::name, &ViewTarget::name);
     if (sameViews && std::ranges::equal(wanted, m_views, {}, &ViewTarget::extent, &ViewTarget::extent))
         return {};
@@ -259,7 +277,7 @@ auto Presentation::followViews(const std::vector<RenderView>& views) -> std::exp
     m_device->waitIdle();
     releaseTextures();
     if (!sameViews)
-        return buildGraph(std::move(wanted));
+        return build(std::move(wanted));
     // The same views, some at a new extent: only their textures are recreated.
     for (std::size_t i = 0; i < wanted.size(); ++i)
     {

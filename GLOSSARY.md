@@ -248,7 +248,7 @@ A game's code as the launcher sees it: a `GameModule`, defined once with `AEGIS_
 _Avoid_: game plugin, game DLL
 
 **Game context**:
-What a game's code sees of the engine: a `GameContext`, which the engine implements and the launcher hands to the game module's `onStartup` and `setupWorld`. It names no render type, so a game rebuilds only when what it sees changes.
+What a game's code sees of the engine: a `GameContext`, which the engine implements and hands to the game module's `onStartup` and `setupWorld` (`Engine::start`). It names no render type, so a game rebuilds only when what it sees changes.
 _Avoid_: engine handle, game API
 
 **Flavor**:
@@ -286,6 +286,10 @@ _Avoid_: primary selection, lead entity
 
 **Safe point**:
 The moment in each frame when the shell runs: input has been read, and no world is being updated or rendered.
+
+**Shell reply**:
+What the shell tells the engine about one frame: which worlds update and which one renders, who receives input, where the game's cursor is, which canvases show and which views render. The shell gives one each frame, at the safe point.
+_Avoid_: frame decision, frame plan (the view plan is the frame graph's views)
 
 **Input action**:
 A named button a game reads instead of a key ("Jump"): down while any of its inputs (keys, mouse buttons, gamepad buttons or axes) is.

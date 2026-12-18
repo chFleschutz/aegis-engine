@@ -3,9 +3,6 @@ module;
 #include <cassert>
 #include <cstdlib>
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb/stb_image_write.h>
-
 module aegis.engine;
 
 import std;
@@ -19,6 +16,8 @@ import aegis.scripting;
 import aegis.ui;
 import aegis.ui.render;
 import :canvas_frames;
+import :device_files;
+import :frame_timer;
 
 namespace aegis
 {
@@ -70,32 +69,8 @@ private:
     Engine& m_engine;
 };
 
-constexpr std::uint32_t DEFAULT_HEADLESS_FRAMES{ 600 };
-
-// parseArgs's options, for helpText
-constexpr std::array ENGINE_OPTIONS{
-    OptionHelp{ "--help", "Print this help and exit." },
-    OptionHelp{ "--headless", "Render offscreen, with no window, input or UI. The run stops by itself,\nafter 600 frames unless --frames says otherwise." },
-    OptionHelp{ "--frames <n>", "Render <n> frames, then exit." },
-    OptionHelp{ "--screenshot <png>", "Save the last frame as PNG. Needs --headless." },
-    OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
-    OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
-    OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
-    OptionHelp{ "--project <dir>", "The project folder the assets come from. Defaults to project/ next to\nthe executable, then the game's folder in the source tree." },
-    OptionHelp{ "--scene <path>", "The scene file to start with, by its path in the project's content/\nfolder. Defaults to the game's own." },
-    OptionHelp{ "--dump-asset <id>", "Print the import cache entry of the asset with this ID (16 hex digits)\nand exit." },
-};
 // Fixed, so a headless run does not depend on the machine; one fixed step of the worlds per frame
 constexpr float HEADLESS_FRAME_DELTA_SEC{ world::FixedStep::DEFAULT_STEP_SEC };
-
-auto parseCount(std::string_view option, std::string_view value) -> std::expected<std::uint32_t, EngineError>
-{
-    std::uint32_t count{ 0 };
-    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
-    if (error != std::errc{} || end != value.data() + value.size() || count == 0)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a positive integer, got '{}'", option, value)) };
-    return count;
-}
 
 // The asset library's environment baker: Ibl's pipelines, shared by the copies of the function.
 auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, std::string>
@@ -127,69 +102,6 @@ auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 #else
     return paths::cache() / "pipelines";
 #endif
-}
-
-// The device's pipeline cache file in 'folder', named after the device that was picked
-auto pipelineCachePath(const rhi::Device& device, const std::filesystem::path& folder) -> std::filesystem::path
-{
-    return folder / device.pipelineCacheName();
-}
-
-// Gives the device the pipeline cache an earlier run stored. A missing file is a first run; an unreadable one warns.
-// Either way the cache stays empty.
-auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder) -> void
-{
-    const auto path = pipelineCachePath(device, folder);
-    std::error_code error;
-    if (!std::filesystem::exists(path, error) && !error)
-        return;
-
-    std::vector<std::byte> data;
-    std::ifstream file{ path, std::ios::binary };
-    if (!error)
-    {
-        const auto size = std::filesystem::file_size(path, error);
-        if (!error)
-            data.resize(size);
-    }
-    if (error || !file || !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
-    {
-        log::warn("Could not read the pipeline cache {}; pipelines compile without it", path.string());
-        return;
-    }
-    device.loadPipelineCache(data);
-}
-
-// Stores the device's pipeline cache for the next run. Written to a temporary file of this run's own first, so a run
-// that reads it meanwhile, runs that end together (parallel tests share paths::cache()) or a write cut short never
-// leave a half or mixed file under the real name. A failure warns and carries on.
-auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void
-{
-    const auto data = device.pipelineCacheData();
-    if (!data)
-    {
-        log::warn("Could not read the pipeline cache from the device: {}", rhi::describe(data.error()));
-        return;
-    }
-
-    const auto path = pipelineCachePath(device, folder);
-    auto temporary = path;
-    temporary += std::format(".{:08x}.tmp", std::random_device{}());
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    {
-        std::ofstream file{ temporary, std::ios::binary | std::ios::trunc };
-        file.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size()));
-        if (!file)
-            error = std::make_error_code(std::errc::io_error);
-    }
-    if (!error)
-        std::filesystem::rename(temporary, path, error);
-    if (error)
-    {
-        log::warn("Could not write the pipeline cache {}: {}", path.string(), error.message());
-        std::filesystem::remove(temporary, error);
-    }
 }
 }
 
@@ -223,125 +135,23 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
         .and_then([&types] { return types.validate(); });
 }
 
-auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
+auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> std::expected<void, EngineError>
 {
-    AppDesc desc;
-    for (std::size_t i = 1; i < args.size(); ++i)
-    {
-        const std::string_view arg{ args[i] };
-        const auto hasValue = i + 1 < args.size();
-        const auto takesValue = arg == "--screenshot" || arg == "--frame-times" || arg == "--project" || arg == "--scene" ||
-                                arg == "--dump-asset" || arg == "--frames" || arg == "--width" || arg == "--height";
-        if (takesValue && !hasValue)
-            return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a value", arg)) };
-
-        if (arg == "--help")
-        {
-            desc.help = true;
-        }
-        else if (arg == "--headless")
-        {
-            desc.headless = true;
-        }
-        else if (arg == "--screenshot")
-        {
-            desc.screenshot = args[++i];
-        }
-        else if (arg == "--frame-times")
-        {
-            desc.frameTimes = args[++i]; // argv is in the native narrow encoding, as path expects
-        }
-        else if (arg == "--project")
-        {
-            desc.project = args[++i]; // argv is in the native narrow encoding, as path expects
-        }
-        else if (arg == "--scene")
-        {
-            desc.scene = args[++i];
-        }
-        else if (arg == "--dump-asset")
-        {
-            desc.dumpAsset = args[++i];
-        }
-        else if (arg == "--frames" || arg == "--width" || arg == "--height")
-        {
-            const auto count = parseCount(arg, args[++i]);
-            if (!count)
-                return std::unexpected{ count.error() };
-            auto& target = arg == "--frames" ? desc.frames : arg == "--width" ? desc.width
-                                                                              : desc.height;
-            target = *count;
-        }
-        else if (arg.starts_with("--") && arg.size() > 2)
-        {
-            // The shell's: it validates them in onStartup
-            auto& option = desc.shellOptions.emplace_back(ShellOption{ .name = std::string{ arg } });
-            if (hasValue && !std::string_view{ args[i + 1] }.starts_with("--"))
-                option.value = args[++i];
-        }
-        else
-        {
-            return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("Unknown argument '{}'", arg)) };
-        }
-    }
-
-    if (!desc.screenshot.empty() && !desc.headless)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "--screenshot needs --headless") };
-    // Headless has no window to close, so it always stops by itself.
-    if (desc.headless && desc.frames == 0)
-        desc.frames = DEFAULT_HEADLESS_FRAMES;
-    // A headless run (a test, a screenshot) renders the startup scene whole from its first frame, so its frames repeat
-    desc.waitForStartupAssets = desc.headless;
-    return desc;
+    auto registered = game.registerTypes ? game.registerTypes(types) : std::expected<void, reflect::Error>{};
+    if (auto validated = registered.and_then([&types] { return types.validate(); }); !validated)
+        return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the types of {}: {}", game.name, reflect::describe(validated.error()))) };
+    return {};
 }
 
-auto parseArgs(int argc, char** argv) -> std::expected<AppDesc, EngineError>
+auto GameShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
 {
-    const std::vector<const char*> args(argv, argv + argc);
-    return parseArgs(std::span<const char* const>{ args });
-}
-
-auto helpText(std::string_view program, std::string_view overview, std::span<const OptionHelp> shellOptions) -> std::string
-{
-    std::vector<OptionHelp> options{ std::from_range, ENGINE_OPTIONS };
-    options.append_range(shellOptions);
-    std::ranges::sort(options, {}, &OptionHelp::name);
-    const auto width = std::ranges::max(options | std::views::transform([](const OptionHelp& option) { return option.name.size(); }));
-
-    auto text = std::format("OVERVIEW: {}\n\nUSAGE: {} [options]\n\nOPTIONS:\n", overview, program);
-    for (const auto& option : options)
-    {
-        // "  --name   - first line", the description's further lines under its first
-        auto lines = option.description | std::views::split('\n');
-        auto line = lines.begin();
-        std::format_to(std::back_inserter(text), "  {:<{}} - {}\n", option.name, width, std::string_view{ *line });
-        for (++line; line != lines.end(); ++line)
-            std::format_to(std::back_inserter(text), "  {:<{}}   {}\n", "", width, std::string_view{ *line });
-    }
-    return text;
-}
-
-auto tryHelp(std::string_view program) -> std::string
-{
-    return std::format("Try '{} --help'.", program);
-}
-
-auto rejectShellOptions(std::span<const ShellOption> options) -> std::expected<void, EngineError>
-{
-    if (options.empty())
-        return {};
-    return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("Unknown option '{}'", options.front().name)) };
-}
-
-auto GameShell::onStartup(Engine& engine) -> std::expected<void, EngineError>
-{
-    m_engine = &engine;
     return rejectShellOptions(engine.desc().shellOptions);
 }
 
-auto GameShell::gameCursor() const -> std::optional<math::Float2>
+void GameShell::onFrame(FrameContext& frame)
 {
-    return m_engine ? m_engine->windowCursor() : std::nullopt;
+    frame.update(frame.world, world::UpdateMode::Play);
+    frame.reply.gameCursor = frame.engine.windowCursor();
 }
 
 namespace
@@ -461,33 +271,11 @@ auto useCookedPak(AppDesc& desc, const std::filesystem::path& pak) -> std::expec
     return {};
 }
 
-auto createEngine(int argc, char** argv, const assets::Importer* importer) -> std::expected<std::unique_ptr<Engine>, int>
-{
-    auto desc = parseArgs(argc, argv);
-    if (!desc)
-    {
-        log::error("{}. {}", describe(desc.error()), tryHelp(argc > 0 ? argv[0] : "app"));
-        return std::unexpected{ exitUsage };
-    }
-    if (auto used = useDevelopmentProject(*desc, importer); !used)
-    {
-        log::fatal("{}", describe(used.error()));
-        return std::unexpected{ exitFailure };
-    }
-    auto engine = Engine::create(*desc);
-    if (!engine)
-    {
-        log::fatal("{}", describe(engine.error()));
-        return std::unexpected{ exitFailure };
-    }
-    return std::move(*engine);
-}
-
 void FrameContext::update(world::World& world, world::UpdateMode mode)
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::update: not one of the engine's worlds");
-    auto& updates = engine.m_updates;
-    if (const auto found = std::ranges::find(updates, &world, &Engine::WorldUpdate::world); found != updates.end())
+    auto& updates = reply.updates;
+    if (const auto found = std::ranges::find(updates, &world, &ShellReply::WorldUpdate::world); found != updates.end())
         found->mode = mode;
     else
         updates.push_back({ .world = &world, .mode = mode });
@@ -496,7 +284,7 @@ void FrameContext::update(world::World& world, world::UpdateMode mode)
 void FrameContext::render(world::World& world)
 {
     assert(engine.m_worlds.contains(world) && "FrameContext::render: not one of the engine's worlds");
-    engine.m_renderRequest = &world;
+    reply.render = &world;
 }
 
 auto FrameContext::instances(const world::World& world) const -> const render_passes::InstanceStore&
@@ -678,9 +466,12 @@ auto Engine::createWorld() -> world::World&
 void Engine::destroyWorld(world::World& world)
 {
     assert(&world != m_mainWorld && "Engine::destroyWorld: the main world is never destroyed");
-    std::erase_if(m_updates, [&world](const WorldUpdate& update) { return update.world == &world; });
-    if (m_renderRequest == &world)
-        m_renderRequest = nullptr;
+    for (auto* reply : { &m_reply, &m_lastReply })
+    {
+        std::erase_if(reply->updates, [&world](const ShellReply::WorldUpdate& update) { return update.world == &world; });
+        if (reply->render == &world)
+            reply->render = nullptr;
+    }
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
     if (m_saveGames)
@@ -831,65 +622,12 @@ Engine::~Engine()
     // still exist; the members then go bottom up. A failed create() leaves the later members empty.
     if (m_gpu)
         m_gpu->device->waitIdle();
-    m_shell->onShutdown();
+    if (m_shellStarted)
+        m_shell->onShutdown(); // No shell ends without its start
     m_shell.reset();
     // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
     if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
         savePipelineCache(*m_gpu->device, folder);
-}
-
-auto Engine::FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::unique_ptr<FrameTimer>, EngineError>
-{
-    auto timer = std::make_unique<FrameTimer>();
-    timer->file.open(path, std::ios::out | std::ios::trunc | std::ios::binary);
-    if (!timer->file)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--frame-times: can't create '{}'", path.string())) };
-    timer->rows.reserve(ROWS_SIZE);
-    timer->rows = "frame,interval_us,events_us,shell_us,worlds_us,flush_us,prepare_us,render_us\n";
-    return timer;
-}
-
-auto Engine::FrameTimer::begin(Clock::time_point start) -> void
-{
-    if (pending)
-        write(start);
-    pending = false;
-    marks[std::to_underlying(Mark::Begin)] = start;
-}
-
-auto Engine::FrameTimer::rendered(std::uint32_t index) -> void
-{
-    frame = index;
-    pending = true;
-}
-
-auto Engine::FrameTimer::finish() -> void
-{
-    if (pending)
-        write(Clock::now());
-    pending = false;
-    file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
-    rows.clear();
-    file.flush();
-    if (!file)
-        log::warn("Failed to write the frame times; the file may be incomplete");
-}
-
-auto Engine::FrameTimer::write(Clock::time_point end) -> void
-{
-    const auto us = [](Clock::time_point from, Clock::time_point to) {
-        return std::chrono::duration_cast<std::chrono::microseconds>(to - from).count();
-    };
-    const auto at = [this](Mark mark) { return marks[std::to_underlying(mark)]; };
-    std::format_to(std::back_inserter(rows), "{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end), us(at(Mark::Begin), at(Mark::Events)),
-        us(at(Mark::Events), at(Mark::Shell)), us(at(Mark::Shell), at(Mark::Worlds)), us(at(Mark::Worlds), at(Mark::Flush)),
-        us(at(Mark::Flush), at(Mark::Prepare)), us(at(Mark::Prepare), end));
-    // The file is written once the rows fill the reserved memory: every few thousand frames, never a flush
-    if (rows.size() + MAX_ROW_SIZE > ROWS_SIZE)
-    {
-        file.write(rows.data(), static_cast<std::streamsize>(rows.size()));
-        rows.clear();
-    }
 }
 
 auto Engine::useGpuDrivenRendering() const -> bool
@@ -897,35 +635,80 @@ auto Engine::useGpuDrivenRendering() const -> bool
     return m_desc.gpuDriven && m_gpu->device->capabilities().meshShaders;
 }
 
-auto Engine::run() -> int
+auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
 {
-    const bool headless = this->headless();
-    auto* window = m_platform->window.get();
-    auto& device = *m_gpu->device;
-    auto& renderer = *m_gpu->renderer;
-    auto* timer = m_frameTimer.get();
-    std::uint32_t frames{ 0 };
-    int exitCode{ exitSuccess };
+    assert(!m_started && "Engine::start: runs once, before run()");
+    m_started = true;
+    const auto* game = start.game;
+    // Each step's error keeps its code; what failed goes before its message
+    const auto failed = [](std::string_view what, EngineError error) {
+        error.message = std::format("{}: {}", what, error.message);
+        return std::unexpected{ std::move(error) };
+    };
+
+    if (game)
+    {
+        if (auto registered = registerGameTypes(types(), *game); !registered)
+            return std::unexpected{ std::move(registered.error()) };
+        if (game->setupWorld)
+            setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
+    }
+    setShell(start.createShell ? start.createShell(*this) : nullptr);
+    if (game && game->onStartup)
+    {
+        if (auto started = game->onStartup(*this); !started)
+            return failed(std::format("{} failed to start", game->name), std::move(started.error()));
+    }
+    if (auto loaded = loadStartupScene(start.scene, game); !loaded)
+        return loaded;
 
     // The startup scene whole before the shell starts, so its options see every entity (--editor-select)
     if (m_desc.waitForStartupAssets)
         waitForAssets();
-    if (auto started = m_shell->onStartup(*this); !started)
-    {
-        // A bad shell option is a bad command line
-        if (started.error().code == EngineErrorCode::InvalidArguments)
-        {
-            log::error("{}", describe(started.error()));
-            return exitUsage;
-        }
-        log::fatal("The shell failed to start: {}", describe(started.error()));
-        return exitFailure;
-    }
+    // The first frame's last reply, which run() builds the frame graph for
+    if (auto started = m_shell->onStartup(*this, m_lastReply); !started)
+        return failed("The shell failed to start", std::move(started.error()));
+    m_shellStarted = true;
     // And what the shell's onStartup requested
     if (m_desc.waitForStartupAssets)
         waitForAssets();
-    // Once the game's passes (setGraphBuild) and the shell, with its options, are known.
-    if (auto created = m_presentation->buildGraph(); !created)
+    return {};
+}
+
+auto Engine::loadStartupScene(std::string_view scene, const GameModule* game) -> std::expected<void, EngineError>
+{
+    // --scene, then the host's, then the game's
+    if (!m_desc.scene.empty())
+        scene = m_desc.scene;
+    else if (scene.empty() && game)
+        scene = game->startupScene;
+    if (scene.empty())
+        return {};
+    const auto id = assets().find(scene);
+    if (!id)
+    {
+        const auto project = game ? std::format("the project of {}", game->name) : std::string{ "the project" };
+        return std::unexpected{ makeError(EngineErrorCode::SceneFailed, std::format("No scene file '{}' in {}", scene, project)) };
+    }
+    if (auto loaded = loadScene(*id); !loaded)
+        return loaded;
+    m_startupScene = *id;
+    return {};
+}
+
+auto Engine::run() -> int
+{
+    assert(m_shellStarted && "Engine::run: start() must have succeeded first");
+    const bool headless = this->headless();
+    auto* window = m_platform->window.get();
+    auto& device = *m_gpu->device;
+    auto* timer = m_frameTimer.get();
+    std::uint32_t frames{ 0 };
+    int exitCode{ exitSuccess };
+
+    // Once the game's passes (setGraphBuild) and the shell, with its options, are known (start), for the views the
+    // shell's onStartup asked for, which the first frame follows.
+    if (auto created = m_presentation->buildGraph(m_lastReply.renderViews); !created)
     {
         log::fatal("{}", describe(created.error()));
         return exitFailure;
@@ -942,148 +725,15 @@ auto Engine::run() -> int
         if (timer)
             timer->begin(currentFrameBegin);
 
-        if (!headless)
-        {
-            window->update();
-            if (window->isMinimized())
-            {
-                window->waitEvents();
-                resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
-                continue;
-            }
-            if (window->wasResized() || renderer.needsResize())
-            {
-                if (!resize())
-                {
-                    exitCode = exitFailure;
-                    break;
-                }
-            }
-
-            // The shell decides what the game doesn't see, from the UI it built last frame.
-            captureInput();
-            m_platform->input->update();
-        }
-        // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
-        const float frameTimeSec = m_clock.tick(currentFrameBegin);
-        // The graph follows the views the shell's UI asked for last frame, before this frame's UI shows their textures.
-        if (auto followed = m_presentation->followViews(m_shell->renderViews()); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Events);
-        // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
-        // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
-        // shell also picks the worlds that update and the one that renders.
-        runLoadRequests();
-        runShell(frameTimeSec);
-        if (timer)
-            timer->mark(FrameTimer::Mark::Shell);
-        // A shortcut the shell ran this frame keeps its key from the game's update too.
-        if (!headless)
-            captureInput();
-        // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
-        const auto views = m_shell->renderViews();
-        updateCameraAspect(views);
-        // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
-        // from those scripts in the same update (captureInput, through CanvasInput::routed).
-        prepareCanvasInput(views);
-        // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
-        // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
-        // static set.
-        m_assets->update();
-        takePublishedAssets();
-        // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
-        // derive from them (camera matrices included). In edit mode only the derived ones run.
-        updateWorlds(currentFrameBegin);
-        if (timer)
-            timer->mark(FrameTimer::Mark::Worlds);
-        // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
-        m_platform->audio->advance(frameTimeSec);
-
-        // Rendering: uploads queued this frame (or while loading) go first, on the same queue.
-        if (auto flushed = device.flushUploads(); !flushed)
-        {
-            log::fatal("Failed to flush uploads: {}", rhi::describe(flushed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Flush);
-        // The passes draw one world's instances, camera, lights and sky as its last update left them.
-        auto& shown = m_renderRequest ? *m_renderRequest : world();
-        auto& instances = m_worlds.instances(shown);
-        // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
-        if (&shown != m_lastRendered)
-        {
-            instances.markAllDirty();
-            m_lastRendered = &shown;
-        }
-        m_worlds.sync(shown);
-        const auto scene = frameScene(shown, instances, views);
-        // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
-        if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
-        if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
-        {
-            log::fatal("{}", describe(followed.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // The passes read it until the end of this frame's iteration.
-        const auto boundScene = m_presentation->frameScene().bind(scene);
-        // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
-        // input reads its layout; the canvas passes draw them
-        const auto* gameView = gameViewTarget(views);
-        const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
-        const auto& canvases = m_canvasFrames->build(shown.registry(), m_shell->shownCanvases(), m_presentation->viewPlan(), gameViewName, renderer.extent(),
-            contentScale());
-        const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
-        // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
-        // lights) is created before it; failing that ends the run, as a failed frame does.
-        auto& frameGraph = m_presentation->frameGraph();
-        if (auto prepared = frameGraph.prepare(); !prepared)
-        {
-            log::fatal("Failed to prepare a frame: {}", render_graph::describe(prepared.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        if (timer)
-            timer->mark(FrameTimer::Mark::Prepare);
-        std::expected<void, render_graph::Error> materials;
-        auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& frame) {
-            m_lastFrameIndex = frame.frameIndex;
-            materials = instances.updateMaterials(device, frame.frameIndex, FRAMES_IN_FLIGHT);
-            if (materials)
-                materials = instances.updateSkinning(device, frame.frameIndex, FRAMES_IN_FLIGHT);
-            if (!materials)
-                return; // Nothing drawn: the run ends below
-            frameGraph.execute(frame.cmd, frame.frameIndex, frame.target);
-            // Recorded: the next frame needs only what changes after this one.
-            instances.endFrame();
-        });
+        auto rendered = frame(currentFrameBegin);
         if (!rendered)
         {
-            log::fatal("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()));
+            log::fatal("{}", describe(rendered.error()));
             exitCode = exitFailure;
             break;
         }
-        if (!materials)
-        {
-            log::fatal("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()));
-            exitCode = exitFailure;
-            break;
-        }
-        // Frame Time less this is the CPU's time (the editor's status bar)
-        Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+        if (!*rendered)
+            continue; // Minimized
         if (timer)
             timer->rendered(frames);
         ++frames;
@@ -1097,7 +747,7 @@ auto Engine::run() -> int
     {
         if (auto saved = saveScreenshot(); !saved)
         {
-            log::error("Failed to save the screenshot: {}", saved.error());
+            log::error("Failed to save the screenshot: {}", describe(saved.error()));
             exitCode = exitFailure;
         }
     }
@@ -1108,6 +758,129 @@ auto Engine::run() -> int
         exitCode = exitFailure;
     }
     return exitCode;
+}
+
+auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>
+{
+    const bool headless = this->headless();
+    auto* window = m_platform->window.get();
+    auto& device = *m_gpu->device;
+    auto& renderer = *m_gpu->renderer;
+    auto* timer = m_frameTimer.get();
+
+    if (!headless)
+    {
+        window->update();
+        if (window->isMinimized())
+        {
+            window->waitEvents();
+            resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
+            return false;
+        }
+        if (window->wasResized() || renderer.needsResize())
+        {
+            if (auto resized = resize(); !resized)
+                return std::unexpected{ resized.error() };
+        }
+
+        // The shell decided what the game doesn't see in its last reply, from the UI it built last frame.
+        captureInput(m_lastReply);
+        m_platform->input->update();
+    }
+    // The clock clamps a long frame (a breakpoint, a load) so the UI doesn't get the whole stall; so do the worlds'.
+    const float frameTimeSec = m_clock.tick(begin);
+    // The graph follows the views the shell's UI asked for last frame, before this frame's UI shows their textures.
+    if (auto followed = m_presentation->followViews(m_lastReply.renderViews); !followed)
+        return std::unexpected{ followed.error() };
+    mark(timer, FrameTimer::Mark::Events);
+    // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
+    // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
+    // shell also replies: the worlds that update and the one that renders, the input, the cursor, the canvases and
+    // the views; the rest of the frame reads this reply.
+    runLoadRequests();
+    runShell(frameTimeSec);
+    mark(timer, FrameTimer::Mark::Shell);
+    // A shortcut the shell ran this frame keeps its key from the game's update too.
+    if (!headless)
+        captureInput(m_reply);
+    // The cameras the shell's UI asks for this frame; every world's main camera gets the aspect it renders at.
+    const auto& views = m_reply.renderViews;
+    updateCameraAspect(views);
+    // The shown world's canvases take the input before its scripts (UiCanvasSystem); what they consume is kept
+    // from those scripts in the same update (captureInput, through CanvasInput::routed).
+    prepareCanvasInput(views);
+    // Requested assets whose jobs finished are published, then the assets that became ready since the last frame:
+    // a static mesh renderer that skipped a pending mesh or material is read again only with its world's whole
+    // static set.
+    m_assets->update();
+    takePublishedAssets();
+    // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
+    // derive from them (camera matrices included). In edit mode only the derived ones run.
+    updateWorlds(begin);
+    mark(timer, FrameTimer::Mark::Worlds);
+    // Headless, the sounds advance by the frame's time; either way the finished ones are freed.
+    m_platform->audio->advance(frameTimeSec);
+
+    // Rendering: uploads queued this frame (or while loading) go first, on the same queue.
+    if (auto flushed = device.flushUploads(); !flushed)
+        return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to flush uploads: {}", rhi::describe(flushed.error()))) };
+    mark(timer, FrameTimer::Mark::Flush);
+    // The passes draw one world's instances, camera, lights and sky as its last update left them.
+    auto& shown = shownWorld();
+    auto& instances = m_worlds.instances(shown);
+    // Another world than last frame: the passes' buffers hold the other one's instances, so all of these are written.
+    if (&shown != m_lastRendered)
+    {
+        instances.markAllDirty();
+        m_lastRendered = &shown;
+    }
+    m_worlds.sync(shown);
+    const auto scene = frameScene(shown, instances, views);
+    // The cascades follow the light's count and presence, which a scene load, play mode or an edit changes.
+    if (auto followed = m_presentation->followLight(scene.directionalLight); !followed)
+        return std::unexpected{ followed.error() };
+    // The atlas follows whether a spot or point light casts a shadow, which its castsShadows or the camera changes.
+    if (auto followed = m_presentation->followShadowAtlas(scene); !followed)
+        return std::unexpected{ followed.error() };
+    // The passes read it until the end of this frame's iteration.
+    const auto boundScene = m_presentation->frameScene().bind(scene);
+    // The shown world's canvases the shell shows, laid out at each main view's extent, the game view's last, as
+    // input reads its layout; the canvas passes draw them
+    const auto* gameView = gameViewTarget(views);
+    const auto gameViewName = gameView ? std::string_view{ gameView->name } : std::string_view{};
+    const auto& canvases = m_canvasFrames->build(shown.registry(), m_reply.shownCanvases, m_presentation->viewPlan(), gameViewName, renderer.extent(),
+        contentScale());
+    const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
+    // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
+    // lights) is created before it; failing that ends the run, as a failed frame does.
+    auto& frameGraph = m_presentation->frameGraph();
+    if (auto prepared = frameGraph.prepare(); !prepared)
+        return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
+    mark(timer, FrameTimer::Mark::Prepare);
+    std::expected<void, render_graph::Error> materials;
+    auto rendered = renderer.renderFrame([this, &frameGraph, &instances, &device, &materials](const aegis::renderer::Renderer::FrameInfo& info) {
+        m_lastFrameIndex = info.frameIndex;
+        materials = instances.updateMaterials(device, info.frameIndex, FRAMES_IN_FLIGHT);
+        if (materials)
+            materials = instances.updateSkinning(device, info.frameIndex, FRAMES_IN_FLIGHT);
+        if (!materials)
+            return; // Nothing drawn: the frame fails below
+        frameGraph.execute(info.cmd, info.frameIndex, info.target);
+        // Recorded: the next frame needs only what changes after this one.
+        instances.endFrame();
+    });
+    if (!rendered)
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to render a frame: {}", aegis::renderer::describe(rendered.error()))) };
+    if (!materials)
+    {
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed,
+            std::format("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()))) };
+    }
+    // Frame Time less this is the CPU's time (the editor's status bar)
+    Profiler::instance().addTime("Frame Wait", renderer.waitMs());
+    // The next frame reads it before its shell runs
+    m_lastReply = std::exchange(m_reply, {});
+    return true;
 }
 
 auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_ptr<Platform>, EngineError>
@@ -1230,18 +1003,13 @@ auto Engine::createAssets() -> std::expected<void, EngineError>
     return {};
 }
 
-bool Engine::resize()
+auto Engine::resize() -> std::expected<void, EngineError>
 {
     auto& renderer = *m_gpu->renderer;
     if (auto resized = renderer.resize(rhi::Extent2D{ m_platform->window->extent() }); !resized)
-    {
-        log::fatal("Failed to resize the renderer: {}", renderer::describe(resized.error()));
-        return false;
-    }
+        return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to resize the renderer: {}", renderer::describe(resized.error()))) };
     m_platform->window->resetResized();
-    if (auto followed = m_presentation->targetResized(); !followed)
-        log::fatal("{}", describe(followed.error()));
-    return true;
+    return m_presentation->targetResized();
 }
 
 auto Engine::inputState() const -> const platform::InputState&
@@ -1257,23 +1025,23 @@ void Engine::setCaptured(const InputCapture& capture)
         m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys);
 }
 
-void Engine::captureInput()
+void Engine::captureInput(const ShellReply& reply)
 {
-    setCaptured(withCanvasCapture(m_shell->inputCapture(), m_canvasInput.consumed));
+    setCaptured(withCanvasCapture(reply.capture, m_canvasInput.consumed));
 }
 
 void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 {
     m_canvasInput.target = nullptr;
     const auto feed = std::exchange(m_canvasFeed, std::nullopt);
-    auto& shown = m_renderRequest ? *m_renderRequest : world();
-    const auto update = std::ranges::find(m_updates, &shown, &WorldUpdate::world);
-    if (update == m_updates.end() || update->mode != world::UpdateMode::Play)
+    auto& shown = shownWorld();
+    const auto update = std::ranges::find(m_reply.updates, &shown, &ShellReply::WorldUpdate::world);
+    if (update == m_reply.updates.end() || update->mode != world::UpdateMode::Play)
     {
         // No canvas takes input this frame, so none keeps it from the game (headless, where no frame start captures
         // again, from this frame's update)
         m_canvasInput.consumed = {};
-        captureInput();
+        captureInput(m_reply);
         return;
     }
 
@@ -1286,19 +1054,18 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
     {
         // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
         // input is the one checks apply events to, which the scripts read with the same capture.
-        setCaptured(m_shell->inputCapture());
-        m_canvasInput.frame = canvasInputFrame(inputState(), m_shell->gameCursor());
-        captureInput();
+        setCaptured(m_reply.capture);
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor);
+        captureInput(m_reply);
         // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
-        m_canvasInput.routed = [this] { captureInput(); };
+        m_canvasInput.routed = [this] { captureInput(m_reply); };
     }
     m_canvasInput.target = &shown.registry();
 }
 
 void Engine::runShell(float deltaSeconds)
 {
-    m_updates.clear();
-    m_renderRequest = nullptr;
+    m_reply = {}; // Each frame's reply starts from the defaults
     m_presentation->beginFrame(m_gpu->renderer->extent(), deltaSeconds);
     FrameContext frame{
         .engine = *this,
@@ -1310,6 +1077,7 @@ void Engine::runShell(float deltaSeconds)
         .presentation = *m_presentation,
         .renderer = *m_gpu->renderer,
         .deltaSeconds = deltaSeconds,
+        .reply = m_reply,
     };
     m_shell->onFrame(frame);
     m_presentation->endFrame();
@@ -1319,8 +1087,8 @@ void Engine::updateWorlds(core::FrameClock::Clock::time_point now)
 {
     for (auto* each : m_worlds.all())
     {
-        const auto update = std::ranges::find(m_updates, each, &WorldUpdate::world);
-        if (update == m_updates.end())
+        const auto update = std::ranges::find(m_reply.updates, each, &ShellReply::WorldUpdate::world);
+        if (update == m_reply.updates.end())
             each->clock().reset(now); // It stands still: the time until it updates again is no step
         else
             m_worlds.update(*each, each->clock().tick(now), update->mode);
@@ -1413,100 +1181,49 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
     return scene;
 }
 
-auto Engine::readBack(const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, std::string>
+auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::byte>, EngineError>
 {
-    // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
-    const auto state = view ? rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment) : rhi::ResourceState::colorAttachment;
-    const std::size_t texelSize{ view ? 4 * sizeof(std::uint16_t) : 4 };
-    const auto byteSize = std::size_t{ extent.x } * extent.y * texelSize;
-
-    auto readback = m_gpu->device->createBuffer({
-        .name = "ScreenshotReadback",
-        .size = byteSize,
-        .usage = rhi::BufferUsage::TransferDst,
-        .memory = rhi::MemoryUsage::CpuRead,
-    });
-    if (!readback)
-        return std::unexpected{ "failed to create the readback buffer" };
-
-    auto pool = m_gpu->device->createCommandPool({ .name = "ScreenshotReadback", .queueFamily = m_gpu->device->graphicsQueue().family() });
-    if (!pool)
-        return std::unexpected{ "failed to create the command pool" };
-    auto cmd = m_gpu->device->createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
-    if (!cmd)
-        return std::unexpected{ "failed to create the command buffer" };
-
-    // The image goes back to the state it was in, so the next frame's barriers still hold.
-    const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
-    cmd->begin(true);
-    cmd->transitionImageLayout(image.view, state, rhi::ResourceState::copySrc);
-    cmd->copyImageToBuffer(image.image, m_gpu->device->get(*readback), regions);
-    cmd->transitionImageLayout(image.view, rhi::ResourceState::copySrc, state);
-    cmd->end();
-    auto submitted = m_gpu->device->graphicsQueue().submit(*cmd);
-    if (!submitted)
-        return std::unexpected{ "failed to submit the readback" };
-    m_gpu->device->graphicsQueue().wait(*submitted);
-
-    std::vector<std::byte> pixels(byteSize);
-    m_gpu->device->get(*readback).read(pixels.data(), byteSize);
-    m_gpu->device->free(*readback);
-    if (view)
-    {
-        // RGBA16F to RGBA8, rounded to the nearest.
-        std::vector<std::uint16_t> halves(byteSize / sizeof(std::uint16_t));
-        std::memcpy(halves.data(), pixels.data(), byteSize);
-        pixels.resize(halves.size());
-        std::ranges::transform(halves, pixels.begin(), [](std::uint16_t half) {
-            return static_cast<std::byte>(std::lround(std::clamp(math::halfToFloat(half), 0.0f, 1.0f) * 255.0f));
-        });
-    }
-    return pixels;
-}
-
-auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::byte>, std::string>
-{
+    if (!m_gpu || !m_gpu->renderer || !m_presentation)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading a view needs the renderer") };
     const auto& targets = m_presentation->views();
     const auto view = std::ranges::find(targets, name, &ViewTarget::name);
     if (view == targets.end())
-        return std::unexpected{ std::format("the frame graph renders no view '{}'", name) };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("The frame graph renders no view '{}'", name)) };
     m_gpu->device->waitIdle();
-    return readBack(m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
+    return readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
 }
 
-auto Engine::readFrame() -> std::expected<std::vector<std::byte>, std::string>
+auto Engine::readFrame() -> std::expected<std::vector<std::byte>, EngineError>
 {
     if (!m_gpu || !m_gpu->renderer)
-        return std::unexpected{ "reading the frame needs the renderer" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading the frame needs the renderer") };
     const auto& renderer = *m_gpu->renderer;
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
-        return std::unexpected{ "reading the frame needs the headless RGBA8 target" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading the frame needs the headless RGBA8 target") };
     m_gpu->device->waitIdle();
-    return readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+    return readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
 }
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
 // AppDesc::screenshotView each view's target, and writes it as PNG. The device is idle.
-auto Engine::saveScreenshot() -> std::expected<void, std::string>
+auto Engine::saveScreenshot() -> std::expected<void, EngineError>
 {
     // The target's format also decides the view's encoding (PostProcessingPass): RGBA8 gets it gamma encoded.
     const auto& renderer = *m_gpu->renderer;
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
-        return std::unexpected{ "screenshots need the headless RGBA8 target" };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Screenshots need the headless RGBA8 target") };
 
-    const auto write = [](const std::string& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, std::string> {
-        constexpr int channels{ 4 };
-        if (!stbi_write_png(path.c_str(), static_cast<int>(extent.x), static_cast<int>(extent.y), channels, pixels.data(),
-                static_cast<int>(extent.x) * channels))
-            return std::unexpected{ std::format("failed to write '{}'", path) };
-        log::info("Screenshot saved: {}", path);
+    const auto write = [](const std::filesystem::path& path, rhi::Extent2D extent, const std::vector<std::byte>& pixels) -> std::expected<void, EngineError> {
+        if (auto written = writePng(path, extent, pixels); !written)
+            return written;
+        log::info("Screenshot saved: {}", path.string());
         return {};
     };
 
     const auto& targets = m_presentation->views();
     if (targets.empty() || !m_desc.screenshotView)
     {
-        const auto pixels = readBack(renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+        const auto pixels = readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         return write(m_desc.screenshot, renderer.extent(), *pixels);
@@ -1515,13 +1232,13 @@ auto Engine::saveScreenshot() -> std::expected<void, std::string>
     const std::filesystem::path path{ m_desc.screenshot };
     for (const auto& view : targets)
     {
-        const auto pixels = readBack(m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
+        const auto pixels = readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         const auto viewPath = targets.size() == 1
                                   ? path
                                   : path.parent_path() / std::format("{}-{}{}", path.stem().string(), view.name, path.extension().string());
-        if (auto written = write(viewPath.string(), view.extent, *pixels); !written)
+        if (auto written = write(viewPath, view.extent, *pixels); !written)
             return written;
     }
     return {};

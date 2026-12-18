@@ -282,7 +282,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_input = engine.headlessInput();
         if (!m_input)
@@ -485,7 +485,7 @@ private:
                 if (auto pixels = frame.engine.readFrame())
                     m_run.menuFrame = std::move(*pixels);
                 else
-                    error(std::format("reading the frame '{}' shows in back failed: {}", pauseName, pixels.error()));
+                    error(std::format("reading the frame '{}' shows in back failed: {}", pauseName, describe(pixels.error())));
             }
             // The tree is laid out at the view's extent, which shows the game: the cursor is in both their pixels
             m_resumeAt = resume->rect().position + resume->rect().size * 0.5f;
@@ -599,7 +599,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_engine = &engine;
         m_input = engine.headlessInput();
@@ -782,7 +782,7 @@ public:
     {
     }
 
-    auto onStartup(Engine& engine) -> std::expected<void, EngineError> override
+    auto onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError> override
     {
         m_input = engine.headlessInput();
         if (!m_input)
@@ -985,6 +985,7 @@ auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::fi
         .headless = true,
         .frames = frames,
         .screenshot = screenshot.string(),
+        .waitForStartupAssets = true,
         .pipelineCache = false,
     });
     if (!engine)
@@ -993,35 +994,14 @@ auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::fi
         return sounds;
     }
 
-    // The game's types before its scene loads, and its systems in every world, as the launcher does
-    const auto game = aegis::launch::gameModule();
-    if (game.registerTypes)
-    {
-        auto& types = (*engine)->types();
-        if (auto registered = game.registerTypes(types).and_then([&types] { return types.validate(); }); !registered)
-        {
-            errors.push_back(std::format("registering the {} game's types failed: {}", game.name, reflect::describe(registered.error())));
-            return sounds;
-        }
-    }
-    if (game.setupWorld)
-        (*engine)->setWorldSetup([&engine = **engine, setup = game.setupWorld](world::World& world) { setup(engine, world); });
-
-    (*engine)->setShell(makeShell(**engine));
     (*engine)->world().clock() = core::FrameClock::fixed(frameSeconds);
-
-    const auto scene = (*engine)->assets().find(gameplaySceneFile);
-    if (!scene)
+    // The game with its types, systems and onStartup, as the launcher starts it
+    const auto game = aegis::launch::gameModule();
+    if (auto started = (*engine)->start({ .game = &game, .createShell = makeShell, .scene = gameplaySceneFile }); !started)
     {
-        errors.push_back(std::format("'{}' is not in the sample project", gameplaySceneFile));
+        errors.push_back(describe(started.error()));
         return sounds;
     }
-    if (auto loaded = (*engine)->loadScene(*scene); !loaded)
-    {
-        errors.push_back(describe(loaded.error()));
-        return sounds;
-    }
-    (*engine)->waitForAssets();
     if ((*engine)->run() != exitSuccess)
         errors.push_back("the engine's run failed (see the log)");
     sounds = { .started = (*engine)->audio().stats().started, .playing = (*engine)->audio().stats().playing };
