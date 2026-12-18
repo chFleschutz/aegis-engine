@@ -78,8 +78,8 @@ auto Allocator::memoryStats() const -> MemoryStats
 
 auto Allocator::setCurrentFrame(std::uint64_t frame) const -> void
 {
-    // VMA reserves the largest index (VMA_FRAME_INDEX_LOST); an index that wraps around is fine.
-    vmaSetCurrentFrameIndex(m_allocator, static_cast<std::uint32_t>(frame % std::numeric_limits<std::uint32_t>::max()));
+    // VMA only tells frames apart, so an index that wraps around is fine.
+    vmaSetCurrentFrameIndex(m_allocator, static_cast<std::uint32_t>(frame));
 }
 
 auto Allocator::create(
