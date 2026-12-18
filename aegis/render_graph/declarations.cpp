@@ -162,15 +162,23 @@ auto ResourceDeclarations::describe() const -> std::vector<ResourceDescription>
         {
             description.kind = ResourceDescription::Kind::Texture;
             description.format = texture->format;
+            description.texture = *texture;
         }
-        else if (const auto* imported = std::get_if<ImportedTextureDesc>(&entry.info))
+        else if (const auto* importedTexture = std::get_if<ImportedTextureDesc>(&entry.info))
         {
             description.kind = ResourceDescription::Kind::Texture;
-            description.format = imported->format;
+            description.format = importedTexture->format;
+            description.imported = true;
         }
-        else if (!std::holds_alternative<Reference>(entry.info))
+        else if (const auto* buffer = std::get_if<BufferDesc>(&entry.info))
         {
             description.kind = ResourceDescription::Kind::Buffer;
+            description.buffer = *buffer;
+        }
+        else if (std::holds_alternative<ImportedBufferDesc>(entry.info))
+        {
+            description.kind = ResourceDescription::Kind::Buffer;
+            description.imported = true;
         }
     }
     return descriptions;

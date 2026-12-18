@@ -115,6 +115,15 @@ public:
     ///        (Access::layer), else the texture's view.
     [[nodiscard]] auto attachmentView(ResourceId handle) const -> rhi::ImageViewHandle;
     [[nodiscard]] auto buffer(ResourceId handle) const -> const rhi::Buffer&;
+    /// @brief The bytes the resource behind the declaration takes now, as allocated (alignment included; a texture
+    ///        resized at run time counts its current size): both images of a history pair, the one allocation that
+    ///        holds a per-frame buffer's copies. 0 for an imported resource, whose memory its owner holds. A reference
+    ///        counts the resource it names: to add up the graph, sum the declarations that create one
+    ///        (ResourceDescription::texture or buffer), or call totalMemorySize.
+    [[nodiscard]] auto memorySize(ResourceId handle) const -> std::size_t;
+    /// @brief The bytes every resource the graph creates takes now: their memorySize added up. The graph aliases no
+    ///        memory, so this is what it holds.
+    [[nodiscard]] auto totalMemorySize() const -> std::size_t;
 
     // Valid only while FrameGraph::execute records a frame: they pick the copy of the frame it records
 

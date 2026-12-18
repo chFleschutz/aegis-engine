@@ -75,6 +75,66 @@ TEST_SUITE("render_graph::ResourceDeclarations")
         CHECK_FALSE(declarations.find("Missing").has_value());
     }
 
+    TEST_CASE("describes each created texture and buffer as declared, and imports as imported")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Producer");
+        declarations.addTexture("Shadow", access::depthAttachment,
+            { .format = Format::D32_SFLOAT, .extent = { 4096, 4096 }, .mipLevels = 3, .arrayLayers = 2, .lifetime = Lifetime::Persistent });
+        declarations.addTexture("Half", access::colorAttachment, { .format = Format::RGBA16_SFLOAT, .outputScale = 0.5f, .lifetime = Lifetime::History });
+        declarations.addBuffer("Uniforms", access::hostWrite, { .size = 256, .perFrame = true });
+        declarations.importTexture("Target", access::colorAttachment, { .format = Format::RGBA8_UNORM, .after = access::colorAttachment });
+        declarations.importBuffer("Lights", access::shaderRead, {});
+        declarations.beginPass("Consumer");
+        declarations.addReference("Shadow", access::sampledFragment);
+
+        const auto described = declarations.describe();
+        REQUIRE(described.size() == 6);
+
+        const auto& shadow = described[0];
+        CHECK(shadow.kind == ResourceDescription::Kind::Texture);
+        REQUIRE(shadow.texture.has_value());
+        CHECK(shadow.texture->format == Format::D32_SFLOAT);
+        CHECK(shadow.texture->extent == aegis::rhi::Extent2D{ 4096, 4096 });
+        CHECK(shadow.texture->mipLevels == 3);
+        CHECK(shadow.texture->arrayLayers == 2);
+        CHECK(shadow.texture->lifetime == Lifetime::Persistent);
+        CHECK_FALSE(shadow.buffer.has_value());
+        CHECK_FALSE(shadow.imported);
+
+        const auto& half = described[1];
+        REQUIRE(half.texture.has_value());
+        CHECK(half.texture->extent == aegis::rhi::Extent2D{ 0, 0 });
+        CHECK(half.texture->outputScale == 0.5f);
+        CHECK(half.texture->lifetime == Lifetime::History);
+
+        const auto& uniforms = described[2];
+        CHECK(uniforms.kind == ResourceDescription::Kind::Buffer);
+        REQUIRE(uniforms.buffer.has_value());
+        CHECK(uniforms.buffer->size == 256);
+        CHECK(uniforms.buffer->perFrame);
+        CHECK_FALSE(uniforms.texture.has_value());
+        CHECK_FALSE(uniforms.imported);
+
+        const auto& target = described[3];
+        CHECK(target.kind == ResourceDescription::Kind::Texture);
+        CHECK(target.imported);
+        CHECK(target.format == Format::RGBA8_UNORM);
+        CHECK_FALSE(target.texture.has_value());
+
+        const auto& lights = described[4];
+        CHECK(lights.kind == ResourceDescription::Kind::Buffer);
+        CHECK(lights.imported);
+        CHECK_FALSE(lights.buffer.has_value());
+
+        // A reference describes no resource of its own: the declaration creating it does.
+        const auto& reference = described[5];
+        CHECK(reference.kind == ResourceDescription::Kind::Reference);
+        CHECK_FALSE(reference.texture.has_value());
+        CHECK_FALSE(reference.buffer.has_value());
+        CHECK_FALSE(reference.imported);
+    }
+
     TEST_CASE("treats creating a resource as a write whatever its usage")
     {
         ResourceDeclarations declarations;
