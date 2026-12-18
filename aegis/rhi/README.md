@@ -27,5 +27,9 @@ or anything that creates descriptors, pipelines or buffers through it. The terms
 - Every pipeline shares one layout (the bindless set plus 128 bytes of push constants), so
   `Pipeline::*Desc` names no layout. Shaders get buffer addresses and descriptor indices through push
   constants (`shaders/modules/README.md`).
+- Memory comes from VMA, behind the unexported `:memory` partition. Code above rhi reads it as plain
+  numbers: `Device::memoryStats()` per heap (allocated bytes, usage and budget, from the driver where the
+  device has `VK_EXT_memory_budget`), and an allocation's bytes from `Image::memorySize()` and
+  `Buffer::size()`.
 - Errors are the rhi `Error` (`{code, debug location}`), built with `makeError`; the modules above
   rhi wrap it in their own `Error`'s `rhi` field.
