@@ -101,6 +101,8 @@ struct Options
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
+    bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
+                                // back (see runDebugLines); with --gpu-driven, on that path
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
@@ -124,6 +126,8 @@ inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
+// --debug-lines: the size of the view it reads back.
+inline constexpr rhi::Extent2D debugLinesExtent{ 640, 480 };
 // --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
 // resolution, large enough that its text and the pause menu's are legible in the reference images.
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
@@ -150,6 +154,11 @@ auto runGameplay(const Options& options) -> int;
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
 // code.
 auto runUi(const Options& options) -> int;
+// checks/debug_lines.cpp: --debug-lines, the test scene rendered into a view of its own through a camera facing its first
+// mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
+// behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
+// exit code.
+auto runDebugLines(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample

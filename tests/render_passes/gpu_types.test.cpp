@@ -362,6 +362,27 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(AmbientOcclusionDenoiseConstants) == 24);
     }
 
+    TEST_CASE("DebugLineConstants matches debug_lines.slang")
+    {
+        CHECK(offsetof(DebugLineConstants, segments) == 0);
+        CHECK(offsetof(DebugLineConstants, camera) == 8);
+        CHECK(offsetof(DebugLineConstants, depth) == 16);
+        CHECK(offsetof(DebugLineConstants, viewSize) == 20);
+        CHECK(offsetof(DebugLineConstants, width) == 28);
+        CHECK(offsetof(DebugLineConstants, hiddenAlpha) == 32);
+        CHECK(offsetof(DebugLineConstants, depthBias) == 36);
+        CHECK(offsetof(DebugLineConstants, encodeSrgb) == 40);
+        CHECK(sizeof(DebugLineConstants) == 48); // 44 in Slang, padded to the addresses' alignment
+    }
+
+    TEST_CASE("DebugLines::Segment matches debug_lines.slang's Segment with a 40 byte stride")
+    {
+        CHECK(offsetof(DebugLines::Segment, from) == 0);
+        CHECK(offsetof(DebugLines::Segment, to) == 12);
+        CHECK(offsetof(DebugLines::Segment, color) == 24);
+        CHECK(sizeof(DebugLines::Segment) == 40);
+    }
+
     TEST_CASE("SkyBoxConstants matches sky_box.slang")
     {
         CHECK(offsetof(SkyBoxConstants, viewProjection) == 0);

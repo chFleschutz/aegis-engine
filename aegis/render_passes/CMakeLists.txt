@@ -25,6 +25,7 @@ target_sources(
             FILES
                 render_passes.cppm
                 ambient_occlusion.cppm
+                debug_lines.cppm
                 default_graph.cppm
                 draw_order.cppm
                 forward_pass.cppm
@@ -48,6 +49,7 @@ target_sources(
                 view_draw_counts.cppm
     PRIVATE
         ambient_occlusion.cpp
+        debug_lines.cpp
         default_graph.cpp
         draw_order.cpp
         forward_pass.cpp
