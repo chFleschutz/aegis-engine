@@ -6,6 +6,7 @@ import aegis.assets.data;
 import aegis.core;
 import aegis.math;
 import aegis.reflect;
+import aegis.serialize;
 import aegis.world;
 
 namespace
@@ -170,6 +171,34 @@ struct LogCapture
     auto operator=(const LogCapture&) -> LogCapture& = delete;
     ~LogCapture() { log::setSink({}); }
 };
+
+// Saves 'from' as a save game file, reads it back and restores it into 'to', which has no entities yet. 'clips' and
+// 'skeletons' stand in for the asset library: a restored reference holds only its ID and gets the ready one with that ID.
+void saveAndRestore(world::World& from, world::World& to, std::span<const assets::AssetRef<AnimationClip>> clips, std::span<const assets::AssetRef<assets::Skeleton>> skeletons)
+{
+    reflect::TypeRegistry types;
+    REQUIRE(world::registerComponents(types).has_value());
+    REQUIRE(animation::registerComponents(types).has_value());
+    auto saveGame = serialize::snapshot(from, types);
+    REQUIRE(saveGame.has_value());
+    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame), types);
+    REQUIRE(parsed.has_value());
+
+    const auto resolve = [](auto& ref, const auto& loaded) {
+        const auto found = std::ranges::find(loaded, ref.id(), [](const auto& asset) { return asset.id(); });
+        // CHECK, not REQUIRE: the hook runs inside restore, which a thrown REQUIRE would unwind
+        CHECK(found != std::ranges::end(loaded));
+        if (found != std::ranges::end(loaded))
+            ref = *found;
+    };
+    const auto prepare = [&](const reflect::TypeInfo& type, void* component) {
+        if (type.type == typeid(Animator))
+            resolve(static_cast<Animator*>(component)->clip, clips);
+        else if (type.type == typeid(Pose))
+            resolve(static_cast<Pose*>(component)->skeleton, skeletons);
+    };
+    REQUIRE(serialize::restore(to, types, *parsed, prepare).has_value());
+}
 }
 
 TEST_SUITE("animation")
@@ -844,6 +873,90 @@ TEST_SUITE("animation")
         CHECK_FALSE(fixture.registry().get<Animator>(root).playing);
         CHECK_FALSE(fixture.registry().get<Animator>(root).stateSet);
         CHECK(fixture.registry().get<Animator>(root).time == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("Animator keeps its time and whether it plays through a save game")
+    {
+        // One object per asset ID, as the asset library shares them
+        const auto walk = walkClip();
+        const auto run = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 0.0f, 4.0f, 1.0f }), rotation("spine", aroundZ(0.0f), aroundZ(-90.0f)) }, 101);
+        const auto skeleton = makeSkeleton();
+        const std::array clips{ walk, run };
+        const std::array skeletons{ skeleton };
+
+        Fixture original;
+        const auto playing = original.addCharacter(walk);
+        const auto stopped = original.addCharacter(walk);
+        for (const auto root : { playing, stopped })
+            original.registry().get<Pose>(root).skeleton = skeleton;
+        original.world.begin();
+        original.run(1, 0.25f);
+        REQUIRE(animation::stop(original.registry(), stopped));
+        original.run(2, 0.25f);
+
+        Fixture restored;
+        const auto copyOf = [&](world::Entity entity) {
+            const auto copy = restored.registry().find(original.registry().get<StableId>(entity));
+            REQUIRE(copy);
+            return copy;
+        };
+        // Both worlds go on; the original isn't begun again, though its snapshot set its Animators' stateSet
+        const auto runBoth = [&](int frames) {
+            original.run(frames, 0.25f);
+            restored.run(frames, 0.25f);
+        };
+        const auto checkSamePose = [&](world::Entity entity) {
+            const auto& expected = original.registry().get<Pose>(entity).matrices;
+            const auto& actual = restored.registry().get<Pose>(copyOf(entity)).matrices;
+            REQUIRE(actual.size() == expected.size());
+            REQUIRE_FALSE(actual.empty());
+            for (std::size_t joint = 0; joint < expected.size(); ++joint)
+                CHECK(near(actual[joint], expected[joint]));
+        };
+
+        SUBCASE("a playing and a stopped Animator")
+        {
+            saveAndRestore(original.world, restored.world, clips, skeletons);
+            restored.world.begin();
+            for (const auto root : { playing, stopped })
+            {
+                const auto& saved = original.registry().get<Animator>(root);
+                const auto& animator = restored.registry().get<Animator>(copyOf(root));
+                CHECK(animator.time == doctest::Approx(saved.time));
+                CHECK(animator.playing == saved.playing);
+                CHECK_FALSE(animator.stateSet);
+            }
+            CHECK(restored.registry().get<Animator>(copyOf(playing)).time == doctest::Approx(0.75f));
+            CHECK(restored.registry().get<Animator>(copyOf(playing)).playing);
+            CHECK(restored.registry().get<Animator>(copyOf(stopped)).time == doctest::Approx(0.25f));
+            CHECK_FALSE(restored.registry().get<Animator>(copyOf(stopped)).playing);
+
+            runBoth(2);
+            CHECK(restored.registry().get<Animator>(copyOf(playing)).time == doctest::Approx(original.registry().get<Animator>(playing).time));
+            checkSamePose(playing);
+            checkSamePose(stopped);
+        }
+        SUBCASE("an Animator in a cross-fade restores at the clip it fades to")
+        {
+            REQUIRE(animation::crossFade(original.registry(), playing, run, 1.0f));
+            original.run(1, 0.25f);
+            REQUIRE(original.registry().get<Animator>(playing).fadeFrom);
+            saveAndRestore(original.world, restored.world, clips, skeletons);
+            restored.world.begin();
+
+            const auto& animator = restored.registry().get<Animator>(copyOf(playing));
+            CHECK(animator.clip == run);
+            CHECK(animator.clip.slot() == run.slot());
+            CHECK(animator.time == doctest::Approx(0.25f));
+            CHECK(animator.playing);
+            CHECK_FALSE(animator.fadeFrom);
+
+            // Once the original's fade has ended, both play the clip it faded to at the same time
+            runBoth(4);
+            CHECK_FALSE(original.registry().get<Animator>(playing).fadeFrom);
+            CHECK(restored.registry().get<Animator>(copyOf(playing)).time == doctest::Approx(original.registry().get<Animator>(playing).time));
+            checkSamePose(playing);
+        }
     }
 
     TEST_CASE("Animator added to a playing world starts by playOnBegin")
