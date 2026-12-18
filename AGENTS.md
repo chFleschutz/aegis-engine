@@ -124,9 +124,9 @@ in CI).
 `world` and `scripting` assert on misuse that could be recoverable; components, `Profiler` and
 `Engine` sit directly in `aegis`; `engine/` holds several modules (`aegis.engine`, `aegis.game`,
 `aegis.defaults`, `aegis.project_file`, `aegis.scene_description`) instead of partitions, and
-`loadProjectFile` (`aegis.project_file`) still returns a `std::string` error; `editor/` holds `aegis.editor.launch` (the editor flavor's launcher
-call) beside `aegis.editor`; `Window::glfwWindow()` returns a raw `GLFWwindow*` for the ImGui
-backend.
+`loadProjectFile` (`aegis.project_file`) still returns a `std::string` error; `editor/` holds
+`aegis.editor.launch` (the editor flavor's launcher call) beside `aegis.editor`; `Window::glfwWindow()`
+returns a raw `GLFWwindow*` for the ImGui backend.
 
 **Foundation (`aegis.core`, `aegis/core/`):** logging, flag enums, alignment, `match`, the
 profiler and the job system; any module may import it.

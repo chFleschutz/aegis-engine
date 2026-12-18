@@ -86,7 +86,7 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
     auto cmd = device.createCommandBuffer({ .name = "ScreenshotReadback", .pool = *pool });
     if (!cmd)
         return failed("create the readback's command buffer", cmd.error());
-    // Created last, so that only the submit's failure has it to free
+    // Created last, so that only the submit and the wait have it to free when they fail
     auto readback = device.createBuffer({
         .name = "ScreenshotReadback",
         .size = byteSize,
@@ -109,7 +109,11 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
         device.free(*readback);
         return failed("submit the readback", submitted.error());
     }
-    device.graphicsQueue().wait(*submitted);
+    if (!device.graphicsQueue().wait(*submitted))
+    {
+        device.free(*readback);
+        return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, "Failed to wait for the readback") };
+    }
 
     std::vector<std::byte> pixels(byteSize);
     device.get(*readback).read(pixels.data(), byteSize);
