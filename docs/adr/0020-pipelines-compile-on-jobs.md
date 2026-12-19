@@ -10,8 +10,11 @@ runs `vkCreateGraphicsPipelines` alone, which Vulkan allows from any thread: the
 threaded and the pipeline cache is internally synchronized, since rhi creates it without
 `VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT`. The passes' `PipelineLibrary::startGraphics` uses it for
 the draw batches' pipelines: a batch whose pipeline is in creation is not drawn, and draws from the frame a
-lookup finds it done. `Engine::waitForAssets` makes the next frame wait for its pipelines, so headless runs and
-reference images see every batch. Pipelines made at startup and the passes' own (compute passes, the UI's) stay
+lookup finds it done. Each technique's pipeline is its own, so for a frame or a few a new batch may cast its shadow
+before it draws, or the other way round. A creation nothing asks for again stays in the library until it goes.
+`Engine::waitForAssets` makes the next frame wait for its pipelines, and so does every frame of a run with
+`AppDesc::waitForStartupAssets` (headless runs, smoke tests, reference images), so those render the same frames
+every time. Pipelines made at startup and the passes' own (compute passes, the UI's) stay
 synchronous.
 
 Why: creating the pipelines of a scene's new material variants took 20–44 ms of one frame's `prepare` on the
