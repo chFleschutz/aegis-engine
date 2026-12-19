@@ -473,6 +473,37 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     return plan;
 }
 
+auto accessesAfterFrame(const ResourceDeclarations& declarations, const GraphPlan& plan) -> std::vector<std::optional<Access>>
+{
+    const auto entries = declarations.entries();
+    std::vector<std::optional<Access>> after(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        if (const auto* texture = std::get_if<ImportedTextureDesc>(&entries[i].info))
+            after[i] = texture->after;
+        else if (const auto* buffer = std::get_if<ImportedBufferDesc>(&entries[i].info))
+            after[i] = buffer->after;
+    }
+    for (const auto pass : plan.order)
+    {
+        const auto first = declarations.passFirstEntry(pass);
+        const auto count = static_cast<std::uint32_t>(declarations.entriesOf(pass).size());
+        for (auto i = first; i < first + count; ++i)
+        {
+            const auto& planned = plan.entries[i];
+            const auto& entry = entries[i];
+            const bool imported = std::holds_alternative<ImportedTextureDesc>(entries[planned.target].info) ||
+                                  std::holds_alternative<ImportedBufferDesc>(entries[planned.target].info);
+            const bool gpu = entry.access.usage != Usage::HostWrite && entry.access.usage != Usage::HostRead;
+            if (!planned.previous && !imported && gpu)
+                after[planned.target] = entry.leftAs.value_or(entry.access);
+        }
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        after[i] = after[plan.entries[i].target];
+    return after;
+}
+
 auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& plan) -> std::string
 {
     const auto entries = declarations.entries();

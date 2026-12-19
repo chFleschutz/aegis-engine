@@ -106,6 +106,10 @@ public:
     ///        handle stays valid across a resize, which recreates the view with the texture; a resize to a tiny extent
     ///        can leave the image fewer mips than declared, so ask the image for its count.
     [[nodiscard]] auto mipView(ResourceId handle, std::uint32_t mip) const -> rhi::ImageViewHandle;
+    /// @brief Whether the texture's view (texture()) is an array one (rhi::ImageViewType::Dim2DArray), which shaders sample
+    ///        as an array: a texture the graph creates that was declared or resized with several layers, or that a
+    ///        declaration names a layer of. It stays one at a single layer. False for an imported texture.
+    [[nodiscard]] auto isArray(ResourceId handle) const -> bool;
     /// @brief A view of mip 0 of layer 'layer' alone, the attachment a pass writing that layer renders to, of an array
     ///        texture the graph creates (TextureDesc::arrayLayers), with the bindless descriptors its merged usage allows.
     ///        Of a history pair: of the image texture() returns. Its handle stays valid across a resize while the layer
