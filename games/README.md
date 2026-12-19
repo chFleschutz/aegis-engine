@@ -76,8 +76,8 @@ DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and 
 shaders in `shaders/`; copy or archive it as it is. On Windows it needs no Visual C++ Redistributable:
 Shipping links the C++ runtime statically, and the build of `<Name>` fails, naming the DLL, when the
 executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
-`cmake/AegisCheckImports.cmake`, with `llvm-objdump` from beside the compiler). The install takes every game, so build them all
-first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
+`cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
+The install takes every game, so build them all first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
 `external/` have their install rules turned off, and installing another build type installs
 nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to
 the user's folders (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`,
