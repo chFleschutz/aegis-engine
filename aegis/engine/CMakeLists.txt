@@ -1,6 +1,10 @@
 add_library(aegis-engine STATIC)
 add_library(Aegis::Engine ALIAS aegis-engine)
 
+# PUBLIC, so a game's targets build as C++23 (`import std`) also in a project that builds the engine as a subproject,
+# where the engine's CMAKE_CXX_STANDARD doesn't reach
+target_compile_features(aegis-engine PUBLIC cxx_std_23)
+
 target_include_directories(aegis-engine PUBLIC ${AEGIS_MODULE_ROOT}/.. ${AEGIS_MODULE_ROOT})
 
 target_include_directories(aegis-engine PRIVATE ${AEGIS_MODULE_ROOT}/..)
