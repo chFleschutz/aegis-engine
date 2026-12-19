@@ -41,7 +41,8 @@ private:
 /// @brief Runs jobs on a pool of worker threads (an enkiTS task scheduler). The thread that creates it, and the jobs
 ///        themselves, may submit and wait; no other thread may. The Engine owns one and passes it to the services that
 ///        use it; code that takes a `JobSystem*` runs its jobs on the calling thread when it is null (the free
-///        functions submit, wait and parallelFor).
+///        functions submit, wait and parallelFor). Its workers run below the OS priority of the thread that creates
+///        it, so that thread (the main thread, which records every frame) gets a core first while jobs load.
 /// @note Destroying it waits for the jobs that are still running, so it must go before what they read.
 class JobSystem
 {

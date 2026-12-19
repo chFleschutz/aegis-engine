@@ -2,6 +2,20 @@ module;
 
 #include <cassert>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <TaskScheduler.h>
 
 module aegis.core;
@@ -89,6 +103,29 @@ public:
 private:
     const std::function<void(std::uint32_t)>& m_body;
 };
+
+#ifndef _WIN32
+// How far a worker raises its own nice value: Linux's counterpart of Windows' one level below normal.
+constexpr int workerNiceIncrement = 5;
+#endif
+
+// enkiTS's threadStart, on each worker as it starts: the worker drops below the priority of the thread that created
+// the system (it inherited that one), so the main thread, which records every frame, gets a core first while jobs
+// keep every other one busy (#814). Lowering its own priority needs no privileges; a failure leaves it where it was.
+auto lowerWorkerPriority(std::uint32_t /*threadNum*/) -> void
+{
+#ifdef _WIN32
+    if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
+        log::warn("A job worker keeps the normal priority: SetThreadPriority failed with error {}", GetLastError());
+#else
+    // Per thread on Linux: setpriority with a thread ID changes only that thread's nice value
+    const auto thread = static_cast<id_t>(gettid());
+    errno = 0;
+    const int nice = getpriority(PRIO_PROCESS, thread);
+    if ((nice == -1 && errno != 0) || setpriority(PRIO_PROCESS, thread, nice + workerNiceIncrement) != 0)
+        log::warn("A job worker keeps its creator's priority: {}", std::strerror(errno));
+#endif
+}
 }
 
 struct JobSystem::Impl
@@ -123,6 +160,7 @@ JobSystem::JobSystem(const Desc& desc) :
     m_impl->threads = std::max(desc.threads, 1u);
     enki::TaskSchedulerConfig config;
     config.numTaskThreadsToCreate = m_impl->threads;
+    config.profilerCallbacks.threadStart = lowerWorkerPriority;
     m_impl->scheduler.Initialize(config);
 }
 

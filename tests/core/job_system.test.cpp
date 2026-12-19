@@ -1,3 +1,16 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <doctest/doctest.h>
 
 import std;
@@ -5,6 +18,19 @@ import aegis.core;
 
 using aegis::core::JobHandle;
 using aegis::core::JobSystem;
+
+namespace
+{
+// The calling thread's OS priority, larger meaning it gets a core first: Windows' priority level, Linux's nice negated
+auto threadPriority() -> int
+{
+#ifdef _WIN32
+    return GetThreadPriority(GetCurrentThread());
+#else
+    return -getpriority(PRIO_PROCESS, static_cast<id_t>(gettid()));
+#endif
+}
+}
 
 TEST_SUITE("core::JobSystem")
 {
@@ -41,6 +67,24 @@ TEST_SUITE("core::JobSystem")
         CHECK(handle.done());
         CHECK(ran.load());
         CHECK(runner != std::thread::id{});
+    }
+
+    TEST_CASE("a job runs below the priority of the thread that created the system, which keeps its own")
+    {
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2 } };
+        std::atomic<int> worker{ creator };
+        std::thread::id runner;
+        // Polled, never waited for: a wait could run the job on this thread
+        const auto handle = jobs.submit([&] {
+            worker = threadPriority();
+            runner = std::this_thread::get_id();
+        });
+        while (!handle.done())
+            std::this_thread::yield();
+        REQUIRE(runner != std::this_thread::get_id());
+        CHECK(worker.load() < creator);
+        CHECK(threadPriority() == creator);
     }
 
     TEST_CASE("done becomes true without a wait")
