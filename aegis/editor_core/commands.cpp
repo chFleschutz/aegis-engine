@@ -439,7 +439,7 @@ auto controlField(const reflect::TypeRegistry& types, const ui::Control& control
 
 // Edits the field of one control, as editControlFields does; 'changed' names the elements of 'value' to write.
 auto editControlField(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string_view field,
-    const reflect::Value& value, MixedElements changed, bool continuous) -> Result
+    const reflect::Value& value, VectorElements changed, bool continuous) -> Result
 {
     const auto found = findEditedControl(world, document, control);
     if (!found)
@@ -481,7 +481,7 @@ auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t
         return std::unexpected{ typed.error() };
     const auto* info = typed->second;
     const bool whole = controls.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
-    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(dynamic_cast<const void*>(first->second)), value);
+    const VectorElements changed = whole ? VectorElements::All : differingElements(info->getter(dynamic_cast<const void*>(first->second)), value);
 
     std::optional<UndoGroup> group;
     if (controls.size() > 1)
@@ -879,7 +879,7 @@ auto editField(const EditWorld& world, UndoStack& history, std::span<const world
     const auto* info = type.findField(field);
     const void* first = entities.empty() ? nullptr : findObject(world, entities.front(), type, std::nullopt);
     const bool whole = !info || !first || info->meta.widget == reflect::FieldWidget::Color;
-    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(first), value);
+    const VectorElements changed = whole ? VectorElements::All : differingElements(info->getter(first), value);
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
             const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;

@@ -559,9 +559,9 @@ TEST_SUITE("editor::mixedFields")
         const auto mixed = mixedFields(type, objects);
         REQUIRE(mixed.size() == 2);
         CHECK(mixed[0].field == "color");
-        CHECK(mixed[0].elements == 0b010);
+        CHECK(mixed[0].elements == aegis::editor::VectorElements::Y);
         CHECK(mixed[1].field == "intensity");
-        CHECK(mixed[1].elements == 0b1);
+        CHECK(mixed[1].elements == aegis::editor::VectorElements::X);
     }
 
     TEST_CASE("none for equal values or a single object")
