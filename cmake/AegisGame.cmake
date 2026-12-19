@@ -30,7 +30,8 @@
 # its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/; `--component <Name>` installs that game
 # alone. Nothing else installs, and installing any other build type installs nothing and says so, with or without
 # --component. With tests on, <Name> renders headless as a `device` test: once per scene of SCENES
-# (game-<name>-<scene file stem>), else once with its startup scene.
+# (game-<name>-<scene file stem>), else once with its startup scene. Outside Shipping it also renders as it ships:
+# game-<name>-cook cooks <build>/paks/<Name>.pak and game-<name>-pak runs <Name> --pak on it (with SCENES, both `slow`).
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats and -editor-statistics, -editor-profiler and -editor-renderer, each pinning
 # that debug panel, and -editor-inspect, previewing "Main/Normal" in the Renderer panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
@@ -433,6 +434,36 @@ function(aegis_add_game name)
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load"
             )
+        endif()
+
+        # The game as it ships, but with asserts and validation on: game-<name>-cook cooks <build>/paks/<Name>.pak, the
+        # fixture game-<name>-pak needs, which renders the game from it (--pak; with SCENES, the first scene). Not in a
+        # Shipping build, whose <Name> runs on the pak beside it and takes no --pak. A game with SCENES cooks every one
+        # of them (Examples, every sample), so its pair is `slow`, out of CI's lavapipe games shard.
+        if(NOT CMAKE_BUILD_TYPE STREQUAL "Shipping")
+            set(pak "${PROJECT_BINARY_DIR}/paks/${name}.pak")
+            file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/paks")
+            set(cook_test game-${lowered}-cook)
+            set(pak_test game-${lowered}-pak)
+            set(pak_args ${args} --pak "${pak}")
+            set(pak_labels "device;game")
+            if(G_SCENES)
+                list(APPEND pak_args --scene ${first})
+                list(APPEND pak_labels slow)
+            endif()
+            add_test(NAME ${cook_test} COMMAND ${name}-Editor --cook "${pak}")
+            add_test(NAME ${pak_test} COMMAND ${name} ${pak_args})
+            set_tests_properties(
+                ${cook_test}
+                ${pak_test}
+                PROPERTIES
+                    LABELS "${pak_labels}"
+                    RESOURCE_LOCK gpu
+                    TIMEOUT 300
+                    FAIL_REGULAR_EXPRESSION "Failed to load"
+            )
+            set_tests_properties(${cook_test} PROPERTIES FIXTURES_SETUP ${pak_test}-file)
+            set_tests_properties(${pak_test} PROPERTIES FIXTURES_REQUIRED ${pak_test}-file)
         endif()
 
         # The editor flavor runs 60 frames of its UI over the viewport and keeps the screenshot,

@@ -58,6 +58,13 @@ points the user folders (`APPDATA` and `LOCALAPPDATA`, or `XDG_*_HOME`) at `buil
 the games it runs write nothing into your account. Shipping
 is single-config only: a multi-config generator offers Debug, Development and Release.
 
+Every other build runs the game as it ships on request, with its asserts and validation:
+`<Name> --pak <file>` runs on a pak `<Name>-Editor --cook <file>` wrote instead of the project
+(`--project` and `--dump-asset` are refused beside it), saving games into `saved/` beside the pak and
+keeping the build tree's pipeline cache. With tests on, `ctest -L game` does that for each game:
+`game-<name>-cook` cooks `<build>/paks/<Name>.pak` and `game-<name>-pak` renders from it
+(`tests/README.md`).
+
 ## Shipping a game
 
 `cmake --install` of a Shipping build lays out each game as a folder that runs on any machine with a

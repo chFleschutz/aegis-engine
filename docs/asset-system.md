@@ -744,6 +744,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
   types come from `registerEngineTypes` and the game's `registerTypes`. The same project and cache
   give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable.
+  Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
+  the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).
 
 ## Formats and libraries
 
