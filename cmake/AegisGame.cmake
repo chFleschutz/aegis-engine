@@ -331,9 +331,18 @@ function(aegis_add_game name)
         add_executable(${target} "${launcher}")
         target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
     endforeach()
-    # The engine defines it in its own folders only; a project that add_subdirectory()s the engine calls this from its own
+    # The engine sets these in its own folders only; a project that add_subdirectory()s the engine calls this from its
+    # own. The two warnings are the std module's own (the root CMakeLists.txt says why).
     foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
         target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+        set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES ON)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            target_compile_options(
+                ${target}
+                PRIVATE
+                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-reserved-module-identifier;-Wno-include-angled-in-module-purview>"
+            )
+        endif()
     endforeach()
     # The launcher passes the importers to the development store, which a shipped game doesn't open
     set(developed ${name}-Editor)

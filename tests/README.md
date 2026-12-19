@@ -133,6 +133,13 @@ scene-less game's twin already covers, and such a game's pak pair, `game-<name>-
 from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"), except on PRs
 into a milestone branch.
 
+`Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
+subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
+configures it in Release and in Shipping, then builds `Sub` in Release, so a change that only works when
+the engine is the top project (a path from `CMAKE_SOURCE_DIR`, a setting in the engine's folders that a
+game's targets need) fails there. It runs beside `Linux (release)`, since building `Sub` builds the
+engine again, and, like the lavapipe shards, not on PRs into a milestone branch.
+
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
 Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
 lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
