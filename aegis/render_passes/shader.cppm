@@ -1,5 +1,6 @@
 export module aegis.render_passes:shader;
 import std;
+import aegis.core;
 import aegis.render_graph;
 import aegis.rhi;
 
@@ -26,6 +27,11 @@ struct ShaderEntry
 /// @brief A graphics pipeline from the given stages. 'desc.shaders' is filled in here.
 [[nodiscard]] auto createGraphicsPipeline(rhi::Device& device, rhi::Pipeline::GraphicsDesc desc,
     std::span<const ShaderEntry> stages) -> std::expected<rhi::Pipeline, render_graph::Error>;
+
+/// @brief Starts creating the graphics pipeline of the given stages on a job of 'jobs' (null: at once), as
+///        createGraphicsPipeline does (rhi::Device::startPipeline): the stages' code loads here.
+[[nodiscard]] auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipeline::GraphicsDesc desc,
+    std::span<const ShaderEntry> stages) -> std::expected<rhi::PendingPipeline, render_graph::Error>;
 
 /// @brief The usual case: a vertex and a fragment stage, "vertexMain" and "fragmentMain".
 [[nodiscard]] auto createGraphicsPipeline(rhi::Device& device, std::string_view shaderPath,

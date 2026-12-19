@@ -1,5 +1,6 @@
 module aegis.render_passes;
 import std;
+import aegis.core;
 import aegis.paths;
 import aegis.rhi;
 
@@ -45,28 +46,60 @@ auto createComputePipeline(rhi::Device& device, std::string_view name, std::stri
     return std::move(*pipeline);
 }
 
-auto createGraphicsPipeline(rhi::Device& device, rhi::Pipeline::GraphicsDesc desc, std::span<const ShaderEntry> stages)
-    -> std::expected<rhi::Pipeline, render_graph::Error>
+namespace
 {
-    // One load per stage: stages may come from different files. Codes outlive pipeline creation.
+// The code of each stage, and the rhi shaders that point into it: one load per stage, as stages may come from
+// different files. A move keeps the code where it is, so the shaders stay valid.
+struct LoadedStages
+{
     std::vector<std::vector<std::uint32_t>> codes;
-    codes.reserve(stages.size());
     std::vector<rhi::Pipeline::Shader> shaders;
-    shaders.reserve(stages.size());
+};
+
+auto loadStages(std::string_view name, std::span<const ShaderEntry> stages) -> std::expected<LoadedStages, render_graph::Error>
+{
+    LoadedStages loaded;
+    loaded.codes.reserve(stages.size());
+    loaded.shaders.reserve(stages.size());
     for (const auto& [stage, shaderPath, entryPoint] : stages)
     {
         auto code = loadShader(shaderPath);
         if (!code)
             return std::unexpected{ code.error() };
-        auto& stored = codes.emplace_back(std::move(*code));
-        shaders.push_back({ .name = desc.name, .stage = stage, .code = stored, .entryPoint = entryPoint });
+        auto& stored = loaded.codes.emplace_back(std::move(*code));
+        loaded.shaders.push_back({ .name = name, .stage = stage, .code = stored, .entryPoint = entryPoint });
     }
-    desc.shaders = shaders;
+    return loaded;
+}
+}
+
+auto createGraphicsPipeline(rhi::Device& device, rhi::Pipeline::GraphicsDesc desc, std::span<const ShaderEntry> stages)
+    -> std::expected<rhi::Pipeline, render_graph::Error>
+{
+    auto loaded = loadStages(desc.name, stages);
+    if (!loaded)
+        return std::unexpected{ std::move(loaded.error()) };
+    desc.shaders = loaded->shaders;
 
     auto pipeline = device.createPipeline(desc);
     if (!pipeline)
         return render_graph::makeError(render_graph::ErrorCode::ShaderLoadFailed, std::format("Failed to create pipeline '{}'", desc.name), pipeline.error());
     return std::move(*pipeline);
+}
+
+auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipeline::GraphicsDesc desc,
+    std::span<const ShaderEntry> stages) -> std::expected<rhi::PendingPipeline, render_graph::Error>
+{
+    auto loaded = loadStages(desc.name, stages);
+    if (!loaded)
+        return std::unexpected{ std::move(loaded.error()) };
+    desc.shaders = loaded->shaders;
+
+    // The code may go once it returns: the shader modules hold it.
+    auto pending = device.startPipeline(jobs, desc);
+    if (!pending)
+        return render_graph::makeError(render_graph::ErrorCode::ShaderLoadFailed, std::format("Failed to create pipeline '{}'", desc.name), pending.error());
+    return std::move(*pending);
 }
 
 auto createGraphicsPipeline(rhi::Device& device, std::string_view shaderPath, rhi::Pipeline::GraphicsDesc desc)
