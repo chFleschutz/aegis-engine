@@ -40,6 +40,9 @@ struct Options
     bool scene{ false };       // Render the test scene file through the app instead of the triangle (runScene)
     // With --scene: the scene file, relative to the sample project's content
     std::string sceneFile{ testSceneFile };
+    // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
+    // (graphRevisionFrame), must rebuild the frame graph exactly once more
+    bool graphRevision{ false };
     bool gpuDriven{ false };    // With --scene: the GPU-driven (mesh shader) geometry path
     bool mutateScene{ false };  // With --scene: change the loaded scene while frames are in flight (see SceneShell::mutateScene)
     bool mirror{ false };       // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
@@ -127,6 +130,8 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 // --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
 inline constexpr std::uint32_t cameraCutFrame{ 40 };
 inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
+// --graph-revision: the frame whose reply steps the shell's graph revision; the frame graph is rebuilt at the next one.
+inline constexpr std::uint32_t graphRevisionFrame{ 10 };
 // --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
 // headless): a quarter second each, as Sponza costs 0.3-0.4 s a frame on lavapipe. autoExposureSettings adapts fast
 // enough to converge within a hold.
