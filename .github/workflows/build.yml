@@ -264,14 +264,18 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: windows-2025
-    # Shipping in place of Release: Release's flags plus AEGIS_SHIPPING, the static C++ runtime and the cook, and the
-    # build fails when a shipped game imports a C++ runtime DLL (_aegis_ship_game).
+    # `release` builds Shipping in place of Release: Release's flags plus AEGIS_SHIPPING, the static C++ runtime and
+    # the cook, and the build fails when a shipped game imports a C++ runtime DLL (_aegis_ship_game). The job keeps the
+    # name `Windows (release)`, a required check of the main and milestone/* rulesets.
     strategy:
       fail-fast: false
       matrix:
-        config: [debug, shipping]
+        config: [debug, release]
+        include:
+          - config: release
+            preset: windows-clang-shipping
     env:
-      PRESET: windows-clang-${{ matrix.config }}
+      PRESET: ${{ matrix.preset || format('windows-clang-{0}', matrix.config) }}
     defaults:
       run:
         shell: pwsh
