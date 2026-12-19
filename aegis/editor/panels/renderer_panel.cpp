@@ -128,7 +128,8 @@ private:
         for (const auto& group : groupPassesByScope(scopes))
         {
             ImGui::PushID(group.scope.c_str());
-            const std::string header = std::format("{} ({})", group.scope.empty() ? "Unscoped" : group.scope, group.passes.size());
+            // "###": its ID stays when a rebuild changes the count, and with it whether it is open
+            const std::string header = std::format("{} ({})###scope", group.scope.empty() ? "Unscoped" : group.scope, group.passes.size());
             if (ImGui::CollapsingHeader(header.c_str()))
             {
                 for (const auto index : group.passes)
