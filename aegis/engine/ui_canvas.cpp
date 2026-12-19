@@ -15,6 +15,21 @@ namespace aegis
 {
 namespace
 {
+// The font in the file 'entry' (a TrueType file, read as it is), with its glyphs rendered: the CPU work of a font's
+// load, which runs on a worker for a request
+auto makeFont(const assets::AssetStore& store, const assets::AssetEntry& entry) -> std::expected<std::shared_ptr<ui::Font>, std::string>
+{
+    auto bytes = store.read(entry);
+    if (!bytes)
+        return std::unexpected{ std::format("cannot read '{}': {}", entry.path, assets::describe(bytes.error())) };
+    std::vector<std::byte> ttf(bytes->size());
+    std::ranges::transform(*bytes, ttf.begin(), [](char c) { return static_cast<std::byte>(c); });
+    auto font = ui::Font::create(std::move(ttf));
+    if (!font)
+        return std::unexpected{ ui::describe(font.error()) };
+    return *std::move(font);
+}
+
 // Requests the fonts and textures 'states' name by an ID without a slot
 void requestStateAssets(AssetLibrary& assets, ui::ThemeStates& states)
 {
@@ -199,16 +214,20 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
         return themes;
 
     return assets.registerLoader<ui::Font>({
-        .load = [&assets](assets::AssetId id) -> Loaded<ui::Font> {
-            auto bytes = assets.read(id);
-            if (!bytes)
-                return std::unexpected{ describe(bytes.error()) };
-            std::vector<std::byte> ttf(bytes->size());
-            std::ranges::transform(*bytes, ttf.begin(), [](char c) { return static_cast<std::byte>(c); });
-            auto font = ui::Font::create(std::move(ttf));
-            if (!font)
-                return std::unexpected{ std::format("cannot read font {}: {}", id, ui::describe(font.error())) };
-            return *std::move(font);
+        // Rendering a font's glyphs takes long (all of Latin-1 into the atlas): a request does it on a worker, a load
+        // on the calling thread
+        .prepare = [&assets](assets::AssetId id) -> std::expected<AssetJob<ui::Font>, std::string> {
+            const auto* entry = assets.store().find(id);
+            if (!entry)
+                return std::unexpected{ std::format("no asset has the ID {}", id) };
+            return AssetJob<ui::Font>{
+                .run = [&store = assets.store(), id, entry = *entry]() -> std::expected<AssetUpload<ui::Font>, std::string> {
+                    auto font = makeFont(store, entry);
+                    if (!font)
+                        return std::unexpected{ std::format("cannot read font {}: {}", id, font.error()) };
+                    return AssetUpload<ui::Font>{ .upload = [font = std::move(*font)]() -> Loaded<ui::Font> { return font; } };
+                },
+            };
         },
         // Text in a broken font shows in Inter
         .fallback = [&assets](assets::AssetId id) -> std::shared_ptr<ui::Font> {
