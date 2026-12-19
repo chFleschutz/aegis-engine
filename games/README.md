@@ -45,6 +45,13 @@ console on Windows: it keeps its save games, log and pipeline cache in the user'
 they keep no pipeline cache and save no games. Release still runs on loose content, so release
 builds are tested without a cook.
 
+Every other build runs the game as it ships on request, with its asserts and validation:
+`<Name> --pak <file>` runs on a pak `<Name>-Editor --cook <file>` wrote instead of the project
+(`--project` and `--dump-asset` are refused beside it), saving games into `saved/` beside the pak and
+keeping the build tree's pipeline cache. With tests on, `ctest -L game` does that for each game:
+`game-<name>-cook` cooks `<build>/paks/<Name>.pak` and `game-<name>-pak` renders from it
+(`tests/README.md`).
+
 ```
 cmake --preset windows-clang-shipping
 cmake --build --preset windows-clang-shipping --target Examples

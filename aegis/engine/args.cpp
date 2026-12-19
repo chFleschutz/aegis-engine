@@ -8,7 +8,8 @@ namespace
 {
 constexpr std::uint32_t DEFAULT_HEADLESS_FRAMES{ 600 };
 
-// parseArgs's options, for helpText
+// parseArgs's options that every game takes, for helpText; the launcher adds --project and --dump-asset for a game
+// that has a project folder
 constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--help", "Print this help and exit." },
     OptionHelp{ "--headless", "Render offscreen, with no window, input or UI. The run stops by itself,\nafter 600 frames unless --frames says otherwise." },
@@ -17,9 +18,7 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
     OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
     OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
-    OptionHelp{ "--project <dir>", "The project folder the assets come from. Defaults to project/ next to\nthe executable, then the game's folder in the source tree." },
     OptionHelp{ "--scene <path>", "The scene file to start with, by its path in the project's content/\nfolder. Defaults to the game's own." },
-    OptionHelp{ "--dump-asset <id>", "Print the import cache entry of the asset with this ID (16 hex digits)\nand exit." },
 };
 
 auto parseCount(std::string_view option, std::string_view value) -> std::expected<std::uint32_t, EngineError>
