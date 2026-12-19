@@ -187,15 +187,19 @@ the current code. Each milestone's description gives its goal and the milestones
 them. Cite one by its file name (`docs/adr/0007-engine-hosts-the-game.md`, linked in docs), never by
 a bare number.
 
-1. **One worktree per PR.** `tools/new-worktree.sh <branch> [base]` creates
-   `.claude/worktrees/<branch>` (beside Claude Code's own, inside the checkout so a session there needs
-   no extra folder) from `origin/main` with submodules, then configures and builds it; after the PR
-   merges, `tools/remove-worktree.sh <branch> --delete-branch`. Name branches
+1. **One worktree per PR.** A session works in the worktree the desktop app made for it
+   (`.claude/worktrees/`, on a throwaway `claude/…` branch, which the `SessionStart` hook moves to
+   `origin/main`): `tools/start-branch.sh <kind>/<name> [base]` puts it on its branch before the
+   first edit. The app removes the worktree when it archives the session (on the PR's merge) unless
+   it holds changes, and a submodule off its recorded commit counts as one: end with a clean
+   `git status` (`tools/init-submodules.sh` moves the submodules back). Outside a session,
+   `tools/new-worktree.sh <branch> [base]` makes a worktree with submodules, configured and built,
+   and `tools/remove-worktree.sh <branch> --delete-branch` removes it after the PR merges. The hook
+   also runs `tools/prune-branches.sh --delete` once a day: it deletes the local branches whose
+   commits are all on origin. Name branches
    by kind: `fix/`, `test/`, `refactor/`, `cleanup/`, `style/`, `build/`, `feat/`, `ci/`, `docs/`. Run
-   the `tools/*.sh` scripts from Git Bash (in PowerShell, `bash` is usually WSL). A worktree Claude Code
-   creates starts on a throwaway `claude/…` branch: `git branch -m
-   <kind>/<name>` before the first commit. Keep worktree paths short on Windows (260 character
-   limit; some files sit about 140 characters below the root).
+   the `tools/*.sh` scripts from Git Bash (in PowerShell, `bash` is usually WSL). Keep worktree paths
+   short on Windows (260 character limit; some files sit about 140 characters below the root).
 2. **Stack dependent PRs** instead of waiting: open the PR against the unmerged branch
    (`gh pr create --base <that-branch>`) and retarget it once the base merges (`gh pr edit --base
    main`). Keep stacks to two or three PRs.
@@ -220,7 +224,9 @@ owner) and closes each issue as it merges. PRs into `milestone/*` run the light 
 the four builds with `ctest -LE device`, no lavapipe shards); the milestone PR into main stays a
 draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
 milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
-for the owner and the questions still parked.
+for the owner and the questions still parked. The coordinator's worktree has `milestone/<slug>`
+checked out and follows it, so the owner builds and tries the milestone there; each issue
+session works in its own app worktree.
 
 ## Unit tests
 doctest covers **pure, GPU-independent logic** (no live `rhi::Device`), one executable per module,

@@ -40,6 +40,9 @@ struct Options
     bool scene{ false };       // Render the test scene file through the app instead of the triangle (runScene)
     // With --scene: the scene file, relative to the sample project's content
     std::string sceneFile{ testSceneFile };
+    // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
+    // (graphRevisionFrame), must rebuild the frame graph exactly once more
+    bool graphRevision{ false };
     bool gpuDriven{ false };    // With --scene: the GPU-driven (mesh shader) geometry path
     bool mutateScene{ false };  // With --scene: change the loaded scene while frames are in flight (see SceneShell::mutateScene)
     bool mirror{ false };       // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
@@ -78,6 +81,9 @@ struct Options
     // With --scene: render without temporal AA, its settings' enabled off (disableTemporalAa): no jitter, so the
     // ambient occlusion's noise holds still
     bool noTemporalAa{ false };
+    // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
+    // channel of the G-buffer alone
+    std::optional<std::string> viewMode;
     // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
     // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
     bool resetDuringLoad{ false };
@@ -99,13 +105,23 @@ struct Options
                                 // file changed (see runMaterialFile)
     bool hotReload{ false };    // Headless: a texture of a temporary project changed, deleted and written back while the engine
                                 // runs reaches the frame through a rescan and a reload (see runHotReload)
+    bool memory{ false };       // Headless: create a frame graph with a resource of each kind on a device of its own, and check
+                                // the device's memory stats and the sizes the graph reports (see runMemory)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
+    bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
+                                // back (see runDebugLines); with --gpu-driven, on that path
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
                                 // times with scripted input, and check that it plays the same, scores on its HUD and pauses
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
                                 // --compare checks the last timed run's last frame, and the frame its pause menu shows in
                                 // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
+    // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
+    // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
+    std::string inspect;
+    std::uint32_t inspectMip{ 0 };                      // --inspect-mip: the mip shown
+    std::uint32_t inspectLayer{ 0 };                    // --inspect-layer: the layer shown
+    std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // --inspect-range: the values shown as black and as white
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
@@ -117,6 +133,8 @@ inline constexpr rhi::Extent2D sideViewExtent{ 320, 240 };
 // --moving-camera: the frame of the camera cut, and how many frames later the converged frame is compared with it.
 inline constexpr std::uint32_t cameraCutFrame{ 40 };
 inline constexpr std::uint32_t cameraCutSettleFrames{ 20 };
+// --graph-revision: the frame whose reply steps the shell's graph revision; the frame graph is rebuilt at the next one.
+inline constexpr std::uint32_t graphRevisionFrame{ 10 };
 // --auto-exposure: the frames the camera holds in the arcade, moves into the courtyard and holds there (60 per second
 // headless): a quarter second each, as Sponza costs 0.3-0.4 s a frame on lavapipe. autoExposureSettings adapts fast
 // enough to converge within a hold.
@@ -124,6 +142,10 @@ inline constexpr std::uint32_t autoExposureHoldFrames{ 15 };
 inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 // --canvas: the target's size.
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
+// --debug-lines: the size of the view it reads back.
+inline constexpr rhi::Extent2D debugLinesExtent{ 640, 480 };
+// --inspect: the target's size, and so the main view's and its "Inspect"'s.
+inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 // --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
 // resolution, large enough that its text and the pause menu's are legible in the reference images.
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
@@ -143,6 +165,10 @@ auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<vo
 // ambient occlusion pass's settings as the renderer panel sets them (the engine's RenderSettings), so the lighting uses
 // the material's ambient occlusion alone.
 auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
+// checks/scene.cpp: sets the lighting view mode of every view of the engine's graphs to the one saved as 'mode'
+// (reflect::EnumNames<render_passes::LightingViewMode>), through the first lighting pass's settings as the editor's
+// view-mode menu sets them (the engine's RenderSettings).
+auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
@@ -150,11 +176,25 @@ auto runGameplay(const Options& options) -> int;
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
 // code.
 auto runUi(const Options& options) -> int;
+// checks/debug_lines.cpp: --debug-lines, the test scene rendered into a view of its own through a camera facing its first
+// mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
+// behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
+// exit code.
+auto runDebugLines(const Options& options) -> int;
+// checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell
+// adds for the named texture, whose "Main/Inspect" is read back after 60 frames (Engine::readTexture) and must not be one
+// colour; --screenshot saves it. Returns the exit code.
+auto runInspect(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
 // project. Returns the exit code.
 auto runCanvas(const Options& options) -> int;
+
+// checks/memory.cpp: --memory, the device's memory stats per heap (Device::memoryStats) before, with and after a frame graph
+// holding a resource of each kind, and the sizes its pool reports (ResourcePool::memorySize), on a device of its own. Needs
+// no sample project. Returns the exit code.
+auto runMemory(const Options& options) -> int;
 
 // checks/offscreen.cpp: --image, the file compared with --compare as a last frame is (compareToReference), its diff image
 // next to it. Creates no device. Returns the exit code.

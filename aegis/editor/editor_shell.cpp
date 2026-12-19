@@ -16,6 +16,8 @@ import aegis.assets;
 import aegis.core;
 import aegis.paths;
 import aegis.reflect;
+import aegis.render_graph;
+import aegis.render_passes;
 import aegis.serialize;
 import aegis.world;
 import :actions;
@@ -195,7 +197,7 @@ EditorShell::EditorShell()
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
-    m_workspace.add(makeRendererPanel());
+    m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
     m_workspace.add(makeProfilerPanel());
     m_workspace.add(makeAllEntitiesPanel());
@@ -211,11 +213,25 @@ EditorShell::~EditorShell()
     log::removeSink(m_logSink);
 }
 
-auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
+auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError>
 {
     const auto options = parseOptions(engine.desc().shellOptions);
     if (!options)
         return std::unexpected{ options.error() };
+    for (const auto& name : options->panels)
+    {
+        const Panel* panel = m_workspace.find(name);
+        if (panel && panel->placement() == Placement::Drawer)
+            continue;
+        std::string drawers;
+        for (const auto& candidate : m_workspace.panels())
+        {
+            if (candidate->placement() == Placement::Drawer)
+                drawers += std::format("{}{}", drawers.empty() ? "" : ", ", candidate->name());
+        }
+        return std::unexpected{ EngineError{ .code = EngineErrorCode::InvalidArguments,
+            .message = std::format("--editor-panels names drawer panels ({}) or 'all', got '{}'", drawers, name) } };
+    }
     m_engine = &engine;
     m_context.setTypes(engine.types()); // The UI documents' unsaved changes are compared through them
     theme::loadFonts(paths::content() / "fonts");
@@ -223,6 +239,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expec
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
     if (options->allPanels)
         m_workspace.openAll();
+    m_workspace.pinPanels(options->panels);
     m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made here
     // The scene file Engine::start loaded is the document's; none starts with a new scene
     const auto scene = engine.startupScene();
@@ -237,6 +254,13 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expec
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
     m_editUi = options->editUi;
+    if (!options->inspect.empty())
+    {
+        m_preview.inspect(options->inspect);
+        m_inspectCheck = true;
+        m_workspace.pinPanels(std::array{ std::string{ "Renderer" } });
+    }
+    first.graphRevision = m_preview.revision();
     m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
     if (!engine.headless() && !engine.project().empty())
@@ -289,6 +313,17 @@ void EditorShell::onShutdown()
     }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
+    if (m_inspectCheck)
+    {
+        const auto state = m_preview.state();
+        if (m_preview.wasShown())
+            log::info("Editor inspect check passed: the Renderer panel previewed '{}'", m_preview.inspection().name);
+        else
+            log::error("Editor inspect check failed: the Renderer panel never previewed '{}' ({})", m_preview.inspection().name,
+                state == TexturePreview::State::Missing         ? "the viewport's view declares no such texture"
+                : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
+                                                                : "the panel never showed it");
+    }
     savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -334,6 +369,8 @@ void EditorShell::reply(ShellReply& reply) const
 
     if (auto view = m_viewport.renderView())
         reply.renderViews.push_back(std::move(*view));
+    // Every reply: one left at 0 after a step would rebuild the graph again
+    reply.graphRevision = m_preview.revision();
 }
 
 void EditorShell::onFrame(FrameContext& frame)
@@ -346,6 +383,8 @@ void EditorShell::onFrame(FrameContext& frame)
     pruneControlSelection();
     if (m_document.update(std::chrono::steady_clock::now()))
         autosave(frame);
+
+    recordFrameTimes(frame);
 
     // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
     const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
@@ -370,7 +409,16 @@ void EditorShell::onFrame(FrameContext& frame)
     // Not while a value is being dragged: that would write the file every frame
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
         savePreferencesIfChanged();
+    // After the panels drew: the shapes follow this frame's selection, edits and Show menu
+    m_viewport.drawShapes(m_context, m_debugLines);
     reply(frame.reply);
+}
+
+void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
+{
+    graph.add<render_passes::DebugLinePass>(m_debugLines, desc, view);
+    // After the lines: the preview shows a view's texture as the frame leaves it
+    m_preview.declare(graph, desc, view);
 }
 
 void EditorShell::drawUi(FrameContext& frame)
@@ -1152,28 +1200,38 @@ void EditorShell::drawStatusBar(FrameContext& frame)
         // The key hints centered between the selection and the loading indicator left of the timings, which keep their
         // place as the numbers change
         const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
-        const float timings = m_showTimings ? drawTimings(frame, right) : right;
+        const float timings = m_showTimings ? drawTimings(right) : right;
         const float loading = drawLoading(frame.assets, timings, m_showTimings);
         drawKeyHints(keyHints(), left, loading - ImGui::GetWindowPos().x);
     }
     ImGui::End();
 }
 
-auto EditorShell::drawTimings(FrameContext& frame, float right) -> float
+void EditorShell::recordFrameTimes(const FrameContext& frame)
 {
-    // Rolling averages: the frame's time, the part of it the renderer waited for the GPU and the display (the rest is
-    // the CPU's work), and the frame graph's passes on the GPU
-    const double frameMs = Profiler::instance().time("Frame Time");
-    const double cpuMs = std::max(frameMs - Profiler::instance().time("Frame Wait"), 0.0);
-    double gpuMs = 0.0;
+    // The last frame's: the profiler records "Frame Time" as a frame ends, after the shell's frame
+    const auto& profiler = Profiler::instance();
+    if (!profiler.times().contains("Frame Time"))
+        return; // No frame has ended yet
+    const double frameMs = profiler.lastTime("Frame Time");
+    const double cpuMs = std::max(frameMs - profiler.lastTime("Frame Wait"), 0.0);
+    m_passTimes.clear();
     for (const auto& timing : frame.frameGraph.timings())
-        gpuMs += timing.gpuMs;
-    m_gpuMs.add(gpuMs);
+        m_passTimes.push_back({ .name = timing.name, .gpuMs = timing.gpuMs });
+    m_context.frameTimes().add(frameMs, cpuMs, m_passTimes);
+}
+
+auto EditorShell::drawTimings(float right) -> float
+{
+    // Rolling averages: the frame's time, the part of it the renderer did not wait for the GPU and the display (the
+    // CPU's work), and the frame graph's passes on the GPU
+    const auto& times = m_context.frameTimes();
+    const double frameMs = times.average(FrameTime::Frame);
     const double fps = frameMs > 0.0 ? 1000.0 / frameMs : 0.0;
     const std::array slots{
         TimingSlot{ .label = "", .number = std::format("{:.0f}", fps), .unit = " fps", .widest = "000" },
-        TimingSlot{ .label = "CPU ", .number = std::format("{:.2f}", cpuMs), .unit = " ms", .widest = "00.00" },
-        TimingSlot{ .label = "GPU ", .number = std::format("{:.2f}", m_gpuMs.average()), .unit = " ms", .widest = "00.00" },
+        TimingSlot{ .label = "CPU ", .number = std::format("{:.2f}", times.average(FrameTime::Cpu)), .unit = " ms", .widest = "00.00" },
+        TimingSlot{ .label = "GPU ", .number = std::format("{:.2f}", times.average(FrameTime::Gpu)), .unit = " ms", .widest = "00.00" },
     };
 
     // Right to left, each slot's label, number and unit together at its right end (the room kept for a wider number is

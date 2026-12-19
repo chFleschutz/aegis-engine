@@ -43,6 +43,9 @@ public:
     /// @brief `--editor-panels all`: opens every panel but the floating ones and pins the drawer panels; the first
     ///        one's tab shows.
     void openAll();
+    /// @brief `--editor-panels <names>`: opens and pins the drawer panels named, closing nothing; the first one's tab
+    ///        shows, so it draws every frame. Each name must be a drawer panel's (the shell checks them).
+    void pinPanels(std::span<const std::string> names);
 
     /// @brief Keeps the pinned panels and the folded column in the layout file: "[Aegis][Drawers]" with the line
     ///        Drawers::settingsLine writes, "[Aegis][Rail]" with SideRail::settingsLine's. Call it before ImGui reads the

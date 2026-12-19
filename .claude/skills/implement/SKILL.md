@@ -87,10 +87,15 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   Windowed checks and their screenshots: `tools/capture-window.ps1`.
 
 ## 3. Set up
-- Branch: the issue's branch name, else `<kind>/<short-slug>` (kinds in AGENTS.md). In a fresh
-  worktree on a throwaway `claude/…` branch, rename it (`git branch -m <branch>`); otherwise
-  `tools/new-worktree.sh <branch> [base]`, with an unmerged PR's branch as `base` when the issue
-  builds on it.
+- Branch: the issue's branch name, else `<kind>/<short-slug>` (kinds in AGENTS.md). `<base>` is
+  `origin/main`, `origin/milestone/<slug>` for a milestone run, or `origin/<branch>` of an unmerged
+  PR the issue builds on (always the `origin/` one: a local branch may be stale).
+  - In the app's fresh worktree (a throwaway `claude/…` branch): `tools/start-branch.sh <branch>
+    <base>`. It renames the branch, moves it to `<base>` and checks out the submodules there. Work
+    in this worktree; the app removes it when it archives the session.
+  - Anywhere else (the main checkout, a session started without a worktree):
+    `tools/new-worktree.sh <branch> <base>`, then `EnterWorktree` into it before the first edit.
+    Never rename the branch of a worktree you didn't start in: it may be a coordinator's.
 - Run `tools/session-start.sh`: it checks out missing submodules and configures `<preset>` if needed,
   and prints nothing when there is nothing to do. Don't assume the `SessionStart` hook already ran it.
 - Build the untouched tree (`cmake --build --preset <preset>`) and let it finish before the first
@@ -192,13 +197,17 @@ in its **Decisions** and removes the label (`/grill <n>` does both).
   `gh pr update-branch <pr>`.
   If it is `DIRTY` (conflicts), merge `main` into the branch: in a Claude desktop worktree with the
   app's `sync_with_base_branch` tool (it merges on the host and lists the conflicts), elsewhere with
-  `git fetch origin` and `git merge origin/main`. Resolve keeping both sides' intent, then rebuild,
+  `git fetch origin` and `git merge origin/main`. Resolve keeping both sides' intent, run
+  `tools/init-submodules.sh --quiet` (a merge leaves the submodules where they were), then rebuild,
   rerun the full `ctest` (device tests too when either side touched device code), and push. Never
   rebase or force-push a PR under review.
 - Check the issues this one blocks
   (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocking --jq '.[] | "\(.number) \(.title)"'`):
   if the PR changes a file, API or plan one of them cites, say which and what changed. Name the ones
   the merge will unblock.
-- Leave the worktree in place for review changes. Report the PR URL, that it is ready for review (or
+- Leave the worktree in place for review changes, with nothing uncommitted: run
+  `tools/init-submodules.sh --quiet` and check `git status` is clean. The app keeps a worktree with
+  changes after archiving the session, and a submodule off its recorded commit counts as one.
+  Report the PR URL, that it is ready for review (or
   blocked and why), anything not verified, and the hashes of mechanical commits for
   `.git-blame-ignore-revs`.

@@ -8,6 +8,10 @@ target_link_libraries(
         # The shell it implements
         aegis-engine
         aegis-ui # The controls UI mode picks and drags (Viewport)
+        # The viewport's debug lines and the texture preview's inspection, and the passes that draw them
+        # (EditorShell::buildGraph)
+        aegis-render-graph
+        aegis-render-passes
     PRIVATE
         aegis-asset-library # The inspector's asset slots
         aegis-assets-data # The state of a UI mode canvas's document
@@ -16,8 +20,6 @@ target_link_libraries(
         aegis-math
         aegis-paths # The engine content's fonts
         aegis-reflect
-        aegis-render-graph
-        aegis-render-passes # The frame graph's resource names
         aegis-renderer
         aegis-rhi
         aegis-scripting
@@ -46,7 +48,9 @@ target_sources(
                 panel.cppm
                 panels.cppm
                 statistics.cppm
+                texture_preview.cppm
                 theme.cppm
+                view_modes.cppm
                 viewport.cppm
                 widgets.cppm
                 workspace.cppm
@@ -73,7 +77,9 @@ target_sources(
         panels/statistics_panel.cpp
         panels/ui_document_panel.cpp
         statistics.cpp
+        texture_preview.cpp
         theme.cpp
+        view_modes.cpp
         viewport.cpp
         viewport_ui_mode.cpp
         widgets.cpp

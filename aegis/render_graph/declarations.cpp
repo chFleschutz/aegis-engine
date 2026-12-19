@@ -162,15 +162,23 @@ auto ResourceDeclarations::describe() const -> std::vector<ResourceDescription>
         {
             description.kind = ResourceDescription::Kind::Texture;
             description.format = texture->format;
+            description.texture = *texture;
         }
-        else if (const auto* imported = std::get_if<ImportedTextureDesc>(&entry.info))
+        else if (const auto* importedTexture = std::get_if<ImportedTextureDesc>(&entry.info))
         {
             description.kind = ResourceDescription::Kind::Texture;
-            description.format = imported->format;
+            description.format = importedTexture->format;
+            description.imported = true;
         }
-        else if (!std::holds_alternative<Reference>(entry.info))
+        else if (const auto* buffer = std::get_if<BufferDesc>(&entry.info))
         {
             description.kind = ResourceDescription::Kind::Buffer;
+            description.buffer = *buffer;
+        }
+        else if (std::holds_alternative<ImportedBufferDesc>(entry.info))
+        {
+            description.kind = ResourceDescription::Kind::Buffer;
+            description.imported = true;
         }
     }
     return descriptions;
@@ -463,6 +471,37 @@ auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<Grap
     plan.transitions = planTransitions(accesses, resources);
     plan.endOfFrame = planEndOfFrame(accesses, resources);
     return plan;
+}
+
+auto accessesAfterFrame(const ResourceDeclarations& declarations, const GraphPlan& plan) -> std::vector<std::optional<Access>>
+{
+    const auto entries = declarations.entries();
+    std::vector<std::optional<Access>> after(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i)
+    {
+        if (const auto* texture = std::get_if<ImportedTextureDesc>(&entries[i].info))
+            after[i] = texture->after;
+        else if (const auto* buffer = std::get_if<ImportedBufferDesc>(&entries[i].info))
+            after[i] = buffer->after;
+    }
+    for (const auto pass : plan.order)
+    {
+        const auto first = declarations.passFirstEntry(pass);
+        const auto count = static_cast<std::uint32_t>(declarations.entriesOf(pass).size());
+        for (auto i = first; i < first + count; ++i)
+        {
+            const auto& planned = plan.entries[i];
+            const auto& entry = entries[i];
+            const bool imported = std::holds_alternative<ImportedTextureDesc>(entries[planned.target].info) ||
+                                  std::holds_alternative<ImportedBufferDesc>(entries[planned.target].info);
+            const bool gpu = entry.access.usage != Usage::HostWrite && entry.access.usage != Usage::HostRead;
+            if (!planned.previous && !imported && gpu)
+                after[planned.target] = entry.leftAs.value_or(entry.access);
+        }
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        after[i] = after[plan.entries[i].target];
+    return after;
 }
 
 auto describePlan(const ResourceDeclarations& declarations, const GraphPlan& plan) -> std::string

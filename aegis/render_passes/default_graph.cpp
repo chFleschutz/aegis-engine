@@ -83,15 +83,15 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     graph.add<LightCullingPass>(scene, desc.pipelines, desc.settings.lighting, view.index);
     graph.add<LightingPass>(scene, desc.pipelines, desc.settings.lighting, view.index, shadow, &desc.settings.ambientOcclusion);
     // Onto the lit "SceneColor", in one rendering: the sky behind everything, then the blended surfaces (the CPU-driven
-    // draw on both geometry paths) and the point-light billboards.
-    auto& forward = graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow);
+    // draw on both geometry paths) and the point-light billboards; none of them while a view mode shows a channel.
+    auto& forward = graph.add<ForwardPass>(scene, desc.pipelines, view.index, shadow, &desc.settings.lighting);
     forward.addRenderSystem<SkyBoxRenderSystem>();
     forward.addRenderSystem<StaticMeshRenderSystem>(Technique::Forward);
     forward.addRenderSystem<PointLightRenderSystem>();
     graph.add<TemporalAaPass>(scene, desc.pipelines, desc.settings.temporalAa, view.index);
     graph.add<AutoExposurePass>(scene, desc.pipelines, view.index);
     graph.add<BloomPass>(scene, desc.pipelines, desc.settings.bloom);
-    graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .targetEncodes = desc.targetEncodes() });
+    graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .targetEncodes = desc.targetEncodes(), .lighting = &desc.settings.lighting });
 }
 
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void
@@ -126,7 +126,14 @@ auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 
     if (desc.shownViews)
     {
-        // The frame's target shows only the UI; each "Final" stays its view's, for the UI to show.
+        // The frame's target shows only the UI; each "Final" stays its view's, for the UI to show, and so does each
+        // "Inspect" a shell declared (TextureInspectPass), which the UI shows too.
+        for (const auto& view : desc.views.views())
+        {
+            const auto inspect = render_graph::scopedName(view.name, names::inspect);
+            if (view.kind == ViewKind::Main && graph.declarations().find(inspect))
+                finals.push_back(inspect);
+        }
         graph.add<UiPass>(UiPass::Desc{ .backend = desc.uiBackend, .targetFormat = desc.targetFormat, .finals = std::move(finals) });
         return;
     }
