@@ -1,4 +1,4 @@
-# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the Material panel edits, the UI documents' controls, and the frame times the Profiler panel graphs. No ImGui, no GPU; tested by aegis-tests-editor.
+# The editor's model: selection, the shared context, the command palette's matching, the editor camera, picking, the inspector's property model, the edits and undo history, scene files and their autosaves, the material files the Material panel edits, the UI documents' controls, the frame times the Profiler panel graphs, and the rows of the Renderer panel's resource table. No ImGui, no GPU; tested by aegis-tests-editor.
 add_library(aegis-editor-core STATIC)
 
 target_link_libraries(
@@ -37,6 +37,7 @@ target_sources(
                 full_viewport.cppm
                 editor_camera.cppm
                 frame_time_history.cppm
+                graph_resources.cppm
                 hierarchy.cppm
                 inspector.cppm
                 material_document.cppm
@@ -71,6 +72,7 @@ target_sources(
         full_viewport.cpp
         editor_camera.cpp
         frame_time_history.cpp
+        graph_resources.cpp
         hierarchy.cpp
         inspector.cpp
         material_document.cpp

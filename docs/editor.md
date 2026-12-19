@@ -85,6 +85,8 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 │                   the selected controls and the rules of a control's name
 ├─ theme_overrides  the inspector's Theme Overrides section as data: set overrides, the Add menu's names,
 │                   the values' and style boxes' fields as registered types
+├─ graph_resources  the Renderer panel's rows of the frame graph's resources (one per resource, sizes as
+│                   created now), their sort and total, the pass list's scope groups, megabytes as shown
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
@@ -540,7 +542,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
     and scenes.
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
-    Debug menu.
+    Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
+    total; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
+    lifetime and size, sortable, and groups the passes by scope
+    ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)).
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
 
