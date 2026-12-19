@@ -77,6 +77,22 @@ shaders in `shaders/`; copy or archive it as it is. On Windows it needs no Visua
 Shipping links the C++ runtime statically, and the build of `<Name>` fails, naming the DLL, when the
 executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
 `cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
+On Linux it needs glibc no older than the build machine's and these libraries from the system: each one
+the Shipping `Template` lists as `NEEDED` (`objdump -p`), and the Vulkan loader, which it opens at start:
+
+| Library | Ubuntu package |
+| --- | --- |
+| `libc.so.6`, `libm.so.6` | `libc6` |
+| `libstdc++.so.6` | `libstdc++6` |
+| `libgcc_s.so.1` | `libgcc-s1` |
+| `libX11.so.6` | `libx11-6` |
+| `libvulkan.so.1` (opened at start) | `libvulkan1` |
+
+CI's `Linux (release)` job builds `linux-clang-shipping`, installs it and runs `Template` from its folder
+in a bare `ubuntu:26.04` container, the build machine's release, that installs exactly the packages
+above and Mesa's Vulkan drivers (`tools/run-installed-game.sh`, which reads this table): a library
+missing here fails it, and so does anything in the folder but `Template`, `Template.pak` and
+`shaders/`. `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
 The install takes every game, so build them all first (a build of one `--target` leaves the other's
 files missing and fails the install). Nothing else installs: the subprojects under `external/` have their install rules turned off, and installing another build type installs
 nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to

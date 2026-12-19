@@ -128,7 +128,9 @@ scene-less game's twin already covers. Local `ctest` runs them and writes their 
 
 `Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
 `Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
-`windows-clang-shipping`), so CI builds no Release.
+`windows-clang-shipping`), so CI builds no Release. `Linux (release)` then installs it and runs `Template`
+from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"), except on PRs
+into a milestone branch.
 
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
 Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
