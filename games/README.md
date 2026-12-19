@@ -84,7 +84,7 @@ on Ubuntu 26.04, CI's) and these libraries from the system: each one the Shippin
 
 | Library | Ubuntu package |
 | --- | --- |
-| `libc.so.6`, `libm.so.6` | `libc6` |
+| `libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2` | `libc6` |
 | `libvulkan.so.1` | `libvulkan1` |
 | `libX11.so.6` | `libx11-6` |
 | `libXext.so.6` | `libxext6` |
