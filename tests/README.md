@@ -126,6 +126,10 @@ scene-less game's twin already covers. Local `ctest` runs them and writes their 
 
 ### What CI covers
 
+`Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
+`Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
+`windows-clang-shipping`), so CI builds no Release.
+
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
 Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
 lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
