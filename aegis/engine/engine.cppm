@@ -247,11 +247,11 @@ public:
     /// @brief Replaces the frame graph with one rendering the main camera onto the renderer's target, or, with
     ///        'views' (the shell's), each of them into a target of its own, and keeps 'graphRevision' (the shell's,
     ///        ShellReply::graphRevision) as the one it was built for. Frames in flight must have finished.
-    [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views = {}, std::uint64_t graphRevision = 0) -> std::expected<void, EngineError>;
+    [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
     /// @brief Follows the shell's views and graph revision (ShellReply::graphRevision) of the last frame: rebuilds the
     ///        frame graph when the views' names or the revision changed since the last build, else resizes the views
     ///        whose extent changed. Waits for the frames in flight first; nothing changed, it does nothing.
-    [[nodiscard]] auto followViews(const std::vector<RenderView>& views, std::uint64_t graphRevision = 0) -> std::expected<void, EngineError>;
+    [[nodiscard]] auto followViews(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
     /// @brief Sizes every main view's "DirectionalShadowMap" for the frame's directional light 'light'
     ///        (render_passes::directionalShadowMapSize), if that changed since the last frame: waits for the frames in
     ///        flight and recreates those textures alone, keeping the graph and its passes. A new graph starts with
@@ -325,11 +325,11 @@ private:
 };
 
 /// @brief What the shell tells the engine about one frame (its shell reply): which worlds update and which one renders,
-///        who receives input, where the game's cursor is, which canvases show and which views render. Each frame's
-///        starts from these defaults and the shell fills it in onFrame (FrameContext::reply); the first frame's comes
-///        from Shell::onStartup. The engine reads the last frame's before onFrame (the capture at the frame's start,
-///        the views and graph revision the frame graph follows) and this frame's after it. A skipped frame (a minimized window) runs no
-///        shell and keeps the last.
+///        who receives input, where the game's cursor is, which canvases show, which views render and the revision of
+///        the passes the shell declares. Each frame's starts from these defaults and the shell fills it in onFrame
+///        (FrameContext::reply); the first frame's comes from Shell::onStartup. The engine reads the last frame's
+///        before onFrame (the capture at the frame's start, the views and graph revision the frame graph follows) and
+///        this frame's after it. A skipped frame (a minimized window) runs no shell and keeps the last.
 struct ShellReply
 {
     /// @brief A world the shell updates this frame, and how (FrameContext::update).

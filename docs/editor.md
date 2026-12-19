@@ -172,10 +172,10 @@ unless the shell renders another.
 
 ```
 1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
-                ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph revision of
-                the last frame's reply (the first frame: the reply onStartup filled, which the graph was built for): rebuilt
-                when the names or the revision changed, once for both, else resized when an extent changed. A minimized
-                frame stops here and keeps that reply, rebuilding nothing
+                ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph
+                revision of the last frame's reply (the first frame: the reply onStartup filled, which the graph
+                was built for): rebuilt when the names or the revision changed, once for both, else resized when
+                an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads

@@ -2224,8 +2224,8 @@ auto runScene(const Options& options) -> int
         const auto rebuilt = std::ranges::count(builds, graphRevisionFrame + 1);
         if (first == 0 || rebuilt != first || std::cmp_not_equal(builds.size(), first + rebuilt))
         {
-            std::println("Graph revision check failed: Shell::buildGraph ran {} times before the first frame, {} after the revision stepped, {} in all",
-                first, rebuilt, builds.size());
+            std::println("Graph revision check failed: Shell::buildGraph ran {} times before frame 0's onFrame (the build before the loop and any rebuild of frame 0), {} in frame {} after the revision stepped, {} in all",
+                first, rebuilt, graphRevisionFrame + 1, builds.size());
             exitCode = exitFailure;
         }
         else
