@@ -1873,7 +1873,11 @@ TEST_SUITE("AssetLibrary::request")
 
         standIn.go.release();
         library.waitForAssets();
-        CHECK(standIn.began() == std::vector{ helmet.model, helmet.albedo, helmet.normal });
+        // The model's settle starts the queued textures past the limit, on both workers: they begin in either order
+        const auto began = standIn.began();
+        REQUIRE(began.size() == 3);
+        CHECK(began[0] == helmet.model);
+        CHECK(std::ranges::is_permutation(began | std::views::drop(1), std::array{ helmet.albedo, helmet.normal }));
         CHECK(library.jobsInFlight() == 0);
     }
 
