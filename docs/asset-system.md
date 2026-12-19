@@ -641,7 +641,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     run the upload at once, which starts the bake if no update did and waits for it. A request dropped while its bake
     runs waits for it as it goes (at most one bake's GPU time).
   - *Worker threads:* the engine's `core::JobSystem` has one worker fewer than `core::defaultJobThreads()` (at least
-    one), so the main thread keeps a core while a load runs (#784).
+    one), so the main thread keeps a core while a load runs (#784), and its workers run below the main thread's OS
+    priority (`JobSystem::Desc::lowerPriority`), so the main thread's recording isn't slowed by loads taking every
+    other core (#814). On Windows that is strict: while other normal-priority threads take every core, loads wait.
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The

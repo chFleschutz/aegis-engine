@@ -1,3 +1,16 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <doctest/doctest.h>
 
 import std;
@@ -5,6 +18,37 @@ import aegis.core;
 
 using aegis::core::JobHandle;
 using aegis::core::JobSystem;
+
+namespace
+{
+// The calling thread's OS priority, larger meaning it gets a core first: Windows' priority level, Linux's nice negated
+auto threadPriority() -> int
+{
+#ifdef _WIN32
+    return GetThreadPriority(GetCurrentThread());
+#else
+    return -getpriority(PRIO_PROCESS, static_cast<id_t>(gettid()));
+#endif
+}
+
+// The priority of the worker that runs a job of 'jobs', polled for, never waited for: a wait could run it on this thread.
+// Polls with a sleep and gives up after 30 s: on Windows a lowered worker gets no core while normal threads take them all.
+auto priorityOfAJob(JobSystem& jobs) -> int
+{
+    std::atomic<int> priority{ 0 };
+    std::atomic<std::thread::id> runner;
+    const auto handle = jobs.submit([&] {
+        priority = threadPriority();
+        runner = std::this_thread::get_id();
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+    while (!handle.done() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    REQUIRE_MESSAGE(handle.done(), "no worker ran the job within 30 s");
+    REQUIRE(runner.load() != std::this_thread::get_id());
+    return priority.load();
+}
+}
 
 TEST_SUITE("core::JobSystem")
 {
@@ -41,6 +85,23 @@ TEST_SUITE("core::JobSystem")
         CHECK(handle.done());
         CHECK(ran.load());
         CHECK(runner != std::thread::id{});
+    }
+
+    TEST_CASE("a job of a system that lowers its priority runs below the thread that created it, which keeps its own")
+    {
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2, .lowerPriority = true } };
+        const auto worker = priorityOfAJob(jobs);
+        CHECK(worker < creator);
+        CHECK(threadPriority() == creator);
+    }
+
+    TEST_CASE("a job of a system that keeps its priority runs at the priority of the thread that created it")
+    {
+        // Windows starts a thread at normal priority, the test's own
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2 } };
+        CHECK(priorityOfAJob(jobs) == creator);
     }
 
     TEST_CASE("done becomes true without a wait")
