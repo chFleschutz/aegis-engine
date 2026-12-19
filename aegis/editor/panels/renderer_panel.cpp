@@ -136,7 +136,7 @@ private:
                     const auto& description = passes[index];
                     // Inside its scope's header, a pass goes by its name without the scope's
                     std::string_view passName = description.name;
-                    if (!group.scope.empty() && passName.starts_with(group.scope) && passName.size() > group.scope.size())
+                    if (!group.scope.empty() && passName.starts_with(group.scope) && passName.substr(group.scope.size()).starts_with('/'))
                         passName.remove_prefix(group.scope.size() + 1);
                     ImGui::PushID(static_cast<int>(index));
                     if (ImGui::TreeNode(std::string{ passName }.c_str()))
@@ -171,8 +171,10 @@ private:
         const auto total = graphResourcesSize(rows);
         assert(total == pool.totalMemorySize() && "The resource table's rows add up to what the frame graph holds");
 
-        const ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit;
-        if (!ImGui::BeginTable("Resources", 8, flags))
+        // It scrolls in the panel's height left (at least ten lines) under headers that stay, so the sort stays in reach
+        const ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
+        const float height = std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f);
+        if (!ImGui::BeginTable("Resources", 8, flags, ImVec2{ 0.0f, height }))
             return;
         using Column = GraphResourceColumn;
         const auto setupColumn = [](const char* label, Column column, ImGuiTableColumnFlags columnFlags = ImGuiTableColumnFlags_None) {
@@ -186,6 +188,7 @@ private:
         setupColumn("Layers", Column::Layers, ImGuiTableColumnFlags_PreferSortDescending);
         setupColumn("Lifetime", Column::Lifetime);
         setupColumn("Size", Column::Size, ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending);
+        ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
 
         // Sorted anew every frame: the rows are, and a resize may change their sizes
