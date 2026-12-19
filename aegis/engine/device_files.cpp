@@ -1,4 +1,5 @@
 module;
+#include <cassert>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb/stb_image_write.h>
@@ -69,15 +70,16 @@ auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& f
     }
 }
 
-auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, bool view) -> std::expected<std::vector<std::byte>, EngineError>
+auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, rhi::Format format, rhi::ResourceState state)
+    -> std::expected<std::vector<std::byte>, EngineError>
 {
+    assert((format == rhi::Format::RGBA8_UNORM || format == rhi::Format::RGBA16_SFLOAT) && "The readback reads RGBA8 or RGBA16F");
     const auto failed = [](std::string_view step, const rhi::Error& cause) {
         return std::unexpected{ makeError(EngineErrorCode::DeviceFailed, std::format("Failed to {}: {}", step, rhi::describe(cause))) };
     };
 
-    // A view's target is its "Final" (RGBA16F), left sampled by the UI pass; the offscreen target a color attachment.
-    const auto state = view ? rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment) : rhi::ResourceState::colorAttachment;
-    const std::size_t texelSize{ view ? 4 * sizeof(std::uint16_t) : 4 };
+    const bool half = format == rhi::Format::RGBA16_SFLOAT;
+    const std::size_t texelSize{ half ? 4 * sizeof(std::uint16_t) : 4 };
     const auto byteSize = std::size_t{ extent.x } * extent.y * texelSize;
 
     auto pool = device.createCommandPool({ .name = "ScreenshotReadback", .queueFamily = device.graphicsQueue().family() });
@@ -118,7 +120,7 @@ auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D
     std::vector<std::byte> pixels(byteSize);
     device.get(*readback).read(pixels.data(), byteSize);
     device.free(*readback);
-    if (view)
+    if (half)
     {
         // RGBA16F to RGBA8, rounded to the nearest.
         std::vector<std::uint16_t> halves(byteSize / sizeof(std::uint16_t));

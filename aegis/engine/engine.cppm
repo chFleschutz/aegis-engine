@@ -245,11 +245,13 @@ public:
     [[nodiscard]] auto uiTexture(rhi::ImageViewHandle view) -> std::uint64_t;
 
     /// @brief Replaces the frame graph with one rendering the main camera onto the renderer's target, or, with
-    ///        'views' (the shell's), each of them into a target of its own. Frames in flight must have finished.
-    [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views = {}) -> std::expected<void, EngineError>;
-    /// @brief Rebuilds or resizes the frame graph for the shell's views, if they changed since the last frame. Waits
-    ///        for the frames in flight first.
-    [[nodiscard]] auto followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>;
+    ///        'views' (the shell's), each of them into a target of its own, and keeps 'graphRevision' (the shell's,
+    ///        ShellReply::graphRevision) as the one it was built for. Frames in flight must have finished.
+    [[nodiscard]] auto buildGraph(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
+    /// @brief Follows the shell's views and graph revision (ShellReply::graphRevision) of the last frame: rebuilds the
+    ///        frame graph when the views' names or the revision changed since the last build, else resizes the views
+    ///        whose extent changed. Waits for the frames in flight first; nothing changed, it does nothing.
+    [[nodiscard]] auto followViews(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
     /// @brief Sizes every main view's "DirectionalShadowMap" for the frame's directional light 'light'
     ///        (render_passes::directionalShadowMapSize), if that changed since the last frame: waits for the frames in
     ///        flight and recreates those textures alone, keeping the graph and its passes. A new graph starts with
@@ -287,7 +289,7 @@ private:
     explicit Presentation(const Desc& desc);
 
     /// @brief buildGraph for the shell's views as targets (viewTargets).
-    [[nodiscard]] auto build(std::vector<ViewTarget> views) -> std::expected<void, EngineError>;
+    [[nodiscard]] auto build(std::vector<ViewTarget> views, std::uint64_t graphRevision) -> std::expected<void, EngineError>;
 
     /// @brief Releases every texture uiTexture handed out, before the views the UI shows are recreated. The GPU is idle.
     void releaseTextures();
@@ -313,6 +315,8 @@ private:
     render_passes::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
+    // The shell's graph revision (ShellReply::graphRevision) the frame graph was last built for, beside its views.
+    std::uint64_t m_graphRevision{ 0 };
     render_passes::ViewPlan m_viewPlan;
     // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
     render_passes::ShadowMapSize m_shadowMapSize;
@@ -321,11 +325,11 @@ private:
 };
 
 /// @brief What the shell tells the engine about one frame (its shell reply): which worlds update and which one renders,
-///        who receives input, where the game's cursor is, which canvases show and which views render. Each frame's
-///        starts from these defaults and the shell fills it in onFrame (FrameContext::reply); the first frame's comes
-///        from Shell::onStartup. The engine reads the last frame's before onFrame (the capture at the frame's start,
-///        the views the frame graph follows) and this frame's after it. A skipped frame (a minimized window) runs no
-///        shell and keeps the last.
+///        who receives input, where the game's cursor is, which canvases show, which views render and the revision of
+///        the passes the shell declares. Each frame's starts from these defaults and the shell fills it in onFrame
+///        (FrameContext::reply); the first frame's comes from Shell::onStartup. The engine reads the last frame's
+///        before onFrame (the capture at the frame's start, the views and graph revision the frame graph follows) and
+///        this frame's after it. A skipped frame (a minimized window) runs no shell and keeps the last.
 struct ShellReply
 {
     /// @brief A world the shell updates this frame, and how (FrameContext::update).
@@ -357,6 +361,13 @@ struct ShellReply
     ///        the graph's textures the UI shows stay valid until they are drawn. Keep an extent steady while a panel
     ///        is being dragged.
     std::vector<RenderView> renderViews;
+    /// @brief The revision of what the shell's buildGraph declares: a counter the shell steps when the state its passes
+    ///        depend on changes (which texture the editor inspects, say), and sets in every reply, onStartup's too. The
+    ///        frame graph follows it with the views: rebuilt at the next frame's start when it differs from the one
+    ///        the graph was last built for (a change of both rebuilds once), so setting the same value every frame
+    ///        never rebuilds. A shell whose passes depend on nothing leaves it at 0. A rebuild makes every persistent
+    ///        texture fresh, as a change of the views does.
+    std::uint64_t graphRevision{ 0 };
 };
 
 /// @brief What a shell gets at the frame's safe point: input has been read and the ImGui frame is open,
@@ -424,9 +435,11 @@ public:
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
     /// @brief Declares the shell's passes for one main view ('view'), after the game's (Engine::setGraphBuild) and
-    ///        before the output passes (UI, present), so they can draw onto the view's "Final", such as the editor's
-    ///        overlays. None by default. Runs in each view's scope on every rebuild of the frame graph (the views
-    ///        changing): it only declares passes and keeps no state.
+    ///        before the game's canvases (ui::CanvasPass) and the output passes (UI, present), so they can draw onto the
+    ///        view's "Final" under the game's HUD, as the world does: the editor's overlays in the world, such as its
+    ///        render_passes::DebugLinePass. None by default. Runs in each view's scope on every rebuild of the frame
+    ///        graph: the reply's views (their names) or its graphRevision changing. It only declares passes; passes that
+    ///        depend on the shell's state need the shell to step ShellReply::graphRevision when that state changes.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) {}
     /// @brief Runs before the engine tears down, while the world, the frame graph and ImGui still exist; only after
     ///        onStartup succeeded.
@@ -455,8 +468,8 @@ struct CanvasPassSources
 };
 
 /// @brief Declares the frame graph's passes: render_passes::addDefaultPasses, with each main view's passes, in its
-///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then with 'canvases' a
-///        ui::CanvasPass drawing the view's canvases, then the shell's (Shell::buildGraph).
+///        scope, the game's ('game', or render_passes::addScenePasses if it is empty), then the shell's
+///        (Shell::buildGraph), then with 'canvases' a ui::CanvasPass drawing the view's canvases over both.
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
     Shell& shell, const CanvasPassSources* canvases = nullptr) -> void;
 
@@ -656,6 +669,13 @@ public:
     /// @return EngineErrorCode::InvalidArguments if this engine has no renderer or renders no view 'name';
     ///         DeviceFailed if the readback fails.
     [[nodiscard]] auto readView(std::string_view name) -> std::expected<std::vector<std::byte>, EngineError>;
+    /// @brief Mip 0 of layer 0 of the texture the frame graph creates under the full name 'fullName' (render_graph::scopedName,
+    ///        such as "Main/Inspect"), as the last frame left it, as RGBA8 rows, rounded as readView rounds a view's "Final";
+    ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
+    /// @return EngineErrorCode::InvalidArguments if this engine has no renderer, or its graph creates no texture 'fullName',
+    ///         or one of another format than RGBA16F, declared without TransferSrc usage (TextureDesc::usage; "Final" and
+    ///         "Inspect" have it), a history pair or one no pass accesses; DeviceFailed if the readback fails.
+    [[nodiscard]] auto readTexture(std::string_view fullName) -> std::expected<std::vector<std::byte>, EngineError>;
     /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after
     ///        the first, which has none to read yet; headless only.

@@ -21,6 +21,13 @@ struct ResourceDescription
     Kind kind;
     Access access;
     std::optional<rhi::Format> format; // Textures only
+    /// @brief Of a texture the declaration creates: as declared (format, extent or output scale, mips, layers,
+    ///        lifetime). Its size now, after a resize, is ResourcePool::extent's.
+    std::optional<TextureDesc> texture;
+    /// @brief Of a buffer the declaration creates: as declared (size, per frame). Its size now is ResourcePool::bufferSize's.
+    std::optional<BufferDesc> buffer;
+    /// @brief The declaration imports the resource: its owner holds the memory, not the graph.
+    bool imported{ false };
 };
 
 /// @brief The name a resource 'name' created in the scope 'scope' has in the graph: "<scope>/<name>", its full name.
@@ -205,6 +212,14 @@ export namespace aegis::render_graph::detail
 ///           'leftAs', if both have one, must be the same), or
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
+
+/// @brief The access each resource is in between frames, once a frame has run, per entry of the declarations (a reference
+///        gets its resource's): of a resource the graph creates, its last GPU access in execution order, or the 'leftAs'
+///        that access declared; of an imported one, its 'after' access. None for a resource no pass accesses on the GPU
+///        and an imported buffer without an 'after'. Of a history pair, the current image's: the one this frame wrote,
+///        which the next frame reads as the previous one. For reading a resource back between frames (Engine::readTexture).
+[[nodiscard]] auto accessesAfterFrame(const ResourceDeclarations& declarations, const GraphPlan& plan)
+    -> std::vector<std::optional<Access>>;
 
 /// @brief The plan as text: the passes in execution order with their accesses and barriers, then the created
 ///        resources. Accesses and barriers that reach into the previous frame are marked. For snapshot tests,

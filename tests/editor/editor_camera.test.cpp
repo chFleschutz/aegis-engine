@@ -411,3 +411,34 @@ TEST_SUITE("editor::FlyClick")
         CHECK(click.release(threshold));
     }
 }
+
+TEST_SUITE("editor::gridSpacing")
+{
+    using aegis::editor::gridSpacing;
+
+    TEST_CASE("keeps the camera between 10 and 100 spacings from the plane")
+    {
+        CHECK(gridSpacing(10.0f) == doctest::Approx(1.0f));
+        CHECK(gridSpacing(50.0f) == doctest::Approx(1.0f));
+        CHECK(gridSpacing(99.0f) == doctest::Approx(1.0f));
+        CHECK(gridSpacing(100.0f) == doctest::Approx(10.0f));
+        CHECK(gridSpacing(2500.0f) == doctest::Approx(100.0f));
+        CHECK(gridSpacing(9.9f) == doctest::Approx(0.1f));
+        CHECK(gridSpacing(1.5f) == doctest::Approx(0.1f));
+        CHECK(gridSpacing(0.5f) == doctest::Approx(0.01f));
+    }
+
+    TEST_CASE("is the same below the plane as above it")
+    {
+        CHECK(gridSpacing(-50.0f) == gridSpacing(50.0f));
+        CHECK(gridSpacing(-0.5f) == gridSpacing(0.5f));
+    }
+
+    TEST_CASE("stays within its range on the plane and far away")
+    {
+        CHECK(gridSpacing(0.0f) == doctest::Approx(aegis::editor::minGridSpacing));
+        CHECK(gridSpacing(1e9f) == doctest::Approx(aegis::editor::maxGridSpacing));
+        CHECK(gridSpacing(std::numeric_limits<float>::infinity()) == aegis::editor::maxGridSpacing);
+        CHECK(gridSpacing(std::numeric_limits<float>::quiet_NaN()) == aegis::editor::maxGridSpacing);
+    }
+}

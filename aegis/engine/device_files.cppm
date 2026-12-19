@@ -21,11 +21,12 @@ auto loadPipelineCache(rhi::Device& device, const std::filesystem::path& folder)
 ///        write cut short never leave a half or mixed file under the real name. A failure warns and carries on.
 auto savePipelineCache(const rhi::Device& device, const std::filesystem::path& folder) -> void;
 
-/// @brief Reads 'image' back as RGBA8: the offscreen target, or with 'view' a view's "Final" (RGBA16F, rounded).
-///        The device is idle.
+/// @brief Reads mip 0 of layer 0 of 'image' back as RGBA8 rows: an RGBA8 image (the offscreen target) as it is, an
+///        RGBA16F one (a view's "Final", a frame-graph texture) rounded. 'state' is the state the image is in, which it
+///        is left in again. The device is idle.
 /// @return EngineErrorCode::DeviceFailed, naming the step and the device's cause, if a step of the copy fails.
-[[nodiscard]] auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, bool view)
-    -> std::expected<std::vector<std::byte>, EngineError>;
+[[nodiscard]] auto readBackRgba8(rhi::Device& device, const rhi::Texture& image, rhi::Extent2D extent, rhi::Format format,
+    rhi::ResourceState state) -> std::expected<std::vector<std::byte>, EngineError>;
 
 /// @brief Writes 'pixels', RGBA8 rows of 'extent', to 'path' as PNG. Logs nothing.
 /// @return EngineErrorCode::ScreenshotFailed, naming the path, if the file can't be written.

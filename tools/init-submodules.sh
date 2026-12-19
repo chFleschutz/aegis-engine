@@ -29,7 +29,9 @@
 #
 # The SessionStart hook in .claude/settings.json runs this with --quiet (through
 # tools/session-start.sh) for every new Claude Code session, which covers worktrees that
-# tools/new-worktree.sh did not create.
+# tools/new-worktree.sh did not create; tools/start-branch.sh runs it after moving a session's
+# worktree to its base. Run it after a merge too: git leaves the submodules where they were, and
+# the desktop app keeps the worktree of an archived session whose submodules are off.
 
 set -euo pipefail
 

@@ -49,6 +49,12 @@ TEST_SUITE("editor::EditorPreferences")
         saved.snapScale = 0.5f;
         saved.showIcons = false;
         saved.showStats = true;
+        saved.showGrid = false;
+        saved.showBounds = true;
+        saved.showLightRanges = false;
+        saved.showLightRangesForAll = true;
+        saved.showCameraFrusta = false;
+        saved.showCameraFrustaForAll = true;
         saved.uiScale = 1.5f;
         saved.autosaveMinutes = 5;
         saved.drawerHeight = 0.6f;
@@ -64,6 +70,12 @@ TEST_SUITE("editor::EditorPreferences")
         CHECK(loaded->snapScale == saved.snapScale);
         CHECK(loaded->showIcons == saved.showIcons);
         CHECK(loaded->showStats == saved.showStats);
+        CHECK(loaded->showGrid == saved.showGrid);
+        CHECK(loaded->showBounds == saved.showBounds);
+        CHECK(loaded->showLightRanges == saved.showLightRanges);
+        CHECK(loaded->showLightRangesForAll == saved.showLightRangesForAll);
+        CHECK(loaded->showCameraFrusta == saved.showCameraFrusta);
+        CHECK(loaded->showCameraFrustaForAll == saved.showCameraFrustaForAll);
         CHECK(loaded->uiScale == saved.uiScale);
         CHECK(loaded->autosaveMinutes == saved.autosaveMinutes);
         CHECK(loaded->drawerHeight == saved.drawerHeight);

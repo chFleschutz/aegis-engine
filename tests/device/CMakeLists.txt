@@ -9,13 +9,16 @@ target_sources(
         loaders.cpp
         checks/assets.cpp
         checks/canvas.cpp
+        checks/debug_lines.cpp
         checks/depth_pyramid.cpp
         checks/gameplay.cpp
         checks/graph.cpp
         checks/hot_reload.cpp
         checks/ibl.cpp
         checks/input.cpp
+        checks/inspect.cpp
         checks/material_file.cpp
+        checks/memory.cpp
         checks/motion_vectors.cpp
         checks/offscreen.cpp
         checks/rhi.cpp

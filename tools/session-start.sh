@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepares the checkout a new Claude Code session starts in (the SessionStart hook in
-# .claude/settings.json runs it): checks out missing submodules, then configures the preset if it
-# has no build directory yet. It does not build; that is left to the session.
+# .claude/settings.json runs it): moves a fresh checkout to origin/main, checks out missing
+# submodules, deletes merged local branches once a day (tools/prune-branches.sh), then configures
+# the preset if it has no build directory yet. It does not build; that is left to the session.
 #
 #   tools/session-start.sh
 #
@@ -34,8 +35,6 @@ if [[ -n "${CLAUDE_PROJECT_DIR:-}" && ! -t 0 ]]; then
     fi
 fi
 
-"$tools/init-submodules.sh" --quiet
-
 if [[ -z "${AEGIS_PRESET:-}" ]]; then
     case "$(uname -s)" in
         MINGW* | MSYS* | CYGWIN*) AEGIS_PRESET=windows-clang-debug ;;
@@ -45,14 +44,35 @@ fi
 
 cd "$(git rev-parse --show-toplevel)"
 
-# A fresh worktree (no commits of its own) can start from an old main: say so before the first edit.
+# A fresh checkout (no commits of its own) can start from an old main: the desktop app cuts its
+# worktrees from the local main, which nothing keeps current. Move it to origin/main before the
+# first edit, so the code, AGENTS.md and the skills the session follows are today's. Only main and
+# the app's throwaway claude/... branches move, and only without changes; others get a note. The
+# fetch leaves the submodules out: fetching them too outlasts the timeout.
+branch=$(git symbolic-ref --short -q HEAD || true)
 if [[ -z "$(git log --oneline -1 origin/main..HEAD 2>/dev/null)" ]] &&
-    timeout 15 git fetch --quiet origin main 2>/dev/null; then
+    timeout 15 git fetch --quiet --no-recurse-submodules origin main 2>/dev/null; then
     behind=$(git rev-list --count HEAD..origin/main)
     if [[ "$behind" -gt 0 ]]; then
-        echo "HEAD is $behind commits behind origin/main and has none of its own: run"
-        echo "\`git merge --ff-only origin/main\` before the first edit."
+        if [[ "$branch" == main || "$branch" == claude/* ]] &&
+            [[ -z "$(git status --porcelain --untracked-files=no --ignore-submodules=all)" ]] &&
+            git merge --quiet --ff-only origin/main >/dev/null 2>&1; then
+            echo "Moved $branch $behind commits forward to origin/main."
+        else
+            echo "HEAD is $behind commits behind origin/main and has none of its own: run"
+            echo "\`git merge --ff-only origin/main\` before the first edit."
+        fi
     fi
+fi
+
+# After the move, so the submodules land on the commits the new HEAD records.
+"$tools/init-submodules.sh" --quiet
+
+# Archiving a session removes its worktree but keeps its branch: delete those once a day.
+stamp="$(git rev-parse --path-format=absolute --git-common-dir)/aegis-branches-pruned"
+if [[ ! -e "$stamp" ]] || (($(date +%s) - $(date -r "$stamp" +%s) > 86400)); then
+    touch "$stamp"
+    "$tools/prune-branches.sh" --delete --quiet || true
 fi
 
 # build.ninja is written only by a configure that succeeded, so a failed one is retried next time.

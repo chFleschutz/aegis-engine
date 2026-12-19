@@ -17,7 +17,8 @@ PostProcessingPass::PostProcessingPass(render_graph::ResourceDeclarations& decla
     // 16-bit: the image may stay linear until the blit onto an sRGB target encodes it (see execute). As a
     // view's target it is also copied out, for a screenshot.
     m_final{ declarations.addTexture(names::finalImage, render_graph::access::storageWriteCompute, { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }) },
-    m_targetEncodes{ desc.targetEncodes }
+    m_targetEncodes{ desc.targetEncodes },
+    m_lighting{ desc.lighting }
 {
 }
 
@@ -40,6 +41,7 @@ auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_
     const auto& settings = m_scene.current().postProcess;
     const auto color = pool.storageDescriptor(m_color);
     const bool autoExposure = m_exposure && settings.exposureMode == ExposureMode::Auto;
+    const bool viewChannel = m_lighting && m_lighting->viewMode != LightingViewMode::SceneColor;
     const auto& cmd = frameInfo.cmd;
     cmd.bindPipeline(*m_pipeline);
     cmd.pushConstants(PostProcessConstants{
@@ -54,6 +56,7 @@ auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_
         .gamma = m_targetEncodes ? 1.0f : settings.gamma,
         .exposureImage = autoExposure ? pool.storageDescriptor(*m_exposure) : color,
         .autoExposure = autoExposure ? 1u : 0u,
+        .viewChannel = viewChannel ? 1u : 0u,
     });
     const auto extent = pool.extent(m_final);
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));

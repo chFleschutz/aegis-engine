@@ -73,6 +73,15 @@ public:
         return m_values[lastIndex];
     }
 
+    /// @brief The largest of the values the average covers, at most the last N; 0 when there are none
+    auto max() const -> double
+    {
+        // Until N values were added they fill the first m_count slots
+        if (m_count == 0)
+            return 0.0;
+        return *std::ranges::max_element(std::span{ m_values }.first(m_count));
+    }
+
     /// @brief Number of values the average covers (up to N)
     auto count() const -> std::size_t { return m_count; }
 
