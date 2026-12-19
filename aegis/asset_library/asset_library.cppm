@@ -303,7 +303,8 @@ public:
     ///        is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as the import cache's
     ///        manifests list them; a moved source keeps its slots as they are (its IDs stay) and reloads only if it
     ///        changed too. Does nothing without the development store. The device idles before a reload swaps a slot's
-    ///        contents, once per update(), and old GPU objects are freed once their last user lets go (deferred). A
+    ///        contents, once per update() that publishes reloads (twice when a model's reload leaves a loaded part to
+    ///        fall back), and old GPU objects are freed once their last user lets go (deferred). A
     ///        model file's scene (its node tree) is not read again, so new instances of it keep the old tree, and placed
     ///        scenes are not updated entity by entity.
     /// @return What changed at once.
@@ -428,8 +429,9 @@ public:
         /// @brief Called once per update(): what it gives is asked before each upload whether the update may go on
         ///        (AssetCache::update's 'withinBudget'). Empty: no budget.
         std::function<std::function<bool()>()> beginUpdate;
-        /// @brief Called before a reload swaps loaded assets, once per update() that publishes reloads (and once
-        ///        before those that reload swaps at once): no frame may still draw what is swapped out (the device idles).
+        /// @brief Called before a reload swaps loaded assets, once per update() that publishes reloads (again for the
+        ///        loaded parts a model's reload lacks, which fall back after the update) and once before the reloads
+        ///        that swap at once: no frame may still draw what is swapped out (the device idles).
         std::function<void()> beforeReload;
     };
 

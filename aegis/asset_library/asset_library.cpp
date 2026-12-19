@@ -430,6 +430,8 @@ private:
         const auto model = assets::AssetTypeName<assets::Model>::value;
         if (std::ranges::contains(started.reloaded, model) || std::ranges::contains(started.requested, model))
             return;
+        // A model whose slot was collected while its parts stay loaded is requested again: its upload fills the parts
+        // with new objects (the old ones are freed deferred, so it needs no idle) and the rest fall back (reloadParts).
         // Without the GPU assets no part is filled by a model: each reloads on its own (reloadParts)
         const auto& left = m_modelReloads.at(id);
         if (m_cache.hasLoader<assets::Model>() && std::ranges::any_of(left.parts, [this](AssetId part) { return m_cache.loaded(part); }))
