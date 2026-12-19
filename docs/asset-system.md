@@ -739,11 +739,11 @@ slot; a **request** returns at once and the asset is **published** into its slot
 - **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
   take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
-  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import what the cache lacks, copy native files as they are (compiling them to
-  binary is #752), and pack them with an ID table (`PakWriter`), `project.aegis` as a named blob. No
-  window, device or GPU: the types come from `registerEngineTypes` and the game's `registerTypes`. The
-  same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it
-  was. Importers then leave the shipped executable.
+  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
+  what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
+  them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
+  types come from `registerEngineTypes` and the game's `registerTypes`. The same project and cache
+  give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable.
 
 ## Formats and libraries
 

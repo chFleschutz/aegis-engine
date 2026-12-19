@@ -37,7 +37,8 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 /// 'layers' names the collision layers after Default, which comes first without being listed, up to 16 in all; each
 /// pair in 'ignore' names two layers (Default too, or one twice) whose bodies don't collide.
 /// 'include' names assets the cook (`--cook`) puts into the pak though no scene reaches them, those code loads by path,
-/// by their paths in the project's content; a folder means every asset under it. The cook takes the icon too (cookIncludes).
+/// by their paths in the project's content; a folder means every asset under it. The cook takes the icon too
+/// (cookIncludes).
 struct ProjectFile
 {
     /// @brief Empty when not set, as are 'version' and 'icon'.
