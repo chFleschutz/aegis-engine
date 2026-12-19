@@ -33,7 +33,7 @@ env:
 # Milestone branches (AGENTS.md): the milestone PR into main stays a draft while issues merge into its
 # branch, so every job is skipped until it is marked ready (each job's `if`). PRs into a milestone
 # branch run the light CI: format and the four builds with their unit tests, no lavapipe shards
-# (`device-shards`).
+# (`device-shards`) and no run of the installed game in a container (`Linux (release)`).
 jobs:
   # Whether the run touches anything but docs: `true` for a push or a manual run, and for a pull request
   # that changes (or renames from) a path outside docs/, *.md and .claude/. Every job below needs it.
@@ -146,6 +146,8 @@ jobs:
     # Ubuntu 26.04 ships Clang 22 and libstdc++ 15 with a working libstdc++.modules.json (earlier
     # releases point it at the wrong std.cc path, which breaks `import std`). Public preview for now.
     runs-on: ubuntu-26.04
+    # `release` builds Shipping in place of Release, like `Windows (release)`, and keeps the name `Linux (release)`, a
+    # required check of the main and milestone/* rulesets. The lavapipe entries are all `debug`.
     strategy:
       fail-fast: false
       matrix:
@@ -154,7 +156,7 @@ jobs:
         # The lavapipe device-test builds, from `device-shards`.
         include: ${{ fromJSON(needs.device-shards.outputs.include) }}
     env:
-      PRESET: linux-clang-${{ matrix.config }}
+      PRESET: linux-clang-${{ matrix.config == 'release' && 'shipping' || matrix.config }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -229,12 +231,6 @@ jobs:
           cmake --version
           cmake --preset "$PRESET"
 
-      # A shipped game links no importer: the Shipping configure fails if anything pulls a decoder into one
-      # (aegis_add_game's aegis_forbid_links). Configure only; without the samples it checks Template.
-      - name: Configure Shipping (link check)
-        if: ${{ !matrix.lavapipe && matrix.config == 'release' }}
-        run: cmake --preset linux-clang-shipping
-
       # The lavapipe jobs build only their shard's targets; the unit tests build and run in `Linux (debug)`.
       - name: Build
         run: cmake --build --preset "$PRESET" ${{ matrix.targets && format('--target {0}', matrix.targets) || '' }}
@@ -245,6 +241,17 @@ jobs:
       - name: Test
         if: ${{ !matrix.lavapipe }}
         run: ctest --preset "$PRESET" -LE device
+
+      # The installed Template runs from its folder in a bare ubuntu:26.04 container that installs only Mesa's Vulkan
+      # drivers and the libraries games/README.md lists, and fails on a non-zero exit, a logged warning or error, or a
+      # stray file in the folder. Without the samples Template is the only game the install lays out. None on PRs into
+      # a milestone branch, like the lavapipe shards.
+      - name: Run the installed game in a bare container
+        timeout-minutes: 10
+        if: ${{ !matrix.lavapipe && matrix.config == 'release' && !startsWith(github.base_ref, 'milestone/') }}
+        run: |
+          cmake --install "build/$PRESET"
+          tools/run-installed-game.sh "build/export/$PRESET/Template"
 
       # Debug builds require the SDK's validation layer, and the device tests fail on any
       # validation error. Only lavapipe is offered to the loader, so no other driver on the image can
