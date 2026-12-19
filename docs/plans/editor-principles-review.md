@@ -209,6 +209,8 @@ the tokens; this sets their floor.
 load events; a status-bar indicator with the count and a popup listing the tasks with Cancel; "Loading…" in asset
 slots while their asset loads. Feed #260's design checkpoint with what this needs: progress events, cancelling loads
 when Open or New replaces the scene, and waiting for assets only in headless runs. **Size:** M.
+*Since then:* the status-bar indicator with the count is [#787]; the task list, the popup and "Loading…" in asset
+slots are still open.
 
 ### UX-12: Multi-edit with mixed values (after UX-4)
 **Change:** the inspector shows the components every selected entity has; a field whose values differ shows a mixed
@@ -291,3 +293,4 @@ item is in progress.
 [#280]: https://github.com/chFleschutz/aegis-engine/issues/280
 [#283]: https://github.com/chFleschutz/aegis-engine/issues/283
 [#641]: https://github.com/chFleschutz/aegis-engine/issues/641
+[#787]: https://github.com/chFleschutz/aegis-engine/issues/787

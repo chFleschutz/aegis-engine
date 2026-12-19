@@ -98,6 +98,47 @@ struct TimingSlot
     std::string_view widest;
 };
 
+// The status bar's loading indicator, its right end at 'right': while asset requests are in flight
+// (AssetLibrary::jobsInFlight, those held back included), a spinner and "Loading N assets", a slim line apart from what
+// is right of it if 'apart'; its tooltip counts the Pending slots. Loads report no progress, so the spinner turns
+// without one. Returns its left end, 'right' when nothing loads.
+auto drawLoading(const AssetLibrary& assets, float right, bool apart) -> float
+{
+    const std::size_t loading = assets.jobsInFlight();
+    if (loading == 0)
+        return right;
+    const std::string label = std::format("Loading {} {}", loading, loading == 1 ? "asset" : "assets");
+    const TabularText tabular;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float fontSize = ImGui::GetFontSize();
+    const float top = ImGui::GetCursorScreenPos().y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    float x = right;
+    if (apart)
+    {
+        x -= gap + std::max(1.0f, std::round(theme::scale()));
+        drawBarLine(drawList, x, top);
+        x -= gap;
+    }
+    const float textWidth = tabular.width(label);
+    tabular.draw(x - textWidth, top, theme::packed(theme::textDim), label);
+
+    // A three-quarter ring that turns once a second, as tall as the text
+    const float left = x - textWidth - gap * 0.5f - fontSize;
+    const ImVec2 center{ left + fontSize * 0.5f, top + fontSize * 0.5f };
+    constexpr float turn = 2.0f * std::numbers::pi_v<float>;
+    const float start = static_cast<float>(std::fmod(ImGui::GetTime(), 1.0)) * turn;
+    drawList->PathArcTo(center, fontSize * 0.35f, start, start + turn * 0.75f);
+    drawList->PathStroke(theme::packed(theme::accent), ImDrawFlags_None, std::max(1.0f, std::round(1.5f * theme::scale())));
+
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2{ left, top }, ImVec2{ x, top + fontSize }))
+    {
+        const std::size_t pending = assets.pendingCount();
+        ImGui::SetTooltip("%s", std::format("{} asset {} pending", pending, pending == 1 ? "slot" : "slots").c_str());
+    }
+    return left;
+}
+
 // Tints the windows while a play session runs, so nobody mistakes the play world for the edit world. Returns how
 // many colors to pop.
 auto pushPlayTint() -> int
@@ -428,7 +469,7 @@ void EditorShell::drawUi(FrameContext& frame)
     if (!m_workspace.fullViewport())
     {
         m_workspace.drawRail();
-        drawStatusBar();
+        drawStatusBar(frame);
         drawStyleEditor();
     }
     m_palette.draw(frame);
@@ -493,6 +534,10 @@ auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
 
 void EditorShell::pollAssets(FrameContext& frame)
 {
+    // The reloads run in the background; the last safe point published these
+    const auto published = frame.assets.takeReloaded();
+    applyReloaded(frame, published.resync, published.reloaded);
+
     // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
     const auto now = std::chrono::steady_clock::now();
     if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
@@ -518,7 +563,12 @@ void EditorShell::pollAssets(FrameContext& frame)
         return;
     m_context.assetsChanged();
     const auto reloaded = frame.assets.reload(*changes);
-    if (reloaded.resync)
+    applyReloaded(frame, reloaded.resync, reloaded.reloaded);
+}
+
+void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
+{
+    if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
         for (auto* world : { m_context.editWorld(), m_playWorld })
@@ -527,8 +577,10 @@ void EditorShell::pollAssets(FrameContext& frame)
                 world->registry().invalidateStatic();
         }
     }
-    reloadMaterialDocuments(frame, reloaded.reloaded);
-    reloadUiDocuments(frame, reloaded.reloaded);
+    if (reloaded.empty())
+        return;
+    reloadMaterialDocuments(frame, reloaded);
+    reloadUiDocuments(frame, reloaded);
 }
 
 void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
@@ -1117,7 +1169,7 @@ void EditorShell::restoreAutosave(const std::filesystem::path& file, FrameContex
     m_document.restored();
 }
 
-void EditorShell::drawStatusBar()
+void EditorShell::drawStatusBar(FrameContext& frame)
 {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float height = theme::statusBarHeight();
@@ -1145,10 +1197,12 @@ void EditorShell::drawStatusBar()
         ImGui::SameLine();
         const float left = ImGui::GetCursorPosX();
 
-        // The key hints centered between the selection and the timings, which keep their place as the numbers change
+        // The key hints centered between the selection and the loading indicator left of the timings, which keep their
+        // place as the numbers change
         const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
         const float timings = m_showTimings ? drawTimings(right) : right;
-        drawKeyHints(keyHints(), left, timings - ImGui::GetWindowPos().x);
+        const float loading = drawLoading(frame.assets, timings, m_showTimings);
+        drawKeyHints(keyHints(), left, loading - ImGui::GetWindowPos().x);
     }
     ImGui::End();
 }

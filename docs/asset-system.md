@@ -478,7 +478,7 @@ they hold.
 | `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load; no fallback, a missing clip is silent |
 | `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`); format: [`game-ui.md`](game-ui.md) |
 | `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names; format and properties: [`game-ui.md`](game-ui.md#themes-theme) |
-| `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas) on load; a broken font falls back to the engine content's Inter |
+| `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas), on a worker for a request (#770); a broken font falls back to the engine content's Inter |
 
 - A glTF needs no runtime `Model` type: it imports as a `Scene` with mesh, material and texture
   sub-assets. `ModelData` exists only inside the importer.
@@ -486,7 +486,9 @@ they hold.
   of `Environment`.
 - Environment baking needs the GPU (`render_passes::Ibl`). The engine hands it to the GPU assets as
   `GpuAssetsDesc::bakeEnvironment`, so loading assets doesn't link the render passes. It stays at
-  load time for now and can move into the editor's import later; the type doesn't change.
+  load time for now and can move into the editor's import later; the type doesn't change. The baked
+  maps are not cached: every load bakes again, without the CPU waiting for it (#783, under *Upload
+  budget* below).
 
 **Not assets:** the project file, save games and editor settings (user data), engine shaders (built
 from `shaders/`), C++ scripts (attached by registered name).
@@ -574,7 +576,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
-  sidecar; the upload creates the GPU objects and registers a model's parts. A load runs both on the calling thread.
+  sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of
+  their own (`AssetLoader::load`): a load is a request that finishes at once (#781), below.
 - **Requests:** `AssetLibrary::request<T>(id)` returns at once; the `jobs` `AssetLibrary::create` takes (a `core::JobSystem`,
   the engine's) is the switch. Without one, a request is a load. With one, a known ID gives its slot as it is, and an
   unknown one gets a pending slot (`AssetCache::reserve`) and its loader's `prepare` hook (`AssetLoader::prepare`)
@@ -584,11 +587,36 @@ slot; a **request** returns at once and the asset is **published** into its slot
   requested, runs the finished ones' uploads on the main thread (ADR 0014): the upload finds its entry again by ID,
   since `addFile` or a rescan may have changed the database meanwhile, and fails if it is gone. That publishes the slot,
   ready or failed with the loader's fallback, and `takeReadied` reports it to the users that skipped it.
+  - *Load queue:* the cache's requests in flight are its `LoadQueue` (`aegis/asset_library/load_queue.cppm`, bodies in
+    `load_queue.cpp`), one `PendingLoad` each, whose state is `Queued` (its job waits for room, below), `Running`
+    (its job runs), `Prepared` (its job finished),
+    `Waiting` (its `request` step ran; it waits for those assets to publish), `Staging` (an update with a budget
+    uploads its parts) and `Done` (published or dropped). A request with no CPU work gives `AssetJob::upload` instead
+    of `run`: it starts no job and enters the queue `Prepared`.
+  - *Loads in flight (#785):* at most `AssetLibrary::Desc::loadsInFlight` requests (default twice the job system's
+    workers) are `Running`, `Prepared` or `Staging` at once, so opening a large scene neither holds most of its decoded
+    data at once nor keeps every worker busy until its last job. The rest wait `Queued` in request order with their
+    slots pending, and `update()` starts them as room frees. It is a count, not a byte limit: a job's output size isn't
+    known before it runs. A `Waiting` request takes no room, since the requests it waits for may still be queued.
+    There are no priorities: a model's external textures queue behind the requests made before them, and right
+    behind their model.
   - *Models and parts:* a model's request reserves the slots of the parts its sidecar names (its file's entries in the
-    database), and its upload fills them; a part it leaves pending fails with its fallback. Requesting a part requests
-    its model. An upload can wait: `AssetUpload::request` runs once the job is done, requests what the upload takes
-    and names it, and the upload runs once those have published. A model's external textures are requested that way,
+    database), and its upload fills them; a part it leaves pending fails with its fallback (or, held by nothing, is
+    erased). Requesting a part requests its model; a part that request does not reserve (its model published already)
+    waits for the model in the queue with no job, and takes what the model's upload filled. An upload can wait:
+    `AssetUpload::request` runs once the job is done, requests what the upload takes and names it, and the upload
+    runs once those have published. A model's external textures are requested that way,
     so its upload (`assets::ModelUpload`: textures, then meshes, then materials) finds them published.
+  - *Early requests (#786):* what an upload will wait for and the prepare step knows already goes in
+    `AssetJob::early`: the cache requests it right after it queues the job, so it loads beside the job and queues
+    behind it, and the request holds it until it publishes or is dropped. A model's request reads its external images'
+    URIs from the store without importing the file (`AssetStore::modelImages`: the development store parses a `.gltf`'s
+    JSON or a `.glb`'s JSON chunk, no buffer, through `Importer::modelImages`; a pak reads the cooked `model.json`; an
+    `.obj` has none, its import reads no `.mtl`) and maps them to texture IDs as the import's are mapped
+    (`assets::externalTextures`, `AssetLoaderContext::externalTextures`). So on a cold open the textures decode while
+    the model imports. Its request step still resolves the imported images (with their sRGB warnings) and names the
+    textures its upload waits for, which are in flight already; a texture only the parts the import leaves out use is
+    requested too, and dropped or collected once the model is done.
   - *Material files:* the job reads and parses the file, resolves its template and converts its values
     (`detail::prepareMaterialFile`), keeping each texture as the ID it names. Its `request` step requests those textures
     and its upload creates the `Material` once they have all published (a failed one gives the checker), so a material is
@@ -602,16 +630,27 @@ slot; a **request** returns at once and the asset is **published** into its slot
     together. The first upload of an update goes whatever its size and time: a part larger than the budget uploads
     whole, and is logged at info. `load` and `waitForAssets()` ignore both limits, so headless runs and reference
     images are the same on every machine.
+  - *GPU work (#783):* an upload that waits for the GPU says so with `AssetUpload::ready`, and `update()` skips it,
+    as one that waits for other assets, until it is ready. An environment's one part (its stage step) creates the
+    equirectangular texture and starts the bake (`render_passes::Ibl::bake`: the cube, its mips, the irradiance and
+    the prefiltered maps in one command buffer, one submit through `render_graph::submitPending`), and the environment
+    publishes in the first update after the GPU is done; meanwhile its `Sky` is lit by the default environment. The
+    budget doesn't count the bake, only the equirectangular texture's bytes. Waiting for its bake, the request stays
+    `Staging` and takes room among the loads in flight, which bounds the textures held by bakes in flight; it waits for
+    no queued request, so the room it holds cannot keep its bake from finishing. A load, a reload and `waitForAssets()`
+    run the upload at once, which starts the bake if no update did and waits for it. A request dropped while its bake
+    runs waits for it as it goes (at most one bake's GPU time).
   - *Worker threads:* the engine's `core::JobSystem` has one worker fewer than `core::defaultJobThreads()` (at least
     one), so the main thread keeps a core while a load runs (#784).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
-    the ID starts a fresh load. The library holds a running job's slots, so `collect` leaves them.
+    the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The
+    library holds a running job's slots, so `collect` leaves them.
   - *Scene switches:* `Engine::loadScene` resets the world, instantiates the new scene (which requests its assets)
     and only then collects, so the assets both scenes use keep their slots and are not loaded again; what only the
     old scene used goes. `Engine::newScene` (an empty scene) collects right after the reset.
   - *Model scenes (#650):* a model file's scene (a `SceneInstance` of a `.gltf`, `.glb` or `.obj`) is requested too.
-    Its job does nothing; its upload's `request` step requests the model, and its upload builds the scene from the
+    It starts no job (`AssetJob::upload`); its upload's `request` step requests the model, and its upload builds the scene from the
     published model (`serialize::modelScene`), so the scene publishes right after the model's last part. Meanwhile its
     holder exists without the instance's entities: `serialize::instantiate` marks a holder whose scene is pending with
     `serialize::PendingInstance` (not registered, so never saved), and at the safe point, after `takeReadied`, the
@@ -622,14 +661,25 @@ slot; a **request** returns at once and the asset is **published** into its slot
     instance's entities in the frame it adds it loads the model first (`loadModel(id)`, as `aegis-test`'s checks do). An `EntityRef` of a
     prefab that names a member of a model instance it holds stays unmapped while that model is pending (it finds
     nothing).
+  - *Loads (#781):* `load<T>` of a type whose loader has `prepare` runs a request's steps at once: the prepare step,
+    its early requests, its job's `run` on the calling thread (never behind other requests' jobs), the `request` step, whose assets it
+    finishes first (a material file's textures, a model's external textures), then the upload with no budget. A
+    reload at once (`AssetCache::reload`) runs the same steps and gives the slot it had the new contents. Neither reports
+    what it made to `takeReadied`: no user saw it pending. A part an upload leaves pending that nothing outside the
+    cache holds is erased instead of failed, so a load or reload of a model leaves no slot for a part its import lacks.
+    `AssetLoader::load` stays for what a prepare step gives no work for (scene files) and for types without one.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
-    callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
-    then reloads. `waitForAssets()` runs `update()` until no job is in flight. `Engine::loadScene` returns once the
-    entities exist (#597), so a window draws while the assets arrive; a headless run (the launcher's, `aegis-test`)
-    waits for its startup scene in `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action
-    after loading, through `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the
-    pending instances' entities), so its frames and screenshots see every asset and entity.
-  - *What stays synchronous:* scene files, material templates (engine content), a game's type whose loader has no
+    callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it publishes after
+    it (a reload at once waits for it, then reloads), and a load of an ID whose reload is in flight returns its slot as
+    it is; a queued one runs its job on the calling thread, never waiting for room, and the queued requests a
+    load's upload waits for start on the workers past the limit. `waitForAssets()` runs `update()` until no request
+    is in flight, queued ones included. `Engine::loadScene` returns once the entities exist (#597), so a window draws
+    while the assets arrive; a headless run (the launcher's, `aegis-test`) waits for its startup scene in
+    `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action after loading, through
+    `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the pending instances'
+    entities), so its frames and screenshots see every asset and entity.
+  - *What stays synchronous:* scene files, material templates (engine content), UI documents and themes (parsing them
+    is cheap; a theme requests its fonts, which render their glyphs on a worker), a game's type whose loader has no
     `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the
     graphics queue (the transfer queue is #391); a load uploads all of an asset's parts at once.
 - **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders
@@ -638,7 +688,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   missing sidecars, reads only the files whose stamps changed, and drops a walk that began before one of the
   database's own writes, `addFile` or new parts, by its generation; the walk begins again). The editor gives the
   changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
-  their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A
+  their loaders into the slots they had, so every `AssetRef` sees the new contents. A
   texture keeps its object and bindless descriptor (the loader's `update` hook, `Texture::adopt`), so materials
   need no update; a mesh or material gets a new object, and the editor has the worlds read their static sets
   again (`ReloadResult::resync`). A model's loaded parts get the new import's parts by key; a part it lost, a
@@ -647,9 +697,28 @@ slot; a **request** returns at once and the asset is **published** into its slot
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
-  (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF: a reload loads
-  synchronously.
-  `aegis-test --hot-reload` checks it on a temporary project.
+  (placed scenes are not updated entity by entity).
+  - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot
+    (`AssetCache::requestReload`): its prepare step runs at once, its job on a worker, and `update()` publishes it at
+    the safe point through the same upload budget, so saving a large glTF or a texture no longer stalls the frame. Its
+    slot stays as it was, ready or failed, never Pending, so the old contents keep drawing until then; publishing gives
+    it the new contents as a reload at once does (`update` hook, new object or fallback), and the device idles once per
+    `update()` that publishes reloads (`setBeforeReload`, `Gpu::beforeReload`; again when a model's reload leaves
+    loaded parts to fall back after the update). A reload is a request in flight: it
+    publishes in request order, counts toward the loads in flight, shows in the editor's "Loading N assets", and is
+    dropped once nothing outside the cache holds its slot, its object or (a model's) its loaded parts. A newer reload
+    of a slot supersedes one in flight, which publishes nothing once its job is done, so two quick saves publish only
+    the second; a reload of a slot whose first request is in flight publishes after it. A model file's parts are
+    handled once its model's reload publishes (`reloadParts`): the parts its upload filled (`registerParts` records
+    them by the model's ID) are reported, the GPU parts it lacks fall back at once, and a part's skeleton, clip or
+    collision mesh reloads in the background on its own; a model whose slot was collected while parts of it are loaded
+    is requested instead, and its upload fills them. `reload` returns what changed at once: the IDs that left the
+    database (`SourceChanges::gone`), which fall back and supersede a reload in flight, and the types loaded without
+    `prepare` (scene files are not reloaded; a game's types). `AssetLibrary::takeReloaded` gives what published since,
+    apart from `takeReadied` (a reloaded slot never left Ready); the editor takes it every frame (`pollAssets`), one
+    frame after the safe point that published it, so its static instances draw the old mesh object for that frame.
+    `waitForAssets()` waits for the reloads too.
+  `aegis-test --hot-reload` checks it on a temporary project, waiting for the reloads (`Engine::waitForAssets`).
 - **Testing it:** `AssetLibrary::create(store)` makes a library with no device, on the development store
   (`openProjectStore(sources, &assets::importer())`) or another (the tests' `MemoryStore`): scene files, audio clips and a game's types load
   as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`

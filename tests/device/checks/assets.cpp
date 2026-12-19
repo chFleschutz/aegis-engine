@@ -50,14 +50,26 @@ auto createLibrary(rhi::Device& device, core::JobSystem* jobs = nullptr, const U
         return std::unexpected{ describe(library.error()) };
     GpuAssetsDesc desc{
         .device = device,
-        .bakeEnvironment = [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
-            auto cube = ibl->cubeFromEquirectangular(equirect);
-            if (!cube)
-                return std::unexpected{ render_graph::describe(cube.error()) };
-            auto environment = ibl->environmentFrom(std::move(*cube));
-            if (!environment)
-                return std::unexpected{ render_graph::describe(environment.error()) };
-            return std::move(*environment);
+        .bakeEnvironment = [ibl](std::shared_ptr<const assets::Texture> equirect) -> std::expected<EnvironmentBake, std::string> {
+            auto bake = ibl->bake(std::move(equirect));
+            if (!bake)
+                return std::unexpected{ render_graph::describe(bake.error()) };
+            // The pipelines outlive the bake that runs them: it goes first, waiting for the GPU if it is not done
+            struct Baking
+            {
+                std::shared_ptr<render_passes::Ibl> ibl;
+                render_passes::PendingBake bake;
+            };
+            auto baking = std::make_shared<Baking>(Baking{ .ibl = ibl, .bake = std::move(*bake) });
+            return EnvironmentBake{
+                .done = [baking] { return baking->bake.done(); },
+                .take = [baking]() -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
+                    auto environment = baking->bake.take();
+                    if (!environment)
+                        return std::unexpected{ render_graph::describe(environment.error()) };
+                    return std::move(*environment);
+                },
+            };
         },
     };
     if (budget.bytes)
@@ -541,11 +553,45 @@ auto Harness::verifyAssetLibrary() -> std::expected<void, std::string>
     if (!byTime)
         return std::unexpected{ byTime.error() };
 
+    // Under a budget a requested environment starts its bake in the update that uploads its equirectangular texture, and
+    // publishes in a later one once the GPU is done (the CPU doesn't wait for it), with its baked cube
+    constexpr std::string_view skyPath{ "environments/KloppenheimSky.hdr" };
+    const auto skyFile = budgeted->find(skyPath);
+    if (!skyFile)
+        return std::unexpected{ std::format("'{}' has no ID in the database", skyPath) };
+    (void)budgeted->takeReadied();
+    const auto sky = budgeted->request<assets::Environment>(*skyFile);
+    std::size_t skyUpdates{ 0 };
+    std::optional<rhi::TimelineValue> skyBatch;
+    const auto skyDeadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 60 };
+    while (budgeted->jobsInFlight() != 0)
+    {
+        if (std::chrono::steady_clock::now() > skyDeadline)
+            return std::unexpected{ "A requested environment under a budget did not publish within 60 s" };
+        const auto before = m_device->queuedUploadBytes();
+        budgeted->update();
+        const auto queued = m_device->queuedUploadBytes() - before;
+        auto flushed = m_device->flushUploads();
+        if (!flushed)
+            return std::unexpected{ std::format("Flushing the uploads of an update: {}", rhi::describe(flushed.error())) };
+        if (*flushed)
+            skyBatch = **flushed;
+        ++skyUpdates;
+        // The update that uploads the equirectangular texture starts the bake, and does not wait for it
+        if (queued != 0 && std::ranges::contains(budgeted->takeReadied().reloaded, *skyFile))
+            return std::unexpected{ "A requested environment under a budget must not publish in the update that starts its bake" };
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    }
+    if (sky.state() != assets::AssetState::Ready || !sky->skybox || m_device->get(sky->skybox->image()).extent().x != 512)
+        return std::unexpected{ std::format("A requested environment under a budget must turn ready with its 512 cube: {}", sky.slot()->message) };
+    if (skyBatch)
+        (void)m_device->graphicsQueue().wait(*skyBatch);
+
     std::println("Asset library verified: one load per ID, {} mesh parts and the textures shared by ID, engine content, fallbacks, "
                  "model entity IDs in the sidecar, a script's asset field loaded from a scene file, a requested material file "
                  "published after its texture, a model published after {} updates of its parts under a 1 MB upload budget and "
-                 "after {} with no upload time",
-        parts, *byBytes + 1, *byTime + 1);
+                 "after {} with no upload time, a requested environment baked and published after {} updates",
+        parts, *byBytes + 1, *byTime + 1, skyUpdates);
     return {};
 }
 }
