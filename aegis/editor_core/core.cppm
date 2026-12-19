@@ -26,6 +26,8 @@
 //   :editor_camera  EditorCamera: the viewport's camera (fly, orbit, pan, dolly, focus), never an entity.
 //   :frame_time_history FrameTimeHistory: the last frames' frame, CPU and GPU times and each GPU pass's, for the Profiler
 //                   panel and the status bar.
+//   :graph_resources GraphResourceRow: the Renderer panel's rows of the frame graph's resources, their sort and total, the
+//                   pass list's scope groups, and the editor's megabytes.
 //   :material_document MaterialDocuments: the material files the Material panel edits, their parameters' values and
 //                   saved state, and new material files' names.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
@@ -60,6 +62,7 @@ export import :edits;
 export import :error;
 export import :editor_camera;
 export import :frame_time_history;
+export import :graph_resources;
 export import :full_viewport;
 export import :hierarchy;
 export import :inspector;

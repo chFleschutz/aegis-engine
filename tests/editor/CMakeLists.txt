@@ -14,6 +14,7 @@ aegis_add_test(
         edits.test.cpp
         error.test.cpp
         frame_time_history.test.cpp
+        graph_resources.test.cpp
         full_viewport.test.cpp
         hierarchy.test.cpp
         inspector.test.cpp
