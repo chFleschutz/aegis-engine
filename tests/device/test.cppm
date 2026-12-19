@@ -105,17 +105,17 @@ struct Options
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
     bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
                                 // back (see runDebugLines); with --gpu-driven, on that path
+    bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
+                                // times with scripted input, and check that it plays the same, scores on its HUD and pauses
+                                // through its pause menu, by a click and by the platform's keys (see runGameplay);
+                                // --compare checks the last timed run's last frame, and the frame its pause menu shows in
+                                // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
     // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
     // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
     std::string inspect;
     std::uint32_t inspectMip{ 0 };                      // --inspect-mip: the mip shown
     std::uint32_t inspectLayer{ 0 };                    // --inspect-layer: the layer shown
     std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // --inspect-range: the values shown as black and as white
-    bool gameplay{ false };                             // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
-                                                        // times with scripted input, and check that it plays the same, scores on its HUD and pauses
-                                                        // through its pause menu, by a click and by the platform's keys (see runGameplay);
-                                                        // --compare checks the last timed run's last frame, and the frame its pause menu shows in
-                                                        // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
