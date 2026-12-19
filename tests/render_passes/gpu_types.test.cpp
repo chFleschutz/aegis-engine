@@ -383,6 +383,18 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(DebugLines::Segment) == 40);
     }
 
+    TEST_CASE("TextureInspectConstants matches texture_inspect.slang")
+    {
+        CHECK(offsetof(TextureInspectConstants, output) == 0);
+        CHECK(offsetof(TextureInspectConstants, source) == 4);
+        CHECK(offsetof(TextureInspectConstants, mip) == 8);
+        CHECK(offsetof(TextureInspectConstants, layer) == 12);
+        CHECK(offsetof(TextureInspectConstants, channels) == 16);
+        CHECK(offsetof(TextureInspectConstants, rangeMin) == 20);
+        CHECK(offsetof(TextureInspectConstants, rangeMax) == 24);
+        CHECK(sizeof(TextureInspectConstants) == 28);
+    }
+
     TEST_CASE("SkyBoxConstants matches sky_box.slang")
     {
         CHECK(offsetof(SkyBoxConstants, viewProjection) == 0);

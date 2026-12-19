@@ -53,4 +53,7 @@ inline constexpr std::string_view exposureHistogram{ "ExposureHistogram" }; // A
 inline constexpr std::string_view exposure{ "Exposure" };                   // A persistent texture: auto exposure's adapted multiplier
 inline constexpr std::string_view bloom{ "Bloom" };
 inline constexpr std::string_view finalImage{ "Final" };
+
+// A main view's preview of another texture, written by its TextureInspectPass for a UI to show
+inline constexpr std::string_view inspect{ "Inspect" };
 }
