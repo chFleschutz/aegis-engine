@@ -478,7 +478,7 @@ they hold.
 | `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load; no fallback, a missing clip is silent |
 | `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`); format: [`game-ui.md`](game-ui.md) |
 | `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names; format and properties: [`game-ui.md`](game-ui.md#themes-theme) |
-| `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas) on load; a broken font falls back to the engine content's Inter |
+| `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas), on a worker for a request (#770); a broken font falls back to the engine content's Inter |
 
 - A glTF needs no runtime `Model` type: it imports as a `Scene` with mesh, material and texture
   sub-assets. `ModelData` exists only inside the importer.
@@ -677,7 +677,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
     `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action after loading, through
     `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the pending instances'
     entities), so its frames and screenshots see every asset and entity.
-  - *What stays synchronous:* scene files, material templates (engine content), a game's type whose loader has no
+  - *What stays synchronous:* scene files, material templates (engine content), UI documents and themes (parsing them
+    is cheap; a theme requests its fonts, which render their glyphs on a worker), a game's type whose loader has no
     `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the
     graphics queue (the transfer queue is #391); a load uploads all of an asset's parts at once.
 - **Hot reload (#143):** the editor rescans about twice a second: `AssetLibrary::beginRescan` walks the folders
