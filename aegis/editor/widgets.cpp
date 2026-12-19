@@ -95,24 +95,52 @@ TabularText::TabularText()
         m_digit = std::max(m_digit, ImGui::CalcTextSize(&digit, &digit + 1).x);
 }
 
+namespace
+{
+// Calls 'visit' with each digit of 'text' and each run of the text between them, in order, so a character of several
+// UTF-8 bytes ("×", "–") stays whole
+template<typename Visit>
+void forEachDigitOrRun(std::string_view text, Visit&& visit)
+{
+    const auto isDigit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    while (!text.empty())
+    {
+        const bool digit = isDigit(text.front());
+        const auto length = digit ? 1 : static_cast<std::size_t>(std::ranges::find_if(text, isDigit) - text.begin());
+        visit(text.substr(0, length), digit);
+        text.remove_prefix(length);
+    }
+}
+}
+
 auto TabularText::width(std::string_view text) const -> float
 {
     float width = 0.0f;
-    for (const char& c : text)
-        width += std::isdigit(static_cast<unsigned char>(c)) ? m_digit : ImGui::CalcTextSize(&c, &c + 1).x;
+    forEachDigitOrRun(text, [&](std::string_view part, bool digit) {
+        width += digit ? m_digit : ImGui::CalcTextSize(part.data(), part.data() + part.size()).x;
+    });
     return width;
 }
 
 void TabularText::draw(float x, float y, std::uint32_t color, std::string_view text) const
 {
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    for (const char& c : text)
-    {
-        const float advance = ImGui::CalcTextSize(&c, &c + 1).x;
-        const bool digit = std::isdigit(static_cast<unsigned char>(c));
-        drawList->AddText(ImVec2{ std::round(x + (digit ? (m_digit - advance) * 0.5f : 0.0f)), y }, color, &c, &c + 1);
+    forEachDigitOrRun(text, [&](std::string_view part, bool digit) {
+        const float advance = ImGui::CalcTextSize(part.data(), part.data() + part.size()).x;
+        drawList->AddText(ImVec2{ std::round(x + (digit ? (m_digit - advance) * 0.5f : 0.0f)), y }, color, part.data(), part.data() + part.size());
         x += digit ? m_digit : advance;
-    }
+    });
+}
+
+void TabularText::item(std::string_view text, bool alignRight) const
+{
+    const float textWidth = width(text);
+    ImVec2 position = ImGui::GetCursorScreenPos();
+    if (alignRight)
+        position.x += std::max(0.0f, ImGui::GetContentRegionAvail().x - textWidth);
+    draw(position.x, position.y, ImGui::GetColorU32(ImGuiCol_Text), text);
+    // As wide as the text alone, also right-aligned, so a table column that fits its contents fits the widest
+    ImGui::Dummy(ImVec2{ textWidth, ImGui::GetTextLineHeight() });
 }
 
 auto searchField(const char* id, const char* hint, std::string& text, int flags) -> bool

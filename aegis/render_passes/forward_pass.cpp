@@ -6,7 +6,7 @@ import aegis.math;
 namespace aegis::render_passes
 {
 ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-    std::uint32_t view, const std::optional<LightingPass::ShadowMaps>& shadow) :
+    std::uint32_t view, const std::optional<LightingPass::ShadowMaps>& shadow, const LightingPass::Settings* lighting) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_view{ view },
@@ -16,7 +16,8 @@ ForwardPass::ForwardPass(render_graph::ResourceDeclarations& declarations, const
     m_lighting{ declarations.addReference(names::lightingUniforms, render_graph::access::shaderRead) },
     m_lights{ declarations.addReference(names::lights, render_graph::access::shaderRead) },
     m_lightClusters{ declarations.addReference(names::lightClusters, render_graph::access::shaderRead) },
-    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) }
+    m_lightIndices{ declarations.addReference(names::lightIndices, render_graph::access::shaderRead) },
+    m_lightingSettings{ lighting }
 {
     // Declared only so the graph orders and transitions them: the shaders find them through the lighting block.
     if (shadow)
@@ -45,6 +46,10 @@ auto ForwardPass::prepare(render_graph::ResourcePool& /*pool*/) -> std::expected
 
 auto ForwardPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
+    // A view mode's channel shows the G-buffer alone: no sky, blended surfaces or billboards over it
+    if (m_lightingSettings && m_lightingSettings->viewMode != LightingViewMode::SceneColor)
+        return;
+
     const auto& cmd = frameInfo.cmd;
     std::array colorAttachments{ rhi::Attachment::colorLoad(pool.texture(m_sceneColor).view) };
     cmd.beginRendering({

@@ -13,6 +13,8 @@ aegis_add_test(
         editor_camera.test.cpp
         edits.test.cpp
         error.test.cpp
+        frame_time_history.test.cpp
+        graph_resources.test.cpp
         full_viewport.test.cpp
         hierarchy.test.cpp
         inspector.test.cpp
@@ -51,4 +53,8 @@ aegis_add_test(
 aegis_forbid_links(aegis-tests-editor FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
 
 # The editor's ImGui layer (aegis.editor): only its pure parts, no ImGui context or device.
-aegis_add_test(editor-ui SOURCES options.test.cpp LIBS aegis-editor aegis-engine)
+aegis_add_test(
+    editor-ui
+    SOURCES options.test.cpp texture_preview.test.cpp view_modes.test.cpp
+    LIBS aegis-editor aegis-engine aegis-reflect aegis-render-graph aegis-render-passes aegis-rhi
+)

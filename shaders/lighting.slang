@@ -65,8 +65,15 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
         return;
 
     int2 pixel = int2(dispatchThreadID.xy);
-    float4 arm = bindless::storage2D(push.arm)[pixel];
     float pixelDepth = bindless::texture2D(push.depth).Load(int3(pixel, 0)).r;
+    // A view mode shows the G-buffer alone, without the sky the forward pass draws: black where nothing opaque drew
+    if (push.uniforms->viewMode != 0 && pixelDepth >= 1.0)
+    {
+        sceneColorMap[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    float4 arm = bindless::storage2D(push.arm)[pixel];
     float2 uv = (float2(pixel) + 0.5) / float2(outputSize);
 
     lighting::SurfacePoint point;
@@ -92,6 +99,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     case 5: color = point.emissive; break;
     case 6: color = shadowCascadesView(point.position, point.normal); break;
     case 7: color = lightClustersView(cluster); break;
+    case 8: color = normalize(point.normal) * 0.5 + 0.5; break;
     default: break;
     }
     sceneColorMap[pixel] = float4(color, 1.0);

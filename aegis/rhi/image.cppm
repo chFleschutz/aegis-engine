@@ -150,6 +150,8 @@ public:
     [[nodiscard]] auto usage() const noexcept -> ImageUsage { return m_usage; }
     [[nodiscard]] auto mipLevels() const noexcept -> std::uint32_t { return m_mipLevels; }
     [[nodiscard]] auto arrayLayers() const noexcept -> std::uint32_t { return m_arrayLayers; }
+    /// @brief The bytes the image's allocation takes, as VMA allocated it at creation (alignment included).
+    [[nodiscard]] auto memorySize() const noexcept -> std::size_t { return m_allocation.size(); }
 
 private:
     [[nodiscard]] static auto create(const Device& device, const Desc& desc)

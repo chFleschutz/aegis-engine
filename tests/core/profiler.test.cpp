@@ -35,6 +35,38 @@ TEST_SUITE("core::RollingAverage")
         CHECK(average.count() == 3);
         CHECK(average.last() == Approx(3.0));
     }
+
+    TEST_CASE("has no maximum before any value")
+    {
+        const aegis::RollingAverage<4> average;
+        CHECK(average.max() == Approx(0.0));
+    }
+
+    TEST_CASE("its maximum is the largest sample before the window fills")
+    {
+        aegis::RollingAverage<4> average;
+        for (double value : { 2.0, 7.0, 3.0 })
+            average.add(value);
+        CHECK(average.max() == Approx(7.0));
+    }
+
+    TEST_CASE("its maximum forgets a sample once it leaves the window")
+    {
+        aegis::RollingAverage<3> average;
+        for (double value : { 100.0, 1.0, 2.0 })
+            average.add(value);
+        CHECK(average.max() == Approx(100.0));
+        average.add(3.0);
+        CHECK(average.max() == Approx(3.0));
+    }
+
+    TEST_CASE("its maximum ignores the unfilled slots when every sample is negative")
+    {
+        aegis::RollingAverage<4> average;
+        average.add(-2.0);
+        average.add(-5.0);
+        CHECK(average.max() == Approx(-2.0));
+    }
 }
 
 TEST_SUITE("core::Profiler")

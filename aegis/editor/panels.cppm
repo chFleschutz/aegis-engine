@@ -2,6 +2,7 @@ module aegis.editor:panels;
 import std;
 import :actions;
 import :panel;
+import :texture_preview;
 
 namespace aegis::editor
 {
@@ -35,7 +36,7 @@ inline constexpr std::string_view about = "About";
 // The shortcuts of 'actions', which must outlive it, and the viewport's.
 [[nodiscard]] auto makeShortcutsPanel(const ActionRegistry& actions) -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeAboutPanel() -> std::unique_ptr<Panel>;
-[[nodiscard]] auto makeRendererPanel() -> std::unique_ptr<Panel>;
+[[nodiscard]] auto makeRendererPanel(TexturePreview& preview) -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeStatisticsPanel() -> std::unique_ptr<Panel>;
 [[nodiscard]] auto makeProfilerPanel() -> std::unique_ptr<Panel>;
 }

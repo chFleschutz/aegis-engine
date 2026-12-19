@@ -221,17 +221,18 @@ void Presentation::releaseTextures(std::span<const rhi::ImageViewHandle> views)
     m_textures->release(views);
 }
 
-auto Presentation::buildGraph(const std::vector<RenderView>& views) -> std::expected<void, EngineError>
+auto Presentation::buildGraph(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>
 {
     auto targets = viewTargets(views);
     if (!targets)
         return std::unexpected{ std::move(targets.error()) };
-    return build(std::move(*targets));
+    return build(std::move(*targets), graphRevision);
 }
 
-auto Presentation::build(std::vector<ViewTarget> views) -> std::expected<void, EngineError>
+auto Presentation::build(std::vector<ViewTarget> views, std::uint64_t graphRevision) -> std::expected<void, EngineError>
 {
     m_views = std::move(views);
+    m_graphRevision = graphRevision;
     m_viewPlan = planViews(m_views);
     m_frameGraph.reset(); // Frees the old graph's resources before the new one creates its own
     render_passes::DefaultPassesDesc desc{
@@ -263,21 +264,22 @@ auto Presentation::build(std::vector<ViewTarget> views) -> std::expected<void, E
     return {};
 }
 
-auto Presentation::followViews(const std::vector<RenderView>& views) -> std::expected<void, EngineError>
+auto Presentation::followViews(const std::vector<RenderView>& views, std::uint64_t graphRevision) -> std::expected<void, EngineError>
 {
     auto targets = viewTargets(views);
     if (!targets)
         return std::unexpected{ std::move(targets.error()) };
     auto& wanted = *targets;
-    const bool sameViews = std::ranges::equal(wanted, m_views, {}, &ViewTarget::name, &ViewTarget::name);
-    if (sameViews && std::ranges::equal(wanted, m_views, {}, &ViewTarget::extent, &ViewTarget::extent))
+    // Other views, or the shell's passes declare something else (ShellReply::graphRevision): a new graph.
+    const bool sameGraph = graphRevision == m_graphRevision && std::ranges::equal(wanted, m_views, {}, &ViewTarget::name, &ViewTarget::name);
+    if (sameGraph && std::ranges::equal(wanted, m_views, {}, &ViewTarget::extent, &ViewTarget::extent))
         return {};
 
     // Frames in flight still use the graph's textures (and, rebuilding, its passes), the UI's registrations too.
     m_device->waitIdle();
     releaseTextures();
-    if (!sameViews)
-        return build(std::move(wanted));
+    if (!sameGraph)
+        return build(std::move(wanted), graphRevision); // At the new extents too: one rebuild
     // The same views, some at a new extent: only their textures are recreated.
     for (std::size_t i = 0; i < wanted.size(); ++i)
     {

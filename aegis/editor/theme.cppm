@@ -19,6 +19,8 @@ inline constexpr const char* world = lucide::globe;
 inline constexpr const char* snap = lucide::magnet;
 inline constexpr const char* shown = lucide::eye;
 inline constexpr const char* hidden = lucide::eyeOff;
+// The viewport's view-mode menu (the lighting view modes).
+inline constexpr const char* viewMode = lucide::layers2;
 // The viewport's toggle of the game's UI canvases in edit mode.
 inline constexpr const char* canvases = lucide::layoutDashboard;
 inline constexpr const char* uiMode = lucide::boxSelect;

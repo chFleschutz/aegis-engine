@@ -7,6 +7,7 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
 {
     Options options;
     std::string_view notForImage; // The first option --image doesn't take
+    bool inspectRangeGiven{ false };
     for (std::size_t i = 1; i < args.size(); ++i)
     {
         const std::string_view arg{ args[i] };
@@ -121,6 +122,11 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.worlds = true;
         }
+        else if (arg == "--graph-revision")
+        {
+            options.scene = true;
+            options.graphRevision = true;
+        }
         else if (arg == "--post-process")
         {
             options.scene = true;
@@ -135,6 +141,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         {
             options.canvas = true;
         }
+        else if (arg == "--memory")
+        {
+            options.memory = true;
+        }
         else if (arg == "--gameplay")
         {
             options.gameplay = true;
@@ -142,6 +152,31 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         else if (arg == "--ui")
         {
             options.ui = true;
+        }
+        else if (arg == "--debug-lines")
+        {
+            options.debugLines = true;
+        }
+        else if (arg == "--inspect" && i + 1 < args.size())
+        {
+            options.inspect = args[++i];
+        }
+        else if ((arg == "--inspect-mip" || arg == "--inspect-layer") && i + 1 < args.size())
+        {
+            std::uint32_t value{ 0 };
+            const std::string_view text{ args[++i] };
+            if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc{})
+                return std::unexpected{ std::format("{} takes a whole number, not '{}'", arg, text) };
+            (arg == "--inspect-mip" ? options.inspectMip : options.inspectLayer) = value;
+        }
+        else if (arg == "--inspect-range" && i + 2 < args.size())
+        {
+            const std::string_view low{ args[++i] };
+            const std::string_view high{ args[++i] };
+            if (std::from_chars(low.data(), low.data() + low.size(), options.inspectRange.first).ec != std::errc{} ||
+                std::from_chars(high.data(), high.data() + high.size(), options.inspectRange.second).ec != std::errc{})
+                return std::unexpected{ std::format("--inspect-range takes two numbers, not '{}' '{}'", low, high) };
+            inspectRangeGiven = true;
         }
         else if (arg == "--screenshot" && i + 1 < args.size())
         {
@@ -189,6 +224,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         else if (arg == "--no-temporal-aa")
         {
             options.noTemporalAa = true;
+        }
+        else if (arg == "--view-mode" && i + 1 < args.size())
+        {
+            options.viewMode = std::string{ args[++i] };
         }
         else if (arg == "--frames" && i + 1 < args.size())
         {
@@ -246,6 +285,13 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         if (options.scene || options.gameplay || options.materialFile || options.hotReload)
             return std::unexpected{ "--canvas draws a draw list of its own, so it can't run with the --scene checks, --gameplay, --material-file or --hot-reload" };
     }
+    if (options.memory)
+    {
+        if (!options.headless)
+            return std::unexpected{ "--memory checks a device of its own without a window, so it needs --headless" };
+        if (options.scene || options.gameplay || options.ui || options.debugLines || options.canvas || options.materialFile || options.hotReload || !options.compare.empty() || !options.screenshot.empty())
+            return std::unexpected{ "--memory renders no frame, so it can't run with the --scene checks, --gameplay, --ui, --debug-lines, --canvas, --material-file, --hot-reload, --compare or --screenshot" };
+    }
     if (!options.compare.empty() && !options.headless)
         return std::unexpected{ "--compare needs --headless" };
     if (options.postProcess && (options.view || options.views))
@@ -258,6 +304,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ std::format("--moving-camera needs at least {} frames to cut and settle", cameraCutFrame + cameraCutSettleFrames + 2) };
     if (options.view && options.views)
         return std::unexpected{ "--view and --views each pick the views to render, so they can't run together" };
+    if (options.graphRevision && (options.views || options.postProcess))
+        return std::unexpected{ "--graph-revision counts the frame graph's rebuilds, which --views and --post-process add to, so it can't run with either" };
+    if (options.graphRevision && options.frames != 0 && options.frames < graphRevisionFrame + 2)
+        return std::unexpected{ std::format("--graph-revision needs at least {} frames to rebuild the frame graph", graphRevisionFrame + 2) };
     if (options.views && options.frames != 0 && options.frames < 50)
         return std::unexpected{ "--views needs at least 50 frames to render the views together and alone" };
     if (options.views && options.unlit)
@@ -310,14 +360,38 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
     }
     if (options.materialFile && options.hotReload)
         return std::unexpected{ "--material-file and --hot-reload each render a project of their own, so they can't run together" };
+    // --gpu-driven picks the geometry path of --material-file, --hot-reload and --debug-lines too; every other scene
+    // option is written for --scene's run.
+    const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
+                              options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
+                              options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.shadowAtlas || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
     if (options.materialFile || options.hotReload)
     {
-        // --gpu-driven picks its geometry path too; every other scene option is written for the test scene.
-        const bool sceneOptions = options.sceneFile != testSceneFile || options.mutateScene || options.spawn || options.mirror || options.unlit ||
-                                  options.blend || options.doubleSided || options.view || options.views || options.worlds || options.postProcess || options.movingCamera || options.autoExposure ||
-                                  options.unload || options.resetDuringLoad || options.lateReady || options.cascades || options.shadowAtlas || options.culling || options.saveGame || (options.scene && !options.gpuDriven);
         if (!options.headless || !options.compare.empty() || sceneOptions)
             return std::unexpected{ "--material-file and --hot-reload render a project of their own headless, so they need --headless and take no other scene option than --gpu-driven, nor --compare" };
+        options.scene = false;
+    }
+    if (options.debugLines)
+    {
+        if (!options.headless)
+            return std::unexpected{ "--debug-lines reads its view back from the headless engine, so it needs --headless" };
+        if (sceneOptions || options.gameplay || options.ui || options.canvas || options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
+            return std::unexpected{ "--debug-lines renders the test scene for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --ui, --canvas, --material-file, --hot-reload, --frames or --compare" };
+        if (options.noSamples)
+            return std::unexpected{ "--debug-lines loads the sample project, so it can't run with --no-samples" };
+        options.scene = false;
+    }
+    if (options.inspect.empty() && (options.inspectMip != 0 || options.inspectLayer != 0 || inspectRangeGiven))
+        return std::unexpected{ "--inspect-mip, --inspect-layer and --inspect-range pick what --inspect shows, so they need --inspect" };
+    if (!options.inspect.empty())
+    {
+        if (!options.headless)
+            return std::unexpected{ "--inspect reads its texture back from the headless engine, so it needs --headless" };
+        if (sceneOptions || options.gameplay || options.ui || options.debugLines || options.canvas || options.memory || options.materialFile ||
+            options.hotReload || options.frames != 0 || !options.compare.empty())
+            return std::unexpected{ "--inspect renders the test scene for frames of its own, so it takes no other scene option than --gpu-driven, nor --gameplay, --ui, --debug-lines, --canvas, --memory, --material-file, --hot-reload, --frames or --compare" };
+        if (options.noSamples)
+            return std::unexpected{ "--inspect loads the sample project, so it can't run with --no-samples" };
         options.scene = false;
     }
     if (options.scene && options.noSamples)
@@ -328,6 +402,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--no-ambient-occlusion turns off a setting of the scene's ambient occlusion pass, so it needs --scene" };
     if (options.noTemporalAa && !options.scene)
         return std::unexpected{ "--no-temporal-aa turns off a setting of the scene's passes, so it needs --scene" };
+    if (options.viewMode && !options.scene)
+        return std::unexpected{ "--view-mode sets a setting of the scene's lighting, so it needs --scene" };
 
     // Headless has no window to close, so it always stops by itself.
     if (options.headless && options.frames == 0)
@@ -341,7 +417,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--canvas] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 
@@ -351,8 +427,14 @@ auto main(int argc, char** argv) -> int
         return aegis::test::runGameplay(*options);
     if (options->ui)
         return aegis::test::runUi(*options);
+    if (options->debugLines)
+        return aegis::test::runDebugLines(*options);
+    if (!options->inspect.empty())
+        return aegis::test::runInspect(*options);
     if (options->canvas)
         return aegis::test::runCanvas(*options);
+    if (options->memory)
+        return aegis::test::runMemory(*options);
     if (options->scene)
         return aegis::test::runScene(*options);
     if (options->materialFile)

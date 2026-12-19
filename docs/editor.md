@@ -79,10 +79,14 @@ aegis/editor_core/                aegis-editor-core, module aegis.editor.core (n
 ├─ play_session     Edit -> Playing <-> Paused -> Edit, step
 ├─ editor_camera    fly/orbit/pan/dolly/focus math -> view, projection and picking rays
 ├─ picking          ray against bounding spheres, icon hits in screen space
+├─ frame_time_history the last 300 frames' frame, CPU and GPU times, and each GPU pass's average and
+│                   maximum by name, for the Profiler panel and the status bar
 ├─ ui_document      the edited UI documents as live control trees (never drawn here), their saved text,
 │                   the selected controls and the rules of a control's name
 ├─ theme_overrides  the inspector's Theme Overrides section as data: set overrides, the Add menu's names,
 │                   the values' and style boxes' fields as registered types
+├─ graph_resources  the Renderer panel's rows of the frame graph's resources (one per resource, sizes as
+│                   created now), their sort and total, the pass list's scope groups, megabytes as shown
 └─ settled_extent   the viewport's render size, applied once the panel's size settles
 
 aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .cpp only)
@@ -94,6 +98,8 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
+├─ view_modes       the view-mode menu's names of the lighting view modes, and the lighting settings it sets
+├─ texture_preview  the frame-graph texture the Renderer panel previews: its inspection pass and the rebuild it asks for
 └─ panels/          hierarchy, inspector, content, console, renderer, profiler,
                     statistics, project settings
 ```
@@ -132,6 +138,8 @@ struct ShellReply
                                               // hidden one (UI mode's)
     std::vector<RenderView> renderViews;      // Each into a target of its own (R5); none: the main camera onto
                                               // the window
+    std::uint64_t graphRevision{ 0 };         // The revision of what buildGraph declares: stepped when the state its
+                                              // passes depend on changes, set in every reply; a change rebuilds the graph
 };
 
 class Shell
@@ -147,7 +155,8 @@ public:
     virtual void onFrame(FrameContext& frame) = 0;
     // The window's close request, outside the frame: false keeps the window open (E5, unsaved changes).
     virtual auto canClose() -> bool;
-    // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays).
+    // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays):
+    // the reply's views (their names) or its graphRevision changing.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc,
                             const render_passes::ViewContext& view);
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
@@ -167,16 +176,19 @@ unless the shell renders another.
 
 ```
 1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
-                ImGui flags; the frame graph follows the views (RenderView names and extents) of the last frame's reply
-                (the first frame: the reply onStartup filled). A minimized frame stops here and keeps that reply
+                ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph
+                revision of the last frame's reply (the first frame: the reply onStartup filled, which the graph
+                was built for): rebuilt when the names or the revision changed, once for both, else resized when
+                an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
 3. simulate     the capture again (a shortcut's key stays from the game); the reply's cameras and canvas input;
                 the worlds in the reply's updates: deferred commands, then the phases
-4. render       one world W; each view's scene passes, in its scope, through its camera into its target;
-                the UI pass then records the ready draw data onto the swapchain image
+4. render       one world W; each view's passes, in its scope, through its camera into its target: the game's
+                scene passes, the shell's (Shell::buildGraph: world overlays such as a DebugLinePass), then the
+                game's canvases over both; the UI pass then records the ready draw data onto the swapchain image
 5. present
 ```
 
@@ -233,9 +245,37 @@ unless the shell renders another.
   while one is hovered, as in Blender), and a click views the pivot from that side, at the same
   distance (the clicked end then points at the viewer; from straight above or below the heading stays). While the
   toggle (kept in the preferences) is on, the stats overlay below the gizmo shows the Statistics panel's summary:
-  entities, draw batches and instances, and the main view's drawn instances of its drawn and culled ones ("–" when
-  it had no camera; the panel lists every view's). Every overlay is an ImGui item, so a click on one neither picks nor
-  starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
+  entities, draw batches and instances, and the main view's drawn instances of its drawn, culled and occluded ones
+  ("–" when it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an
+  ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
+- **Show menu** ([#940]): the tool buttons' eye opens it, lit while any entry is on; its checkboxes are kept in the
+  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on) and Camera frusta (on), the last two
+  each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
+  (`render_passes::DebugLinePass`, [#935], one per view, which `EditorShell::buildGraph` adds): dimmed where the scene hides
+  it and drawn under the game's canvases. `Viewport::drawShapes` refills the lines every frame, after the panels
+  drew; there are none in the game view (play) or in UI mode.
+  - *Grid:* lines on the ground (Z = 0) around the point below the camera, out to 100 spacings, every tenth one
+    brighter, with the X and Y axes through the origin in their colors. The spacing is the power of ten that keeps the
+    camera between 10 and 100 spacings from the ground (`gridSpacing`), so it reads from close up, far away and below.
+  - *Culling bounds:* each selected entity's mesh's world bounding sphere (what culling tests), as three circles in
+    its own axes, the active one's strongest; a scene instance's root without a mesh draws none. The brackets stay
+    the selection mark.
+  - *Light ranges:* in the light's icon color, dimmer when not selected: a point light's range as a sphere, a spot
+    light's outer cone (its sides the range long) and its inner cone dimmer, a directional light's direction as a 2 m
+    arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
+  - *Camera frusta:* the near plane and the edges out to the far plane or 10 m, whichever is nearer, cut by a
+    rectangle there, at the viewport's aspect (the play view's).
+- **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
+  color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
+  Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
+  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
+  `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
+  main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
+  records nothing (no sky, blended surfaces or billboards; black where nothing opaque drew) and `PostProcessingPass`
+  skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
+  switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
+  color returns. While a channel shows, the image's bottom-left corner names it (above the release hint), so a
+  screenshot says what it shows.
 - **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
   button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
   them, so a play session shows what the game shows. While the game has the input, the reply's `gameCursor` maps
@@ -249,8 +289,8 @@ unless the shell renders another.
   (`StaticMesh::bounds()`), nearest hit, with Alt-click cycling through overlapping hits. Lights and
   cameras get screen-space icons drawn with the viewport draw list, and those are clickable too, each within
   its drawn radius. A light's icon takes the light's color; icons farther than 10 units shrink and fade, down
-  to 40% of the size and 35% of the opacity at 40 units, and the selected one draws on top. The toolbar's eye
-  button hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
+  to 40% of the size and 35% of the opacity at 40 units, and the selected one draws on top. The Show menu's
+  Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
   active one's stronger), dim around the one under the cursor, which is picked again when the cursor moves with
   no button held. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
@@ -515,7 +555,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
     and scenes.
 12. **Console** with level filters.
 13. **The existing debug panels** (renderer passes and resources, CPU/GPU profiler, statistics) under a
-    Debug menu.
+    Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
+    total; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
+    lifetime and size, sortable, and groups the passes by scope
+    ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); a click on a texture previews it below the
+    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)).
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
 
@@ -523,8 +567,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 
 - A pivot choice for the gizmo of several entities (multi-selection and multi-edit are done).
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
-- Grid and debug drawing (light ranges, camera frusta, bounds). This needs a debug-line pass in the render graph.
-- Render debug views (G-buffer channels, wireframe, overdraw), an orthographic editor camera and a view menu for them.
+- Dragging a light's range or a spot light's cone by a handle; the grid on other planes or in an orthographic view;
+  the frusta of shadow views (the viewport's Show menu, [#940], draws the rest).
+- Render debug views beyond the G-buffer channels ([#937]): wireframe, overdraw, depth and motion vectors, and an
+  orthographic editor camera.
 - Asset thumbnails (textures directly; meshes and materials through an offscreen preview render).
 - "Extract material" ([#245]): a model's material moved into a material file, which the Material panel ([#141]) edits.
 - An "edit prefab" mode, overrides of nested instances and of scripts, and "Unpack Completely" (prefab overrides
@@ -613,19 +659,33 @@ tokens, not this structure.
   the drawer. Like any docked panel they can be dragged to another node; one that appears floating (pinned in the
   layout file without a node, or dragged out before) docks below the viewport again. The pinned panels are kept
   with the layout. `--editor-panels all` pins every drawer panel, so the
-  `game-<name>-editor` screenshot shows them.
+  `game-<name>-editor` screenshot shows them, but only the front tab of a node draws: Content.
+  `--editor-panels <names>` (comma-separated, e.g. `Statistics,Profiler`) pins only the drawer panels named and
+  brings the first to the front, closing nothing; an unknown name fails the start and lists the drawer panels. The
+  `game-<name>-editor-statistics`, `-profiler` and `-renderer` runs each pin one debug panel this way;
+  `--editor-inspect <name>` pins the Renderer panel with that frame-graph texture previewed
+  (`game-<name>-editor-inspect`, "Main/Normal").
 - **Dock chrome:** the viewport is the central node and has no tab bar (it can't be closed); no node shows the
   window menu or the close-all button, each tab has its own close button.
 - **Debug panels** (Renderer, Profiler, Statistics) start closed; the Debug menu shows them in the drawer, or brings a pinned one to the front (they
   are wide tables) and lists the ImGui demo and the style editor (`ImGui::ShowStyleEditor`, for live tuning).
+- **Profiler panel** ([#942]): the frame, CPU and GPU times of the last 300 frames as lines on one scale
+  (`ImGui::PlotLines`; the scale's top and the 16.7 ms and 33.3 ms levels marked at its left, a frame's three times on
+  hover), their 50-frame averages and the frame rate above. Below, the CPU scopes (`Profiler`) by name, and the GPU passes
+  of the frame graph grouped by scope, one tree row per view with its summed average ("Unscoped" for the passes outside
+  any), in execution order, then the total; each row with its average and maximum over 50 frames and its share of the
+  frame time (CPU) or the GPU total (GPU). A pass keeps its times across a graph rebuild while its name stays. Pause
+  freezes the graph and the tables while the frames go on. The history lives in the editor (`FrameTimeHistory` in
+  `aegis.editor.core`), not in `Profiler`: a game's frame does none of this work.
 - **Status bar:** the Content and Console buttons at the left, each its icon and name (Lucide `folder` and `terminal`,
   lit while the drawer shows their panel), the console's warning and error counts inside the Console button while
   there are any, then, a slim line apart, the selection. The bar is a frame tall plus an inset above and below, around its buttons. The middle shows the keys for what the cursor is over, each key with what it does
   ("Q select W move E rotate R scale"): the gizmo and camera keys over the viewport, the fly keys while the right mouse
   button is held, F2 and drag to reparent over the hierarchy (the chords from the action registry). At the right, a
   slim line apart: the frame rate, the CPU time (the frame less the time the renderer waited for the GPU and the
-  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes; each
-  in a slot as wide as its widest usual value, in tabular digits, so nothing moves as they change.
+  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
+  averaged over the last 50 frames (`FrameTimeHistory`, which the shell feeds every frame); each in a slot as wide as
+  its widest usual value, in tabular digits, so nothing moves as they change.
 - **Full viewport** ([#323]): F11, the menu bar's button left of the scene name (Lucide `maximize-2`) or View →
   Full Viewport give the viewport the whole window. The menu bar, the status bar and every panel are hidden, and the
   viewport keeps its toolbar, icons and gizmo. A small bar centered at its top holds Play, Pause and Step and the
@@ -863,5 +923,9 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
+[#935]: https://github.com/chFleschutz/aegis-engine/issues/935
+[#937]: https://github.com/chFleschutz/aegis-engine/issues/937
+[#940]: https://github.com/chFleschutz/aegis-engine/issues/940
+[#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

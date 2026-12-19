@@ -12,8 +12,8 @@ export namespace aegis::ui
 // Draws a view's canvases (the draw lists its CanvasSource holds for the view, in order) onto the view's "Final",
 // after post-processing: style boxes, nine-slice textures and SDF glyphs as instanced quads blended with
 // premultiplied alpha, one draw per clip rectangle. Add it inside the view's scope (render_passes::names::finalImage
-// is the view's), after the scene passes and before the shell's. It records nothing while the source holds no draw
-// lists for its view.
+// is the view's), after the scene passes and the shell's, which draw in the world under the canvases. It records nothing
+// while the source holds no draw lists for its view.
 class CanvasPass : public render_graph::RenderPass
 {
 public:

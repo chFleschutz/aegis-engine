@@ -31,7 +31,8 @@
 # other build type installs nothing and says so. With tests on, <Name> renders headless as a
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
-# -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`),
+# -editor-folded, and with SCENES -editor-stats and -editor-statistics, -editor-profiler and -editor-renderer, each pinning
+# that debug panel, and -editor-inspect, previewing "Main/Normal" in the Renderer panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
 # <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
@@ -462,6 +463,44 @@ function(aegis_add_game name)
                     RESOURCE_LOCK gpu
                     TIMEOUT 300
                     FAIL_REGULAR_EXPRESSION "Failed to load;Editor statistics check failed"
+            )
+            # The debug panels draw only in front of their dock node, so each run pins one of them (--editor-panels
+            # <name>) and keeps the screenshot, <build>/screenshots/<test>.png. Not `slow`: CI's lavapipe games shard
+            # runs them, the only device runs of their draw().
+            foreach(panel IN ITEMS Statistics Profiler Renderer)
+                string(TOLOWER "game-${lowered}-editor-${panel}" panel_test)
+                add_test(
+                    NAME ${panel_test}
+                    COMMAND
+                        ${name}-Editor ${editor_args} --editor-panels ${panel} --screenshot
+                        "${screenshots}/${panel_test}.png"
+                )
+                set_tests_properties(
+                    ${panel_test}
+                    PROPERTIES
+                        LABELS "device;game;editor"
+                        RESOURCE_LOCK gpu
+                        TIMEOUT 300
+                        FAIL_REGULAR_EXPRESSION "Failed to load"
+                )
+            endforeach()
+            # The Renderer panel's preview of a frame-graph texture (--editor-inspect pins the panel in front): the run
+            # fails unless the preview showed it. Twice as tall, as the drawer at 720 shows little below the panel's
+            # table (the later --height wins). Not `slow`, like the panel runs.
+            set(inspect_test game-${lowered}-editor-inspect)
+            add_test(
+                NAME ${inspect_test}
+                COMMAND
+                    ${name}-Editor ${editor_args} --height 1440 --editor-inspect Main/Normal
+                    --screenshot "${screenshots}/${inspect_test}.png"
+            )
+            set_tests_properties(
+                ${inspect_test}
+                PROPERTIES
+                    LABELS "device;game;editor"
+                    RESOURCE_LOCK gpu
+                    TIMEOUT 300
+                    FAIL_REGULAR_EXPRESSION "Failed to load;Editor inspect check failed"
             )
         endif()
         # UI mode on a canvas of the scene: each document opens in it on the first frame and stays in it, its outlines

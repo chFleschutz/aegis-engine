@@ -142,6 +142,9 @@ if(TARGET compile_shaders)
     # The canvas pass (#673) draws a fixed draw list (style boxes, a nine-slice texture, text, a clip) onto a view's
     # "Final", with pixel checks that hold on any driver; engine content only, so it runs without the samples.
     aegis_add_device_test(aegis-test-canvas ARGS --headless --canvas --frames 60)
+    # Device memory per heap and the frame graph's resource sizes (#938): a graph of its own on a device of its own,
+    # so it runs without the samples.
+    aegis_add_device_test(aegis-test-memory ARGS --headless --memory)
     aegis_add_golden_test(
         aegis-test-golden-canvas
         REFERENCE canvas.png
@@ -162,6 +165,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     aegis_add_device_test(
         aegis-test-scene-no-ambient-occlusion
         ARGS --headless --scene --frames 60 --no-ambient-occlusion
+    )
+    # A lighting view mode's channel (#937): the forward pass records nothing and post-processing skips bloom, exposure
+    # and tone mapping, validation clean on both geometry paths.
+    aegis_add_device_test(
+        aegis-test-scene-view-mode
+        ARGS --headless --scene --frames 60 --view-mode Normal
+    )
+    aegis_add_device_test(
+        aegis-test-scene-view-mode-gpu-driven
+        ARGS --headless --gpu-driven --frames 60 --view-mode Normal
+        LABELS mesh-shaders
     )
     # The samples' stress scene of 1024 point lights (#634): the lighting loop's cost under many lights, the baseline of
     # clustered light culling (#22). It checks only that the scene renders clean; the averaged pass timings it prints
@@ -373,6 +387,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The shell steps its graph revision once: the frame graph is rebuilt once, not for the revision onStartup set.
+    aegis_add_device_test(
+        aegis-test-scene-graph-revision
+        ARGS --headless --scene --graph-revision --frames 30
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-graph-revision
+        ARGS --headless --gpu-driven --graph-revision --frames 30
+        LABELS mesh-shaders
+    )
+
     # A second world from the scene file, without the helmet, renders in the middle third of the frames.
     aegis_add_device_test(
         aegis-test-scene-worlds
@@ -427,6 +452,37 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
     # ui/test_alt.ui shows that document instead.
     aegis_add_device_test(aegis-test-ui ARGS --headless --ui)
+
+    # The debug-line pass (#935): a line through the test scene's helmet drawn whole beside it and dimmed behind its
+    # front, then a box, a sphere and a grid, which --screenshot shows; on both geometry paths.
+    aegis_add_device_test(aegis-test-debug-lines ARGS --headless --debug-lines)
+    aegis_add_device_test(
+        aegis-test-debug-lines-gpu-driven
+        ARGS --headless --debug-lines --gpu-driven
+        LABELS mesh-shaders
+    )
+
+    # The texture-inspection pass (#943): a G-buffer channel, the view's depth, a cascade of its directional shadow map, the
+    # shadow atlas and a mip of bloom, each shown through "Main/Inspect" and read back, which must not be one colour.
+    aegis_add_device_test(aegis-test-inspect-normal ARGS --headless --inspect Main/Normal)
+    aegis_add_device_test(
+        aegis-test-inspect-depth
+        ARGS --headless --inspect Main/Depth --inspect-range 0.9 1
+    )
+    aegis_add_device_test(
+        aegis-test-inspect-shadow-map
+        ARGS --headless --inspect Main/DirectionalShadowMap --inspect-layer 1
+    )
+    aegis_add_device_test(aegis-test-inspect-shadow-atlas ARGS --headless --inspect ShadowAtlas)
+    aegis_add_device_test(
+        aegis-test-inspect-bloom
+        ARGS --headless --inspect Main/Bloom --inspect-mip 2
+    )
+    aegis_add_device_test(
+        aegis-test-inspect-normal-gpu-driven
+        ARGS --headless --inspect Main/Normal --gpu-driven
+        LABELS mesh-shaders
+    )
 
     # The scene's reference images (see above).
     aegis_add_golden_test(

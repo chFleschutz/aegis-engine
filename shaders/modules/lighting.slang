@@ -133,7 +133,7 @@ namespace lighting
         public uint pointLightCount;
         public uint spotLightCount;
         public float ambientOcclusionFactor;
-        public int viewMode; // The lighting pass's debug view (render_passes::LightingViewMode)
+        public int viewMode; // The lighting pass's debug view (render_passes::LightingViewMode); 0: the scene color
         public DirectionalShadow shadow;
         public bindless::TextureDescriptor shadowAtlas; // With a comparison sampler
         public uint atlasShadows;                       // 0: the spot and point lights are unshadowed

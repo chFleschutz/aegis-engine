@@ -60,7 +60,9 @@ inline constexpr float lightClusterFar{ 1000.0f };
 /// @brief Threads per workgroup of the light culling shader, a cluster each: [numthreads(64, 1, 1)] in light_culling.slang.
 inline constexpr std::uint32_t lightCullingGroupSize{ 64 };
 
-/// @brief lighting.slang's view modes (the 'viewMode' switch).
+/// @brief lighting.slang's view modes (the 'viewMode' switch). Every mode but SceneColor shows a channel of the G-buffer
+///        alone: the forward pass draws nothing, PostProcessingPass writes it without bloom, exposure or tone mapping,
+///        and where nothing opaque drew it is black.
 enum class LightingViewMode : std::int32_t
 {
     SceneColor = 0,
@@ -71,6 +73,7 @@ enum class LightingViewMode : std::int32_t
     Emissive = 5,
     ShadowCascades = 6, // Each cascade of the directional light's shadow tinted, darker where shadowed
     LightClusters = 7,  // Each pixel's cluster light count as a heat map: black for none, red for a full cluster
+    Normal = 8,         // The world-space normal as normal * 0.5 + 0.5
 };
 
 /// @brief indirect_draw.slang's GEOMETRY_* bits: GpuDrivenGeometryConstants::flags.
@@ -403,6 +406,31 @@ struct AmbientOcclusionDenoiseConstants
     rhi::StorageImageDescriptor normal; // The G-buffer's "Normal", world space
 };
 
+/// @brief debug_lines.slang (DebugLinePass)
+struct DebugLineConstants
+{
+    rhi::DeviceAddress segments;       // DebugLines::Segment[], one per instance
+    rhi::DeviceAddress camera;         // The view's CameraData: its unjittered viewProjection, and "Depth" unprojected
+    rhi::SampledImageDescriptor depth; // The view's "Depth"
+    math::Float2 viewSize;             // "Final"'s extent in pixels
+    float width;                       // debugLineWidth
+    float hiddenAlpha;                 // debugLineHiddenAlpha
+    float depthBias;                   // debugLineDepthBias
+    std::uint32_t encodeSrgb;          // 1: "Final" holds encoded values, so the colors are encoded before blending
+};
+
+/// @brief texture_inspect.slang (TextureInspectPass)
+struct TextureInspectConstants
+{
+    rhi::StorageImageDescriptor output; // "Inspect"
+    rhi::SampledImageDescriptor source; // The inspected texture's view: every mip and layer
+    std::uint32_t mip;                  // Below the source's mip count
+    std::uint32_t layer;                // Below the source's layer count; inspectArray only
+    std::uint32_t channels;             // InspectChannels
+    float rangeMin;                     // Shown as black
+    float rangeMax;                     // Shown as white
+};
+
 /// @brief sky_box.slang
 struct SkyBoxConstants
 {
@@ -422,6 +450,7 @@ struct PostProcessConstants
     float gamma;
     rhi::StorageImageDescriptor exposureImage; // "Exposure" (texel 0, 0) instead of 'exposure', if autoExposure
     std::uint32_t autoExposure;
+    std::uint32_t viewChannel; // 1: 'color' holds a lighting view mode's channel, written without bloom, exposure or tone mapping
 };
 
 /// @brief auto_exposure/clear.slang

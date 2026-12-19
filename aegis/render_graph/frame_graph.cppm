@@ -106,6 +106,9 @@ public:
     [[nodiscard]] auto pool() noexcept -> ResourcePool& { return m_pool; }
 
     [[nodiscard]] auto declarations() const noexcept -> const ResourceDeclarations& { return m_declarations; }
+    /// @brief The access the resource behind 'resource' is in between frames (detail::accessesAfterFrame), for reading it
+    ///        back once the GPU is idle; none if no pass accesses it on the GPU.
+    [[nodiscard]] auto accessAfterFrame(ResourceId resource) const -> std::optional<Access> { return m_afterFrame[resource.index]; }
     /// @brief The passes in execution order.
     [[nodiscard]] auto passes() const -> std::vector<RenderPass*>;
     /// @brief The same passes with what each reads and writes, for tools.
@@ -128,6 +131,7 @@ private:
     std::vector<std::uint32_t> m_order;                         // Execution order, indices into m_passes
     std::vector<std::vector<detail::Transition>> m_transitions; // Per entry of m_order
     std::vector<detail::Transition> m_endOfFrame;               // After the last pass
+    std::vector<std::optional<Access>> m_afterFrame;            // Per pool entry: detail::accessesAfterFrame
     std::vector<detail::ResourceKind> m_kinds;                  // Per pool entry
     std::optional<ResourceId> m_target;                         // frameTarget, if a pass declared it
 

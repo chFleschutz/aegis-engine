@@ -99,7 +99,8 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void;
 
 /// @brief Adds the passes that show the main views' "Final", outside any scope: UI (if requested) and present (not with
-///        shownViews).
+///        shownViews). With shownViews the UI also samples each main view's "Inspect" its scope declares
+///        (TextureInspectPass), so the UI can show it.
 auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc) -> void;
 
 /// @brief Declares one main view's passes in place of addScenePasses: addDefaultPasses' 'mainView'.

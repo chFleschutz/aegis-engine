@@ -100,7 +100,7 @@ TEST_SUITE("engine::buildFrameGraph")
         CHECK(position(names, "UI") < position(names, "Present"));
     }
 
-    TEST_CASE("each main view draws its canvases after the game's passes and before the shell's")
+    TEST_CASE("each main view draws the game's passes then the shell's then its canvases before the UI")
     {
         GraphBuilder builder;
         OverlayShell shell;
@@ -128,11 +128,12 @@ TEST_SUITE("engine::buildFrameGraph")
         for (const std::string_view view : { "Edit", "Play" })
         {
             CAPTURE(view);
-            const auto canvas = position(names, std::format("{}/Canvas", view));
-            CHECK(position(names, std::format("{}/Game Overlay", view)) < canvas);
-            CHECK(canvas < position(names, std::format("{}/Shell Overlay", view)));
+            // The shell's passes draw in the world, under the game's HUD
+            const auto shell = position(names, std::format("{}/Shell Overlay", view));
+            CHECK(position(names, std::format("{}/Game Overlay", view)) < shell);
+            CHECK(shell < position(names, std::format("{}/Canvas", view)));
         }
-        CHECK(position(names, "Play/Shell Overlay") < position(names, "UI"));
+        CHECK(position(names, "Play/Canvas") < position(names, "UI"));
     }
 
     TEST_CASE("a game's hook replaces the scene passes")

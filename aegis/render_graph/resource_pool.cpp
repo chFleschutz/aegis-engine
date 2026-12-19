@@ -86,6 +86,12 @@ auto ResourcePool::mipView(ResourceId handle, std::uint32_t mip) const -> rhi::I
     return views[mip];
 }
 
+auto ResourcePool::isArray(ResourceId handle) const -> bool
+{
+    const auto* created = std::get_if<CreatedTexture>(&m_created[actual(handle)]);
+    return created && created->array;
+}
+
 auto ResourcePool::layerView(ResourceId handle, std::uint32_t layer) const -> rhi::ImageViewHandle
 {
     const auto* created = std::get_if<CreatedTexture>(&m_created[actual(handle)]);
@@ -264,6 +270,33 @@ auto ResourcePool::buffer(ResourceId handle) const -> const rhi::Buffer&
     const auto* created = std::get_if<CreatedBuffer>(&m_created[actual(handle)]);
     assert(created && "Frame graph resource is not a buffer");
     return m_device.get(created->buffer);
+}
+
+auto ResourcePool::memorySize(ResourceId handle) const -> std::size_t
+{
+    const auto& created = m_created[actual(handle)];
+    if (const auto* texture = std::get_if<CreatedTexture>(&created))
+    {
+        const std::size_t images = texture->lifetime == Lifetime::History ? 2 : 1;
+        std::size_t size{ 0 };
+        for (std::size_t image = 0; image < images; ++image)
+            size += m_device.get(texture->textures[image].image).memorySize();
+        return size;
+    }
+    if (const auto* buffer = std::get_if<CreatedBuffer>(&created))
+        return static_cast<std::size_t>(m_device.get(buffer->buffer).size()); // Every per-frame copy: one allocation
+    return 0;
+}
+
+auto ResourcePool::totalMemorySize() const -> std::size_t
+{
+    std::size_t total{ 0 };
+    for (std::uint32_t entry = 0; entry < m_targets.size(); ++entry)
+    {
+        if (m_targets[entry] == entry)
+            total += memorySize(ResourceId{ entry });
+    }
+    return total;
 }
 
 auto ResourcePool::bufferOffset(ResourceId handle) const -> std::size_t
