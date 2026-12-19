@@ -23,6 +23,9 @@ namespace aegis
 {
 namespace
 {
+// A view's "Final" (RGBA16F) between frames: the UI pass samples it
+constexpr auto viewFinalState = rhi::ResourceState::shaderRead(rhi::ShaderStage::Fragment);
+
 // What ScriptContext::spawn instantiates through: the engine's asset library and types.
 class AssetSpawner final : public scripting::Spawner
 {
@@ -1190,7 +1193,32 @@ auto Engine::readView(std::string_view name) -> std::expected<std::vector<std::b
     if (view == targets.end())
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("The frame graph renders no view '{}'", name)) };
     m_gpu->device->waitIdle();
-    return readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view->final), view->extent, true);
+    return readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view->final), view->extent, rhi::Format::RGBA16_SFLOAT,
+        viewFinalState);
+}
+
+auto Engine::readTexture(std::string_view fullName) -> std::expected<std::vector<std::byte>, EngineError>
+{
+    if (!m_gpu || !m_gpu->renderer || !m_presentation)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading a texture needs the renderer") };
+    auto& graph = m_presentation->frameGraph();
+    const auto& declarations = graph.declarations();
+    const auto found = declarations.find(fullName);
+    const auto* desc = found ? std::get_if<render_graph::TextureDesc>(&declarations.entries()[found->index].info) : nullptr;
+    if (!desc)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("The frame graph creates no texture '{}'", fullName)) };
+    // After the frame the pair swapped: its current image is the one the next frame writes
+    if (desc->lifetime == render_graph::Lifetime::History)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("'{}' is a history pair, which can't be read back", fullName)) };
+    auto& pool = graph.pool();
+    if (const auto format = pool.format(*found); format != rhi::Format::RGBA16_SFLOAT)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments,
+            std::format("'{}' is {}, not the RGBA16_SFLOAT a texture is read back from", fullName, rhi::formatName(format))) };
+    const auto after = graph.accessAfterFrame(*found);
+    if (!after)
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("No pass of the frame graph accesses '{}'", fullName)) };
+    m_gpu->device->waitIdle();
+    return readBackRgba8(*m_gpu->device, pool.texture(*found), pool.extent(*found), rhi::Format::RGBA16_SFLOAT, render_graph::detail::toResourceState(*after));
 }
 
 auto Engine::readFrame() -> std::expected<std::vector<std::byte>, EngineError>
@@ -1201,7 +1229,8 @@ auto Engine::readFrame() -> std::expected<std::vector<std::byte>, EngineError>
     if (!renderer.offscreen() || renderer.targetFormat() != rhi::Format::RGBA8_UNORM)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "Reading the frame needs the headless RGBA8 target") };
     m_gpu->device->waitIdle();
-    return readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+    return readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), rhi::Format::RGBA8_UNORM,
+        rhi::ResourceState::colorAttachment);
 }
 
 // Reads the offscreen target back (the last frame's slot), the whole frame with the shell's UI over it, or with
@@ -1223,7 +1252,8 @@ auto Engine::saveScreenshot() -> std::expected<void, EngineError>
     const auto& targets = m_presentation->views();
     if (targets.empty() || !m_desc.screenshotView)
     {
-        const auto pixels = readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), false);
+        const auto pixels = readBackRgba8(*m_gpu->device, renderer.offscreenTarget(m_lastFrameIndex), renderer.extent(), rhi::Format::RGBA8_UNORM,
+            rhi::ResourceState::colorAttachment);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         return write(m_desc.screenshot, renderer.extent(), *pixels);
@@ -1232,7 +1262,8 @@ auto Engine::saveScreenshot() -> std::expected<void, EngineError>
     const std::filesystem::path path{ m_desc.screenshot };
     for (const auto& view : targets)
     {
-        const auto pixels = readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view.final), view.extent, true);
+        const auto pixels = readBackRgba8(*m_gpu->device, m_presentation->frameGraph().pool().texture(view.final), view.extent,
+            rhi::Format::RGBA16_SFLOAT, viewFinalState);
         if (!pixels)
             return std::unexpected{ pixels.error() };
         const auto viewPath = targets.size() == 1
