@@ -7,6 +7,7 @@ aegis_add_test(
         aegis-asset-library # Reserves a mesh slot and fills it later
         aegis-serialize # worlds.test.cpp copies a scene into two worlds
         aegis-assets
+        aegis-core # Captures the bridge's warnings
         aegis-math
         aegis-reflect
         aegis-render-passes-scene
