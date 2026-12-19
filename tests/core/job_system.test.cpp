@@ -31,7 +31,8 @@ auto threadPriority() -> int
 #endif
 }
 
-// The priority of the worker that runs a job of 'jobs', polled for, never waited for: a wait could run it on this thread
+// The priority of the worker that runs a job of 'jobs', polled for, never waited for: a wait could run it on this thread.
+// Polls with a sleep and gives up after 30 s: on Windows a lowered worker gets no core while normal threads take them all.
 auto priorityOfAJob(JobSystem& jobs) -> int
 {
     std::atomic<int> priority{ 0 };
@@ -40,8 +41,10 @@ auto priorityOfAJob(JobSystem& jobs) -> int
         priority = threadPriority();
         runner = std::this_thread::get_id();
     });
-    while (!handle.done())
-        std::this_thread::yield();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+    while (!handle.done() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    REQUIRE_MESSAGE(handle.done(), "no worker ran the job within 30 s");
     REQUIRE(runner.load() != std::this_thread::get_id());
     return priority.load();
 }
