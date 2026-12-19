@@ -8,7 +8,8 @@ target_link_libraries(
         # The shell it implements
         aegis-engine
         aegis-ui # The controls UI mode picks and drags (Viewport)
-        # The viewport's debug lines and the pass that draws them (EditorShell::buildGraph)
+        # The viewport's debug lines and the texture preview's inspection, and the passes that draw them
+        # (EditorShell::buildGraph)
         aegis-render-graph
         aegis-render-passes
     PRIVATE
@@ -47,6 +48,7 @@ target_sources(
                 panel.cppm
                 panels.cppm
                 statistics.cppm
+                texture_preview.cppm
                 theme.cppm
                 viewport.cppm
                 widgets.cppm
@@ -74,6 +76,7 @@ target_sources(
         panels/statistics_panel.cpp
         panels/ui_document_panel.cpp
         statistics.cpp
+        texture_preview.cpp
         theme.cpp
         viewport.cpp
         viewport_ui_mode.cpp

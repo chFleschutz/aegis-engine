@@ -18,7 +18,8 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
     for (const auto& option : options)
     {
         const auto& name = option.name;
-        if (name == "--editor-panels" || name == "--editor-select" || name == "--editor-stop" || name == "--editor-edit-ui")
+        if (name == "--editor-panels" || name == "--editor-select" || name == "--editor-stop" || name == "--editor-edit-ui" ||
+            name == "--editor-inspect")
         {
             if (!option.value)
                 return invalid(std::format("{} needs a value", name));
@@ -26,6 +27,12 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
                 parsed.select = *option.value;
             else if (name == "--editor-edit-ui")
                 parsed.editUi = *option.value;
+            else if (name == "--editor-inspect")
+            {
+                if (option.value->empty())
+                    return invalid("--editor-inspect takes the full name of a frame-graph texture, such as Main/Normal");
+                parsed.inspect = *option.value;
+            }
             else if (name == "--editor-stop")
             {
                 const auto& text = *option.value;

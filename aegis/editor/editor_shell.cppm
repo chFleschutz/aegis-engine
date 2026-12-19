@@ -10,6 +10,7 @@ import aegis.world;
 import :actions;
 import :palette;
 import :panel;
+import :texture_preview;
 import :viewport;
 import :workspace;
 
@@ -38,7 +39,9 @@ export namespace aegis::editor
 ///        `--editor-select <name>` selects the first entity of that name, `--editor-play` clicks Play after the first frame,
 ///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
 ///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
-///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end).
+///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
+///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
+///        an error unless the preview showed it).
 ///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
 ///        The panels start docked in the layout of docs/editor.md (View > Reset Layout restores it), in the look of
 ///        `ui/theme.h` scaled by the monitor's content scale and the UI-scale preference; the menus and shortcuts
@@ -64,7 +67,9 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
-    /// @brief The viewport's shapes in the world (Viewport::drawShapes): one DebugLinePass on the editor's one view.
+    /// @brief On the editor's one view: the viewport's shapes in the world (Viewport::drawShapes), one DebugLinePass,
+    ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
+    ///        passes leave it.
     void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
@@ -82,7 +87,8 @@ private:
     ///        - shownCanvases: the visible canvases in play mode. In edit mode the canvas UI mode edits
     ///          (Viewport::uiModeCanvas), even a hidden one, and no other; outside UI mode the visible canvases while the
     ///          viewport's "Show UI" is on, and none while it is off;
-    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size.
+    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size;
+    ///        - graphRevision: the texture preview's (TexturePreview::revision), in every reply, onStartup's too.
     void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
@@ -228,6 +234,7 @@ private:
     RecentScenes m_recent;
     Viewport m_viewport;
     render_passes::DebugLines m_debugLines;         // The viewport's shapes, refilled each frame; outlives the frame graph
+    TexturePreview m_preview;                       // The Renderer panel's; outlives the frame graph and the panel
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };
@@ -250,6 +257,7 @@ private:
     std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
+    bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
     bool m_showTimings{ true };                            // Off with --editor-no-timings
     std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan

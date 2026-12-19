@@ -8,9 +8,11 @@ import std;
 import aegis.core;
 import aegis.reflect;
 import aegis.render_graph;
+import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
 import :panels;
+import :texture_preview;
 import :theme;
 import :widgets;
 
@@ -69,11 +71,16 @@ auto resourceRows(const render_graph::ResourcePool& pool) -> std::vector<GraphRe
     return rows;
 }
 
-// The renderer's extent, then a tab of the frame graph's resources with their sizes and one of its passes (with their
-// settings) grouped by scope.
+// The renderer's extent, then a tab of the frame graph's resources with their sizes, where a click on a texture previews
+// it below the table (TexturePreview), and one of its passes (with their settings) grouped by scope.
 class RendererPanel final : public Panel
 {
 public:
+    explicit RendererPanel(TexturePreview& preview) :
+        m_preview{ preview }
+    {
+    }
+
     [[nodiscard]] auto name() const -> std::string_view override { return "Renderer"; }
     [[nodiscard]] auto icon() const -> const char* override { return theme::icons::renderer; }
     [[nodiscard]] auto placement() const -> Placement override { return Placement::Drawer; }
@@ -103,7 +110,9 @@ public:
             return;
         if (ImGui::BeginTabItem("Frame Graph Resources"))
         {
-            drawResources(frame.frameGraph.pool());
+            drawResources(frame);
+            if (m_preview.inspecting())
+                drawPreview(frame);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Render Passes"))
@@ -165,16 +174,23 @@ private:
     }
 
     // Each resource the graph creates or imports, once, sortable by any column (by size, largest first, at first), and
-    // the total the graph holds as the last row. Numbers in tabular digits; "–" where a resource has no value.
-    static void drawResources(const render_graph::ResourcePool& pool)
+    // the total the graph holds as the last row. Numbers in tabular digits; "–" where a resource has no value. A click on
+    // a texture the graph creates previews it; the one previewed is highlighted.
+    void drawResources(FrameContext& frame)
     {
+        const auto& pool = frame.frameGraph.pool();
         auto rows = resourceRows(pool);
         const auto total = graphResourcesSize(rows);
         assert(total == pool.totalMemorySize() && "The resource table's rows add up to what the frame graph holds");
+        // The preview's own image is no texture to preview
+        const auto inspect = frame.views.empty() ? std::string{} : render_graph::scopedName(frame.views.front().name, render_passes::names::inspect);
 
-        // It scrolls in the panel's height left (at least ten lines) under headers that stay, so the sort stays in reach
+        // It scrolls in the panel's height left (at least ten lines; with a preview below, a third of it, at least five
+        // lines) under headers that stay, so the sort stays in reach
         const ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
-        const float height = std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f);
+        const float line = ImGui::GetTextLineHeightWithSpacing();
+        const float available = ImGui::GetContentRegionAvail().y;
+        const float height = m_preview.inspecting() ? std::max(available / 3.0f, line * 5.0f) : std::max(available, line * 10.0f);
         if (!ImGui::BeginTable("Resources", 8, flags, ImVec2{ 0.0f, height }))
             return;
         using Column = GraphResourceColumn;
@@ -207,7 +223,15 @@ private:
         {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(row.name.c_str());
+            // A created texture, by its name: the rows are sorted anew every frame
+            if (row.extent && row.name != inspect)
+            {
+                const bool selected = row.name == m_preview.inspection().name;
+                if (ImGui::Selectable(row.name.c_str(), selected, ImGuiSelectableFlags_SpanAllColumns))
+                    m_preview.inspect(row.name);
+            }
+            else
+                ImGui::TextUnformatted(row.name.c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(row.kind.c_str());
             ImGui::TableNextColumn();
@@ -233,11 +257,119 @@ private:
         tabular.item(formatMegabytes(total), true);
         ImGui::EndTable();
     }
+
+    // The previewed texture: its name, format and extent, Close, then its mip, layer, channels and range, and the
+    // viewport's "Inspect" at the texture's aspect ratio in the space left, with the texel under the cursor in a tooltip.
+    // Until the graph has the inspection, why not.
+    void drawPreview(FrameContext& frame)
+    {
+        auto& inspection = m_preview.inspection();
+        ImGui::SeparatorText("Preview");
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(inspection.name.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Close"))
+        {
+            m_preview.clear(); // The graph keeps the pass until the rebuild at the next frame's start
+            return;
+        }
+
+        const auto& declarations = frame.frameGraph.declarations();
+        const auto source = declarations.find(inspection.name);
+        const auto image = frame.views.empty() ? std::nullopt : declarations.find(render_graph::scopedName(frame.views.front().name, render_passes::names::inspect));
+        switch (m_preview.state())
+        {
+        case TexturePreview::State::None: return;
+        case TexturePreview::State::Pending:
+            ImGui::TextDisabled("The frame graph is rebuilt for it at the next frame.");
+            return;
+        case TexturePreview::State::Missing:
+            ImGui::TextDisabled("The viewport's frame graph has no texture of this name.");
+            return;
+        case TexturePreview::State::Uninspectable:
+            ImGui::TextDisabled("Its format, %s, can't be previewed.", source ? std::string{ rhi::formatName(frame.frameGraph.pool().format(*source)) }.c_str() : "unknown");
+            return;
+        case TexturePreview::State::Shown: break;
+        }
+        if (!source || !image)
+        {
+            ImGui::TextDisabled("The viewport is closed.");
+            return;
+        }
+
+        const auto& pool = frame.frameGraph.pool();
+        const auto format = pool.format(*source);
+        const auto& texture = pool.device().get(pool.texture(*source).image);
+        const rhi::Extent2D extent{ texture.extent().x, texture.extent().y };
+        const std::uint32_t mips = texture.mipLevels();
+        const std::uint32_t layers = texture.arrayLayers();
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s, %u × %u", std::string{ rhi::formatName(format) }.c_str(), extent.x, extent.y);
+
+        inspection.mip = std::min(inspection.mip, mips - 1);
+        inspection.layer = std::min(inspection.layer, layers - 1);
+        const float slider = ImGui::GetFontSize() * 8.0f;
+        if (mips > 1)
+        {
+            int mip = static_cast<int>(inspection.mip);
+            ImGui::SetNextItemWidth(slider);
+            if (ImGui::SliderInt("Mip", &mip, 0, static_cast<int>(mips) - 1))
+                inspection.mip = static_cast<std::uint32_t>(std::clamp(mip, 0, static_cast<int>(mips) - 1));
+            ImGui::SameLine();
+        }
+        if (pool.isArray(*source) && layers > 1)
+        {
+            int layer = static_cast<int>(inspection.layer);
+            ImGui::SetNextItemWidth(slider);
+            if (ImGui::SliderInt("Layer", &layer, 0, static_cast<int>(layers) - 1))
+                inspection.layer = static_cast<std::uint32_t>(std::clamp(layer, 0, static_cast<int>(layers) - 1));
+            ImGui::SameLine();
+        }
+        // A channel the format lacks reads as 0 (alpha as 1): its toggle is off
+        const auto has = formatChannels(format);
+        using Channels = render_passes::InspectChannels;
+        for (const auto& [label, channel] : { std::pair{ "R", Channels::Red }, std::pair{ "G", Channels::Green }, std::pair{ "B", Channels::Blue }, std::pair{ "A", Channels::Alpha } })
+        {
+            bool on = core::hasFlag(inspection.channels, channel);
+            ImGui::BeginDisabled(!core::hasFlag(has, channel));
+            if (ImGui::Checkbox(label, &on))
+                inspection.channels = on ? inspection.channels | channel : inspection.channels & ~channel;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+        }
+        ImGui::SetNextItemWidth(slider * 1.5f);
+        ImGui::DragFloatRange2("Range", &inspection.rangeMin, &inspection.rangeMax, 0.001f, 0.0f, 0.0f, "%.3f", "%.3f");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset"))
+            resetInspection(inspection, format);
+
+        // The whole texture at its aspect ratio, as large as the space left allows
+        const ImVec2 space = ImGui::GetContentRegionAvail();
+        const float aspect = static_cast<float>(extent.x) / static_cast<float>(std::max(extent.y, 1u));
+        const float width = std::max(std::min(space.x, space.y * aspect), 1.0f);
+        const ImVec2 size{ width, std::max(width / aspect, 1.0f) };
+        const auto shown = frame.presentation.uiTexture(pool.texture(*image).view);
+        if (!shown)
+            return;
+        ImGui::Image(ImTextureRef{ shown }, size);
+        if (ImGui::IsItemVisible())
+            m_preview.markShown();
+        if (ImGui::IsItemHovered())
+        {
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const auto mipSize = mipExtent(extent, inspection.mip);
+            const auto texel = texelAt((mouse.x - min.x) / size.x, (mouse.y - min.y) / size.y, mipSize);
+            ImGui::SetTooltip("Texel %u, %u of mip %u (%u × %u)", texel[0], texel[1], inspection.mip, mipSize.x, mipSize.y);
+        }
+    }
+
+    TexturePreview& m_preview;
 };
 }
 
-auto makeRendererPanel() -> std::unique_ptr<Panel>
+auto makeRendererPanel(TexturePreview& preview) -> std::unique_ptr<Panel>
 {
-    return std::make_unique<RendererPanel>();
+    return std::make_unique<RendererPanel>(preview);
 }
 }

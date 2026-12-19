@@ -53,4 +53,8 @@ aegis_add_test(
 aegis_forbid_links(aegis-tests-editor FORBID vulkan-module GPUOpen::VulkanMemoryAllocator)
 
 # The editor's ImGui layer (aegis.editor): only its pure parts, no ImGui context or device.
-aegis_add_test(editor-ui SOURCES options.test.cpp LIBS aegis-editor aegis-engine)
+aegis_add_test(
+    editor-ui
+    SOURCES options.test.cpp texture_preview.test.cpp
+    LIBS aegis-editor aegis-engine aegis-render-graph aegis-render-passes aegis-rhi
+)

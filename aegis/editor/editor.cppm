@@ -8,6 +8,7 @@
 //   :panel          Panel, one window of the editor, with its Placement and Menu.
 //   :editor_shell   EditorShell.
 //   :options        EditorOptions: the editor's command-line options (parseOptions).
+//   :texture_preview TexturePreview: the frame-graph texture the Renderer panel previews; EditorShell owns it.
 //   :palette        CommandPalette: the Ctrl+K search over the actions, panels, entities, assets and scenes.
 //   :viewport       Viewport: the scene view with the editor camera, the gizmo and picking; EditorShell owns it.
 //   :workspace      Workspace: the panels and where they sit (dock, column and side rail, drawer, full viewport).
@@ -19,5 +20,6 @@ export import :actions;
 export import :editor_shell;
 export import :options;
 export import :panel;
+export import :texture_preview;
 export import :viewport;
 export import :workspace;
