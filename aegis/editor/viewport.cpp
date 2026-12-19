@@ -58,6 +58,22 @@ constexpr float bracketWidth{ 1.5f };
 constexpr float bracketSelectedAlpha{ 0.7f };
 constexpr float bracketHoverAlpha{ 0.45f };
 constexpr float bracketOutlineAlpha{ 0.6f };
+// The shapes drawShapes draws in the world. The grid reaches gridHalfLines spacings from the point below the camera,
+// every gridMajorEvery-th line brighter. A directional light's arrow is directionalArrowLength meters long, its head a
+// cone arrowHeadShare of that long and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
+// or its far plane where that is nearer. A light's or camera's shape that is not selected (shown "for all") keeps
+// unselectedShapeAlpha of its color's alpha, a spot light's inner cone innerConeAlpha, and a selected entity's culling
+// sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide.
+constexpr std::uint32_t gridHalfLines{ 100 };
+constexpr std::uint32_t gridMajorEvery{ 10 };
+constexpr float directionalArrowLength{ 2.0f };
+constexpr float arrowHeadShare{ 0.15f };
+constexpr float arrowHeadAngle{ std::numbers::pi_v<float> / 8.0f };
+constexpr float cameraFrustumLength{ 10.0f };
+constexpr float unselectedShapeAlpha{ 0.35f };
+constexpr float innerConeAlpha{ 0.5f };
+constexpr float selectedBoundsAlpha{ 0.6f };
+constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
 
 // The local bounds of the entity's mesh in world space; none without a loaded mesh.
 auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
@@ -102,6 +118,17 @@ void drawCornerBrackets(ImDrawList* drawList, ImRect box, float alpha, float wid
                 (shadow ? width + 2.0f : width) * scale);
         }
     }
+}
+
+// An sRGB color (a theme token, iconTint) as the linear color DebugLines draws with, its alpha times 'alpha'.
+auto lineColor(math::Float3 srgb, float alpha) -> math::Float4
+{
+    return { srgbToLinear(srgb.x), srgbToLinear(srgb.y), srgbToLinear(srgb.z), alpha };
+}
+
+auto lineColor(const ImVec4& srgb, float alpha = 1.0f) -> math::Float4
+{
+    return lineColor(math::Float3{ srgb.x, srgb.y, srgb.z }, srgb.w * alpha);
 }
 
 // The cursor in the view's ndc (y up).
@@ -580,10 +607,7 @@ void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rec
             ImGui::GetIO().KeyCtrl ? " (Ctrl held)" : "", snap ? "off" : "on", editor.preferences().snapTranslate, editor.preferences().snapRotate,
             editor.preferences().snapScale);
     ImGui::SameLine();
-    bool& showIcons = editor.preferences().showIcons;
-    if (theme::iconButton(showIcons ? theme::icons::shown : theme::icons::hidden, "icons"))
-        showIcons = !showIcons;
-    ImGui::SetItemTooltip("Light and camera icons: %s, click to %s them", showIcons ? "shown" : "hidden", showIcons ? "hide" : "show");
+    drawShowMenu(editor);
     ImGui::SameLine();
     if (theme::iconButton(theme::icons::canvases, "canvases", m_showCanvases))
     {
@@ -593,6 +617,154 @@ void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rec
     }
     ImGui::SetItemTooltip("Show UI: the game's canvases are %s in edit mode, click to %s them%s. Play mode always shows them.", m_showCanvases ? "shown" : "hidden",
         m_showCanvases ? "hide" : "show", m_uiMode ? " and leave UI mode" : "");
+}
+
+void Viewport::drawShowMenu(EditorContext& editor)
+{
+    auto& preferences = editor.preferences();
+    const bool any = preferences.showIcons || preferences.showGrid || preferences.showBounds || preferences.showLightRanges || preferences.showCameraFrusta;
+    if (theme::iconButton(theme::icons::shown, "show", any))
+        ImGui::OpenPopup("##show");
+    ImGui::SetItemTooltip("Show: the icons, the grid, and the culling bounds, light ranges and camera frusta in the scene");
+    if (!ImGui::BeginPopup("##show"))
+        return;
+    // A click toggles an entry and leaves the menu open, to toggle another
+    ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+    const auto entry = [](const char* label, bool& shown, const char* tooltip) {
+        ImGui::MenuItem(label, nullptr, &shown);
+        ImGui::SetItemTooltip("%s", tooltip);
+    };
+    // Whether an entry shows its shapes for the selected entities or for every one, under it
+    const auto scope = [](const char* id, bool& forAll, bool enabled) {
+        ImGui::PushID(id);
+        ImGui::BeginDisabled(!enabled);
+        ImGui::Indent();
+        if (ImGui::RadioButton("For the selection", !forAll))
+            forAll = false;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("For all", forAll))
+            forAll = true;
+        ImGui::Unindent();
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    };
+    entry("Icons", preferences.showIcons, "The light and camera icons; hidden ones can't be clicked");
+    entry("Grid", preferences.showGrid, "Lines on the ground (Z = 0), every tenth one brighter, and the X and Y axes; the spacing follows the camera's height");
+    entry("Culling bounds", preferences.showBounds, "The bounding sphere of each selected mesh, which culling tests");
+    entry("Light ranges", preferences.showLightRanges, "A point light's range, a spot light's cones out to its range, a directional light's direction");
+    scope("lights", preferences.showLightRangesForAll, preferences.showLightRanges);
+    entry("Camera frusta", preferences.showCameraFrusta, "A camera's view at the viewport's aspect, from its near plane out to its far plane or 10 m");
+    scope("cameras", preferences.showCameraFrustaForAll, preferences.showCameraFrusta);
+    ImGui::PopItemFlag();
+    ImGui::EndPopup();
+}
+
+void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines& lines) const
+{
+    lines.clear();
+    auto* world = editor.world();
+    if (m_gameView || m_uiMode || !world)
+        return;
+    const auto& preferences = editor.preferences();
+
+    if (preferences.showGrid)
+    {
+        // Around the point below (or above) the camera; the lines stay on the world's multiples of the spacing
+        const auto position = m_camera.position();
+        const float spacing = gridSpacing(position.z);
+        const float halfExtent = spacing * static_cast<float>(gridHalfLines);
+        const math::Float3 center{ position.x, position.y, 0.0f };
+        lines.grid(center, halfExtent, spacing, lineColor(theme::gridMinor), gridMajorEvery, lineColor(theme::gridMajor));
+        // The axes through the origin, over the grid's lines there
+        if (std::abs(center.y) <= halfExtent)
+            lines.line({ center.x - halfExtent, 0.0f, 0.0f }, { center.x + halfExtent, 0.0f, 0.0f }, lineColor(theme::axisX));
+        if (std::abs(center.x) <= halfExtent)
+            lines.line({ 0.0f, center.y - halfExtent, 0.0f }, { 0.0f, center.y + halfExtent, 0.0f }, lineColor(theme::axisY));
+    }
+
+    auto& registry = world->registry();
+    const auto& selection = editor.selection();
+    if (preferences.showBounds)
+    {
+        for (const auto id : selection.ids())
+        {
+            const auto entity = registry.find(id);
+            const auto bounds = entity ? meshBounds(registry, entity) : std::nullopt;
+            if (!bounds)
+                continue;
+            // The world sphere culling tests, drawn in the entity's own axes
+            const auto axes = math::transformMatrix(bounds->center, registry.get<GlobalTransform>(entity).rotation(), math::Float3{ 1.0f });
+            lines.sphere(math::Float3{ 0.0f }, bounds->radius, axes, lineColor(theme::iconSelected, id == selection.active() ? 1.0f : selectedBoundsAlpha));
+        }
+    }
+
+    // The alpha of an entity's shape: full when selected, dimmer when shown for all, none otherwise
+    const auto shapeAlpha = [&](entt::entity handle, bool forAll) -> std::optional<float> {
+        const world::Entity entity{ handle };
+        if (!registry.has<GlobalTransform>(entity))
+            return std::nullopt;
+        if (editor.isSelected(entity))
+            return 1.0f;
+        return forAll ? std::optional{ unselectedShapeAlpha } : std::nullopt;
+    };
+    if (preferences.showLightRanges)
+    {
+        // At the light's world position and rotation, its range unscaled, as render_bridge extracts lights
+        const bool forAll = preferences.showLightRangesForAll;
+        for (const auto handle : registry.view<PointLight>())
+        {
+            const auto& light = registry.get<PointLight>(world::Entity{ handle });
+            if (const auto alpha = shapeAlpha(handle, forAll); alpha && light.range > 0.0f)
+                lines.sphere(registry.get<GlobalTransform>(world::Entity{ handle }).location(), light.range, math::Float4x4::identity(),
+                    lineColor(iconTint(light.color), *alpha));
+        }
+        for (const auto handle : registry.view<SpotLight>())
+        {
+            const auto& light = registry.get<SpotLight>(world::Entity{ handle });
+            const auto alpha = shapeAlpha(handle, forAll);
+            if (!alpha || light.range <= 0.0f)
+                continue;
+            const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
+            const auto color = lineColor(iconTint(light.color), *alpha);
+            // Each cone's sides are the range long, so its rim lies where the light ends
+            const auto cone = [&](float angle, math::Float4 coneColor) {
+                angle = std::clamp(angle, 0.0f, maxConeAngle);
+                lines.cone(transform.location(), transform.forward(), light.range * std::cos(angle), angle, coneColor);
+            };
+            cone(light.outerConeAngle, color);
+            if (light.innerConeAngle > 0.0f && light.innerConeAngle < light.outerConeAngle)
+                cone(light.innerConeAngle, math::Float4{ color.x, color.y, color.z, color.w * innerConeAlpha });
+        }
+        for (const auto handle : registry.view<DirectionalLight>())
+        {
+            const auto alpha = shapeAlpha(handle, forAll);
+            if (!alpha)
+                continue;
+            const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
+            const auto color = lineColor(iconTint(registry.get<DirectionalLight>(world::Entity{ handle }).color), *alpha);
+            const auto tip = transform.location() + transform.forward() * directionalArrowLength;
+            lines.line(transform.location(), tip, color);
+            lines.cone(tip, -transform.forward(), directionalArrowLength * arrowHeadShare, arrowHeadAngle, color);
+        }
+    }
+
+    if (preferences.showCameraFrusta)
+    {
+        for (const auto handle : registry.view<Camera>())
+        {
+            const auto alpha = shapeAlpha(handle, preferences.showCameraFrustaForAll);
+            const auto& camera = registry.get<Camera>(world::Entity{ handle });
+            const float cut = std::min(camera.far, cameraFrustumLength);
+            // A lens the projection can't be built from draws nothing
+            if (!alpha || !(camera.near > 0.0f) || !(cut > camera.near) || !(camera.fov > 0.0f && camera.fov < std::numbers::pi_v<float>))
+                continue;
+            // As CameraSystem builds its matrices, at the aspect the play view would have
+            const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
+            const auto view = math::viewMatrix(transform.location(), transform.forward());
+            const auto projection = math::perspective(camera.fov, aspect(), camera.near, cut);
+            lines.frustum(math::inverse(projection * view), lineColor(theme::cameraIcon, *alpha));
+        }
+    }
 }
 
 void Viewport::drawOverlayCluster(EditorContext& editor, const FrameContext& frame, const Rect& rect)

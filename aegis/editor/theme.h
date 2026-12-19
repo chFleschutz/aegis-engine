@@ -71,6 +71,11 @@ inline constexpr ImVec4 axisX = rgb(0xE5534B);
 inline constexpr ImVec4 axisY = rgb(0x6CC24A);
 inline constexpr ImVec4 axisZ = rgb(0x4A8CD9);
 
+// The viewport's grid on the ground (lines in the world, not text): its lines, and every tenth line brighter. The X and Y
+// axes through the origin take axisX and axisY.
+inline constexpr ImVec4 gridMinor = rgb(0x808080, 0.22f);
+inline constexpr ImVec4 gridMajor = rgb(0xA0A0A0, 0.45f);
+
 // The Profiler panel's graph on bgFrame: the frame, CPU and GPU times' lines (7.3, 5.7 and 6.7), and the 60 and 30 fps
 // levels (3.8; lines, not text).
 inline constexpr ImVec4 plotFrame = textDim;
