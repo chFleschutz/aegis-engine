@@ -27,7 +27,8 @@ struct MaterialTemplates
 
 class AssetLoaderContext;
 
-/// @brief What AssetLibrary::reload changed, or what AssetLibrary::takeReadied found ready.
+/// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what
+///        AssetLibrary::takeReadied found ready.
 struct ReloadResult
 {
     std::vector<assets::AssetId> reloaded; // The loaded assets and parts that got new contents or fell back (or left Pending)
@@ -137,16 +138,17 @@ public:
     }
 
     /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
-    ///        holds any more (AssetCache::update); takeReadied then reports what published. With the GPU assets it
-    ///        uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget and uploadTime), resuming a
-    ///        model's upload where the last call stopped. The engine calls it at the frame's safe point.
+    ///        holds any more (AssetCache::update); takeReadied then reports what published, takeReloaded the reloads.
+    ///        With the GPU assets it uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget and
+    ///        uploadTime), resuming a model's upload where the last call stopped, and the device idles once before the
+    ///        first reload it publishes. The engine calls it at the frame's safe point.
     auto update() -> void;
 
-    /// @brief Publishes every request, waiting for their jobs, regardless of the upload budget: what a headless run
-    ///        does after loading its scene.
-    auto waitForAssets() -> void { m_cache->waitForAll(); }
+    /// @brief Publishes every request and reload, waiting for their jobs, regardless of the upload budget: what a
+    ///        headless run does after loading its scene, or after a reload.
+    auto waitForAssets() -> void;
 
-    /// @brief How many requests have not published yet.
+    /// @brief How many requests and reloads have not published yet.
     [[nodiscard]] auto jobsInFlight() const -> std::size_t { return m_cache->jobsInFlight(); }
 
     /// @brief The slot of 'id' as a T, created Pending if it has none (AssetCache::reserve): what a load that finishes
@@ -170,6 +172,12 @@ public:
     ///        instances the worlds' static sets only read again after world::Registry::invalidateStatic (the engine
     ///        calls it at the safe point, before the worlds update).
     [[nodiscard]] auto takeReadied() -> ReloadResult;
+
+    /// @brief The reloads that reload started in the background and that published since the last call (update,
+    ///        waitForAssets, or a load that waited for one), each ID once, as reload reports what it changed at once:
+    ///        a reloaded slot stayed ready (or failed), so the users that hold its object (a static instance's mesh, an
+    ///        editor's document of a material file) see it here, not in takeReadied.
+    [[nodiscard]] auto takeReloaded() -> ReloadResult;
 
     /// @brief Registers how assets of the type T load (load<T>): a game's own asset type, registered once (in its
     ///        onStartup, say), before a scene whose components reference it is instantiated (resolve).
@@ -281,17 +289,24 @@ public:
     [[nodiscard]] auto finishRescan() -> std::optional<std::expected<assets::SourceChanges, AssetLibraryError>>;
 
     /// @brief Hot reload: gives the loaded assets of the sources in 'changes' (from rescan) their new contents, through
-    ///        each asset type's loader (AssetCache::reload), so every reference sees them. A changed source is imported
-    ///        again through the import cache. A model file's loaded parts get the parts of the new import that have their
-    ///        sub-asset keys; a part the file no longer has, a removed source and a source that fails to import fall
-    ///        back to engine content with one warning each, and come back with their IDs once restored. A texture keeps
-    ///        its object and its descriptors (assets::Texture::adopt), so the materials that hold it need no update; a
-    ///        mesh or material gets a new object (see ReloadResult::resync). A source with nothing loaded only updates the
-    ///        index. A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as
-    ///        the import cache's manifests list them; a moved source keeps its slots as they are (its IDs stay) and
-    ///        reloads only if it changed too. Does nothing without the development store. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
-    ///        freed once their last user lets go (deferred). A model file's scene (its node tree) is not read again, so
-    ///        new instances of it keep the old tree, and placed scenes are not updated entity by entity.
+    ///        each asset type's loader, so every reference sees them. A changed source is imported again through the
+    ///        import cache. With a job system, the types whose loaders have a prepare step reload in the background
+    ///        (AssetCache::requestReload): it returns at once, their slots keep their contents until update() publishes
+    ///        the reloads, and takeReloaded then reports them; a newer reload of a slot supersedes one in flight. The
+    ///        rest reload at once and are returned: the IDs that left the database (SourceChanges::gone), which fall
+    ///        back, and the types loaded without a prepare step (a game's). A model file's loaded parts get the parts of
+    ///        the new import that have their sub-asset keys once its model's reload publishes; a part the file no longer
+    ///        has, a removed source and a source that fails to import fall back to engine content with one warning each,
+    ///        and come back with their IDs once restored. A texture keeps its object and its descriptors
+    ///        (assets::Texture::adopt), so the materials that hold it need no update; a mesh or material gets a new
+    ///        object (see ReloadResult::resync). A source with nothing loaded only updates the index. A changed file that
+    ///        is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as the import cache's
+    ///        manifests list them; a moved source keeps its slots as they are (its IDs stay) and reloads only if it
+    ///        changed too. Does nothing without the development store. The device idles before a reload swaps a slot's
+    ///        contents, once per update(), and old GPU objects are freed once their last user lets go (deferred). A
+    ///        model file's scene (its node tree) is not read again, so new instances of it keep the old tree, and placed
+    ///        scenes are not updated entity by entity.
+    /// @return What changed at once.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
 
     /// @brief Releases the assets that only the library still holds (AssetCache::collect): their slots go, and their
@@ -413,8 +428,8 @@ public:
         /// @brief Called once per update(): what it gives is asked before each upload whether the update may go on
         ///        (AssetCache::update's 'withinBudget'). Empty: no budget.
         std::function<std::function<bool()>()> beginUpdate;
-        /// @brief Called before a reload swaps loaded assets, once, if anything loaded is affected: no frame may still
-        ///        draw what is swapped out (the device idles).
+        /// @brief Called before a reload swaps loaded assets, once per update() that publishes reloads (and once
+        ///        before those that reload swaps at once): no frame may still draw what is swapped out (the device idles).
         std::function<void()> beforeReload;
     };
 
