@@ -17,6 +17,7 @@ aegis_add_test(
         shadows.test.cpp
         skinned_instance.test.cpp
         skinning_pass.test.cpp
+        texture_inspect.test.cpp
         view_plan.test.cpp
     LIBS
         aegis-render-passes

@@ -907,3 +907,66 @@ TEST_SUITE("render_graph::describePlan")
               "    Counts: buffer, host read\n");
     }
 }
+
+TEST_SUITE("render_graph::accessesAfterFrame")
+{
+    using aegis::render_graph::detail::accessesAfterFrame;
+    using aegis::render_graph::detail::compilePlan;
+
+    TEST_CASE("gives a texture its last access in execution order and a reference its resource's")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Reader");
+        declarations.addReference("Image", access::sampledFragment); // Entry 0, runs after its producer
+        declarations.beginPass("Producer");
+        declarations.addTexture("Image", access::colorAttachment, color); // Entry 1
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        const auto after = accessesAfterFrame(declarations, *plan);
+        REQUIRE(after.size() == 2);
+        CHECK(after[1] == access::sampledFragment);
+        CHECK(after[0] == access::sampledFragment);
+    }
+
+    TEST_CASE("gives a texture a pass leaves in another access that access")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Chain");
+        declarations.addTexture("Mips", access::storageWriteCompute, color, access::sampledCompute);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(accessesAfterFrame(declarations, *plan)[0] == access::sampledCompute);
+    }
+
+    TEST_CASE("leaves out reads of a history pair's previous image and the host's accesses")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Accumulate");
+        declarations.addTexture("History", access::storageWriteCompute, { .format = Format::RGBA16_SFLOAT, .lifetime = Lifetime::History });
+        declarations.addHistoryReference("History", access::sampledCompute);
+        declarations.addBuffer("Upload", access::hostWrite, { .size = 64, .perFrame = true });
+        declarations.beginPass("Read");
+        declarations.addReference("Upload", access::shaderRead);
+        declarations.addBuffer("Written", access::hostWrite, small);
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        const auto after = accessesAfterFrame(declarations, *plan);
+        CHECK(after[0] == access::storageWriteCompute);
+        CHECK(after[2] == access::shaderRead);
+        CHECK_FALSE(after[4].has_value());
+    }
+
+    TEST_CASE("gives an imported texture its after access")
+    {
+        ResourceDeclarations declarations;
+        declarations.beginPass("Draw");
+        declarations.importTexture("Target", access::colorAttachment, { .format = Format::RGBA8_UNORM, .after = access::transferSrc });
+
+        const auto plan = compilePlan(declarations);
+        REQUIRE(plan.has_value());
+        CHECK(accessesAfterFrame(declarations, *plan)[0] == access::transferSrc);
+    }
+}

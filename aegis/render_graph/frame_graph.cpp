@@ -56,6 +56,7 @@ auto FrameGraph::build() -> std::expected<void, Error>
         }
     }
     m_target = m_declarations.find(frameTarget);
+    m_afterFrame = detail::accessesAfterFrame(m_declarations, *plan);
     m_transitions = std::move(plan->transitions);
     m_endOfFrame = std::move(plan->endOfFrame);
 
