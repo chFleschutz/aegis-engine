@@ -661,8 +661,8 @@ public:
     ///        such as "Main/Inspect"), as the last frame left it, as RGBA8 rows, rounded as readView rounds a view's "Final";
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame); headless only.
     /// @return EngineErrorCode::InvalidArguments if this engine has no renderer, or its graph creates no texture 'fullName',
-    ///         or one of another format than RGBA16F, a history pair or one no pass accesses; DeviceFailed if the readback
-    ///         fails.
+    ///         or one of another format than RGBA16F, declared without TransferSrc usage (TextureDesc::usage; "Final" and
+    ///         "Inspect" have it), a history pair or one no pass accesses; DeviceFailed if the readback fails.
     [[nodiscard]] auto readTexture(std::string_view fullName) -> std::expected<std::vector<std::byte>, EngineError>;
     /// @brief The last frame as RGBA8 rows, the whole frame with the UI over it (what --screenshot saves of the last),
     ///        read back after waiting for the GPU. For checks, at the safe point (Shell::onFrame) of a frame after

@@ -16,9 +16,10 @@ TextureInspectPass::TextureInspectPass(render_graph::ResourceDeclarations& decla
     m_pipelines{ desc.pipelines },
     // Fetched texel by texel: a depth format has no storage view, and the fetch needs no sampler
     m_source{ declarations.addReference(inspection.name, render_graph::access::sampledCompute) },
-    // Left ready for a UI's fragment shader, by the barrier at the end of execute
-    m_inspect{ declarations.addTexture(names::inspect, render_graph::access::storageWriteCompute, { .format = rhi::Format::RGBA16_SFLOAT },
-        render_graph::access::sampledFragment) }
+    // Left ready for a UI's fragment shader, by the barrier at the end of execute; copied from by a check's readback
+    // (Engine::readTexture), as a view's "Final" is
+    m_inspect{ declarations.addTexture(names::inspect, render_graph::access::storageWriteCompute,
+        { .format = rhi::Format::RGBA16_SFLOAT, .usage = rhi::ImageUsage::TransferSrc }, render_graph::access::sampledFragment) }
 {
 }
 

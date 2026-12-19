@@ -1210,6 +1210,9 @@ auto Engine::readTexture(std::string_view fullName) -> std::expected<std::vector
     // After the frame the pair swapped: its current image is the one the next frame writes
     if (desc->lifetime == render_graph::Lifetime::History)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("'{}' is a history pair, which can't be read back", fullName)) };
+    if (!core::hasFlag(desc->usage, rhi::ImageUsage::TransferSrc))
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments,
+            std::format("'{}' is declared without TransferSrc usage (TextureDesc::usage), which a readback copies with", fullName)) };
     auto& pool = graph.pool();
     if (const auto format = pool.format(*found); format != rhi::Format::RGBA16_SFLOAT)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments,

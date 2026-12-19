@@ -46,7 +46,8 @@ struct TextureInspection
 ///        with one mip and layer of the source, point sampled, its range mapped to [0, 1] and its channels picked
 ///        (TextureInspection), as linear values. Declare it in a main view's scope (a shell's buildGraph) after the passes
 ///        whose result it shows: it reads the source as a sampled image after them. It leaves "Inspect" ready for
-///        sampling in fragment shaders (render_graph::access::sampledFragment), its declared leftAs.
+///        sampling in fragment shaders (render_graph::access::sampledFragment), its declared leftAs, and creates it with
+///        TransferSrc usage too, so a check can read it back (Engine::readTexture).
 ///
 /// The name must be one the graph creates a texture under, declared before the pass, in an inspectable format
 /// (canInspect): an unresolved name fails the graph's build, and so does a format it can't show.
