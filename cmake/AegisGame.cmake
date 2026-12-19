@@ -204,6 +204,8 @@ function(_aegis_ship_game name)
         target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
         set(forbidden_imports "libstdc++.so*" "libgcc_s.so*")
     endif()
+    _aegis_split_symbols(${name})
+
     if(forbidden_imports)
         _aegis_find_objdump(objdump)
         add_custom_command(
@@ -214,6 +216,37 @@ function(_aegis_ship_game name)
                 "-DAEGIS_BINARY=$<TARGET_FILE:${name}>" -P
                 "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AegisCheckImports.cmake" -- ${forbidden_imports}
             COMMENT "Checking that ${name} imports no C++ runtime"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
+# The Shipping game <name> keeps the full debug info AegisBuildTypes.cmake compiles in, but in a file beside it in the
+# build tree that the install leaves out (games/README.md, "Shipping a game"): <name>.pdb on Windows, <name>.debug on
+# Linux, which the stripped <name> names in its .gnu_debuglink.
+function(_aegis_split_symbols name)
+    if(WIN32)
+        # /DEBUG turns off lld-link's and link.exe's default /OPT:REF and /OPT:ICF, which Release links with
+        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            target_link_options(${name} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
+        else()
+            target_link_options(${name} PRIVATE -Wl,/DEBUG:FULL -Wl,/OPT:REF -Wl,/OPT:ICF)
+        endif()
+    else()
+        if(NOT CMAKE_OBJCOPY)
+            message(
+                FATAL_ERROR
+                "aegis_add_game(${name}): a Shipping game splits off its symbols with CMAKE_OBJCOPY"
+            )
+        endif()
+        set(binary "$<TARGET_FILE:${name}>")
+        set(symbols "$<TARGET_FILE:${name}>.debug")
+        add_custom_command(
+            TARGET ${name}
+            POST_BUILD
+            COMMAND ${CMAKE_OBJCOPY} --only-keep-debug "${binary}" "${symbols}"
+            COMMAND ${CMAKE_OBJCOPY} --strip-debug "--add-gnu-debuglink=${symbols}" "${binary}"
+            COMMENT "Moving ${name}'s symbols to ${name}.debug"
             VERBATIM
         )
     endif()

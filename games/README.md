@@ -73,7 +73,16 @@ build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gamepla
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
-shaders in `shaders/`; copy or archive it as it is. On Windows it needs no Visual C++ Redistributable:
+shaders in `shaders/`; copy or archive it as it is. Its symbols stay behind: Shipping compiles every
+target with full debug information, and `<Name>` links with its symbols in a file beside it in the
+build tree, `build/<preset>/games/<game>/<Name>.pdb` on Windows and `<Name>.debug` on Linux (`<Name>`
+itself is stripped and names that file in its `.gnu_debuglink`). The install copies neither. Keep that
+file with the build you shipped: only the symbols of that exact build resolve a crash or a player's
+stack trace to source lines. A Windows debugger finds the PDB by the path `<Name>.exe` records; gdb
+finds `<Name>.debug` beside the executable it runs, so for an installed `<Name>` copy the file
+there or load it with `symbol-file`.
+
+On Windows it needs no Visual C++ Redistributable:
 Shipping links the C++ runtime statically, and the build of `<Name>` fails, naming the DLL, when the
 executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
 `cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
