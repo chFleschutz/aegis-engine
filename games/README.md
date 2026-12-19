@@ -62,27 +62,69 @@ is single-config only: a multi-config generator offers Debug, Development and Re
 
 `cmake --install` of a Shipping build lays out each game as a folder that runs on any machine with a
 Vulkan driver, without the source or build tree, the cache or the SDK. The `*-shipping` presets
-install into `build/export/<preset>/`:
+install into `build/export/<preset>/`. To ship one game, build it and install its component, the
+game's target name (`<Name>` of `aegis_add_game(<Name> ...)`, case-sensitive):
 
 ```
 cmake --preset windows-clang-shipping
-cmake --build --preset windows-clang-shipping
-cmake --install build/windows-clang-shipping
+cmake --build --preset windows-clang-shipping --target Examples
+cmake --install build/windows-clang-shipping --component Examples
 build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gameplay.scene
 ```
 
+That lays out `Examples/` and nothing else. A plain `cmake --install` lays out every game, so build
+them all first (`cmake --build --preset windows-clang-shipping`): a game left unbuilt has no
+executable or pak, and the install fails on it rather than leave its folder half laid out.
+
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
-shaders in `shaders/`; copy or archive it as it is. The install takes every game, so build them all
-first (a build of one `--target` leaves the other's files missing and fails the install). Nothing else installs: the subprojects under
-`external/` have their install rules turned off, and installing another build type installs
-nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to
-the user's folders (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`,
-"Project layout").
+shaders in `shaders/`; copy or archive it as it is. Its symbols stay behind: Shipping compiles every
+target with full debug information, and `<Name>` links with its symbols in a file beside it in the
+build tree, `build/<preset>/games/<game>/<Name>.pdb` on Windows and `<Name>.debug` on Linux (`<Name>`
+itself is stripped and names that file in its `.gnu_debuglink`). The install copies neither. Keep that
+file with the build you shipped: only the symbols of that exact build resolve a crash or a player's
+stack trace to source lines. A Windows debugger finds the PDB by the path `<Name>.exe` records; gdb
+finds `<Name>.debug` beside the executable it runs, so for an installed `<Name>` copy the file
+there or load it with `symbol-file`.
+
+On Windows it needs no Visual C++ Redistributable:
+Shipping links the C++ runtime statically, and the build of `<Name>` fails, naming the DLL, when the
+executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
+`cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
+On Linux it links libstdc++ and libgcc statically too, and the build fails the same way when it lists
+`libstdc++.so*` or `libgcc_s.so*` as `NEEDED`. It needs glibc no older than the build machine's (2.43
+on Ubuntu 26.04, CI's) and these libraries from the system: each one the Shipping `Template` lists as
+`NEEDED` (`objdump -p`):
+
+| Library | Ubuntu package |
+| --- | --- |
+| `libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2` | `libc6` |
+| `libvulkan.so.1` | `libvulkan1` |
+| `libX11.so.6` | `libx11-6` |
+| `libXext.so.6` | `libxext6` |
+| `libSM.so.6` | `libsm6` |
+| `libICE.so.6` | `libice6` |
+
+CI's `Linux (release)` job builds `linux-clang-shipping`, installs `Template` alone
+(`--component Template`) and runs it from its folder in a bare `ubuntu:26.04` container, the build
+machine's release, that installs exactly the packages above and Mesa's Vulkan drivers
+(`tools/run-installed-game.sh`, which reads this table): a library
+missing here that the image lacks fails it, and so does anything in the folder but `Template`,
+`Template.pak` and `shaders/`. The run can't check every row: the image already has glibc, Mesa's
+drivers bring `libvulkan1` and `libx11-6`, and `libsm6` brings `libice6`. Nor can it show that the
+game needs no libstdc++ or libgcc_s, since the image has both; the build's `NEEDED` check does.
+`Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
+Nothing else installs: the subprojects under `external/` have their install rules turned off, and
+installing another build type installs nothing, with or without `--component`. A shipped game
+writes nothing beside itself: its save games, log and pipeline cache go to the user's folders
+(`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`, "Project layout").
 A game outside this repository gets the same rules: it builds the engine as a subproject
 ([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
-installs with its own preset's `CMAKE_INSTALL_PREFIX`. There is no archive or installer yet (no
-CPack).
+installs with its own preset's `CMAKE_INSTALL_PREFIX`. The engine sets the static runtime
+(`CMAKE_MSVC_RUNTIME_LIBRARY`) in its own folders only, so such a project's own targets keep CMake's
+`/MD` and a Windows Shipping link fails with LNK2038 ("mismatch detected for 'RuntimeLibrary'")
+unless the project sets the same, for instance by including `cmake/AegisBuildTypes.cmake` itself.
+There is no archive or installer yet (no CPack).
 
 ## The samples submodule
 

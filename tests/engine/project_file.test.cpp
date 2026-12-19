@@ -283,6 +283,38 @@ TEST_SUITE("engine::parseProjectFile")
     }
 }
 
+TEST_SUITE("engine::cookIncludes")
+{
+    TEST_CASE("adds the icon after cook.include")
+    {
+        const auto file = parseProjectFile(R"({ "icon": "ui/icon.png", "cook": { "include": ["dialogue/"] } })");
+        REQUIRE(file.has_value());
+        CHECK(cookIncludes(*file) == std::vector<std::string>{ "dialogue/", "ui/icon.png" });
+    }
+
+    TEST_CASE("takes the icon alone when there is no cook.include")
+    {
+        const auto file = parseProjectFile(R"({ "icon": "ui/icon.png" })");
+        REQUIRE(file.has_value());
+        CHECK(cookIncludes(*file) == std::vector<std::string>{ "ui/icon.png" });
+    }
+
+    TEST_CASE("lists an icon that cook.include already names once")
+    {
+        const auto file = parseProjectFile(R"({ "icon": "ui/icon.png", "cook": { "include": ["ui/icon.png", "levels/bonus.scene"] } })");
+        REQUIRE(file.has_value());
+        CHECK(cookIncludes(*file) == std::vector<std::string>{ "ui/icon.png", "levels/bonus.scene" });
+    }
+
+    TEST_CASE("is cook.include alone without an icon")
+    {
+        const auto file = parseProjectFile(R"({ "cook": { "include": ["dialogue/"] } })");
+        REQUIRE(file.has_value());
+        CHECK(cookIncludes(*file) == std::vector<std::string>{ "dialogue/" });
+        CHECK(cookIncludes(ProjectFile{}).empty());
+    }
+}
+
 TEST_SUITE("engine::loadProjectFile")
 {
     TEST_CASE("a folder without a project file has the default settings")

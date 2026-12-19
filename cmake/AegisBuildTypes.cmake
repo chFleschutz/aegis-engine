@@ -3,8 +3,11 @@
 #   Development  Debug with optimisation: NDEBUG stays undefined (asserts and validation on), Debug
 #                runtime and debug info; for day-to-day runs
 #   Release      optimised, NDEBUG
-#   Shipping     Release's flags plus AEGIS_SHIPPING: a game as it ships, on its cooked pak (aegis_add_game cooks it) with
-#                no importer, no folder of the build or source tree and, on Windows, no console. Single-config
+#   Shipping     Release's flags plus AEGIS_SHIPPING, full debug info and the static C++ runtime (Windows's here,
+#                Linux's on the game's link in AegisGame.cmake): a game as it ships, its symbols in a file beside it
+#                in the build tree,
+#                on its cooked pak (aegis_add_game cooks it) with no importer, no folder of the build or source
+#                tree and, on Windows, no console or Visual C++ Redistributable. Single-config
 #                generators only: aegis_add_game picks its links with if(), since aegis_forbid_links skips generator
 #                expressions, so a multi-config generator's CMAKE_CONFIGURATION_TYPES leave it out.
 # Included right after project(): the flags need the compiler, and the MSVC runtime and debug-info
@@ -48,23 +51,41 @@ endforeach()
 
 # Development keeps Debug's runtime (_DEBUG, msvcrtd) and debug info, in the format CMake's default
 # picks (a program database with MSVC; Clang's GNU-style driver supports only Embedded). The
-# defaults name only Debug and RelWithDebInfo.
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug,Development>:Debug>DLL")
+# defaults name only Debug and RelWithDebInfo. Shipping links the runtime statically (libcmt), so a
+# shipped game needs no Visual C++ Redistributable (_aegis_ship_game checks its imports); every
+# library is built from source with these flags. It holds in this directory and below, so a project
+# that builds the engine as a subproject needs the same for its own targets (games/README.md).
+set(CMAKE_MSVC_RUNTIME_LIBRARY
+    "MultiThreaded$<$<CONFIG:Debug,Development>:Debug>$<$<NOT:$<CONFIG:Shipping>>:DLL>"
+)
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Development>:ProgramDatabase>")
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+        "$<$<CONFIG:Debug,Development,Shipping>:ProgramDatabase>"
+    )
 else()
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Development>:Embedded>")
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,Development,Shipping>:Embedded>")
 endif()
 
 # Imported targets with per-config files: Development links their Debug ones, matching the runtime.
 set(CMAKE_MAP_IMPORTED_CONFIG_DEVELOPMENT Debug Release)
 
-# Shipping compiles and links as Release does; AEGIS_SHIPPING tells the code it ships.
+# Shipping compiles and links as Release does, but for the runtime above and full debug info in every target (the
+# shipped game links the engine's libraries, whose frames a crash resolves too); AEGIS_SHIPPING tells the code it
+# ships. Only the shipped game keeps its symbols, in a file beside it (_aegis_ship_game): on Windows nothing else
+# writes a PDB (Clang's driver links with /DEBUG whenever it compiles with -g), on Linux the rest keep theirs inside.
 foreach(lang C CXX)
     set(CMAKE_${lang}_FLAGS_SHIPPING "${CMAKE_${lang}_FLAGS_RELEASE}")
+    if(NOT WIN32)
+        string(APPEND CMAKE_${lang}_FLAGS_SHIPPING " -g")
+    endif()
 endforeach()
 foreach(kind EXE SHARED MODULE STATIC)
     set(CMAKE_${kind}_LINKER_FLAGS_SHIPPING "${CMAKE_${kind}_LINKER_FLAGS_RELEASE}")
 endforeach()
+if(WIN32 AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    foreach(kind EXE SHARED MODULE)
+        string(APPEND CMAKE_${kind}_LINKER_FLAGS_SHIPPING " -Wl,/DEBUG:NONE")
+    endforeach()
+endif()
 set(CMAKE_MAP_IMPORTED_CONFIG_SHIPPING Release)
 add_compile_definitions($<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
