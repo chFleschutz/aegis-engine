@@ -224,6 +224,7 @@ public:
     auto verifySamplers() -> std::expected<void, std::string>;
     auto verifyBufferDeviceAddress() -> std::expected<void, std::string>;
     auto verifyComputeRoundTrip() -> std::expected<void, std::string>;
+    auto verifyPendingPipeline() -> std::expected<void, std::string>;
     auto verifyValidationLog() -> std::expected<void, std::string>;
 
     // checks/input.cpp

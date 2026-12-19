@@ -147,6 +147,10 @@ _Avoid_: pipeline id, pipeline hash
 The engine's one store of the passes' pipelines and the BRDF lookup table, which outlives every frame graph: each view's passes and each rebuilt graph take their pipelines from it, so a pipeline is created once.
 _Avoid_: pipeline cache (a pass's lookup by pipeline key), pipeline pool
 
+**Pending pipeline**:
+A graphics pipeline that a job is creating for the pipeline library. Its draw batches are not drawn until a frame's lookup finds it done.
+_Avoid_: async pipeline, compiling pipeline
+
 **Surface shader**:
 A material template's shader code: it turns a material's parameters into the properties of a surface (albedo, normal, ARM, emissive, alpha), and every technique calls it.
 _Avoid_: material shader

@@ -130,7 +130,8 @@ Presentation::Presentation(const Desc& desc) :
     m_device{ &desc.device },
     m_renderer{ &desc.renderer },
     m_gpuDriven{ desc.gpuDriven },
-    m_declare{ desc.declare }
+    m_declare{ desc.declare },
+    m_pipelines{ std::make_unique<render_passes::PipelineLibrary>(desc.jobs) }
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();

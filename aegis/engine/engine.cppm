@@ -58,8 +58,11 @@ struct AppDesc
     std::string screenshot;
     /// @brief Engine::start waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup,
     ///        so the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
-    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
-    ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
+    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Each frame then
+    ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
+    ///        so a material changed or an instance added mid-run draws from the next frame. Off, the frames draw while
+    ///        the assets arrive and their pipelines are created on jobs (aegis-test's --late-ready and
+    ///        --reset-during-load need them late).
     bool waitForStartupAssets{ false };
     /// @brief With a shell's views: the screenshot shows each view's target only, not the window's whole frame
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,
@@ -222,6 +225,9 @@ public:
         std::uint32_t framesInFlight;
         /// @brief Whether the frame graph renders GPU-driven (Engine::useGpuDrivenRendering).
         bool gpuDriven;
+        /// @brief Where the passes' pipeline library creates the draw batches' pipelines
+        ///        (render_passes::PipelineLibrary::startGraphics); null: at once.
+        core::JobSystem* jobs{ nullptr };
         GraphDeclaration declare;
     };
 
@@ -278,6 +284,7 @@ public:
     [[nodiscard]] auto frameScene() -> render_passes::FrameSceneSource& { return m_frameScene; }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
     [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return *m_pipelines; }
+    [[nodiscard]] auto pipelines() -> render_passes::PipelineLibrary& { return *m_pipelines; }
     /// @brief Where the canvas passes read the frame's canvases: bind each frame's before the graph prepares.
     [[nodiscard]] auto canvasSource() -> ui::CanvasSource& { return m_canvasSource; }
     /// @brief The images of the glyph atlases the canvas passes draw with, which every view's pass shares.
@@ -311,7 +318,8 @@ private:
     // The canvases each frame binds, and the glyph atlases' images, which every view's canvas pass shares
     ui::CanvasSource m_canvasSource;
     ui::GlyphAtlasImages m_glyphAtlases;
-    std::unique_ptr<render_passes::PipelineLibrary> m_pipelines{ std::make_unique<render_passes::PipelineLibrary>() };
+    // Goes before the job system its creations run on (Engine's m_jobs)
+    std::unique_ptr<render_passes::PipelineLibrary> m_pipelines;
     render_passes::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
@@ -633,9 +641,10 @@ public:
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
-    ///        pending get their entities (serialize::placePendingInstances). What start() calls with
-    ///        AppDesc::waitForStartupAssets, so the first frame sees the whole scene, and what a check calls before it
-    ///        changes the loaded assets.
+    ///        pending get their entities (serialize::placePendingInstances). The next frame waits for the pipelines its
+    ///        draw batches need, those in creation and those it starts (PipelineLibrary::setWaitForCreations), so it
+    ///        draws every batch. What start() calls with AppDesc::waitForStartupAssets, so the first frame sees the
+    ///        whole scene, and what a check calls before it changes the loaded assets.
     void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
@@ -838,6 +847,7 @@ private:
     ShellReply m_reply;
     ShellReply m_lastReply;
     const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
+    bool m_waitForPipelines{ false };              // waitForAssets ran: the next frame's prepare waits for its pipelines
     /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
     struct CameraSource
     {

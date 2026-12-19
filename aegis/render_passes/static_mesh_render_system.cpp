@@ -47,7 +47,7 @@ auto StaticMeshRenderSystem::prepare(const FrameScene& frameScene) -> std::expec
         for (const bool mirrored : { false, true })
         {
             if (auto prepared = m_pipelines.prepare(cpuKey(m_technique, batch.variant, mirrored)); !prepared)
-                return prepared;
+                return std::unexpected{ std::move(prepared.error()) };
         }
     }
     return {};
@@ -64,7 +64,8 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
 
     const auto& instances = context.frameScene.instances;
 
-    // Per draw batch, its pipelines (normal, mirrored); null for a batch this system skips or that was not prepared.
+    // Per draw batch, its pipelines (normal, mirrored); null for a batch this system skips, that was not prepared or
+    // whose pipeline is still in creation.
     const auto find = [&](const assets::MaterialVariant& variant, bool mirrored) -> const rhi::Pipeline* {
         const auto* found = m_pipelines.find(cpuKey(m_technique, variant, mirrored));
         return found ? *found : nullptr;
@@ -184,7 +185,7 @@ auto StaticMeshRenderSystem::render(const RenderContext& context) -> void
         draw(entry.index);
 }
 
-auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>
+auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::expected<std::optional<const rhi::Pipeline*>, render_graph::Error>
 {
     const auto state = pipelineState(key);
     auto attachments = m_colorAttachments;
@@ -202,7 +203,8 @@ auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::
         name = mirrored ? "StaticMeshDepthMirrored" : "StaticMeshDepth";
     else if (key.technique == Technique::Forward)
         name = mirrored ? "StaticMeshForwardMirrored" : "StaticMeshForward";
-    return m_pipelineLibrary->graphics(*m_device,
+    // On a job: the batches of a new variant draw from the frame its pipeline is done.
+    return cacheEntry(m_pipelineLibrary->startGraphics(*m_device,
         rhi::Pipeline::GraphicsDesc{
             .name = name,
             .colorAttachments = attachments,
@@ -211,6 +213,6 @@ auto StaticMeshRenderSystem::findPipeline(const PipelineKey& key) const -> std::
             .cullMode = state.cullMode,
             .frontFace = state.frontFace,
         },
-        stages);
+        stages));
 }
 }

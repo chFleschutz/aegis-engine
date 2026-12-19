@@ -411,6 +411,7 @@ void Engine::waitForAssets()
         m_assets->waitForAssets();
         takePublishedAssets();
     } while (m_assets->jobsInFlight() != 0);
+    m_waitForPipelines = true;
 }
 
 void Engine::takePublishedAssets()
@@ -608,6 +609,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
         .renderer = *m_gpu->renderer,
         .framesInFlight = FRAMES_IN_FLIGHT,
         .gpuDriven = useGpuDrivenRendering(),
+        .jobs = &m_jobs,
         // The game's passes and the shell as they are when the graph is built (setGraphBuild, setShell)
         .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) {
             const CanvasPassSources canvases{ .source = m_presentation->canvasSource(), .atlases = m_presentation->glyphAtlases() };
@@ -641,7 +643,10 @@ Engine::~Engine()
     if (m_shellStarted)
         m_shell->onShutdown(); // No shell ends without its start
     m_shell.reset();
-    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
+    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included, and those
+    // still in creation once they are done.
+    if (m_presentation)
+        m_presentation->pipelines().waitForCreations();
     if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
         savePipelineCache(*m_gpu->device, folder);
 }
@@ -871,8 +876,14 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
     // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
     // lights) is created before it; failing that ends the run, as a failed frame does.
+    // A new draw batch's pipeline is created on a job, and the batch draws from the frame it is done; after
+    // waitForAssets, and in every frame of a run that renders the same frames every time, this frame waits for it.
     auto& frameGraph = m_presentation->frameGraph();
-    if (auto prepared = frameGraph.prepare(); !prepared)
+    auto& pipelines = m_presentation->pipelines();
+    pipelines.setWaitForCreations(std::exchange(m_waitForPipelines, false) || m_desc.waitForStartupAssets);
+    auto prepared = frameGraph.prepare();
+    pipelines.setWaitForCreations(false);
+    if (!prepared)
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
     mark(timer, FrameTimer::Mark::Prepare);
     std::expected<void, render_graph::Error> materials;
