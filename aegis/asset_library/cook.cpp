@@ -440,7 +440,7 @@ auto cookRoots(const AssetLibrary& library, std::span<const std::string> include
             }
         }
         if (!found)
-            failures.add(AssetLibraryErrorCode::NotFound, std::format("cook.include names '{}', which is neither an asset of the project nor a folder of assets", path));
+            failures.add(AssetLibraryErrorCode::NotFound, std::format("the project file names '{}' to cook (in cook.include or as its icon), which is neither an asset of the project nor a folder of assets", path));
     }
     if (!failures.empty())
         return failures.error("The cook cannot find what the project file includes");
