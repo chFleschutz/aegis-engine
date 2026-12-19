@@ -110,20 +110,21 @@ constexpr int workerNiceIncrement = 5;
 #endif
 
 // enkiTS's threadStart, on each worker as it starts: the worker drops below the priority of the thread that created
-// the system (it inherited that one), so the main thread, which records every frame, gets a core first while jobs
-// keep every other one busy (#814). Lowering its own priority needs no privileges; a failure leaves it where it was.
+// the system, so the main thread, which records every frame, gets a core first while jobs keep every other one busy
+// (#814). Windows starts a thread at normal priority, which it lowers one level; Linux starts it at its creator's nice
+// value, which it raises. Lowering its own priority needs no privileges; a failure leaves it where it was.
 auto lowerWorkerPriority(std::uint32_t /*threadNum*/) -> void
 {
 #ifdef _WIN32
     if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
-        log::warn("A job worker keeps the normal priority: SetThreadPriority failed with error {}", GetLastError());
+        log::warn("A job worker keeps its priority: SetThreadPriority failed with error {}", GetLastError());
 #else
     // Per thread on Linux: setpriority with a thread ID changes only that thread's nice value
     const auto thread = static_cast<id_t>(gettid());
     errno = 0;
     const int nice = getpriority(PRIO_PROCESS, thread);
     if ((nice == -1 && errno != 0) || setpriority(PRIO_PROCESS, thread, nice + workerNiceIncrement) != 0)
-        log::warn("A job worker keeps its creator's priority: {}", std::strerror(errno));
+        log::warn("A job worker keeps its priority: {}", std::strerror(errno));
 #endif
 }
 }
