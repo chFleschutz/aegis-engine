@@ -137,4 +137,13 @@ struct NavigationAxis
 /// @brief The end of 'axes' (as navigationAxes orders them) whose disc of 'discRadius' holds 'cursor', both in gizmo radii
 ///        from its center: the nearest to the viewer where discs overlap; none off every disc.
 [[nodiscard]] auto pickNavigationAxis(std::span<const NavigationAxis> axes, const math::Float2& cursor, float discRadius) -> std::optional<NavigationAxis>;
+
+/// @brief The range gridSpacing keeps the viewport grid's spacing in, in meters.
+inline constexpr float minGridSpacing = 0.01f;
+inline constexpr float maxGridSpacing = 10000.0f;
+
+/// @brief The viewport grid's spacing for a camera 'distance' meters from its plane (either side): the power of ten that
+///        puts the camera between 10 (included) and 100 spacings away, so the grid reads from close up and far away,
+///        within minGridSpacing and maxGridSpacing.
+[[nodiscard]] auto gridSpacing(float distance) -> float;
 }

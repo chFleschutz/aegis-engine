@@ -4,6 +4,8 @@ import aegis.core;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
+import aegis.render_graph;
+import aegis.render_passes;
 import aegis.world;
 import :actions;
 import :palette;
@@ -62,6 +64,8 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
+    /// @brief The viewport's shapes in the world (Viewport::drawShapes): one DebugLinePass on the editor's one view.
+    void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
     void onShutdown() override;
@@ -223,6 +227,7 @@ private:
     std::filesystem::path m_recentFile; // Next to the layout; empty keeps none
     RecentScenes m_recent;
     Viewport m_viewport;
+    render_passes::DebugLines m_debugLines;         // The viewport's shapes, refilled each frame; outlives the frame graph
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };

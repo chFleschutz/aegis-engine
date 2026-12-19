@@ -16,6 +16,8 @@ import aegis.assets;
 import aegis.core;
 import aegis.paths;
 import aegis.reflect;
+import aegis.render_graph;
+import aegis.render_passes;
 import aegis.serialize;
 import aegis.world;
 import :actions;
@@ -346,7 +348,14 @@ void EditorShell::onFrame(FrameContext& frame)
     // Not while a value is being dragged: that would write the file every frame
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
         savePreferencesIfChanged();
+    // After the panels drew: the shapes follow this frame's selection, edits and Show menu
+    m_viewport.drawShapes(m_context, m_debugLines);
     reply(frame.reply);
+}
+
+void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
+{
+    graph.add<render_passes::DebugLinePass>(m_debugLines, desc, view);
 }
 
 void EditorShell::drawUi(FrameContext& frame)

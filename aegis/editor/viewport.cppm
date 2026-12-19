@@ -4,6 +4,7 @@ import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
 import aegis.reflect;
+import aegis.render_passes;
 import aegis.ui;
 import aegis.world;
 import :actions;
@@ -26,7 +27,9 @@ export namespace aegis::editor
 ///        dragging a selected control or the active one's handles moves or resizes them, each drag one undo entry; a
 ///        control type dragged from the UI Document panel's Add list lands where it is dropped,
 ///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
-///        moves. EditorShell owns it.
+///        moves. The toolbar's Show menu picks what it draws over the scene: the icons, and as depth-tested lines in
+///        the world (drawShapes) the grid, the selected meshes' culling spheres, the lights' ranges and the cameras'
+///        frusta. EditorShell owns it.
 class Viewport
 {
 public:
@@ -44,6 +47,13 @@ public:
     ///        buttons), and the image is that much shorter. With 'topBar', a small bar centered at the top of the image
     ///        holds what it draws (full viewport's play controls).
     void draw(ActionRegistry& actions, EditorContext& editor, FrameContext& frame, const std::function<void()>& bar = {}, const std::function<void()>& topBar = {});
+
+    /// @brief Refills 'lines' (clearing them first) with the shapes the Show menu turns on, from the editor camera and
+    ///        the world the panels show: the grid on Z = 0 around the point below the camera; the culling sphere of each
+    ///        selected entity's mesh in its own axes; the selected lights' ranges (a point light's sphere, a spot light's
+    ///        cones, a directional light's arrow) and the selected cameras' frusta at the viewport's aspect, or every
+    ///        light's and camera's ("for all", the others dimmer). Empty in the game view and in UI mode.
+    void drawShapes(const EditorContext& editor, render_passes::DebugLines& lines) const;
 
     /// @brief The view the world renders through: the editor camera (in the game view, the world's main camera) at the
     ///        settled panel size; none until the panel has a size.
@@ -132,6 +142,8 @@ private:
     // A gizmo drag starts with the active entity's world matrix 'start': it keeps the selected roots' as they are now.
     void beginGizmoDrag(EditorContext& editor, FrameContext& frame, const math::Float4x4& start);
     void drawToolbar(EditorContext& editor, FrameContext& frame, const Rect& rect);
+    // The Show menu's button (lit while any entry is on) and its popup of the preferences' show... entries.
+    static void drawShowMenu(EditorContext& editor);
     // The top right cluster: the camera speed and the stats toggle, the navigation gizmo below them, and the stats box
     // below that while it is on.
     void drawOverlayCluster(EditorContext& editor, const FrameContext& frame, const Rect& rect);

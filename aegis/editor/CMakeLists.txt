@@ -8,6 +8,9 @@ target_link_libraries(
         # The shell it implements
         aegis-engine
         aegis-ui # The controls UI mode picks and drags (Viewport)
+        # The viewport's debug lines and the pass that draws them (EditorShell::buildGraph)
+        aegis-render-graph
+        aegis-render-passes
     PRIVATE
         aegis-asset-library # The inspector's asset slots
         aegis-assets-data # The state of a UI mode canvas's document
@@ -16,8 +19,6 @@ target_link_libraries(
         aegis-math
         aegis-paths # The engine content's fonts
         aegis-reflect
-        aegis-render-graph
-        aegis-render-passes # The frame graph's resource names
         aegis-renderer
         aegis-rhi
         aegis-scripting

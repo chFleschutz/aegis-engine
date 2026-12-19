@@ -211,4 +211,18 @@ auto FlyClick::release(float threshold) -> bool
     m_pressedAt.reset();
     return click;
 }
+
+auto gridSpacing(float distance) -> float
+{
+    distance = std::abs(distance);
+    if (!std::isfinite(distance))
+        return maxGridSpacing;
+    // Stepping by powers of ten from 1 keeps the spacings exact where they are whole
+    float spacing = 1.0f;
+    while (distance >= 100.0f * spacing && spacing < maxGridSpacing)
+        spacing *= 10.0f;
+    while (distance < 10.0f * spacing && spacing > minGridSpacing)
+        spacing /= 10.0f;
+    return std::clamp(spacing, minGridSpacing, maxGridSpacing);
+}
 }

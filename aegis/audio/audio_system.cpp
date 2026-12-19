@@ -38,6 +38,7 @@ void AudioSystem::onAttach(world::Registry& registry)
 {
     registry.addDestroyListener(this, [this](world::Registry&, world::Entity entity) { stop(entity); });
     registry.onDestroy<AudioSource>().connect<&AudioSystem::onSourceDestroyed>(this);
+    registry.onConstruct<AudioSource>().connect<&AudioSystem::onSourceAdded>(this);
 }
 
 void AudioSystem::onDetach(world::Registry& registry)
@@ -45,6 +46,7 @@ void AudioSystem::onDetach(world::Registry& registry)
     stopAll();
     registry.removeDestroyListener(this);
     registry.onDestroy<AudioSource>().disconnect(this);
+    registry.onConstruct<AudioSource>().disconnect(this);
 }
 
 void AudioSystem::onBegin(world::Registry& registry)
@@ -69,6 +71,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
         const auto& transform = registry.get<GlobalTransform>(camera);
         m_engine->setListener(transform.location(), transform.forward(), transform.up());
     }
+    startAdded(registry);
     startWaiting(registry);
 
     std::erase_if(m_sounds, [this, &registry](const EntitySound& playing) {
@@ -107,6 +110,7 @@ auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::
 
 void AudioSystem::stop(world::Entity entity)
 {
+    std::erase(m_added, entity);
     std::erase(m_waiting, entity);
     std::erase_if(m_sounds, [this, entity](const EntitySound& playing) {
         if (playing.entity != entity)
@@ -141,6 +145,7 @@ void AudioSystem::stopAll()
     m_sounds.clear();
     m_oneShots.clear();
     m_waiting.clear();
+    m_added.clear();
 }
 
 void AudioSystem::startWaiting(world::Registry& registry)
@@ -156,9 +161,28 @@ void AudioSystem::startWaiting(world::Registry& registry)
     }
 }
 
+void AudioSystem::startAdded(world::Registry& registry)
+{
+    for (const auto entity : std::exchange(m_added, {}))
+    {
+        if (!registry.valid(entity) || !registry.has<AudioSource>(entity) || !registry.get<AudioSource>(entity).playOnBegin)
+            continue;
+        if (auto played = play(registry, entity); !played)
+            log::warn("An AudioSource does not play: {}", describe(played.error()));
+    }
+}
+
 void AudioSystem::onSourceDestroyed(entt::registry&, entt::entity entity)
 {
+    std::erase(m_added, world::Entity{ entity });
     std::erase(m_waiting, world::Entity{ entity });
+}
+
+void AudioSystem::onSourceAdded(entt::registry&, entt::entity entity)
+{
+    // The AudioSystem runs only in play, so it has begun only in a playing world
+    if (begun())
+        m_added.emplace_back(entity);
 }
 
 auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
