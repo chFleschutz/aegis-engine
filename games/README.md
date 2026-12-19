@@ -118,13 +118,29 @@ Nothing else installs: the subprojects under `external/` have their install rule
 installing another build type installs nothing, with or without `--component`. A shipped game
 writes nothing beside itself: its save games, log and pipeline cache go to the user's folders
 (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`, "Project layout").
+There is no archive or installer yet (no CPack).
+
 A game outside this repository gets the same rules: it builds the engine as a subproject
 ([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
-installs with its own preset's `CMAKE_INSTALL_PREFIX`. The engine sets the static runtime
-(`CMAKE_MSVC_RUNTIME_LIBRARY`) in its own folders only, so such a project's own targets keep CMake's
-`/MD` and a Windows Shipping link fails with LNK2038 ("mismatch detected for 'RuntimeLibrary'")
-unless the project sets the same, for instance by including `cmake/AegisBuildTypes.cmake` itself.
-There is no archive or installer yet (no CPack).
+installs with its own preset's `CMAKE_INSTALL_PREFIX`. Its `CMakeLists.txt` includes the engine's
+`cmake/AegisBuildTypes.cmake` right after its own `project()`, then adds the engine, then its game
+(`tests/subproject/`, which CI's `Subproject (linux)` job builds, is one):
+
+```cmake
+cmake_minimum_required(VERSION 4.5)
+project(MyGame)
+include(engine/cmake/AegisBuildTypes.cmake)
+add_subdirectory(engine)
+aegis_add_game(MyGame SOURCES game.cpp PROJECT project)
+```
+
+The include gives the project's own targets the engine's four build types (Debug, Development,
+Release and Shipping, and no other; a multi-config generator offers no Shipping), their flags and its C++ runtime; without it a Windows Shipping
+link fails with LNK2038 ("mismatch detected for 'RuntimeLibrary'"), since Shipping links the runtime
+statically and CMake's default is the DLL. What the game's targets need beyond that comes with
+`aegis_add_game` and `Aegis::Engine` (C++23, module scanning, the std module's warning options), so
+it holds whatever the project sets. `aegis_add_game` comes after the engine's `add_subdirectory`:
+it reads what the engine's folders define.
 
 ## The samples submodule
 

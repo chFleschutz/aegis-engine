@@ -11,7 +11,10 @@
 #                generators only: aegis_add_game picks its links with if(), since aegis_forbid_links skips generator
 #                expressions, so a multi-config generator's CMAKE_CONFIGURATION_TYPES leave it out.
 # Included right after project(): the flags need the compiler, and the MSVC runtime and debug-info
-# defaults must be set before any target exists.
+# defaults must be set before any target exists. A project that builds the engine as a subproject includes it
+# right after its own project(), so all of it holds for its own targets too (games/README.md, "Shipping a game");
+# the engine's include is then a no-op.
+include_guard(GLOBAL)
 
 set(AEGIS_BUILD_TYPES Debug Development Release Shipping)
 
@@ -53,8 +56,7 @@ endforeach()
 # picks (a program database with MSVC; Clang's GNU-style driver supports only Embedded). The
 # defaults name only Debug and RelWithDebInfo. Shipping links the runtime statically (libcmt), so a
 # shipped game needs no Visual C++ Redistributable (_aegis_ship_game checks its imports); every
-# library is built from source with these flags. It holds in this directory and below, so a project
-# that builds the engine as a subproject needs the same for its own targets (games/README.md).
+# library is built from source with these flags.
 set(CMAKE_MSVC_RUNTIME_LIBRARY
     "MultiThreaded$<$<CONFIG:Debug,Development>:Debug>$<$<NOT:$<CONFIG:Shipping>>:DLL>"
 )
