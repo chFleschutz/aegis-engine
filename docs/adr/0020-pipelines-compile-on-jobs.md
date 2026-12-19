@@ -4,12 +4,12 @@ Decided 2026-12-19, see [#1002](https://github.com/chFleschutz/aegis-engine/issu
 [`0014-main-thread-owns-the-device.md`](0014-main-thread-owns-the-device.md).
 
 `rhi::Device::startPipeline` starts a graphics pipeline's creation on a `core::JobSystem` job and returns a
-`rhi::PendingPipeline` (`done`, `wait`, `take`; its destructor waits). The job makes two kinds of call: it creates
-the pipeline's shader modules (`vkCreateShaderModule`) and then the pipeline (`vkCreateGraphicsPipelines`), from a
-copy of the desc, which Vulkan allows from any thread: the device's create calls are free-threaded, the modules are
-the job's alone, and the pipeline cache is internally synchronized, since rhi creates it without
-`VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT`. The main thread still makes every other rhi call: it starts
-the job, names the pipeline when it takes it, and frees the modules then. The passes'
+`rhi::PendingPipeline` (`done`, `wait`, `take`; its destructor waits). The job creates the pipeline's shader
+modules (`vkCreateShaderModule`, naming each for validation's messages) and then the pipeline
+(`vkCreateGraphicsPipelines`), from a copy of the desc, which Vulkan allows from any thread: the device's create
+calls are free-threaded, the modules are the job's alone, and the pipeline cache is internally synchronized, since
+rhi creates it without `VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT`. The main thread still makes every
+other rhi call: it starts the job, names the pipeline when it takes it, and frees the modules then. The passes'
 `PipelineLibrary::startGraphics` uses it for the draw batches' pipelines: a batch whose pipeline is in creation is
 not drawn, and draws from the frame a lookup finds it done. Each technique's pipeline is its own, so for a frame or
 a few a new batch may cast its shadow before it draws, or the other way round. A creation nothing asks for again
