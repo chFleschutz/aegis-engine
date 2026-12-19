@@ -59,7 +59,7 @@ auto writeSides(const EditWorld& world, UndoStack& history, std::uint64_t docume
     {
         if (current.*edge == wanted.*edge)
             continue;
-        if (auto done = editControlFields(world, history, document, std::array{ id }, field, reflect::Value{ wanted.*edge }, continuous); !done)
+        if (auto done = editControlFields(world, history, document, std::array{ id }, field, reflect::Value{ wanted.*edge }, VectorElements::All, continuous); !done)
             return done;
     }
     return {};

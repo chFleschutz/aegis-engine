@@ -467,12 +467,11 @@ auto editControlField(const EditWorld& world, UndoStack& history, std::uint64_t 
 }
 
 auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls,
-    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
 {
     if (controls.empty())
         return {};
-    // The elements the first control's value shares with 'value' are those the edit leaves alone; a color is picked as a
-    // whole (its mixed state shows no channels), so it is written whole
+    // A color is picked as a whole (its mixed state shows no channels), so it is written whole
     const auto first = findEditedControl(world, document, controls.front());
     if (!first)
         return std::unexpected{ first.error() };
@@ -481,7 +480,7 @@ auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t
         return std::unexpected{ typed.error() };
     const auto* info = typed->second;
     const bool whole = controls.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
-    const VectorElements changed = whole ? VectorElements::All : differingElements(info->getter(dynamic_cast<const void*>(first->second)), value);
+    const VectorElements changed = whole ? VectorElements::All : elements;
 
     std::optional<UndoGroup> group;
     if (controls.size() > 1)
@@ -872,14 +871,13 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 }
 
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
 {
-    // A vector's elements the edit leaves alone keep each entity's value: those the first entity's value differs in. A
-    // color is picked as a whole (its mixed state shows no channels), so it is written whole
+    // A vector's elements the edit leaves alone keep each entity's value. A color is picked as a whole (its mixed state
+    // shows no channels), so it is written whole
     const auto* info = type.findField(field);
-    const void* first = entities.empty() ? nullptr : findObject(world, entities.front(), type, std::nullopt);
-    const bool whole = !info || !first || info->meta.widget == reflect::FieldWidget::Color;
-    const VectorElements changed = whole ? VectorElements::All : differingElements(info->getter(first), value);
+    const bool whole = !info || entities.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
+    const VectorElements changed = whole ? VectorElements::All : elements;
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
             const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
