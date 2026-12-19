@@ -32,7 +32,7 @@
 # `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats and -editor-statistics, -editor-profiler and -editor-renderer, each pinning
-# that debug panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
+# that debug panel, and -editor-inspect, previewing "Main/Normal" in the Renderer panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
 # <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
@@ -484,6 +484,24 @@ function(aegis_add_game name)
                         FAIL_REGULAR_EXPRESSION "Failed to load"
                 )
             endforeach()
+            # The Renderer panel's preview of a frame-graph texture (--editor-inspect pins the panel in front): the run
+            # fails unless the preview showed it. Twice as tall, as the drawer at 720 shows little below the panel's
+            # table (the later --height wins). Not `slow`, like the panel runs.
+            set(inspect_test game-${lowered}-editor-inspect)
+            add_test(
+                NAME ${inspect_test}
+                COMMAND
+                    ${name}-Editor ${editor_args} --height 1440 --editor-inspect Main/Normal
+                    --screenshot "${screenshots}/${inspect_test}.png"
+            )
+            set_tests_properties(
+                ${inspect_test}
+                PROPERTIES
+                    LABELS "device;game;editor"
+                    RESOURCE_LOCK gpu
+                    TIMEOUT 300
+                    FAIL_REGULAR_EXPRESSION "Failed to load;Editor inspect check failed"
+            )
         endif()
         # UI mode on a canvas of the scene: each document opens in it on the first frame and stays in it, its outlines
         # and toolbar drawn over the viewport (the screenshot). Not `slow`: CI's lavapipe games shard runs them (a

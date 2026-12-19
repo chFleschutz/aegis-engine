@@ -126,7 +126,14 @@ auto addOutputPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc&
 
     if (desc.shownViews)
     {
-        // The frame's target shows only the UI; each "Final" stays its view's, for the UI to show.
+        // The frame's target shows only the UI; each "Final" stays its view's, for the UI to show, and so does each
+        // "Inspect" a shell declared (TextureInspectPass), which the UI shows too.
+        for (const auto& view : desc.views.views())
+        {
+            const auto inspect = render_graph::scopedName(view.name, names::inspect);
+            if (view.kind == ViewKind::Main && graph.declarations().find(inspect))
+                finals.push_back(inspect);
+        }
         graph.add<UiPass>(UiPass::Desc{ .backend = desc.uiBackend, .targetFormat = desc.targetFormat, .finals = std::move(finals) });
         return;
     }

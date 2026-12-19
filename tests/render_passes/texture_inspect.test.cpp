@@ -111,4 +111,41 @@ TEST_SUITE("render_passes::TextureInspectPass")
         CHECK_FALSE(inspectedGraph(builder, { .name = "Main/Missing" }));
         CHECK_FALSE(builder.declarations().find("Main/Inspect").has_value());
     }
+
+    TEST_CASE("the UI pass samples a view's Inspect when it shows the views, after the inspection writes it")
+    {
+        const TextureInspection inspection{ .name = "Main/Normal" };
+        const MainViewPasses hook = [&](GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) {
+            addScenePasses(graph, desc, view);
+            graph.add<TextureInspectPass>(inspection, desc);
+        };
+        for (const bool shown : { false, true })
+        {
+            CAPTURE(shown);
+            GraphBuilder builder;
+            addDefaultPasses(builder,
+                { .scene = scene, .pipelines = pipelines, .settings = settings, .gpuDriven = false, .targetFormat = Format::RGBA8_UNORM, .ui = true, .views = ViewPlan::create({}), .shownViews = shown },
+                hook);
+            const auto& declarations = builder.declarations();
+            const auto plan = builder.plan();
+            REQUIRE_MESSAGE(plan.has_value(), plan.error().message);
+
+            std::optional<std::uint32_t> ui;
+            for (std::uint32_t pass = 0; pass < declarations.passCount(); ++pass)
+            {
+                if (declarations.passName(pass) == "UI")
+                    ui = pass;
+            }
+            REQUIRE(ui.has_value());
+            const auto entries = declarations.entriesOf(*ui);
+            const auto read = std::ranges::find_if(entries, [](const auto& entry) { return entry.name == "Main/Inspect"; });
+            // Drawing over the presented "Final", the UI shows no view's images
+            CHECK((read != entries.end()) == shown);
+            if (read != entries.end())
+            {
+                CHECK(read->access == access::sampledFragment);
+                CHECK(position(declarations, *plan, "Main/Texture Inspect") < position(declarations, *plan, "UI"));
+            }
+        }
+    }
 }

@@ -98,6 +98,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
+├─ texture_preview  the frame-graph texture the Renderer panel previews: its inspection pass and the rebuild it asks for
 └─ panels/          hierarchy, inspector, content, console, renderer, profiler,
                     statistics, project settings
 ```
@@ -545,7 +546,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
     Debug menu. Statistics also shows the device's memory use and budget per heap and the frame graph's
     total; the Renderer panel lists each frame-graph resource once with its extent, mips, layers,
     lifetime and size, sortable, and groups the passes by scope
-    ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)).
+    ([#941](https://github.com/chFleschutz/aegis-engine/issues/941)); a click on a texture previews it below the
+    table, with its mip, layer, channels and range ([#948](https://github.com/chFleschutz/aegis-engine/issues/948)).
 14. **Editor preferences** (camera speed, snap values, UI scale) and high-DPI scaling.
 15. **A headless editor smoke test** ([#205](https://github.com/chFleschutz/aegis-engine/issues/205)).
 
@@ -647,7 +649,9 @@ tokens, not this structure.
   `game-<name>-editor` screenshot shows them, but only the front tab of a node draws: Content.
   `--editor-panels <names>` (comma-separated, e.g. `Statistics,Profiler`) pins only the drawer panels named and
   brings the first to the front, closing nothing; an unknown name fails the start and lists the drawer panels. The
-  `game-<name>-editor-statistics`, `-profiler` and `-renderer` runs each pin one debug panel this way.
+  `game-<name>-editor-statistics`, `-profiler` and `-renderer` runs each pin one debug panel this way;
+  `--editor-inspect <name>` pins the Renderer panel with that frame-graph texture previewed
+  (`game-<name>-editor-inspect`, "Main/Normal").
 - **Dock chrome:** the viewport is the central node and has no tab bar (it can't be closed); no node shows the
   window menu or the close-all button, each tab has its own close button.
 - **Debug panels** (Renderer, Profiler, Statistics) start closed; the Debug menu shows them in the drawer, or brings a pinned one to the front (they

@@ -23,7 +23,8 @@ public:
         ///        (the views' targets, which the UI shows) instead of drawing over the first.
         std::optional<rhi::Format> targetFormat;
         /// @brief The images the UI draws over (the first) or samples (all, with targetFormat), by their names in the
-        ///        graph: a view's is scopedName(view, names::finalImage).
+        ///        graph: a view's is scopedName(view, names::finalImage); its "Inspect" (names::inspect) is one the UI
+        ///        samples too.
         std::vector<std::string> finals{ std::string{ names::finalImage } };
     };
 

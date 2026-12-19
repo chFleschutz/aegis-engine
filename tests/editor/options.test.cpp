@@ -41,6 +41,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(options->fold);
         CHECK_FALSE(options->checkStats);
         CHECK(options->editUi.empty());
+        CHECK(options->inspect.empty());
         CHECK_FALSE(options->noTimings);
     }
 
@@ -48,7 +49,7 @@ TEST_SUITE("editor::parseOptions")
     {
         const auto options = parse({ valued("--editor-panels", "all"), valued("--editor-select", "Helmet"), flag("--editor-play"),
             valued("--editor-stop", "10"), flag("--editor-full-viewport"), flag("--editor-fold"), flag("--editor-check-stats"),
-            valued("--editor-edit-ui", "ui/hud.ui"), flag("--editor-no-timings") });
+            valued("--editor-edit-ui", "ui/hud.ui"), valued("--editor-inspect", "Main/Normal"), flag("--editor-no-timings") });
         REQUIRE(options.has_value());
         CHECK(options->allPanels);
         CHECK(options->select == "Helmet");
@@ -58,6 +59,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->fold);
         CHECK(options->checkStats);
         CHECK(options->editUi == "ui/hud.ui");
+        CHECK(options->inspect == "Main/Normal");
         CHECK(options->noTimings);
     }
 
@@ -118,6 +120,8 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(parse({ flag("--editor-select") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-panels") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-edit-ui") }).has_value());
+        CHECK_FALSE(parse({ flag("--editor-inspect") }).has_value());
+        CHECK_FALSE(parse({ valued("--editor-inspect", "") }).has_value());
     }
 
     TEST_CASE("rejects a frame count that is no whole number of at least 1")

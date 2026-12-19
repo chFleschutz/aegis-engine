@@ -156,7 +156,7 @@ EditorShell::EditorShell()
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
-    m_workspace.add(makeRendererPanel());
+    m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
     m_workspace.add(makeProfilerPanel());
     m_workspace.add(makeAllEntitiesPanel());
@@ -172,7 +172,7 @@ EditorShell::~EditorShell()
     log::removeSink(m_logSink);
 }
 
-auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
+auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError>
 {
     const auto options = parseOptions(engine.desc().shellOptions);
     if (!options)
@@ -213,6 +213,13 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expec
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
     m_editUi = options->editUi;
+    if (!options->inspect.empty())
+    {
+        m_preview.inspect(options->inspect);
+        m_inspectCheck = true;
+        m_workspace.pinPanels(std::array{ std::string{ "Renderer" } });
+    }
+    first.graphRevision = m_preview.revision();
     m_showTimings = !options->noTimings;
     // A headless run (a test, a screenshot) neither reads nor changes the user's layout.
     if (!engine.headless() && !engine.project().empty())
@@ -265,6 +272,17 @@ void EditorShell::onShutdown()
     }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
+    if (m_inspectCheck)
+    {
+        const auto state = m_preview.state();
+        if (m_preview.wasShown())
+            log::info("Editor inspect check passed: the Renderer panel previewed '{}'", m_preview.inspection().name);
+        else
+            log::error("Editor inspect check failed: the Renderer panel never previewed '{}' ({})", m_preview.inspection().name,
+                state == TexturePreview::State::Missing         ? "the viewport's view declares no such texture"
+                : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
+                                                                : "the panel never showed it");
+    }
     savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -310,6 +328,8 @@ void EditorShell::reply(ShellReply& reply) const
 
     if (auto view = m_viewport.renderView())
         reply.renderViews.push_back(std::move(*view));
+    // Every reply: one left at 0 after a step would rebuild the graph again
+    reply.graphRevision = m_preview.revision();
 }
 
 void EditorShell::onFrame(FrameContext& frame)
@@ -356,6 +376,8 @@ void EditorShell::onFrame(FrameContext& frame)
 void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
 {
     graph.add<render_passes::DebugLinePass>(m_debugLines, desc, view);
+    // After the lines: the preview shows a view's texture as the frame leaves it
+    m_preview.declare(graph, desc, view);
 }
 
 void EditorShell::drawUi(FrameContext& frame)
