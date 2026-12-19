@@ -193,8 +193,9 @@ function(_aegis_ship_game name)
     endif()
     aegis_forbid_links(${name} FORBID aegis-assets-import ${decoders})
 
-    # The installed folder runs on a machine with nothing but a Vulkan driver: the game links the C++ runtime statically
-    # (AegisBuildTypes.cmake sets Windows's, Linux's is here), and the build fails when it imports one.
+    # The installed folder runs on a machine with a Vulkan driver (and, on Linux, the libraries games/README.md names): the
+    # game links the C++ runtime statically (AegisBuildTypes.cmake sets Windows's, Linux's is here), and the build fails
+    # when it imports one.
     set(forbidden_imports "")
     if(WIN32)
         set(forbidden_imports "MSVCP*" "VCRUNTIME*" "ucrtbase*" "api-ms-win-crt-*")
