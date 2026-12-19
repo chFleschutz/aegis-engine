@@ -70,8 +70,8 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 
-    // A path cook.include names wrongly still lets the walk report what the scenes reach, so one run lists both
-    const auto roots = cookRoots(*library, desc.projectFile.cookInclude);
+    // A wrong path in cook.include or the icon still lets the walk report what the scenes reach, so one run lists both
+    const auto roots = cookRoots(*library, cookIncludes(desc.projectFile));
     const auto walked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
         return collectCookSet(*library, types, roots ? *roots : known);
     });
