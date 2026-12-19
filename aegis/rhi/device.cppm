@@ -10,6 +10,7 @@ import :deletion_queue;
 import :image;
 import :image_view;
 import :memory;
+import :memory_stats;
 import :pipeline;
 import :query;
 import :queue;
@@ -142,6 +143,8 @@ public:
     struct Capabilities
     {
         bool meshShaders{ false };
+        /// @brief VK_EXT_memory_budget: memoryStats() reads usage and budget from the driver.
+        bool memoryBudget{ false };
     };
 
     /// @brief Required only with a surface: a headless device never presents.
@@ -253,6 +256,11 @@ public:
     {
         return { m_buffers.liveCount(), m_images.liveCount(), m_imageViews.liveCount(), m_samplers.liveCount() };
     }
+
+    /// @brief The device's memory use per heap: what the engine allocated from each, and the process's usage and budget
+    ///        (from the driver where the device has VK_EXT_memory_budget, MemoryStats::budgetFromDriver). A freed
+    ///        resource's memory counts until the GPU is done with it (setFrameCompleted).
+    [[nodiscard]] auto memoryStats() const -> MemoryStats;
 
     /// @brief Reports that the graphics queue reached 'frame', releasing everything retired at or
     ///        below it (see retireValue()).

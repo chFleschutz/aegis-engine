@@ -120,6 +120,11 @@ public:
     [[nodiscard]] auto width(std::string_view text) const -> float;
     /// @brief Draws 'text' in 'color' (an ImU32) into the window's draw list, from the screen position 'x', 'y'.
     void draw(float x, float y, std::uint32_t color, std::string_view text) const;
+    /// @brief Lays out 'text' as an item at the cursor in the text color, like ImGui::TextUnformatted; with 'alignRight',
+    ///        at the right end of the space left on the line (a number in a table cell). The item is the text's width at
+    ///        the cursor either way, so a table column that fits its contents fits the text: with 'alignRight' its
+    ///        rectangle (hover, tooltips) is not where the text is.
+    void item(std::string_view text, bool alignRight = false) const;
 
 private:
     float m_digit{ 0.0f };

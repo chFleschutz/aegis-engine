@@ -211,6 +211,17 @@ void Workspace::openAll()
     m_focusPinned = first; // Its tab shows
 }
 
+void Workspace::pinPanels(std::span<const std::string> names)
+{
+    for (const auto& name : names)
+    {
+        open(name);
+        pin(name);
+    }
+    if (!names.empty())
+        m_focusPinned = names.front(); // pin gave it the last one
+}
+
 void Workspace::addSettingsHandler()
 {
     ImGuiSettingsHandler handler;

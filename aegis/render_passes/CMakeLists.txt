@@ -25,6 +25,7 @@ target_sources(
             FILES
                 render_passes.cppm
                 ambient_occlusion.cppm
+                debug_lines.cppm
                 default_graph.cppm
                 draw_order.cppm
                 forward_pass.cppm
@@ -44,10 +45,12 @@ target_sources(
                 shader.cppm
                 skinning_pass.cppm
                 static_mesh_render_system.cppm
+                texture_inspect.cppm
                 ui_pass.cppm
                 view_draw_counts.cppm
     PRIVATE
         ambient_occlusion.cpp
+        debug_lines.cpp
         default_graph.cpp
         draw_order.cpp
         forward_pass.cpp
@@ -64,6 +67,7 @@ target_sources(
         shader.cpp
         skinning_pass.cpp
         static_mesh_render_system.cpp
+        texture_inspect.cpp
         ui_pass.cpp
         view_draw_counts.cpp
 )

@@ -33,6 +33,7 @@ TEST_SUITE("editor::parseOptions")
         const auto options = parse({});
         REQUIRE(options.has_value());
         CHECK_FALSE(options->allPanels);
+        CHECK(options->panels.empty());
         CHECK(options->select.empty());
         CHECK_FALSE(options->play);
         CHECK_FALSE(options->stopAfter);
@@ -40,6 +41,7 @@ TEST_SUITE("editor::parseOptions")
         CHECK_FALSE(options->fold);
         CHECK_FALSE(options->checkStats);
         CHECK(options->editUi.empty());
+        CHECK(options->inspect.empty());
         CHECK_FALSE(options->noTimings);
     }
 
@@ -47,7 +49,7 @@ TEST_SUITE("editor::parseOptions")
     {
         const auto options = parse({ valued("--editor-panels", "all"), valued("--editor-select", "Helmet"), flag("--editor-play"),
             valued("--editor-stop", "10"), flag("--editor-full-viewport"), flag("--editor-fold"), flag("--editor-check-stats"),
-            valued("--editor-edit-ui", "ui/hud.ui"), flag("--editor-no-timings") });
+            valued("--editor-edit-ui", "ui/hud.ui"), valued("--editor-inspect", "Main/Normal"), flag("--editor-no-timings") });
         REQUIRE(options.has_value());
         CHECK(options->allPanels);
         CHECK(options->select == "Helmet");
@@ -57,7 +59,52 @@ TEST_SUITE("editor::parseOptions")
         CHECK(options->fold);
         CHECK(options->checkStats);
         CHECK(options->editUi == "ui/hud.ui");
+        CHECK(options->inspect == "Main/Normal");
         CHECK(options->noTimings);
+    }
+
+    TEST_CASE("reads the panels --editor-panels names")
+    {
+        const auto list = parse({ valued("--editor-panels", "Statistics,Profiler,Renderer") });
+        REQUIRE(list.has_value());
+        CHECK_FALSE(list->allPanels);
+        CHECK(list->panels == std::vector<std::string>{ "Statistics", "Profiler", "Renderer" });
+
+        const auto one = parse({ valued("--editor-panels", "Renderer") });
+        REQUIRE(one.has_value());
+        CHECK(one->panels == std::vector<std::string>{ "Renderer" });
+    }
+
+    TEST_CASE("reads all as every panel and not as a panel name")
+    {
+        const auto options = parse({ valued("--editor-panels", "all") });
+        REQUIRE(options.has_value());
+        CHECK(options->allPanels);
+        CHECK(options->panels.empty());
+    }
+
+    TEST_CASE("keeps the last --editor-panels")
+    {
+        const auto named = parse({ valued("--editor-panels", "all"), valued("--editor-panels", "Profiler") });
+        REQUIRE(named.has_value());
+        CHECK_FALSE(named->allPanels);
+        CHECK(named->panels == std::vector<std::string>{ "Profiler" });
+
+        const auto all = parse({ valued("--editor-panels", "Profiler"), valued("--editor-panels", "all") });
+        REQUIRE(all.has_value());
+        CHECK(all->allPanels);
+        CHECK(all->panels.empty());
+    }
+
+    TEST_CASE("rejects an empty panel name in the list")
+    {
+        for (const char* names : { "", ",", "Statistics,", ",Statistics", "Statistics,,Profiler" })
+        {
+            const auto options = parse({ valued("--editor-panels", names) });
+            REQUIRE_FALSE(options.has_value());
+            CHECK(options.error().code == aegis::EngineErrorCode::InvalidArguments);
+            CHECK(options.error().message.contains("--editor-panels"));
+        }
     }
 
     TEST_CASE("rejects an unknown option by name")
@@ -72,8 +119,9 @@ TEST_SUITE("editor::parseOptions")
     {
         CHECK_FALSE(parse({ flag("--editor-select") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-panels") }).has_value());
-        CHECK_FALSE(parse({ valued("--editor-panels", "some") }).has_value());
         CHECK_FALSE(parse({ flag("--editor-edit-ui") }).has_value());
+        CHECK_FALSE(parse({ flag("--editor-inspect") }).has_value());
+        CHECK_FALSE(parse({ valued("--editor-inspect", "") }).has_value());
     }
 
     TEST_CASE("rejects a frame count that is no whole number of at least 1")

@@ -4,10 +4,13 @@ import aegis.core;
 import aegis.editor.core;
 import aegis.engine;
 import aegis.math;
+import aegis.render_graph;
+import aegis.render_passes;
 import aegis.world;
 import :actions;
 import :palette;
 import :panel;
+import :texture_preview;
 import :viewport;
 import :workspace;
 
@@ -32,10 +35,13 @@ export namespace aegis::editor
 ///        `<project>/.aegis/editor/imgui.ini` (none, like the autosaves, when headless or without a project). Log messages fill the
 ///        console next to stderr, and the user's preferences are read at startup and saved when they change
 ///        (`<config>/Aegis/editor.json`, none when headless). `--editor-panels all` opens every panel at startup but the floating ones,
+///        `--editor-panels <names>` pins the drawer panels named (an unknown name fails the start),
 ///        `--editor-select <name>` selects the first entity of that name, `--editor-play` clicks Play after the first frame,
 ///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
 ///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
-///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end).
+///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
+///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
+///        an error unless the preview showed it).
 ///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
 ///        The panels start docked in the layout of docs/editor.md (View > Reset Layout restores it), in the look of
 ///        `ui/theme.h` scaled by the monitor's content scale and the UI-scale preference; the menus and shortcuts
@@ -61,6 +67,10 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
+    /// @brief On the editor's one view: the viewport's shapes in the world (Viewport::drawShapes), one DebugLinePass,
+    ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
+    ///        passes leave it.
+    void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view) override;
     /// @brief With unsaved changes, asks whether to save them first and keeps the window open until answered.
     [[nodiscard]] auto canClose() -> bool override;
     void onShutdown() override;
@@ -77,7 +87,8 @@ private:
     ///        - shownCanvases: the visible canvases in play mode. In edit mode the canvas UI mode edits
     ///          (Viewport::uiModeCanvas), even a hidden one, and no other; outside UI mode the visible canvases while the
     ///          viewport's "Show UI" is on, and none while it is off;
-    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size.
+    ///        - renderViews: the viewport's view while it is open, the editor camera at the panel's settled size;
+    ///        - graphRevision: the texture preview's (TexturePreview::revision), in every reply, onStartup's too.
     void reply(ShellReply& reply) const;
     /// @brief The frame's UI: the menus, the panels, the viewport and the popups, timed as "Editor UI" in the profiler.
     void drawUi(FrameContext& frame);
@@ -176,11 +187,14 @@ private:
     void updateWorlds(FrameContext& frame);
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
     ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
-    void drawStatusBar(FrameContext& frame);
+    void drawStatusBar();
     /// @brief The CPU time, the GPU time and the frame rate, ending at 'right' on the bar's line, each in a slot of the
     ///        width its widest usual value takes, so neither they nor what is laid out left of them move as they change.
     ///        Returns where they start.
-    auto drawTimings(FrameContext& frame, float right) -> float;
+    auto drawTimings(float right) -> float;
+    /// @brief Adds the last frame's frame, CPU and GPU times and the frame graph's pass times to the history
+    ///        (EditorContext::frameTimes), whether or not a panel shows them.
+    void recordFrameTimes(const FrameContext& frame);
     /// @brief The active entity's name ("No selection" without one), and how many more are selected.
     [[nodiscard]] auto selectionLabel() const -> std::string;
     /// @brief A button per panel that asks for one (Panel::statusButton: Content, Console): its icon, name and counts, lit
@@ -219,6 +233,8 @@ private:
     std::filesystem::path m_recentFile; // Next to the layout; empty keeps none
     RecentScenes m_recent;
     Viewport m_viewport;
+    render_passes::DebugLines m_debugLines;         // The viewport's shapes, refilled each frame; outlives the frame graph
+    TexturePreview m_preview;                       // The Renderer panel's; outlives the frame graph and the panel
     Workspace m_workspace{ m_context, m_viewport }; // After the viewport it places
     Engine* m_engine{ nullptr };
     SceneDocument m_document{ m_context };
@@ -241,8 +257,9 @@ private:
     std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
+    bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
     bool m_showTimings{ true };                            // Off with --editor-no-timings
-    RollingAverage<20> m_gpuMs;                            // The frame graph's GPU time, which varies from frame to frame
+    std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
     std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it
     bool m_clipboardSubtrees{ false };                     // Whether it holds subtrees
