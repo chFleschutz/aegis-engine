@@ -30,5 +30,6 @@ export import :screen_passes;
 export import :shader;
 export import :skinning_pass;
 export import :static_mesh_render_system;
+export import :texture_inspect;
 export import :ui_pass;
 export import :view_draw_counts;

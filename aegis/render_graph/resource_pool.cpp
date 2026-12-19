@@ -86,6 +86,12 @@ auto ResourcePool::mipView(ResourceId handle, std::uint32_t mip) const -> rhi::I
     return views[mip];
 }
 
+auto ResourcePool::isArray(ResourceId handle) const -> bool
+{
+    const auto* created = std::get_if<CreatedTexture>(&m_created[actual(handle)]);
+    return created && created->array;
+}
+
 auto ResourcePool::layerView(ResourceId handle, std::uint32_t layer) const -> rhi::ImageViewHandle
 {
     const auto* created = std::get_if<CreatedTexture>(&m_created[actual(handle)]);

@@ -213,6 +213,14 @@ export namespace aegis::render_graph::detail
 ///         - the passes depend on each other in a cycle.
 [[nodiscard]] auto compilePlan(const ResourceDeclarations& declarations) -> std::expected<GraphPlan, Error>;
 
+/// @brief The access each resource is in between frames, once a frame has run, per entry of the declarations (a reference
+///        gets its resource's): of a resource the graph creates, its last GPU access in execution order, or the 'leftAs'
+///        that access declared; of an imported one, its 'after' access. None for a resource no pass accesses on the GPU
+///        and an imported buffer without an 'after'. Of a history pair, the current image's: the one this frame wrote,
+///        which the next frame reads as the previous one. For reading a resource back between frames (Engine::readTexture).
+[[nodiscard]] auto accessesAfterFrame(const ResourceDeclarations& declarations, const GraphPlan& plan)
+    -> std::vector<std::optional<Access>>;
+
 /// @brief The plan as text: the passes in execution order with their accesses and barriers, then the created
 ///        resources. Accesses and barriers that reach into the previous frame are marked. For snapshot tests,
 ///        so a change to scheduling or synchronization shows up as a diff.

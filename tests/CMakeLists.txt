@@ -440,6 +440,28 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The texture-inspection pass (#943): a G-buffer channel, the view's depth, a cascade of its directional shadow map, the
+    # shadow atlas and a mip of bloom, each shown through "Main/Inspect" and read back, which must not be one colour.
+    aegis_add_device_test(aegis-test-inspect-normal ARGS --headless --inspect Main/Normal)
+    aegis_add_device_test(
+        aegis-test-inspect-depth
+        ARGS --headless --inspect Main/Depth --inspect-range 0.9 1
+    )
+    aegis_add_device_test(
+        aegis-test-inspect-shadow-map
+        ARGS --headless --inspect Main/DirectionalShadowMap --inspect-layer 1
+    )
+    aegis_add_device_test(aegis-test-inspect-shadow-atlas ARGS --headless --inspect ShadowAtlas)
+    aegis_add_device_test(
+        aegis-test-inspect-bloom
+        ARGS --headless --inspect Main/Bloom --inspect-mip 2
+    )
+    aegis_add_device_test(
+        aegis-test-inspect-normal-gpu-driven
+        ARGS --headless --inspect Main/Normal --gpu-driven
+        LABELS mesh-shaders
+    )
+
     # The scene's reference images (see above).
     aegis_add_golden_test(
         aegis-test-golden-scene

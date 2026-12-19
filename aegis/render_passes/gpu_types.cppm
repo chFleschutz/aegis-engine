@@ -416,6 +416,18 @@ struct DebugLineConstants
     std::uint32_t encodeSrgb;          // 1: "Final" holds encoded values, so the colors are encoded before blending
 };
 
+/// @brief texture_inspect.slang (TextureInspectPass)
+struct TextureInspectConstants
+{
+    rhi::StorageImageDescriptor output; // "Inspect"
+    rhi::SampledImageDescriptor source; // The inspected texture's view: every mip and layer
+    std::uint32_t mip;                  // Below the source's mip count
+    std::uint32_t layer;                // Below the source's layer count; inspectArray only
+    std::uint32_t channels;             // InspectChannels
+    float rangeMin;                     // Shown as black
+    float rangeMax;                     // Shown as white
+};
+
 /// @brief sky_box.slang
 struct SkyBoxConstants
 {

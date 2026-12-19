@@ -16,6 +16,7 @@ target_sources(
         checks/hot_reload.cpp
         checks/ibl.cpp
         checks/input.cpp
+        checks/inspect.cpp
         checks/material_file.cpp
         checks/memory.cpp
         checks/motion_vectors.cpp

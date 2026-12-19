@@ -110,6 +110,12 @@ struct Options
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
                                 // --compare checks the last timed run's last frame, and the frame its pause menu shows in
                                 // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
+    // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
+    // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
+    std::string inspect;
+    std::uint32_t inspectMip{ 0 };                      // --inspect-mip: the mip shown
+    std::uint32_t inspectLayer{ 0 };                    // --inspect-layer: the layer shown
+    std::pair<float, float> inspectRange{ 0.0f, 1.0f }; // --inspect-range: the values shown as black and as white
 };
 
 // --scene: the target's size. --view: the view's size, unlike the target's, and the one it is resized to halfway.
@@ -130,6 +136,8 @@ inline constexpr std::uint32_t autoExposureMoveFrames{ 15 };
 inline constexpr rhi::Extent2D canvasExtent{ 480, 320 };
 // --debug-lines: the size of the view it reads back.
 inline constexpr rhi::Extent2D debugLinesExtent{ 640, 480 };
+// --inspect: the target's size, and so the main view's and its "Inspect"'s.
+inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 // --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
 // resolution, large enough that its text and the pause menu's are legible in the reference images.
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
@@ -161,6 +169,10 @@ auto runUi(const Options& options) -> int;
 // behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
 // exit code.
 auto runDebugLines(const Options& options) -> int;
+// checks/inspect.cpp: --inspect, the test scene through the main camera with a render_passes::TextureInspectPass its shell
+// adds for the named texture, whose "Main/Inspect" is read back after 60 frames (Engine::readTexture) and must not be one
+// colour; --screenshot saves it. Returns the exit code.
+auto runInspect(const Options& options) -> int;
 
 // checks/canvas.cpp: --canvas, a fixed draw list (a rounded box with a border and a shadow, a nine-slice box, text at two
 // sizes and a clipped box) drawn through ui::CanvasPass onto a view's "Final", on a device of its own. Needs no sample
