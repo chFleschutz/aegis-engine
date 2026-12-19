@@ -397,7 +397,7 @@ An animation clip's channels that drive entities' transforms, found by name, rat
 _Avoid_: transform animation, rigid animation
 
 **Joint attachment**:
-The component that makes its entity follow one joint of the nearest pose above it, at an offset. How a prop sits in a hand.
+The component that makes its entity follow one joint of a pose, at an offset: the nearest pose at or above its parent, failing that the first pose below its parent whose skeleton names the joint (so a child of a holder follows its instance's pose). How a prop sits in a hand.
 _Avoid_: bone attachment (a socket is a named attachment point stored on the skeleton, #738)
 
 **Skinned mesh**:
@@ -480,6 +480,9 @@ _Avoid_: prefab instance
 
 **Holder**:
 The entity a scene instance hangs below, which saves as the link to the scene instead of the instance's entities.
+
+**Instance member**:
+An entity a scene instance created below its holder (`InstanceMember`), recreated from the scene and edited only through overrides. It takes no children of its own.
 
 **Override**:
 A field of a scene instance's entity set to a value of the instance's own, stored on the holder by the entity's local ID, component and field, and written over the scene's value.
