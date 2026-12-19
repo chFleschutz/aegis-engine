@@ -122,6 +122,11 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.worlds = true;
         }
+        else if (arg == "--graph-revision")
+        {
+            options.scene = true;
+            options.graphRevision = true;
+        }
         else if (arg == "--post-process")
         {
             options.scene = true;
@@ -295,6 +300,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ std::format("--moving-camera needs at least {} frames to cut and settle", cameraCutFrame + cameraCutSettleFrames + 2) };
     if (options.view && options.views)
         return std::unexpected{ "--view and --views each pick the views to render, so they can't run together" };
+    if (options.graphRevision && (options.views || options.postProcess))
+        return std::unexpected{ "--graph-revision counts the frame graph's rebuilds, which --views and --post-process add to, so it can't run with either" };
+    if (options.graphRevision && options.frames != 0 && options.frames < graphRevisionFrame + 2)
+        return std::unexpected{ std::format("--graph-revision needs at least {} frames to rebuild the frame graph", graphRevisionFrame + 2) };
     if (options.views && options.frames != 0 && options.frames < 50)
         return std::unexpected{ "--views needs at least 50 frames to render the views together and alone" };
     if (options.views && options.unlit)
@@ -402,7 +411,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 

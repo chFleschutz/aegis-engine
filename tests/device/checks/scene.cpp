@@ -41,6 +41,8 @@ struct SceneResult
     rhi::Extent2D view{ viewExtent }; // --view: the view's size in the last frame
     std::uint32_t viewShown{ 0 };     // --view: frames whose UI showed the view (Presentation::uiTexture)
     std::size_t slotsBefore{ 0 };     // --unload, --reset-during-load: the asset library's slots before the scene loaded
+    // --graph-revision: for each Shell::buildGraph call, the frame it ran before
+    std::vector<std::uint32_t> graphBuilds;
 };
 
 // --unload: an ID no asset has, loaded as a material, which fails and gets the fallback material.
@@ -311,7 +313,7 @@ auto unlitPixels(std::span<const std::byte> pixels) -> std::size_t
 
 // The test's side of the app: edits the loaded scene at the safe point (--mirror, --mutate-scene, --post-process), renders it
 // through a second camera into a view of its own (--view) or next to the main camera's (--views), renders a second world for a while (--worlds), draws the
-// stats window and checks the frame graph's timings. Failures go to the SceneResult; the run carries on.
+// stats window, steps its graph revision (--graph-revision) and checks the frame graph's timings. Failures go to the SceneResult; the run carries on.
 class SceneShell final : public Shell
 {
 public:
@@ -325,6 +327,10 @@ public:
     {
         m_engine = &engine;
         first.renderViews = currentViews(); // The graph follows the view from the first frame on
+        // --graph-revision: not 0 from the start, so the first frame rebuilds unless the graph was built for this one
+        if (m_options.graphRevision)
+            m_graphRevision = 1;
+        first.graphRevision = m_graphRevision;
         if (m_options.spawn)
         {
             if (auto registered = scripting::registerScript<CubeSpawner>(engine.types(), "CubeSpawner"); !registered)
@@ -483,8 +489,18 @@ public:
         collectTimings(frame.frameGraph);
         if (m_options.frames != 0 && m_frame + 1 == m_options.frames)
             verifyTimings(frame.frameGraph);
+        // --graph-revision: the same revision every frame, stepped once, rebuilds the frame graph once.
+        if (m_options.graphRevision && m_frame == graphRevisionFrame)
+            ++m_graphRevision;
         ++m_frame;
         frame.reply.renderViews = currentViews();
+        frame.reply.graphRevision = m_graphRevision;
+    }
+
+    // Declares nothing: counts the builds (--graph-revision), once per main view.
+    void buildGraph(render_graph::GraphBuilder& /*graph*/, const render_passes::DefaultPassesDesc& /*desc*/, const render_passes::ViewContext& /*view*/) override
+    {
+        m_result.graphBuilds.push_back(m_frame);
     }
 
 private:
@@ -1960,6 +1976,7 @@ private:
     std::size_t m_takeOverInFlight{ 0 }; // --reset-during-load: the loads a reset and a load took over
     world::World* m_world{ nullptr };
     std::uint32_t m_frame{ 0 };                                            // Frames begun so far
+    std::uint64_t m_graphRevision{ 0 };                                    // --graph-revision: the reply's graph revision
     world::Entity m_helmet;                                                // The holder of the model instance the scene file holds
     world::Entity m_copy;                                                  // --mutate-scene: the dynamic copy added with cull nothing
     world::Entity m_addedModel;                                            // --mutate-scene: the holder of the model instance loaded later
@@ -2197,6 +2214,22 @@ auto runScene(const Options& options) -> int
         }
         else
             std::println("UI texture verified: the view shown in {} frames, across a resize", result.viewShown);
+    }
+    // --graph-revision: built before the first frame, as many times again (once per main view) in the frame after the
+    // revision stepped, and never else: not for onStartup's revision, nor for the same one again.
+    if (options.graphRevision && options.frames != 0)
+    {
+        const auto& builds = result.graphBuilds;
+        const auto first = std::ranges::count(builds, 0u);
+        const auto rebuilt = std::ranges::count(builds, graphRevisionFrame + 1);
+        if (first == 0 || rebuilt != first || std::cmp_not_equal(builds.size(), first + rebuilt))
+        {
+            std::println("Graph revision check failed: Shell::buildGraph ran {} times before frame 0's onFrame (the build before the loop and any rebuild of frame 0), {} in frame {} after the revision stepped, {} in all",
+                first, rebuilt, graphRevisionFrame + 1, builds.size());
+            exitCode = exitFailure;
+        }
+        else
+            std::println("Graph revision verified: the frame graph was rebuilt once, in frame {}, for {} main view(s)", graphRevisionFrame + 1, first);
     }
 
     if (options.headless && exitCode == exitSuccess)
