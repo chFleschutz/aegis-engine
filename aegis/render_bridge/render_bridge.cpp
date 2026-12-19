@@ -22,6 +22,21 @@ namespace aegis
 {
 namespace
 {
+// Warns once per skeleton, the first time its pose's 'palette' (render_passes::detail::jointPalette) mirrors a joint:
+// a skin matrix whose 3x3 part has a negative determinant turns its triangles over, which skinning, a vertex at a time,
+// cannot wind back (docs/adr/0006-preserve-mirrored-transforms.md). 'warned' holds the skeletons warned about.
+auto warnIfMirrored(std::set<std::weak_ptr<assets::Skeleton>, std::owner_less<>>& warned, const std::shared_ptr<assets::Skeleton>& skeleton,
+    std::span<const math::Float3x4> palette) -> void
+{
+    const auto mirrored = std::ranges::find_if(palette, [](const math::Float3x4& joint) { return math::determinant(math::Float3x3{ joint }) < 0.0f; });
+    if (mirrored == palette.end() || !warned.insert(skeleton).second)
+        return;
+    const auto& joint = skeleton->joints[static_cast<std::size_t>(mirrored - palette.begin())];
+    log::warn("InstanceBridge: skeleton '{}' mirrors joint '{}' in its pose, so the triangles it skins turn over and are drawn "
+              "as back faces; a two-sided material draws them (logged once per skeleton)",
+        skeleton->name, joint.name);
+}
+
 auto descriptorOf(const std::shared_ptr<assets::Texture>& texture) -> std::optional<rhi::TextureDescriptor>
 {
     if (!texture)
@@ -188,11 +203,23 @@ auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entit
                            : nullptr;
     // A pose is built for its skeleton by the AnimationSystem's update, before the sync.
     const bool posed = pose && pose->builtFor && pose->matrices.size() == pose->builtFor->joints.size();
-    if (!renderer.mesh || !renderer.material || !posed)
-    {
+    const auto drop = [&] {
         if (instance.id)
             m_store.remove(*instance.id);
         instance.id.reset();
+    };
+    if (!posed)
+    {
+        drop();
+        return;
+    }
+
+    // Checked before the mesh: the pose mirrors whatever it skins, and a mesh still loading is warned about early.
+    auto palette = render_passes::detail::jointPalette(pose->matrices, *pose->builtFor);
+    warnIfMirrored(m_mirrorWarned, pose->builtFor, palette);
+    if (!renderer.mesh || !renderer.material)
+    {
+        drop();
         return;
     }
 
@@ -202,7 +229,7 @@ auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entit
             .mesh = renderer.mesh.shared(),
             .material = renderer.material.shared(),
             .skeleton = pose->builtFor,
-            .palette = render_passes::detail::jointPalette(pose->matrices, *pose->builtFor),
+            .palette = std::move(palette),
         },
         renderer.material->variant(), true);
 }
