@@ -71,6 +71,12 @@ auto resourceRows(const render_graph::ResourcePool& pool) -> std::vector<GraphRe
     return rows;
 }
 
+// The image the preview shows: the editor's one view's "Inspect" (TexturePreview declares it there)
+auto previewImage() -> std::string
+{
+    return render_graph::scopedName(render_passes::names::mainView, render_passes::names::inspect);
+}
+
 // The renderer's extent, then a tab of the frame graph's resources with their sizes, where a click on a texture previews
 // it below the table (TexturePreview), and one of its passes (with their settings) grouped by scope.
 class RendererPanel final : public Panel
@@ -183,7 +189,7 @@ private:
         const auto total = graphResourcesSize(rows);
         assert(total == pool.totalMemorySize() && "The resource table's rows add up to what the frame graph holds");
         // The preview's own image is no texture to preview
-        const auto inspect = frame.views.empty() ? std::string{} : render_graph::scopedName(frame.views.front().name, render_passes::names::inspect);
+        const auto inspect = previewImage();
 
         // It scrolls in the panel's height left (at least ten lines; with a preview below, a third of it, at least five
         // lines) under headers that stay, so the sort stays in reach
@@ -276,7 +282,7 @@ private:
 
         const auto& declarations = frame.frameGraph.declarations();
         const auto source = declarations.find(inspection.name);
-        const auto image = frame.views.empty() ? std::nullopt : declarations.find(render_graph::scopedName(frame.views.front().name, render_passes::names::inspect));
+        const auto image = frame.views.empty() ? std::nullopt : declarations.find(previewImage());
         switch (m_preview.state())
         {
         case TexturePreview::State::None: return;
@@ -343,10 +349,12 @@ private:
         if (ImGui::SmallButton("Reset"))
             resetInspection(inspection, format);
 
-        // The whole texture at its aspect ratio, as large as the space left allows
+        // The whole texture at its aspect ratio, as large as the space left allows, but at least eight lines tall: in a
+        // short drawer the panel scrolls to it
         const ImVec2 space = ImGui::GetContentRegionAvail();
         const float aspect = static_cast<float>(extent.x) / static_cast<float>(std::max(extent.y, 1u));
-        const float width = std::max(std::min(space.x, space.y * aspect), 1.0f);
+        const float height = std::max(space.y, ImGui::GetTextLineHeightWithSpacing() * 8.0f);
+        const float width = std::max(std::min(space.x, height * aspect), 1.0f);
         const ImVec2 size{ width, std::max(width / aspect, 1.0f) };
         const auto shown = frame.presentation.uiTexture(pool.texture(*image).view);
         if (!shown)
