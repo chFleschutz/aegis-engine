@@ -32,8 +32,8 @@ env:
 
 # Milestone branches (AGENTS.md): the milestone PR into main stays a draft while issues merge into its
 # branch, so every job is skipped until it is marked ready (each job's `if`). PRs into a milestone
-# branch run the light CI: format and the four builds with their unit tests, no lavapipe shards
-# (`device-shards`) and no run of the installed game in a container (`Linux (release)`).
+# branch run the light CI: format and the four builds with their unit tests, no lavapipe shards and no
+# subproject check (`device-shards`), and no run of the installed game in a container (`Linux (release)`).
 jobs:
   # Whether the run touches anything but docs: `true` for a push or a manual run, and for a pull request
   # that changes (or renames from) a path outside docs/, *.md and .claude/. Every job below needs it.
@@ -108,10 +108,13 @@ jobs:
   # over four jobs that run in parallel: `games`; `scenes-long`, aegis-test's runs of 40 s or more
   # (label `long`); and the rest of aegis-test's runs split by geometry path into `scenes-cpu` and
   # `scenes-gpu-driven` (the `mesh-shaders` label every GPU-driven run carries). Each builds only the
-  # targets its tests run (`targets`); a test whose executable isn't built fails as Not Run. When this
-  # job skips, so does `linux`.
+  # targets its tests run (`targets`); a test whose executable isn't built fails as Not Run. It also adds
+  # `Subproject (linux)`, the `linux` job's check of a game outside this repository: it configures
+  # tests/subproject, which builds the engine as a subproject (docs/adr/0019-engine-is-a-subproject.md),
+  # in Release and in Shipping and builds its game in Release. It runs beside `Linux (release)` rather
+  # than in it because building the game builds the engine again. When this job skips, so does `linux`.
   device-shards:
-    name: Pick device test shards
+    name: Pick main-only Linux jobs
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && !(github.event.pull_request.draft && startsWith(github.head_ref, 'milestone/')) }}
     runs-on: ubuntu-latest
@@ -134,26 +137,29 @@ jobs:
              "targets": "aegis-test"},
             {"config": "debug", "lavapipe": true, "shard": "scenes-gpu-driven",
              "ctest_filter": "-L mesh-shaders -LE \"golden|game|long\"",
-             "targets": "aegis-test"}
+             "targets": "aegis-test"},
+            {"config": "subproject", "lavapipe": false, "subproject": true}
             ]
         run: |
           if [[ "$LIGHT" == true ]]; then shards='[]'; else shards=$SHARDS; fi
           echo "include=$(jq -c . <<< "$shards")" >> "$GITHUB_OUTPUT"
 
   linux:
-    name: ${{ matrix.lavapipe && format('Linux device tests (lavapipe, {0})', matrix.shard) || format('Linux ({0})', matrix.config) }}
+    name: ${{ matrix.subproject && 'Subproject (linux)' || matrix.lavapipe && format('Linux device tests (lavapipe, {0})', matrix.shard) || format('Linux ({0})', matrix.config) }}
     needs: device-shards
     # Ubuntu 26.04 ships Clang 22 and libstdc++ 15 with a working libstdc++.modules.json (earlier
     # releases point it at the wrong std.cc path, which breaks `import std`). Public preview for now.
     runs-on: ubuntu-26.04
     # `release` builds Shipping in place of Release, like `Windows (release)`, and keeps the name `Linux (release)`, a
-    # required check of the main and milestone/* rulesets. The lavapipe entries are all `debug`.
+    # required check of the main and milestone/* rulesets. The lavapipe entries are all `debug`. The subproject's
+    # `config` is its own: an `include` entry whose values all match a combination (`release`, no lavapipe) merges into
+    # it instead of adding a job, which would rename `Linux (release)`. It builds no preset.
     strategy:
       fail-fast: false
       matrix:
         config: [debug, release]
         lavapipe: [false]
-        # The lavapipe device-test builds, from `device-shards`.
+        # The lavapipe device-test builds and the subproject check, from `device-shards`.
         include: ${{ fromJSON(needs.device-shards.outputs.include) }}
     env:
       PRESET: linux-clang-${{ matrix.config == 'release' && 'shipping' || matrix.config }}
@@ -226,6 +232,7 @@ jobs:
           echo "$sdk/bin" >> "$GITHUB_PATH"
 
       - name: Configure
+        if: ${{ !matrix.subproject }}
         run: |
           clang++ -v
           cmake --version
@@ -233,13 +240,14 @@ jobs:
 
       # The lavapipe jobs build only their shard's targets; the unit tests build and run in `Linux (debug)`.
       - name: Build
+        if: ${{ !matrix.subproject }}
         run: cmake --build --preset "$PRESET" ${{ matrix.targets && format('--target {0}', matrix.targets) || '' }}
 
       # The device tests need a GPU, which hosted runners lack (the lavapipe jobs run them). The build
       # runs spirv-val on every shader and fails on invalid SPIR-V; configure fails if CI finds no
       # spirv-val in the SDK.
       - name: Test
-        if: ${{ !matrix.lavapipe }}
+        if: ${{ !matrix.lavapipe && !matrix.subproject }}
         run: ctest --preset "$PRESET" -LE device
 
       # The installed Template runs from its folder in a bare ubuntu:26.04 container that installs only Mesa's Vulkan
@@ -252,6 +260,21 @@ jobs:
         run: |
           cmake --install "build/$PRESET" --component Template
           tools/run-installed-game.sh "build/export/$PRESET/Template"
+
+      # With the settings the presets give the engine. The Shipping configure checks the install rules and the decoder
+      # check; building it would add another engine build and the cook.
+      - name: Configure the subproject (Release, Shipping)
+        if: ${{ matrix.subproject }}
+        run: |
+          clang++ -v
+          for type in Release Shipping; do
+            cmake -S tests/subproject -B "build/subproject-$type" -G Ninja -DCMAKE_C_COMPILER=clang \
+              -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=$type -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          done
+
+      - name: Build the subproject's game (Release)
+        if: ${{ matrix.subproject }}
+        run: cmake --build build/subproject-Release --target Sub
 
       # Debug builds require the SDK's validation layer, and the device tests fail on any
       # validation error. Only lavapipe is offered to the loader, so no other driver on the image can
