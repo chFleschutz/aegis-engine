@@ -670,12 +670,16 @@ void Viewport::drawViewModeMenu(FrameContext& frame)
     // A pass setting, not a preference: every main view's lighting passes read it, in play too, until the editor exits
     auto* lighting = lightingSettings(frame.frameGraph.passes());
     const auto mode = lighting ? lighting->viewMode : render_passes::LightingViewMode::SceneColor;
-    if (theme::iconButton(theme::icons::viewMode, "viewMode", mode != render_passes::LightingViewMode::SceneColor) && lighting)
+    // A graph without a lighting pass (one a game built itself) has no mode to pick
+    ImGui::BeginDisabled(!lighting);
+    if (theme::iconButton(theme::icons::viewMode, "viewMode", mode != render_passes::LightingViewMode::SceneColor))
         ImGui::OpenPopup("##viewMode");
+    ImGui::EndDisabled();
     const std::string label{ viewModeLabel(mode) };
-    ImGui::SetItemTooltip("View mode: %s. A channel shows the G-buffer alone, as it is: no exposure, bloom or tone mapping, "
-                          "and no sky or blended surfaces, which aren't in the G-buffer",
-        label.c_str());
+    if (lighting)
+        ImGui::SetItemTooltip("View mode: %s. A channel shows the G-buffer alone, as it is: no exposure, bloom or tone mapping, "
+                              "and no sky or blended surfaces, which aren't in the G-buffer",
+            label.c_str());
     if (!lighting || !ImGui::BeginPopup("##viewMode"))
         return;
     for (const auto& entry : viewModeNames)
