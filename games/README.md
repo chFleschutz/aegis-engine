@@ -79,7 +79,10 @@ build tree, `build/<preset>/games/<game>/<Name>.pdb` on Windows and `<Name>.debu
 itself is stripped and names that file in its `.gnu_debuglink`). The install copies neither. Keep that
 file with the build you shipped: only the symbols of that exact build resolve a crash or a player's
 stack trace to source lines. A Windows debugger finds the PDB by the path `<Name>.exe` records; gdb
-loads `<Name>.debug` with `symbol-file`, or by itself from beside the executable. On Windows it needs no Visual C++ Redistributable:
+finds `<Name>.debug` beside the executable it runs, so for an installed `<Name>` copy the file
+there or load it with `symbol-file`.
+
+On Windows it needs no Visual C++ Redistributable:
 Shipping links the C++ runtime statically, and the build of `<Name>` fails, naming the DLL, when the
 executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
 `cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
