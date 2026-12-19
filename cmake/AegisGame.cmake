@@ -27,9 +27,10 @@
 # from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor still links the importers and finds the project, for the
 # cook, but like every Shipping target it has no configured engine content, so a run by hand needs
 # AEGIS_CONTENT_DIR. `cmake --install` of a Shipping build gives <prefix>/<Name>/, a folder that runs as it is: <Name>,
-# its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/. Nothing else installs, and installing any
-# other build type installs nothing and says so. With tests on, <Name> renders headless as a
-# `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
+# its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/; `--component <Name>` installs that game
+# alone. Nothing else installs, and installing any other build type installs nothing and says so, with or without
+# --component. With tests on, <Name> renders headless as a `device` test: once per scene of SCENES
+# (game-<name>-<scene file stem>), else once with its startup scene.
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats; with SCENES every variant but -editor and -editor-stats also carries the label `slow`),
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
@@ -278,7 +279,10 @@ endfunction()
 
 # The install of the Shipping game <name>: <prefix>/<name>/ holds what it reads, <name> with its runtime DLLs, <name>.pak
 # and the engine's compiled shaders in shaders/ (paths::shaders() falls back to that folder beside the executable),
-# surface layouts (surfaces/*.layout.json) included. The layout stubs' SPIR-V is a by-product nothing loads.
+# surface layouts (surfaces/*.layout.json) included. The layout stubs' SPIR-V is a by-product nothing loads. All three
+# rules are in the component <name>, so `cmake --install <build> --component <name>` lays out that folder alone; each
+# component has its own copy of the shaders. No rule is OPTIONAL: a plain install with a game left unbuilt fails rather
+# than leaving its folder half laid out.
 function(_aegis_install_game name)
     if(NOT TARGET compile_shaders)
         message(
@@ -287,14 +291,16 @@ function(_aegis_install_game name)
         )
     endif()
     get_target_property(shaders compile_shaders AEGIS_SHADER_OUTPUT_DIR)
-    install(TARGETS ${name} RUNTIME DESTINATION ${name})
+    install(TARGETS ${name} RUNTIME DESTINATION ${name} COMPONENT ${name})
     install(
         FILES $<TARGET_RUNTIME_DLLS:${name}> "$<TARGET_FILE_DIR:${name}>/${name}.pak"
         DESTINATION ${name}
+        COMPONENT ${name}
     )
     install(
         DIRECTORY "${shaders}/"
         DESTINATION ${name}/shaders
+        COMPONENT ${name}
         FILES_MATCHING
         PATTERN "*.spv"
         PATTERN "*.layout.json"
@@ -341,6 +347,7 @@ function(aegis_add_game name)
             install(
                 CODE
                     "message(STATUS \"No game installed: only a Shipping build installs its games (the *-shipping presets)\")"
+                ALL_COMPONENTS
             )
         endif()
     endif()

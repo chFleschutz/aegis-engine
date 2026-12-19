@@ -244,13 +244,13 @@ jobs:
 
       # The installed Template runs from its folder in a bare ubuntu:26.04 container that installs only Mesa's Vulkan
       # drivers and the libraries games/README.md lists, and fails on a non-zero exit, a logged warning or error, or a
-      # stray file in the folder. Without the samples Template is the only game the install lays out. None on PRs into
-      # a milestone branch, like the lavapipe shards.
+      # stray file in the folder. Only Template's component installs. None on PRs into a milestone branch, like the
+      # lavapipe shards.
       - name: Run the installed game in a bare container
         timeout-minutes: 10
         if: ${{ !matrix.lavapipe && matrix.config == 'release' && !startsWith(github.base_ref, 'milestone/') }}
         run: |
-          cmake --install "build/$PRESET"
+          cmake --install "build/$PRESET" --component Template
           tools/run-installed-game.sh "build/export/$PRESET/Template"
 
       # Debug builds require the SDK's validation layer, and the device tests fail on any
