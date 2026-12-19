@@ -8,9 +8,11 @@ disable-model-invocation: true
 You are the **coordinator** of the milestone `$ARGUMENTS` names (a number like `43`, `M43`, or a title;
 if none is given, ask which). Each issue is built by its own **issue session** and merged into the
 **milestone branch** `milestone/<slug>`; the owner reviews only the **milestone PR** from that branch
-into main. Run this from a desktop session in the main checkout.
+into main. Run this from a desktop session in a new worktree (the app's worktree option): step 1
+puts that worktree on the milestone branch, so the owner sees the milestone's state in your
+session, can build and try it there, and the app removes the worktree once the milestone PR merges.
 
-You hold no code. You read session reports, GitHub state and the **ledger**, and act on them:
+You hold no code: your worktree only follows the milestone branch (step 1). You read session reports, GitHub state and the **ledger**, and act on them:
 diffs, builds and tests belong to the sessions. A session's report is its claim; GitHub is the
 proof. The workflow's rules are in AGENTS.md ("Milestone branches"); this file is the sequence.
 
@@ -52,6 +54,13 @@ after every change:
   at the step they show. Other milestones may run beside this one: the owner decides how many.
 - Otherwise create the branch from main without touching the main checkout's own branch:
   `git fetch origin && git push origin origin/main:refs/heads/milestone/<slug>`.
+- Put your worktree on it: `tools/start-branch.sh milestone/<slug> origin/milestone/<slug>` (the
+  branch then tracks origin's). Already on it (a resume in the same session), skip this. When it
+  says another worktree has the branch checked out, that is an earlier coordinator's: tell the
+  owner to archive that session.
+- **Follow the branch:** after every merge into it (2e), run `git pull --ff-only &&
+  tools/init-submodules.sh --quiet`, so your worktree always shows the milestone as it stands. The
+  only commits you make in it are the merges of main (2b); never edit files there.
 - Check the issues (`gh issue list --milestone "<title>" --state open --json number,title,labels,assignees,body`):
   an `Outline · size` body or a `needs-design` label is parked from the start. Done when every
   open issue is either ready or in the ledger's **Parked** list.
@@ -66,15 +75,15 @@ None left: while a session of yours runs, or an issue waits only for an area ano
 working, wait (d); otherwise go to step 3 if nothing is parked, else **pause**.
 
 **b. Sync main.** If `origin/main` has commits the milestone branch lacks
-(`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in a scratch worktree:
-`git worktree add --detach <scratch>/sync origin/milestone/<slug>`, `git -C <scratch>/sync merge
-origin/main`, and on a clean merge `git -C <scratch>/sync push origin HEAD:milestone/<slug>`; then
-`git worktree remove <scratch>/sync`. On conflicts, abort the merge and give it to a session (the
+(`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in your worktree: `git fetch origin
+&& git pull --ff-only && git merge --no-edit origin/main`, and on a clean merge `git push` and
+`tools/init-submodules.sh --quiet`. On conflicts, `git merge --abort` and give it to a session (the
 brief in c, with "merge origin/main into the milestone branch, resolve, build and run the full
 `ctest -LE flaky`, push" as its task) before picking again.
 
-**c. Start the issue session**: one fresh session per issue (fresh context, no worktree of its own:
-`/implement` makes one), titled after the issue, with this brief:
+**c. Start the issue session**: one fresh session per issue (fresh context, `use_worktree: true`:
+its own app worktree, which `/implement` puts on the issue's branch from `origin/milestone/<slug>`,
+and which the app removes when it archives the session), titled after the issue, with this brief:
 
 > Run `/implement <n> auto --base milestone/<slug>`. You are one issue of milestone `<title>`,
 > run unattended by a coordinator session; the owner reviews only the milestone PR. Read
@@ -113,8 +122,9 @@ the report:
 - the issue has no `needs-design` label.
 
 Then `tools/merge-into-milestone.sh <pr> <n>` (it merges with a merge commit and closes the issue),
-`tools/remove-worktree.sh <branch> --delete-branch` (when it says a process holds the folder, the
-issue session's shell still does: retry at the next wakeup), and update the ledger: tick the issue, copy
+follow the branch (1), archive the issue session (`archive_session`; the app does it itself on
+the merge when the owner's "auto-archive after PR merge" setting is on, and archiving removes its
+worktree; the SessionStart hook deletes the kept branch within a day), and update the ledger: tick the issue, copy
 the PR's **Provisional** notes and filed issues. A point that fails goes back to the session (follow
 up with it, not a new one); after 3 rounds, park the issue. Then pick again (a).
 
@@ -129,23 +139,27 @@ answers in the issue (`/grill <n>` fills its **Decisions** and removes the label
 go on; the issue is ready again.
 
 ## 3. Finish
-When every issue is merged: start one last session (same brief form) to make its worktree with
-`tools/new-worktree.sh milestone-final/<slug> origin/milestone/<slug>` (it checks out the samples,
-which a plain `git worktree add` leaves out), sync main as in 2b and push to `milestone/<slug>`,
-run the full `ctest -LE flaky` with device tests, write the result into the ledger's **Real GPU**
-line, write the ledger's **Try it** list, and report. **Try it** has one entry per merged issue: for a
+When every issue is merged: sync main as in 2b, then start one last session (same brief form) with
+`use_worktree: false`, so it works in your worktree, already on the milestone branch: run
+`tools/session-start.sh` (submodules and configure), build, run the full `ctest -LE flaky` with
+device tests, write the result into the ledger's **Real GPU** line, write the ledger's **Try it**
+list, and report. **Try it** has one entry per merged issue: for a
 change a player or editor user sees, the commands to build and run it from a checkout of
 `milestone/<slug>` (target, executable, `--scene`) and what to do and look for; for an internal
 change, the test, reference image or doc that shows it. Then `gh pr ready <pr>` (the full CI with
-the lavapipe shards runs now). Once its CI is green, end the turn's message with the **summary**:
+the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
+passed` while the new jobs are pending, so wait on the list instead, in the background:
+`until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q pending <<<"$out"; do
+sleep 60; done`. Once its CI is green, end the turn's message with the **summary**:
 "M<n> ready for review: <PR link>", then one line per issue in merge order (its number, merge sha
 and what changed, in plain words), the provisional decisions most worth confirming, and the **Try
 it** entries as commands the owner can paste, each in its own code block. Done when the PR is
 ready, its CI green, and the summary covers every merged issue.
 
-**Review changes:** when the owner says the milestone PR has comments, start one session to
-address them with commits pushed straight onto `milestone/<slug>`, rerunning the checks the change
-needs; tell the owner when it is pushed.
+**Review changes:** when the owner says the milestone PR has comments, start one session
+(`use_worktree: false`, in your worktree) to address them with commits pushed straight onto
+`milestone/<slug>`, rerunning the checks the change needs; tell the owner when it is pushed.
 
 After the owner merges the milestone PR, say the milestone is done: GitHub deletes the merged
-`milestone/<slug>` itself (the repository deletes head branches on merge).
+`milestone/<slug>` itself (the repository deletes head branches on merge), and archiving your
+session, which the app does on the merge, removes your worktree.
