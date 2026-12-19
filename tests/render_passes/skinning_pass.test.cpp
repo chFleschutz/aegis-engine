@@ -46,6 +46,11 @@ auto scale(float factor) -> math::Float3x4
     return toModelRows(math::transformMatrix(math::Float3{ 0.0f }, math::Quat::identity(), math::Float3{ factor }));
 }
 
+auto scale(float x, float y, float z) -> math::Float3x4
+{
+    return toModelRows(math::transformMatrix(math::Float3{ 0.0f }, math::Quat::identity(), math::Float3{ x, y, z }));
+}
+
 const Vertex vertex{
     .position = { 1.0f, 0.0f, 0.0f },
     .normal = { 1.0f, 0.0f, 0.0f },
@@ -125,6 +130,34 @@ TEST_SUITE("render_passes::SkinningPass")
         CHECK(near(grown.position, { 3.0f, 0.0f, 0.0f }));
         CHECK(math::length(grown.normal) == doctest::Approx(1.0f));
         CHECK(math::length(math::Float3{ grown.tangent }) == doctest::Approx(1.0f));
+    }
+
+    TEST_CASE("a palette that mirrors on one axis negates the bitangent sign and one that mirrors on two keeps it")
+    {
+        // The vertex's tangent points along y with a sign of -1: a mirror of y turns the tangent over, a mirror of x
+        // leaves it and turns the normal over. Either flips the bitangent cross(normal, tangent) the sign corrects.
+        const std::array mirrorY{ scale(1.0f, -1.0f, 1.0f) };
+        const auto mirroredY = skinVertex(vertex, onJoint(0), mirrorY);
+        CHECK(near(math::Float3{ mirroredY.tangent }, { 0.0f, -1.0f, 0.0f }));
+        CHECK(mirroredY.tangent.w == 1.0f);
+
+        const std::array mirrorX{ scale(-2.0f, 2.0f, 2.0f) };
+        const auto mirroredX = skinVertex(vertex, onJoint(0), mirrorX);
+        CHECK(near(mirroredX.normal, { -1.0f, 0.0f, 0.0f }));
+        CHECK(near(math::Float3{ mirroredX.tangent }, math::Float3{ vertex.tangent }));
+        CHECK(mirroredX.tangent.w == 1.0f);
+
+        // Two mirrors are a rotation by half a turn: the frame turns, its handedness stays.
+        const std::array mirrorXY{ scale(-1.0f, -1.0f, 1.0f) };
+        const auto turned = skinVertex(vertex, onJoint(0), mirrorXY);
+        CHECK(near(math::Float3{ turned.tangent }, { 0.0f, -1.0f, 0.0f }));
+        CHECK(turned.tangent.w == vertex.tangent.w);
+
+        // The weighted sum mirrors, not each joint: a quarter of a mirror on x blended with the identity halves x and
+        // mirrors nothing.
+        const std::array blended{ scale(-1.0f, 1.0f, 1.0f), scale(1.0f) };
+        const SkinWeights quarter{ .joints = { 0, 1, 0, 0 }, .weights = { 16384, 49151, 0, 0 } };
+        CHECK(skinVertex(vertex, quarter, blended).tangent.w == vertex.tangent.w);
     }
 
     TEST_CASE("only the views with a camera have a frustum to skin for")
