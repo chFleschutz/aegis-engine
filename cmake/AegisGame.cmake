@@ -192,6 +192,50 @@ function(_aegis_ship_game name)
         )
     endif()
     aegis_forbid_links(${name} FORBID aegis-assets-import ${decoders})
+
+    # The installed folder runs on a machine with nothing but a Vulkan driver: the build fails when the game imports a C++
+    # runtime (AegisBuildTypes.cmake links Windows's statically).
+    set(forbidden_imports "")
+    if(WIN32)
+        set(forbidden_imports "MSVCP*" "VCRUNTIME*" "ucrtbase*" "api-ms-win-crt-*")
+    endif()
+    if(forbidden_imports)
+        _aegis_find_objdump(objdump)
+        add_custom_command(
+            TARGET ${name}
+            POST_BUILD
+            COMMAND
+                ${CMAKE_COMMAND} "-DAEGIS_OBJDUMP=${objdump}"
+                "-DAEGIS_BINARY=$<TARGET_FILE:${name}>" -P
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AegisCheckImports.cmake" -- ${forbidden_imports}
+            COMMENT "Checking that ${name} imports no C++ runtime"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
+# The tool that lists a binary's imports (AegisCheckImports.cmake): llvm-objdump beside the C++ compiler, else
+# CMAKE_OBJDUMP (GNU objdump prints the same `-p`).
+function(_aegis_find_objdump out)
+    file(REAL_PATH "${CMAKE_CXX_COMPILER}" compiler)
+    cmake_path(GET compiler PARENT_PATH compiler_dir)
+    find_program(
+        AEGIS_LLVM_OBJDUMP
+        llvm-objdump
+        HINTS "${compiler_dir}"
+        NO_DEFAULT_PATH
+        DOC "llvm-objdump beside the C++ compiler, for the Shipping games' import check"
+    )
+    if(AEGIS_LLVM_OBJDUMP)
+        set(${out} "${AEGIS_LLVM_OBJDUMP}" PARENT_SCOPE)
+    elseif(CMAKE_OBJDUMP)
+        set(${out} "${CMAKE_OBJDUMP}" PARENT_SCOPE)
+    else()
+        message(
+            FATAL_ERROR
+            "A Shipping game checks its imports with llvm-objdump, found neither in ${compiler_dir} nor as CMAKE_OBJDUMP"
+        )
+    endif()
 endfunction()
 
 # The install of the Shipping game <name>: <prefix>/<name>/ holds what it reads, <name> with its runtime DLLs, <name>.pak
