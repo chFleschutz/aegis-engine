@@ -81,6 +81,9 @@ struct Options
     // With --scene: render without temporal AA, its settings' enabled off (disableTemporalAa): no jitter, so the
     // ambient occlusion's noise holds still
     bool noTemporalAa{ false };
+    // With --scene: the lighting settings' viewMode, by its save name (setViewMode), such as "Normal": the image shows that
+    // channel of the G-buffer alone
+    std::optional<std::string> viewMode;
     // With --scene: the scene's assets load in the background; the world is reset while their jobs run, which drops them,
     // and the scene loads again, twice; every slot publishes (see SceneShell::checkResetDuringLoad)
     bool resetDuringLoad{ false };
@@ -162,6 +165,10 @@ auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<vo
 // ambient occlusion pass's settings as the renderer panel sets them (the engine's RenderSettings), so the lighting uses
 // the material's ambient occlusion alone.
 auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<void, std::string>;
+// checks/scene.cpp: sets the lighting view mode of every view of the engine's graphs to the one saved as 'mode'
+// (reflect::EnumNames<render_passes::LightingViewMode>), through the first lighting pass's settings as the editor's
+// view-mode menu sets them (the engine's RenderSettings).
+auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button

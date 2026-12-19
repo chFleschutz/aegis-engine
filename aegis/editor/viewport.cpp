@@ -216,8 +216,12 @@ void Viewport::draw(ActionRegistry& actions, EditorContext& editor, FrameContext
             const float inset = thickness * 0.5f;
             ImGui::GetWindowDrawList()->AddRect(ImVec2{ rect.x + inset, rect.y + inset }, ImVec2{ rect.x + rect.width - inset, rect.y + rect.height - inset }, theme::packed(theme::playFrame), 0.0f, 0, thickness);
         }
+        int cornerRow = 0;
         if (givesInputToGame() && !m_releaseHint.empty())
-            drawCornerLabel(rect, m_releaseHint);
+            drawCornerLabel(rect, m_releaseHint, cornerRow++);
+        // Every main view shows the mode, so a screenshot of any says what it shows
+        if (const auto* lighting = lightingSettings(frame.frameGraph.passes()); lighting && lighting->viewMode != render_passes::LightingViewMode::SceneColor)
+            drawCornerLabel(rect, std::format("View mode: {}", viewModeLabel(lighting->viewMode)), cornerRow);
         if (topBar)
             drawTopBar(rect, topBar);
 
@@ -609,6 +613,8 @@ void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rec
     ImGui::SameLine();
     drawShowMenu(editor);
     ImGui::SameLine();
+    drawViewModeMenu(frame);
+    ImGui::SameLine();
     if (theme::iconButton(theme::icons::canvases, "canvases", m_showCanvases))
     {
         m_showCanvases = !m_showCanvases;
@@ -656,6 +662,32 @@ void Viewport::drawShowMenu(EditorContext& editor)
     entry("Camera frusta", preferences.showCameraFrusta, "A camera's view at the viewport's aspect, from its near plane out to its far plane or 10 m");
     scope("cameras", preferences.showCameraFrustaForAll, preferences.showCameraFrusta);
     ImGui::PopItemFlag();
+    ImGui::EndPopup();
+}
+
+void Viewport::drawViewModeMenu(FrameContext& frame)
+{
+    // A pass setting, not a preference: every main view's lighting passes read it, in play too, until the editor exits
+    auto* lighting = lightingSettings(frame.frameGraph.passes());
+    const auto mode = lighting ? lighting->viewMode : render_passes::LightingViewMode::SceneColor;
+    // A graph without a lighting pass (one a game built itself) has no mode to pick
+    ImGui::BeginDisabled(!lighting);
+    if (theme::iconButton(theme::icons::viewMode, "viewMode", mode != render_passes::LightingViewMode::SceneColor))
+        ImGui::OpenPopup("##viewMode");
+    ImGui::EndDisabled();
+    const std::string label{ viewModeLabel(mode) };
+    if (lighting)
+        ImGui::SetItemTooltip("View mode: %s. A channel shows the G-buffer alone, as it is: no exposure, bloom or tone mapping, "
+                              "and no sky or blended surfaces, which aren't in the G-buffer",
+            label.c_str());
+    if (!lighting || !ImGui::BeginPopup("##viewMode"))
+        return;
+    for (const auto& entry : viewModeNames)
+    {
+        const std::string name{ entry.label };
+        if (ImGui::MenuItem(name.c_str(), nullptr, entry.mode == lighting->viewMode))
+            lighting->viewMode = entry.mode;
+    }
     ImGui::EndPopup();
 }
 
@@ -939,12 +971,15 @@ void Viewport::drawBar(const std::function<void()>& bar)
     ImGui::PopStyleVar();
 }
 
-void Viewport::drawCornerLabel(const Rect& rect, const std::string& text) const
+void Viewport::drawCornerLabel(const Rect& rect, const std::string& text, int row) const
 {
-    // In the bottom left corner, inside the play frame, on the icons' backdrop so it reads over any scene
+    // In the bottom left corner, inside the play frame, on the icons' backdrop so it reads over any scene; each row a
+    // label's height and the spacing higher
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-    const ImVec2 min{ rect.x + style.ItemSpacing.x * 2.0f, rect.y + rect.height - style.ItemSpacing.y * 2.0f - size.y - style.FramePadding.y * 2.0f };
+    const float rowHeight = size.y + style.FramePadding.y * 2.0f + style.ItemSpacing.y;
+    const ImVec2 min{ rect.x + style.ItemSpacing.x * 2.0f,
+        rect.y + rect.height - style.ItemSpacing.y * 2.0f - size.y - style.FramePadding.y * 2.0f - rowHeight * static_cast<float>(row) };
     const ImVec2 max{ min.x + size.x + style.FramePadding.x * 2.0f, min.y + size.y + style.FramePadding.y * 2.0f };
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->AddRectFilled(min, max, theme::packed(theme::iconBackdrop), style.FrameRounding);

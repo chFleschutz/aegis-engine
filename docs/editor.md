@@ -98,6 +98,7 @@ aegis/editor/                     aegis-editor, module aegis.editor (ImGui in .c
 ├─ widgets          the widgets the panels and bars share: bar buttons, hints, search fields, icons, Create menu
 ├─ statistics       the summary numbers of the Statistics panel and the stats overlay, and their check
 ├─ viewport         scene view: editor camera input, ImGuizmo inside the image rect, icons, picking
+├─ view_modes       the view-mode menu's names of the lighting view modes, and the lighting settings it sets
 ├─ texture_preview  the frame-graph texture the Renderer panel previews: its inspection pass and the rebuild it asks for
 └─ panels/          hierarchy, inspector, content, console, renderer, profiler,
                     statistics, project settings
@@ -264,6 +265,17 @@ unless the shell renders another.
     arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
   - *Camera frusta:* the near plane and the edges out to the far plane or 10 m, whichever is nearer, cut by a
     rectangle there, at the viewport's aspect (the play view's).
+- **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
+  color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
+  Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
+  `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
+  `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
+  main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
+  records nothing (no sky, blended surfaces or billboards; black where nothing opaque drew) and `PostProcessingPass`
+  skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
+  switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
+  color returns. While a channel shows, the image's bottom-left corner names it (above the release hint), so a
+  screenshot says what it shows.
 - **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
   button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
   them, so a play session shows what the game shows. While the game has the input, the reply's `gameCursor` maps
@@ -557,7 +569,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
 - Dragging a light's range or a spot light's cone by a handle; the grid on other planes or in an orthographic view;
   the frusta of shadow views (the viewport's Show menu, [#940], draws the rest).
-- Render debug views (G-buffer channels, wireframe, overdraw), an orthographic editor camera and a view menu for them.
+- Render debug views beyond the G-buffer channels ([#937]): wireframe, overdraw, depth and motion vectors, and an
+  orthographic editor camera.
 - Asset thumbnails (textures directly; meshes and materials through an offscreen preview render).
 - "Extract material" ([#245]): a model's material moved into a material file, which the Material panel ([#141]) edits.
 - An "edit prefab" mode, overrides of nested instances and of scripts, and "Unpack Completely" (prefab overrides
@@ -911,6 +924,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
+[#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11

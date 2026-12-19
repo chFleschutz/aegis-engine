@@ -16,15 +16,19 @@ export namespace aegis::render_passes
 ///        billboards (PointLightRenderSystem). The blended surfaces shade with the view's lighting block, which its
 ///        LightingPass wrote this frame ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light
 ///        clusters and shadow maps that block names. Each system decides by itself what it draws without a camera for
-///        the pass's view (RenderContext::viewCamera).
+///        the pass's view (RenderContext::viewCamera). While its lighting settings show a channel (a LightingViewMode
+///        other than SceneColor), it records nothing, so the image shows the G-buffer alone.
 class ForwardPass : public render_graph::RenderPass
 {
 public:
     /// @param pipelines Where its render systems take their pipelines from.
     /// @param view The index of the view in FrameScene::views it draws (its camera).
     /// @param shadow The shadow maps the view's LightingPass samples; none: it has none.
+    /// @param lighting The settings of the view's LightingPass (RenderSettings::lighting), read while recording for their
+    ///        view mode; null: it always draws.
     ForwardPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-        std::uint32_t view = 0, const std::optional<LightingPass::ShadowMaps>& shadow = std::nullopt);
+        std::uint32_t view = 0, const std::optional<LightingPass::ShadowMaps>& shadow = std::nullopt,
+        const LightingPass::Settings* lighting = nullptr);
 
     template<typename T, typename... Args>
         requires std::derived_from<T, RenderSystem> && std::constructible_from<T, Args...>
@@ -52,6 +56,7 @@ private:
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
     std::vector<render_graph::ResourceId> m_shadowMaps; // "DirectionalShadowMap" and "ShadowAtlas", as the view has them
+    const LightingPass::Settings* m_lightingSettings;
     RenderSystems m_renderSystems;
 };
 

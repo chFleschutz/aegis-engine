@@ -60,7 +60,9 @@ inline constexpr float lightClusterFar{ 1000.0f };
 /// @brief Threads per workgroup of the light culling shader, a cluster each: [numthreads(64, 1, 1)] in light_culling.slang.
 inline constexpr std::uint32_t lightCullingGroupSize{ 64 };
 
-/// @brief lighting.slang's view modes (the 'viewMode' switch).
+/// @brief lighting.slang's view modes (the 'viewMode' switch). Every mode but SceneColor shows a channel of the G-buffer
+///        alone: the forward pass draws nothing, PostProcessingPass writes it without bloom, exposure or tone mapping,
+///        and where nothing opaque drew it is black.
 enum class LightingViewMode : std::int32_t
 {
     SceneColor = 0,
@@ -71,6 +73,7 @@ enum class LightingViewMode : std::int32_t
     Emissive = 5,
     ShadowCascades = 6, // Each cascade of the directional light's shadow tinted, darker where shadowed
     LightClusters = 7,  // Each pixel's cluster light count as a heat map: black for none, red for a full cluster
+    Normal = 8,         // The world-space normal as normal * 0.5 + 0.5
 };
 
 /// @brief indirect_draw.slang's GEOMETRY_* bits: GpuDrivenGeometryConstants::flags.
@@ -447,6 +450,7 @@ struct PostProcessConstants
     float gamma;
     rhi::StorageImageDescriptor exposureImage; // "Exposure" (texel 0, 0) instead of 'exposure', if autoExposure
     std::uint32_t autoExposure;
+    std::uint32_t viewChannel; // 1: 'color' holds a lighting view mode's channel, written without bloom, exposure or tone mapping
 };
 
 /// @brief auto_exposure/clear.slang
