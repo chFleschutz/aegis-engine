@@ -65,6 +65,18 @@ auto helperOffset() -> math::Float4x4
     return math::transformMatrix(math::Float3{ 1.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::Float3{ 0.0f, 0.0f, 1.0f }, math::radians(90.0f)), math::Float3{ 1.0f });
 }
 
+// A skeleton still loading: its slot stays Pending until loadSkeleton fills it with makeSkeleton's
+auto pendingSkeleton(std::uint64_t id) -> assets::AssetRef<assets::Skeleton>
+{
+    return assets::AssetRef<assets::Skeleton>{ assets::AssetId{ id }, std::make_shared<assets::AssetSlot<assets::Skeleton>>() };
+}
+
+void loadSkeleton(const assets::AssetRef<assets::Skeleton>& pending)
+{
+    pending.slot()->value = makeSkeleton().shared();
+    pending.slot()->state = assets::AssetState::Ready;
+}
+
 // A skeleton of two joints: 'upper' at (0, 0, 1) and 'tip' 0.5 above it in the space of the node between them
 auto makeOffsetSkeleton() -> assets::AssetRef<assets::Skeleton>
 {
@@ -1298,6 +1310,25 @@ TEST_SUITE("animation")
         CHECK(capture.warnings.empty());
         CHECK(animation::attachedPose(registry, hat) == pose);
         CHECK(near(registry.get<Transform>(hat).matrix(), registry.get<Transform>(pose).matrix() * registry.get<Pose>(pose).matrices.at(1)));
+    }
+
+    TEST_CASE("Animator and JointAttachment wait for a placed instance's skeleton without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto fox = fixture.addInstance("Fox", pendingSkeleton(7));
+        registry.add<Animator>(fox.holder, Animator{ .clip = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }) }) });
+        const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        CHECK(capture.warnings.empty());
+
+        loadSkeleton(registry.get<Pose>(fox.pose).skeleton);
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(fixture.joint(fox.pose, 0).translation, { 1.5f, 0.0f, 1.0f }));
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
     }
 
     TEST_CASE("JointAttachment reparented to another holder follows the new instance's Pose")

@@ -80,11 +80,19 @@ void moved(world::Registry& registry, world::Entity entity, const Transform& bef
         registry.markStaticDirty(entity);
 }
 
-// Whether the Animator's entity or one below it holds a scene instance still loading (PendingInstance), whose
-// entities its clips' channels may name
-auto waitsForInstance(const world::Registry& registry, world::Entity animator) -> bool
+// Whether the Pose names a skeleton still loading
+auto loading(const Pose& pose) -> bool
 {
-    return std::ranges::any_of(registry.subtree(animator), [&](world::Entity entity) { return registry.has<PendingInstance>(entity); });
+    return pose.skeleton.id().valid() && pose.skeleton.state() == assets::AssetState::Pending;
+}
+
+// Whether the entity or one below it holds a scene instance still loading (PendingInstance), whose entities an
+// Animator's channels or a JointAttachment may name, or a Pose whose skeleton still loads, whose joints they may name
+auto waitsForLoading(const world::Registry& registry, world::Entity root) -> bool
+{
+    return std::ranges::any_of(registry.subtree(root), [&](world::Entity entity) {
+        return registry.has<PendingInstance>(entity) || (registry.has<Pose>(entity) && loading(registry.get<Pose>(entity)));
+    });
 }
 
 auto blend(const math::Float3& from, const math::Float3& to, float weight) -> math::Float3
@@ -137,8 +145,6 @@ struct AttachedPose
     bool below{ false };
     // The other Poses below its parent whose skeleton names the joint, after 'pose' in subtree order
     std::vector<world::Entity> others;
-    // Whether a Pose below its parent has no skeleton built yet, which may name the joint once it has
-    bool loading{ false };
     // Whether its parent's subtree holds a Pose at all
     bool posesBelow{ false };
 };
@@ -167,12 +173,7 @@ auto findAttachedPose(const world::Registry& registry, world::Entity attachment,
             continue;
         found.posesBelow = true;
         const auto& skeleton = registry.get<Pose>(entity).builtFor;
-        if (!skeleton)
-        {
-            found.loading = true;
-            continue;
-        }
-        if (!std::ranges::contains(skeleton->joints, joint, &assets::Joint::name))
+        if (!skeleton || !std::ranges::contains(skeleton->joints, joint, &assets::Joint::name))
             continue;
         if (found.pose)
             found.others.push_back(entity);
@@ -386,8 +387,8 @@ struct AnimationSystem::Impl
     }
 
     // The attachment's Pose entity by attachedPose's rule, searched again only once the hierarchy, the Poses or its joint
-    // changed. Without one it warns once, unless a scene instance below its parent or a skeleton below it still loads:
-    // then it searches again next update.
+    // changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still loads: then
+    // it searches again next update.
     auto resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
     {
         auto& cached = attachments[entity.id()];
@@ -396,7 +397,7 @@ struct AnimationSystem::Impl
 
         const auto found = findAttachedPose(registry, entity, attachment.joint);
         const auto parent = registry.parent(entity);
-        const bool waiting = !found.pose && (found.loading || (parent && waitsForInstance(registry, parent)));
+        const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
         // The registry's hierarchy version is never 0 once an entity exists
         cached = Attached{ .joint = attachment.joint, .hierarchyVersion = waiting ? 0 : registry.hierarchyVersion(), .poseVersion = poseVersion, .pose = found.pose, .below = found.below };
         if (!found.pose && !waiting)
@@ -560,10 +561,10 @@ void AnimationSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         const bool rebindFadeFrom = stale || bound.fadeFrom.clip != fadeFrom;
         if (rebindCurrent || rebindFadeFrom)
         {
-            // While a scene instance below it loads, it binds the targets that exist without warning about the rest,
-            // and binds again next update (the registry's hierarchy version is never 0 once an entity exists), so the
-            // instance's targets join once it is placed
-            const bool waiting = waitsForInstance(registry, entity);
+            // While a scene instance or a Pose's skeleton below it loads, it binds the targets that exist without
+            // warning about the rest, and binds again next update (the registry's hierarchy version is never 0 once an
+            // entity exists), so the instance's targets and the skeleton's joints join once they are there
+            const bool waiting = waitsForLoading(registry, entity);
             if (rebindCurrent)
                 bound.current = impl.bind(registry, entity, clip, !waiting);
             if (rebindFadeFrom)
