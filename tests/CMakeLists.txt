@@ -166,6 +166,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-no-ambient-occlusion
         ARGS --headless --scene --frames 60 --no-ambient-occlusion
     )
+    # A lighting view mode's channel (#937): the forward pass records nothing and post-processing skips bloom, exposure
+    # and tone mapping, validation clean on both geometry paths.
+    aegis_add_device_test(
+        aegis-test-scene-view-mode
+        ARGS --headless --scene --frames 60 --view-mode Normal
+    )
+    aegis_add_device_test(
+        aegis-test-scene-view-mode-gpu-driven
+        ARGS --headless --gpu-driven --frames 60 --view-mode Normal
+        LABELS mesh-shaders
+    )
     # The samples' stress scene of 1024 point lights (#634): the lighting loop's cost under many lights, the baseline of
     # clustered light culling (#22). It checks only that the scene renders clean; the averaged pass timings it prints
     # are the measure.

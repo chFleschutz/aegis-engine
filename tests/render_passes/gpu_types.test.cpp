@@ -175,6 +175,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(static_cast<int>(LightingViewMode::Emissive) == 5);
         CHECK(static_cast<int>(LightingViewMode::ShadowCascades) == 6);
         CHECK(static_cast<int>(LightingViewMode::LightClusters) == 7);
+        CHECK(static_cast<int>(LightingViewMode::Normal) == 8);
         CHECK(static_cast<int>(ToneMapping::Reinhard) == 0);
         CHECK(static_cast<int>(ToneMapping::Aces) == 1);
         CHECK(sizeof(LightingViewMode) == 4);
@@ -413,7 +414,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(PostProcessConstants, gamma) == 24);
         CHECK(offsetof(PostProcessConstants, exposureImage) == 28);
         CHECK(offsetof(PostProcessConstants, autoExposure) == 32);
-        CHECK(sizeof(PostProcessConstants) == 36);
+        CHECK(offsetof(PostProcessConstants, viewChannel) == 36);
+        CHECK(sizeof(PostProcessConstants) == 40);
     }
 
     TEST_CASE("the auto exposure constants match auto_exposure/*.slang")

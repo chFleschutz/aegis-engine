@@ -378,6 +378,11 @@ public:
             if (auto disabled = test::disableTemporalAa(frame.frameGraph); !disabled)
                 m_result.errors.push_back(std::format("Disabling temporal AA failed: {}", disabled.error()));
         }
+        if (m_options.viewMode && m_frame == 0)
+        {
+            if (auto set = test::setViewMode(frame.frameGraph, *m_options.viewMode); !set)
+                m_result.errors.push_back(std::format("Setting the view mode failed: {}", set.error()));
+        }
         if (m_options.noAmbientOcclusion && m_frame == 0)
         {
             if (auto disabled = test::disableAmbientOcclusion(frame.frameGraph); !disabled)
@@ -2121,6 +2126,20 @@ auto disableClusteredLights(render_graph::FrameGraph& graph) -> std::expected<vo
         if (!settings || settings->type.name != "LightingSettings")
             continue;
         if (auto set = settings->type.setText(settings->object, "clusteredLights", "false"); !set)
+            return std::unexpected{ reflect::describe(set.error()) };
+        return {};
+    }
+    return std::unexpected{ "the frame graph has no lighting pass" };
+}
+
+auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std::expected<void, std::string>
+{
+    for (auto* pass : graph.passes())
+    {
+        const auto settings = pass->settings();
+        if (!settings || settings->type.name != "LightingSettings")
+            continue;
+        if (auto set = settings->type.setText(settings->object, "viewMode", mode); !set)
             return std::unexpected{ reflect::describe(set.error()) };
         return {};
     }
