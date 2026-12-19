@@ -3,6 +3,7 @@ import std;
 import :pipeline;
 import :debug;
 import :vulkan_conversions;
+import aegis.core;
 import vulkan;
 
 namespace aegis::rhi
@@ -61,23 +62,78 @@ auto Pipeline::createComputePipeline(
     return std::move(*pipeline);
 }
 
-auto Pipeline::createGraphicsPipeline(
+// What vkCreateGraphicsPipelines reads: the shader modules and every state its create info points to. Built on the
+// main thread; create() may run on a job (PendingPipeline). It never moves once built: createInfo points into it.
+struct Pipeline::GraphicsCreation
+{
+    GraphicsCreation() = default;
+    GraphicsCreation(const GraphicsCreation&) = delete;
+    GraphicsCreation(GraphicsCreation&&) = delete;
+    auto operator=(const GraphicsCreation&) -> GraphicsCreation& = delete;
+    auto operator=(GraphicsCreation&&) -> GraphicsCreation& = delete;
+    ~GraphicsCreation() = default;
+
+    [[nodiscard]] static auto build(
+        const vk::raii::Device& device,
+        const vk::raii::PipelineCache& cache,
+        vk::PipelineLayout pipelineLayout,
+        const GraphicsDesc& desc)
+        -> std::expected<std::unique_ptr<GraphicsCreation>, Error>;
+
+    // vkCreateGraphicsPipelines, into 'result'. The device's create calls and the pipeline cache are internally
+    // synchronized (the cache is created without VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT), so any thread
+    // may run it.
+    auto create() -> void
+    {
+        auto pipeline = device->createGraphicsPipeline(*cache, createInfo);
+        if (!pipeline.has_value())
+        {
+            result = makeError(toRHI(pipeline.error()));
+            return;
+        }
+        result = std::move(*pipeline);
+    }
+
+    const vk::raii::Device* device{ nullptr };
+    const vk::raii::PipelineCache* cache{ nullptr };
+    std::string name; // The desc's, which PendingPipeline::take names the pipeline with
+    std::vector<vk::raii::ShaderModule> shaderModules;
+    std::vector<std::string> entryPoints; // Null-terminated copies for Vulkan
+    std::vector<vk::PipelineShaderStageCreateInfo> shaderStages;
+    vk::PipelineVertexInputStateCreateInfo vertexInputState{}; // None: shaders pull their geometry through buffer addresses
+    vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState{};
+    vk::PipelineViewportStateCreateInfo viewportState{};
+    vk::PipelineRasterizationStateCreateInfo rasterizationState{};
+    vk::PipelineMultisampleStateCreateInfo multisampleState{};
+    vk::PipelineDepthStencilStateCreateInfo depthStencilState{};
+    std::vector<vk::PipelineColorBlendAttachmentState> colorBlendAttachments;
+    vk::PipelineColorBlendStateCreateInfo colorBlendState{};
+    std::array<vk::DynamicState, 2> dynamicStates{ vk::DynamicState::eViewport, vk::DynamicState::eScissor };
+    vk::PipelineDynamicStateCreateInfo dynamicState{};
+    std::vector<vk::Format> formats;
+    vk::PipelineRenderingCreateInfo rendering{};
+    vk::GraphicsPipelineCreateInfo createInfo{};
+    std::optional<std::expected<vk::raii::Pipeline, Error>> result; // Set by create()
+};
+
+auto Pipeline::GraphicsCreation::build(
     const vk::raii::Device& device,
     const vk::raii::PipelineCache& cache,
     vk::PipelineLayout pipelineLayout,
     const GraphicsDesc& desc)
-    -> std::expected<vk::raii::Pipeline, Error>
+    -> std::expected<std::unique_ptr<GraphicsCreation>, Error>
 {
-    std::vector<vk::raii::ShaderModule> shaderModules;
-    shaderModules.reserve(desc.shaders.size());
+    auto creation = std::make_unique<GraphicsCreation>();
+    auto& c = *creation;
+    c.device = &device;
+    c.cache = &cache;
+    c.name = desc.name;
 
-    std::vector<vk::PipelineShaderStageCreateInfo> shaderStages;
-    shaderStages.reserve(desc.shaders.size());
-
-    // Null-terminated copies for Vulkan. Reserved up front: a reallocation would move the strings and
-    // invalidate the pointers already handed to shaderStages.
-    std::vector<std::string> entryPoints;
-    entryPoints.reserve(desc.shaders.size());
+    c.shaderModules.reserve(desc.shaders.size());
+    c.shaderStages.reserve(desc.shaders.size());
+    // Reserved up front: a reallocation would move the strings and invalidate the pointers already handed to
+    // shaderStages.
+    c.entryPoints.reserve(desc.shaders.size());
 
     for (const auto& [name, stage, code, entryPoint] : desc.shaders)
     {
@@ -85,29 +141,26 @@ auto Pipeline::createGraphicsPipeline(
         if (!shaderModule)
             return std::unexpected{ shaderModule.error() };
 
-        const auto& module = shaderModules.emplace_back(std::move(*shaderModule));
-        shaderStages.emplace_back(
+        const auto& module = c.shaderModules.emplace_back(std::move(*shaderModule));
+        c.shaderStages.emplace_back(
             vk::PipelineShaderStageCreateInfo{
                 .stage = toVulkan(stage),
                 .module = *module,
-                .pName = entryPoints.emplace_back(entryPoint).c_str(),
+                .pName = c.entryPoints.emplace_back(entryPoint).c_str(),
             });
     }
 
-    // No vertex input: shaders pull their geometry through buffer addresses.
-    vk::PipelineVertexInputStateCreateInfo vertexInputState{};
-
-    vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState{
+    c.inputAssemblyState = vk::PipelineInputAssemblyStateCreateInfo{
         .topology = vk::PrimitiveTopology::eTriangleList,
         .primitiveRestartEnable = vk::False,
     };
 
-    vk::PipelineViewportStateCreateInfo viewportState{
+    c.viewportState = vk::PipelineViewportStateCreateInfo{
         .viewportCount = 1,
         .scissorCount = 1,
     };
 
-    vk::PipelineRasterizationStateCreateInfo rasterizationState{
+    c.rasterizationState = vk::PipelineRasterizationStateCreateInfo{
         .depthClampEnable = vk::False,
         .rasterizerDiscardEnable = vk::False,
         .polygonMode = vk::PolygonMode::eFill,
@@ -120,7 +173,7 @@ auto Pipeline::createGraphicsPipeline(
         .lineWidth = 1.0f,
     };
 
-    vk::PipelineMultisampleStateCreateInfo multisampleState{
+    c.multisampleState = vk::PipelineMultisampleStateCreateInfo{
         .rasterizationSamples = vk::SampleCountFlagBits::e1,
         .sampleShadingEnable = vk::False,
         .minSampleShading = 1.0f,
@@ -129,7 +182,7 @@ auto Pipeline::createGraphicsPipeline(
         .alphaToOneEnable = vk::False,
     };
 
-    vk::PipelineDepthStencilStateCreateInfo depthStencilState{
+    c.depthStencilState = vk::PipelineDepthStencilStateCreateInfo{
         .depthTestEnable = desc.depth.test,
         .depthWriteEnable = desc.depth.write,
         .depthCompareOp = toVulkan(desc.depth.compareOp),
@@ -141,61 +194,66 @@ auto Pipeline::createGraphicsPipeline(
         .maxDepthBounds = 1.0f,
     };
 
-    auto colorBlendAttachments = desc.colorAttachments |
-                                 std::views::transform([](const auto& a) { return toVulkan(a.blend); }) |
-                                 std::ranges::to<std::vector>();
+    c.colorBlendAttachments = desc.colorAttachments |
+                              std::views::transform([](const auto& a) { return toVulkan(a.blend); }) |
+                              std::ranges::to<std::vector>();
 
-    vk::PipelineColorBlendStateCreateInfo colorBlendState{
+    c.colorBlendState = vk::PipelineColorBlendStateCreateInfo{
         .logicOpEnable = vk::False,
         .logicOp = vk::LogicOp::eCopy,
-        .attachmentCount = static_cast<std::uint32_t>(colorBlendAttachments.size()),
-        .pAttachments = colorBlendAttachments.data(),
+        .attachmentCount = static_cast<std::uint32_t>(c.colorBlendAttachments.size()),
+        .pAttachments = c.colorBlendAttachments.data(),
         .blendConstants = std::array{ 0.0f, 0.0f, 0.0f, 0.0f },
     };
 
-    auto dynamicStates = std::array{ vk::DynamicState::eViewport, vk::DynamicState::eScissor };
-    vk::PipelineDynamicStateCreateInfo dynamicState{};
-    dynamicState.setDynamicStates(dynamicStates);
+    c.dynamicState.setDynamicStates(c.dynamicStates);
 
-    auto formats = desc.colorAttachments |
-                   std::views::transform([](const auto& a) { return toVulkan(a.format); }) |
-                   std::ranges::to<std::vector<vk::Format>>();
+    c.formats = desc.colorAttachments |
+                std::views::transform([](const auto& a) { return toVulkan(a.format); }) |
+                std::ranges::to<std::vector<vk::Format>>();
 
-    auto structureChain = vk::StructureChain{
-        vk::PipelineRenderingCreateInfo{
-            .viewMask = 0,
-            .colorAttachmentCount = static_cast<std::uint32_t>(formats.size()),
-            .pColorAttachmentFormats = formats.data(),
-            .depthAttachmentFormat = toVulkan(desc.depthAttachment),
-            .stencilAttachmentFormat = toVulkan(desc.stencilAttachment),
-        }
+    c.rendering = vk::PipelineRenderingCreateInfo{
+        .viewMask = 0,
+        .colorAttachmentCount = static_cast<std::uint32_t>(c.formats.size()),
+        .pColorAttachmentFormats = c.formats.data(),
+        .depthAttachmentFormat = toVulkan(desc.depthAttachment),
+        .stencilAttachmentFormat = toVulkan(desc.stencilAttachment),
     };
 
-    vk::GraphicsPipelineCreateInfo createInfo{
-        .pNext = structureChain.get<vk::PipelineRenderingCreateInfo>(),
-        .stageCount = static_cast<std::uint32_t>(shaderStages.size()),
-        .pStages = shaderStages.data(),
-        .pVertexInputState = &vertexInputState,
-        .pInputAssemblyState = &inputAssemblyState,
+    c.createInfo = vk::GraphicsPipelineCreateInfo{
+        .pNext = &c.rendering,
+        .stageCount = static_cast<std::uint32_t>(c.shaderStages.size()),
+        .pStages = c.shaderStages.data(),
+        .pVertexInputState = &c.vertexInputState,
+        .pInputAssemblyState = &c.inputAssemblyState,
         .pTessellationState = nullptr,
-        .pViewportState = &viewportState,
-        .pRasterizationState = &rasterizationState,
-        .pMultisampleState = &multisampleState,
-        .pDepthStencilState = &depthStencilState,
-        .pColorBlendState = &colorBlendState,
-        .pDynamicState = &dynamicState,
+        .pViewportState = &c.viewportState,
+        .pRasterizationState = &c.rasterizationState,
+        .pMultisampleState = &c.multisampleState,
+        .pDepthStencilState = &c.depthStencilState,
+        .pColorBlendState = &c.colorBlendState,
+        .pDynamicState = &c.dynamicState,
         .layout = pipelineLayout,
         .renderPass = nullptr,
         .subpass = 0,
         .basePipelineHandle = nullptr,
         .basePipelineIndex = -1,
     };
+    return creation;
+}
 
-    auto pipeline = device.createGraphicsPipeline(cache, createInfo);
-    if (!pipeline.has_value())
-        return makeError(toRHI(pipeline.error()));
-
-    return std::move(*pipeline);
+auto Pipeline::createGraphicsPipeline(
+    const vk::raii::Device& device,
+    const vk::raii::PipelineCache& cache,
+    vk::PipelineLayout pipelineLayout,
+    const GraphicsDesc& desc)
+    -> std::expected<vk::raii::Pipeline, Error>
+{
+    auto creation = GraphicsCreation::build(device, cache, pipelineLayout, desc);
+    if (!creation)
+        return std::unexpected{ creation.error() };
+    (*creation)->create();
+    return std::move(*(*creation)->result);
 }
 
 auto Pipeline::createShaderModule(
@@ -222,5 +280,85 @@ Pipeline::Pipeline(vk::raii::Pipeline pipeline, vk::PipelineBindPoint bindPoint)
     m_pipeline{ std::move(pipeline) },
     m_bindPoint{ bindPoint }
 {
+}
+
+PendingPipeline::PendingPipeline(const Device& device, core::JobSystem* jobs,
+    std::unique_ptr<Pipeline::GraphicsCreation> creation) :
+    m_device{ &device },
+    m_jobs{ jobs },
+    m_creation{ std::move(creation) }
+{
+    ++m_device->m_pipelinesInCreation;
+    m_job = core::submit(m_jobs, [creation = m_creation.get()] { creation->create(); });
+}
+
+auto PendingPipeline::start(const Device& device, core::JobSystem* jobs, const vk::raii::PipelineCache& cache,
+    const Pipeline::GraphicsDesc& desc) -> std::expected<PendingPipeline, Error>
+{
+    auto creation = Pipeline::GraphicsCreation::build(device.device(), cache, device.pipelineLayout(), desc);
+    if (!creation)
+        return std::unexpected{ creation.error() };
+    return PendingPipeline{ device, jobs, std::move(*creation) };
+}
+
+PendingPipeline::~PendingPipeline()
+{
+    release();
+}
+
+PendingPipeline::PendingPipeline(PendingPipeline&& other) noexcept :
+    m_device{ other.m_device },
+    m_jobs{ other.m_jobs },
+    m_creation{ std::move(other.m_creation) },
+    m_job{ std::move(other.m_job) }
+{
+}
+
+auto PendingPipeline::operator=(PendingPipeline&& other) noexcept -> PendingPipeline&
+{
+    if (this != &other)
+    {
+        release();
+        m_device = other.m_device;
+        m_jobs = other.m_jobs;
+        m_creation = std::move(other.m_creation);
+        m_job = std::move(other.m_job);
+    }
+    return *this;
+}
+
+auto PendingPipeline::done() const -> bool
+{
+    return !m_creation || m_job.done();
+}
+
+auto PendingPipeline::wait() const -> void
+{
+    if (m_creation)
+        core::wait(m_jobs, m_job);
+}
+
+auto PendingPipeline::take() -> std::expected<Pipeline, Error>
+{
+    if (!m_creation)
+        return makeError(ErrorCode::InvalidArgument);
+    wait();
+    auto created = std::move(*m_creation->result);
+    const auto name = std::move(m_creation->name);
+    release();
+    if (!created)
+        return std::unexpected{ created.error() };
+
+    debug::setName(**m_device, **created, name);
+    return Pipeline{ std::move(*created), vk::PipelineBindPoint::eGraphics };
+}
+
+auto PendingPipeline::release() -> void
+{
+    if (!m_creation)
+        return;
+    core::wait(m_jobs, m_job);
+    m_creation.reset();
+    --m_device->m_pipelinesInCreation;
 }
 }

@@ -123,6 +123,7 @@ export namespace aegis::rhi
 class Device
 {
     friend class Context;
+    friend class PendingPipeline; // Counts the pipelines in creation
 
 public:
     struct Desc
@@ -315,6 +316,14 @@ public:
     [[nodiscard]] auto createPipeline(const Pipeline::GraphicsDesc& desc) const
         -> std::expected<Pipeline, Error>;
 
+    /// @brief Starts creating the graphics pipeline of 'desc' on a job of 'jobs' (null: at once, on this thread), which
+    ///        runs vkCreateGraphicsPipelines alone: the shader modules are created here, and PendingPipeline::take names
+    ///        the pipeline (docs/adr/0020-pipelines-compile-on-jobs.md). 'desc' and the code it names may go once it
+    ///        returns. Main thread only.
+    /// @return The shader modules' creation error; the pipeline's comes from PendingPipeline::take.
+    [[nodiscard]] auto startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const
+        -> std::expected<PendingPipeline, Error>;
+
     /// @brief Creates a timestamp query pool for work on the graphics queue.
     [[nodiscard]] auto createQueryPool(const QueryPool::Desc& desc) const
         -> std::expected<QueryPool, Error>;
@@ -433,8 +442,9 @@ private:
     DeletionQueue m_deletionQueue;
     BindlessHeap m_bindlessHeap;
     vk::raii::PipelineLayout m_pipelineLayout;
-    vk::raii::PipelineCache m_pipelineCache; // Every pipeline is created with it
-    mutable bool m_pipelineCreated{ false }; // For loadPipelineCache's assert; createPipeline() is const
+    vk::raii::PipelineCache m_pipelineCache;          // Every pipeline is created with it
+    mutable bool m_pipelineCreated{ false };          // For loadPipelineCache's assert; createPipeline() is const
+    mutable std::uint32_t m_pipelinesInCreation{ 0 }; // PendingPipelines alive, which must go before the device
     std::optional<UploadManager> m_uploadManager;
     std::uint64_t m_queuedUploadBytes{ 0 }; // queuedUploadBytes()
     core::ThreadCheck m_mainThread;         // The thread that created the device
