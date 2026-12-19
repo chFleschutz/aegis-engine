@@ -78,15 +78,18 @@ Shipping links the C++ runtime statically, and the build of `<Name>` fails, nami
 executable imports one (`MSVCP*`, `VCRUNTIME*`, `ucrtbase*` or `api-ms-win-crt-*`;
 `cmake/AegisCheckImports.cmake`, with the `llvm-objdump` beside the compiler, else `CMAKE_OBJDUMP`).
 On Linux it needs glibc no older than the build machine's and these libraries from the system: each one
-the Shipping `Template` lists as `NEEDED` (`objdump -p`), and the Vulkan loader, which it opens at start:
+the Shipping `Template` lists as `NEEDED` (`objdump -p`):
 
 | Library | Ubuntu package |
 | --- | --- |
 | `libc.so.6`, `libm.so.6` | `libc6` |
 | `libstdc++.so.6` | `libstdc++6` |
 | `libgcc_s.so.1` | `libgcc-s1` |
+| `libvulkan.so.1` | `libvulkan1` |
 | `libX11.so.6` | `libx11-6` |
-| `libvulkan.so.1` (opened at start) | `libvulkan1` |
+| `libXext.so.6` | `libxext6` |
+| `libSM.so.6` | `libsm6` |
+| `libICE.so.6` | `libice6` |
 
 CI's `Linux (release)` job builds `linux-clang-shipping`, installs it and runs `Template` from its folder
 in a bare `ubuntu:26.04` container, the build machine's release, that installs exactly the packages
