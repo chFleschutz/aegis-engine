@@ -120,7 +120,8 @@ my_game/
   engine version; `project.aegis`'s engine version becomes a check. An installed package
   (`find_package(Aegis)`, defining the same `Aegis::Engine`) can come with DLL game modules. The
   export is `cmake --install` of a Shipping build: one folder per game under
-  `build/export/<preset>/` (`games/README.md`, "Shipping a game").
+  `build/export/<preset>/`, or one game's alone with `--component <Name>` (`games/README.md`,
+  "Shipping a game").
 - **`.aegis/` is everything local:** `cache/` is regenerated and "clear cache" deletes only it;
   `editor/` and `saved/` aren't disposable, so they live beside it. A shipped game writes to the
   user's folders instead (see the shipped game's folders above).

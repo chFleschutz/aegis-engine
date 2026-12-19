@@ -62,14 +62,19 @@ is single-config only: a multi-config generator offers Debug, Development and Re
 
 `cmake --install` of a Shipping build lays out each game as a folder that runs on any machine with a
 Vulkan driver, without the source or build tree, the cache or the SDK. The `*-shipping` presets
-install into `build/export/<preset>/`:
+install into `build/export/<preset>/`. To ship one game, build it and install its component, the
+game's target name (`<Name>` of `aegis_add_game(<Name> ...)`, case-sensitive):
 
 ```
 cmake --preset windows-clang-shipping
-cmake --build --preset windows-clang-shipping
-cmake --install build/windows-clang-shipping
+cmake --build --preset windows-clang-shipping --target Examples
+cmake --install build/windows-clang-shipping --component Examples
 build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gameplay.scene
 ```
+
+That lays out `Examples/` and nothing else. A plain `cmake --install` lays out every game, so build
+them all first (`cmake --build --preset windows-clang-shipping`): a game left unbuilt has no
+executable or pak, and the install fails on it rather than leave its folder half laid out.
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
@@ -100,19 +105,19 @@ on Ubuntu 26.04, CI's) and these libraries from the system: each one the Shippin
 | `libSM.so.6` | `libsm6` |
 | `libICE.so.6` | `libice6` |
 
-CI's `Linux (release)` job builds `linux-clang-shipping`, installs it and runs `Template` from its folder
-in a bare `ubuntu:26.04` container, the build machine's release, that installs exactly the packages
-above and Mesa's Vulkan drivers (`tools/run-installed-game.sh`, which reads this table): a library
+CI's `Linux (release)` job builds `linux-clang-shipping`, installs `Template` alone
+(`--component Template`) and runs it from its folder in a bare `ubuntu:26.04` container, the build
+machine's release, that installs exactly the packages above and Mesa's Vulkan drivers
+(`tools/run-installed-game.sh`, which reads this table): a library
 missing here that the image lacks fails it, and so does anything in the folder but `Template`,
 `Template.pak` and `shaders/`. The run can't check every row: the image already has glibc, Mesa's
 drivers bring `libvulkan1` and `libx11-6`, and `libsm6` brings `libice6`. Nor can it show that the
 game needs no libstdc++ or libgcc_s, since the image has both; the build's `NEEDED` check does.
 `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
-The install takes every game, so build them all first (a build of one `--target` leaves the other's
-files missing and fails the install). Nothing else installs: the subprojects under `external/` have their install rules turned off, and installing another build type installs
-nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to
-the user's folders (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`,
-"Project layout").
+Nothing else installs: the subprojects under `external/` have their install rules turned off, and
+installing another build type installs nothing, with or without `--component`. A shipped game
+writes nothing beside itself: its save games, log and pipeline cache go to the user's folders
+(`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`, "Project layout").
 A game outside this repository gets the same rules: it builds the engine as a subproject
 ([`docs/adr/0019-engine-is-a-subproject.md`](../docs/adr/0019-engine-is-a-subproject.md)) and
 installs with its own preset's `CMAKE_INSTALL_PREFIX`. The engine sets the static runtime
