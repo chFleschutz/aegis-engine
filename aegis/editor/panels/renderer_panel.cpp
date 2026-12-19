@@ -282,7 +282,13 @@ private:
 
         const auto& declarations = frame.frameGraph.declarations();
         const auto source = declarations.find(inspection.name);
-        const auto image = frame.views.empty() ? std::nullopt : declarations.find(previewImage());
+        // The editor renders no view while the viewport is closed, so no graph declares the inspection
+        if (frame.views.empty())
+        {
+            ImGui::TextDisabled("Open the viewport to preview it.");
+            return;
+        }
+        const auto image = declarations.find(previewImage());
         switch (m_preview.state())
         {
         case TexturePreview::State::None: return;
@@ -299,7 +305,7 @@ private:
         }
         if (!source || !image)
         {
-            ImGui::TextDisabled("The viewport is closed.");
+            ImGui::TextDisabled("The frame graph is rebuilt for it at the next frame.");
             return;
         }
 
