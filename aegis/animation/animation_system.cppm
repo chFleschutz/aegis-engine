@@ -29,8 +29,11 @@ export namespace aegis::animation
 ///   channel that names nothing yet without a warning; the instance's targets join once it is placed.
 /// - Right after, it writes each JointAttachment's Transform from its joint's new matrix (see JointAttachment), parents
 ///   before children, so an attached entity never lags its joint. A playing world tags it and everything below it with
-///   DynamicTag. A joint the Pose doesn't have, or no Pose at or above the parent, leaves the Transform alone, with one
-///   warning per entity and joint.
+///   DynamicTag. It finds each attachment's Pose by attachedPose's rule, and searches again only once the hierarchy, the
+///   Poses or the attachment's joint changed. A joint the Pose doesn't have, or no Pose to follow, leaves the Transform
+///   alone, with one warning per entity and joint; while a scene instance below the parent loads (PendingInstance), an
+///   attachment without a Pose waits without a warning. More than one Pose below the parent naming the joint warns once
+///   per entity and joint, naming them, and the attachment follows the first.
 /// - A Pose's run-time members are set to its skeleton's bind pose whenever they don't match it (see Pose).
 /// - In UpdateMode::Edit it runs too, without advancing: each Animator's clip is sampled at its time, so the editor's
 ///   world (where an Animator's time is 0) shows the pose the game starts with, and a paused play world holds its pose.
@@ -95,4 +98,12 @@ auto crossFade(world::Registry& registry, world::Entity entity, assets::AssetRef
 ///        joint's in the world), as of the AnimationSystem's last update; none without a Pose, a loaded skeleton or such
 ///        a joint, or before an AnimationSystem has built the Pose
 [[nodiscard]] auto jointMatrix(const world::Registry& registry, world::Entity entity, std::string_view joint) -> std::optional<math::Float4x4>;
+
+/// @brief The entity whose Pose the JointAttachment on 'attachment' follows: the nearest Pose at or above its parent;
+///        failing that, the first entity in its parent's subtree (Registry::subtree order), its own subtree left out,
+///        whose Pose's skeleton names its joint. Null for none, for an entity without a JointAttachment, and for a Pose
+///        below whose skeleton the AnimationSystem hasn't built yet (Pose::builtFor).
+/// @note An attachment that is a child of a scene instance's holder so finds the Pose of an instance member, which takes
+///       no children of its own, and keeps it after Edit > Unpack.
+[[nodiscard]] auto attachedPose(const world::Registry& registry, world::Entity attachment) -> world::Entity;
 }

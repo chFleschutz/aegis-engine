@@ -76,11 +76,13 @@ struct Animator
     bool startPending{ false };
 };
 
-/// @brief Makes its entity follow one joint of the nearest Pose at or above its parent, at an offset from the joint: how a
-///        prop sits in a hand or a collider follows a limb (AnimationSystem)
+/// @brief Makes its entity follow one joint of a Pose, at an offset from the joint: how a prop sits in a hand or a
+///        collider follows a limb (AnimationSystem). The Pose is the nearest at or above its parent, failing that the
+///        first below its parent whose skeleton names the joint (animation::attachedPose), so a child of a scene
+///        instance's holder follows the instance's Pose.
 /// @note The AnimationSystem writes the entity's Transform (the joint's matrix times the offset, in the parent's space)
 ///       each update, right after it computes the pose, so the entity never lags the joint; the Transform's own value
-///       is overwritten. Without such a joint or a Pose above, the entity stays where its Transform puts it.
+///       is overwritten. Without such a joint or Pose, the entity stays where its Transform puts it.
 struct JointAttachment
 {
     /// @brief The name of the joint it follows, as the Pose's skeleton names it

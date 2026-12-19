@@ -38,7 +38,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         return std::unexpected{ attachment.error() };
     attachment->displayName("Joint Attachment")
         .category("Animation")
-        .field("joint", &JointAttachment::joint, { .tooltip = "The joint it follows, of the nearest Pose at or above its parent" })
+        .field("joint", &JointAttachment::joint, { .tooltip = "The joint it follows, of the nearest Pose at or above its parent, else of the first Pose below its parent that has it" })
         .field("translation", &JointAttachment::translation, { .step = 0.01, .unit = "m", .tooltip = "The offset from the joint, in the joint's space" })
         .field("rotation", &JointAttachment::rotation)
         .field("scale", &JointAttachment::scale, { .step = 0.01 });
