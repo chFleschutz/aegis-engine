@@ -42,6 +42,11 @@ public:
         m_jobs{ jobs },
         m_cache{ jobs, loadsInFlight }
     {
+        // A texture's descriptor is rewritten in place, and no frame may still draw what a reload swaps out
+        m_cache.setBeforeReload([this] {
+            if (m_gpu.beforeReload)
+                m_gpu.beforeReload();
+        });
     }
 
     // The loaders keep 'this'
@@ -90,24 +95,13 @@ public:
         ReloadResult result;
         if (!m_project)
             return result; // Only the development store's sources change
+        // What published before this call (a load that finished a reload) is takeReloaded's
+        takeCacheReloads(m_reloaded);
         // A changed file that is no asset (a glTF's buffer) reloads the loaded models whose import read it, as changed
         const auto dependents = loadedModelsReading(changes.files);
-        // A texture's descriptor is rewritten in place, and no frame may still draw what is swapped out: the device
-        // idles first, once, if anything loaded is affected (a new file, a moved one or a saved scene is not)
+        // Nothing loaded is affected by a new file, a moved one or a saved scene
         if (dependents.empty() && !affectsLoaded(changes))
             return result;
-        if (m_gpu.beforeReload)
-            m_gpu.beforeReload();
-
-        const auto reloadId = [&](AssetId id, bool log) {
-            const auto types = m_cache.reload(id, log);
-            if (types.empty())
-                return;
-            result.reloaded.push_back(id);
-            result.resync = result.resync || std::ranges::any_of(types, [](std::string_view type) {
-                return type == assets::AssetTypeName<assets::StaticMesh>::value || type == assets::Material::assetType || type == assets::Model::assetType;
-            });
-        };
         for (const auto* files : { &changes.changed, &changes.added, &changes.removed, &dependents })
         {
             for (const auto& file : *files)
@@ -115,12 +109,14 @@ public:
                 // A model whose source and buffer both changed reloads once
                 if (files == &dependents && std::ranges::contains(changes.changed, file))
                     continue;
-                reloadFile(file, result, reloadId);
+                reloadFile(file);
             }
         }
-        // The IDs that left the database (a removed material file's, say): their loads now fail, giving the fallback
+        // The IDs that left the database (a removed material file's, say): their loads now fail, giving the fallback at
+        // once, and a reload of them in flight publishes nothing
         for (const auto id : changes.gone)
-            reloadId(id, true);
+            (void)m_cache.reload(id, true);
+        takeCacheReloads(result);
         return result;
     }
     [[nodiscard]] auto cache() -> AssetCache& { return m_cache; }
@@ -129,7 +125,20 @@ public:
     auto update() -> void
     {
         (void)m_cache.update(m_gpu.beginUpdate ? m_gpu.beginUpdate() : std::function<bool()>{});
+        takeCacheReloads(m_reloaded);
     }
+
+    // Publishes every request and reload, and the reloads of the parts that a model's published reload starts.
+    auto waitForAssets() -> void
+    {
+        do
+        {
+            m_cache.waitForAll();
+            takeCacheReloads(m_reloaded);
+        } while (m_cache.jobsInFlight() != 0);
+    }
+
+    auto takeReloaded() -> ReloadResult { return std::exchange(m_reloaded, {}); }
 
     // Registers the asset loaders of the engine's asset types that need no device; the GPU types come from
     // registerGpuAssets.
@@ -392,10 +401,10 @@ private:
         });
     }
 
-    // Reloads the loaded assets of one source file: its main asset, and for a model file the parts the new import
-    // fills, then the loaded parts it did not fill, which fall back.
-    template<class ReloadId>
-    auto reloadFile(const assets::SourceFile& file, ReloadResult& result, const ReloadId& reloadId) -> void
+    // Starts the reload of the loaded assets of one source file (AssetCache::requestReload): its main asset, and for a
+    // model file its loaded parts, which its model's reload fills once it publishes (reloadParts). A model file whose
+    // model was collected while parts of it are loaded requests its model, whose upload fills them.
+    auto reloadFile(const assets::SourceFile& file) -> void
     {
         const auto main = m_store->find(file.root, file.path);
         if (!main)
@@ -408,30 +417,97 @@ private:
         }
         if (parts.empty())
         {
-            reloadId(*main, true);
+            (void)m_cache.requestReload(*main, true);
             return;
         }
 
-        std::unordered_set<AssetId> filled;
-        m_filledParts = &filled;
-        reloadId(*main, true);
-        // The parts the model's load filled have their new contents (new parts join the database). The loaded parts it
-        // did not fill fall back, quietly when the whole model failed, which was logged.
-        const auto model = m_cache.find<assets::Model>(*main);
-        const bool modelFailed = model && model->state() == AssetState::Failed;
-        for (const auto part : parts)
+        // Copied: a reload at once may load a model, which moves the database's entries
+        const auto id = *main;
+        auto& reload = m_modelReloads[id];
+        reload.parts = std::move(parts);
+        reload.requested = {}; // A reload of the model replaces its request
+        const auto started = m_cache.requestReload(id, true);
+        const auto model = assets::AssetTypeName<assets::Model>::value;
+        if (std::ranges::contains(started.reloaded, model) || std::ranges::contains(started.requested, model))
+            return;
+        // A model whose slot was collected while its parts stay loaded is requested again: its upload fills the parts
+        // with new objects (the old ones are freed deferred, so it needs no idle) and the rest fall back (reloadParts).
+        // Without the GPU assets no part is filled by a model: each reloads on its own (reloadParts)
+        const auto& left = m_modelReloads.at(id);
+        if (m_cache.hasLoader<assets::Model>() && std::ranges::any_of(left.parts, [this](AssetId part) { return m_cache.loaded(part); }))
+            m_modelReloads.at(id).requested = m_cache.request<assets::Model>(id);
+        else if (m_cache.hasLoader<assets::Model>())
+            m_modelReloads.erase(id);
+        else
+            reloadParts(id, m_reloaded);
+    }
+
+    // Takes the reloads that published since the last call (AssetCache::takeReloaded) into 'result', and once a model's
+    // reload (or the request reloadFile made) has published, reloads its parts (reloadParts), until none is left.
+    auto takeCacheReloads(ReloadResult& result) -> void
+    {
+        for (;;)
         {
-            if (filled.contains(part))
+            const auto reloaded = m_cache.takeReloaded();
+            std::vector<AssetId> requested; // The models requested for their parts that published
+            for (const auto& [id, reload] : m_modelReloads)
             {
-                // The model's load filled its GPU types; a mesh's collision mesh reads the file again
-                m_cache.reload<assets::CollisionMesh>(part);
-                result.reloaded.push_back(part);
-                result.resync = true;
+                if (reload.requested.slot() && reload.requested.state() != AssetState::Pending)
+                    requested.push_back(id);
+            }
+            if (reloaded.empty() && requested.empty())
+            {
+                // A model's reload that was dropped (nothing held it) or superseded at once leaves its parts as they are
+                std::erase_if(m_modelReloads, [this](const auto& entry) { return !entry.second.requested.slot() && !m_cache.inFlight(entry.first); });
+                return;
+            }
+            for (const auto& asset : reloaded)
+            {
+                noteReloaded(result, asset.id, asset.assetType);
+                if (asset.assetType == assets::AssetTypeName<assets::Model>::value && m_modelReloads.contains(asset.id))
+                    reloadParts(asset.id, result);
+            }
+            // A new slot of the model, which no user held: only its parts are reloaded
+            for (const auto id : requested)
+                reloadParts(id, result);
+        }
+    }
+
+    // Adds a reloaded slot of 'id' as 'assetType' to 'result': a mesh, material or model asks for a resync.
+    static auto noteReloaded(ReloadResult& result, AssetId id, std::string_view assetType) -> void
+    {
+        if (!std::ranges::contains(result.reloaded, id))
+            result.reloaded.push_back(id);
+        result.resync = result.resync || assetType == assets::AssetTypeName<assets::StaticMesh>::value || assetType == assets::Material::assetType || assetType == assets::Model::assetType;
+    }
+
+    // The parts of the model file 'id', whose model's reload published: the parts its upload filled have their new
+    // contents (new parts join the database), and a mesh's collision mesh reads the file again. The GPU parts it did not
+    // fill fall back at once, quietly when the whole model failed, which was logged; a skeleton, a clip and a collision
+    // mesh load from the import on their own, in the background.
+    auto reloadParts(AssetId id, ReloadResult& result) -> void
+    {
+        auto reload = std::move(m_modelReloads.extract(id).mapped());
+        const auto model = m_cache.find<assets::Model>(id);
+        const bool modelFailed = model && model->state() == AssetState::Failed;
+        if (modelFailed)
+            reload.filled.clear(); // A failed upload fills no part: what an earlier one filled is not this one's
+        m_filledParts = &reload.filled;
+        for (const auto part : reload.parts)
+        {
+            if (reload.filled.contains(part))
+            {
+                noteReloaded(result, part, assets::AssetTypeName<assets::StaticMesh>::value);
             }
             else
             {
-                reloadId(part, !modelFailed);
+                (void)m_cache.reload<assets::Texture>(part, !modelFailed);
+                (void)m_cache.reload<assets::Material>(part, !modelFailed);
+                (void)m_cache.reload<assets::StaticMesh>(part, !modelFailed);
             }
+            (void)m_cache.requestReload<assets::CollisionMesh>(part, !modelFailed);
+            (void)m_cache.requestReload<assets::Skeleton>(part, !modelFailed);
+            (void)m_cache.requestReload<assets::AnimationClip>(part, !modelFailed);
         }
         m_filledParts = nullptr;
     }
@@ -909,11 +985,12 @@ private:
                 return std::unexpected{ std::move(added.error()) };
         }
 
-        // While a reload runs, it learns which parts the new load has; the skeletons and clips reload on their own
-        if (m_filledParts)
+        // While a reload of the file runs, it learns which parts the new load has; the skeletons and clips reload on their own
+        if (const auto reload = m_modelReloads.find(entry.id); reload != m_modelReloads.end())
         {
+            reload->second.filled.clear();
             for (std::size_t i = 0; i < filledCount; ++i)
-                m_filledParts->insert(parts[i].second);
+                reload->second.filled.insert(parts[i].second);
         }
         for (std::size_t i = 0; i < model.textures.size(); ++i)
             m_cache.fill<assets::Texture>(textureIds[i], model.textures[i].texture);
@@ -951,9 +1028,19 @@ private:
     std::optional<PendingWalk> m_walk;
     AssetRef<assets::Environment> m_defaultEnvironment;
     std::shared_ptr<assets::Material> m_fallbackMaterial;
-    const reflect::TypeRegistry* m_types{ nullptr };       // While loadScene runs: the types its scenes are read against
-    std::unordered_set<AssetId>* m_filledParts{ nullptr }; // While reload reloads a model file: the parts its load filled
-    AssetCache m_cache;                                    // Last, so it goes first: it waits for its jobs, which read the store
+    const reflect::TypeRegistry* m_types{ nullptr }; // While loadScene runs: the types its scenes are read against
+    // A model file's reload in flight (reloadFile): its parts in the database when it began, the parts its model's upload
+    // filled (registerParts), and the request of its model if it had none loaded
+    struct ModelReload
+    {
+        std::vector<AssetId> parts;
+        std::unordered_set<AssetId> filled;
+        AssetRef<assets::Model> requested;
+    };
+    std::unordered_map<AssetId, ModelReload> m_modelReloads; // By the model file's ID, until its parts reloaded
+    std::unordered_set<AssetId>* m_filledParts{ nullptr };   // While reloadParts runs: the parts the model's load filled
+    ReloadResult m_reloaded;                                 // The reloads that published since the last takeReloaded
+    AssetCache m_cache;                                      // Last, so it goes first: it waits for its jobs, which read the store
 };
 
 auto describe(const AssetLibraryError& error) -> std::string
@@ -1150,6 +1237,16 @@ auto AssetLibrary::reload(const assets::SourceChanges& changes) -> ReloadResult
 auto AssetLibrary::update() -> void
 {
     m_impl->update();
+}
+
+auto AssetLibrary::waitForAssets() -> void
+{
+    m_impl->waitForAssets();
+}
+
+auto AssetLibrary::takeReloaded() -> ReloadResult
+{
+    return m_impl->takeReloaded();
 }
 
 auto AssetLibrary::takeReadied() -> ReloadResult

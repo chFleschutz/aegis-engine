@@ -1691,7 +1691,7 @@ TEST_SUITE("AssetLibrary::request")
         CHECK(clip.state() == AssetState::Ready);
     }
 
-    TEST_CASE("a hot reload of a requested asset waits for its job, then reloads it")
+    TEST_CASE("a hot reload of a requested asset publishes after its request, with the new contents")
     {
         TempProject project;
         writeLevel(project);
@@ -1706,10 +1706,108 @@ TEST_SUITE("AssetLibrary::request")
         const auto changes = library.rescan();
         REQUIRE(changes);
         const auto reloaded = library.reload(*changes);
-        CHECK(reloaded.reloaded == std::vector<AssetId>{ *tone });
+        CHECK(reloaded.reloaded.empty()); // In the background, behind the request
+        CHECK(library.jobsInFlight() == 2);
+        CHECK(clip.state() == AssetState::Pending);
+
+        library.waitForAssets();
         CHECK(library.jobsInFlight() == 0);
         // The reload read the new contents, whatever the job read
         CHECK(clip.state() == AssetState::Failed);
+        CHECK(library.takeReloaded().reloaded == std::vector<AssetId>{ *tone });
+    }
+
+    TEST_CASE("with a job system a hot reload returns at once, and the old contents stay until an update publishes it")
+    {
+        TempProject project;
+        writeLevel(project);
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto tone = library.find("sounds/tone.wav");
+        REQUIRE(tone);
+        const auto clip = library.loadAudioClip(*tone);
+        REQUIRE(clip.state() == AssetState::Ready);
+
+        project.write("sounds/tone.wav", "not audio");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(reloaded.reloaded.empty());
+        CHECK(library.jobsInFlight() == 1);
+        CHECK(clip.state() == AssetState::Ready);
+        CHECK(clip->frames == 4410);
+        CHECK(library.takeReloaded().reloaded.empty());
+
+        // Updates, as frames do
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+        while (library.jobsInFlight() != 0 && std::chrono::steady_clock::now() < deadline)
+        {
+            library.update();
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK(clip.state() == AssetState::Failed);
+        CHECK(library.takeReloaded().reloaded == std::vector<AssetId>{ *tone });
+        CHECK(library.takeReloaded().reloaded.empty());
+        CHECK(library.takeReadied().reloaded.empty()); // It never left Ready
+    }
+
+    TEST_CASE("a source removed while its reload runs falls back at once, and the reload publishes nothing")
+    {
+        TempProject project;
+        writeLevel(project);
+        project.write("sounds/second.wav", toneWav());
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto second = library.find("sounds/second.wav");
+        REQUIRE(second);
+        const auto clip = library.loadAudioClip(*second);
+        REQUIRE(clip.state() == AssetState::Ready);
+
+        project.write("sounds/second.wav", toneWav());
+        auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(library.reload(*changes).reloaded.empty());
+        CHECK(library.jobsInFlight() == 1);
+
+        // On Windows the reload's job may still read the file: retried until it lets go (nothing publishes meanwhile)
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 10 };
+        std::error_code removed;
+        while (!std::filesystem::remove(project.content() / "sounds/second.wav", removed) && removed && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        REQUIRE(!removed);
+        std::filesystem::remove(project.content() / "sounds/second.wav.meta");
+        changes = library.rescan();
+        REQUIRE(changes);
+        REQUIRE(changes->gone == std::vector<AssetId>{ *second });
+        CHECK(library.reload(*changes).reloaded == std::vector<AssetId>{ *second });
+        CHECK(clip.state() == AssetState::Failed);
+
+        library.waitForAssets();
+        CHECK(clip.state() == AssetState::Failed);
+        CHECK(library.takeReloaded().reloaded.empty());
+    }
+
+    TEST_CASE("a collision mesh of a model file reloads in the background")
+    {
+        TempProject project;
+        project.writeCube();
+        core::JobSystem jobs{ { .threads = 2 } };
+        auto library = project.library(&jobs);
+        const auto mesh = library.load<assets::CollisionMesh>(cubeMeshId);
+        REQUIRE(mesh.state() == AssetState::Ready);
+        REQUIRE(mesh->indices.size() == 36);
+
+        project.write("models/cube.obj", "o cube\nv 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n");
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        CHECK(library.reload(*changes).reloaded.empty());
+        CHECK(mesh->indices.size() == 36);
+
+        library.waitForAssets();
+        CHECK(mesh->indices.size() == 3);
+        const auto reloaded = library.takeReloaded();
+        CHECK(reloaded.reloaded == std::vector<AssetId>{ cubeMeshId });
+        CHECK_FALSE(reloaded.resync);
     }
 }
 

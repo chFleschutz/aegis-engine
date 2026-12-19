@@ -103,11 +103,19 @@ struct AssetLoader
     std::function<std::expected<void, std::string>(T& loaded, std::shared_ptr<T> fresh)> update;
 };
 
-/// @brief A slot that left Pending after its users got it (AssetCache::takeReadied).
+/// @brief A slot that left Pending after its users got it (AssetCache::takeReadied), or that a reload gave new contents
+///        (AssetCache::takeReloaded).
 struct ReadiedAsset
 {
     assets::AssetId id;
     std::string_view assetType; // assets::AssetTypeName<T>::value of the slot's type
+};
+
+/// @brief What AssetCache::requestReload did with the slots of an ID, by the names of their asset types.
+struct ReloadRequest
+{
+    std::vector<std::string_view> reloaded;  // Reloaded at once, as AssetCache::reload does
+    std::vector<std::string_view> requested; // Reloading in the background, until an update publishes them
 };
 
 /// @brief The loaded assets of every asset type, one slot per type and ID, and the asset loader of each type, by
@@ -127,6 +135,9 @@ struct ReadiedAsset
 /// step starts a job that does the CPU work on a worker; update() publishes the finished jobs at the frame's safe
 /// point. A load is a request that finishes at once: it runs the same steps, its job on the calling thread. A load of
 /// an ID whose job is in flight waits for that job and publishes it at once.
+///
+/// A reload in the background (requestReload) is a request of a slot that is ready or failed: the slot keeps what it
+/// holds until update() publishes the reload, which gives it the new contents as a reload at once (reload) does.
 ///
 /// Slots are strong: a loaded asset stays until collect() erases the slots nothing outside the cache holds (a scene
 /// switch calls it), and loading a collected ID again loads it anew under the same ID.
@@ -161,7 +172,7 @@ public:
         if (auto taken = claimName(assets::AssetTypeName<T>::value, typeid(T*), entry.loader != nullptr); !taken)
             return std::unexpected{ std::move(taken.error()) };
         entry.loader = std::make_shared<const AssetLoader<T>>(std::move(loader));
-        entry.reload = [](AssetCache& cache, assets::AssetId id, bool log) { return cache.reloadAs<T>(id, log); };
+        entry.reload = [](AssetCache& cache, assets::AssetId id, bool log, bool background) { return cache.reloadAs<T>(id, log, background); };
         return {};
     }
 
@@ -172,6 +183,10 @@ public:
     {
         (void)typeEntry<T>();
     }
+
+    /// @brief Whether a load in flight fills a slot of 'id', of any asset type (its own, or a part it fills), a reload
+    ///        in the background included.
+    [[nodiscard]] auto inFlight(assets::AssetId id) const -> bool { return m_queue.fills(id); }
 
     /// @brief Whether any asset type has a slot of 'id' that is ready or failed, or a load in flight fills a slot of
     ///        'id' (its own, or a part it fills): what a reload of it would touch.
@@ -189,25 +204,13 @@ public:
     ///        and gives that slot the new contents: the new object, or the loaded one updated by the loader's update
     ///        hook. A failed load gives the slot the loader's fallback (or, with an update hook, updates the loaded object
     ///        to it) and logs it, like a first load (unless 'logFailures' is false: a part whose owner's failure was
-    ///        logged). A job of 'id' in flight is waited for and published first. A type whose loader is not ready, or a
-    ///        pending slot that no job fills, is skipped.
+    ///        logged). A job of 'id' in flight is waited for and published first; a reload of it in the background
+    ///        (requestReload) is superseded: it publishes nothing. A type whose loader is not ready, or a pending slot
+    ///        that no job fills, is skipped. The hook setBeforeReload gave runs first. takeReloaded reports the slots.
     /// @return The names of the asset types it reloaded 'id' as.
     auto reload(assets::AssetId id, bool logFailures = true) -> std::vector<std::string_view>
     {
-        std::vector<std::string_view> reloaded;
-        // A copy: a loader may load assets of a type that has no entry yet, which adds one
-        std::vector<std::pair<std::string_view, std::function<bool(AssetCache&, assets::AssetId, bool)>>> types;
-        for (const auto& [index, entry] : m_types)
-        {
-            if (entry.reload)
-                types.emplace_back(entry.name, entry.reload);
-        }
-        for (const auto& [name, reloadAs] : types)
-        {
-            if (reloadAs(*this, id, logFailures))
-                reloaded.push_back(name);
-        }
-        return reloaded;
+        return reloadTypes(id, logFailures, false).reloaded;
     }
 
     /// @brief reload of 'id' as the type T only.
@@ -215,8 +218,45 @@ public:
     template<Asset T>
     auto reload(assets::AssetId id, bool logFailures = true) -> bool
     {
-        return reloadAs<T>(id, logFailures);
+        return reloadAs<T>(id, logFailures, false) == Reload::Done;
     }
+
+    /// @brief reload in the background: for each asset type whose loader has a prepare step, with a job system, it
+    ///        returns at once, and the reload is a request of the slot (see request) that keeps it as it is, ready or
+    ///        failed, until update() publishes it: that gives the slot its new contents as reload does, the parts its
+    ///        upload fills included, and takeReloaded then reports it. The prepare step runs here; a failure of it
+    ///        publishes in the same order. A newer reload of the slot, or one at once, supersedes it: it publishes
+    ///        nothing and is dropped once its job is done. A reload of a pending slot that a request in flight fills
+    ///        publishes after that request; another pending slot is skipped. It is dropped as a request is once nothing
+    ///        outside the cache holds its slot, its asset or the parts it reloads. The other types reload at once
+    ///        (reload).
+    auto requestReload(assets::AssetId id, bool logFailures = true) -> ReloadRequest
+    {
+        return reloadTypes(id, logFailures, true);
+    }
+
+    /// @brief requestReload of 'id' as the type T only.
+    /// @return Whether it reloaded it or requested its reload: false if T has no slot of 'id', or a pending one no
+    ///         request fills, or its loader is not ready.
+    template<Asset T>
+    auto requestReload(assets::AssetId id, bool logFailures = true) -> bool
+    {
+        return reloadAs<T>(id, logFailures, true) != Reload::Skipped;
+    }
+
+    /// @brief The slots that a reload gave new contents (or its fallback) since the last call, in that order: at once
+    ///        (reload) or as update() published it (requestReload). An ID reloaded as two types is listed for each.
+    auto takeReloaded() -> std::vector<ReadiedAsset>
+    {
+        m_mainThread.assertSameThread();
+        return std::exchange(m_reloaded, {});
+    }
+
+    /// @brief What runs before a reload gives a loaded slot its new contents: no frame may still draw what is swapped
+    ///        out (the device idles). It runs once until the end of the next update() (or waitForAll), then again
+    ///        before the next reload, so an update that publishes many reloads runs it once. A host that draws frames
+    ///        calls update() once per frame, or reloads after the first between frames skip it.
+    auto setBeforeReload(std::function<void()> hook) -> void { m_beforeReload = std::move(hook); }
 
     /// @brief Whether the type T has a loader.
     template<Asset T>
@@ -264,7 +304,7 @@ public:
             return loadStep<T>(id, *loader);
         // Before its job runs here, so they load on the workers meanwhile
         auto early = requestEarly(job->early);
-        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true, false);
         pending->early = std::move(early);
         m_queue.push(pending);
         m_queue.finish(pending);
@@ -298,7 +338,7 @@ public:
             return loadStep<T>(id, *loader);
         }
         const auto early = std::move(job->early);
-        const auto pending = pendingLoad<T>(id, loader, std::move(*job), false);
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), false, false);
         m_queue.push(pending);
         pending->early = requestEarly(early); // Behind it in the queue
         return assets::AssetRef<T>{ id, slotOf<T>(id) };
@@ -308,7 +348,8 @@ public:
     ///        once the assets their uploads wait for (AssetUpload::request) have published and their uploads are ready
     ///        (AssetUpload::ready); it goes on with the rest meanwhile. A finished job whose slots
     ///        nothing outside the cache holds any more is dropped instead: it uploads nothing and its pending slots are
-    ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied.
+    ///        erased, so a later request starts a fresh load. The published slots are reported by takeReadied, the
+    ///        published reloads (requestReload) by takeReloaded; a superseded reload is dropped once its job is done.
     ///
     ///        A queued request nothing outside the cache holds is dropped before its job ran. Once the update is through, it
     ///        starts the queued requests' jobs while there is room among the loads in flight.
@@ -323,7 +364,7 @@ public:
     /// @brief Runs update() until no job is in flight, helping run the jobs meanwhile.
     auto waitForAll() -> void;
 
-    /// @brief How many requested loads have not published yet, queued ones included.
+    /// @brief How many requested loads have not published yet, queued ones and reloads included.
     [[nodiscard]] auto jobsInFlight() const -> std::size_t { return m_queue.size(); }
 
     /// @brief How many requests may run their jobs or wait to upload at once (see the constructor).
@@ -439,14 +480,23 @@ public:
     }
 
 private:
+    // What reloadAs did with a slot.
+    enum class Reload
+    {
+        Skipped,   // Nothing: no slot, a pending one no request fills, or a loader that cannot run
+        Done,      // Reloaded at once
+        Requested, // Reloading in the background
+    };
+
     struct TypeEntry
     {
         std::shared_ptr<const void> loader;                                        // An AssetLoader<T>, or null
         std::unordered_map<assets::AssetId, std::shared_ptr<void>> slots;          // AssetSlot<T>s
         std::string_view name;                                                     // assets::AssetTypeName<T>::value
-        std::function<bool(AssetCache&, assets::AssetId, bool)> reload;            // reloadAs<T>, once T has a loader
+        std::function<Reload(AssetCache&, assets::AssetId, bool, bool)> reload;    // reloadAs<T>, once T has a loader
         bool (*pending)(const void* slot){ nullptr };                              // Whether an AssetSlot<T> is pending
         bool (*valueHeld)(const void* slot){ nullptr };                            // Whether a ready AssetSlot<T>'s asset has other owners
+        bool (*valueShared)(const void* slot){ nullptr };                          // Whether an AssetSlot<T>'s asset, of any state, has
         std::shared_ptr<void> (*load)(AssetCache&, assets::AssetId){ nullptr };    // load<T>, giving its slot
         std::shared_ptr<void> (*request)(AssetCache&, assets::AssetId){ nullptr }; // request<T>, giving its slot
         // Fails the slot of an ID with the loader's fallback, logging it if the loader does
@@ -488,7 +538,7 @@ private:
     auto loadStep(assets::AssetId id, const AssetLoader<T>& loader) -> assets::AssetRef<T>
     {
         if (!loader.load)
-            return failLoad<T>(id, loader, "its loader's prepare step gives no work for it, and the loader has no load step");
+            return failLoad<T>(id, loader, std::string{ noLoadStep });
         auto loaded = loader.load(id);
         if (!loaded)
             return failLoad<T>(id, loader, std::move(loaded.error()));
@@ -516,11 +566,11 @@ private:
         if (!job->run && !job->upload)
         {
             if (!loader->load)
-                return std::unexpected{ std::string{ "its loader's prepare step gives no work for it, and the loader has no load step" } };
+                return std::unexpected{ std::string{ noLoadStep } };
             return loader->load(id);
         }
         auto early = requestEarly(job->early);
-        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true);
+        const auto pending = pendingLoad<T>(id, loader, std::move(*job), true, false);
         pending->early = std::move(early);
         m_queue.settle(*pending);
         auto loaded = pending->upload();
@@ -530,15 +580,17 @@ private:
 
     // A load of 'id' as a T on its slot, Pending if it is new: its job Queued for a request (the queue starts it), or
     // run on the calling thread ('here') for a load, or its upload at once (AssetJob::upload). A request or a load puts
-    // it in the queue.
+    // it in the queue. A 'reload' (requestReload) publishes into the slot as it is, and also holds the slots of the fills
+    // that are not pending (a model's loaded parts), which keep it wanted.
     template<Asset T>
-    auto pendingLoad(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job, bool here)
+    auto pendingLoad(assets::AssetId id, std::shared_ptr<const AssetLoader<T>> loader, AssetJob<T> job, bool here, bool reload)
         -> std::shared_ptr<TypedPendingLoad<T>>
     {
         const auto slot = slotOf<T>(id);
         const auto result = std::make_shared<typename TypedPendingLoad<T>::Result>();
         auto load = std::make_shared<TypedPendingLoad<T>>(std::move(loader), result);
         load->asset = TypedAssetId::of<T>(id);
+        load->reload = reload;
         load->held.push_back(slot);
         for (const auto& fill : job.fills)
         {
@@ -546,6 +598,10 @@ private:
             {
                 load->fills.push_back(fill);
                 load->held.push_back(std::move(filled));
+            }
+            else if (auto loaded = reload && !filled ? anySlot(fill) : nullptr)
+            {
+                load->held.push_back(std::move(loaded));
             }
         }
         assert((!job.run || !job.upload) && "An asset job has a run step or an upload, not both");
@@ -587,6 +643,7 @@ private:
             const auto* typed = static_cast<const assets::AssetSlot<T>*>(slot);
             return typed->state == assets::AssetState::Ready && typed->value.use_count() > 1;
         };
+        entry.valueShared = [](const void* slot) { return static_cast<const assets::AssetSlot<T>*>(slot)->value.use_count() > 1; };
         entry.load = [](AssetCache& cache, assets::AssetId id) -> std::shared_ptr<void> { return cache.load<T>(id).slot(); };
         entry.request = [](AssetCache& cache, assets::AssetId id) -> std::shared_ptr<void> { return cache.request<T>(id).slot(); };
         entry.fail = [](AssetCache& cache, assets::AssetId id, std::string message, bool log) {
@@ -597,38 +654,110 @@ private:
         return entry;
     }
 
-    // Reloads the slot of 'id' as a T, if it has one that is not pending and T's loader can run; false otherwise.
+    // reloadAs of 'id' for every asset type that has a loader: at once, or with 'background' as requestReload.
+    auto reloadTypes(assets::AssetId id, bool log, bool background) -> ReloadRequest
+    {
+        ReloadRequest request;
+        // A copy: a loader may load assets of a type that has no entry yet, which adds one
+        std::vector<std::pair<std::string_view, std::function<Reload(AssetCache&, assets::AssetId, bool, bool)>>> types;
+        for (const auto& [index, entry] : m_types)
+        {
+            if (entry.reload)
+                types.emplace_back(entry.name, entry.reload);
+        }
+        for (const auto& [name, reloadAs] : types)
+        {
+            const auto done = reloadAs(*this, id, log, background);
+            if (done == Reload::Done)
+                request.reloaded.push_back(name);
+            else if (done == Reload::Requested)
+                request.requested.push_back(name);
+        }
+        return request;
+    }
+
+    // Reloads the slot of 'id' as a T, if it has one that is not pending and T's loader can run: at once, or with
+    // 'background', a job system and a prepare step, as a request that publishes into it (requestReload). A pending slot
+    // is reloaded only in the background, behind the request that fills it.
     template<Asset T>
-    auto reloadAs(assets::AssetId id, bool log) -> bool
+    auto reloadAs(assets::AssetId id, bool log, bool background) -> Reload
     {
         m_mainThread.assertSameThread();
-        if (auto pending = m_queue.filler(TypedAssetId::of<T>(id)))
-            m_queue.finish(pending);
+        const auto asset = TypedAssetId::of<T>(id);
         auto& type = typeEntry<T>();
+        const auto loader = std::static_pointer_cast<const AssetLoader<T>>(type.loader);
+        const bool queued = background && m_queue.jobs() && loader && loader->prepare;
+        if (!queued)
+        {
+            if (auto pending = m_queue.filler(asset))
+                m_queue.finish(pending);
+        }
         const auto found = type.slots.find(id);
         if (found == type.slots.end())
-            return false;
+            return Reload::Skipped;
         const auto slot = std::static_pointer_cast<assets::AssetSlot<T>>(found->second);
-        const auto loader = std::static_pointer_cast<const AssetLoader<T>>(type.loader);
-        if (slot->state == assets::AssetState::Pending || !loader || (!loader->load && !loader->prepare) || (loader->ready && !loader->ready()))
-            return false;
+        if (!loader || (!loader->load && !loader->prepare) || (loader->ready && !loader->ready()))
+            return Reload::Skipped;
+        if (slot->state == assets::AssetState::Pending && !(queued && m_queue.filler(asset)))
+            return Reload::Skipped;
+        // This one gives the slot its contents, whatever an older one in flight read
+        m_queue.supersede(asset);
         const log::SubjectScope subject{ log::Subject::asset(id.value) };
-        const Loading loading{ *this, TypedAssetId::of<T>(id) };
 
+        if (queued)
+        {
+            auto job = loader->prepare(id);
+            if (!job)
+            {
+                // Published in order, as a job that failed
+                job = AssetJob<T>{ .upload = AssetUpload<T>{ .upload = [error = std::move(job.error())]() -> Loaded<T> { return std::unexpected{ error }; } } };
+            }
+            if (job->run || job->upload)
+            {
+                const auto early = std::move(job->early);
+                const auto pending = pendingLoad<T>(id, loader, std::move(*job), false, true);
+                pending->quiet = !log;
+                m_queue.push(pending);
+                pending->early = requestEarly(early); // Behind it in the queue
+                return Reload::Requested;
+            }
+            // No work: its load step, at once, after the request ahead of it publishes (which would overwrite it)
+            if (auto ahead = m_queue.filler(asset))
+                m_queue.finish(ahead);
+            beforeReload();
+            const Loading loading{ *this, asset };
+            applyReload<T>(id, slot, *loader, loader->load ? loader->load(id) : Loaded<T>{ std::unexpected{ std::string{ noLoadStep } } }, log);
+            return Reload::Done;
+        }
+        beforeReload();
+        const Loading loading{ *this, asset };
+        applyReload<T>(id, slot, *loader, loadContents<T>(id, loader), log);
+        return Reload::Done;
+    }
+
+    // Gives the slot of 'id' as a T its new contents 'loaded' from a reload, or its fallback if that failed (logged if
+    // 'log' and the loader logs failures), and records it for takeReloaded: the new object, or the loaded one updated
+    // in place by the loader's update hook.
+    template<Asset T>
+    auto applyReload(assets::AssetId id, const std::shared_ptr<assets::AssetSlot<T>>& slot, const AssetLoader<T>& loader, Loaded<T> loaded, bool log) -> void
+    {
+        m_reloaded.push_back({ id, assets::AssetTypeName<T>::value });
+        // A slot that a request in flight left pending (a reload behind it that publishes first) leaves Pending now
+        if (slot->state == assets::AssetState::Pending)
+            recordReadied<T>(id);
         // Only an object of this ID's own is updated in place, never the fallback a failed first load shares
-        bool inPlace = loader->update && slot->value;
-        if (inPlace && slot->state == assets::AssetState::Failed && loader->fallback)
-            inPlace = loader->fallback(id) != slot->value;
-        auto loaded = loadContents<T>(id, loader);
+        bool inPlace = loader.update && slot->value;
+        if (inPlace && slot->state == assets::AssetState::Failed && loader.fallback)
+            inPlace = loader.fallback(id) != slot->value;
         if (loaded)
         {
             if (inPlace)
             {
-                if (auto updated = loader->update(*slot->value, *loaded); updated)
+                if (auto updated = loader.update(*slot->value, *loaded); updated)
                 {
                     slot->state = assets::AssetState::Ready;
                     slot->message.clear();
-                    return true;
+                    return;
                 }
                 else
                 {
@@ -638,23 +767,29 @@ private:
             slot->state = assets::AssetState::Ready;
             slot->value = std::move(*loaded);
             slot->message.clear();
-            return true;
+            return;
         }
 
-        if (log && loader->logFailures)
-            logFailure(assets::AssetTypeName<T>::value, id, loaded.error(), inPlace || loader->fallback);
+        if (log && loader.logFailures)
+            logFailure(assets::AssetTypeName<T>::value, id, loaded.error(), inPlace || loader.fallback);
         if (inPlace)
         {
-            if (auto updated = loader->update(*slot->value, nullptr); !updated)
+            if (auto updated = loader.update(*slot->value, nullptr); !updated)
                 logReloadFailure(assets::AssetTypeName<T>::value, id, updated.error());
         }
         else
         {
-            slot->value = loader->fallback ? loader->fallback(id) : nullptr;
+            slot->value = loader.fallback ? loader.fallback(id) : nullptr;
         }
         slot->state = assets::AssetState::Failed;
         slot->message = std::move(loaded.error());
-        return true;
+    }
+
+    // Runs the hook of setBeforeReload, once until the end of the next update.
+    auto beforeReload() -> void
+    {
+        if (m_beforeReload && !std::exchange(m_reloadPrepared, true))
+            m_beforeReload();
     }
 
     // Records that the slot of 'id' as a T leaves Pending, if it has one that is pending (reserved) and the load running
@@ -712,9 +847,13 @@ private:
     // Requests the assets of AssetJob::early, as their types' requests; their slots, which the load holds. A type the
     // cache never saw is left out.
     auto requestEarly(std::span<const TypedAssetId> early) -> std::vector<std::shared_ptr<void>>;
+    // The slot 'asset', whatever its state, or null if it has none.
+    [[nodiscard]] auto anySlot(const TypedAssetId& asset) const -> std::shared_ptr<void>;
     // Records 'name' as the asset type name of 'type', unless another type has it or 'type' has a loader already.
     auto claimName(std::string_view name, std::type_index type, bool hasLoader) -> std::expected<void, AssetLibraryError>;
     static void logFailure(std::string_view assetType, assets::AssetId id, const std::string& message, bool fallback);
+    // Why a load of a loader whose prepare step gives no work fails without a load step.
+    static constexpr std::string_view noLoadStep{ "its loader's prepare step gives no work for it, and the loader has no load step" };
     // An update hook that failed: the slot's users keep what they had.
     static void logReloadFailure(std::string_view assetType, assets::AssetId id, const std::string& message);
 
@@ -723,6 +862,9 @@ private:
     std::vector<TypedAssetId> m_loading;                         // The loads and reloads running on this thread (Loading)
     std::unordered_set<const void*> m_loadCreated;               // The slots created while one ran (Loading)
     std::vector<ReadiedAsset> m_readied;                         // Since the last takeReadied
+    std::vector<ReadiedAsset> m_reloaded;                        // Since the last takeReloaded
+    std::function<void()> m_beforeReload;                        // setBeforeReload's hook, or empty
+    bool m_reloadPrepared{ false };                              // The hook ran, and update() has not ended since
     core::ThreadCheck m_mainThread;                              // The thread that created the cache
     // The requests in flight; null jobs: a request loads. Last, so it goes first: it waits for the jobs still running.
     LoadQueue m_queue;
@@ -779,6 +921,15 @@ public:
 
     [[nodiscard]] auto publish(AssetCache& cache) -> std::optional<std::string> override
     {
+        if (reload)
+        {
+            // Into the slot it reloads, whatever the cache's table holds now
+            cache.beforeReload();
+            auto loaded = upload();
+            auto failure = loaded ? std::nullopt : std::optional{ loaded.error() };
+            cache.applyReload<T>(asset.id, std::static_pointer_cast<assets::AssetSlot<T>>(held.front()), *m_loader, std::move(loaded), !quiet);
+            return failure;
+        }
         auto loaded = upload();
         if (loaded)
         {

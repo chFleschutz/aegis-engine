@@ -664,13 +664,14 @@ slot; a **request** returns at once and the asset is **published** into its slot
   - *Loads (#781):* `load<T>` of a type whose loader has `prepare` runs a request's steps at once: the prepare step,
     its early requests, its job's `run` on the calling thread (never behind other requests' jobs), the `request` step, whose assets it
     finishes first (a material file's textures, a model's external textures), then the upload with no budget. A
-    reload (`AssetCache::reload`) runs the same steps and gives the slot it had the new contents. Neither reports
+    reload at once (`AssetCache::reload`) runs the same steps and gives the slot it had the new contents. Neither reports
     what it made to `takeReadied`: no user saw it pending. A part an upload leaves pending that nothing outside the
     cache holds is erased instead of failed, so a load or reload of a model leaves no slot for a part its import lacks.
     `AssetLoader::load` stays for what a prepare step gives no work for (scene files) and for types without one.
   - *Waiting:* `load<T>` of an ID whose job is in flight waits for it and publishes it at once, out of order, so
-    callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it does the same,
-    then reloads; a queued one runs its job on the calling thread, never waiting for room, and the queued requests a
+    callers that need the asset now (`applyMaterialFile`, the tests) are unchanged; a hot reload of it publishes after
+    it (a reload at once waits for it, then reloads), and a load of an ID whose reload is in flight returns its slot as
+    it is; a queued one runs its job on the calling thread, never waiting for room, and the queued requests a
     load's upload waits for start on the workers past the limit. `waitForAssets()` runs `update()` until no request
     is in flight, queued ones included. `Engine::loadScene` returns once the entities exist (#597), so a window draws
     while the assets arrive; a headless run (the launcher's, `aegis-test`) waits for its startup scene in
@@ -687,7 +688,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   missing sidecars, reads only the files whose stamps changed, and drops a walk that began before one of the
   database's own writes, `addFile` or new parts, by its generation; the walk begins again). The editor gives the
   changes to `AssetLibrary::reload`, which loads each changed source's loaded assets again through
-  their loaders (`AssetCache::reload`) into the slots they had, so every `AssetRef` sees the new contents. A
+  their loaders into the slots they had, so every `AssetRef` sees the new contents. A
   texture keeps its object and bindless descriptor (the loader's `update` hook, `Texture::adopt`), so materials
   need no update; a mesh or material gets a new object, and the editor has the worlds read their static sets
   again (`ReloadResult::resync`). A model's loaded parts get the new import's parts by key; a part it lost, a
@@ -696,9 +697,28 @@ slot; a **request** returns at once and the asset is **published** into its slot
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
-  (placed scenes are not updated entity by entity). The import stalls the frame for a large glTF: a reload loads
-  synchronously.
-  `aegis-test --hot-reload` checks it on a temporary project.
+  (placed scenes are not updated entity by entity).
+  - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot
+    (`AssetCache::requestReload`): its prepare step runs at once, its job on a worker, and `update()` publishes it at
+    the safe point through the same upload budget, so saving a large glTF or a texture no longer stalls the frame. Its
+    slot stays as it was, ready or failed, never Pending, so the old contents keep drawing until then; publishing gives
+    it the new contents as a reload at once does (`update` hook, new object or fallback), and the device idles once per
+    `update()` that publishes reloads (`setBeforeReload`, `Gpu::beforeReload`; again when a model's reload leaves
+    loaded parts to fall back after the update). A reload is a request in flight: it
+    publishes in request order, counts toward the loads in flight, shows in the editor's "Loading N assets", and is
+    dropped once nothing outside the cache holds its slot, its object or (a model's) its loaded parts. A newer reload
+    of a slot supersedes one in flight, which publishes nothing once its job is done, so two quick saves publish only
+    the second; a reload of a slot whose first request is in flight publishes after it. A model file's parts are
+    handled once its model's reload publishes (`reloadParts`): the parts its upload filled (`registerParts` records
+    them by the model's ID) are reported, the GPU parts it lacks fall back at once, and a part's skeleton, clip or
+    collision mesh reloads in the background on its own; a model whose slot was collected while parts of it are loaded
+    is requested instead, and its upload fills them. `reload` returns what changed at once: the IDs that left the
+    database (`SourceChanges::gone`), which fall back and supersede a reload in flight, and the types loaded without
+    `prepare` (scene files are not reloaded; a game's types). `AssetLibrary::takeReloaded` gives what published since,
+    apart from `takeReadied` (a reloaded slot never left Ready); the editor takes it every frame (`pollAssets`), one
+    frame after the safe point that published it, so its static instances draw the old mesh object for that frame.
+    `waitForAssets()` waits for the reloads too.
+  `aegis-test --hot-reload` checks it on a temporary project, waiting for the reloads (`Engine::waitForAssets`).
 - **Testing it:** `AssetLibrary::create(store)` makes a library with no device, on the development store
   (`openProjectStore(sources, &assets::importer())`) or another (the tests' `MemoryStore`): scene files, audio clips and a game's types load
   as usual, the GPU types fail with no fallback. `tests/asset_library/asset_library.test.cpp`

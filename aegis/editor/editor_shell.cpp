@@ -486,6 +486,10 @@ auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
 
 void EditorShell::pollAssets(FrameContext& frame)
 {
+    // The reloads run in the background; the last safe point published these
+    const auto published = frame.assets.takeReloaded();
+    applyReloaded(frame, published.resync, published.reloaded);
+
     // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
     const auto now = std::chrono::steady_clock::now();
     if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
@@ -511,7 +515,12 @@ void EditorShell::pollAssets(FrameContext& frame)
         return;
     m_context.assetsChanged();
     const auto reloaded = frame.assets.reload(*changes);
-    if (reloaded.resync)
+    applyReloaded(frame, reloaded.resync, reloaded.reloaded);
+}
+
+void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
+{
+    if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
         for (auto* world : { m_context.editWorld(), m_playWorld })
@@ -520,8 +529,10 @@ void EditorShell::pollAssets(FrameContext& frame)
                 world->registry().invalidateStatic();
         }
     }
-    reloadMaterialDocuments(frame, reloaded.reloaded);
-    reloadUiDocuments(frame, reloaded.reloaded);
+    if (reloaded.empty())
+        return;
+    reloadMaterialDocuments(frame, reloaded);
+    reloadUiDocuments(frame, reloaded);
 }
 
 void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)

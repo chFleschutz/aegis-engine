@@ -90,10 +90,14 @@ private:
     ///        (SceneDocument::save). A material that fails to save stops it, dropping the pending action.
     void save(FrameContext& frame);
     /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
-    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done reloads the loaded assets of
-    ///        the files that changed (AssetLibrary::reload), at the frame's safe point. A mesh or material that got a
-    ///        new object has the worlds read their static sets again.
+    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
+    ///        loaded assets of the files that changed (AssetLibrary::reload). Each frame it takes the reloads that
+    ///        published at the last safe point (AssetLibrary::takeReloaded), and with them what reload changed at once
+    ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
+    /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
+    ///        worlds read their static sets again, and the documents of reloaded material files and UI documents read them.
+    void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The Material panel's documents of the reloaded 'materials': one without unsaved edits reads its file
     ///        again; one with them keeps them, puts them back on the reloaded material and warns.
     void reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials);

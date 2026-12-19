@@ -27,16 +27,29 @@ auto AssetCache::requestEarly(std::span<const TypedAssetId> early) -> std::vecto
     return slots;
 }
 
+auto AssetCache::anySlot(const TypedAssetId& asset) const -> std::shared_ptr<void>
+{
+    const auto type = m_types.find(asset.type);
+    if (type == m_types.end())
+        return nullptr;
+    const auto slot = type->second.slots.find(asset.id);
+    return slot != type->second.slots.end() ? slot->second : nullptr;
+}
+
 auto AssetCache::update(const std::function<bool()>& withinBudget) -> std::size_t
 {
     m_mainThread.assertSameThread();
-    return m_queue.update(withinBudget);
+    const auto handled = m_queue.update(withinBudget);
+    // The next frame may draw what a later reload swaps out
+    m_reloadPrepared = false;
+    return handled;
 }
 
 auto AssetCache::waitForAll() -> void
 {
     m_mainThread.assertSameThread();
     m_queue.waitForAll();
+    m_reloadPrepared = false;
 }
 
 void AssetCache::logFailure(std::string_view assetType, assets::AssetId id, const std::string& message, bool fallback)
