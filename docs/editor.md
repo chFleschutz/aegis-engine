@@ -239,6 +239,23 @@ unless the shell renders another.
   entities, draw batches and instances, and the main view's drawn instances of its drawn, culled and occluded ones
   ("–" when it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an
   ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
+- **Show menu** ([#940]): the tool buttons' eye opens it, lit while any entry is on; its checkboxes are kept in the
+  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on) and Camera frusta (on), the last two
+  each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
+  (`render_passes::DebugLinePass`, [#935], one per view, which `EditorShell::buildGraph` adds): dimmed where the scene hides
+  it and drawn under the game's canvases. `Viewport::drawShapes` refills the lines every frame, after the panels
+  drew; there are none in the game view (play) or in UI mode.
+  - *Grid:* lines on the ground (Z = 0) around the point below the camera, out to 100 spacings, every tenth one
+    brighter, with the X and Y axes through the origin in their colors. The spacing is the power of ten that keeps the
+    camera between 10 and 100 spacings from the ground (`gridSpacing`), so it reads from close up, far away and below.
+  - *Culling bounds:* each selected entity's mesh's world bounding sphere (what culling tests), as three circles in
+    its own axes, the active one's strongest; a scene instance's root without a mesh draws none. The brackets stay
+    the selection mark.
+  - *Light ranges:* in the light's icon color, dimmer when not selected: a point light's range as a sphere, a spot
+    light's outer cone (its sides the range long) and its inner cone dimmer, a directional light's direction as a 2 m
+    arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
+  - *Camera frusta:* the near plane and the edges out to the far plane or 10 m, whichever is nearer, cut by a
+    rectangle there, at the viewport's aspect (the play view's).
 - **Canvases** ([#676]): the game's UI canvases draw on the viewport's image as on the window. The "Show UI" tool
   button (on at startup, not saved) hides them in edit mode, to edit the scene under them; play mode always shows
   them, so a play session shows what the game shows. While the game has the input, the reply's `gameCursor` maps
@@ -252,8 +269,8 @@ unless the shell renders another.
   (`StaticMesh::bounds()`), nearest hit, with Alt-click cycling through overlapping hits. Lights and
   cameras get screen-space icons drawn with the viewport draw list, and those are clickable too, each within
   its drawn radius. A light's icon takes the light's color; icons farther than 10 units shrink and fade, down
-  to 40% of the size and 35% of the opacity at 40 units, and the selected one draws on top. The toolbar's eye
-  button hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
+  to 40% of the size and 35% of the opacity at 40 units, and the selected one draws on top. The Show menu's
+  Icons hides them (hidden icons can't be clicked), remembered in the preferences. Corner brackets show what
   a click picks by, the projected bounding sphere or else the icon: accent around the selected entities (the
   active one's stronger), dim around the one under the cursor, which is picked again when the cursor moves with
   no button held. A sphere reaching behind the camera shows none. A GPU ID buffer is a later improvement (nice
@@ -526,9 +543,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 
 - A pivot choice for the gizmo of several entities (multi-selection and multi-edit are done).
 - Selection outline and GPU ID-buffer picking (exact, works for the GPU-driven path).
-- Grid and debug drawing (light ranges, camera frusta, bounds): `render_passes::DebugLinePass` ([#935]) draws a
-  `DebugLines` list of world-space segments onto a view's "Final", dimmed behind its geometry; the editor's use of it
-  is [#940].
+- Dragging a light's range or a spot light's cone by a handle; the grid on other planes or in an orthographic view;
+  the frusta of shadow views (the viewport's Show menu, [#940], draws the rest).
 - Render debug views (G-buffer channels, wireframe, overdraw), an orthographic editor camera and a view menu for them.
 - Asset thumbnails (textures directly; meshes and materials through an offscreen preview render).
 - "Extract material" ([#245]): a model's material moved into a material file, which the Material panel ([#141]) edits.
