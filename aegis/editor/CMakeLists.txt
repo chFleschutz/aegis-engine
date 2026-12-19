@@ -50,6 +50,7 @@ target_sources(
                 statistics.cppm
                 texture_preview.cppm
                 theme.cppm
+                view_modes.cppm
                 viewport.cppm
                 widgets.cppm
                 workspace.cppm
@@ -78,6 +79,7 @@ target_sources(
         statistics.cpp
         texture_preview.cpp
         theme.cpp
+        view_modes.cpp
         viewport.cpp
         viewport_ui_mode.cpp
         widgets.cpp
