@@ -41,9 +41,7 @@ private:
 /// @brief Runs jobs on a pool of worker threads (an enkiTS task scheduler). The thread that creates it, and the jobs
 ///        themselves, may submit and wait; no other thread may. The Engine owns one and passes it to the services that
 ///        use it; code that takes a `JobSystem*` runs its jobs on the calling thread when it is null (the free
-///        functions submit, wait and parallelFor). Its workers run below normal OS priority (Linux: below the nice
-///        value of the thread that creates it), so the main thread, which records every frame, gets a core first while
-///        jobs load.
+///        functions submit, wait and parallelFor).
 /// @note Destroying it waits for the jobs that are still running, so it must go before what they read.
 class JobSystem
 {
@@ -51,6 +49,10 @@ public:
     struct Desc
     {
         std::uint32_t threads{ defaultJobThreads() }; // Worker threads, besides the thread that creates it; at least one
+        // Workers run below normal OS priority (Linux: below the nice value of the thread that creates it), so a thread
+        // with a deadline (the Engine's main thread, which records every frame) gets a core first while jobs run. On
+        // Windows a lower priority is strict: jobs then wait while normal threads, of any process, take every core.
+        bool lowerPriority{ false };
     };
 
     JobSystem() :

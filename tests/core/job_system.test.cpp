@@ -30,6 +30,21 @@ auto threadPriority() -> int
     return -getpriority(PRIO_PROCESS, static_cast<id_t>(gettid()));
 #endif
 }
+
+// The priority of the worker that runs a job of 'jobs', polled for, never waited for: a wait could run it on this thread
+auto priorityOfAJob(JobSystem& jobs) -> int
+{
+    std::atomic<int> priority{ 0 };
+    std::atomic<std::thread::id> runner;
+    const auto handle = jobs.submit([&] {
+        priority = threadPriority();
+        runner = std::this_thread::get_id();
+    });
+    while (!handle.done())
+        std::this_thread::yield();
+    REQUIRE(runner.load() != std::this_thread::get_id());
+    return priority.load();
+}
 }
 
 TEST_SUITE("core::JobSystem")
@@ -69,22 +84,21 @@ TEST_SUITE("core::JobSystem")
         CHECK(runner != std::thread::id{});
     }
 
-    TEST_CASE("a job runs below the priority of the thread that created the system, which keeps its own")
+    TEST_CASE("a job of a system that lowers its priority runs below the thread that created it, which keeps its own")
     {
         const auto creator = threadPriority();
-        JobSystem jobs{ { .threads = 2 } };
-        std::atomic<int> worker{ creator };
-        std::thread::id runner;
-        // Polled, never waited for: a wait could run the job on this thread
-        const auto handle = jobs.submit([&] {
-            worker = threadPriority();
-            runner = std::this_thread::get_id();
-        });
-        while (!handle.done())
-            std::this_thread::yield();
-        REQUIRE(runner != std::this_thread::get_id());
-        CHECK(worker.load() < creator);
+        JobSystem jobs{ { .threads = 2, .lowerPriority = true } };
+        const auto worker = priorityOfAJob(jobs);
+        CHECK(worker < creator);
         CHECK(threadPriority() == creator);
+    }
+
+    TEST_CASE("a job of a system that keeps its priority runs at the priority of the thread that created it")
+    {
+        // Windows starts a thread at normal priority, the test's own
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2 } };
+        CHECK(priorityOfAJob(jobs) == creator);
     }
 
     TEST_CASE("done becomes true without a wait")

@@ -161,7 +161,8 @@ JobSystem::JobSystem(const Desc& desc) :
     m_impl->threads = std::max(desc.threads, 1u);
     enki::TaskSchedulerConfig config;
     config.numTaskThreadsToCreate = m_impl->threads;
-    config.profilerCallbacks.threadStart = lowerWorkerPriority;
+    if (desc.lowerPriority)
+        config.profilerCallbacks.threadStart = lowerWorkerPriority;
     m_impl->scheduler.Initialize(config);
 }
 
