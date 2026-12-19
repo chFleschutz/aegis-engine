@@ -88,7 +88,7 @@ private:
         const GraphicsDesc& desc)
         -> std::expected<vk::raii::Pipeline, Error>;
 
-    /// @brief Everything vkCreateGraphicsPipelines reads for 'desc', which the call may run on a job
+    /// @brief What creating a graphics pipeline for 'desc' reads (its stages' code too), which a job may run
     ///        (PendingPipeline); defined in pipeline.cpp.
     struct GraphicsCreation;
 
@@ -104,8 +104,8 @@ private:
     vk::PipelineBindPoint m_bindPoint;
 };
 
-/// @brief A graphics pipeline that a job creates (Device::startPipeline): the job runs vkCreateGraphicsPipelines
-///        alone, everything else (its shader modules, its name) stays on the main thread
+/// @brief A graphics pipeline that a job creates (Device::startPipeline): the job creates its shader modules and the
+///        pipeline, and the main thread names it when it takes it
 ///        (docs/adr/0020-pipelines-compile-on-jobs.md). Main thread only, as the device; it must go before the device
 ///        (asserted).
 class PendingPipeline
@@ -127,15 +127,15 @@ public:
     auto wait() const -> void;
     /// @brief The pipeline, once the job finished (it waits for it otherwise), named as its desc was. Once: a second
     ///        take fails.
-    /// @return The creation's error if the driver failed it.
+    /// @return The creation's error if the driver failed it (a shader module or the pipeline).
     [[nodiscard]] auto take() -> std::expected<Pipeline, Error>;
 
 private:
     friend class Device; // Device::startPipeline makes it
 
-    // Creates the shader modules and starts the job.
+    // Copies what the creation reads from 'desc' and starts the job.
     [[nodiscard]] static auto start(const Device& device, core::JobSystem* jobs, const vk::raii::PipelineCache& cache,
-        const Pipeline::GraphicsDesc& desc) -> std::expected<PendingPipeline, Error>;
+        const Pipeline::GraphicsDesc& desc) -> PendingPipeline;
 
     PendingPipeline(const Device& device, core::JobSystem* jobs, std::unique_ptr<Pipeline::GraphicsCreation> creation);
 

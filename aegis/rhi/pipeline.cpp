@@ -62,8 +62,8 @@ auto Pipeline::createComputePipeline(
     return std::move(*pipeline);
 }
 
-// What vkCreateGraphicsPipelines reads: the shader modules and every state its create info points to. Built on the
-// main thread; create() may run on a job (PendingPipeline). It never moves once built: createInfo points into it.
+// What a graphics pipeline's creation reads: its stages' code and every state its create info points to. Built on
+// the main thread; create() may run on a job (PendingPipeline). It never moves once built: createInfo points into it.
 struct Pipeline::GraphicsCreation
 {
     GraphicsCreation() = default;
@@ -78,29 +78,29 @@ struct Pipeline::GraphicsCreation
         const vk::raii::PipelineCache& cache,
         vk::PipelineLayout pipelineLayout,
         const GraphicsDesc& desc)
-        -> std::expected<std::unique_ptr<GraphicsCreation>, Error>;
+        -> std::unique_ptr<GraphicsCreation>;
 
-    // vkCreateGraphicsPipelines, into 'result'. The device's create calls and the pipeline cache are internally
-    // synchronized (the cache is created without VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT), so any thread
-    // may run it.
-    auto create() -> void
+    // The shader modules (vkCreateShaderModule, which validation checks the code in), then the pipeline
+    // (vkCreateGraphicsPipelines), into 'result'. The device's create calls are free-threaded and the pipeline cache is
+    // internally synchronized (it is created without VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT), and the
+    // modules are this creation's alone, so any thread may run it.
+    auto create() -> void;
+
+    struct Stage
     {
-        auto pipeline = device->createGraphicsPipeline(*cache, createInfo);
-        if (!pipeline.has_value())
-        {
-            result = makeError(toRHI(pipeline.error()));
-            return;
-        }
-        result = std::move(*pipeline);
-    }
+        std::string name;
+        ShaderStage stage;
+        std::vector<std::uint32_t> code; // A copy: the desc's may go once the creation starts
+        std::string entryPoint;          // Null-terminated for Vulkan
+    };
 
     const vk::raii::Device* device{ nullptr };
     const vk::raii::PipelineCache* cache{ nullptr };
     std::string name; // The desc's, which PendingPipeline::take names the pipeline with
-    std::vector<vk::raii::ShaderModule> shaderModules;
-    std::vector<std::string> entryPoints; // Null-terminated copies for Vulkan
-    std::vector<vk::PipelineShaderStageCreateInfo> shaderStages;
-    vk::PipelineVertexInputStateCreateInfo vertexInputState{}; // None: shaders pull their geometry through buffer addresses
+    std::vector<Stage> stages;
+    std::vector<vk::raii::ShaderModule> shaderModules;           // create()'s
+    std::vector<vk::PipelineShaderStageCreateInfo> shaderStages; // create()'s
+    vk::PipelineVertexInputStateCreateInfo vertexInputState{};   // None: shaders pull their geometry through buffer addresses
     vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState{};
     vk::PipelineViewportStateCreateInfo viewportState{};
     vk::PipelineRasterizationStateCreateInfo rasterizationState{};
@@ -121,7 +121,7 @@ auto Pipeline::GraphicsCreation::build(
     const vk::raii::PipelineCache& cache,
     vk::PipelineLayout pipelineLayout,
     const GraphicsDesc& desc)
-    -> std::expected<std::unique_ptr<GraphicsCreation>, Error>
+    -> std::unique_ptr<GraphicsCreation>
 {
     auto creation = std::make_unique<GraphicsCreation>();
     auto& c = *creation;
@@ -129,25 +129,15 @@ auto Pipeline::GraphicsCreation::build(
     c.cache = &cache;
     c.name = desc.name;
 
-    c.shaderModules.reserve(desc.shaders.size());
-    c.shaderStages.reserve(desc.shaders.size());
-    // Reserved up front: a reallocation would move the strings and invalidate the pointers already handed to
-    // shaderStages.
-    c.entryPoints.reserve(desc.shaders.size());
-
+    c.stages.reserve(desc.shaders.size());
     for (const auto& [name, stage, code, entryPoint] : desc.shaders)
     {
-        auto shaderModule = createShaderModule(device, name, code);
-        if (!shaderModule)
-            return std::unexpected{ shaderModule.error() };
-
-        const auto& module = c.shaderModules.emplace_back(std::move(*shaderModule));
-        c.shaderStages.emplace_back(
-            vk::PipelineShaderStageCreateInfo{
-                .stage = toVulkan(stage),
-                .module = *module,
-                .pName = c.entryPoints.emplace_back(entryPoint).c_str(),
-            });
+        c.stages.push_back({
+            .name = std::string{ name },
+            .stage = stage,
+            .code = std::vector<std::uint32_t>{ code.begin(), code.end() },
+            .entryPoint = std::string{ entryPoint },
+        });
     }
 
     c.inputAssemblyState = vk::PipelineInputAssemblyStateCreateInfo{
@@ -222,8 +212,8 @@ auto Pipeline::GraphicsCreation::build(
 
     c.createInfo = vk::GraphicsPipelineCreateInfo{
         .pNext = &c.rendering,
-        .stageCount = static_cast<std::uint32_t>(c.shaderStages.size()),
-        .pStages = c.shaderStages.data(),
+        .stageCount = 0, // create() points it at its shader stages
+        .pStages = nullptr,
         .pVertexInputState = &c.vertexInputState,
         .pInputAssemblyState = &c.inputAssemblyState,
         .pTessellationState = nullptr,
@@ -242,6 +232,37 @@ auto Pipeline::GraphicsCreation::build(
     return creation;
 }
 
+auto Pipeline::GraphicsCreation::create() -> void
+{
+    shaderModules.reserve(stages.size());
+    shaderStages.reserve(stages.size());
+    for (const auto& stage : stages)
+    {
+        auto shaderModule = createShaderModule(*device, stage.name, stage.code);
+        if (!shaderModule)
+        {
+            result = std::unexpected{ shaderModule.error() };
+            return;
+        }
+        const auto& module = shaderModules.emplace_back(std::move(*shaderModule));
+        shaderStages.push_back(vk::PipelineShaderStageCreateInfo{
+            .stage = toVulkan(stage.stage),
+            .module = *module,
+            .pName = stage.entryPoint.c_str(),
+        });
+    }
+    createInfo.stageCount = static_cast<std::uint32_t>(shaderStages.size());
+    createInfo.pStages = shaderStages.data();
+
+    auto pipeline = device->createGraphicsPipeline(*cache, createInfo);
+    if (!pipeline.has_value())
+    {
+        result = makeError(toRHI(pipeline.error()));
+        return;
+    }
+    result = std::move(*pipeline);
+}
+
 auto Pipeline::createGraphicsPipeline(
     const vk::raii::Device& device,
     const vk::raii::PipelineCache& cache,
@@ -249,11 +270,9 @@ auto Pipeline::createGraphicsPipeline(
     const GraphicsDesc& desc)
     -> std::expected<vk::raii::Pipeline, Error>
 {
-    auto creation = GraphicsCreation::build(device, cache, pipelineLayout, desc);
-    if (!creation)
-        return std::unexpected{ creation.error() };
-    (*creation)->create();
-    return std::move(*(*creation)->result);
+    const auto creation = GraphicsCreation::build(device, cache, pipelineLayout, desc);
+    creation->create();
+    return std::move(*creation->result);
 }
 
 auto Pipeline::createShaderModule(
@@ -293,12 +312,9 @@ PendingPipeline::PendingPipeline(const Device& device, core::JobSystem* jobs,
 }
 
 auto PendingPipeline::start(const Device& device, core::JobSystem* jobs, const vk::raii::PipelineCache& cache,
-    const Pipeline::GraphicsDesc& desc) -> std::expected<PendingPipeline, Error>
+    const Pipeline::GraphicsDesc& desc) -> PendingPipeline
 {
-    auto creation = Pipeline::GraphicsCreation::build(device.device(), cache, device.pipelineLayout(), desc);
-    if (!creation)
-        return std::unexpected{ creation.error() };
-    return PendingPipeline{ device, jobs, std::move(*creation) };
+    return PendingPipeline{ device, jobs, Pipeline::GraphicsCreation::build(device.device(), cache, device.pipelineLayout(), desc) };
 }
 
 PendingPipeline::~PendingPipeline()

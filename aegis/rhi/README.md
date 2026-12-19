@@ -28,7 +28,7 @@ or anything that creates descriptors, pipelines or buffers through it. The terms
   `Pipeline::*Desc` names no layout. Shaders get buffer addresses and descriptor indices through push
   constants (`shaders/modules/README.md`).
 - Only the main thread calls the device ([`docs/adr/0014-main-thread-owns-the-device.md`](../../docs/adr/0014-main-thread-owns-the-device.md)),
-  with one exception: `Device::startPipeline` runs a graphics pipeline's `vkCreateGraphicsPipelines` on a
+  with one exception: `Device::startPipeline` creates a graphics pipeline and its shader modules on a
   `core::JobSystem` job and returns a `PendingPipeline`, which the main thread takes once `done()`
   ([`docs/adr/0020-pipelines-compile-on-jobs.md`](../../docs/adr/0020-pipelines-compile-on-jobs.md)). A pending
   pipeline must go before the device (asserted); its destructor waits for the job.

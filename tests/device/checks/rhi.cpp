@@ -220,8 +220,8 @@ auto Harness::verifyComputeRoundTrip() -> std::expected<void, std::string>
 
 // A graphics pipeline created on a job (Device::startPipeline, docs/adr/0020-pipelines-compile-on-jobs.md): it is
 // taken once its job is done and draws the test triangle, whose centre pixel is then not the clear color; a second
-// take fails; one dropped untaken waits for its job. Synchronization validation watches the job's
-// vkCreateGraphicsPipelines next to the main thread's calls.
+// take fails; one dropped untaken waits for its job. Synchronization validation watches the job's shader module and
+// pipeline creation next to the main thread's calls.
 auto Harness::verifyPendingPipeline() -> std::expected<void, std::string>
 {
     constexpr rhi::Extent2D extent{ 64, 64 };
@@ -245,26 +245,22 @@ auto Harness::verifyPendingPipeline() -> std::expected<void, std::string>
     core::JobSystem jobs{ { .threads = 1 } };
     {
         // Dropped untaken: its destructor waits for the job.
-        auto dropped = m_device->startPipeline(&jobs, desc);
-        if (!dropped)
-            return std::unexpected{ std::format("Starting a pipeline on a job: {}", rhi::describe(dropped.error())) };
+        [[maybe_unused]] const auto dropped = m_device->startPipeline(&jobs, desc);
     }
     auto pending = m_device->startPipeline(&jobs, desc);
-    if (!pending)
-        return std::unexpected{ std::format("Starting a pipeline on a job: {}", rhi::describe(pending.error())) };
-    // The shader code may go once startPipeline returns: the shader modules hold it.
+    // The shader code may go once startPipeline returns: the creation copied it.
     shader->assign(shader->size(), 0u);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
-    while (!pending->done())
+    while (!pending.done())
     {
         if (std::chrono::steady_clock::now() > deadline)
             return std::unexpected{ "A pipeline started on a job was not done after 30 s" };
         std::this_thread::yield();
     }
-    auto pipeline = pending->take();
+    auto pipeline = pending.take();
     if (!pipeline)
         return std::unexpected{ std::format("Taking a pipeline created on a job: {}", rhi::describe(pipeline.error())) };
-    if (pending->take())
+    if (pending.take())
         return std::unexpected{ "A pending pipeline was taken twice" };
 
     auto target = rhi::createTexture(*m_device, {

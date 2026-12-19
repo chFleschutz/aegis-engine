@@ -410,8 +410,7 @@ auto Device::createPipeline(const Pipeline::GraphicsDesc& desc) const -> std::ex
     return Pipeline::create(*this, m_pipelineCache, desc);
 }
 
-auto Device::startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const
-    -> std::expected<PendingPipeline, Error>
+auto Device::startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const -> PendingPipeline
 {
     m_mainThread.assertSameThread();
     m_pipelineCreated = true;

@@ -95,11 +95,8 @@ auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipe
         return std::unexpected{ std::move(loaded.error()) };
     desc.shaders = loaded->shaders;
 
-    // The code may go once it returns: the shader modules hold it.
-    auto pending = device.startPipeline(jobs, desc);
-    if (!pending)
-        return render_graph::makeError(render_graph::ErrorCode::ShaderLoadFailed, std::format("Failed to create pipeline '{}'", desc.name), pending.error());
-    return std::move(*pending);
+    // The code may go once it returns: the creation copied it.
+    return device.startPipeline(jobs, desc);
 }
 
 auto createGraphicsPipeline(rhi::Device& device, std::string_view shaderPath, rhi::Pipeline::GraphicsDesc desc)

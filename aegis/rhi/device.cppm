@@ -316,13 +316,11 @@ public:
     [[nodiscard]] auto createPipeline(const Pipeline::GraphicsDesc& desc) const
         -> std::expected<Pipeline, Error>;
 
-    /// @brief Starts creating the graphics pipeline of 'desc' on a job of 'jobs' (null: at once, on this thread), which
-    ///        runs vkCreateGraphicsPipelines alone: the shader modules are created here, and PendingPipeline::take names
-    ///        the pipeline (docs/adr/0020-pipelines-compile-on-jobs.md). 'desc' and the code it names may go once it
-    ///        returns. Main thread only.
-    /// @return The shader modules' creation error; the pipeline's comes from PendingPipeline::take.
-    [[nodiscard]] auto startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const
-        -> std::expected<PendingPipeline, Error>;
+    /// @brief Starts creating the graphics pipeline of 'desc' on a job of 'jobs' (null: at once, on this thread): the
+    ///        job creates its shader modules and the pipeline, and PendingPipeline::take names it and returns the
+    ///        creation's error, if any (docs/adr/0020-pipelines-compile-on-jobs.md). 'desc' and the code it names may
+    ///        go once it returns. Main thread only.
+    [[nodiscard]] auto startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const -> PendingPipeline;
 
     /// @brief Creates a timestamp query pool for work on the graphics queue.
     [[nodiscard]] auto createQueryPool(const QueryPool::Desc& desc) const

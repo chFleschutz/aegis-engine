@@ -30,6 +30,7 @@ struct ShaderEntry
 
 /// @brief Starts creating the graphics pipeline of the given stages on a job of 'jobs' (null: at once), as
 ///        createGraphicsPipeline does (rhi::Device::startPipeline): the stages' code loads here.
+/// @return A stage's load error; the creation's comes from rhi::PendingPipeline::take.
 [[nodiscard]] auto startGraphicsPipeline(rhi::Device& device, core::JobSystem* jobs, rhi::Pipeline::GraphicsDesc desc,
     std::span<const ShaderEntry> stages) -> std::expected<rhi::PendingPipeline, render_graph::Error>;
 
