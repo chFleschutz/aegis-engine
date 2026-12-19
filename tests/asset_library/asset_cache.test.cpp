@@ -1575,3 +1575,278 @@ TEST_SUITE("AssetCache loads in flight")
         CHECK(requested->line == "Hello");
     }
 }
+
+namespace
+{
+constexpr assets::AssetId otherLine{ 0x5555 };
+constexpr assets::AssetId thirdLine{ 0x5556 };
+
+// What the reloaded lines' loader read and published. Its prepare step reads 'text' on the main thread, as a loader
+// reads the database; the job of 'slowText' waits while 'held', for a few seconds at most.
+struct ReloadedLines
+{
+    std::string text{ "Hello" };
+    std::string slowText;
+    std::atomic<bool> held{ false };
+    std::atomic<int> started{ 0 };    // Jobs that began
+    std::vector<std::string> uploads; // The texts uploaded, in order (main thread)
+};
+
+// Lines whose reload keeps the loaded object (an update hook, as a texture's). A text "unreadable" fails the prepare
+// step, "broken" the upload.
+auto reloadedLineLoader(ReloadedLines& lines) -> AssetLoader<Dialogue>
+{
+    return {
+        .prepare = [&lines](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
+            if (lines.text == "unreadable")
+                return std::unexpected{ "the file cannot be read" };
+            return AssetJob<Dialogue>{ .run = [&lines, text = lines.text, slow = lines.text == lines.slowText]() -> std::expected<AssetUpload<Dialogue>, std::string> {
+                ++lines.started;
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while (slow && lines.held && std::chrono::steady_clock::now() < until)
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                return AssetUpload<Dialogue>{ .upload = [&lines, text]() -> Loaded<Dialogue> {
+                    lines.uploads.push_back(text);
+                    if (text == "broken")
+                        return std::unexpected{ "the file is broken" };
+                    return std::make_shared<Dialogue>(Dialogue{ .text = text });
+                } };
+            } };
+        },
+        .fallback = [](assets::AssetId) { return std::make_shared<Dialogue>(Dialogue{ .text = "..." }); },
+        .update = [](Dialogue& loaded, std::shared_ptr<Dialogue> fresh) -> std::expected<void, std::string> {
+            loaded.text = fresh ? fresh->text : "own fallback";
+            return {};
+        },
+    };
+}
+
+// Waits until 'count' of the lines' jobs began, for a few seconds at most.
+auto waitStarted(const ReloadedLines& lines, int count) -> void
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+    while (lines.started < count && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+}
+}
+
+TEST_SUITE("AssetCache::requestReload")
+{
+    TEST_CASE("A reload in the background keeps the slot ready with the old value until an update publishes it")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        const auto ref = cache.load<Dialogue>(hello);
+        const auto* object = ref.get();
+
+        lines.text = "Goodbye";
+        const auto request = cache.requestReload(hello);
+        CHECK(request.requested == std::vector<std::string_view>{ "Dialogue" });
+        CHECK(request.reloaded.empty());
+        CHECK(cache.jobsInFlight() == 1);
+        waitStarted(lines, 2);
+        std::this_thread::sleep_for(jobSettles); // Its job is done: only an update publishes it
+        CHECK(ref.state() == assets::AssetState::Ready);
+        CHECK(ref->text == "Hello");
+        CHECK(cache.takeReloaded().empty());
+        // A load returns the slot as it is, without waiting for the reload
+        CHECK(cache.load<Dialogue>(hello)->text == "Hello");
+        CHECK(cache.jobsInFlight() == 1);
+
+        updateUntilPublished(cache);
+        CHECK(ref.state() == assets::AssetState::Ready);
+        CHECK(ref->text == "Goodbye");
+        CHECK(ref.get() == object); // The update hook
+        const auto reloaded = cache.takeReloaded();
+        REQUIRE(reloaded.size() == 1);
+        CHECK(reloaded.front().id == hello);
+        CHECK(reloaded.front().assetType == "Dialogue");
+        CHECK(cache.takeReadied().empty()); // It never left Ready
+    }
+
+    TEST_CASE("A reload whose prepare step or upload fails publishes the fallback in order")
+    {
+        LogCapture log;
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        const auto ref = cache.load<Dialogue>(hello);
+
+        for (const auto* text : { "unreadable", "broken" })
+        {
+            CAPTURE(text);
+            lines.text = text;
+            CHECK(cache.requestReload<Dialogue>(hello));
+            CHECK(ref.state() == assets::AssetState::Ready);
+            cache.waitForAll();
+            CHECK(ref.state() == assets::AssetState::Failed);
+            CHECK(ref->text == "own fallback");
+            CHECK(cache.takeReloaded().size() == 1);
+
+            lines.text = "Hello";
+            CHECK(cache.reload<Dialogue>(hello));
+            CHECK(ref.state() == assets::AssetState::Ready);
+            CHECK(cache.takeReloaded().size() == 1);
+        }
+        CHECK(log.messages.size() == 2);
+    }
+
+    TEST_CASE("A second reload supersedes the first, which publishes nothing once its job is done")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        const auto ref = cache.load<Dialogue>(hello);
+
+        lines.slowText = "First";
+        lines.held = true;
+        lines.text = "First";
+        CHECK(cache.requestReload<Dialogue>(hello));
+        waitStarted(lines, 2); // The first reload's job runs, and waits
+        lines.text = "Second";
+        CHECK(cache.requestReload<Dialogue>(hello));
+        CHECK(cache.jobsInFlight() == 2);
+        waitStarted(lines, 3);
+        std::this_thread::sleep_for(jobSettles);
+        (void)cache.update(); // The second publishes; the first still runs
+        CHECK(ref->text == "Second");
+        CHECK(cache.jobsInFlight() == 1);
+
+        lines.held = false;
+        updateUntilPublished(cache);
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(ref->text == "Second");
+        CHECK(lines.uploads == std::vector<std::string>{ "Hello", "Second" });
+        CHECK(cache.takeReloaded().size() == 1);
+    }
+
+    TEST_CASE("A reload at once supersedes one in the background")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        const auto ref = cache.load<Dialogue>(hello);
+
+        lines.slowText = "Second";
+        lines.held = true;
+        lines.text = "Second";
+        CHECK(cache.requestReload<Dialogue>(hello));
+        lines.text = "Third";
+        CHECK(cache.reload(hello) == std::vector<std::string_view>{ "Dialogue" });
+        CHECK(ref->text == "Third");
+
+        lines.held = false;
+        cache.waitForAll();
+        CHECK(ref->text == "Third");
+        CHECK(lines.uploads == std::vector<std::string>{ "Hello", "Third" });
+        CHECK(cache.takeReloaded().size() == 1);
+    }
+
+    TEST_CASE("A reload of an ID whose request is in flight publishes after the request")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+
+        lines.slowText = "Hello";
+        lines.held = true;
+        const auto ref = cache.request<Dialogue>(hello);
+        lines.text = "Goodbye";
+        CHECK(cache.requestReload(hello).requested == std::vector<std::string_view>{ "Dialogue" });
+        CHECK(cache.jobsInFlight() == 2);
+        waitStarted(lines, 2);
+        std::this_thread::sleep_for(jobSettles);
+        (void)cache.update(); // The reload's job is done, but the request's still runs
+        CHECK(ref.state() == assets::AssetState::Pending);
+        CHECK(lines.uploads.empty());
+
+        lines.held = false;
+        updateUntilPublished(cache);
+        CHECK(ref.state() == assets::AssetState::Ready);
+        CHECK(ref->text == "Goodbye");
+        CHECK(lines.uploads == std::vector<std::string>{ "Hello", "Goodbye" });
+        CHECK(cache.takeReadied().size() == 1);
+        CHECK(cache.takeReloaded().size() == 1);
+    }
+
+    TEST_CASE("A reload is dropped once nothing outside the cache holds its slot or its asset")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        (void)cache.load<Dialogue>(hello);                          // Nothing holds it
+        const auto held = cache.load<Dialogue>(otherLine).shared(); // What a material holds of a texture: its object
+        // A failed slot whose object of its own (its update hook's fallback) is held
+        const auto failedHeld = cache.load<Dialogue>(thirdLine).shared();
+        lines.text = "broken";
+        CHECK(cache.reload<Dialogue>(thirdLine));
+        REQUIRE(cache.find<Dialogue>(thirdLine)->state() == assets::AssetState::Failed);
+        (void)cache.takeReloaded();
+
+        lines.text = "Goodbye";
+        CHECK(cache.requestReload(hello).requested.size() == 1);
+        CHECK(cache.requestReload(otherLine).requested.size() == 1);
+        CHECK(cache.requestReload(thirdLine).requested.size() == 1);
+        cache.waitForAll();
+        CHECK(cache.find<Dialogue>(hello).value()->text == "Hello");
+        CHECK(held->text == "Goodbye");
+        CHECK(failedHeld->text == "Goodbye");
+        CHECK(cache.find<Dialogue>(thirdLine)->state() == assets::AssetState::Ready);
+        const auto reloaded = cache.takeReloaded();
+        REQUIRE(reloaded.size() == 2);
+        CHECK(reloaded[0].id == otherLine);
+        CHECK(reloaded[1].id == thirdLine);
+    }
+
+    TEST_CASE("The hook before a reload runs once until the end of an update")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        int idles = 0;
+        cache.setBeforeReload([&idles] { ++idles; });
+        const auto first = cache.load<Dialogue>(hello);
+        const auto second = cache.load<Dialogue>(otherLine);
+        CHECK(idles == 0);
+
+        lines.text = "Goodbye";
+        (void)cache.requestReload(hello);
+        (void)cache.requestReload(otherLine);
+        CHECK(idles == 0);
+        cache.waitForAll();
+        CHECK(idles == 1);
+        CHECK(first->text == "Goodbye");
+        CHECK(second->text == "Goodbye");
+
+        // Reloads at once between two updates idle once
+        (void)cache.reload(hello);
+        (void)cache.reload(otherLine);
+        CHECK(idles == 2);
+        (void)cache.update();
+        (void)cache.reload(hello);
+        CHECK(idles == 3);
+    }
+
+    TEST_CASE("Without a job system a reload in the background is one at once")
+    {
+        AssetCache cache;
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+        const auto ref = cache.load<Dialogue>(hello);
+        lines.text = "Goodbye";
+        const auto request = cache.requestReload(hello);
+        CHECK(request.reloaded == std::vector<std::string_view>{ "Dialogue" });
+        CHECK(request.requested.empty());
+        CHECK(ref->text == "Goodbye");
+        CHECK(cache.jobsInFlight() == 0);
+        CHECK(cache.takeReloaded().size() == 1);
+    }
+}

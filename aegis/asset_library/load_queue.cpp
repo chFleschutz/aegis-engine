@@ -38,6 +38,13 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
     const auto loads = m_loads;
     for (const auto& load : loads)
     {
+        if (load->superseded && (load->state == PendingLoad::State::Queued || prepared(*load)))
+        {
+            // A newer reload gives its asset its contents: dropped unrun, or once its job is done
+            drop(load);
+            ++handled;
+            continue;
+        }
         if (load->state == PendingLoad::State::Queued && !wanted(*load))
         {
             // Never started: dropped without running its job
@@ -121,6 +128,14 @@ auto LoadQueue::finish(const std::shared_ptr<PendingLoad>& load) -> void
         return;
     // A copy: the load leaves m_loads, where the caller's reference may point (m_loads.front())
     const auto finishing = load;
+    if (finishing->superseded)
+    {
+        // A newer reload gives its asset its contents: a queued job never runs, and a running one is only waited for
+        if (finishing->state != PendingLoad::State::Queued && !finishing->job.done())
+            core::wait(m_jobs, finishing->job);
+        drop(finishing);
+        return;
+    }
     m_finishing.push_back(finishing.get());
     settle(*finishing);
     if (finishing->state != PendingLoad::State::Done)
@@ -131,6 +146,12 @@ auto LoadQueue::finish(const std::shared_ptr<PendingLoad>& load) -> void
 auto LoadQueue::settle(PendingLoad& load) -> void
 {
     m_cache.m_mainThread.assertSameThread();
+    // A reload publishes after the request of its own asset ahead of it
+    if (load.reload)
+    {
+        if (auto ahead = filler(load.asset); ahead && !std::ranges::contains(m_finishing, ahead.get()))
+            finish(ahead);
+    }
     if (load.state == PendingLoad::State::Queued)
         runHere(load);
     else if (!load.job.done())
@@ -182,9 +203,18 @@ auto LoadQueue::releaseFills(PendingLoad& load, const std::optional<std::string>
 auto LoadQueue::filler(const TypedAssetId& asset) const -> std::shared_ptr<PendingLoad>
 {
     const auto found = std::ranges::find_if(m_loads, [&asset](const auto& load) {
-        return load->asset == asset || std::ranges::contains(load->fills, asset);
+        return !load->superseded && ((load->asset == asset && !load->reload) || std::ranges::contains(load->fills, asset));
     });
     return found != m_loads.end() ? *found : nullptr;
+}
+
+auto LoadQueue::supersede(const TypedAssetId& asset) -> void
+{
+    for (const auto& load : m_loads)
+    {
+        if (load->reload && load->asset == asset)
+            load->superseded = true;
+    }
 }
 
 auto LoadQueue::fills(assets::AssetId id) const -> bool
@@ -205,10 +235,15 @@ auto LoadQueue::pendingSlot(const TypedAssetId& asset) const -> std::shared_ptr<
     return slot->second;
 }
 
-auto LoadQueue::wanted(const PendingLoad& load) -> bool
+auto LoadQueue::wanted(const PendingLoad& load) const -> bool
 {
     // One owner is the cache's table, one this load
-    return std::ranges::any_of(load.held, [](const auto& slot) { return slot.use_count() > 2; });
+    if (std::ranges::any_of(load.held, [](const auto& slot) { return slot.use_count() > 2; }))
+        return true;
+    // A pending slot holds no asset. A failed one may hold an object of its own that its users hold (a texture that a
+    // failed reload updated in place), or the loader's shared fallback, which keeps a reload no one needs: harmless.
+    const auto type = m_cache.m_types.find(load.asset.type);
+    return !load.held.empty() && type != m_cache.m_types.end() && type->second.valueShared(load.held.front().get());
 }
 
 auto LoadQueue::prepared(PendingLoad& load) -> bool
@@ -267,6 +302,8 @@ auto LoadQueue::requestWaits(PendingLoad& load) -> void
 
 auto LoadQueue::waiting(const PendingLoad& load) const -> bool
 {
+    if (load.reload && filler(load.asset))
+        return true;
     return std::ranges::any_of(load.waits, [this, &load](const auto& wait) {
         const auto& [asset, slot] = wait;
         if (!m_cache.m_types.at(asset.type).pending(slot.get()))
@@ -297,12 +334,13 @@ auto LoadQueue::publish(std::shared_ptr<PendingLoad> load) -> void
 auto LoadQueue::drop(std::shared_ptr<PendingLoad> load) -> void
 {
     remove(load);
+    // Out of the queue: 'filler' finds only the others. A newer reload may fill the parts a superseded one reserved.
     for (const auto& asset : load->fills)
     {
-        if (pendingSlot(asset))
+        if (pendingSlot(asset) && !filler(asset))
             m_cache.m_types.at(asset.type).slots.erase(asset.id);
     }
-    if (pendingSlot(load->asset))
+    if (!load->reload && pendingSlot(load->asset))
         m_cache.m_types.at(load->asset.type).slots.erase(load->asset.id);
     load->waits.clear();
 }

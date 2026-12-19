@@ -14,7 +14,9 @@ namespace aegis
 {
 /// @brief A requested load that has not published yet: its job, then its upload (AssetUpload). AssetCache's request
 ///        makes one (a TypedPendingLoad<T>) with its job not started, and its LoadQueue runs it to its end; a load makes
-///        one with its job done and finishes it at once, and a reload settles one outside the queue (LoadQueue::settle).
+///        one with its job done and finishes it at once, and a reload at once settles one outside the queue
+///        (LoadQueue::settle). A reload in the background (AssetCache::requestReload) is a request of a slot that is
+///        ready or failed already, which keeps its contents until the load publishes.
 struct PendingLoad
 {
     /// @brief Where a request in flight is, in order. Only the main thread reads or sets it.
@@ -48,8 +50,9 @@ struct PendingLoad
 
     TypedAssetId asset;
     std::vector<TypedAssetId> fills; // The other pending slots its upload fills (AssetJob::fills)
-    // The slots of 'asset' and 'fills', which collect leaves while they are here. The load is wanted while one of them
-    // has an owner besides the cache's table and this.
+    // The slots of 'asset' and 'fills', first 'asset''s, which collect leaves while they are here, and for a reload the
+    // slots of AssetJob::fills that are ready already (a model's loaded parts). The load is wanted while one of them has
+    // an owner besides the cache's table and this, or the asset of the first one has another owner (LoadQueue::wanted).
     std::vector<std::shared_ptr<void>> held;
     // The slots of the assets requested with it (AssetJob::early), which it keeps wanted until it is Done: its request
     // step names those its upload waits for
@@ -60,6 +63,14 @@ struct PendingLoad
     State state{ State::Running };
     // 'stage' returned true: every part is uploaded, and a later update that finds it ready publishes it without staging
     bool staged{ false };
+    // A reload (AssetCache::requestReload): 'asset''s slot keeps what it holds until the load publishes, which gives it
+    // the new contents, and it fills that slot only for 'fills'' sake (filler)
+    bool reload{ false };
+    // A reload that logs no failure (AssetCache::reload's 'logFailures')
+    bool quiet{ false };
+    // A newer reload of 'asset' was requested, or one ran at once: this one publishes nothing and is dropped once its job
+    // is done, or at once while it is queued
+    bool superseded{ false };
 };
 
 /// @brief An AssetCache's requests in flight, in the order they were requested: runs their jobs on the job system,
@@ -111,8 +122,12 @@ public:
     ///        with a message about 'failure' (the upload's, logged by its owner) or about a part the upload did not make.
     auto releaseFills(PendingLoad& load, const std::optional<std::string>& failure) -> void;
 
-    /// @brief The load in flight that fills the slot 'asset' (its own, or one of its fills), or null.
+    /// @brief The load in flight that fills the slot 'asset' (its own, or one of its fills), or null. A reload fills only
+    ///        its fills (its own slot is not pending), and a superseded one nothing.
     [[nodiscard]] auto filler(const TypedAssetId& asset) const -> std::shared_ptr<PendingLoad>;
+
+    /// @brief Marks the reloads of 'asset' in flight superseded: they publish nothing (PendingLoad::superseded).
+    auto supersede(const TypedAssetId& asset) -> void;
 
     /// @brief Whether a load in flight fills a slot of 'id', of any asset type.
     [[nodiscard]] auto fills(assets::AssetId id) const -> bool;
@@ -124,8 +139,9 @@ public:
     [[nodiscard]] auto size() const -> std::size_t { return m_loads.size(); }
 
 private:
-    // Whether a load in flight is wanted: a slot of it has an owner besides the cache.
-    [[nodiscard]] static auto wanted(const PendingLoad& load) -> bool;
+    // Whether a load in flight is wanted: a slot of it has an owner besides the cache, or the asset of its own slot has
+    // (a texture that a material holds), ready or failed.
+    [[nodiscard]] auto wanted(const PendingLoad& load) const -> bool;
     // Whether a load's upload can run: its job finished (Running becomes Prepared) and it is not Queued or Done.
     [[nodiscard]] static auto prepared(PendingLoad& load) -> bool;
     // Whether a load takes room among the loads in flight: its job runs, or its output waits to upload. A Waiting load
@@ -139,13 +155,15 @@ private:
     static auto runHere(PendingLoad& load) -> void;
     // Runs a prepared load's request step once, recording what its upload waits for: Prepared becomes Waiting.
     auto requestWaits(PendingLoad& load) -> void;
-    // Whether a load's upload still waits for an asset that another load in flight fills.
+    // Whether a load's upload still waits for an asset that another load in flight fills; a reload also for the request
+    // of its own asset ahead of it, which publishes first.
     [[nodiscard]] auto waiting(const PendingLoad& load) const -> bool;
     // Publish, drop and remove take the load by value: they erase it from m_loads, where a caller's reference may
     // point (m_loads.front()).
     // Publishes a load whose job finished and whose waits have published, then fails the fills it left pending.
     auto publish(std::shared_ptr<PendingLoad> load) -> void;
-    // Erases an unwanted load whose job finished, and its slots that are still pending.
+    // Erases an unwanted or superseded load whose job finished, and the pending slots it filled that no other load
+    // fills (a reload's own slot is not pending).
     auto drop(std::shared_ptr<PendingLoad> load) -> void;
     // Takes a load out of the queue: it is Done.
     auto remove(std::shared_ptr<PendingLoad> load) -> void;
