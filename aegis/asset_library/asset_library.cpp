@@ -456,7 +456,11 @@ private:
                     requested.push_back(id);
             }
             if (reloaded.empty() && requested.empty())
+            {
+                // A model's reload that was dropped (nothing held it) or superseded at once leaves its parts as they are
+                std::erase_if(m_modelReloads, [this](const auto& entry) { return !entry.second.requested.slot() && !m_cache.inFlight(entry.first); });
                 return;
+            }
             for (const auto& asset : reloaded)
             {
                 noteReloaded(result, asset.id, asset.assetType);

@@ -38,11 +38,15 @@ auto LoadQueue::update(const std::function<bool()>& withinBudget) -> std::size_t
     const auto loads = m_loads;
     for (const auto& load : loads)
     {
-        if (load->superseded && (load->state == PendingLoad::State::Queued || prepared(*load)))
+        if (load->superseded)
         {
-            // A newer reload gives its asset its contents: dropped unrun, or once its job is done
-            drop(load);
-            ++handled;
+            // A newer reload gives its asset its contents: dropped unrun, or once its job is done. Never past this: its
+            // job may finish after the check, and a later one would publish it.
+            if (load->state == PendingLoad::State::Queued || prepared(*load))
+            {
+                drop(load);
+                ++handled;
+            }
             continue;
         }
         if (load->state == PendingLoad::State::Queued && !wanted(*load))

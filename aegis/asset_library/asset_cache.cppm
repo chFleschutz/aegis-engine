@@ -184,6 +184,10 @@ public:
         (void)typeEntry<T>();
     }
 
+    /// @brief Whether a load in flight fills a slot of 'id', of any asset type (its own, or a part it fills), a reload
+    ///        in the background included.
+    [[nodiscard]] auto inFlight(assets::AssetId id) const -> bool { return m_queue.fills(id); }
+
     /// @brief Whether any asset type has a slot of 'id' that is ready or failed, or a load in flight fills a slot of
     ///        'id' (its own, or a part it fills): what a reload of it would touch.
     [[nodiscard]] auto loaded(assets::AssetId id) const -> bool
@@ -249,8 +253,9 @@ public:
     }
 
     /// @brief What runs before a reload gives a loaded slot its new contents: no frame may still draw what is swapped
-    ///        out (the device idles). It runs once until the end of the next update(), then again before the next
-    ///        reload, so an update that publishes many reloads runs it once.
+    ///        out (the device idles). It runs once until the end of the next update() (or waitForAll), then again
+    ///        before the next reload, so an update that publishes many reloads runs it once. A host that draws frames
+    ///        calls update() once per frame, or reloads after the first between frames skip it.
     auto setBeforeReload(std::function<void()> hook) -> void { m_beforeReload = std::move(hook); }
 
     /// @brief Whether the type T has a loader.
@@ -716,7 +721,9 @@ private:
                 pending->early = requestEarly(early); // Behind it in the queue
                 return Reload::Requested;
             }
-            // No work: its load step, at once
+            // No work: its load step, at once, after the request ahead of it publishes (which would overwrite it)
+            if (auto ahead = m_queue.filler(asset))
+                m_queue.finish(ahead);
             beforeReload();
             const Loading loading{ *this, asset };
             applyReload<T>(id, slot, *loader, loader->load ? loader->load(id) : Loaded<T>{ std::unexpected{ std::string{ noLoadStep } } }, log);

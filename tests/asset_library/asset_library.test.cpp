@@ -1769,7 +1769,12 @@ TEST_SUITE("AssetLibrary::request")
         CHECK(library.reload(*changes).reloaded.empty());
         CHECK(library.jobsInFlight() == 1);
 
-        std::filesystem::remove(project.content() / "sounds/second.wav");
+        // On Windows the reload's job may still read the file: retried until it lets go (nothing publishes meanwhile)
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 10 };
+        std::error_code removed;
+        while (!std::filesystem::remove(project.content() / "sounds/second.wav", removed) && removed && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        REQUIRE(!removed);
         std::filesystem::remove(project.content() / "sounds/second.wav.meta");
         changes = library.rescan();
         REQUIRE(changes);

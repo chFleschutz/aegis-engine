@@ -1593,13 +1593,16 @@ struct ReloadedLines
 };
 
 // Lines whose reload keeps the loaded object (an update hook, as a texture's). A text "unreadable" fails the prepare
-// step, "broken" the upload.
+// step, "broken" the upload, and "direct" gives no work, so the load step reads it.
 auto reloadedLineLoader(ReloadedLines& lines) -> AssetLoader<Dialogue>
 {
     return {
+        .load = [&lines](assets::AssetId) -> Loaded<Dialogue> { return std::make_shared<Dialogue>(Dialogue{ .text = lines.text }); },
         .prepare = [&lines](assets::AssetId) -> std::expected<AssetJob<Dialogue>, std::string> {
             if (lines.text == "unreadable")
                 return std::unexpected{ "the file cannot be read" };
+            if (lines.text == "direct")
+                return AssetJob<Dialogue>{};
             return AssetJob<Dialogue>{ .run = [&lines, text = lines.text, slow = lines.text == lines.slowText]() -> std::expected<AssetUpload<Dialogue>, std::string> {
                 ++lines.started;
                 const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
@@ -1772,6 +1775,23 @@ TEST_SUITE("AssetCache::requestReload")
         CHECK(ref->text == "Goodbye");
         CHECK(lines.uploads == std::vector<std::string>{ "Hello", "Goodbye" });
         CHECK(cache.takeReadied().size() == 1);
+        CHECK(cache.takeReloaded().size() == 1);
+    }
+
+    TEST_CASE("A reload whose prepare step gives no work, of an ID whose request is in flight, loads after the request")
+    {
+        core::JobSystem jobs{ { .threads = 2 } };
+        AssetCache cache{ &jobs };
+        ReloadedLines lines;
+        REQUIRE(cache.registerLoader(reloadedLineLoader(lines)));
+
+        const auto ref = cache.request<Dialogue>(hello);
+        lines.text = "direct";
+        CHECK(cache.requestReload(hello).reloaded == std::vector<std::string_view>{ "Dialogue" });
+        updateUntilPublished(cache);
+        CHECK(ref.state() == assets::AssetState::Ready);
+        CHECK(ref->text == "direct"); // Not the request's older contents
+        CHECK(lines.uploads == std::vector<std::string>{ "Hello" });
         CHECK(cache.takeReloaded().size() == 1);
     }
 
