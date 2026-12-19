@@ -2,7 +2,8 @@ import modules.common;
 
 // Skins one instance's mesh (render_passes::SkinningPass), a vertex per invocation: each vertex of the bind pose moved
 // by the weighted sum of its joints' palette matrices, its normal and tangent by that sum's upper 3x3 and normalized
-// (exact for rotation and uniform scale), into this frame's output vertex buffer, which the geometry passes draw;
+// (exact for rotation and uniform scale), the tangent's bitangent sign negated where that 3x3 mirrors (a negative
+// determinant, docs/adr/0006-preserve-mirrored-transforms.md), into this frame's output vertex buffer, which the geometry passes draw;
 // also into last frame's when that holds no previous pose (render_passes::SkinningPass), so the instance's motion
 // vectors start from this frame's. render_passes::detail::skinVertex is its C++ twin.
 
@@ -43,7 +44,10 @@ func skinVertex(common::Vertex vertex, common::SkinWeights weights) -> common::V
     var skinned = vertex;
     skinned.position = mul(skin, float4(vertex.position, 1.0));
     skinned.normal = transformDirection(skin, vertex.normal);
-    skinned.tangent = float4(transformDirection(skin, vertex.tangent.xyz), vertex.tangent.w);
+    // A mirroring skin flips the cross product the bitangent is built with, as a mirrored model matrix does
+    // (surface::toWorldTangent): negating the sign keeps the bitangent where the vertex's own frame had it.
+    let mirrors = determinant((float3x3)skin) < 0.0;
+    skinned.tangent = float4(transformDirection(skin, vertex.tangent.xyz), mirrors ? -vertex.tangent.w : vertex.tangent.w);
     return skinned;
 }
 

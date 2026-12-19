@@ -117,7 +117,8 @@ auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights
     auto skinned = vertex;
     skinned.position = { math::dot(skin.row(0), position), math::dot(skin.row(1), position), math::dot(skin.row(2), position) };
     skinned.normal = transformDirection(vertex.normal);
-    skinned.tangent = math::Float4{ transformDirection(math::Float3{ vertex.tangent }), vertex.tangent.w };
+    const bool mirrors = math::determinant(math::Float3x3{ skin }) < 0.0f; // Negates the bitangent sign, as in the shader
+    skinned.tangent = math::Float4{ transformDirection(math::Float3{ vertex.tangent }), mirrors ? -vertex.tangent.w : vertex.tangent.w };
     return skinned;
 }
 
