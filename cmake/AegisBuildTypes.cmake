@@ -3,7 +3,8 @@
 #   Development  Debug with optimisation: NDEBUG stays undefined (asserts and validation on), Debug
 #                runtime and debug info; for day-to-day runs
 #   Release      optimised, NDEBUG
-#   Shipping     Release's flags plus AEGIS_SHIPPING and, on Windows, the static C++ runtime: a game as it ships,
+#   Shipping     Release's flags plus AEGIS_SHIPPING and the static C++ runtime (Windows's here, Linux's on the game's
+#                link in AegisGame.cmake): a game as it ships,
 #                on its cooked pak (aegis_add_game cooks it) with no importer, no folder of the build or source
 #                tree and, on Windows, no console or Visual C++ Redistributable. Single-config
 #                generators only: aegis_add_game picks its links with if(), since aegis_forbid_links skips generator
