@@ -134,6 +134,8 @@ struct ShellReply
                                               // hidden one (UI mode's)
     std::vector<RenderView> renderViews;      // Each into a target of its own (R5); none: the main camera onto
                                               // the window
+    std::uint64_t graphRevision{ 0 };         // The revision of what buildGraph declares: stepped when the state its
+                                              // passes depend on changes, set in every reply; a change rebuilds the graph
 };
 
 class Shell
@@ -149,7 +151,8 @@ public:
     virtual void onFrame(FrameContext& frame) = 0;
     // The window's close request, outside the frame: false keeps the window open (E5, unsaved changes).
     virtual auto canClose() -> bool;
-    // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays).
+    // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays):
+    // the reply's views (their names) or its graphRevision changing.
     virtual void buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc,
                             const render_passes::ViewContext& view);
     // First in the engine's teardown, while the worlds, the frame graph and ImGui exist.
@@ -169,8 +172,10 @@ unless the shell renders another.
 
 ```
 1. platform     window events; input update. Capture flags come from the last frame's reply (viewport focus), not raw
-                ImGui flags; the frame graph follows the views (RenderView names and extents) of the last frame's reply
-                (the first frame: the reply onStartup filled). A minimized frame stops here and keeps that reply
+                ImGui flags; the frame graph follows the views (RenderView names and extents) and the graph
+                revision of the last frame's reply (the first frame: the reply onStartup filled, which the graph
+                was built for): rebuilt when the names or the revision changed, once for both, else resized when
+                an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads

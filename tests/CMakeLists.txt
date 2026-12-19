@@ -376,6 +376,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The shell steps its graph revision once: the frame graph is rebuilt once, not for the revision onStartup set.
+    aegis_add_device_test(
+        aegis-test-scene-graph-revision
+        ARGS --headless --scene --graph-revision --frames 30
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-graph-revision
+        ARGS --headless --gpu-driven --graph-revision --frames 30
+        LABELS mesh-shaders
+    )
+
     # A second world from the scene file, without the helmet, renders in the middle third of the frames.
     aegis_add_device_test(
         aegis-test-scene-worlds
