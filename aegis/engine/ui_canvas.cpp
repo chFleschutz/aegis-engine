@@ -21,7 +21,7 @@ auto makeFont(const assets::AssetStore& store, const assets::AssetEntry& entry) 
 {
     auto bytes = store.read(entry);
     if (!bytes)
-        return std::unexpected{ std::format("cannot read '{}': {}", entry.path, assets::describe(bytes.error())) };
+        return std::unexpected{ std::format("'{}': {}", entry.path, assets::describe(bytes.error())) };
     std::vector<std::byte> ttf(bytes->size());
     std::ranges::transform(*bytes, ttf.begin(), [](char c) { return static_cast<std::byte>(c); });
     auto font = ui::Font::create(std::move(ttf));
@@ -225,7 +225,14 @@ auto registerUiAssetLoaders(AssetLibrary& assets, const reflect::TypeRegistry& t
                     auto font = makeFont(store, entry);
                     if (!font)
                         return std::unexpected{ std::format("cannot read font {}: {}", id, font.error()) };
-                    return AssetUpload<ui::Font>{ .upload = [font = std::move(*font)]() -> Loaded<ui::Font> { return font; } };
+                    return AssetUpload<ui::Font>{
+                        // The database may have changed since the request
+                        .upload = [&store, id, font = std::move(*font)]() -> Loaded<ui::Font> {
+                            if (!store.find(id))
+                                return std::unexpected{ std::format("cannot read font {}: it left the asset database while it loaded", id) };
+                            return font;
+                        },
+                    };
                 },
             };
         },
