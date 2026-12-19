@@ -74,15 +74,15 @@ auto valueFormat(std::string_view unit, int decimals) -> std::string
         return std::format("{}{}", std::signed_integral<T> ? "%lld" : "%llu", suffix);
 }
 
-// What a mixed number shows in place of its value (MixedElements).
+// What a mixed number shows in place of its value (VectorElements).
 constexpr const char* mixedNumber{ "\xe2\x80\x94" }; // An em dash
 // What a mixed checkbox-less widget (an enum, an asset slot, a string, a color) shows.
 constexpr const char* mixedText{ "Mixed" };
 
 // Whether element 'i' of a field is mixed.
-auto isMixed(MixedElements mixed, int i) -> bool
+auto isMixed(VectorElements mixed, int i) -> bool
 {
-    return (mixed & (1u << static_cast<unsigned>(i))) != 0;
+    return core::hasFlag(mixed, vectorElement(i));
 }
 
 // Drags a value of T, or slides it for a Slider row, within the row's limits; a floating-point value shows 'decimals'
@@ -131,9 +131,9 @@ auto axisColor(int component) -> ImVec4
 // Drags the 'count' components of a vector, sharing the width equally, each field marked by a thin strip in its axis
 // color along its left edge. A click on the strip resets that component to its value in 'defaults', which is called
 // only while a strip is hovered or clicked. The components form one group, so the caller sees the whole vector as one
-// item: a drag stays one undo entry. The 'mixed' components show a dash.
+// item: a drag stays one undo entry. The 'mixed' components show a dash. Returns the components changed this frame.
 template<class Defaults>
-auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defaults, MixedElements mixed = 0) -> bool
+auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defaults, VectorElements mixed = VectorElements::None) -> VectorElements
 {
     const ImGuiStyle& style = ImGui::GetStyle();
     const float spacing = style.ItemSpacing.x;
@@ -141,7 +141,7 @@ auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defau
     const float height = ImGui::GetFrameHeight();
     const float componentWidth = (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) / static_cast<float>(count);
 
-    bool changed = false;
+    VectorElements changed{ VectorElements::None };
     ImGui::BeginGroup();
     for (int i = 0; i < count; ++i)
     {
@@ -156,7 +156,7 @@ auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defau
         if (reset)
         {
             values[i] = defaults()[i];
-            changed = true;
+            changed |= vectorElement(i);
         }
         else if (ImGui::BeginItemTooltip())
         {
@@ -166,7 +166,8 @@ auto dragAxes(const PropertyRow& row, float* values, int count, Defaults&& defau
 
         ImGui::SetCursorScreenPos(start);
         ImGui::SetNextItemWidth(componentWidth);
-        changed |= dragValue(row, values[i], axisDecimals, isMixed(mixed, i));
+        if (dragValue(row, values[i], axisDecimals, isMixed(mixed, i)))
+            changed |= vectorElement(i);
 
         // Over the field's left edge, its corners rounded as the field's are
         const ImVec4 color = axisColor(i);
@@ -195,23 +196,37 @@ auto fieldDefaults(const reflect::TypeInfo& type, const PropertyRow& row) -> mat
     return defaults;
 }
 
+// A value a widget edited this frame, and the elements of it the edit wrote: those of a vector the user dragged or reset,
+// All for the whole value.
+struct EditedValue
+{
+    reflect::Value value;
+    VectorElements elements{ VectorElements::All };
+};
+
+// 'edited' as an edit of the whole value.
+auto whole(std::optional<reflect::Value> edited) -> std::optional<EditedValue>
+{
+    return edited ? std::optional{ EditedValue{ .value = std::move(*edited) } } : std::nullopt;
+}
+
 template<class T>
-auto dragField(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, MixedElements mixed) -> std::optional<reflect::Value>
+auto dragField(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, VectorElements mixed) -> std::optional<EditedValue>
 {
     T edited = as<T>(value);
     if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
     {
-        if (dragAxes(row, &edited.x, row.components, [&] { return fieldDefaults(type, row); }, mixed))
-            return reflect::Value{ edited };
+        if (const auto changed = dragAxes(row, &edited.x, row.components, [&] { return fieldDefaults(type, row); }, mixed); changed != VectorElements::None)
+            return EditedValue{ .value = reflect::Value{ edited }, .elements = changed };
     }
-    else if (dragValue(row, edited, 3, mixed != 0))
+    else if (dragValue(row, edited, 3, mixed != VectorElements::None))
     {
-        return reflect::Value{ edited };
+        return EditedValue{ .value = reflect::Value{ edited } };
     }
     return std::nullopt;
 }
 
-auto drawNumber(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, MixedElements mixed) -> std::optional<reflect::Value>
+auto drawNumber(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, VectorElements mixed) -> std::optional<EditedValue>
 {
     switch (row.field->kind)
     {
@@ -268,7 +283,7 @@ auto drawColor(const PropertyRow& row, const reflect::Value& value, bool mixed) 
     return isVec4 ? reflect::Value{ math::Float4{ linear, edited.w } } : reflect::Value{ linear };
 }
 
-// A 'mixed' rotation shows a dash in each angle: the quaternions differ as a whole.
+// A 'mixed' rotation shows a dash in each angle: the quaternions differ as a whole, and an edit writes one whole.
 auto drawRotation(const PropertyRow& row, const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
 {
     static RotationDrag s_drag;
@@ -277,7 +292,7 @@ auto drawRotation(const PropertyRow& row, const reflect::Value& value, bool mixe
     // The conversion leaves noise around zero, which would show as -0.00: a zero is a zero
     for (int i = 0; i < 3; ++i)
         euler[i] = std::abs(euler[i]) < rotationNoise ? 0.0f : euler[i];
-    const bool changed = dragAxes(row, &euler.x, 3, [] { return math::Float4{ 0.0f }; }, mixed ? MixedElements{ 0b111 } : MixedElements{ 0 });
+    const bool changed = dragAxes(row, &euler.x, 3, [] { return math::Float4{ 0.0f }; }, mixed ? VectorElements::X | VectorElements::Y | VectorElements::Z : VectorElements::None) != VectorElements::None;
     if (ImGui::IsItemActive())
         s_drag = { .id = id, .euler = euler };
     else if (s_drag.id == id)
@@ -733,31 +748,32 @@ auto drawEntitySlot(const reflect::Value& value, bool editable, bool mixed, cons
     return edited;
 }
 
-// The row's widget for 'value', showing the 'mixed' elements as mixed; the new value when it was edited this frame.
+// The row's widget for 'value', showing the 'mixed' elements as mixed; the new value and the elements the edit wrote
+// when it was edited this frame.
 auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value, const assets::AssetDatabase& database, bool editable,
-    MixedElements mixed = 0, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
-    const std::function<void(std::uint64_t document)>& openDocument = {}) -> std::optional<reflect::Value>
+    VectorElements mixed = VectorElements::None, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
+    const std::function<void(std::uint64_t document)>& openDocument = {}) -> std::optional<EditedValue>
 {
     switch (row.widget)
     {
     case PropertyWidget::Checkbox:
     {
         // A click on a mixed checkbox checks it
-        bool checked = mixed == 0 && as<bool>(value);
-        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed != 0);
+        bool checked = mixed == VectorElements::None && as<bool>(value);
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed != VectorElements::None);
         const bool clicked = ImGui::Checkbox("##value", &checked);
         ImGui::PopItemFlag();
-        return clicked ? std::optional{ reflect::Value{ checked } } : std::nullopt;
+        return clicked ? std::optional{ EditedValue{ .value = reflect::Value{ checked } } } : std::nullopt;
     }
     case PropertyWidget::Drag:
     case PropertyWidget::Slider: return drawNumber(type, row, value, mixed);
-    case PropertyWidget::Angle: return drawAngle(row, value, mixed != 0);
-    case PropertyWidget::Color: return drawColor(row, value, mixed != 0);
-    case PropertyWidget::Rotation: return drawRotation(row, value, mixed != 0);
-    case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
-    case PropertyWidget::Text: return drawText(value, mixed != 0);
-    case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0, openDocument);
-    case PropertyWidget::EntitySlot: return drawEntitySlot(value, editable, mixed != 0, registry, select);
+    case PropertyWidget::Angle: return whole(drawAngle(row, value, mixed != VectorElements::None));
+    case PropertyWidget::Color: return whole(drawColor(row, value, mixed != VectorElements::None));
+    case PropertyWidget::Rotation: return whole(drawRotation(row, value, mixed != VectorElements::None));
+    case PropertyWidget::Combo: return whole(drawCombo(row, value, mixed != VectorElements::None));
+    case PropertyWidget::Text: return whole(drawText(value, mixed != VectorElements::None));
+    case PropertyWidget::AssetSlot: return whole(drawAssetSlot(row, value, database, editable, mixed != VectorElements::None, openDocument));
+    case PropertyWidget::EntitySlot: return whole(drawEntitySlot(value, editable, mixed != VectorElements::None, registry, select));
     }
     return std::nullopt;
 }
@@ -787,12 +803,12 @@ struct SectionTarget
 void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget& target, bool readOnly,
     std::span<const std::string> overridden, std::span<const MixedField> mixed, std::span<const std::string> inactive, EditorContext& editor, FrameContext& frame)
 {
-    const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool active) {
+    const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool active) {
         // Only an asset slot loads what it names
         auto edits = editWorld(editor, frame);
         if (row.widget != PropertyWidget::AssetSlot)
             edits.prepare = {};
-        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, row.field->name, value, active)
+        auto written = target.several() ? editField(edits, editor.undoStack(), target.entities, type, row.field->name, value, elements, active)
                                         : editField(edits, editor.undoStack(), target.entity(), type, target.scriptIndex, row.field->name, value, active);
         if (!written)
             log::warn("Cannot set {}.{}: {}", type.name, row.field->name, describe(written.error()));
@@ -811,11 +827,12 @@ void drawFields(const reflect::TypeInfo& type, void* object, const SectionTarget
 auto drawPropertyValue(const reflect::TypeInfo& type, const PropertyRow& row, const reflect::Value& value,
     const assets::AssetDatabase& database, bool editable) -> std::optional<reflect::Value>
 {
-    return drawValue(type, row, value, database, editable);
+    auto edited = drawValue(type, row, value, database, editable);
+    return edited ? std::optional{ std::move(edited->value) } : std::nullopt;
 }
 
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
-    const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
+    const std::function<void(const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool active)>& edit,
     const std::function<void()>& released, std::span<const std::string> overridden, std::span<const MixedField> mixed,
     std::span<const std::string> inactive, const world::Registry* registry, const std::function<void(world::Entity)>& select,
     const std::function<void(std::uint64_t document)>& openDocument, const std::function<void(const std::string& group)>& groupHeader)
@@ -843,7 +860,7 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
         std::erase_if(rows, [&](const PropertyRow& row) {
             if (!row.advanced || !defaults || std::ranges::contains(mixed, row.field->name, &MixedField::field))
                 return false;
-            return differingElements(row.field->getter(object), row.field->getter(defaults->get())) == 0;
+            return differingElements(row.field->getter(object), row.field->getter(defaults->get())) == VectorElements::None;
         });
     }
 
@@ -907,12 +924,12 @@ void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool re
         ImGui::BeginDisabled((readOnly || row.readOnly) && row.widget != PropertyWidget::EntitySlot);
         const auto current = row.field->getter(object);
         const auto mix = std::ranges::find(mixed, row.field->name, &MixedField::field);
-        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : MixedElements{ 0 }, registry, select, openDocument);
+        const auto edited = drawValue(type, row, current, database, !readOnly && !row.readOnly, mix != mixed.end() ? mix->elements : VectorElements::None, registry, select, openDocument);
         const bool active = ImGui::IsItemActive();
         const bool deactivated = ImGui::IsItemDeactivated();
         ImGui::EndDisabled();
         if (edited)
-            edit(row, *edited, active);
+            edit(row, edited->value, edited->elements, active);
         if (deactivated && released)
             released();
         ImGui::PopID();
@@ -1226,8 +1243,8 @@ private:
             objects.push_back(oneType ? dynamic_cast<const void*>(control) : static_cast<const void*>(control));
         const auto mixed = mixedFields(*type, objects);
         const auto inactive = inactiveFields(*type, objects);
-        const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool widgetActive) {
-            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, widgetActive); !written)
+        const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool widgetActive) {
+            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document->asset(), ids, row.field->name, value, elements, widgetActive); !written)
                 log::warn("Cannot set {}.{} in '{}': {}", type->name, row.field->name, document->fileName(), describe(written.error()));
         };
         // The Layout group's anchor presets, above its anchor fields

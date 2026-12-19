@@ -31,6 +31,7 @@ using aegis::editor::scriptTypes;
 using aegis::editor::setField;
 using aegis::editor::sharedComponents;
 using aegis::editor::UndoStack;
+using aegis::editor::VectorElements;
 using aegis::editor::writeComponent;
 using aegis::reflect::TypeInfo;
 using aegis::reflect::TypeRegistry;
@@ -559,9 +560,9 @@ TEST_SUITE("editor::mixedFields")
         const auto mixed = mixedFields(type, objects);
         REQUIRE(mixed.size() == 2);
         CHECK(mixed[0].field == "color");
-        CHECK(mixed[0].elements == 0b010);
+        CHECK(mixed[0].elements == aegis::editor::VectorElements::Y);
         CHECK(mixed[1].field == "intensity");
-        CHECK(mixed[1].elements == 0b1);
+        CHECK(mixed[1].elements == aegis::editor::VectorElements::X);
     }
 
     TEST_CASE("none for equal values or a single object")
@@ -623,8 +624,8 @@ TEST_SUITE("editor::editField of several entities")
         const auto& type = *types.find<aegis::PointLight>();
 
         // A drag over two frames, then the release
-        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 40.0f }, true).has_value());
-        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 50.0f }, true).has_value());
+        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 40.0f }, VectorElements::All, true).has_value());
+        REQUIRE(editField(edits, history, entities, type, "intensity", aegis::reflect::Value{ 50.0f }, VectorElements::All, true).has_value());
         history.seal();
         for (const auto entity : entities)
             CHECK(registry.get<aegis::PointLight>(entity).intensity == 50.0f);
@@ -637,7 +638,7 @@ TEST_SUITE("editor::editField of several entities")
         CHECK_FALSE(history.canUndo());
     }
 
-    TEST_CASE("writes only the elements of a vector the edit changed")
+    TEST_CASE("writes only the elements of a vector the edit names")
     {
         TypeRegistry types;
         registerGame(types);
@@ -651,9 +652,34 @@ TEST_SUITE("editor::editField of several entities")
         const std::array entities{ a, b };
 
         // x of the active entity's location changed: y and z are each entity's own
-        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 5.0f, 2.0f, 3.0f } }).has_value());
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 5.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
         CHECK(registry.get<aegis::Transform>(a).location == math::Float3{ 5.0f, 2.0f, 3.0f });
         CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 5.0f, 4.0f, 0.0f });
+    }
+
+    TEST_CASE("writes the edited element to every entity, also when the first one already has its value")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        registry.get<aegis::Transform>(a).location = { 0.0f, 2.0f, 3.0f };
+        const auto b = registry.create();
+        registry.get<aegis::Transform>(b).location = { 5.0f, 4.0f, 0.0f };
+        const EditWorld edits{ types, registry };
+        UndoStack history;
+        const std::array entities{ a, b };
+
+        // x was set to 0 (the axis strip's reset), the value the first entity has
+        REQUIRE(editField(edits, history, entities, *types.find<aegis::Transform>(), "location", aegis::reflect::Value{ math::Float3{ 0.0f, 2.0f, 3.0f } }, VectorElements::X).has_value());
+        CHECK(registry.get<aegis::Transform>(a).location == math::Float3{ 0.0f, 2.0f, 3.0f });
+        CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 0.0f, 4.0f, 0.0f });
+        CHECK(history.nextUndoTitle() == "Edit Transform.location on 2 entities");
+
+        CHECK(applyEdits(edits, history.undo(), EditSide::Old).empty());
+        CHECK(registry.get<aegis::Transform>(b).location == math::Float3{ 5.0f, 4.0f, 0.0f });
+        CHECK_FALSE(history.canUndo());
     }
 
     TEST_CASE("writes a color whole")
@@ -670,7 +696,7 @@ TEST_SUITE("editor::editField of several entities")
         const std::array entities{ a, b };
 
         // A pick that keeps the active entity's y and z still gives every entity the picked color
-        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }).has_value());
+        REQUIRE(editField(EditWorld{ types, registry }, history, entities, *types.find<aegis::PointLight>(), "color", aegis::reflect::Value{ math::Float3{ 0.5f, 0.2f, 1.0f } }, VectorElements::X).has_value());
         CHECK(registry.get<aegis::PointLight>(b).color == math::Float3{ 0.5f, 0.2f, 1.0f });
     }
 

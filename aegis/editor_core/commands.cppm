@@ -8,6 +8,7 @@ import aegis.ui;
 import aegis.world;
 import :edits;
 import :error;
+import :inspector;
 import :ui_document;
 import :undo_stack;
 
@@ -101,13 +102,14 @@ auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t
     rhi::CullMode cullMode) -> std::expected<void, Error>;
 
 /// @brief Gives the field 'field' of each of 'controls' (of the UI document 'document', open in EditWorld::uiDocuments)
-///        'value', through the setter of the control's own registered type (ControlFieldEdit). Of several controls, the
-///        elements of a vector the edit leaves alone (those 'value' shares with the first control's) keep each control's
-///        value, and the edits are one undo entry. With 'continuous' (a drag) the next edit of the same field extends it.
+///        'value', through the setter of the control's own registered type (ControlFieldEdit). Of several controls, only
+///        the 'elements' of a vector other than a color are written (those the widget edited, All for the whole value),
+///        each control keeping its others, and the edits are one undo entry; one control is given 'value' whole. With
+///        'continuous' (a drag) the next edit of the same field extends it.
 /// @return MissingDocument or MissingControl for a document or control that is gone, or why a control refused it (the
 ///         controls before it keep the value then)
 auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls,
-    std::string_view field, const reflect::Value& value, bool continuous = false) -> std::expected<void, Error>;
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous = false) -> std::expected<void, Error>;
 
 /// @brief Renames the control 'control' of the UI document 'document' (open in EditWorld::uiDocuments). With 'continuous'
 ///        (the name is still being typed) the next rename extends this one.
@@ -204,12 +206,12 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
 // entities ("Edit Health.value on 3 entities"); for one entity it is that entity's edit. An entity the edit fails for
 // is skipped and the others are still edited; the first failure is returned.
 
-/// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField); of a vector other than a
-///        color only the elements in which 'value' differs from the first entity's (the active one's), each entity
-///        keeping its others. With 'continuous' (the widget is still being dragged) the next edit of the same field on the same
-///        entities extends the entry, until UndoStack::seal.
+/// @brief Sets 'field' of the component 'type' of each of 'entities' to 'value' (editField); of several entities, of a
+///        vector other than a color only the 'elements' (those the widget edited, All for the whole value), each entity
+///        keeping its others; one entity is given 'value' whole. With 'continuous' (the widget is still being dragged) the
+///        next edit of the same field on the same entities extends the entry, until UndoStack::seal.
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, bool continuous = false) -> std::expected<void, Error>;
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous = false) -> std::expected<void, Error>;
 
 /// @brief Sets every field of the component 'type' of each of 'entities' to its default (resetFields).
 auto resetFields(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type)

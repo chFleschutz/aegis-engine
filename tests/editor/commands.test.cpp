@@ -1243,7 +1243,7 @@ TEST_SUITE("editor::editField")
         const std::array entities{ left, right };
         const auto doorId = f.idOf(door);
 
-        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }).has_value());
+        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
         CHECK(f.targetOf(left) == doorId);
         CHECK(f.targetOf(right) == doorId);
 
