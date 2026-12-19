@@ -556,8 +556,9 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
-    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
-    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
+    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784); below its
+    // priority, so the frame's recording gets a core first while loads keep the others busy (#814)
+    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1, .lowerPriority = true } }
 {
 }
 
