@@ -75,6 +75,7 @@ void TexturePreview::clear()
     if (!inspecting())
         return;
     m_inspection.name.clear();
+    m_settingsFor.clear(); // Inspected again, a texture starts at its format's settings
     ++m_revision;
 }
 
