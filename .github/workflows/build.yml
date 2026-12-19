@@ -247,6 +247,7 @@ jobs:
       # stray file in the folder. Without the samples Template is the only game the install lays out. None on PRs into
       # a milestone branch, like the lavapipe shards.
       - name: Run the installed game in a bare container
+        timeout-minutes: 10
         if: ${{ !matrix.lavapipe && matrix.config == 'release' && !startsWith(github.base_ref, 'milestone/') }}
         run: |
           cmake --install "build/$PRESET"

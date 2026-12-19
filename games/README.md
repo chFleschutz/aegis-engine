@@ -91,8 +91,9 @@ the Shipping `Template` lists as `NEEDED` (`objdump -p`), and the Vulkan loader,
 CI's `Linux (release)` job builds `linux-clang-shipping`, installs it and runs `Template` from its folder
 in a bare `ubuntu:26.04` container, the build machine's release, that installs exactly the packages
 above and Mesa's Vulkan drivers (`tools/run-installed-game.sh`, which reads this table): a library
-missing here fails it, and so does anything in the folder but `Template`, `Template.pak` and
-`shaders/`. `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
+missing here that the image lacks fails it, and so does anything in the folder but `Template`,
+`Template.pak` and `shaders/`. The image already has glibc, libstdc++ and libgcc_s, so the run
+can't check their rows. `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
 The install takes every game, so build them all first (a build of one `--target` leaves the other's
 files missing and fails the install). Nothing else installs: the subprojects under `external/` have their install rules turned off, and installing another build type installs
 nothing. A shipped game writes nothing beside itself: its save games, log and pipeline cache go to

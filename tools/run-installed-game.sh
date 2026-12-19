@@ -27,7 +27,8 @@ name=$(basename "$folder")
 readme="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/games/README.md"
 
 # The folder is the game, its pak and the compiled shaders; anything else would ship with it.
-extra=$(find "$folder" -mindepth 1 -maxdepth 1 ! -name "$name" ! -name "$name.pak" ! \( -name shaders -type d \))
+extra=$(find "$folder" -mindepth 1 -maxdepth 1 ! \( -type f -name "$name" \) ! \( -type f -name "$name.pak" \) \
+    ! \( -type d -name shaders \))
 if [[ -n "$extra" ]]; then
     echo "error: the installed $name/ holds more than $name, $name.pak and shaders/:" >&2
     sed 's/^/  /' <<<"$extra" >&2
@@ -57,17 +58,20 @@ if command -v objdump >/dev/null; then
 fi
 echo "Running $name in $image with mesa-vulkan-drivers ${packages[*]}"
 
-# apt's output goes to stderr, the game's to stdout, so only the game's lines are checked.
+# apt's output goes to stderr, the game's to stdout, so only the game's lines are checked. A failed setup exits with
+# 200, which tells it apart from the game's own exit; a stalled mirror fails at apt's timeouts (retries first).
+setup_failed=200
 inner='
-set -euo pipefail
+set -uo pipefail
+apt=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
 {
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mesa-vulkan-drivers "$@"
-} >&2
+    apt-get "${apt[@]}" update &&
+        DEBIAN_FRONTEND=noninteractive apt-get "${apt[@]}" install -y --no-install-recommends mesa-vulkan-drivers "$@"
+} >&2 || exit 200
 VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" -print -quit)
 if [[ -z "$VK_DRIVER_FILES" ]]; then
     echo "error: no lavapipe ICD in the container" >&2
-    exit 1
+    exit 200
 fi
 export VK_DRIVER_FILES
 exec "/game/$GAME" --headless --frames "$FRAMES" 2>&1
@@ -81,7 +85,10 @@ status=${PIPESTATUS[0]}
 set -e
 
 failed=0
-if [[ $status -ne 0 ]]; then
+if [[ $status -eq $setup_failed ]]; then
+    echo "error: setting up $image failed (apt or the lavapipe ICD, above)" >&2
+    failed=1
+elif [[ $status -ne 0 ]]; then
     echo "error: $name exited with $status in $image" >&2
     failed=1
 fi
