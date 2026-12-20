@@ -282,6 +282,14 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
     return file;
 }
 
+auto cookIncludes(const ProjectFile& file) -> std::vector<std::string>
+{
+    auto include = file.cookInclude;
+    if (!file.icon.empty() && std::ranges::find(include, file.icon) == include.end())
+        include.push_back(file.icon);
+    return include;
+}
+
 auto loadProjectFile(const std::filesystem::path& project) -> std::expected<ProjectFile, std::string>
 {
     if (project.empty())
