@@ -265,6 +265,31 @@ a standalone asset of that type has, so an embedded image's color space (and lat
 compression) is set in the model's sidecar like an external image's in its own. An embedded image
 defaults to the usage its materials imply (base color and emissive sRGB, the others linear); the
 model owns it, so nothing can disagree. Meshes and materials can take settings the same way later.
+
+**Sockets per skeleton** (#738): a skeleton part's entry can also hold its sockets, named attachment
+points that a `JointAttachment` follows by name (`socket`) instead of repeating a joint and an
+offset:
+
+```json
+"Skeleton/#0": {
+  "id": "35e129819b99264f",
+  "sockets": [
+    { "name": "Hat", "joint": "b_Head_05", "translation": [3, 13, 0], "rotation": [-0.70710677, 0, 0, 0.70710677], "scale": [28, 28, 28] }
+  ]
+}
+```
+
+- They are authored data, not import data: the skeleton's loader (`prepareSkeleton`) copies them
+  from the sidecar onto the loaded `Skeleton`, so a socket edit needs no reimport, the import cache
+  never holds them, and the pak gets them with the sidecar it stores beside the model. A changed
+  sidecar reloads the model and its loaded parts like a changed model file.
+- `writeSidecar` keeps them in their order and leaves out offsets that are the identity. Each
+  offset is an array on one line and a rotation is `[x, y, z, w]`, as in scene files (the example
+  puts the whole socket on one line to save room). A part without sockets stays its bare ID.
+- A socket name repeated within a skeleton: the first is read, with a warning. A socket whose joint
+  the skeleton lacks warns once per attachment, and the attachment stays where its Transform puts it.
+- They sit under the part's key, so the sockets of a skin that a reimport removed stay, like its
+  ID, and come back with it.
 Extracting a part to a file of its own ("Extract material", "Extract textures") keeps its ID and
 marks its key as extracted; it is an idea, not planned (#245).
 
