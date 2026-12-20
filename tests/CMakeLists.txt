@@ -425,6 +425,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --scene --post-process --color-grading --frames 120
     )
 
+    # A height fog below the camera (#988), scattering the sun, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-fog
+        ARGS --headless --scene --fog --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-fog
+        ARGS --headless --gpu-driven --scene --fog --frames 120
+        LABELS mesh-shaders
+    )
+
     # A camera moving past the helmet, then cutting to the sky (#498): the frame right after the cut matches the frame 20
     # frames later, so no temporal AA history survives the cut, on both paths.
     aegis_add_device_test(
@@ -559,6 +570,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-color-grading
         REFERENCE scene-color-grading.png
         ARGS --headless --scene --post-process --color-grading --frames 120 --no-overlay
+    )
+    # The helmet tinted by the height fog, the horizon fogged and the sky glowing towards the sun, low on the frame's right.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-fog
+        REFERENCE scene-fog.png
+        ARGS --headless --scene --fog --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-fog-gpu-driven
+        REFERENCE scene-fog-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --fog --frames 120 --no-overlay
+        LABELS mesh-shaders
     )
     # Back on the main world after the second one rendered, the last frame is the plain scene's. 360 frames: the 120 after
     # the switch back (a camera cut) let temporal AA converge to the plain run's frame exactly.

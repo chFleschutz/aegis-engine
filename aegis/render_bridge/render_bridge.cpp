@@ -404,6 +404,21 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             };
         }
     }
+    if (const auto fog = registry.first<HeightFog, GlobalTransform>())
+    {
+        const auto& settings = registry.get<HeightFog>(fog);
+        scene.fog = FrameScene::Fog{
+            .color = settings.color,
+            .density = settings.density,
+            .height = registry.get<GlobalTransform>(fog).location().z,
+            .heightFalloff = settings.heightFalloff,
+            .startDistance = settings.startDistance,
+            .maxOpacity = settings.maxOpacity,
+            .sunColor = settings.sunColor,
+            .sunIntensity = settings.sunIntensity,
+            .sunExponent = settings.sunExponent,
+        };
+    }
     resolvePostProcess(world, scene);
     return scene;
 }

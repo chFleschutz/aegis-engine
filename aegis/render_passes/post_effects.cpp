@@ -302,7 +302,7 @@ auto PointLightRenderSystem::render(const RenderContext& context) -> void
     context.cmd.bindPipeline(*m_pipeline);
     for (const auto& draw : m_order)
     {
-        context.cmd.pushConstants(detail::makePointLightConstants(lights[draw.index], context.camera));
+        context.cmd.pushConstants(detail::makePointLightConstants(lights[draw.index], context.camera, context.lighting));
         context.cmd.draw(6);
     }
 }
@@ -374,7 +374,8 @@ auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -
     return std::exp2(std::lerp(std::log2(current), std::log2(target), step));
 }
 
-auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera) -> PointLightConstants
+auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera, rhi::DeviceAddress lighting)
+    -> PointLightConstants
 {
     constexpr float pointLightScale{ 0.002f };
     return {
@@ -382,6 +383,7 @@ auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAdd
         .color = math::Float4{ light.color, 1.0f },
         .radius = light.intensity * light.scale * pointLightScale,
         .camera = camera,
+        .lighting = lighting,
     };
 }
 }

@@ -85,6 +85,12 @@ of its pixel and `lighting::viewDepth`, and `shade` loops over the lights the li
 listed for that cluster, or over all of them when the block's cluster address is zero (`LightingPass::Settings::clusteredLights`
 off). The cluster math has C++ twins in `render_passes::detail` (`clusterSlice`, `clusterBounds`, ...), unit-tested.
 
+`modules/fog.slang` applies the view's height fog, which the same block holds (`lighting::Fog`): `fog::apply` blends a
+color seen at a world position towards the fog's. Whatever a main view draws lit goes through it once, in HDR: the
+lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the sky (`sky_box.slang`, at the block's
+`fog.skyDistance`) and the point-light billboards (`point_light.slang`), the last two given the block in their push
+constants.
+
 ## Techniques and surface shaders
 
 A material draws through its material template's surface shader (`surfaces/<name>.slang`), which implements

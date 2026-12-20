@@ -1,6 +1,7 @@
 import modules.bindless;
 import modules.common;
 import modules.depth;
+import modules.fog;
 import modules.lighting;
 import modules.surface;
 
@@ -8,7 +9,8 @@ import modules.surface;
 // (depth::worldPositionFromDepth), and writes HDR scene color. The shading is lighting::shade
 // (modules/lighting.slang), with each pixel's light cluster. While the view's ambient occlusion pass runs, the material's
 // ambient occlusion is multiplied by its "AmbientOcclusion" (ambient_occlusion/horizons.slang), so the product dims the
-// image-based light, and the AmbientOcclusion view mode shows it.
+// image-based light, and the AmbientOcclusion view mode shows it. Every pixel, lit or unlit, is seen through the view's
+// fog (fog::apply); a view mode shows its channel unfogged.
 
 struct PushConstants
 {
@@ -100,7 +102,7 @@ func main(uint3 dispatchThreadID: SV_DispatchThreadID)
     case 6: color = shadowCascadesView(point.position, point.normal); break;
     case 7: color = lightClustersView(cluster); break;
     case 8: color = normalize(point.normal) * 0.5 + 0.5; break;
-    default: break;
+    default: color = fog::apply(color, point.position, push.uniforms); break;
     }
     sceneColorMap[pixel] = float4(color, 1.0);
 }

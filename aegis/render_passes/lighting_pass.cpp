@@ -394,6 +394,21 @@ auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddres
             uniforms.directionalShadowMap = shadow->map;
         }
     }
+    if (const auto camera = scene.camera(view); scene.fog && camera)
+    {
+        const auto& fog = *scene.fog;
+        uniforms.fogColor = fog.color;
+        uniforms.fogDensity = fog.density;
+        uniforms.fogHeight = fog.height;
+        uniforms.fogHeightFalloff = fog.heightFalloff;
+        uniforms.fogStartDistance = fog.startDistance;
+        uniforms.fogMaxOpacity = fog.maxOpacity;
+        uniforms.fogSunColor = fog.sunColor;
+        uniforms.fogSunIntensity = scene.directionalLight ? fog.sunIntensity : 0.0f;
+        uniforms.fogSunExponent = fog.sunExponent;
+        uniforms.fogSkyDistance = viewFarDistance(camera->projection);
+        uniforms.fogEnabled = 1;
+    }
     if (shadow && shadow->atlas)
     {
         uniforms.shadowAtlas = *shadow->atlas;
@@ -436,9 +451,15 @@ auto clusterDepthRange(const math::Float4x4& projection) -> math::Float2
 {
     const auto inverseProjection = math::inverse(projection);
     const float near = std::max(-unproject(inverseProjection, 0.0f, 0.0f, 0.0f).z, 1e-4f);
-    const float farPlane = -unproject(inverseProjection, 0.0f, 0.0f, 1.0f).z;
-    const float far = std::max(std::min(farPlane, lightClusterFar), near * 1.001f);
+    const float far = std::max(std::min(viewFarDistance(projection), lightClusterFar), near * 1.001f);
     return { near, far };
+}
+
+auto viewFarDistance(const math::Float4x4& projection) -> float
+{
+    const float farPlane = -unproject(math::inverse(projection), 0.0f, 0.0f, 1.0f).z;
+    // A projection without a far plane puts it at infinity (or past it, a NaN); the fog needs a distance it can integrate
+    return std::isfinite(farPlane) ? std::clamp(farPlane, 0.0f, maxViewFarDistance) : maxViewFarDistance;
 }
 
 auto clusterSlice(float viewDepth, float near, float far) -> std::uint32_t
