@@ -82,14 +82,26 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     if (!created)
         return std::unexpected{ std::format("failed to create the IBL pipelines: {}", render_graph::describe(created.error())) };
     auto ibl = std::make_shared<render_passes::Ibl>(std::move(*created));
-    return [ibl](const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
-        auto cube = ibl->cubeFromEquirectangular(equirect);
-        if (!cube)
-            return std::unexpected{ render_graph::describe(cube.error()) };
-        auto environment = ibl->environmentFrom(std::move(*cube));
-        if (!environment)
-            return std::unexpected{ render_graph::describe(environment.error()) };
-        return std::move(*environment);
+    return [ibl](std::shared_ptr<const assets::Texture> equirect) -> std::expected<EnvironmentBake, std::string> {
+        auto bake = ibl->bake(std::move(equirect));
+        if (!bake)
+            return std::unexpected{ render_graph::describe(bake.error()) };
+        // The pipelines outlive the bake that runs them: it goes first, waiting for the GPU if it is not done
+        struct Baking
+        {
+            std::shared_ptr<render_passes::Ibl> ibl;
+            render_passes::PendingBake bake;
+        };
+        auto baking = std::make_shared<Baking>(Baking{ .ibl = ibl, .bake = std::move(*bake) });
+        return EnvironmentBake{
+            .done = [baking] { return baking->bake.done(); },
+            .take = [baking]() -> std::expected<std::shared_ptr<assets::Environment>, std::string> {
+                auto environment = baking->bake.take();
+                if (!environment)
+                    return std::unexpected{ render_graph::describe(environment.error()) };
+                return std::move(*environment);
+            },
+        };
     };
 }
 
@@ -399,6 +411,7 @@ void Engine::waitForAssets()
         m_assets->waitForAssets();
         takePublishedAssets();
     } while (m_assets->jobsInFlight() != 0);
+    m_waitForPipelines = true;
 }
 
 void Engine::takePublishedAssets()
@@ -445,6 +458,11 @@ void Engine::restoreCursor()
 auto Engine::contentScale() const -> float
 {
     return m_platform->window ? m_platform->window->contentScale() : 1.0f;
+}
+
+auto Engine::targetExtent() const -> rhi::Extent2D
+{
+    return m_gpu->renderer->extent();
 }
 
 auto Engine::windowCursor() const -> std::optional<math::Float2>
@@ -544,8 +562,9 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
-    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
-    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
+    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784); below its
+    // priority, so the frame's recording gets a core first while loads keep the others busy (#814)
+    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1, .lowerPriority = true } }
 {
 }
 
@@ -595,6 +614,7 @@ auto Engine::initialize() -> std::expected<void, EngineError>
         .renderer = *m_gpu->renderer,
         .framesInFlight = FRAMES_IN_FLIGHT,
         .gpuDriven = useGpuDrivenRendering(),
+        .jobs = &m_jobs,
         // The game's passes and the shell as they are when the graph is built (setGraphBuild, setShell)
         .declare = [this](render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc) {
             const CanvasPassSources canvases{ .source = m_presentation->canvasSource(), .atlases = m_presentation->glyphAtlases() };
@@ -628,7 +648,10 @@ Engine::~Engine()
     if (m_shellStarted)
         m_shell->onShutdown(); // No shell ends without its start
     m_shell.reset();
-    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included.
+    // While the device exists; it holds every pipeline created this run, the shell's and ImGui's included, and those
+    // still in creation once they are done.
+    if (m_presentation)
+        m_presentation->pipelines().waitForCreations();
     if (const auto folder = pipelineCacheFolder(m_desc); m_gpu && !folder.empty())
         savePipelineCache(*m_gpu->device, folder);
 }
@@ -858,8 +881,14 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     const auto boundCanvases = m_presentation->canvasSource().bind(canvases);
     // What recording can't do without (the draw batches' pipelines, buffers grown to the frame's instances and
     // lights) is created before it; failing that ends the run, as a failed frame does.
+    // A new draw batch's pipeline is created on a job, and the batch draws from the frame it is done; after
+    // waitForAssets, and in every frame of a run that renders the same frames every time, this frame waits for it.
     auto& frameGraph = m_presentation->frameGraph();
-    if (auto prepared = frameGraph.prepare(); !prepared)
+    auto& pipelines = m_presentation->pipelines();
+    pipelines.setWaitForCreations(std::exchange(m_waitForPipelines, false) || m_desc.waitForStartupAssets);
+    auto prepared = frameGraph.prepare();
+    pipelines.setWaitForCreations(false);
+    if (!prepared)
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to prepare a frame: {}", render_graph::describe(prepared.error()))) };
     mark(timer, FrameTimer::Mark::Prepare);
     std::expected<void, render_graph::Error> materials;

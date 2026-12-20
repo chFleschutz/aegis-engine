@@ -24,5 +24,5 @@ target_sources(
                 resource.cppm
                 resource_pool.cppm
                 schedule.cppm
-    PRIVATE declarations.cpp frame_graph.cpp resource_pool.cpp schedule.cpp
+    PRIVATE declarations.cpp frame_graph.cpp immediate.cpp resource_pool.cpp schedule.cpp
 )

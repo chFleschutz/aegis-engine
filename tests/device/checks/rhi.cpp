@@ -218,6 +218,102 @@ auto Harness::verifyComputeRoundTrip() -> std::expected<void, std::string>
     return {};
 }
 
+// A graphics pipeline created on a job (Device::startPipeline, docs/adr/0020-pipelines-compile-on-jobs.md): it is
+// taken once its job is done and draws the test triangle, whose centre pixel is then not the clear color; a second
+// take fails; one dropped untaken waits for its job. Synchronization validation watches the job's shader module and
+// pipeline creation next to the main thread's calls.
+auto Harness::verifyPendingPipeline() -> std::expected<void, std::string>
+{
+    constexpr rhi::Extent2D extent{ 64, 64 };
+    constexpr auto format = rhi::Format::RGBA8_UNORM;
+
+    auto shader = loadSPIRV(AEGIS_TEST_SHADER_PATH);
+    if (!shader)
+        return std::unexpected{ shader.error() };
+    auto shaders = std::array{
+        rhi::Pipeline::Shader{ .name = "PendingTriangleVertex", .stage = rhi::ShaderStage::Vertex, .code = *shader, .entryPoint = "vertexMain" },
+        rhi::Pipeline::Shader{ .name = "PendingTriangleFragment", .stage = rhi::ShaderStage::Fragment, .code = *shader, .entryPoint = "fragmentMain" },
+    };
+    const auto colorAttachments = std::array{ rhi::Pipeline::ColorAttachment{ format } };
+    const rhi::Pipeline::GraphicsDesc desc{
+        .name = "PendingTrianglePipeline",
+        .shaders = shaders,
+        .colorAttachments = colorAttachments,
+        .cullMode = rhi::CullMode::None,
+    };
+
+    core::JobSystem jobs{ { .threads = 1 } };
+    {
+        // Dropped untaken: its destructor waits for the job.
+        [[maybe_unused]] const auto dropped = m_device->startPipeline(&jobs, desc);
+    }
+    auto pending = m_device->startPipeline(&jobs, desc);
+    // The shader code may go once startPipeline returns: the creation copied it.
+    shader->assign(shader->size(), 0u);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+    while (!pending.done())
+    {
+        if (std::chrono::steady_clock::now() > deadline)
+            return std::unexpected{ "A pipeline started on a job was not done after 30 s" };
+        std::this_thread::yield();
+    }
+    auto pipeline = pending.take();
+    if (!pipeline)
+        return std::unexpected{ std::format("Taking a pipeline created on a job: {}", rhi::describe(pipeline.error())) };
+    if (pending.take())
+        return std::unexpected{ "A pending pipeline was taken twice" };
+
+    auto target = rhi::createTexture(*m_device, {
+                                                    .name = "PendingPipelineTarget",
+                                                    .extent = rhi::Extent3D{ extent },
+                                                    .format = format,
+                                                    .usage = rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::TransferSrc,
+                                                });
+    const auto byteSize = std::size_t{ extent.x } * extent.y * 4;
+    auto readback = m_device->createBuffer({
+        .name = "PendingPipelineReadback",
+        .size = byteSize,
+        .usage = rhi::BufferUsage::TransferDst,
+        .memory = rhi::MemoryUsage::CpuRead,
+    });
+    if (!target || !readback)
+        return std::unexpected{ "Failed to create the pending pipeline's target or readback buffer" };
+
+    auto ran = submitAndWait("PendingPipeline", [&](const auto& cmd) {
+        cmd.transitionImageLayout(target->view, rhi::ResourceState::unknown, rhi::ResourceState::colorAttachment);
+        std::array attachments{ rhi::Attachment::color(target->view, rhi::ClearColor{}) };
+        cmd.beginRendering({ .name = "PendingPipeline", .colorAttachments = attachments });
+        cmd.setViewport(extent);
+        cmd.setScissor(extent);
+        cmd.bindPipeline(*pipeline);
+        cmd.draw(3);
+        cmd.endRendering();
+        cmd.transitionImageLayout(target->view, rhi::ResourceState::colorAttachment, rhi::ResourceState::copySrc);
+        const std::array regions{ rhi::BufferImageCopy{ .extent = rhi::Extent3D{ extent } } };
+        cmd.copyImageToBuffer(target->image, m_device->get(*readback), regions);
+    });
+    std::vector<std::uint8_t> pixels(byteSize);
+    if (ran)
+        m_device->get(*readback).read(reinterpret_cast<std::byte*>(pixels.data()), byteSize);
+    m_device->free(*readback);
+    rhi::freeTexture(*m_device, *target);
+    if (!ran)
+        return ran;
+
+    // The triangle covers the centre; the clear is black.
+    const auto centre = (std::size_t{ extent.y / 2 } * extent.x + extent.x / 2) * 4;
+    const int sum = pixels[centre] + pixels[centre + 1] + pixels[centre + 2];
+    if (sum < 128 || pixels[centre + 3] != 255)
+    {
+        return std::unexpected{ std::format("The pipeline created on a job drew ({}, {}, {}, {}) at the centre, not the triangle",
+            pixels[centre], pixels[centre + 1], pixels[centre + 2], pixels[centre + 3]) };
+    }
+
+    std::println("Pending pipeline verified: created on a job, taken once and drawn (centre {}, {}, {})", pixels[centre],
+        pixels[centre + 1], pixels[centre + 2]);
+    return {};
+}
+
 // A validation message reaches a sink added next to stderr, the way the editor console listens.
 auto Harness::verifyValidationLog() -> std::expected<void, std::string>
 {

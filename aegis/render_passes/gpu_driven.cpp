@@ -481,12 +481,12 @@ auto GpuDrivenGeometryPass::prepare(render_graph::ResourcePool& /*pool*/) -> std
         if (!drawsInGBuffer(batch))
             continue;
         if (auto prepared = m_pipelines.prepare(gpuKey(m_technique, batch.variant)); !prepared)
-            return prepared;
+            return std::unexpected{ std::move(prepared.error()) };
     }
     return {};
 }
 
-auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>
+auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::expected<std::optional<const rhi::Pipeline*>, render_graph::Error>
 {
     const auto state = pipelineState(key);
     auto attachments = m_colorAttachments;
@@ -502,7 +502,8 @@ auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::e
     };
     if (const auto fragment = fragmentEntry(key.technique, key.variant))
         stages.push_back(ShaderEntry{ rhi::ShaderStage::Fragment, geometry, *fragment });
-    return m_pipelineLibrary.graphics(*m_device,
+    // On a job: the batches of a new variant draw from the frame its pipeline is done.
+    return cacheEntry(m_pipelineLibrary.startGraphics(*m_device,
         rhi::Pipeline::GraphicsDesc{
             .name = key.technique == Technique::Depth ? "GpuDrivenDepth" : "GpuDrivenGeometry",
             .colorAttachments = attachments,
@@ -510,7 +511,7 @@ auto GpuDrivenGeometryPass::findPipeline(const PipelineKey& key) const -> std::e
             .cullMode = state.cullMode,
             .frontFace = state.frontFace,
         },
-        stages);
+        stages));
 }
 
 auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
@@ -574,7 +575,7 @@ auto GpuDrivenGeometryPass::execute(render_graph::ResourcePool& pool, const rend
     for (const auto& batch : store.batches())
     {
         // The G-buffer holds opaque surfaces only, as on the CPU path (StaticMeshRenderSystem). A batch that was
-        // not prepared has no pipeline and is skipped.
+        // not prepared, or whose pipeline is still in creation, has no pipeline and is skipped.
         if (!drawsInGBuffer(batch))
             continue;
         const auto key = gpuKey(m_technique, batch.variant);

@@ -1,6 +1,8 @@
 # The main thread owns the device, the asset slots and the profiler
 
-Decided 2026-11-30, see [#345](https://github.com/chFleschutz/aegis-engine/issues/345).
+Decided 2026-11-30, see [#345](https://github.com/chFleschutz/aegis-engine/issues/345). Amended by
+[`0020-pipelines-compile-on-jobs.md`](0020-pipelines-compile-on-jobs.md): a job may run a graphics pipeline's
+creation inside rhi, which the main thread starts and takes.
 
 Only the main thread, which creates the `Device` and runs the frame loop, calls `rhi::Device`, writes
 `AssetSlot`s and records into the `Profiler`. It may do so anywhere in its frame. Worker threads produce CPU data

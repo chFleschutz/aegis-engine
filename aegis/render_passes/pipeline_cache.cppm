@@ -137,35 +137,54 @@ struct PipelineState
     return technique == Technique::Forward ? drawsForward(batch) : drawsInGBuffer(batch, type);
 }
 
+/// @brief A pipeline lookup's result (PipelineLibrary::startGraphics: null while in creation) as a PipelineCache's
+///        entry: none while in creation.
+[[nodiscard]] inline auto cacheEntry(std::expected<const rhi::Pipeline*, render_graph::Error> pipeline)
+    -> std::expected<std::optional<const rhi::Pipeline*>, render_graph::Error>
+{
+    if (!pipeline)
+        return std::unexpected{ std::move(pipeline.error()) };
+    if (!*pipeline)
+        return std::nullopt;
+    return *pipeline;
+}
+
 /// @brief A pass's pipelines by PipelineKey: a view on its PipelineLibrary, which owns them and outlives the pass. Each
-///        key is looked up (and its pipeline created, if no pass created it before) the first time it is prepared,
-///        before recording (RenderPass::prepare); the cache then finds it without a library lookup until it goes with
-///        its pass, when the graph goes. A template over what it holds so tests can cache plain values.
+///        key is looked up (and its pipeline's creation started, if no pass started it before) when it is prepared,
+///        before recording (RenderPass::prepare), until the library has it: a pipeline in creation is not ready, and
+///        the pass skips its batches (find returns null) until a prepare finds it ready. The cache then finds it
+///        without a library lookup until it goes with its pass, when the graph goes. A template over what it holds so
+///        tests can cache plain values.
 template<typename T = const rhi::Pipeline*>
 class PipelineCache
 {
 public:
-    using Create = std::function<std::expected<T, render_graph::Error>(const PipelineKey&)>;
+    /// @brief The value of a key, or none while it is in creation (PipelineLibrary::startGraphics).
+    using Create = std::function<std::expected<std::optional<T>, render_graph::Error>(const PipelineKey&)>;
 
     explicit PipelineCache(Create create) :
         m_create{ std::move(create) }
     {
     }
 
-    /// @brief Creates the pipeline of 'key' unless the cache holds it.
-    /// @return The creation's error; the key stays missing then, and the next prepare tries again.
-    [[nodiscard]] auto prepare(const PipelineKey& key) -> std::expected<void, render_graph::Error>
+    /// @brief Looks up the pipeline of 'key' unless the cache holds it.
+    /// @return Whether the cache holds it now: false while it is in creation, and the next prepare asks again. The
+    ///         creation's error; the key stays missing then, and the next prepare tries again.
+    [[nodiscard]] auto prepare(const PipelineKey& key) -> std::expected<bool, render_graph::Error>
     {
         if (m_pipelines.contains(key))
-            return {};
+            return true;
         auto created = m_create(key);
         if (!created)
             return std::unexpected{ created.error() };
-        m_pipelines.emplace(key, std::move(*created));
-        return {};
+        if (!*created)
+            return false;
+        m_pipelines.emplace(key, std::move(**created));
+        return true;
     }
 
-    /// @return nullptr if 'key' was not prepared. The pointer stays valid while the cache lives.
+    /// @return nullptr if 'key' was not prepared, or is still in creation. The pointer stays valid while the cache
+    ///         lives.
     [[nodiscard]] auto find(const PipelineKey& key) const -> const T*
     {
         const auto found = m_pipelines.find(key);
