@@ -51,6 +51,15 @@ public:
     ///        none. Valid until the next change.
     [[nodiscard]] auto redo() -> std::span<const Edit>;
 
+    /// @brief Removes every entry that can be undone, after an undo that could not apply (its entry can never apply
+    ///        again, and nothing before it can be reached past it); what can be redone stays. A saved marker at the
+    ///        position or on the redo side stays with its state; one among the removed entries is gone, dirty until
+    ///        the next markSaved. Ends every continuous edit.
+    void dropUndoSide();
+    /// @brief Removes every entry that can be redone, after a redo that could not apply, with the same rule for the
+    ///        saved marker. Ends every continuous edit.
+    void dropRedoSide();
+
     /// @brief Marks the current state as the saved one (the scene was written).
     void markSaved();
     /// @brief Marks the current state as unsaved, with the saved state outside the history (a scene restored from
@@ -72,6 +81,7 @@ private:
     };
 
     void push(Entry entry);
+    void sealAll();
 
     std::vector<Entry> m_entries;
     std::size_t m_applied{ 0 };              ///< The entries in effect; the rest can be redone

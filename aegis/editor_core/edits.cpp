@@ -734,17 +734,26 @@ auto entryTitle(std::span<const Edit> edits, std::string_view groupTitle, const 
 
 auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>
 {
-    std::vector<EditFailure> failures;
-    const auto applyOne = [&](const Edit& edit) {
-        if (auto applied = applyEdit(world, edit, side); !applied)
-            failures.push_back({ .edit = describe(edit), .error = std::move(applied.error()) });
-    };
-    // An edit may need the ones before it (a component of an entity the group created)
-    if (side == EditSide::Old)
-        std::ranges::for_each(std::views::reverse(edits), applyOne);
-    else
-        std::ranges::for_each(edits, applyOne);
-    return failures;
+    // An edit may need the ones before it (a component of an entity the group created): the Old side goes backwards
+    const auto at = [&](std::size_t step) -> const Edit& { return side == EditSide::Old ? edits[edits.size() - 1 - step] : edits[step]; };
+    const auto otherSide = side == EditSide::Old ? EditSide::New : EditSide::Old;
+    for (std::size_t step = 0; step < edits.size(); ++step)
+    {
+        auto applied = applyEdit(world, at(step), side);
+        if (applied)
+            continue;
+        std::vector<EditFailure> failures;
+        failures.push_back({ .edit = describe(at(step)), .error = std::move(applied.error()) });
+        // It may have written some of its fields; its target is usually gone, so its own failure here says nothing new
+        (void)applyEdit(world, at(step), otherSide);
+        for (std::size_t undone = step; undone-- > 0;)
+        {
+            if (auto reverted = applyEdit(world, at(undone), otherSide); !reverted)
+                failures.push_back({ .edit = describe(at(undone)), .error = std::move(reverted.error()) });
+        }
+        return failures;
+    }
+    return {};
 }
 
 namespace
