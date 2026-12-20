@@ -568,15 +568,19 @@ Whether a control takes the pointer over its rectangle (`MouseFilter`): `Stop` m
 _Avoid_: hit test mode, raycast target, pointer events
 
 **Focus**:
-The one control of a control tree that the UI's keys go to, given by a click or by Tab as its **Focus mode** allows; while a control has it, the keys it reads (Tab, Shift, Enter, Space, Left and Right) don't reach the game, and Escape drops it unless the tree is modal (a modal tree takes every key).
+The one control of a control tree that the UI's keys go to, given by a click or by Tab as its **Focus mode** allows, or by a script (`ControlTree::setFocus`); while a control has it, Tab (with Shift) and the keys that control reads (Enter and Space for a Button, Left and Right for a Slider) stay the UI's and don't reach the game, and Escape drops it unless the tree is modal (a modal tree takes every key).
 _Avoid_: selection (the editor's), active control
+
+**Text focus**:
+The **Focus** held by a control that takes text (a text field): while it lasts, every key and the typed text are the UI's, the Escape that drops it included, and the gamepad stays the game's.
+_Avoid_: keyboard capture (a modal tree's, which takes the gamepad too), input focus
 
 **Focus mode**:
 What gives a control the **Focus** (`FocusMode`), as Godot's: `None` never (a click presses it and leaves the focus where it was), `Click` a click on it, `All` a click and Tab. A control field; Button, CheckBox and Slider start with `All`, other controls with `None`.
 _Avoid_: focusable, tab stop (for the mode itself)
 
 **Control event**:
-What a control did in response to input (`ControlEvent`): pressed, value changed or cancel, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
+What a control did in response to input (`ControlEvent`): pressed, value changed, cancel, text changed, text submitted or item activated, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
 _Avoid_: signal, callback, UI message
 
 **UI mode**:
