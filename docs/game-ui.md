@@ -369,6 +369,11 @@ update after the one they happened in:
 - `ControlValueChanged {canvas, control, path, value}`: a Slider's new value, or 1 for a checked and
   0 for an unchecked CheckBox.
 - `CanvasCancelled {canvas}`: Escape on a **modal** canvas (a pause menu closing).
+- `ControlTextChanged {canvas, control, path, text}`: a text field's text was edited; `text` is its
+  whole text, UTF-8.
+- `ControlTextSubmitted {canvas, control, path, text}`: a text field's text was confirmed (Enter).
+- `ControlItemActivated {canvas, control, path, index}`: an item of a list was activated (a double
+  click or Enter); `index` is the item's.
 
 ```cpp
 for (const auto& pressed : context.events<aegis::ControlPressed>())
@@ -384,6 +389,20 @@ may be set right after filling the container), `maxScrollOffset()` (as of the la
 control's rectangle of the last layout and does nothing for a control added since (its rectangle is
 still empty): call it in a later update.
 
+A text field keeps the text focus after Enter, and with it every key (see "Focus and keys"). A
+script that takes the text and gives the game its keys back drops the focus, as a chat or name box
+does:
+
+```cpp
+for (const auto& submitted : context.events<aegis::ControlTextSubmitted>())
+    if (submitted.canvas == context.entity() && submitted.path == "Chat/Line")
+    {
+        send(submitted.text);
+        if (auto* tree = context.get<aegis::UiCanvas>().tree())
+            tree->setFocus(nullptr);                  // the game reads its keys again
+    }
+```
+
 **Pausing:** `context.setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
 still run, with a delta of 0, and what must keep moving while paused (a menu's animation) reads
 `context.time().unscaledDeltaSeconds`. The samples' `PauseMenu` (`games/examples/pause_menu.cpp`)
@@ -393,9 +412,12 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 ## Focus and keys
 
 - **Pointer:** the topmost control with `mouseFilter` `"Stop"` under the cursor takes it; the game
-  then doesn't see the mouse buttons. A modal canvas takes the pointer everywhere.
-- **Wheel:** the wheel goes to the control under the cursor that takes the pointer, then up its
-  parents until one scrolls (a `ScrollContainer` that is not at the end of its range).
+  then doesn't see the mouse buttons or the wheel. A modal canvas takes the pointer everywhere.
+- **Wheel:** a turn of the wheel goes to the control under the cursor that takes the pointer, then
+  up through its parents until one scrolls (a `ScrollContainer` that is not at the end of its
+  range).
+- **Clicks:** presses on one control within 0.4 seconds and 4 pixels count on as a double or triple
+  click, by the engine's clock.
 - **Focus mode:** `"All"` takes the focus by a click and by Tab, `"Click"` by a click only, `"None"`
   never (a click still presses it and leaves the focus where it was). Tab moves to the next `"All"`
   control in tree order (Shift+Tab back), also from a focused `"Click"` control; a click on nothing
@@ -407,9 +429,23 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   keys still reach the game while a Button has the focus. Escape on such a canvas drops the focus
   and still reaches the game (its pause key, say). A **modal** canvas takes every key, and Escape
   there sends `CanvasCancelled`.
+- **The keys a control can read:** Enter (the keypad's too), Space, the four arrows, Home, End,
+  PageUp, PageDown, Backspace and Delete. Held, Tab, the arrows, PageUp, PageDown, Backspace and
+  Delete repeat at the keyboard's rate; Enter, Space, Escape, Home and End don't.
+- **Shortcuts:** Ctrl+A, Ctrl+C and Ctrl+X are the commands select all, copy and cut for the
+  focused control, and Ctrl+V pastes the clipboard's text into a control that takes text. They need
+  a Ctrl key without Alt (AltGr, which types a character, is Ctrl with Alt on Windows) and don't
+  repeat. The letters are the keys at their US positions, whatever the keyboard layout: on AZERTY,
+  select all is Ctrl with the key labelled Q. While a control that reads a command has the focus,
+  the game sees neither that letter key nor the Ctrl keys.
 - **Text focus:** while a control that takes text (a text field) has the focus, the canvas takes
   the whole keyboard, typed text included, but not the gamepad. Escape then drops the focus and
-  does not reach the game; on a modal canvas the next Escape sends `CanvasCancelled`.
+  does not reach the game; on a modal canvas the next Escape sends `CanvasCancelled`. Typed text
+  arrives as the layout makes it (dead keys and an input method's committed text included).
+- **Several canvases:** the canvas on top (by `sortOrder`) comes first. Once one takes the pointer,
+  those below get no cursor, buttons or wheel; once one is modal or has the text focus, those below
+  get no keys, typed text or paste; one with another focus keeps only the keys its control reads
+  from them.
 - **From a script:** `tree->setFocus(control)` gives a control the focus (a menu opening on its
   first Button), and `tree->setFocus(nullptr)` drops it. A control that is invisible, disabled or
   of focus mode `"None"` leaves the focus where it was.
@@ -424,4 +460,7 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 - **Scrolling:** no touch drag-to-scroll, no kinetic or smooth scrolling, and no scrolling while a
   press is dragged near a container's edge; a press held on a bar's track pages once. Bars sit
   beside the content, never over it.
-- **No text input** controls yet.
+- **No text input** controls yet: typed text, the shortcuts and the clipboard reach a canvas, and a
+  game's own control can take them.
+- **Text input:** no input method's composition (only its committed text arrives), and the shortcuts
+  don't follow the keyboard layout.

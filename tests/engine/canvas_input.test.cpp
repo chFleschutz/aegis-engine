@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.core;
 import aegis.engine;
 import aegis.math;
 import aegis.platform;
@@ -56,6 +57,87 @@ auto click(std::span<const CanvasInputTarget> canvases, float x, float y) -> Can
     pressed.events.insert(pressed.events.end(), released.events.begin(), released.events.end());
     released.events = std::move(pressed.events);
     return released;
+}
+
+// A control that takes the focus and answers as a text field would, and records the text it got. What it typed is a
+// TextChanged with its whole text; a paste is a TextSubmitted with the pasted text and an ItemActivated of 'activates'.
+// It overrides only the hooks that carry no pointer position, key or wheel.
+class TextProbe : public ui::Control
+{
+public:
+    TextProbe()
+    {
+        setMouseFilter(ui::MouseFilter::Stop);
+        setFocusMode(ui::FocusMode::All);
+    }
+
+    // What the control answers
+    ui::InputKey reads{ ui::InputKey::None }; // keysRead()
+    bool text{ true };                        // takesText()
+    std::optional<std::string> typeCopies;    // The clipboard text of typed text
+    std::optional<std::string> releaseCopies; // The clipboard text of a press released over it
+    float activates{ 0.0f };                  // The item a paste activates
+
+    // What it got
+    std::string entered;
+    std::string pasteGot;
+
+    [[nodiscard]] auto keysRead() const -> ui::InputKey override { return reads; }
+    [[nodiscard]] auto takesText() const -> bool override { return text; }
+
+protected:
+    void pointerReleased(bool over, ui::InputResponse& response) override
+    {
+        if (over && releaseCopies)
+            response.clipboard = releaseCopies;
+    }
+    void textEntered(std::string_view typed, ui::InputResponse& response) override
+    {
+        entered += typed;
+        if (typeCopies)
+            response.clipboard = typeCopies;
+        emit(response, ui::ControlEventKind::TextChanged, entered);
+    }
+    void pasted(std::string_view pastedText, ui::InputResponse& response) override
+    {
+        pasteGot += pastedText;
+        emit(response, ui::ControlEventKind::TextSubmitted, std::string{ pastedText });
+        emit(response, ui::ControlEventKind::ItemActivated, activates);
+    }
+};
+
+// A TextProbe named 'name' below 'parent', at (x, y) with a size of 100x40, with the control ID 'id'
+auto addProbe(ui::Control& parent, std::string name, std::uint64_t id, float x, float y) -> TextProbe&
+{
+    auto& probe = parent.emplaceChild<TextProbe>();
+    probe.setName(std::move(name));
+    probe.setId(ui::ControlId{ id });
+    probe.setOffsets({ x, y, x + 100.0f, y + 40.0f });
+    return probe;
+}
+
+auto typed(std::string text, std::optional<std::string> paste = std::nullopt) -> ui::InputFrame
+{
+    return { .text = std::move(text), .paste = std::move(paste) };
+}
+
+// 'keys' sorted, to compare a capture's keys whatever their order
+auto sorted(std::vector<platform::Key> keys) -> std::vector<platform::Key>
+{
+    std::ranges::sort(keys);
+    return keys;
+}
+
+// A frame of 'state' in which 'keys' went down, after one in which 'held' did
+auto pressAfter(platform::InputState& state, std::initializer_list<platform::Key> held, std::initializer_list<platform::Key> keys) -> void
+{
+    state = platform::InputState{};
+    state.beginFrame();
+    for (const auto key : held)
+        state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
+    state.beginFrame();
+    for (const auto key : keys)
+        state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
 }
 
 // The paths of the ControlPressed events of 'result', each with its canvas
@@ -404,7 +486,7 @@ TEST_SUITE("engine canvas input")
         CHECK(keys == expected);
     }
 
-    TEST_CASE("held Tab, Left and Right repeat in the canvases' input, Enter, Space and Escape don't")
+    TEST_CASE("held Tab, arrows, PageUp, PageDown, Backspace and Delete repeat in the canvases' input, the other keys don't")
     {
         using platform::Key;
         using platform::KeyAction;
@@ -414,10 +496,18 @@ TEST_SUITE("engine canvas input")
             ui::InputKey pressed;  // The canvases' key when it goes down
             ui::InputKey repeated; // ... and when it repeats
         };
-        constexpr std::array<Case, 7> cases{ {
+        constexpr std::array<Case, 15> cases{ {
             { Key::Tab, ui::InputKey::Tab, ui::InputKey::Tab },
             { Key::Left, ui::InputKey::Left, ui::InputKey::Left },
             { Key::Right, ui::InputKey::Right, ui::InputKey::Right },
+            { Key::Up, ui::InputKey::Up, ui::InputKey::Up },
+            { Key::Down, ui::InputKey::Down, ui::InputKey::Down },
+            { Key::PageUp, ui::InputKey::PageUp, ui::InputKey::PageUp },
+            { Key::PageDown, ui::InputKey::PageDown, ui::InputKey::PageDown },
+            { Key::Backspace, ui::InputKey::Backspace, ui::InputKey::Backspace },
+            { Key::Delete, ui::InputKey::Delete, ui::InputKey::Delete },
+            { Key::Home, ui::InputKey::Home, ui::InputKey::None },
+            { Key::End, ui::InputKey::End, ui::InputKey::None },
             { Key::Enter, ui::InputKey::Enter, ui::InputKey::None },
             { Key::KeyPadEnter, ui::InputKey::Enter, ui::InputKey::None },
             { Key::Space, ui::InputKey::Space, ui::InputKey::None },
@@ -429,15 +519,454 @@ TEST_SUITE("engine canvas input")
             platform::InputState state;
             state.beginFrame();
             state.apply(platform::KeyEvent{ key, KeyAction::Press });
-            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == pressed);
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == pressed);
 
             state.beginFrame();
-            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == ui::InputKey::None);
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
 
             state.beginFrame();
             state.apply(platform::KeyEvent{ key, KeyAction::Repeat });
-            CHECK(canvasInputFrame(state, std::nullopt).keysPressed == repeated);
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == repeated);
         }
+    }
+
+    TEST_CASE("the canvases' input carries the wheel, the typed text and the time")
+    {
+        using platform::Key;
+        platform::InputState state;
+        state.beginFrame();
+        state.apply(platform::ScrollEvent{ -1.0, 2.0 });
+        state.apply(platform::CharEvent{ U'h' });
+        state.apply(platform::CharEvent{ U'\u00E9' });
+        state.apply(platform::KeyEvent{ Key::Down, platform::KeyAction::Press });
+
+        const auto frame = canvasInputFrame(state, std::nullopt, 12.5);
+        CHECK(frame.wheel == math::Float2{ -1.0f, 2.0f });
+        CHECK(frame.text == "h\xC3\xA9");
+        CHECK(frame.time == 12.5);
+        CHECK(frame.keysPressed == ui::InputKey::Down);
+        CHECK_FALSE(frame.paste);
+
+        // What the shell keeps doesn't reach the canvases: its mouse capture takes the wheel, its text capture the keys
+        // and the text
+        state.setCaptured(false, true);
+        CHECK(canvasInputFrame(state, std::nullopt, 12.5).wheel == math::Float2{});
+        CHECK(canvasInputFrame(state, std::nullopt, 12.5).text == "h\xC3\xA9");
+        state.setCaptured(false, false, {}, true);
+        const auto hidden = canvasInputFrame(state, std::nullopt, 12.5);
+        CHECK(hidden.text.empty());
+        CHECK(hidden.keysPressed == ui::InputKey::None);
+        CHECK(hidden.wheel == math::Float2{ -1.0f, 2.0f });
+    }
+
+    TEST_CASE("A, C and X with Control are the commands, and with Alt too they are none")
+    {
+        using platform::Key;
+        struct Case
+        {
+            Key key;
+            ui::InputKey command;
+        };
+        constexpr std::array<Case, 3> cases{ { { Key::A, ui::InputKey::SelectAll }, { Key::C, ui::InputKey::Copy }, { Key::X, ui::InputKey::Cut } } };
+        platform::InputState state;
+        for (const auto& [key, command] : cases)
+        {
+            CAPTURE(static_cast<int>(key));
+            for (const Key control : { Key::LeftControl, Key::RightControl })
+            {
+                pressAfter(state, { control }, { key });
+                CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == command);
+                // Both going down in one frame count too
+                pressAfter(state, {}, { control, key });
+                CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == command);
+                // AltGr is Control with Alt, and types a character instead
+                for (const Key alt : { Key::LeftAlt, Key::RightAlt })
+                {
+                    pressAfter(state, { control, alt }, { key });
+                    CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
+                }
+            }
+            // The letter alone, or with Shift or Alt, is no command
+            pressAfter(state, {}, { key });
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
+            pressAfter(state, { Key::LeftShift }, { key });
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
+            pressAfter(state, { Key::LeftAlt }, { key });
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
+            // Held, the command doesn't repeat
+            pressAfter(state, { Key::LeftControl, key }, {});
+            state.apply(platform::KeyEvent{ key, platform::KeyAction::Repeat });
+            CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == ui::InputKey::None);
+        }
+        // All three in one frame, beside a key
+        pressAfter(state, { Key::RightControl }, { Key::A, Key::C, Key::X, Key::Delete });
+        CHECK(canvasInputFrame(state, std::nullopt, 0.0).keysPressed == (ui::InputKey::SelectAll | ui::InputKey::Copy | ui::InputKey::Cut | ui::InputKey::Delete));
+    }
+
+    TEST_CASE("the clipboard is read only when V goes down with Control and without Alt")
+    {
+        using platform::Key;
+        std::uint32_t reads = 0;
+        const std::function<std::string()> clipboard = [&reads] {
+            ++reads;
+            return std::string{ "clip" };
+        };
+        platform::InputState state;
+
+        // Nothing pressed, another command, V alone and V with AltGr read nothing
+        state.beginFrame();
+        CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+        pressAfter(state, { Key::LeftControl }, { Key::C });
+        CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+        pressAfter(state, {}, { Key::V });
+        CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+        for (const Key alt : { Key::LeftAlt, Key::RightAlt })
+        {
+            pressAfter(state, { Key::LeftControl, alt }, { Key::V });
+            CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+        }
+        CHECK(reads == 0);
+
+        for (const Key control : { Key::LeftControl, Key::RightControl })
+        {
+            reads = 0;
+            pressAfter(state, { control }, { Key::V });
+            const auto pasted = canvasInputFrame(state, std::nullopt, 0.0, clipboard);
+            CHECK(pasted.paste == std::optional<std::string>{ "clip" });
+            CHECK(pasted.keysPressed == ui::InputKey::None); // A paste is no key
+            CHECK(reads == 1);
+
+            // Held on, and repeating, it pastes no more
+            state.beginFrame();
+            CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+            state.beginFrame();
+            state.apply(platform::KeyEvent{ Key::V, platform::KeyAction::Repeat });
+            CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0, clipboard).paste);
+            CHECK(reads == 1);
+        }
+
+        // Without a clipboard there is no paste
+        pressAfter(state, { Key::LeftControl }, { Key::V });
+        CHECK_FALSE(canvasInputFrame(state, std::nullopt, 0.0).paste);
+    }
+
+    TEST_CASE("a consumed key or command keeps its platform keys from the game")
+    {
+        using platform::Key;
+        const CanvasInputResult list{ .keysConsumed = ui::InputKey::Up | ui::InputKey::Down | ui::InputKey::Home | ui::InputKey::End | ui::InputKey::PageUp | ui::InputKey::PageDown };
+        CHECK(sorted(withCanvasCapture({}, list).keys) == sorted({ Key::Up, Key::Down, Key::Home, Key::End, Key::PageUp, Key::PageDown }));
+        const CanvasInputResult erasing{ .keysConsumed = ui::InputKey::Backspace | ui::InputKey::Delete };
+        CHECK(sorted(withCanvasCapture({}, erasing).keys) == sorted({ Key::Backspace, Key::Delete }));
+
+        // A command: its letter key and both Control keys, as Tab takes both Shift keys
+        const CanvasInputResult selecting{ .keysConsumed = ui::InputKey::SelectAll };
+        CHECK(sorted(withCanvasCapture({}, selecting).keys) == sorted({ Key::A, Key::LeftControl, Key::RightControl }));
+        const CanvasInputResult copying{ .keysConsumed = ui::InputKey::Copy | ui::InputKey::Cut };
+        const auto capture = withCanvasCapture({ .keys = { Key::F1 } }, copying);
+        CHECK(sorted(capture.keys) == sorted({ Key::F1, Key::C, Key::X, Key::LeftControl, Key::RightControl }));
+        CHECK_FALSE(capture.text);
+        CHECK_FALSE(capture.keyboard);
+
+        // The game then reads neither the letter nor Control, and still the keys beside them
+        platform::InputState state;
+        state.beginFrame();
+        for (const Key key : { Key::LeftControl, Key::C, Key::V, Key::W })
+            state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
+        state.setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
+        CHECK_FALSE(state.keyDown(Key::C));
+        CHECK_FALSE(state.keyDown(Key::LeftControl));
+        CHECK(state.keyDown(Key::V));
+        CHECK(state.keyDown(Key::W));
+    }
+
+    TEST_CASE("the text focus captures the typing, which hides every key and the text from the game but not the gamepad")
+    {
+        using platform::Key;
+        auto tree = makeTree();
+        auto& field = addProbe(tree.root(), "Name", 2, 10.0f, 10.0f);
+        tree.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &tree } };
+        tree.setFocus(&field);
+
+        const auto typing = routeCanvasInput(canvases, typed("a"), viewSize);
+        CHECK(typing.textFocus);
+        CHECK_FALSE(typing.keyboardConsumed); // Not modal: the gamepad stays the game's
+        CHECK(field.entered == "a");
+
+        const auto capture = withCanvasCapture({ .keys = { Key::F1 } }, typing);
+        CHECK(capture.text);
+        CHECK_FALSE(capture.keyboard);
+        CHECK(capture.keys == std::vector{ Key::F1 }); // One flag, no list of every key
+
+        platform::InputMap map;
+        REQUIRE(map.addAction("Jump", { Key::Space, platform::GamepadButton::A }));
+        platform::InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        for (const Key key : { Key::W, Key::Space, Key::Escape, Key::LeftControl })
+            state.apply(platform::KeyEvent{ key, platform::KeyAction::Press });
+        state.apply(platform::CharEvent{ U'w' });
+        platform::GamepadEvent gamepad{ .connected = true };
+        gamepad.buttons[static_cast<std::size_t>(platform::GamepadButton::B)] = true;
+        state.apply(gamepad);
+        state.setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
+        CHECK_FALSE(state.keyDown(Key::W));
+        CHECK_FALSE(state.keyDown(Key::Escape));
+        CHECK_FALSE(state.keyDown(Key::LeftControl));
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK(state.text().empty());
+        CHECK(state.gamepadDown(platform::GamepadButton::B));
+        gamepad.buttons[static_cast<std::size_t>(platform::GamepadButton::A)] = true;
+        state.apply(gamepad);
+        CHECK(state.action("Jump").down());
+
+        // A shell's own text capture stays, with or without the canvases'
+        CHECK(withCanvasCapture({ .text = true }, CanvasInputResult{}).text);
+        CHECK_FALSE(withCanvasCapture({}, CanvasInputResult{}).text);
+
+        // Without the text focus the game has its keys and its text again
+        tree.setFocus(nullptr);
+        const auto idle = routeCanvasInput(canvases, typed("b"), viewSize);
+        CHECK_FALSE(idle.textFocus);
+        CHECK(field.entered == "a");
+        const auto released = withCanvasCapture({}, idle);
+        state.setCaptured(released.keyboard, released.mouse, released.keys, released.text);
+        CHECK(state.keyDown(Key::W));
+        CHECK(state.text() == "w");
+    }
+
+    TEST_CASE("the text focus is reported on the frame whose Escape drops it and not on the next")
+    {
+        // What the shell's frame reads a frame later (FrameContext::canvasTextFocus)
+        auto tree = makeTree();
+        auto& field = addProbe(tree.root(), "Name", 2, 10.0f, 10.0f);
+        tree.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &tree } };
+
+        CHECK_FALSE(routeCanvasInput(canvases, ui::InputFrame{}, viewSize).textFocus);
+        tree.setFocus(&field);
+        CHECK(routeCanvasInput(canvases, ui::InputFrame{}, viewSize).textFocus);
+        const auto escaped = routeCanvasInput(canvases, keys(ui::InputKey::Escape), viewSize);
+        CHECK(escaped.textFocus); // That Escape was the field's
+        CHECK(core::hasFlag(escaped.keysConsumed, ui::InputKey::Escape));
+        CHECK(tree.focused() == nullptr);
+        CHECK_FALSE(routeCanvasInput(canvases, ui::InputFrame{}, viewSize).textFocus);
+
+        // A control with the focus that takes no text is no text focus
+        field.text = false;
+        tree.setFocus(&field);
+        CHECK_FALSE(routeCanvasInput(canvases, ui::InputFrame{}, viewSize).textFocus);
+    }
+
+    TEST_CASE("a canvas below one that took the pointer gets no wheel, and below one with the keyboard or the text focus no text and no paste")
+    {
+        const ui::InputFrame frame{
+            .cursor = math::Float2{ 5.0f, 6.0f },
+            .primaryDown = true,
+            .primaryPressed = true,
+            .keysPressed = ui::InputKey::Tab | ui::InputKey::Delete | ui::InputKey::Copy,
+            .shiftDown = true,
+            .wheel = { 0.0f, -3.0f },
+            .text = "t",
+            .paste = "p",
+            .time = 4.0,
+        };
+
+        const auto free = canvasFrameBelow(frame, {});
+        CHECK(free.cursor == frame.cursor);
+        CHECK(free.wheel == frame.wheel);
+        CHECK(free.text == "t");
+        CHECK(free.paste == std::optional<std::string>{ "p" });
+        CHECK(free.keysPressed == frame.keysPressed);
+        CHECK(free.time == 4.0);
+
+        const auto belowPointer = canvasFrameBelow(frame, { .pointerConsumed = true });
+        CHECK_FALSE(belowPointer.cursor);
+        CHECK_FALSE(belowPointer.primaryDown);
+        CHECK_FALSE(belowPointer.primaryPressed);
+        CHECK(belowPointer.wheel == math::Float2{});
+        CHECK(belowPointer.text == "t"); // The keyboard's side is untouched
+        CHECK(belowPointer.paste == std::optional<std::string>{ "p" });
+        CHECK(belowPointer.keysPressed == frame.keysPressed);
+
+        for (const CanvasInputResult& above : { CanvasInputResult{ .keyboardConsumed = true }, CanvasInputResult{ .keysConsumed = ui::InputKey::Tab, .textFocus = true } })
+        {
+            const auto below = canvasFrameBelow(frame, above);
+            CHECK(below.text.empty());
+            CHECK_FALSE(below.paste);
+            CHECK(below.keysPressed == ui::InputKey::None);
+            CHECK_FALSE(below.shiftDown);
+            CHECK(below.wheel == frame.wheel); // The pointer's side is untouched
+            CHECK(below.cursor == frame.cursor);
+        }
+
+        // A canvas with the focus takes the keys it reads only, and the text passes it
+        const auto belowFocus = canvasFrameBelow(frame, { .keysConsumed = ui::InputKey::Copy });
+        CHECK(belowFocus.keysPressed == (ui::InputKey::Tab | ui::InputKey::Delete));
+        CHECK(belowFocus.shiftDown);
+        CHECK(belowFocus.text == "t");
+        CHECK(belowFocus.paste == std::optional<std::string>{ "p" });
+    }
+
+    TEST_CASE("typed text and a paste go to the topmost canvas that has the text focus")
+    {
+        auto top = makeTree();
+        auto& upper = addProbe(top.root(), "Upper", 2, 10.0f, 10.0f);
+        top.layout(viewSize);
+        auto below = makeTree();
+        auto& lower = addProbe(below.root(), "Lower", 3, 300.0f, 10.0f);
+        below.layout(viewSize);
+        const std::array canvases{
+            CanvasInputTarget{ .entity = entity(1), .tree = &top, .sortOrder = 1 },
+            CanvasInputTarget{ .entity = entity(2), .tree = &below, .sortOrder = 0 },
+        };
+        top.setFocus(&upper);
+        below.setFocus(&lower);
+
+        const auto both = routeCanvasInput(canvases, typed("x", "p"), viewSize);
+        CHECK(both.textFocus);
+        CHECK(upper.entered == "x");
+        CHECK(upper.pasteGot == "p");
+        CHECK(lower.entered.empty());
+        CHECK(lower.pasteGot.empty());
+
+        // A canvas without the focus lets them pass to the one below
+        top.setFocus(nullptr);
+        const auto passed = routeCanvasInput(canvases, typed("y", "q"), viewSize);
+        CHECK(passed.textFocus);
+        CHECK(upper.entered == "x");
+        CHECK(lower.entered == "y");
+        CHECK(lower.pasteGot == "q");
+
+        // ... unless it is modal: the whole keyboard is its own
+        top.setModal(true);
+        const auto modal = routeCanvasInput(canvases, typed("z", "r"), viewSize);
+        CHECK(modal.keyboardConsumed);
+        CHECK(lower.entered == "y");
+        CHECK(lower.pasteGot == "q");
+    }
+
+    TEST_CASE("of the clipboard texts of several canvases in one frame the topmost canvas's wins")
+    {
+        // One canvas copies what is typed into its field, the other on a click of its control beside it
+        auto fields = makeTree();
+        auto& field = addProbe(fields.root(), "Field", 2, 10.0f, 10.0f);
+        field.typeCopies = "typed";
+        fields.layout(viewSize);
+        auto buttons = makeTree();
+        auto& copy = addProbe(buttons.root(), "Copy", 3, 300.0f, 10.0f);
+        copy.text = false;
+        copy.setFocusMode(ui::FocusMode::None);
+        copy.releaseCopies = "clicked";
+        buttons.layout(viewSize);
+
+        const auto run = [&](std::int32_t fieldsOrder, std::int32_t buttonsOrder) {
+            const std::array canvases{
+                CanvasInputTarget{ .entity = entity(1), .tree = &fields, .sortOrder = fieldsOrder },
+                CanvasInputTarget{ .entity = entity(2), .tree = &buttons, .sortOrder = buttonsOrder },
+            };
+            static_cast<void>(routeCanvasInput(canvases, { .cursor = math::Float2{ 350.0f, 30.0f }, .primaryDown = true, .primaryPressed = true }, viewSize));
+            // The press, on nothing of the fields' canvas, dropped its focus where that canvas is on top
+            fields.setFocus(&field);
+            return routeCanvasInput(canvases, { .cursor = math::Float2{ 350.0f, 30.0f }, .primaryReleased = true, .text = "k" }, viewSize);
+        };
+        CHECK(run(1, 0).clipboard == std::optional<std::string>{ "typed" });
+        CHECK(run(0, 1).clipboard == std::optional<std::string>{ "clicked" });
+        CHECK(field.entered == "kk"); // Both frames reached both canvases
+
+        // One alone, and none
+        const std::array alone{ CanvasInputTarget{ .entity = entity(2), .tree = &buttons } };
+        static_cast<void>(routeCanvasInput(alone, { .cursor = math::Float2{ 350.0f, 30.0f }, .primaryDown = true, .primaryPressed = true }, viewSize));
+        CHECK(routeCanvasInput(alone, { .cursor = math::Float2{ 350.0f, 30.0f }, .primaryReleased = true }, viewSize).clipboard == std::optional<std::string>{ "clicked" });
+        CHECK_FALSE(routeCanvasInput(alone, move(350.0f, 30.0f), viewSize).clipboard);
+    }
+
+    TEST_CASE("a headless cursor reaches the canvases' input once one is placed, in the target's pixels")
+    {
+        constexpr rhi::Extent2D extent{ 800, 600 };
+        platform::InputState state;
+        CHECK_FALSE(headlessCursor(state, extent)); // Not the origin: no cursor yet
+        state.beginFrame();
+        state.apply(platform::KeyEvent{ platform::Key::W, platform::KeyAction::Press });
+        CHECK_FALSE(headlessCursor(state, extent));
+
+        auto tree = makeTree();
+        auto& button = addButton(tree.root(), "Start", 2, 100.0f, 20.0f);
+        tree.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(1), .tree = &tree } };
+
+        // A check's platform events click the Button: the cursor, then the button down and up
+        state.apply(platform::CursorEvent{ 120.5, 40.0 });
+        const auto cursor = headlessCursor(state, extent);
+        REQUIRE(cursor);
+        CHECK(*cursor == math::Float2{ 120.5f, 40.0f });
+        state.apply(platform::MouseButtonEvent{ platform::MouseButton::Left, platform::KeyAction::Press });
+        const auto pressed = routeCanvasInput(canvases, canvasInputFrame(state, headlessCursor(state, extent), 1.0), viewSize);
+        CHECK(pressed.pointerConsumed);
+        CHECK(button.isHovered());
+        state.beginFrame();
+        state.apply(platform::MouseButtonEvent{ platform::MouseButton::Left, platform::KeyAction::Release });
+        CHECK(presses(routeCanvasInput(canvases, canvasInputFrame(state, headlessCursor(state, extent), 1.0), viewSize)) == std::vector{ std::pair{ entity(1), std::string{ "Start" } } });
+
+        // Placed, it counts as well; outside the target there is none
+        platform::InputState placed;
+        placed.placeCursor({ 799.0, 599.0 });
+        CHECK(headlessCursor(placed, extent));
+        placed.placeCursor({ 800.0, 10.0 });
+        CHECK_FALSE(headlessCursor(placed, extent));
+        placed.placeCursor({ 10.0, 600.0 });
+        CHECK_FALSE(headlessCursor(placed, extent));
+        placed.placeCursor({ -0.5, 10.0 });
+        CHECK_FALSE(headlessCursor(placed, extent));
+    }
+
+    TEST_CASE("a fed frame takes the engine's time and keeps the rest")
+    {
+        const auto fed = fedCanvasFrame({ .cursor = math::Float2{ 3.0f, 4.0f }, .primaryPressed = true, .keysPressed = ui::InputKey::Copy, .text = "t", .paste = "p", .time = 99.0 }, 2.5);
+        CHECK(fed.time == 2.5);
+        CHECK(fed.cursor == std::optional{ math::Float2{ 3.0f, 4.0f } });
+        CHECK(fed.primaryPressed);
+        CHECK(fed.keysPressed == ui::InputKey::Copy);
+        CHECK(fed.text == "t");
+        CHECK(fed.paste == std::optional<std::string>{ "p" });
+    }
+
+    TEST_CASE("the text and item events carry their control's ID and path with the text or the index")
+    {
+        auto tree = makeTree();
+        auto& panel = tree.root().emplaceChild<ui::Control>();
+        panel.setName("Panel");
+        panel.setOffsets({ 0.0f, 0.0f, 400.0f, 400.0f });
+        auto& field = addProbe(panel, "Name", 9, 10.0f, 10.0f);
+        field.activates = 7.0f;
+        tree.layout(viewSize);
+        const std::array canvases{ CanvasInputTarget{ .entity = entity(4), .tree = &tree } };
+        tree.setFocus(&field);
+
+        static_cast<void>(routeCanvasInput(canvases, typed("Ad"), viewSize));
+        const auto result = routeCanvasInput(canvases, typed("a", "pasted"), viewSize);
+        REQUIRE(result.events.size() == 3);
+
+        const auto* changed = std::get_if<ControlTextChanged>(&result.events[0]);
+        REQUIRE(changed != nullptr);
+        CHECK(changed->canvas == entity(4));
+        CHECK(changed->control == ui::ControlId{ 9 });
+        CHECK(changed->path == "Panel/Name");
+        CHECK(changed->text == "Ada");
+
+        const auto* submitted = std::get_if<ControlTextSubmitted>(&result.events[1]);
+        REQUIRE(submitted != nullptr);
+        CHECK(submitted->canvas == entity(4));
+        CHECK(submitted->control == ui::ControlId{ 9 });
+        CHECK(submitted->path == "Panel/Name");
+        CHECK(submitted->text == "pasted");
+
+        const auto* activated = std::get_if<ControlItemActivated>(&result.events[2]);
+        REQUIRE(activated != nullptr);
+        CHECK(activated->canvas == entity(4));
+        CHECK(activated->control == ui::ControlId{ 9 });
+        CHECK(activated->path == "Panel/Name");
+        CHECK(activated->index == 7);
     }
 
     TEST_CASE("the canvases' input carries the cursor, the primary button and Shift")
@@ -449,7 +978,7 @@ TEST_SUITE("engine canvas input")
         state.apply(platform::KeyEvent{ Key::LeftShift, platform::KeyAction::Press });
         state.apply(platform::KeyEvent{ Key::KeyPadEnter, platform::KeyAction::Press });
 
-        const auto frame = canvasInputFrame(state, math::Float2{ 3.0f, 4.0f });
+        const auto frame = canvasInputFrame(state, math::Float2{ 3.0f, 4.0f }, 0.0);
         REQUIRE(frame.cursor);
         CHECK((*frame.cursor)[0] == 3.0f);
         CHECK(frame.primaryDown);

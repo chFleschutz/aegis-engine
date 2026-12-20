@@ -68,6 +68,8 @@ Window::Window(GLFWwindow* window, const Desc& desc) :
     glfwSetMouseButtonCallback(m_window, onMouseButton);
     glfwSetCursorPosCallback(m_window, onCursorPos);
     glfwSetScrollCallback(m_window, onScroll);
+    // Here with the others, before the engine's ImGui backend installs its own: that one chains to the callbacks it finds
+    glfwSetCharCallback(m_window, onChar);
     glfwSetWindowContentScaleCallback(m_window, onContentScale);
     glfwSetWindowCloseCallback(m_window, onClose);
 }
@@ -118,6 +120,19 @@ auto Window::setIcon(std::uint32_t width, std::uint32_t height, std::span<const 
     // GLFW copies the pixels before it returns and never writes them
     const GLFWimage image{ .width = static_cast<int>(width), .height = static_cast<int>(height), .pixels = reinterpret_cast<unsigned char*>(const_cast<std::byte*>(rgba.data())) };
     glfwSetWindowIcon(m_window, 1, &image);
+}
+
+auto Window::clipboardText() const -> std::string
+{
+    // Null when the clipboard holds no text, which GLFW also reports as an error: not one of ours
+    const char* text = glfwGetClipboardString(m_window);
+    return text ? std::string{ text } : std::string{};
+}
+
+auto Window::setClipboardText(std::string_view text) -> void
+{
+    const std::string terminated{ text }; // GLFW reads a null-terminated string
+    glfwSetClipboardString(m_window, terminated.c_str());
 }
 
 auto Window::close() -> void
@@ -184,6 +199,12 @@ auto Window::onScroll(GLFWwindow* glfwWindow, double x, double y) -> void
 {
     const auto window = static_cast<Window*>(glfwGetWindowUserPointer(glfwWindow));
     window->m_events.emplace_back(ScrollEvent{ x, y });
+}
+
+auto Window::onChar(GLFWwindow* glfwWindow, unsigned int codepoint) -> void
+{
+    const auto window = static_cast<Window*>(glfwGetWindowUserPointer(glfwWindow));
+    window->m_events.emplace_back(CharEvent{ static_cast<char32_t>(codepoint) });
 }
 
 auto Window::onContentScale(GLFWwindow* glfwWindow, float x, float /*y*/) -> void

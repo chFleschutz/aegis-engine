@@ -55,7 +55,15 @@ struct GamepadEvent
     std::array<float, GAMEPAD_AXIS_COUNT> axes{};
 };
 
-using InputEvent = std::variant<KeyEvent, MouseButtonEvent, CursorEvent, ScrollEvent, GamepadEvent>;
+/// @brief A character was typed: one Unicode code point, as the keyboard layout made it from the keys (dead keys and
+///        an input method's committed text included). Control keys type none: Enter, Backspace and Ctrl+A are key events
+///        only.
+struct CharEvent
+{
+    char32_t codepoint{ U'\0' };
+};
+
+using InputEvent = std::variant<KeyEvent, MouseButtonEvent, CursorEvent, ScrollEvent, GamepadEvent, CharEvent>;
 
 /// @brief An input action this frame: down while any of its inputs is; pressed in the frame it went down, released in
 ///        the frame it went up (both for an input tapped within one frame). Another input going down while the
@@ -89,14 +97,15 @@ private:
 /// cursor position stays readable. The raw state is still tracked, so releasing the capture
 /// does not lose a key that is held. The gamepad counts as captured with the whole keyboard (a UI navigates with it).
 /// Single keys can be captured instead (e.g. the keys a focused HUD reads): those read as up, and the other keys and
-/// the gamepad are unaffected.
+/// the gamepad are unaffected. The text capture (e.g. a focused text field) hides the typing: every key reads as up and
+/// no text was typed, while the gamepad stays readable.
 ///
 /// The input actions and axes of its InputMap are read by name (action, axis), computed from the same state and
 /// capture: an input of a captured device, or a captured key, counts as up.
 class InputState
 {
 public:
-    /// @brief Starts a frame: forgets what only lasted one frame (pressed, released, cursor delta, scroll).
+    /// @brief Starts a frame: forgets what only lasted one frame (pressed, released, cursor delta, scroll, typed text).
     auto beginFrame() -> void
     {
         m_keysDownBefore = m_keysDown;
@@ -109,6 +118,7 @@ public:
         m_buttonsReleased.reset();
         m_cursorDelta = {};
         m_scroll = {};
+        m_text.clear();
     }
 
     auto apply(const InputEvent& event) -> void
@@ -123,12 +133,13 @@ public:
         m_hasCursor = true;
     }
 
-    /// @brief Captures the whole keyboard (the gamepad with it), the mouse, and the single 'keys' (replacing the last
-    ///        call's; none by default).
-    auto setCaptured(bool keyboard, bool mouse, std::span<const Key> keys = {}) -> void
+    /// @brief Captures the whole keyboard (the gamepad with it), the mouse, the single 'keys' (replacing the last
+    ///        call's; none by default) and the typing ('text': every key and the typed text, without the gamepad).
+    auto setCaptured(bool keyboard, bool mouse, std::span<const Key> keys = {}, bool text = false) -> void
     {
         m_keyboardCaptured = keyboard;
         m_mouseCaptured = mouse;
+        m_textCaptured = text;
         m_keysCaptured.reset();
         for (const Key key : keys)
         {
@@ -143,11 +154,13 @@ public:
 
     [[nodiscard]] auto keyboardCaptured() const -> bool { return m_keyboardCaptured; }
     [[nodiscard]] auto mouseCaptured() const -> bool { return m_mouseCaptured; }
-    /// @brief True while 'key' reads as up for the capture: the whole keyboard or the key alone is captured.
+    /// @brief True while the typing is captured by itself (setCaptured's 'text'), whatever the whole keyboard's capture.
+    [[nodiscard]] auto textCaptured() const -> bool { return m_textCaptured; }
+    /// @brief True while 'key' reads as up for the capture: the whole keyboard, the typing or the key alone is captured.
     [[nodiscard]] auto keyCaptured(Key key) const -> bool
     {
         const auto i = index<KEY_COUNT>(static_cast<int>(key));
-        return m_keyboardCaptured || (i && m_keysCaptured[*i]);
+        return m_keyboardCaptured || m_textCaptured || (i && m_keysCaptured[*i]);
     }
 
     /// @brief True while 'key' is held. Key::Unknown and keys the backend does not know are never down.
@@ -187,12 +200,17 @@ public:
 
     /// @brief Where the cursor is. Not affected by the capture.
     [[nodiscard]] auto cursor() const -> CursorPosition { return m_cursor; }
+    /// @brief True once the cursor has a position: placeCursor or a CursorEvent gave one. Before, cursor() is the origin.
+    [[nodiscard]] auto hasCursor() const -> bool { return m_hasCursor; }
     /// @brief How far the cursor moved this frame (zero while the mouse is captured)
     [[nodiscard]] auto cursorDelta() const -> CursorPosition { return m_mouseCaptured ? CursorPosition{} : m_cursorDelta; }
     /// @brief How far the wheel scrolled this frame (zero while the mouse is captured)
     [[nodiscard]] auto scroll() const -> CursorPosition { return m_mouseCaptured ? CursorPosition{} : m_scroll; }
-    /// @brief The modifiers of the last key or button event (zero while the keyboard is captured)
-    [[nodiscard]] auto modifiers() const -> Modifiers { return m_keyboardCaptured ? Modifiers::None : m_modifiers; }
+    /// @brief The modifiers of the last key or button event (zero while the keyboard or the typing is captured)
+    [[nodiscard]] auto modifiers() const -> Modifiers { return m_keyboardCaptured || m_textCaptured ? Modifiers::None : m_modifiers; }
+    /// @brief The text typed this frame, UTF-8, in the order it was typed (empty while the keyboard or the typing is
+    ///        captured). Valid until the next beginFrame or apply.
+    [[nodiscard]] auto text() const -> std::string_view { return m_keyboardCaptured || m_textCaptured ? std::string_view{} : std::string_view{ m_text }; }
 
 private:
     static constexpr std::size_t KEY_COUNT = GLFW_KEY_LAST + 1;
@@ -235,7 +253,7 @@ private:
     [[nodiscard]] auto keyboardBit(const std::bitset<KEY_COUNT>& bits, Key key) const -> bool
     {
         const auto i = index<KEY_COUNT>(static_cast<int>(key));
-        return !m_keyboardCaptured && i && !m_keysCaptured[*i] && bits[*i];
+        return !m_keyboardCaptured && !m_textCaptured && i && !m_keysCaptured[*i] && bits[*i];
     }
 
     [[nodiscard]] auto mouseBit(const std::bitset<BUTTON_COUNT>& bits, MouseButton button) const -> bool
@@ -306,6 +324,9 @@ private:
         m_gamepad = e.connected ? e : GamepadEvent{};
     }
 
+    // Appends the code point's UTF-8; one that is no Unicode scalar value (a lone surrogate, past U+10FFFF) types nothing
+    auto applyEvent(const CharEvent& e) -> void;
+
     std::bitset<KEY_COUNT> m_keysDown;
     std::bitset<KEY_COUNT> m_keysDownBefore; // As the frame started, for the input actions' edges
     std::bitset<KEY_COUNT> m_keysPressed;
@@ -323,9 +344,11 @@ private:
     CursorPosition m_cursor;
     CursorPosition m_cursorDelta;
     CursorPosition m_scroll;
+    std::string m_text; // Typed this frame, UTF-8
     Modifiers m_modifiers{ Modifiers::None };
     bool m_hasCursor{ false };
     bool m_keyboardCaptured{ false };
     bool m_mouseCaptured{ false };
+    bool m_textCaptured{ false };
 };
 }

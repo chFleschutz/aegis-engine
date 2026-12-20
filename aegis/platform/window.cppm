@@ -56,6 +56,12 @@ public:
     ///        tightly packed, top row first. Nothing where the platform has no window icons (Wayland).
     auto setIcon(std::uint32_t width, std::uint32_t height, std::span<const std::byte> rgba) -> void;
 
+    /// @brief The system clipboard's text, UTF-8; empty when it holds none (an image, nothing). A round trip to the
+    ///        clipboard's owner on X11, so read it when the user pastes, not every frame.
+    [[nodiscard]] auto clipboardText() const -> std::string;
+    /// @brief Puts 'text' (UTF-8) on the system clipboard.
+    auto setClipboardText(std::string_view text) -> void;
+
     /// @brief Asks 'canClose' when the user closes the window; false keeps it open, e.g. to ask about
     /// unsaved changes first. Without a handler the window closes. Runs inside update() and waitEvents().
     auto setCloseHandler(std::function<bool()> canClose) -> void { m_closeHandler = std::move(canClose); }
@@ -86,6 +92,7 @@ private:
     static auto onMouseButton(GLFWwindow* glfwWindow, int button, int action, int mods) -> void;
     static auto onCursorPos(GLFWwindow* glfwWindow, double x, double y) -> void;
     static auto onScroll(GLFWwindow* glfwWindow, double x, double y) -> void;
+    static auto onChar(GLFWwindow* glfwWindow, unsigned int codepoint) -> void;
     static auto onContentScale(GLFWwindow* glfwWindow, float x, float y) -> void;
     static auto onClose(GLFWwindow* glfwWindow) -> void;
 
