@@ -26,7 +26,10 @@ then that branch everywhere `origin/main` or `main` stands for the base: the wor
 - **Review gate:** after the spec check, call the Skill tool for "code-review" with `medium`, fix
   its findings, and name in **Notes** any you left and why.
 - **Hand-over:** the coordinator merges; section 6 ends with your report to it (PR number, checks,
-  provisional decisions, issues filed, a note for later issues if one is needed).
+  provisional decisions, issues filed, a note for later issues if one is needed). Report once the
+  checks are green for the pushed commit, waiting in the foreground (`timeout 540 gh pr checks <pr>
+  --watch --interval 30`, again while it exits 124): a turn Auto-fix wakes sends the coordinator
+  no report.
 
 `<preset>` below is `windows-clang-debug` on Windows and `linux-clang-debug` on Linux. Run the
 `tools/*.sh` scripts with the Bash tool (Git Bash on Windows), not PowerShell.
