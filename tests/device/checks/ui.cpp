@@ -8,6 +8,7 @@ import aegis.assets.data;
 import aegis.core;
 import aegis.engine;
 import aegis.math;
+import aegis.platform;
 import aegis.render_passes;
 import aegis.serialize;
 import aegis.ui;
@@ -43,7 +44,17 @@ constexpr std::uint32_t shownFrame{ 7 };     // Reads the canvas shown, then hid
 constexpr std::uint32_t hiddenFrame{ 10 };   // Reads it hidden, shows it, changes a label and hot-reloads the document
 constexpr std::uint32_t reloadedFrame{ 11 }; // Checks the reload rebuilt the tree, then switches the document field
 constexpr std::uint32_t switchedFrame{ 14 }; // Reads the other document
-constexpr std::uint32_t uiFrames{ switchedFrame + 1 };
+// The platform's input, which a headless check applies as events (Engine::headlessInput), on a text-taking control
+constexpr std::uint32_t probeFrame{ 15 };  // Adds the control to the canvas's tree and gives it the focus
+constexpr std::uint32_t typeFrame{ 16 };   // Sees the text focus, then moves the cursor onto it, types and holds W
+constexpr std::uint32_t pasteFrame{ 17 };  // Reads what it got and what the game no longer sees, then presses Ctrl+V
+constexpr std::uint32_t pastedFrame{ 18 }; // Reads the paste of what the control copied, then drops the focus
+constexpr std::uint32_t freeFrame{ 19 };   // Sees no text focus, the game's W again and the control's world event
+constexpr std::uint32_t uiFrames{ freeFrame + 1 };
+// What the check types: two characters, three bytes of UTF-8
+constexpr std::string_view typedText{ "h\xC3\xA9" };
+constexpr std::string_view probeName{ "Probe" };
+constexpr ui::ControlId probeId{ 0x7E57'0000'0000'0001 }; // No document's control has it
 
 // A pixel differs from another when a channel differs by more than this (of 255)
 constexpr int pixelDifference{ 24 };
@@ -131,9 +142,38 @@ auto findByName(world::Registry& registry, std::string_view name) -> world::Enti
     return {};
 }
 
+// A control that takes text as a text field does, for the check's typing: it keeps what it got, hands its whole text to
+// the clipboard as it is typed, and says so with a TextChanged. It overrides only the hooks that carry no pointer
+// position, key or wheel.
+class TypingProbe final : public ui::Control
+{
+public:
+    TypingProbe()
+    {
+        setMouseFilter(ui::MouseFilter::Stop);
+        setFocusMode(ui::FocusMode::All);
+    }
+
+    std::string entered;
+    std::string pasteGot;
+
+    [[nodiscard]] auto takesText() const -> bool override { return true; }
+
+protected:
+    void textEntered(std::string_view text, ui::InputResponse& response) override
+    {
+        entered += text;
+        response.clipboard = entered;
+        emit(response, ui::ControlEventKind::TextChanged, entered);
+    }
+    void pasted(std::string_view text, ui::InputResponse& /*response*/) override { pasteGot += text; }
+};
+
 // Plays the UI scene into a view of its own and reads it back: a synthetic click on its Button, which the scene's
 // PressCounter script counts into a Label, the canvas shown and hidden, its document hot-reloaded, then switched to
-// another document.
+// another document. Then the platform's input as a headless check applies it: a cursor, typed text and Ctrl+V reach a
+// text-taking control, whose text focus hides the keys from the game and is reported to the shell, and what it copied
+// is pasted back.
 class UiShell final : public Shell
 {
 public:
@@ -154,6 +194,8 @@ public:
         // The events of the update before last, which every safe point sees once
         for (const auto& pressed : frame.world.registry().events().read<ControlPressed>())
             m_presses.push_back(pressed);
+        for (const auto& changed : frame.world.registry().events().read<ControlTextChanged>())
+            m_textChanges.push_back(changed);
         if (!m_failed)
         {
             if (auto stepped = step(frame); !stepped)
@@ -164,6 +206,8 @@ public:
         }
         ++m_frame;
         frame.reply.renderViews = currentViews();
+        // The view has the offscreen target's extent, so the headless cursor is in its pixels; none until one is placed
+        frame.reply.gameCursor = frame.engine.windowCursor();
     }
 
 private:
@@ -180,7 +224,7 @@ private:
             if (auto disabled = disableTemporalAa(frame.frameGraph); !disabled)
                 return disabled;
         }
-        if (m_frame != pressFrame && m_frame != releaseFrame && m_frame != countedFrame && m_frame != shownFrame && m_frame != hiddenFrame && m_frame != reloadedFrame && m_frame != switchedFrame)
+        if (m_frame != pressFrame && m_frame != releaseFrame && m_frame != countedFrame && m_frame != shownFrame && m_frame != hiddenFrame && m_frame != reloadedFrame && m_frame != switchedFrame && m_frame < probeFrame)
             return {};
 
         auto& registry = frame.world.registry();
@@ -295,6 +339,92 @@ private:
             if (const auto noise = meanDifference(switched, hidden, m_titleRect); noise > sceneNoise)
                 return std::unexpected{ std::format("the first document's title still shows after the switch (mean difference {:.1f})", noise) };
         }
+        else if (m_frame >= probeFrame)
+            return stepTyping(frame, *tree, entity);
+        return {};
+    }
+
+    // The frames from probeFrame on: the headless input's events on a text-taking control of 'tree', the tree of the
+    // canvas of 'entity'
+    auto stepTyping(FrameContext& frame, ui::ControlTree& tree, world::Entity entity) -> std::expected<void, std::string>
+    {
+        using platform::Key;
+        using platform::KeyAction;
+        auto* input = frame.engine.headlessInput();
+        if (!input)
+            return std::unexpected{ "the engine has no headless input" };
+        if (m_frame == probeFrame)
+        {
+            if (frame.canvasTextFocus)
+                return std::unexpected{ "the shell's frame reports a text focus before any control takes text" };
+            if (frame.engine.windowCursor())
+                return std::unexpected{ "the headless run has a cursor before the check placed one" };
+            auto& probe = tree.root().emplaceChild<TypingProbe>();
+            probe.setName(std::string{ probeName });
+            probe.setId(probeId); // A control event finds its control, and so its path, by the ID
+            probe.setOffsets({ 8.0f, 8.0f, 72.0f, 72.0f });
+            tree.setFocus(&probe);
+            return {};
+        }
+
+        auto* probe = tree.find<TypingProbe>(probeName);
+        if (!probe)
+            return std::unexpected{ std::format("frame {}: the canvas's tree lost the check's '{}'", m_frame, probeName) };
+        if (m_frame == typeFrame)
+        {
+            // The frame before routed with the focus on the probe, and laid it out
+            if (!frame.canvasTextFocus)
+                return std::unexpected{ "the shell's frame reports no text focus the frame after a text-taking control took the focus" };
+            const auto center = probe->rect().position + probe->rect().size * 0.5f;
+            input->beginFrame();
+            input->apply(platform::CursorEvent{ center.x, center.y });
+            for (const char32_t codepoint : { U'h', U'\u00E9' })
+                input->apply(platform::CharEvent{ codepoint });
+            input->apply(platform::KeyEvent{ Key::W, KeyAction::Press });
+            if (frame.engine.windowCursor() != std::optional{ center })
+                return std::unexpected{ std::format("the headless cursor placed at ({}, {}) is not the engine's window cursor", center.x, center.y) };
+        }
+        else if (m_frame == pasteFrame)
+        {
+            if (probe->entered != typedText)
+                return std::unexpected{ std::format("the control with the text focus got the text '{}', not the typed '{}'", probe->entered, typedText) };
+            if (!probe->isHovered())
+                return std::unexpected{ "the headless cursor over the control does not hover it" };
+            // The canvases' text capture, as the scripts read the input in the update that routed it
+            if (!input->textCaptured() || input->keyDown(Key::W) || !input->text().empty() || input->keyboardCaptured())
+                return std::unexpected{ std::format("with the text focus the game still reads the typing (text captured {}, W down {}, text '{}', keyboard captured {})",
+                    input->textCaptured(), input->keyDown(Key::W), input->text(), input->keyboardCaptured()) };
+            if (!frame.canvasTextFocus)
+                return std::unexpected{ "the shell's frame reports no text focus while the control types" };
+            input->beginFrame();
+            input->apply(platform::KeyEvent{ Key::LeftControl, KeyAction::Press });
+            input->apply(platform::KeyEvent{ Key::V, KeyAction::Press });
+        }
+        else if (m_frame == pastedFrame)
+        {
+            // What the control handed to the clipboard as it was typed in, read back by Ctrl+V: the headless clipboard
+            if (probe->pasteGot != typedText)
+                return std::unexpected{ std::format("Ctrl+V pasted '{}', not the '{}' the control copied", probe->pasteGot, typedText) };
+            if (probe->entered != typedText)
+                return std::unexpected{ std::format("Ctrl+V typed into the control: its text is '{}'", probe->entered) };
+            input->beginFrame();
+            input->apply(platform::KeyEvent{ Key::V, KeyAction::Release });
+            input->apply(platform::KeyEvent{ Key::LeftControl, KeyAction::Release });
+            tree.setFocus(nullptr);
+        }
+        else if (m_frame == freeFrame)
+        {
+            if (frame.canvasTextFocus)
+                return std::unexpected{ "the shell's frame still reports a text focus the frame after the focus was dropped" };
+            if (input->textCaptured() || !input->keyDown(Key::W))
+                return std::unexpected{ std::format("without the text focus the game does not read its keys again (text captured {}, W down {})",
+                    input->textCaptured(), input->keyDown(Key::W)) };
+            if (m_textChanges.size() != 1)
+                return std::unexpected{ std::format("the typing caused {} ControlTextChanged events, not one", m_textChanges.size()) };
+            const auto& changed = m_textChanges.front();
+            if (changed.canvas != entity || changed.control != probeId || changed.path != probeName || changed.text != typedText)
+                return std::unexpected{ std::format("the ControlTextChanged names '{}' with the text '{}', not '{}' with '{}'", changed.path, changed.text, probeName, typedText) };
+        }
         return {};
     }
 
@@ -328,7 +458,8 @@ private:
     std::string m_countText; // The document's text of 'Panel/Count'
     math::Float2 m_pressAt;
     world::Entity m_canvas;
-    std::vector<ControlPressed> m_presses; // Every one the world's scripts could read so far
+    std::vector<ControlPressed> m_presses;         // Every one the world's scripts could read so far
+    std::vector<ControlTextChanged> m_textChanges; // The same of the text-taking control's events
 };
 }
 
@@ -372,7 +503,8 @@ auto runUi([[maybe_unused]] const Options& options) -> int
         std::println(stderr, "--ui: {}", error);
     if (!errors.empty())
         return 1;
-    std::println("--ui: a click reached the canvas's script, and the canvas drew its document, hid, rebuilt on a hot reload and switched documents");
+    std::println("--ui: a click reached the canvas's script, and the canvas drew its document, hid, rebuilt on a hot reload and switched documents; "
+                 "a headless cursor, typed text and Ctrl+V reached a control with the text focus, which hid the keys from the game");
     return 0;
 #else
     std::println(stderr, "--ui: aegis-test was built without the Examples game (the samples are not checked out)");

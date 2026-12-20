@@ -111,6 +111,36 @@ auto InputState::bindingValue(const AxisBinding& binding) const -> float
         });
 }
 
+auto InputState::applyEvent(const CharEvent& e) -> void
+{
+    const auto c = static_cast<std::uint32_t>(e.codepoint);
+    if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+        return;
+    const auto put = [this](std::uint32_t byte) { m_text.push_back(static_cast<char>(byte)); };
+    if (c < 0x80)
+    {
+        put(c);
+    }
+    else if (c < 0x800)
+    {
+        put(0xC0 | (c >> 6));
+        put(0x80 | (c & 0x3F));
+    }
+    else if (c < 0x10000)
+    {
+        put(0xE0 | (c >> 12));
+        put(0x80 | ((c >> 6) & 0x3F));
+        put(0x80 | (c & 0x3F));
+    }
+    else
+    {
+        put(0xF0 | (c >> 18));
+        put(0x80 | ((c >> 12) & 0x3F));
+        put(0x80 | ((c >> 6) & 0x3F));
+        put(0x80 | (c & 0x3F));
+    }
+}
+
 auto InputState::warnUnknown(std::string_view kind, std::string_view name) const -> void
 {
     if (m_warnedNames.insert(std::format("{}:{}", kind, name)).second)
