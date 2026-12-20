@@ -114,9 +114,9 @@ private:
 ///        writes it.
 auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void;
 
-/// @brief The settings a fraction 't' of the way from 'from' to 'to': every float field lerps (std::lerp, so 'to'
-///        exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. A field added to PostProcess
-///        blends here too.
+/// @brief The settings a fraction 't' of the way from 'from' to 'to': every float and vector field lerps (std::lerp and
+///        math::lerp, so 'to' exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. A field
+///        added to PostProcess blends here too.
 [[nodiscard]] auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an

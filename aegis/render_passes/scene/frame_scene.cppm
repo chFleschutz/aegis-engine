@@ -104,8 +104,8 @@ struct FrameScene
         std::optional<rhi::TextureDescriptor> skybox;
     };
 
-    /// @brief How the frame is finished: tone mapping, exposure, gamma and bloom (BloomPass, PostProcessingPass).
-    ///        The defaults are the settings of a camera without an aegis::PostProcess.
+    /// @brief How the frame is finished: tone mapping, exposure, gamma, bloom, color grading and a vignette (BloomPass,
+    ///        PostProcessingPass). The defaults are the settings of a camera without an aegis::PostProcess.
     struct PostProcess
     {
         ToneMapping toneMapping{ ToneMapping::Aces };
@@ -121,6 +121,15 @@ struct FrameScene
         float bloomIntensity{ 0.1f };
         float bloomThreshold{ 0.0f };
         float bloomSoftThreshold{ 0.5f };
+        // Color grading (PostProcessingPass), in linear HDR after exposure and before tone mapping; each at its
+        // default leaves the frame as it is
+        float temperature{ 6500.0f };     // Kelvin: the white light's (whiteBalance)
+        float tint{ 0.0f };               // -1 green to 1 magenta
+        math::Float3 colorFilter{ 1.0f }; // A linear multiplier of each channel
+        float contrast{ 1.0f };           // In log2 around middleGrey
+        float saturation{ 1.0f };         // Around the Rec. 709 luminance
+        float vignetteIntensity{ 0.0f };  // How dark the corners get
+        float vignetteSmoothness{ 0.5f }; // How gradually it darkens
     };
 
     /// @brief One rendering of the world in the frame: its scene passes run in a frame graph scope of its name, with
