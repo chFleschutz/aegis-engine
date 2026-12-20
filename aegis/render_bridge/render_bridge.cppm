@@ -101,7 +101,8 @@ private:
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, with its settings
 ///        resolved (resolvePostProcess), the ambient and directional light, every point light, the environment of the first
-///        aegis::Sky ('pendingSky' while the Sky's environment slot is pending, if given), 'instances' (kept by an
+///        aegis::Sky ('pendingSky' while the Sky's environment slot is pending, if given), the first aegis::HeightFog
+///        with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
 ///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
 [[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
     float deltaSeconds, const assets::Environment* pendingSky = nullptr) -> render_passes::FrameScene;

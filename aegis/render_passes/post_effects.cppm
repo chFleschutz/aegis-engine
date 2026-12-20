@@ -130,7 +130,7 @@ private:
 };
 
 /// @brief Draws each of the frame's point lights as a glowing, alpha-blended billboard, back to front in the view of
-///        its pass.
+///        its pass, seen through the view's fog (its pass's lighting block, RenderContext::lighting).
 class PointLightRenderSystem : public RenderSystem
 {
 public:
@@ -186,7 +186,8 @@ struct ExposureAdaptation
 ///        is the target, whatever 'current' holds.
 [[nodiscard]] auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -> float;
 
-/// @brief The billboard of one point light: its size grows with intensity and scale.
-[[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera)
-    -> PointLightConstants;
+/// @brief The billboard of one point light: its size grows with intensity and scale. It is seen through the fog of
+///        the view's lighting block at 'lighting' (RenderContext::lighting).
+[[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera,
+    rhi::DeviceAddress lighting) -> PointLightConstants;
 }

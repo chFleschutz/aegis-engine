@@ -32,7 +32,7 @@ enum class ViewKind
 };
 
 /// @brief What the passes draw of the world in one frame: the instances, the views (each a camera with its
-///        post-processing settings), the lights and the sky's environment. Cameras, lights and environment are copied out of the
+///        post-processing settings), the lights, the sky's environment and the fog. Cameras, lights, environment and fog are copied out of the
 ///        world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
 ///        as it changes (aegis::InstanceBridge). Passes read it instead of the ECS, and tests build one by hand.
 struct FrameScene
@@ -104,6 +104,21 @@ struct FrameScene
         std::optional<rhi::TextureDescriptor> skybox;
     };
 
+    /// @brief The world's height fog (aegis::HeightFog), which the lighting applies to everything a main view draws
+    ///        lit, the sky and the point-light billboards (fog::apply in shaders/modules/fog.slang).
+    struct Fog
+    {
+        math::Float3 color{ 0.5f, 0.6f, 0.7f }; // Linear
+        float density{ 0.02f };                 // Per meter, at 'height'
+        float height{ 0.0f };                   // World Z, meters
+        float heightFalloff{ 0.2f };            // Per meter above 'height' (0: uniform)
+        float startDistance{ 0.0f };            // Meters from the camera with no fog
+        float maxOpacity{ 1.0f };
+        math::Float3 sunColor{ 1.0f, 0.9f, 0.7f }; // Scattered from the directional light, when there is one
+        float sunIntensity{ 0.0f };
+        float sunExponent{ 8.0f };
+    };
+
     /// @brief How the frame is finished: tone mapping, exposure, gamma, bloom, color grading and a vignette (BloomPass,
     ///        PostProcessingPass). The defaults are the settings of a camera without an aegis::PostProcess.
     struct PostProcess
@@ -163,6 +178,8 @@ struct FrameScene
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;
     Environment environment;
+    /// @brief None: no fog.
+    std::optional<Fog> fog;
     /// @brief Seconds since the last frame, unscaled by any world's time scale or pause (what the engine's clock
     ///        ticked): what time-based effects such as auto exposure advance by.
     float deltaSeconds{ 0.0f };

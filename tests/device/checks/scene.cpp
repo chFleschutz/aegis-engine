@@ -266,6 +266,23 @@ constexpr PostProcess colorGradingSettings = [] {
     return settings;
 }();
 
+// --fog: thick enough at the helmet, 3 m away, to tint it, opaque towards the horizon and thinning above it, with a
+// glow towards the sun (fogSunYaw, fogSunPitch).
+constexpr HeightFog fogSettings{
+    .color = { 0.25f, 0.35f, 0.5f },
+    .density = 0.06f,
+    .heightFalloff = 0.5f,
+    .sunIntensity = 3.0f,
+};
+
+// --fog: the fog's height, half a meter below the main camera (at Z 0 in the test scene).
+constexpr float fogHeight{ -0.5f };
+
+// --fog: where the sun is, so its glow is in the frame: low, right of the helmet. Radians the directional light's
+// forward axis (towards the sun) turns from the camera's (+Y) to the right, and up.
+constexpr float fogSunYaw{ math::radians(25.0f) };
+constexpr float fogSunPitch{ math::radians(8.0f) };
+
 // --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
 // distance (postProcessBoxOffset).
 constexpr PostProcess postProcessBoxSettings{
@@ -599,6 +616,20 @@ private:
                 registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
                                                   : m_options.colorGrading ? colorGradingSettings
                                                                            : postProcessSettings);
+        }
+        if (m_options.fog)
+        {
+            const auto fog = registry.create("Height Fog", math::Float3{ 0.0f, 0.0f, fogHeight });
+            registry.add<HeightFog>(fog, fogSettings);
+            registry.markStaticDirty(fog); // Once the world has begun, a new static entity needs it for its global transform
+            if (const auto sun = world.directionalLight(); sun && registry.has<DirectionalLight>(sun))
+            {
+                registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::world::up<float>, -fogSunYaw) *
+                                                        math::Quat::fromAxisAngle(math::world::right<float>, fogSunPitch);
+                registry.markStaticDirty(sun);
+            }
+            else
+                m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
         }
         if (m_options.autoExposure)
         {

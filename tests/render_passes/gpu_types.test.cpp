@@ -108,7 +108,18 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(LightingUniforms, clusterExtent) == 1440);
         CHECK(offsetof(LightingUniforms, clusterNear) == 1448);
         CHECK(offsetof(LightingUniforms, clusterFar) == 1452);
-        CHECK(sizeof(LightingUniforms) == 1456);
+        CHECK(offsetof(LightingUniforms, fogColor) == 1456); // lighting::Fog
+        CHECK(offsetof(LightingUniforms, fogDensity) == 1468);
+        CHECK(offsetof(LightingUniforms, fogHeight) == 1472);
+        CHECK(offsetof(LightingUniforms, fogHeightFalloff) == 1476);
+        CHECK(offsetof(LightingUniforms, fogStartDistance) == 1480);
+        CHECK(offsetof(LightingUniforms, fogMaxOpacity) == 1484);
+        CHECK(offsetof(LightingUniforms, fogSunColor) == 1488);
+        CHECK(offsetof(LightingUniforms, fogSunIntensity) == 1500);
+        CHECK(offsetof(LightingUniforms, fogSunExponent) == 1504);
+        CHECK(offsetof(LightingUniforms, fogSkyDistance) == 1508);
+        CHECK(offsetof(LightingUniforms, fogEnabled) == 1512);
+        CHECK(sizeof(LightingUniforms) == 1520); // 1516 rounded up to the device addresses' alignment
     }
 
     TEST_CASE("PointShadowData matches lighting::PointShadow")
@@ -400,7 +411,8 @@ TEST_SUITE("render_passes::gpu_types")
     {
         CHECK(offsetof(SkyBoxConstants, viewProjection) == 0);
         CHECK(offsetof(SkyBoxConstants, skybox) == 64);
-        CHECK(sizeof(SkyBoxConstants) == 72);
+        CHECK(offsetof(SkyBoxConstants, lighting) == 72);
+        CHECK(sizeof(SkyBoxConstants) == 80);
     }
 
     TEST_CASE("PostProcessConstants matches post_process.slang")
@@ -462,7 +474,8 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(PointLightConstants, color) == 16);
         CHECK(offsetof(PointLightConstants, radius) == 32);
         CHECK(offsetof(PointLightConstants, camera) == 40); // 36 rounded up to the pointer's alignment
-        CHECK(sizeof(PointLightConstants) == 48);
+        CHECK(offsetof(PointLightConstants, lighting) == 48);
+        CHECK(sizeof(PointLightConstants) == 56);
     }
 
     TEST_CASE("the bloom constants match bloom/*.slang")

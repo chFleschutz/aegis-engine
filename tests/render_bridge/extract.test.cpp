@@ -46,6 +46,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
+        CHECK_FALSE(scene.fog.has_value());
     }
 
     TEST_CASE("copies the main camera's matrices and position")
@@ -263,6 +264,51 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(spot.direction.y == doctest::Approx(expected.y));
         CHECK(spot.direction.z == doctest::Approx(expected.z));
         CHECK(scene.pointLights.empty());
+    }
+
+    TEST_CASE("takes the first height fog with its height from its entity's Z")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto fog = registry.create("Fog");
+        registry.add<aegis::HeightFog>(fog, aegis::HeightFog{
+                                                .color = { 0.1f, 0.2f, 0.3f },
+                                                .density = 0.05f,
+                                                .heightFalloff = 0.5f,
+                                                .startDistance = 10.0f,
+                                                .maxOpacity = 0.75f,
+                                                .sunColor = { 1.0f, 0.5f, 0.25f },
+                                                .sunIntensity = 3.0f,
+                                                .sunExponent = 16.0f,
+                                            });
+        registry.get<aegis::GlobalTransform>(fog).matrix = math::transformMatrix(math::Float3{ 4.0f, 5.0f, -6.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.fog.has_value());
+        CHECK(equal(scene.fog->color, math::Float3{ 0.1f, 0.2f, 0.3f }));
+        CHECK(scene.fog->density == 0.05f);
+        CHECK(scene.fog->height == -6.0f);
+        CHECK(scene.fog->heightFalloff == 0.5f);
+        CHECK(scene.fog->startDistance == 10.0f);
+        CHECK(scene.fog->maxOpacity == 0.75f);
+        CHECK(equal(scene.fog->sunColor, math::Float3{ 1.0f, 0.5f, 0.25f }));
+        CHECK(scene.fog->sunIntensity == 3.0f);
+        CHECK(scene.fog->sunExponent == 16.0f);
+    }
+
+    TEST_CASE("of two height fogs only the registry's first is used")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        registry.add<aegis::HeightFog>(registry.create("Fog"), aegis::HeightFog{ .density = 0.25f });
+        registry.add<aegis::HeightFog>(registry.create("Second fog"), aegis::HeightFog{ .density = 0.5f });
+        const auto first = registry.first<aegis::HeightFog, aegis::GlobalTransform>();
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.fog.has_value());
+        CHECK(scene.fog->density == registry.get<aegis::HeightFog>(first).density);
     }
 
     TEST_CASE("a sky without an environment leaves the environment empty")

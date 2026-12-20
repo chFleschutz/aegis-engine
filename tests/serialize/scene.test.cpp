@@ -325,6 +325,44 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a height fog")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto fog = original.createWithId(0xc0ffee0000000005, "Fog", { 0.0f, 0.0f, -3.0f });
+        original.add<aegis::HeightFog>(fog, aegis::HeightFog{
+                                                .color = { 0.25f, 0.5f, 0.75f },
+                                                .density = 0.125f,
+                                                .heightFalloff = 0.5f,
+                                                .startDistance = 4.0f,
+                                                .maxOpacity = 0.75f,
+                                                .sunColor = { 1.0f, 0.75f, 0.5f },
+                                                .sunIntensity = 2.0f,
+                                                .sunExponent = 16.0f,
+                                            });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("HeightFog")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedFog = loaded.find(aegis::StableId{ 0xc0ffee0000000005 });
+        REQUIRE(loaded.has<aegis::HeightFog>(loadedFog));
+        const auto& settings = loaded.get<aegis::HeightFog>(loadedFog);
+        CHECK(settings.color == math::Float3{ 0.25f, 0.5f, 0.75f });
+        CHECK(settings.density == 0.125f);
+        CHECK(settings.heightFalloff == 0.5f);
+        CHECK(settings.startDistance == 4.0f);
+        CHECK(settings.maxOpacity == 0.75f);
+        CHECK(settings.sunColor == math::Float3{ 1.0f, 0.75f, 0.5f });
+        CHECK(settings.sunIntensity == 2.0f);
+        CHECK(settings.sunExponent == 16.0f);
+        CHECK(loaded.get<aegis::Transform>(loadedFog).location.z == -3.0f);
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("keeps loading the golden scene file unchanged")
     {
         TypeRegistry types;

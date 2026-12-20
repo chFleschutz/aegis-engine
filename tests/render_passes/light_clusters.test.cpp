@@ -51,6 +51,21 @@ TEST_SUITE("render_passes::lightClusters")
         CHECK(longer.y == doctest::Approx(lightClusterFar));
     }
 
+    TEST_CASE("the far distance is the far plane's, past lightClusterFar too")
+    {
+        CHECK(viewFarDistance(projection) == doctest::Approx(1000.0f).epsilon(0.001));
+        CHECK(viewFarDistance(math::perspective(math::radians(60.0f), 4.0f / 3.0f, 0.1f, 5000.0f)) == doctest::Approx(5000.0f).epsilon(0.01));
+    }
+
+    TEST_CASE("a projection without a far plane has the largest far distance")
+    {
+        // An infinite far plane: depth reaches 1 only at infinity
+        auto infinite = projection;
+        infinite[2, 2] = -1.0f;
+        infinite[2, 3] = -0.1f;
+        CHECK(viewFarDistance(infinite) == maxViewFarDistance);
+    }
+
     TEST_CASE("the depth slices are exponential, each the same factor longer than the one before")
     {
         const float near = 0.1f;

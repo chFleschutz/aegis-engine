@@ -15,7 +15,7 @@ struct RenderContext
     const FrameScene& frameScene;
     std::uint32_t frameIndex;
     rhi::DeviceAddress camera;        // This frame's CameraData
-    rhi::DeviceAddress lighting{ 0 }; // This frame's LightingUniforms, in a pass that lights what it draws (ForwardPass)
+    rhi::DeviceAddress lighting{ 0 }; // This frame's LightingUniforms, in a pass that lights or fogs what it draws (ForwardPass)
     /// @brief This frame's "PreviousModels", in a pass that writes motion vectors (GeometryPass's G-buffer): the
     ///        instances' previous models, static then dynamic; 0 elsewhere.
     rhi::DeviceAddress previousModels{ 0 };

@@ -247,6 +247,22 @@ struct PostProcess
     float vignetteSmoothness = 0.5f; // 0.01 to 1: how gradually it darkens
 };
 
+/// @brief Fog that thins with height: the lighting blends what a view sees towards its color with the distance and
+///        height between the camera and each point (fog::apply in shaders/modules/fog.slang). The fog's height is its
+///        entity's world Z (its GlobalTransform's location). A world uses its first entity with one and a
+///        GlobalTransform; another is ignored.
+struct HeightFog
+{
+    math::Float3 color = { 0.5f, 0.6f, 0.7f };    // Linear
+    float density = 0.02f;                        // Per meter, at the fog's height
+    float heightFalloff = 0.2f;                   // Per meter above it: how fast it thins (0: the same density everywhere)
+    float startDistance = 0.0f;                   // Meters from the camera with no fog
+    float maxOpacity = 1.0f;                      // 0 to 1: how much of a point the fog hides at most
+    math::Float3 sunColor = { 1.0f, 0.9f, 0.7f }; // The light the fog scatters towards the camera from the directional light
+    float sunIntensity = 0.0f;                    // 0: no scattering
+    float sunExponent = 8.0f;                     // How tight the glow around the sun is
+};
+
 /// @brief A component of the entity's own bookkeeping: Registry::create gives every entity one and the registry
 ///        relies on it until the entity is destroyed, so Registry::remove refuses it at compile time. Whether the
 ///        editor may remove a registered component is its metadata's say instead (reflect::TypeMeta::required).
