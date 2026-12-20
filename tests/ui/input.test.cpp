@@ -138,26 +138,30 @@ public:
     std::vector<InputKey> keys;
     std::string entered;
     std::string pasteGot;
+    std::vector<InputModifiers> modifiersGot; // Of each press, wheel step and key, in the order they came
 
     [[nodiscard]] auto keysRead() const -> InputKey override { return reads; }
     [[nodiscard]] auto takesText() const -> bool override { return text; }
 
 protected:
-    void pointerPressed(math::Float2 /*position*/, std::uint32_t count, InputResponse& response) override
+    void pointerPressed(math::Float2 /*position*/, std::uint32_t count, InputModifiers modifiers, InputResponse& response) override
     {
         clicks.push_back(count);
+        modifiersGot.push_back(modifiers);
         if (pressCopies)
             response.clipboard = pressCopies;
     }
     void pointerMoved(math::Float2 position) override { moves.push_back(position); }
-    auto wheelMoved(math::Float2 steps) -> bool override
+    auto wheelMoved(math::Float2 steps, InputModifiers modifiers) -> bool override
     {
         wheels.push_back(steps);
+        modifiersGot.push_back(modifiers);
         return scrolls;
     }
-    void keyPressed(InputKey key, InputResponse& response) override
+    void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override
     {
         keys.push_back(key);
+        modifiersGot.push_back(modifiers);
         if (key == InputKey::Copy && copies)
             response.clipboard = copies;
     }
@@ -167,6 +171,14 @@ protected:
         emit(response, ControlEventKind::TextChanged, entered);
     }
     void pasted(std::string_view clipboard, InputResponse& /*response*/) override { pasteGot += clipboard; }
+};
+
+// A hit target that cuts its children to its left half
+class LeftHalf : public Control
+{
+public:
+    LeftHalf() { setMouseFilter(MouseFilter::Stop); }
+    [[nodiscard]] auto childClip() const -> Rect override { return { .position = rect().position, .size = { rect().size.x * 0.5f, rect().size.y } }; }
 };
 }
 
@@ -572,6 +584,26 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(click(tree, 350.0f, 20.0f).empty());
     }
 
+    TEST_CASE("a press outside a control's child clip hits the control and never a child")
+    {
+        ControlTree tree = makeTree();
+        auto& half = placed(tree.root().emplaceChild<LeftHalf>(), 2, 0.0f, 0.0f, 100.0f, 100.0f);
+        half.setClipChildren(true);
+        auto& child = placed(half.emplaceChild<Button>("Wide"), 3, 0.0f, 0.0f, 100.0f, 40.0f);
+        layout(tree);
+
+        CHECK(click(tree, 25.0f, 20.0f) == std::vector{ pressedEvent(3) });
+        // Inside the control's rectangle and the child's, but outside the clip
+        CHECK(click(tree, 75.0f, 20.0f).empty());
+        tree.handleInput(move(75.0f, 20.0f));
+        CHECK(half.isHovered());
+        CHECK_FALSE(child.isHovered());
+
+        // The clip only counts while the control clips its children
+        half.setClipChildren(false);
+        CHECK(click(tree, 75.0f, 20.0f) == std::vector{ pressedEvent(3) });
+    }
+
     TEST_CASE("a modal tree takes the pointer everywhere and the keyboard always")
     {
         ControlTree tree = makeTree();
@@ -929,6 +961,28 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(tree.handleInput(both).clipboard == std::optional<std::string>{ "pressed" });
         both.keysPressed = InputKey::Copy;
         CHECK(tree.handleInput(both).clipboard == std::optional<std::string>{ "copied" });
+    }
+
+    TEST_CASE("a press, a wheel step and a key carry whether Shift is held")
+    {
+        ControlTree tree = makeTree();
+        auto& probe = placed(tree.root().emplaceChild<Probe>(), 2, 10.0f, 10.0f, 100.0f, 40.0f);
+        probe.reads = InputKey::Left;
+        layout(tree);
+
+        InputFrame frame = press(50.0f, 30.0f);
+        frame.wheel = { 0.0f, 1.0f };
+        frame.keysPressed = InputKey::Left;
+        tree.handleInput(frame);
+        frame.shiftDown = true;
+        tree.handleInput(frame);
+
+        const InputModifiers none{};
+        const InputModifiers shift{ .shift = true };
+        CHECK(probe.modifiersGot == std::vector{ none, none, none, shift, shift, shift });
+        CHECK(probe.clicks.size() == 2);
+        CHECK(probe.wheels.size() == 2);
+        CHECK(probe.keys.size() == 2);
     }
 
     TEST_CASE("Escape drops the focus of a tree that is not modal, with no Cancel, and cancels a modal tree")

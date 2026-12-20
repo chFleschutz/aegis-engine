@@ -6,6 +6,7 @@ aegis_add_test(
         draw.test.cpp
         input.test.cpp
         registration.test.cpp
+        scroll.test.cpp
         text.test.cpp
         theme.test.cpp
     LIBS

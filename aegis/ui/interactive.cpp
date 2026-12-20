@@ -108,8 +108,9 @@ void BaseButton::pointerReleased(bool over, InputResponse& response)
         activate(response);
 }
 
-void BaseButton::keyPressed(InputKey key, InputResponse& response)
+void BaseButton::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
 {
+    static_cast<void>(modifiers);
     if (key == InputKey::Enter || key == InputKey::Space)
         activate(response);
 }
@@ -205,9 +206,10 @@ void Slider::change(float value, InputResponse& response)
     emit(response, ControlEventKind::ValueChanged, value);
 }
 
-void Slider::pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response)
+void Slider::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
 {
     static_cast<void>(clicks);
+    static_cast<void>(modifiers);
     const float center = grabberX();
     const bool onGrabber = std::abs(position.x - center) <= grabberSize() * m_scale * 0.5f;
     m_grabOffset = onGrabber ? position.x - center : 0.0f;
@@ -225,8 +227,9 @@ void Slider::pointerDragged(math::Float2 position, InputResponse& response)
     change(valueAt(position.x - m_grabOffset), response);
 }
 
-void Slider::keyPressed(InputKey key, InputResponse& response)
+void Slider::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
 {
+    static_cast<void>(modifiers);
     const float step = m_step > 0.0f ? m_step : (m_maximum - m_minimum) / 20.0f;
     if (key == InputKey::Left)
         change(m_value - step, response);

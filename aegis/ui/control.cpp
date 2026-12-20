@@ -85,10 +85,11 @@ void Control::clearInputState()
         child->clearInputState();
 }
 
-void Control::pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response)
+void Control::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
 {
     static_cast<void>(position);
     static_cast<void>(clicks);
+    static_cast<void>(modifiers);
     static_cast<void>(response);
 }
 
@@ -109,15 +110,17 @@ void Control::pointerMoved(math::Float2 position)
     static_cast<void>(position);
 }
 
-auto Control::wheelMoved(math::Float2 steps) -> bool
+auto Control::wheelMoved(math::Float2 steps, InputModifiers modifiers) -> bool
 {
     static_cast<void>(steps);
+    static_cast<void>(modifiers);
     return false;
 }
 
-void Control::keyPressed(InputKey key, InputResponse& response)
+void Control::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
 {
     static_cast<void>(key);
+    static_cast<void>(modifiers);
     static_cast<void>(response);
 }
 
@@ -131,6 +134,11 @@ void Control::pasted(std::string_view text, InputResponse& response)
 {
     static_cast<void>(text);
     static_cast<void>(response);
+}
+
+void Control::descendantFocused(const Control& control)
+{
+    static_cast<void>(control);
 }
 
 void Control::emit(InputResponse& response, ControlEventKind kind, float value) const

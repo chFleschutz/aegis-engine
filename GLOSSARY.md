@@ -536,8 +536,16 @@ The names of a control and of its ancestors below the document's root, joined by
 _Avoid_: node path, selector
 
 **Container**:
-A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `Center`), in place of their anchors and offsets.
+A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `Center`, `ScrollContainer`), in place of their anchors and offsets.
 _Avoid_: layout group, panel
+
+**Scroll offset**:
+How far a `ScrollContainer`'s content is moved up and left behind its viewport (its rectangle less the scroll bars that show), in UI units: run-time state, which a UI document never saves.
+_Avoid_: scroll position, scroll value
+
+**Scroll bar**:
+The bar a control that scrolls draws beside its content (`ui::ScrollBar`): a part of that control, not a control of its own, styled by the one theme type `ScrollBar` whichever control it is on.
+_Avoid_: scroller, VScrollBar and HScrollBar (Godot's, which are controls)
 
 **Theme**:
 An asset of style properties (colors, fonts, sizes, style boxes) per control type and state, which a control looks up through its ancestors to the default theme.

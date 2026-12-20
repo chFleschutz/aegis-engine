@@ -142,7 +142,7 @@ public:
     // control events it caused. First, a control that became invisible or disabled since loses its hover, press and
     // focus. Then:
     //  - The pointer: the hit target is the topmost visible control with mouse filter Stop under the cursor (the last in
-    //    draw order), cut by the clipping of its ancestors. The primary button going down on an enabled hit target
+    //    draw order), cut by the clipping of its ancestors (Control::childClip). The primary button going down on an enabled hit target
     //    presses it, and focuses it when its focus mode is Click or All (None leaves the focus where it was); going
     //    down anywhere else clears the focus. A press lasts until the button goes up, its control following the pointer
     //    (Control::pointerDragged) and learning at release whether the pointer is still over it; it ends with no
@@ -152,7 +152,8 @@ public:
     //  - The wheel: its steps go to the hit target, then up its ancestors until one scrolls (Control::wheelMoved). Over
     //    no hit target they go nowhere.
     //  - The keyboard: Tab moves the focus to the next visible, enabled control of focus mode All in tree order,
-    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. The focused control
+    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. A control that takes
+    //    the focus by Tab or by a press is told to its ancestors (Control::descendantFocused). The focused control
     //    then gets the typed and the pasted text when it takes text (Control::textEntered, Control::pasted), and the
     //    keys it reads (Control::keyPressed), in InputKey's order. Escape drops the focus of a control that takes text,
     //    modal or not, and is consumed; otherwise it adds a Cancel event for the root while the tree is modal, and in a
@@ -170,8 +171,10 @@ public:
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
 
     // Adds what the visible tree shows to `list` after its commands, with the scale of the last layout: each control's
-    // Control::draw in tree order (a parent, then its children in order), so later controls draw on top. A control that
-    // clips its children has its own commands and its subtree's between a PushClip of its rectangle and a PopClip.
+    // Control::draw in tree order (a parent, then its children in order), so later controls draw on top, then its
+    // Control::drawOverChildren after its subtree. A control that clips its children has its own commands and its
+    // subtree's between a PushClip of its rectangle and a PopClip; one whose Control::childClip() is not its rectangle
+    // has its subtree's between a second PushClip, of that rectangle, and its PopClip.
     void draw(DrawList& list) const;
 
     // Moves `control` with its subtree from its parent to `newParent`, before the child at `index` there (counted

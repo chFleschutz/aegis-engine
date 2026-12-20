@@ -56,6 +56,20 @@ auto as(const DrawCommand& command) -> const Command&
     REQUIRE(std::holds_alternative<Command>(command));
     return std::get<Command>(command);
 }
+
+// A Box that keeps a strip of `strip` pixels at its right to itself: its children are cut to the rest, and it draws a
+// style box over the strip after them
+class Framed : public Box
+{
+public:
+    float strip{ 20.0f };
+
+    [[nodiscard]] auto childClip() const -> Rect override { return { .position = rect().position, .size = { rect().size.x - strip, rect().size.y } }; }
+    void drawOverChildren(DrawList& list) const override
+    {
+        list.addStyleBox(Rect{ .position = { rect().right() - strip, rect().top() }, .size = { strip, rect().size.y } }, FlatStyleBox{});
+    }
+};
 }
 
 TEST_SUITE("ui::DrawList")
@@ -363,5 +377,34 @@ TEST_SUITE("ui::DrawList")
         as<PopClip>(list.commands()[4]);
         as<PopClip>(list.commands()[5]);
         checkRect(as<DrawStyleBox>(list.commands()[6]).rect, 200.0f, 0.0f, 10.0f, 10.0f);
+    }
+
+    TEST_CASE("cuts children to the control's child clip and draws over them after its subtree")
+    {
+        ControlTree tree = treeAt();
+        auto& framed = tree.root().emplaceChild<Framed>();
+        place(framed, 0.0f, 0.0f, 100.0f, 100.0f);
+        framed.setClipChildren(true);
+        auto& child = framed.emplaceChild<Box>();
+        place(child, 50.0f, 0.0f, 100.0f, 10.0f);
+
+        DrawList list = drawn(tree);
+        REQUIRE(list.commands().size() == 7);
+        checkRect(as<PushClip>(list.commands()[0]).rect, 0.0f, 0.0f, 100.0f, 100.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[1]).rect, 0.0f, 0.0f, 100.0f, 100.0f);
+        // The children's clip, then the child, then what the control draws over it: outside that clip, inside its own
+        checkRect(as<PushClip>(list.commands()[2]).rect, 0.0f, 0.0f, 80.0f, 100.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[3]).rect, 50.0f, 0.0f, 100.0f, 10.0f);
+        as<PopClip>(list.commands()[4]);
+        checkRect(as<DrawStyleBox>(list.commands()[5]).rect, 80.0f, 0.0f, 20.0f, 100.0f);
+        as<PopClip>(list.commands()[6]);
+
+        // A control that doesn't clip draws over its children all the same, with no clip
+        framed.setClipChildren(false);
+        list = drawn(tree);
+        REQUIRE(list.commands().size() == 3);
+        checkRect(as<DrawStyleBox>(list.commands()[0]).rect, 0.0f, 0.0f, 100.0f, 100.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[1]).rect, 50.0f, 0.0f, 100.0f, 10.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[2]).rect, 80.0f, 0.0f, 20.0f, 100.0f);
     }
 }

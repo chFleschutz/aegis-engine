@@ -124,7 +124,7 @@ public:
     void setDisabled(bool disabled) { m_disabled = disabled; }
 
     // Whether the control takes the pointer over its rectangle. Ignore by default, so a HUD never takes the pointer from
-    // the game; Button, CheckBox and Slider start with Stop.
+    // the game; Button, CheckBox, Slider and ScrollContainer start with Stop.
     [[nodiscard]] auto mouseFilter() const -> MouseFilter { return m_mouseFilter; }
     void setMouseFilter(MouseFilter filter) { m_mouseFilter = filter; }
 
@@ -177,9 +177,15 @@ public:
     [[nodiscard]] auto stretchRatio() const -> float { return m_stretchRatio; }
     void setStretchRatio(float ratio) { m_stretchRatio = ratio; }
 
-    // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too.
+    // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too; a
+    // ScrollContainer starts with it on.
     [[nodiscard]] auto clipChildren() const -> bool { return m_clipChildren; }
     void setClipChildren(bool clip) { m_clipChildren = clip; }
+    // The rectangle the children are cut to while clipChildren() is set, in pixels, for drawing and for hit testing:
+    // rect() by default. A control that keeps a part of its rectangle to itself returns less (a ScrollContainer its
+    // viewport, beside its scroll bars): its own draw stays cut to rect(), and a press inside rect() but outside this
+    // rectangle hits the control itself, never a child.
+    [[nodiscard]] virtual auto childClip() const -> Rect { return m_rect; }
 
     // The theme the control and its subtree look properties up in before the tree's default theme; none by default. The
     // canvas's host loads it: a theme that is not ready yet is passed over, as if there were none.
@@ -206,24 +212,33 @@ public:
     //     variation, then of each base it falls back to, then of its control type (themeType());
     //  3. the same entries in the tree's default theme (ControlTree::defaultTheme()).
     // Each entry is asked for `state`, then for the normal state, before the next. None when no entry has it.
+    //
+    // With a `type` that is not empty, the lookup is of that theme type instead of the control's own, for a part that
+    // is no control (a scroll bar is styled as "ScrollBar", whichever control it is on): the control's overrides, then
+    // the entry named `type` alone, in the same nearest theme and then in the default theme. The control's theme
+    // variation and control type are not asked.
     [[nodiscard]] auto themeColor(std::string_view name) const -> std::optional<math::Float4> { return themeColor(name, themeState()); }
-    [[nodiscard]] auto themeColor(std::string_view name, ControlState state) const -> std::optional<math::Float4>;
+    [[nodiscard]] auto themeColor(std::string_view name, ControlState state, std::string_view type = {}) const -> std::optional<math::Float4>;
     [[nodiscard]] auto themeConstant(std::string_view name) const -> std::optional<float> { return themeConstant(name, themeState()); }
-    [[nodiscard]] auto themeConstant(std::string_view name, ControlState state) const -> std::optional<float>;
+    [[nodiscard]] auto themeConstant(std::string_view name, ControlState state, std::string_view type = {}) const -> std::optional<float>;
     // Null for none; the pointer stays valid until the theme it is in changes.
     [[nodiscard]] auto themeStyleBox(std::string_view name) const -> const StyleBox* { return themeStyleBox(name, themeState()); }
-    [[nodiscard]] auto themeStyleBox(std::string_view name, ControlState state) const -> const StyleBox*;
+    [[nodiscard]] auto themeStyleBox(std::string_view name, ControlState state, std::string_view type = {}) const -> const StyleBox*;
     // The font, found as above. One that is not ready yet gives the default theme's font, which is empty until the
     // host gives one (ControlTree::setDefaultFont).
     [[nodiscard]] auto themeFont() const -> assets::AssetRef<Font> { return themeFont(themeState()); }
-    [[nodiscard]] auto themeFont(ControlState state) const -> assets::AssetRef<Font>;
+    [[nodiscard]] auto themeFont(ControlState state, std::string_view type = {}) const -> assets::AssetRef<Font>;
     // The em size in UI units, found as above; 16 when no theme has one.
     [[nodiscard]] auto themeFontSize() const -> float { return themeFontSize(themeState()); }
-    [[nodiscard]] auto themeFontSize(ControlState state) const -> float;
+    [[nodiscard]] auto themeFontSize(ControlState state, std::string_view type = {}) const -> float;
 
     // Adds what the control itself shows to `list`, in pixels within rect(); ControlTree::draw calls it after layout, in
     // tree order, a parent before its children. A plain Control draws nothing.
     virtual void draw(DrawList& list) const { static_cast<void>(list); }
+    // Adds what the control shows over its children to `list`: ControlTree::draw calls it after the control's subtree,
+    // outside the children's clip (childClip()) and, while clipChildren() is set, cut to rect() as draw is. Nothing by
+    // default.
+    virtual void drawOverChildren(DrawList& list) const { static_cast<void>(list); }
 
     // The control's rectangle in pixels, as the last layout left it, for drawing and hit testing.
     [[nodiscard]] auto rect() const -> const Rect& { return m_rect; }
@@ -280,8 +295,8 @@ protected:
     //
     // The primary button went down over the control, the topmost hit target. `clicks` is 1, or 2 for a double click, 3
     // for a triple click and so on: a press counts on from the last one when that was on this control, at most 0.4
-    // seconds earlier (InputFrame::time) and at most 4 pixels away.
-    virtual void pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response);
+    // seconds earlier (InputFrame::time) and at most 4 pixels away. `modifiers` are the modifier keys held then.
+    virtual void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response);
     // The pointer is at `position` while the press that began on the control is held: every frame until it ends, the
     // first and the last included, wherever the pointer is.
     virtual void pointerDragged(math::Float2 position, InputResponse& response);
@@ -293,14 +308,18 @@ protected:
     virtual void pointerMoved(math::Float2 position);
     // The wheel turned by `steps` (InputFrame::wheel) with the cursor over the control or over a control below it in
     // the tree; whether the control scrolled. The hit target under the cursor is asked first, then each of its
-    // ancestors until one says yes; a disabled one is passed over.
-    virtual auto wheelMoved(math::Float2 steps) -> bool;
-    // `key`, one of keysRead(), went down while the control has the focus.
-    virtual void keyPressed(InputKey key, InputResponse& response);
+    // ancestors until one says yes; a disabled one is passed over. `modifiers` are the modifier keys held then.
+    virtual auto wheelMoved(math::Float2 steps, InputModifiers modifiers) -> bool;
+    // `key`, one of keysRead(), went down while the control has the focus, with `modifiers` held.
+    virtual void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response);
     // `text` (UTF-8, never empty) was typed while the control has the focus and takesText().
     virtual void textEntered(std::string_view text, InputResponse& response);
     // `text` (UTF-8, never empty) was pasted from the clipboard while the control has the focus and takesText().
     virtual void pasted(std::string_view text, InputResponse& response);
+    // The focus moved to `control`, one below this control, by Tab or by a press: each of its ancestors is told, from
+    // the nearest outwards, disabled ones too (a ScrollContainer then scrolls it into view). ControlTree::setFocus
+    // tells no one.
+    virtual void descendantFocused(const Control& control);
 
     // Adds an event of `kind` from this control to `response`, with `value` or, for the text kinds, `text`.
     void emit(InputResponse& response, ControlEventKind kind, float value = 0.0f) const;

@@ -25,15 +25,24 @@ auto isWithin(const Control& control, const Control& ancestor) -> bool
 // Adds `control` and its visible subtree to `list`
 void drawControl(const Control& control, DrawList& list)
 {
-    if (control.clipChildren())
+    const bool clips = control.clipChildren();
+    if (clips)
         list.pushClip(control.rect());
     control.draw(list);
+    // A second clip only for a control that cuts its children to less than its own rectangle
+    const Rect childClip = control.childClip();
+    const bool cutsChildren = clips && childClip != control.rect();
+    if (cutsChildren)
+        list.pushClip(childClip);
     for (const auto& child : control.children())
     {
         if (child->visible())
             drawControl(*child, list);
     }
-    if (control.clipChildren())
+    if (cutsChildren)
+        list.popClip();
+    control.drawOverChildren(list);
+    if (clips)
         list.popClip();
 }
 }

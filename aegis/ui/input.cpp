@@ -98,7 +98,7 @@ public:
         candidates.push_back(Candidate{ .control = &control, .clip = clip });
         std::optional<Rect> childClip = clip;
         if (control.clipChildren())
-            childClip = clip ? intersect(*clip, control.rect()) : control.rect();
+            childClip = clip ? intersect(*clip, control.childClip()) : control.childClip();
         for (const auto& child : control.children())
             visit(*child, childClip);
     }
@@ -171,8 +171,11 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
         if (focused)
             focused->m_focused = false;
         focused = control;
-        if (focused)
-            focused->m_focused = true;
+        if (!focused)
+            return;
+        focused->m_focused = true;
+        for (Control* ancestor = focused->parent(); ancestor; ancestor = ancestor->parent())
+            ancestor->descendantFocused(*focused);
     };
     auto endPress = [&pressed] {
         if (pressed)
@@ -182,6 +185,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
 
     InputResult result;
     InputResponse response;
+    const InputModifiers modifiers{ .shift = frame.shiftDown };
 
     // The pointer
     Control* hit = nullptr;
@@ -218,7 +222,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
                 captured = true;
                 if (target->focusMode() != FocusMode::None)
                     moveFocus(target);
-                target->pointerPressed(*frame.cursor, clicks, response);
+                target->pointerPressed(*frame.cursor, clicks, modifiers, response);
             }
             else
             {
@@ -250,7 +254,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
     {
         for (Control* control = hit; control; control = control->parent())
         {
-            if (!control->disabled() && control->wheelMoved(frame.wheel))
+            if (!control->disabled() && control->wheelMoved(frame.wheel, modifiers))
                 break;
         }
     }
@@ -291,7 +295,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
         for (const InputKey key : CONTROL_KEYS)
         {
             if (core::hasFlag(read, key))
-                focused->keyPressed(key, response);
+                focused->keyPressed(key, modifiers, response);
         }
     }
     if (core::hasFlag(frame.keysPressed, InputKey::Escape))
