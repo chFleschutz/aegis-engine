@@ -81,7 +81,7 @@ _Avoid_: pass options, debug UI
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera), the lights and the sky's environment.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, today the main camera's `PostProcess`), the lights and the sky's environment.
 
 **View**:
 One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
