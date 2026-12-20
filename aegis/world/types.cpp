@@ -76,7 +76,14 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
                 .field("gamma", &PostProcess::gamma, { .widget = FieldWidget::Slider, .min = 1.0, .max = 5.0, .tooltip = "Not applied to a target that encodes sRGB itself", .group = "Tone Mapping" })
                 .field("bloomIntensity", &PostProcess::bloomIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .group = "Bloom" })
                 .field("bloomThreshold", &PostProcess::bloomThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "The brightness bloom starts at", .group = "Bloom" })
-                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)", .group = "Bloom", .advanced = true });
+                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)", .group = "Bloom", .advanced = true })
+                .field("temperature", &PostProcess::temperature, { .widget = FieldWidget::Slider, .min = 1500.0, .max = 15000.0, .unit = "K", .tooltip = "The white balance: the color temperature white light takes on (lower: warmer)", .group = "Color Grading" })
+                .field("tint", &PostProcess::tint, { .widget = FieldWidget::Slider, .min = -1.0, .max = 1.0, .tooltip = "The white balance's tint: -1 green, 1 magenta", .group = "Color Grading" })
+                .field("colorFilter", &PostProcess::colorFilter, { .widget = FieldWidget::Color, .tooltip = "Multiplies each channel of the frame's colors", .group = "Color Grading" })
+                .field("contrast", &PostProcess::contrast, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "Spreads the colors from middle grey (1: unchanged)", .group = "Color Grading" })
+                .field("saturation", &PostProcess::saturation, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "0: grey, 1: unchanged, 2: twice as colorful", .group = "Color Grading" })
+                .field("vignetteIntensity", &PostProcess::vignetteIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How dark the image's corners get (0: no vignette)", .group = "Vignette" })
+                .field("vignetteSmoothness", &PostProcess::vignetteSmoothness, { .widget = FieldWidget::Slider, .min = 0.01, .max = 1.0, .tooltip = "How gradually the vignette darkens towards the corners", .group = "Vignette" });
         }
         check(builder);
     }

@@ -249,6 +249,13 @@ TEST_SUITE("serialize::scene")
                                                      .bloomIntensity = 0.75f,
                                                      .bloomThreshold = 1.25f,
                                                      .bloomSoftThreshold = 0.25f,
+                                                     .temperature = 4200.0f,
+                                                     .tint = -0.25f,
+                                                     .colorFilter = math::Float3{ 1.0f, 0.75f, 0.5f },
+                                                     .contrast = 1.25f,
+                                                     .saturation = 0.5f,
+                                                     .vignetteIntensity = 0.75f,
+                                                     .vignetteSmoothness = 0.25f,
                                                  });
         const std::string text = saveText(original, types);
         CHECK(text.find(R"("toneMapping": "Reinhard")") != std::string::npos);
@@ -275,6 +282,13 @@ TEST_SUITE("serialize::scene")
         CHECK(settings.bloomIntensity == 0.75f);
         CHECK(settings.bloomThreshold == 1.25f);
         CHECK(settings.bloomSoftThreshold == 0.25f);
+        CHECK(settings.temperature == 4200.0f);
+        CHECK(settings.tint == -0.25f);
+        CHECK(settings.colorFilter == math::Float3{ 1.0f, 0.75f, 0.5f });
+        CHECK(settings.contrast == 1.25f);
+        CHECK(settings.saturation == 0.5f);
+        CHECK(settings.vignetteIntensity == 0.75f);
+        CHECK(settings.vignetteSmoothness == 0.25f);
         CHECK(saveText(loaded, types) == text);
     }
 

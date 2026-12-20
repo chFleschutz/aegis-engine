@@ -71,6 +71,8 @@ struct Options
     bool postProcessVolume{ false }; // With --scene: --post-process's run, its settings on an unbounded PostProcessVolume
                                      // instead of the main camera, beside a box volume of other settings the camera is
                                      // out of (postProcessBoxSettings); sets postProcess too
+    bool colorGrading{ false };      // With --post-process: its settings graded (colorGradingSettings): a white balance,
+                                     // contrast, saturation and a vignette
     bool movingCamera{ false };      // With --scene: render through a camera that moves past the helmet, then cuts to a pose facing
                                      // the sky, and check that no history from before the cut shows (see SceneShell::checkCameraCut)
     bool autoExposure{ false };      // Load the Sponza scene (sponzaSceneFile) with auto exposure, hold the camera in an arcade, move it

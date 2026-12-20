@@ -217,9 +217,10 @@ enum class ExposureMode
     Auto,   // Auto exposure: metered from the frame and adapted over time towards middle grey
 };
 
-/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma and bloom. Read from the
-///        main camera's entity, the base (a main camera without one renders with these defaults), and from each
-///        PostProcessVolume's entity, which blends over it in the volume's area; ignored on any other entity.
+/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma, bloom, color grading and a
+///        vignette. Read from the main camera's entity, the base (a main camera without one renders with these
+///        defaults), and from each PostProcessVolume's entity, which blends over it in the volume's area; ignored on
+///        any other entity.
 /// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
 struct PostProcess
 {
@@ -235,6 +236,15 @@ struct PostProcess
     float bloomIntensity = 0.1f;
     float bloomThreshold = 0.0f;     // The brightness bloom starts at
     float bloomSoftThreshold = 0.5f; // How gradually it starts (0: a hard cut)
+    // Color grading, in linear HDR after exposure and before tone mapping
+    float temperature = 6500.0f;                     // Kelvin (1500 to 15000): the white light's; lower is warmer
+    float tint = 0.0f;                               // -1 green to 1 magenta
+    math::Float3 colorFilter = math::Float3{ 1.0f }; // A linear multiplier of each channel
+    float contrast = 1.0f;                           // 0 to 2, in log2 around middle grey
+    float saturation = 1.0f;                         // 0 to 2, around the luminance
+    // Vignette: darkens towards the image's corners
+    float vignetteIntensity = 0.0f;  // 0 to 1: how dark the corners get
+    float vignetteSmoothness = 0.5f; // 0.01 to 1: how gradually it darkens
 };
 
 /// @brief A component of the entity's own bookkeeping: Registry::create gives every entity one and the registry

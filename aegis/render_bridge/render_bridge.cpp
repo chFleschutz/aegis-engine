@@ -46,6 +46,13 @@ auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameS
         .bloomIntensity = settings.bloomIntensity,
         .bloomThreshold = settings.bloomThreshold,
         .bloomSoftThreshold = settings.bloomSoftThreshold,
+        .temperature = settings.temperature,
+        .tint = settings.tint,
+        .colorFilter = settings.colorFilter,
+        .contrast = settings.contrast,
+        .saturation = settings.saturation,
+        .vignetteIntensity = settings.vignetteIntensity,
+        .vignetteSmoothness = settings.vignetteSmoothness,
     };
 }
 }
@@ -488,6 +495,13 @@ auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -
         .bloomIntensity = std::lerp(from.bloomIntensity, to.bloomIntensity, t),
         .bloomThreshold = std::lerp(from.bloomThreshold, to.bloomThreshold, t),
         .bloomSoftThreshold = std::lerp(from.bloomSoftThreshold, to.bloomSoftThreshold, t),
+        .temperature = std::lerp(from.temperature, to.temperature, t),
+        .tint = std::lerp(from.tint, to.tint, t),
+        .colorFilter = math::lerp(from.colorFilter, to.colorFilter, t),
+        .contrast = std::lerp(from.contrast, to.contrast, t),
+        .saturation = std::lerp(from.saturation, to.saturation, t),
+        .vignetteIntensity = std::lerp(from.vignetteIntensity, to.vignetteIntensity, t),
+        .vignetteSmoothness = std::lerp(from.vignetteSmoothness, to.vignetteSmoothness, t),
     };
 }
 

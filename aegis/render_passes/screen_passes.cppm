@@ -5,16 +5,30 @@ import :gpu_types;
 import :lighting_pass;
 import :names;
 import :pipeline_library;
+import aegis.math;
 import aegis.render_graph;
 import aegis.rhi;
 
 export namespace aegis::render_passes
 {
+/// @brief The white balance of FrameScene::PostProcess::temperature and tint, for linear Rec. 709 colors: the von Kries
+///        adaptation in CAT02's LMS cone space from D65 to the white of that temperature (the black body's, by
+///        Krystek's approximation, offset by D65's own distance from it at 6500 K) moved across the black body's locus
+///        by 'tint' (0.05 per unit in CIE 1960 uv; positive: towards magenta). D65 maps to that white, so a temperature
+///        below 6500 K warms the frame and one above cools it; 6500 K with no tint is the identity.
+[[nodiscard]] auto whiteBalance(float temperature, float tint) -> math::Float3x3;
+
+/// @brief The color grading steps that change a frame of 'settings': each one whose settings differ from their
+///        neutral values (the defaults), so the defaults run none.
+[[nodiscard]] auto colorGradingSteps(const FrameScene::PostProcess& settings) -> ColorGradingSteps;
+
 /// @brief Tone maps "TemporalColor" (plus "Bloom", if enabled) into "Final" (RGBA16F), gamma encoded
 ///        unless the frame's target is an sRGB format that encodes by itself. The settings are the view's
-///        (FrameScene::View::postProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure". While the
-///        lighting settings show a channel (a LightingViewMode other than SceneColor), it writes "TemporalColor" without
-///        bloom, exposure or tone mapping, only gamma encoded as above, so the channel's values reach the image.
+///        (FrameScene::View::postProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure". Between
+///        exposure and tone mapping it grades the colors in linear HDR, running the colorGradingSteps only: the white
+///        balance and the color filter, the contrast, the saturation and the vignette. While the lighting settings show
+///        a channel (a LightingViewMode other than SceneColor), it writes "TemporalColor" without bloom, exposure,
+///        grading or tone mapping, only gamma encoded as above, so the channel's values reach the image.
 class PostProcessingPass : public render_graph::RenderPass
 {
 public:
