@@ -182,6 +182,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
 
     InputResult result;
     InputResponse response;
+    const InputModifiers modifiers{ .shift = frame.shiftDown };
 
     // The pointer
     Control* hit = nullptr;
@@ -218,7 +219,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
                 captured = true;
                 if (target->focusMode() != FocusMode::None)
                     moveFocus(target);
-                target->pointerPressed(*frame.cursor, clicks, response);
+                target->pointerPressed(*frame.cursor, clicks, modifiers, response);
             }
             else
             {
@@ -250,7 +251,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
     {
         for (Control* control = hit; control; control = control->parent())
         {
-            if (!control->disabled() && control->wheelMoved(frame.wheel))
+            if (!control->disabled() && control->wheelMoved(frame.wheel, modifiers))
                 break;
         }
     }
@@ -291,7 +292,7 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
         for (const InputKey key : CONTROL_KEYS)
         {
             if (core::hasFlag(read, key))
-                focused->keyPressed(key, response);
+                focused->keyPressed(key, modifiers, response);
         }
     }
     if (core::hasFlag(frame.keysPressed, InputKey::Escape))

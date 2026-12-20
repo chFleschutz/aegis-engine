@@ -280,8 +280,8 @@ protected:
     //
     // The primary button went down over the control, the topmost hit target. `clicks` is 1, or 2 for a double click, 3
     // for a triple click and so on: a press counts on from the last one when that was on this control, at most 0.4
-    // seconds earlier (InputFrame::time) and at most 4 pixels away.
-    virtual void pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response);
+    // seconds earlier (InputFrame::time) and at most 4 pixels away. `modifiers` are the modifier keys held then.
+    virtual void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response);
     // The pointer is at `position` while the press that began on the control is held: every frame until it ends, the
     // first and the last included, wherever the pointer is.
     virtual void pointerDragged(math::Float2 position, InputResponse& response);
@@ -293,10 +293,10 @@ protected:
     virtual void pointerMoved(math::Float2 position);
     // The wheel turned by `steps` (InputFrame::wheel) with the cursor over the control or over a control below it in
     // the tree; whether the control scrolled. The hit target under the cursor is asked first, then each of its
-    // ancestors until one says yes; a disabled one is passed over.
-    virtual auto wheelMoved(math::Float2 steps) -> bool;
-    // `key`, one of keysRead(), went down while the control has the focus.
-    virtual void keyPressed(InputKey key, InputResponse& response);
+    // ancestors until one says yes; a disabled one is passed over. `modifiers` are the modifier keys held then.
+    virtual auto wheelMoved(math::Float2 steps, InputModifiers modifiers) -> bool;
+    // `key`, one of keysRead(), went down while the control has the focus, with `modifiers` held.
+    virtual void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response);
     // `text` (UTF-8, never empty) was typed while the control has the focus and takesText().
     virtual void textEntered(std::string_view text, InputResponse& response);
     // `text` (UTF-8, never empty) was pasted from the clipboard while the control has the focus and takesText().

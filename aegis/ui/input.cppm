@@ -62,6 +62,14 @@ struct InputFrame
     double time{ 0.0 };
 };
 
+// The modifier keys held while an input happened: what ControlTree::handleInput passes with a press, a wheel step and
+// a key (Control::pointerPressed, wheelMoved, keyPressed), from the frame's InputFrame.
+struct InputModifiers
+{
+    bool shift{ false }; // InputFrame::shiftDown
+    friend constexpr auto operator==(const InputModifiers&, const InputModifiers&) -> bool = default;
+};
+
 // Whether a control takes the pointer over its rectangle (the glossary's Mouse filter).
 enum class MouseFilter : std::uint8_t
 {

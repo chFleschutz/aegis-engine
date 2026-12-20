@@ -28,7 +28,7 @@ protected:
     explicit BaseButton(std::string text);
 
     void pointerReleased(bool over, InputResponse& response) override;
-    void keyPressed(InputKey key, InputResponse& response) override;
+    void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override;
 
     // What a press does: a Button emits Pressed, a CheckBox toggles.
     virtual void activate(InputResponse& response) = 0;
@@ -134,9 +134,9 @@ public:
 protected:
     // The grabber's size high and two grabbers wide
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response) override;
+    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response) override;
     void pointerDragged(math::Float2 position, InputResponse& response) override;
-    void keyPressed(InputKey key, InputResponse& response) override;
+    void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override;
     // Keeps the layout's scale, which turns the grabber's size into pixels for input
     void placeChildren(float scale) override;
 
