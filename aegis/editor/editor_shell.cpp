@@ -253,6 +253,8 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     m_foldOnFirstFrame = options->fold;
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
+    if (options->checkGraph)
+        m_graphBuilds = 0;
     m_editUi = options->editUi;
     if (!options->inspect.empty())
     {
@@ -274,8 +276,15 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
         else
             log::warn("The recent scenes are reset: {}", describe(loaded.error()));
     }
-    m_workspace.addSettingsHandler(); // Before the layout file is read, at the first frame
+    m_workspace.addSettingsHandler(); // Before the layout file is read
     ImGui::GetIO().IniFilename = m_layoutFile.empty() ? nullptr : m_layoutFile.c_str();
+    // Now rather than at the first frame (ImGui's NewFrame, which then skips it), for the viewport's size it keeps
+    if (!m_layoutFile.empty() && std::filesystem::exists(m_layoutFile))
+        ImGui::LoadIniSettingsFromDisk(m_layoutFile.c_str());
+    // The frame graph is built for the viewport's view before the first frame, so the first frame's reply, which names
+    // it, doesn't rebuild it; only its extent may still change, which resizes the view's textures alone.
+    const auto target = engine.targetExtent();
+    first.renderViews.push_back(m_viewport.firstView({ .width = target.x, .height = target.y }));
 
     // Likewise the preferences: a headless run neither reads nor changes them.
     if (!engine.headless())
@@ -324,6 +333,10 @@ void EditorShell::onShutdown()
                 : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
                                                                 : "the panel never showed it");
     }
+    if (m_graphBuilds == 1u)
+        log::info("Editor graph check passed: the frame graph was built once, before the first frame");
+    else if (m_graphBuilds)
+        log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
     savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -398,6 +411,8 @@ void EditorShell::onFrame(FrameContext& frame)
     updateWorlds(frame);
     if (m_statisticsCheck)
         m_statisticsCheck->onFrame(m_context, frame);
+    if (m_graphBuilds)
+        m_graphBuilds = frame.presentation.graphBuilds(); // This frame's follow of the views came before
     // --editor-play: the first frame shows edit mode; the next one clicks Play
     if (std::exchange(m_playAfterFirstFrame, false))
         m_clickPlay = true;

@@ -25,6 +25,9 @@ struct EditorOptions
     bool fold{ false };
     /// @brief --editor-check-stats: check that during play the statistics count the play world (StatisticsCheck).
     bool checkStats{ false };
+    /// @brief --editor-check-graph: check that the frame graph was built once, before the first frame: the viewport's
+    ///        view the first frame asks for is the one onStartup named (Viewport::firstView).
+    bool checkGraph{ false };
     /// @brief --editor-edit-ui <path>: open the UI document at this asset path on the first frame and enter UI mode on
     ///        the canvas that shows it; the run fails if it isn't a UI document or no canvas shows it. Empty for none.
     std::string editUi;
@@ -47,6 +50,7 @@ inline constexpr std::array optionsHelp{
     OptionHelp{ "--editor-fold", "Start with the right column folded into the side rail and the Inspector\nin its flyout." },
     OptionHelp{ "--editor-check-stats", "Check that during play the statistics count the play world (a test,\nwith --editor-play)." },
     OptionHelp{ "--editor-edit-ui <path>", "Open the UI document at this asset path and edit it in UI mode on the\ncanvas that shows it (a test)." },
+    OptionHelp{ "--editor-check-graph", "Check that the frame graph is built once, before the first frame (a test)." },
     OptionHelp{ "--editor-inspect <name>", "Preview this frame-graph texture (its full name, e.g. Main/Normal) in the\nRenderer panel, pinned in front (a test)." },
     OptionHelp{ "--editor-no-timings", "Leave the frame rate and the CPU and GPU times out of the status bar\n(a reference image)." },
 };

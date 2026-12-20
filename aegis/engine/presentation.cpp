@@ -253,6 +253,7 @@ auto Presentation::build(std::vector<ViewTarget> views, std::uint64_t graphRevis
     if (!created)
         return std::unexpected{ makeError(EngineErrorCode::FrameGraphFailed, std::format("Failed to compile the frame graph: {}", describe(created.error()))) };
     m_frameGraph = std::move(*created);
+    ++m_graphBuilds;
     m_shadowMapSize = { .extent = render_passes::shadowMapExtent, .layers = render_passes::maxShadowCascades }; // As addDirectionalShadowMapPass creates it
     m_shadowAtlasExtent = render_passes::shadowAtlasExtent;                                                     // As addShadowAtlasPass creates it
     for (auto& view : m_views)

@@ -62,8 +62,9 @@ public:
     auto operator=(const EditorShell&) -> EditorShell& = delete;
     auto operator=(EditorShell&&) -> EditorShell& = delete;
 
-    /// @brief Reads the editor's options (parseOptions) and fails on a bad one. The first frame's reply keeps the
-    ///        defaults: the viewport has no view until its first draw gives it an extent.
+    /// @brief Reads the editor's options (parseOptions) and fails on a bad one, and the layout file. The first frame's
+    ///        reply names the viewport's view (Viewport::firstView) at the size the layout file kept, else the window's,
+    ///        so the frame graph is built for it once, before the first frame; the panel's size then resizes it.
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
@@ -262,6 +263,7 @@ private:
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
     bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
+    std::optional<std::uint32_t> m_graphBuilds;            // --editor-check-graph: the frame graphs built, as of the last frame
     bool m_showTimings{ true };                            // Off with --editor-no-timings
     std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan

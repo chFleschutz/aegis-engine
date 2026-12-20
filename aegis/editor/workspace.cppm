@@ -17,8 +17,8 @@ export namespace aegis::editor
 ///        default layout of docs/editor.md (Reset Layout restores it), the right column and the side rail it folds into
 ///        with its flyout, the drawer over the bottom of the viewport and the drawer panels pinned below it, and full
 ///        viewport. It begins and ends every panel's window by the panel's Placement; a panel draws only its contents.
-///        The layout file keeps the docked windows (ImGui's own sections), the pinned panels and the folded column (the
-///        "[Aegis]" sections of addSettingsHandler). Panels are named by name(), the rail and the flyout by their window
+///        The layout file keeps the docked windows (ImGui's own sections), the pinned panels, the folded column and the
+///        viewport's render size (the "[Aegis]" sections of addSettingsHandler). Panels are named by name(), the rail and the flyout by their window
 ///        titles.
 class Workspace
 {
@@ -47,9 +47,10 @@ public:
     ///        shows, so it draws every frame. Each name must be a drawer panel's (the shell checks them).
     void pinPanels(std::span<const std::string> names);
 
-    /// @brief Keeps the pinned panels and the folded column in the layout file: "[Aegis][Drawers]" with the line
-    ///        Drawers::settingsLine writes, "[Aegis][Rail]" with SideRail::settingsLine's. Call it before ImGui reads the
-    ///        layout file (the first frame), and removeSettingsHandler before this workspace is gone.
+    /// @brief Keeps the pinned panels, the folded column and the viewport's render size in the layout file:
+    ///        "[Aegis][Drawers]" with the line Drawers::settingsLine writes, "[Aegis][Rail]" with SideRail::settingsLine's,
+    ///        "[Aegis][Viewport]" with Viewport::settingsLine's. Call it before ImGui reads the layout file (EditorShell's
+    ///        onStartup), and removeSettingsHandler before this workspace is gone.
     void addSettingsHandler();
     void removeSettingsHandler();
 
