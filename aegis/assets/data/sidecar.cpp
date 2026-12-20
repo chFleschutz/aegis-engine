@@ -5,6 +5,8 @@ module;
 
 module aegis.assets.data;
 import std;
+import aegis.core;
+import aegis.math;
 
 namespace aegis::assets
 {
@@ -30,10 +32,22 @@ struct PartSettingsFile
     std::optional<bool> srgb;
 };
 
+// A socket: offsets that are the identity are left out. Each is an array on one line, as in scene files (glaze's pretty
+// output puts each number on a line of its own); a rotation is [x, y, z, w].
+struct SocketFile
+{
+    std::string name;
+    std::string joint;
+    std::optional<glz::raw_json> translation;
+    std::optional<glz::raw_json> rotation;
+    std::optional<glz::raw_json> scale;
+};
+
 struct PartFile
 {
     std::string id;
-    PartSettingsFile settings;
+    std::optional<PartSettingsFile> settings;
+    std::optional<std::vector<SocketFile>> sockets;
 };
 
 // A part's entry: its ID, or its ID and settings.
@@ -81,6 +95,67 @@ auto toSettings(const PartSettingsFile& file) -> ImportSettings
     return settings;
 }
 
+template<std::size_t N>
+auto readFloats(const glz::raw_json& raw, std::string_view what) -> std::expected<std::array<float, N>, Error>
+{
+    std::vector<float> read;
+    if (const auto result = glz::read_json(read, raw.str); result || read.size() != N)
+        return makeError(ErrorCode::DecodeFailed, std::format("{} is not an array of {} numbers: {}", what, N, raw.str));
+    std::array<float, N> values{};
+    std::ranges::copy(read, values.begin());
+    return values;
+}
+
+template<std::size_t N>
+auto writeFloats(const std::array<float, N>& values) -> glz::raw_json
+{
+    std::string text{ "[" };
+    for (std::size_t i = 0; i < N; ++i)
+        text += std::format("{}{}", i == 0 ? "" : ", ", values[i]);
+    text += "]";
+    return glz::raw_json{ std::move(text) };
+}
+
+auto toSocket(const SocketFile& file, std::string_view key) -> std::expected<Socket, Error>
+{
+    Socket socket{ .name = file.name, .joint = file.joint };
+    const auto what = [&](std::string_view offset) { return std::format("subAssets['{}'] socket '{}' {}", key, file.name, offset); };
+    if (file.translation)
+    {
+        const auto t = readFloats<3>(*file.translation, what("translation"));
+        if (!t)
+            return std::unexpected{ t.error() };
+        socket.translation = math::Float3{ (*t)[0], (*t)[1], (*t)[2] };
+    }
+    if (file.rotation)
+    {
+        const auto r = readFloats<4>(*file.rotation, what("rotation"));
+        if (!r)
+            return std::unexpected{ r.error() };
+        socket.rotation = math::Quat::fromXyzw((*r)[0], (*r)[1], (*r)[2], (*r)[3]);
+    }
+    if (file.scale)
+    {
+        const auto s = readFloats<3>(*file.scale, what("scale"));
+        if (!s)
+            return std::unexpected{ s.error() };
+        socket.scale = math::Float3{ (*s)[0], (*s)[1], (*s)[2] };
+    }
+    return socket;
+}
+
+auto toFile(const Socket& socket) -> SocketFile
+{
+    SocketFile file{ .name = socket.name, .joint = socket.joint, .translation = std::nullopt, .rotation = std::nullopt, .scale = std::nullopt };
+    if (socket.translation != math::Float3{ 0.0f })
+        file.translation = writeFloats(std::array{ socket.translation.x, socket.translation.y, socket.translation.z });
+    if (socket.rotation != math::Quat::identity())
+        file.rotation = writeFloats(std::array{ socket.rotation.x, socket.rotation.y, socket.rotation.z, socket.rotation.w });
+    if (socket.scale != math::Float3{ 1.0f })
+        file.scale = writeFloats(std::array{ socket.scale.x, socket.scale.y, socket.scale.z });
+    return file;
+}
+
 auto toFile(const ImportSettings& settings) -> PartSettingsFile
 {
     const ImportSettings defaults;
@@ -117,7 +192,14 @@ template<>
 struct glz::meta<aegis::assets::PartFile>
 {
     using T = aegis::assets::PartFile;
-    static constexpr auto value = object("id", &T::id, "settings", &T::settings);
+    static constexpr auto value = object("id", &T::id, "settings", &T::settings, "sockets", &T::sockets);
+};
+
+template<>
+struct glz::meta<aegis::assets::SocketFile>
+{
+    using T = aegis::assets::SocketFile;
+    static constexpr auto value = object("name", &T::name, "joint", &T::joint, "translation", &T::translation, "rotation", &T::rotation, "scale", &T::scale);
 };
 
 template<>
@@ -183,13 +265,31 @@ auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>
         file.settings.strictNames, file.settings.srgb };
     for (const auto& [key, entry] : file.subAssets)
     {
-        const auto* withSettings = std::get_if<PartFile>(&entry);
-        auto part = parseId(withSettings ? withSettings->id : std::get<std::string>(entry), std::format("subAssets['{}']", key));
+        const auto* object = std::get_if<PartFile>(&entry);
+        auto part = parseId(object ? object->id : std::get<std::string>(entry), std::format("subAssets['{}']", key));
         if (!part)
             return std::unexpected{ std::move(part.error()) };
         sidecar.subAssets.emplace(key, *part);
-        if (withSettings)
-            sidecar.partSettings.emplace(key, toSettings(withSettings->settings));
+        if (!object)
+            continue;
+        // An entry of its ID alone has the default settings, as before sockets; one with sockets has settings only if it says so
+        if (object->settings || !object->sockets)
+            sidecar.partSettings.emplace(key, toSettings(object->settings.value_or(PartSettingsFile{})));
+        if (!object->sockets || object->sockets->empty())
+            continue;
+        auto& sockets = sidecar.partSockets[key];
+        for (const auto& socket : *object->sockets)
+        {
+            if (std::ranges::contains(sockets, socket.name, &Socket::name))
+            {
+                log::warn("The sidecar's part '{}' has more than one socket '{}'; the first is kept", key, socket.name);
+                continue;
+            }
+            auto read = toSocket(socket, key);
+            if (!read)
+                return std::unexpected{ std::move(read.error()) };
+            sockets.push_back(std::move(*read));
+        }
     }
     return sidecar;
 }
@@ -204,10 +304,20 @@ auto writeSidecar(const Sidecar& sidecar) -> std::string
     };
     for (const auto& [key, id] : sidecar.subAssets)
     {
-        if (const auto settings = sidecar.partSettings.find(key); settings != sidecar.partSettings.end())
-            file.subAssets.emplace(key, PartFile{ id.toString(), toFile(settings->second) });
-        else
+        const auto settings = sidecar.partSettings.find(key);
+        const auto sockets = sidecar.partSockets.find(key);
+        const bool hasSockets = sockets != sidecar.partSockets.end() && !sockets->second.empty();
+        if (settings == sidecar.partSettings.end() && !hasSockets)
+        {
             file.subAssets.emplace(key, id.toString());
+            continue;
+        }
+        PartFile part{ .id = id.toString(), .settings = std::nullopt, .sockets = std::nullopt };
+        if (settings != sidecar.partSettings.end())
+            part.settings = toFile(settings->second);
+        if (hasSockets)
+            part.sockets = sockets->second | std::views::transform([](const Socket& socket) { return toFile(socket); }) | std::ranges::to<std::vector>();
+        file.subAssets.emplace(key, std::move(part));
     }
 
     std::string json;

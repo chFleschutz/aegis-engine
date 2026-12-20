@@ -691,7 +691,8 @@ private:
         return std::unexpected{ std::format("'{}' has no mesh '{}'", source.part.path, source.part.key) };
     }
 
-    // A skin's skeleton, found by its key.
+    // A skin's skeleton, found by its key, with the sockets its sidecar gives the part: they are read here, not
+    // imported, so a socket edit needs no reimport and the import cache never holds them.
     auto prepareSkeleton(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::Skeleton>>
     {
         auto imported = importParts(source);
@@ -701,7 +702,10 @@ private:
         const auto found = std::ranges::find(skeletonKeys, source.part.key);
         if (found == skeletonKeys.end())
             return std::unexpected{ std::format("'{}' has no skeleton '{}'", source.part.path, source.part.key) };
-        return std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+        auto skeleton = std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+        if (const auto sockets = source.sidecar.partSockets.find(source.part.key); sockets != source.sidecar.partSockets.end())
+            skeleton->sockets = sockets->second;
+        return skeleton;
     }
 
     // An animation of the model file, found by its key.
