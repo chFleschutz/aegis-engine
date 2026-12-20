@@ -47,6 +47,31 @@ after every change:
 
 `Closes #<n>` lines are left out: each issue is closed when it merges into the milestone branch.
 
+## The chain
+
+The app starts a session for you only on the **chain**: the turn the owner's message began, then
+the turns your sessions' reports begin, one after another. A turn anything else begins (a wakeup, a
+background command's notification, a PR monitor event, another session's message) is off the chain,
+and so is every turn after it until the owner writes again. The run is unattended only while it
+stays on the chain, so:
+
+- **Wait in the foreground.** Every command runs in the foreground and ends by itself inside the
+  10-minute command limit: `timeout 540 <command>`, run again while it exits 124. For a PR's checks:
+  `timeout 540 gh pr checks <pr> --watch --interval 30`; when it ends at once after a push, it read
+  the previous commit's checks (compare `gh pr view <pr> --json headRefOid`): run it again.
+- **End the turn only to wait for a session of yours or for the owner:** a session's report
+  continues you on the chain; a wakeup or a background command would continue you off it.
+- **The milestone PR stays unwatched:** leave its Auto-fix off (`set_monitor`) and read its state
+  with `gh`.
+
+**Off the chain** the app refuses `start_session`. Propose the session as a card instead
+(initiation `own_initiative`) and end the turn's message with "Start #<n>?"; the owner's click or
+answer (then `start_session` with the card's `proposal_id`) starts it, and their message begins a
+new chain.
+
+**Notify the owner** with `PushNotification`, one line naming what they must do, for these four
+and nothing else: a card to start, a parked issue, a pause, and the milestone PR ready.
+
 ## 1. Start or resume
 - Find the milestone (`gh api repos/{owner}/{repo}/milestones --jq '.[] | "\(.number) \(.title)"'`)
   and its slug: `m<n>-<short-name>`, e.g. `milestone/m43-smooth-asset-loading`.
@@ -92,26 +117,24 @@ and which the app removes when it archives the session), titled after the issue,
 > filed, and a note for later issues of this milestone if one needs it. If you stop without a
 > PR, report the question exactly as you posted it on the issue.
 
-**Who starts it:** the app starts a session only from the turn the owner's own message began (and
-the session reports chained to it). On a turn a wakeup or a session's report began, propose the
-session as a card instead (`start_session`, initiation `own_initiative`) and end the turn's message
-with "Start #<n>?"; the owner's answer starts it with the card's `proposal_id`. Waiting on CI inside
-the turn the owner began (`gh pr checks <pr> --watch`) keeps the next start in that turn.
+A refused start means you are off **the chain**: propose the card and notify the owner.
 
 **Two at once:** with one session running, go back to a and start a second. Two is the cap
 until a third is measured: each session builds its own worktree, and each build already uses all of
 the PC's 12 threads.
 
-**d. Wait** for the next report of a running session, or for an area another milestone is working.
-Meanwhile schedule a wakeup every 60 minutes as a **stall guard**: on waking, check each running
-session's state and its PR (`gh pr list --state open --search "<n>"`); carry on with e for each that
-finished with its report held back, then pick again (a); schedule the next wakeup while something is
-still waited for.
+**d. Wait.** While a session of yours runs, end the turn. When a report (or the owner) continues
+you, look at every session you started (`list_sessions`, linked) and its PR (`gh pr list --state
+open --search "<n>"`), not only the one that reported: the app can hold a report back. Carry on with
+e for each that finished, then pick again (a). With no session running and an issue waiting only
+for an area another milestone is working, wait for the area in the foreground (the chain): repeat
+2a's area query in a `timeout 540 bash -c 'until <the area is free>; do sleep 120; done'`.
 
 **e. Gate and merge.** Merge only when every point holds, each checked on GitHub, not taken from
 the report:
 - the PR's base is `milestone/<slug>` and it is not a draft (`gh pr view <pr> --json baseRefName,isDraft,mergeStateStatus`);
-- its checks are green for its head commit (`gh pr checks <pr>`);
+- its checks are green for its head commit (`gh pr checks <pr>`); while they are pending, wait in
+  the foreground (the chain);
 - its branch contains the milestone branch's head (`gh api
   repos/{owner}/{repo}/compare/milestone/<slug>...<branch> --jq .behind_by` is 0), so its checks
   built what the merge produces. When another issue merged first or main was synced since, run `gh
@@ -130,11 +153,11 @@ up with it, not a new one); after 3 rounds, park the issue. Then pick again (a).
 
 **f. Parked.** A session that stopped with an owner question (it labels the issue `needs-design`):
 add the question to **Parked**, give the owner the question and its options in the turn's message,
-and pick again. Only issues that don't depend on a parked one go on. **Pause** when 2 issues
+notify them, and pick again. Only issues that don't depend on a parked one go on. **Pause** when 2 issues
 are parked or nothing unblocked is left.
 
-**Pause** means: the turn's message says "M<n> paused: <why>", the ledger up to date, and no new session
-until the owner answers; a session still running finishes and is gated as usual (d, e). The owner
+**Pause** means: the turn's message and a notification say "M<n> paused: <why>", the ledger up to
+date, and no new session until the owner answers; a session still running finishes and is gated as usual (d, e). The owner
 answers in the issue (`/grill <n>` fills its **Decisions** and removes the label) and tells you to
 go on; the issue is ready again.
 
@@ -148,9 +171,10 @@ change a player or editor user sees, the commands to build and run it from a che
 `milestone/<slug>` (target, executable, `--scene`) and what to do and look for; for an internal
 change, the test, reference image or doc that shows it. Then `gh pr ready <pr>` (the full CI with
 the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
-passed` while the new jobs are pending, so wait on the list instead, in the background:
-`until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q pending <<<"$out"; do
-sleep 60; done`. Once its CI is green, end the turn's message with the **summary**:
+passed` while the new jobs are pending, so wait on the list instead, in the foreground (the chain):
+`timeout 540 bash -c 'until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q
+pending <<<"$out"; do sleep 60; done'`. A red check goes back to the last session (follow up with
+it). Once its CI is green, notify the owner and end the turn's message with the **summary**:
 "M<n> ready for review: <PR link>", then one line per issue in merge order (its number, merge sha
 and what changed, in plain words), the provisional decisions most worth confirming, and the **Try
 it** entries as commands the owner can paste, each in its own code block. Done when the PR is
