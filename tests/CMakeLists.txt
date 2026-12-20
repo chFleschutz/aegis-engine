@@ -414,6 +414,11 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-post-process
         ARGS --headless --scene --post-process --frames 120
     )
+    # The same settings from an unbounded post-process volume instead of the camera, beside a box volume it is out of.
+    aegis_add_device_test(
+        aegis-test-scene-post-process-volume
+        ARGS --headless --scene --post-process-volume --frames 120
+    )
 
     # A camera moving past the helmet, then cutting to the sky (#498): the frame right after the cut matches the frame 20
     # frames later, so no temporal AA history survives the cut, on both paths.
@@ -537,6 +542,12 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-post-process
         REFERENCE scene-post-process.png
         ARGS --headless --scene --post-process --frames 120 --no-overlay
+    )
+    # The same settings from post-process volumes (#377): exactly the main camera's frame.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-post-process-volume
+        REFERENCE scene-post-process.png
+        ARGS --headless --scene --post-process-volume --frames 120 --no-overlay
     )
     # Back on the main world after the second one rendered, the last frame is the plain scene's. 360 frames: the 120 after
     # the switch back (a camera cut) let temporal AA converge to the plain run's frame exactly.

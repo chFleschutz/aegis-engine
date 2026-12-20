@@ -43,37 +43,40 @@ struct Options
     // With --scene: the shell's graph revision (ShellReply::graphRevision), set from onStartup on and stepped once
     // (graphRevisionFrame), must rebuild the frame graph exactly once more
     bool graphRevision{ false };
-    bool gpuDriven{ false };    // With --scene: the GPU-driven (mesh shader) geometry path
-    bool mutateScene{ false };  // With --scene: change the loaded scene while frames are in flight (see SceneShell::mutateScene)
-    bool mirror{ false };       // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
-    bool unlit{ false };        // With --scene: an unlit cube next to a PBR one, whose colour the last frame must show
-                                // unlit (see SceneShell::addUnlitCubes)
-    bool blend{ false };        // With --scene: two overlapping half-transparent cubes in front of the helmet, drawn by the
-                                // forward pass alone, back to front (see SceneShell::addBlendedCubes)
-    bool blendSwap{ false };    // With --blend: the two cubes swap places, so the one added first is the farther
-    bool doubleSided{ false };  // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
-                                // the last frame must show (see SceneShell::addBackFacingPlane)
-    std::string screenshot;     // Headless: save the last frame here as PNG
-    std::string compare;        // Headless: fail unless the last frame matches this reference PNG (see compareToReference())
-    int tolerance{ 0 };         // With --compare: the largest per-channel difference (0-255) a pixel may have
-    std::string image;          // Compare this PNG with --compare instead of a frame, with no device (see compareImage):
-                                // a game's screenshot against its reference
-    bool noOverlay{ false };    // With --scene: leave the stats window out, its per-frame timings change every run
-    bool view{ false };         // With --scene: render through a second camera into a view of its own size, which
-                                // --screenshot and --compare then read (see viewExtent)
-    bool views{ false };        // With --scene: render two views of different sizes in one frame, the main camera's and a
-                                // second camera's, and check each against the view rendered alone (see SceneShell::checkViews);
-                                // --screenshot then writes one PNG per view
-    bool worlds{ false };       // With --scene: render a second world from the scene file in the middle third of the
-                                // frames (see SceneShell::switchWorlds)
-    bool postProcess{ false };  // With --scene: give the main camera a PostProcess (postProcessSettings), and rebuild the
-                                // frame graph halfway (a view for the first half of the frames, none after it)
-    bool movingCamera{ false }; // With --scene: render through a camera that moves past the helmet, then cuts to a pose facing
-                                // the sky, and check that no history from before the cut shows (see SceneShell::checkCameraCut)
-    bool autoExposure{ false }; // Load the Sponza scene (sponzaSceneFile) with auto exposure, hold the camera in an arcade, move it
-                                // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
-                                // each hold (see SceneShell::checkAutoExposure)
-    bool noSamples{ false };    // Skip the checks that load the sample project (games/examples/project/ not checked out)
+    bool gpuDriven{ false };         // With --scene: the GPU-driven (mesh shader) geometry path
+    bool mutateScene{ false };       // With --scene: change the loaded scene while frames are in flight (see SceneShell::mutateScene)
+    bool mirror{ false };            // With --scene: mirror the helmet (a scale of -1 on x), which must not turn it inside out
+    bool unlit{ false };             // With --scene: an unlit cube next to a PBR one, whose colour the last frame must show
+                                     // unlit (see SceneShell::addUnlitCubes)
+    bool blend{ false };             // With --scene: two overlapping half-transparent cubes in front of the helmet, drawn by the
+                                     // forward pass alone, back to front (see SceneShell::addBlendedCubes)
+    bool blendSwap{ false };         // With --blend: the two cubes swap places, so the one added first is the farther
+    bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
+                                     // the last frame must show (see SceneShell::addBackFacingPlane)
+    std::string screenshot;          // Headless: save the last frame here as PNG
+    std::string compare;             // Headless: fail unless the last frame matches this reference PNG (see compareToReference())
+    int tolerance{ 0 };              // With --compare: the largest per-channel difference (0-255) a pixel may have
+    std::string image;               // Compare this PNG with --compare instead of a frame, with no device (see compareImage):
+                                     // a game's screenshot against its reference
+    bool noOverlay{ false };         // With --scene: leave the stats window out, its per-frame timings change every run
+    bool view{ false };              // With --scene: render through a second camera into a view of its own size, which
+                                     // --screenshot and --compare then read (see viewExtent)
+    bool views{ false };             // With --scene: render two views of different sizes in one frame, the main camera's and a
+                                     // second camera's, and check each against the view rendered alone (see SceneShell::checkViews);
+                                     // --screenshot then writes one PNG per view
+    bool worlds{ false };            // With --scene: render a second world from the scene file in the middle third of the
+                                     // frames (see SceneShell::switchWorlds)
+    bool postProcess{ false };       // With --scene: give the main camera a PostProcess (postProcessSettings), and rebuild the
+                                     // frame graph halfway (a view for the first half of the frames, none after it)
+    bool postProcessVolume{ false }; // With --scene: --post-process's run, its settings on an unbounded PostProcessVolume
+                                     // instead of the main camera, beside a box volume of other settings the camera is
+                                     // out of (postProcessBoxSettings); sets postProcess too
+    bool movingCamera{ false };      // With --scene: render through a camera that moves past the helmet, then cuts to a pose facing
+                                     // the sky, and check that no history from before the cut shows (see SceneShell::checkCameraCut)
+    bool autoExposure{ false };      // Load the Sponza scene (sponzaSceneFile) with auto exposure, hold the camera in an arcade, move it
+                                     // into the courtyard and hold it there, and check the frame lands near middle grey at the end of
+                                     // each hold (see SceneShell::checkAutoExposure)
+    bool noSamples{ false };         // Skip the checks that load the sample project (games/examples/project/ not checked out)
     // With --scene: shade every pixel with every light, the lighting settings' clusteredLights off (disableClusteredLights)
     bool noClusteredLights{ false };
     // With --scene: render without screen-space ambient occlusion, its settings' enabled off (disableAmbientOcclusion)

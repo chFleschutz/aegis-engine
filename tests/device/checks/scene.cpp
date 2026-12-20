@@ -255,6 +255,16 @@ constexpr PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
+// --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
+// distance (postProcessBoxOffset).
+constexpr PostProcess postProcessBoxSettings{
+    .bloomIntensity = 2.0f,
+};
+
+// --post-process-volume: where the box volume (1 m on each side, blending in over the default 1 m) sits from the main
+// camera: 2.5 m from its face, beyond the blend distance.
+constexpr math::Float3 postProcessBoxOffset{ 0.0f, 0.0f, 3.0f };
+
 // --auto-exposure: the main camera's settings. Reinhard, unlike ACES, inverts exactly (exposedLuminance), and without
 // bloom the frame holds only what the meter read. It adapts at 15 per second, not the defaults' 3 and 1, so a quarter
 // second's hold (autoExposureHoldFrames) leaves e^-3.75 of what the move left: the courtyard ends within 0.02 EV of
@@ -560,10 +570,22 @@ private:
 
         if (m_options.postProcess || m_options.autoExposure)
         {
-            if (const auto camera = world.mainCamera())
-                registry.add<PostProcess>(camera, m_options.autoExposure ? autoExposureSettings : postProcessSettings);
-            else
+            if (const auto camera = world.mainCamera(); !camera)
                 m_result.errors.push_back(std::format("{} has no main camera", m_options.sceneFile));
+            else if (m_options.postProcessVolume)
+            {
+                // The settings everywhere from a volume instead of the camera, and a box of a higher priority the
+                // camera is out of: the frame matches --post-process's
+                const auto everywhere = registry.create("Post Process Volume");
+                registry.add<PostProcessVolume>(everywhere, PostProcessVolume{ .unbounded = true });
+                registry.add<PostProcess>(everywhere, postProcessSettings);
+                const auto box = registry.create("Post Process Box", registry.get<Transform>(camera).location + postProcessBoxOffset);
+                registry.add<PostProcessVolume>(box, PostProcessVolume{ .priority = 1.0f });
+                registry.add<PostProcess>(box, postProcessBoxSettings);
+                registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
+            }
+            else
+                registry.add<PostProcess>(camera, m_options.autoExposure ? autoExposureSettings : postProcessSettings);
         }
         if (m_options.autoExposure)
         {
