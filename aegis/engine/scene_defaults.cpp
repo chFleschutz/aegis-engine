@@ -44,7 +44,8 @@ auto addDefaultEnvironment(SceneContext& context) -> world::Entity
 {
     auto& registry = context.scene.registry();
     auto skybox = registry.create("Skybox");
-    registry.add<aegis::Sky>(skybox, context.assets.defaultEnvironment());
+    // No environment: the renderer draws it with the default one, and a saved scene keeps none
+    registry.add<aegis::Sky>(skybox);
     return skybox;
 }
 
