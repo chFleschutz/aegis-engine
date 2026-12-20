@@ -380,7 +380,9 @@ A `ScrollContainer` is scrolled from a script in UI units: `scrollOffset()` and
 `setScrollOffset({x, y})` (kept as given until the next layout brings it inside the content, so it
 may be set right after filling the container), `maxScrollOffset()` (as of the last layout) and
 `ensureVisible(control)`, which scrolls a control below it into view as following the focus does.
-`tree->setFocus(control)` does not scroll: call `ensureVisible` with it.
+`tree->setFocus(control)` does not scroll: call `ensureVisible` with it. `ensureVisible` reads the
+control's rectangle of the last layout and does nothing for a control added since (its rectangle is
+still empty): call it in a later update.
 
 **Pausing:** `context.setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
 still run, with a delta of 0, and what must keep moving while paused (a menu's animation) reads

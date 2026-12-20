@@ -29,6 +29,10 @@ auto isBelow(const Control& control, const Control& ancestor) -> bool
 }
 
 // Whether a bar of `mode` shows: always, or as the last layout found the content to overflow
+// Content that is larger than the viewport by less than this many pixels fits: an anchored rectangle's size is a
+// difference of two edges, which rounding leaves a hair under the minimum size it was given
+constexpr float fitTolerance = 0.5f;
+
 auto showsBar(ScrollMode mode, const ScrollBar& bar) -> bool
 {
     return mode == ScrollMode::ShowAlways || (mode == ScrollMode::Auto && bar.shown());
@@ -52,6 +56,9 @@ void ScrollContainer::ensureVisible(const Control& control)
     if (!isBelow(control, *this) || m_scale <= 0.0f || m_viewportRect.size.x <= 0.0f || m_viewportRect.size.y <= 0.0f)
         return;
     const Rect& target = control.rect();
+    // A control no layout has placed yet (one added since the last) has no place to scroll to
+    if (target.size.x <= 0.0f && target.size.y <= 0.0f)
+        return;
     const auto follow = [&](ScrollBar& bar, ScrollMode mode, std::size_t axis) {
         if (mode == ScrollMode::Disabled)
             return;
@@ -114,15 +121,19 @@ void ScrollContainer::placeChildren(float scale)
     for (int round = 0; round < 2; ++round)
     {
         const math::Float2 size = viewportSize();
-        showHorizontal = showHorizontal || (m_horizontalMode == ScrollMode::Auto && contentPixels.x > size.x);
-        showVertical = showVertical || (m_verticalMode == ScrollMode::Auto && contentPixels.y > size.y);
+        showHorizontal = showHorizontal || (m_horizontalMode == ScrollMode::Auto && contentPixels.x > size.x + fitTolerance);
+        showVertical = showVertical || (m_verticalMode == ScrollMode::Auto && contentPixels.y > size.y + fitTolerance);
     }
     m_viewportRect = Rect{ .position = area.position, .size = viewportSize() };
 
     // The ranges in UI units; an axis that does not scroll has no content to scroll over, which keeps its offset at 0
     const math::Float2 viewport = scale > 0.0f ? m_viewportRect.size / scale : math::Float2{};
-    m_horizontal.setRange(m_horizontalMode == ScrollMode::Disabled ? 0.0f : content.x, viewport.x);
-    m_vertical.setRange(m_verticalMode == ScrollMode::Disabled ? 0.0f : content.y, viewport.y);
+    const auto range = [&](ScrollMode mode, std::size_t axis) {
+        const bool scrolls = mode != ScrollMode::Disabled && contentPixels[axis] > m_viewportRect.size[axis] + fitTolerance;
+        return scrolls ? content[axis] : 0.0f;
+    };
+    m_horizontal.setRange(range(m_horizontalMode, 0), viewport.x);
+    m_vertical.setRange(range(m_verticalMode, 1), viewport.y);
     if (showHorizontal)
         m_horizontal.show(Rect{ .position = { area.left(), area.bottom() - bar }, .size = { m_viewportRect.size.x, bar } });
     else

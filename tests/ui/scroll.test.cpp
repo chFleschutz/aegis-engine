@@ -256,6 +256,25 @@ TEST_SUITE("ui::ScrollContainer layout")
         CHECK(scroll.themeType() == "ScrollContainer");
     }
 
+    TEST_CASE("content less than half a pixel larger than the viewport fits: no bar and nothing to scroll")
+    {
+        Fixture f;
+        f.item(100.3f);
+        f.layout();
+        CHECK_FALSE(f.scroll.verticalScrollBar().shown());
+        CHECK(f.scroll.maxScrollOffset() == math::Float2{});
+        checkRect(f.scroll.childClip(), 0.0f, 0.0f, 200.0f, 100.0f);
+        f.tree.handleInput(wheel(50.0f, 50.0f, { 0.0f, -1.0f }));
+        checkOffset(f.scroll, 0.0f, 0.0f);
+
+        // A whole pixel more scrolls
+        Fixture over;
+        over.item(101.0f);
+        over.layout();
+        CHECK(over.scroll.verticalScrollBar().shown());
+        CHECK(over.scroll.maxScrollOffset() == math::Float2{ 0.0f, 1.0f });
+    }
+
     TEST_CASE("an Auto axis shows a bar while a Column taller than the container overflows")
     {
         Fixture f{ 5 };
@@ -748,6 +767,22 @@ TEST_SUITE("ui::ScrollContainer follow focus")
         f.scroll.setScrollOffset({ 0.0f, 60.0f });
         f.scroll.ensureVisible(f.button(0));
         checkOffset(f.scroll, 0.0f, 60.0f);
+    }
+
+    TEST_CASE("ensureVisible waits for the layout that places a control added since the last")
+    {
+        Fixture f{ 5 };
+        // Away from the tree's top, where an empty rectangle would lie above the viewport
+        f.scroll.setOffsets({ 0.0f, 50.0f, 200.0f, 150.0f });
+        f.scroll.setScrollOffset({ 0.0f, 60.0f });
+        f.layout();
+        auto& added = f.item();
+        f.scroll.ensureVisible(added);
+        checkOffset(f.scroll, 0.0f, 60.0f);
+        f.layout();
+        // 240 units of content now, the new one from 200 to 240
+        f.scroll.ensureVisible(added);
+        checkOffset(f.scroll, 0.0f, 140.0f);
     }
 
     TEST_CASE("nested containers each follow the focus")

@@ -58,11 +58,12 @@ public:
     [[nodiscard]] auto scrollOffset() const -> math::Float2 { return { m_horizontal.offset(), m_vertical.offset() }; }
     void setScrollOffset(math::Float2 offset);
     // The largest scroll offset as of the last layout, in UI units: the content's size less the viewport's, 0 on an
-    // axis whose content fits or that does not scroll.
+    // axis that does not scroll or whose content fits (content less than half a pixel larger fits: no bar, no range).
     [[nodiscard]] auto maxScrollOffset() const -> math::Float2 { return { m_horizontal.maxOffset(), m_vertical.maxOffset() }; }
     // Scrolls the least distance that brings `control`, one below this container, into the viewport, from its
     // rectangle of the last layout; a control larger than the viewport is scrolled until it covers the viewport.
-    // Nothing for a control that is not below this one, and before the first layout.
+    // Nothing for a control that is not below this one, before the first layout, and for a control no layout has
+    // placed yet (one added since the last, whose rectangle is empty): call it after the layout that places it.
     void ensureVisible(const Control& control);
 
     // The bars, for their rectangles and whether they show.
