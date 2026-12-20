@@ -229,6 +229,7 @@ public:
     auto verifySamplers() -> std::expected<void, std::string>;
     auto verifyBufferDeviceAddress() -> std::expected<void, std::string>;
     auto verifyComputeRoundTrip() -> std::expected<void, std::string>;
+    auto verifyPendingPipeline() -> std::expected<void, std::string>;
     auto verifyValidationLog() -> std::expected<void, std::string>;
 
     // checks/input.cpp
@@ -243,6 +244,7 @@ public:
 
     // checks/ibl.cpp
     auto verifyIbl() -> std::expected<void, std::string>;
+    auto verifyIblBake(render_passes::Ibl& ibl, const assets::Environment& expected) -> std::expected<void, std::string>;
     auto readRgba16f(rhi::ImageHandle image, std::uint32_t size, std::uint32_t layers)
         -> std::expected<std::vector<float>, std::string>;
     static auto halfToFloat(std::uint16_t half) -> float;
@@ -345,10 +347,13 @@ auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, En
 // loaders.cpp: loads by path, decoded here (the runtime libraries have no decoder). A model file with its embedded and
 // external images (Loader::Desc::externalTexture's default reads an external image from the model's folder, with the
 // usage its materials imply; one that cannot be read is logged and left out); an image file as an RGBA8 texture with
-// a full mip chain (sRGB for color data); a Radiance .hdr as an environment (Ibl::cubeFromEquirectangular).
+// a full mip chain (sRGB for color data); a Radiance .hdr as the equirectangular texture of an environment, and as the
+// environment (Ibl::cubeFromEquirectangular).
 auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& path) -> std::expected<assets::Model, assets::Error>;
 auto loadTextureFile(rhi::Device& device, const std::filesystem::path& path, bool srgb)
     -> std::expected<std::shared_ptr<assets::Texture>, assets::Error>;
+auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& hdr)
+    -> std::expected<std::shared_ptr<assets::Texture>, std::string>;
 auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
     -> std::expected<std::shared_ptr<assets::Environment>, std::string>;
 // checks/offscreen.cpp: --compare, for the triangle and the scene. 'pixels' is the last frame, RGBA8.

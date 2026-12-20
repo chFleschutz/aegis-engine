@@ -62,7 +62,7 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
             }
         }
         else if (name == "--editor-play" || name == "--editor-full-viewport" || name == "--editor-fold" || name == "--editor-check-stats" ||
-                 name == "--editor-no-timings")
+                 name == "--editor-check-graph" || name == "--editor-no-timings")
         {
             if (option.value)
                 return invalid(std::format("{} takes no value, got '{}'", name, *option.value));
@@ -70,6 +70,7 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
                          : name == "--editor-full-viewport" ? parsed.fullViewport
                          : name == "--editor-fold"          ? parsed.fold
                          : name == "--editor-check-stats"   ? parsed.checkStats
+                         : name == "--editor-check-graph"   ? parsed.checkGraph
                                                             : parsed.noTimings;
             flag = true;
         }

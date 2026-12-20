@@ -5,6 +5,16 @@ import aegis.core;
 
 namespace aegis::assets
 {
+namespace
+{
+auto lowerExtension(const std::filesystem::path& path) -> std::string
+{
+    auto extension = path.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+    return extension;
+}
+}
+
 auto importModel(const std::filesystem::path& path, core::JobSystem* jobs) -> std::expected<ModelData, Error>
 {
     if (!std::filesystem::exists(path))
@@ -15,9 +25,7 @@ auto importModel(const std::filesystem::path& path, core::JobSystem* jobs) -> st
     if (!log::currentSubject())
         subject.emplace(log::Subject::file(path));
 
-    auto extension = path.extension().string();
-    std::ranges::transform(extension, extension.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-
+    const auto extension = lowerExtension(path);
     const auto addPath = [&](Error error) {
         error.message = std::format("{} ('{}')", error.message, path.string());
         return std::unexpected{ std::move(error) };
@@ -45,6 +53,18 @@ auto importModel(const std::filesystem::path& path, core::JobSystem* jobs) -> st
         return model;
     }
 
+    return makeError(ErrorCode::UnsupportedFormat, std::format("Unsupported model format: '{}'", path.string()));
+}
+
+auto modelImages(const std::filesystem::path& path) -> std::expected<std::vector<std::string>, Error>
+{
+    if (!std::filesystem::exists(path))
+        return makeError(ErrorCode::FileNotFound, std::format("Model file does not exist: '{}'", path.string()));
+    const auto extension = lowerExtension(path);
+    if (extension == ".gltf" || extension == ".glb")
+        return gltfImages(path);
+    if (extension == ".obj")
+        return std::vector<std::string>{};
     return makeError(ErrorCode::UnsupportedFormat, std::format("Unsupported model format: '{}'", path.string()));
 }
 }

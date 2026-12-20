@@ -80,6 +80,11 @@ using ModelEntryFileReader = std::function<std::optional<std::vector<std::byte>>
 ///         version.
 [[nodiscard]] auto modelEntryFiles(std::span<const std::byte> json, std::string_view name) -> std::expected<std::vector<std::string>, Error>;
 
+/// @brief The URIs of the external images of the model entry 'json' (a `model.json`), in order: ModelImage::uri of
+///        those readModelEntry gives with one. 'name' names the entry in messages.
+/// @return The errors of modelEntryFiles.
+[[nodiscard]] auto modelEntryImages(std::span<const std::byte> json, std::string_view name) -> std::expected<std::vector<std::string>, Error>;
+
 /// @brief The model the model entry 'json' holds, its mesh blobs and embedded images' files read with 'readFile':
 ///        how the import cache reads a folder's entry and a pak a model's blobs. ModelImage::encoded holds what the
 ///        image's file holds.

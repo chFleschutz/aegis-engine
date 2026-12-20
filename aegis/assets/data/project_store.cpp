@@ -15,9 +15,10 @@ auto readText(const std::filesystem::path& path) -> std::optional<std::string>
 }
 }
 
-ProjectStore::ProjectStore(AssetDatabase database, ImportCache importCache) :
+ProjectStore::ProjectStore(AssetDatabase database, ImportCache importCache, const Importer* importer) :
     m_database{ std::move(database) },
-    m_importCache{ std::move(importCache) }
+    m_importCache{ std::move(importCache) },
+    m_importer{ importer }
 {
     for (const auto& root : m_database.roots())
         m_roots.push_back(root.path);
@@ -31,7 +32,7 @@ auto ProjectStore::open(Desc desc) -> std::expected<std::unique_ptr<ProjectStore
     ImportCache importCache{ std::move(desc.importCache), desc.importer };
     if (desc.evict)
         (void)importCache.evict();
-    return std::unique_ptr<ProjectStore>{ new ProjectStore{ std::move(*database), std::move(importCache) } };
+    return std::unique_ptr<ProjectStore>{ new ProjectStore{ std::move(*database), std::move(importCache), desc.importer } };
 }
 
 auto ProjectStore::find(AssetId id) const -> const AssetEntry*
@@ -52,6 +53,13 @@ auto ProjectStore::entries() const -> std::span<const AssetEntry>
 auto ProjectStore::loadModel(const AssetEntry& entry, core::JobSystem* jobs) const -> std::expected<ModelLoad, Error>
 {
     return m_importCache.loadModel(absolutePath(entry), entry.settings, jobs);
+}
+
+auto ProjectStore::modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error>
+{
+    if (!m_importer)
+        return makeError(ErrorCode::UnsupportedFormat, std::format("'{}' cannot be parsed: this store has no importer", entry.path));
+    return m_importer->modelImages(absolutePath(entry));
 }
 
 auto ProjectStore::loadTexture(const AssetEntry& entry, const TextureImport& import) const -> std::expected<TextureLoad, Error>

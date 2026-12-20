@@ -16,6 +16,12 @@ export namespace aegis::assets
 ///        it. An image whose import settings disagree with the usage the model's materials imply (a normal map
 ///        imported as sRGB) is logged once, naming both files; the image's own settings are used.
 auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry, ModelData& model) -> void;
+
+/// @brief The IDs of the Texture assets the external images of the model file 'modelEntry' name, each once, in the
+///        order of its images, found as resolveExternalImages finds them but from 'store's AssetStore::modelImages,
+///        without importing the file: what a model's request requests before its import runs. A URI no Texture asset
+///        has is left out, and a failed modelImages gives none, both silently: the model's import reports them.
+[[nodiscard]] auto externalTextures(const AssetStore& store, const AssetEntry& modelEntry) -> std::vector<AssetId>;
 }
 
 export namespace aegis::assets::detail

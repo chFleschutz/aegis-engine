@@ -58,6 +58,13 @@ auto translationRows(float x, float y, float z) -> math::Float3x4
 {
     return render_passes::detail::toModelRows(translation(x, y, z));
 }
+
+// A skeleton of 'joints'. The checks make theirs here only: Clang 22 with libstdc++ fails a second make_shared<Skeleton>
+// call site in this file ("definition with same mangled name"), as aegis.world's EnTT headers declare std again.
+auto makeSkeleton(std::vector<assets::Joint> joints) -> std::shared_ptr<assets::Skeleton>
+{
+    return std::make_shared<assets::Skeleton>(assets::Skeleton{ .joints = std::move(joints) });
+}
 }
 
 // GPU skinning on one path: a quad standing in front of the camera, its bottom edge weighted to a root joint and its
@@ -107,9 +114,10 @@ auto Harness::verifySkinning(bool gpuDriven) -> std::expected<void, std::string>
     if (auto flushed = flushAndWait(); !flushed)
         return flushed;
 
-    auto skeleton = std::make_shared<assets::Skeleton>();
-    skeleton->joints.push_back({ .name = "Root", .inverseBind = translation(0.0f, 0.0f, 1.0f), .radius = 1.5f });
-    skeleton->joints.push_back({ .name = "Tip", .parent = 0u, .inverseBind = translation(0.0f, 0.0f, -1.0f), .radius = 1.5f });
+    const auto skeleton = makeSkeleton({
+        { .name = "Root", .inverseBind = translation(0.0f, 0.0f, 1.0f), .radius = 1.5f },
+        { .name = "Tip", .parent = 0u, .inverseBind = translation(0.0f, 0.0f, -1.0f), .radius = 1.5f },
+    });
     // The palette of a pose that moves the tip 'lean' along x from its bind position.
     const auto leaning = [](float lean) { return std::vector{ translationRows(0.0f, 0.0f, 0.0f), translationRows(lean, 0.0f, 0.0f) }; };
 
@@ -385,8 +393,7 @@ auto Harness::verifySkeletonWithoutSkinWeights(bool gpuDriven) -> std::expected<
     if (auto flushed = flushAndWait(); !flushed)
         return flushed;
 
-    auto skeleton = std::make_shared<assets::Skeleton>();
-    skeleton->joints.push_back({ .name = "Root", .inverseBind = translation(0.0f, 0.0f, 0.0f), .radius = 1.5f });
+    const auto skeleton = makeSkeleton({ { .name = "Root", .inverseBind = translation(0.0f, 0.0f, 0.0f), .radius = 1.5f } });
 
     render_passes::InstanceStore store;
     const auto model = translationRows(0.0f, 0.0f, 0.0f);

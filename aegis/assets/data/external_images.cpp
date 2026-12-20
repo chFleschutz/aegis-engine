@@ -21,6 +21,15 @@ auto describeUsage(bool srgb) -> std::string_view
 {
     return srgb ? "color (sRGB)" : "linear data";
 }
+
+// The Texture asset the image 'uri' of the model file 'modelEntry' names, or null; 'path' gets the file it names.
+auto textureOf(const AssetStore& store, const AssetEntry& modelEntry, std::string_view uri, std::optional<std::string>& path) -> const AssetEntry*
+{
+    path = detail::externalImagePath(modelEntry.path, uri);
+    const auto id = path ? store.find(modelEntry.root, *path) : std::nullopt;
+    const auto* entry = id ? store.find(*id) : nullptr;
+    return entry && entry->type == "Texture" ? entry : nullptr;
+}
 }
 
 auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry, ModelData& model) -> void
@@ -30,10 +39,9 @@ auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry
         if (image.uri.empty())
             continue;
 
-        const auto path = detail::externalImagePath(modelEntry.path, image.uri);
-        const auto id = path ? store.find(modelEntry.root, *path) : std::nullopt;
-        const auto* entry = id ? store.find(*id) : nullptr;
-        if (!entry || entry->type != "Texture")
+        std::optional<std::string> path;
+        const auto* entry = textureOf(store, modelEntry, image.uri, path);
+        if (!entry)
         {
             log::warn("'{}' uses the image '{}', which is no texture asset; its materials go without it", modelEntry.path,
                 path.value_or(image.uri));
@@ -47,6 +55,21 @@ auto resolveExternalImages(const AssetStore& store, const AssetEntry& modelEntry
                 modelEntry.path, entry->path, describeUsage(image.srgb), describeUsage(srgb), image.srgb);
         }
     }
+}
+
+auto externalTextures(const AssetStore& store, const AssetEntry& modelEntry) -> std::vector<AssetId>
+{
+    const auto uris = store.modelImages(modelEntry);
+    if (!uris)
+        return {};
+    std::vector<AssetId> textures;
+    for (const auto& uri : *uris)
+    {
+        std::optional<std::string> path;
+        if (const auto* entry = textureOf(store, modelEntry, uri, path); entry && !std::ranges::contains(textures, entry->id))
+            textures.push_back(entry->id);
+    }
+    return textures;
 }
 
 auto detail::externalImagePath(std::string_view modelPath, std::string_view uri) -> std::optional<std::string>

@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 module aegis.render_passes;
 import std;
 import aegis.assets;
@@ -39,6 +43,24 @@ auto cubeDesc(std::string_view name, std::uint32_t size, std::uint32_t mipLevels
         .usage = rhi::ImageUsage::Storage,
     };
 }
+}
+
+PendingBake::PendingBake(std::shared_ptr<const assets::Texture> equirect, std::shared_ptr<assets::Environment> environment,
+    render_graph::PendingSubmit submit) :
+    m_equirect{ std::move(equirect) },
+    m_environment{ std::move(environment) },
+    m_submit{ std::move(submit) }
+{
+}
+
+auto PendingBake::take() -> std::expected<std::shared_ptr<assets::Environment>, render_graph::Error>
+{
+    if (!m_environment)
+        return render_graph::makeError(render_graph::ErrorCode::InitializationFailed, "EnvironmentBake: the environment was taken already");
+    if (!m_submit.wait())
+        return render_graph::makeError(render_graph::ErrorCode::SubmitFailed, "EnvironmentBake: failed to wait for completion");
+    m_equirect.reset();
+    return std::move(m_environment);
 }
 
 auto Ibl::create(rhi::Device& device) -> std::expected<Ibl, render_graph::Error>
@@ -100,104 +122,158 @@ auto Ibl::storageView(const assets::Texture& texture, std::uint32_t mipLevel) ->
     return *view;
 }
 
+auto Ibl::target(std::string_view name, std::uint32_t size, std::uint32_t mipLevels, std::uint32_t views)
+    -> std::expected<Target, render_graph::Error>
+{
+    auto texture = assets::Texture::create(*m_device, cubeDesc(name, size, mipLevels));
+    if (!texture)
+        return fromAssets(texture.error(), std::format("Failed to create {}", name));
+    Target created{ .texture = std::move(*texture) };
+    for (std::uint32_t mip = 0; mip < views; ++mip)
+    {
+        auto view = storageView(*created.texture, mip);
+        if (!view)
+        {
+            freeViews(created);
+            return std::unexpected{ view.error() };
+        }
+        created.views.push_back(*view);
+    }
+    return created;
+}
+
+auto Ibl::freeViews(const Target& target) -> void
+{
+    for (const auto view : target.views)
+        m_device->free(view);
+}
+
+auto Ibl::recordCube(const rhi::CommandBuffer& cmd, const assets::Texture& equirect, const Target& cube) const -> void
+{
+    const auto image = cube.texture->image();
+    const auto size = m_device->get(image).extent().x;
+    cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
+    cmd.bindPipeline(m_equirectToCube);
+    cmd.pushConstants(EquirectToCubeConstants{ equirect.descriptor(), *m_device->get(cube.views[0]).storageDescriptor() });
+    cmd.dispatch(groups(size), groups(size), 6);
+    cmd.generateMipmaps(image, computeStorage);
+    cmd.transitionImageLayout(image, rhi::ResourceState::copySrc, sampled);
+}
+
+auto Ibl::recordIrradiance(const rhi::CommandBuffer& cmd, const assets::Texture& cube, const Target& map) const -> void
+{
+    const auto image = map.texture->image();
+    cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
+    cmd.bindPipeline(m_irradiance);
+    cmd.pushConstants(IrradianceConstants{ cube.descriptor(), *m_device->get(map.views[0]).storageDescriptor() });
+    cmd.dispatch(groups(irradianceSize), groups(irradianceSize), 6);
+    cmd.transitionImageLayout(image, computeStorage, sampled);
+}
+
+auto Ibl::recordPrefiltered(const rhi::CommandBuffer& cmd, const assets::Texture& cube, const Target& map) const -> void
+{
+    const auto environmentSize = static_cast<float>(m_device->get(cube.image()).extent().x);
+    const auto image = map.texture->image();
+    cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
+    cmd.bindPipeline(m_prefilter);
+    for (std::uint32_t mip = 0; mip < prefilteredMipLevels; ++mip)
+    {
+        cmd.pushConstants(PrefilterConstants{
+            .environment = cube.descriptor(),
+            .prefiltered = *m_device->get(map.views[mip]).storageDescriptor(),
+            .roughness = static_cast<float>(mip) / static_cast<float>(prefilteredMipLevels - 1),
+            .envResolution = environmentSize,
+        });
+        const auto size = std::max(prefilteredSize >> mip, 1u);
+        cmd.dispatch(groups(size), groups(size), 6);
+    }
+    cmd.transitionImageLayout(image, computeStorage, sampled);
+}
+
+auto Ibl::bake(std::shared_ptr<const assets::Texture> equirect) -> std::expected<PendingBake, render_graph::Error>
+{
+    assert(equirect);
+    // Four faces span the equirectangular image's width.
+    const auto size = m_device->get(equirect->image()).extent().x / 4;
+    auto cube = target("EnvironmentCube", size, rhi::Image::fullMipChain, 1);
+    if (!cube)
+        return std::unexpected{ cube.error() };
+    auto irradianceMap = target("Irradiance", irradianceSize, 1, 1);
+    if (!irradianceMap)
+    {
+        freeViews(*cube);
+        return std::unexpected{ irradianceMap.error() };
+    }
+    auto prefilteredMap = target("Prefiltered", prefilteredSize, prefilteredMipLevels, prefilteredMipLevels);
+    if (!prefilteredMap)
+    {
+        freeViews(*cube);
+        freeViews(*irradianceMap);
+        return std::unexpected{ prefilteredMap.error() };
+    }
+
+    auto submitted = render_graph::submitPending(*m_device, "EnvironmentBake", [&](const rhi::CommandBuffer& cmd) {
+        recordCube(cmd, *equirect, *cube);
+        recordIrradiance(cmd, *cube->texture, *irradianceMap);
+        recordPrefiltered(cmd, *cube->texture, *prefilteredMap);
+    });
+    // Freed now, released once the GPU is past the submit
+    freeViews(*cube);
+    freeViews(*irradianceMap);
+    freeViews(*prefilteredMap);
+    if (!submitted)
+        return std::unexpected{ submitted.error() };
+
+    auto environment = std::make_shared<assets::Environment>(assets::Environment{
+        .skybox = std::move(cube->texture),
+        .irradiance = std::move(irradianceMap->texture),
+        .prefiltered = std::move(prefilteredMap->texture),
+    });
+    return PendingBake{ std::move(equirect), std::move(environment), std::move(*submitted) };
+}
+
 auto Ibl::cubeFromEquirectangular(const assets::Texture& equirect) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
 {
     // Four faces span the equirectangular image's width.
     const auto size = m_device->get(equirect.image()).extent().x / 4;
-    auto cube = assets::Texture::create(*m_device, cubeDesc("EnvironmentCube", size, rhi::Image::fullMipChain));
+    auto cube = target("EnvironmentCube", size, rhi::Image::fullMipChain, 1);
     if (!cube)
-        return fromAssets(cube.error(), "Failed to create environment cube");
-    auto target = storageView(**cube, 0);
-    if (!target)
-        return std::unexpected{ target.error() };
-
-    const EquirectToCubeConstants constants{ equirect.descriptor(), *m_device->get(*target).storageDescriptor() };
-
-    const auto image = (*cube)->image();
+        return std::unexpected{ cube.error() };
     auto submitted = render_graph::submitImmediate(*m_device, "EquirectangularToCube", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
-        cmd.bindPipeline(m_equirectToCube);
-        cmd.pushConstants(constants);
-        cmd.dispatch(groups(size), groups(size), 6);
-        cmd.generateMipmaps(image, computeStorage);
-        cmd.transitionImageLayout(image, rhi::ResourceState::copySrc, sampled);
+        recordCube(cmd, equirect, *cube);
     });
-    m_device->free(*target);
+    freeViews(*cube);
     if (!submitted)
         return std::unexpected{ submitted.error() };
-    return std::move(*cube);
+    return std::move(cube->texture);
 }
 
 auto Ibl::irradiance(const assets::Texture& cube) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
 {
-    auto map = assets::Texture::create(*m_device, cubeDesc("Irradiance", irradianceSize, 1));
+    auto map = target("Irradiance", irradianceSize, 1, 1);
     if (!map)
-        return fromAssets(map.error(), "Failed to create irradiance map");
-    auto target = storageView(**map, 0);
-    if (!target)
-        return std::unexpected{ target.error() };
-
-    const IrradianceConstants constants{ cube.descriptor(), *m_device->get(*target).storageDescriptor() };
-
-    const auto image = (*map)->image();
+        return std::unexpected{ map.error() };
     auto submitted = render_graph::submitImmediate(*m_device, "IrradianceConvolution", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
-        cmd.bindPipeline(m_irradiance);
-        cmd.pushConstants(constants);
-        cmd.dispatch(groups(irradianceSize), groups(irradianceSize), 6);
-        cmd.transitionImageLayout(image, computeStorage, sampled);
+        recordIrradiance(cmd, cube, *map);
     });
-    m_device->free(*target);
+    freeViews(*map);
     if (!submitted)
         return std::unexpected{ submitted.error() };
-    return std::move(*map);
+    return std::move(map->texture);
 }
 
 auto Ibl::prefiltered(const assets::Texture& cube) -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
 {
-    auto map = assets::Texture::create(*m_device, cubeDesc("Prefiltered", prefilteredSize, prefilteredMipLevels));
+    auto map = target("Prefiltered", prefilteredSize, prefilteredMipLevels, prefilteredMipLevels);
     if (!map)
-        return fromAssets(map.error(), "Failed to create prefiltered map");
-
-    std::vector<rhi::ImageViewHandle> targets;
-    const auto freeTargets = [&] {
-        for (const auto view : targets)
-            m_device->free(view);
-    };
-    for (std::uint32_t mip = 0; mip < prefilteredMipLevels; ++mip)
-    {
-        auto target = storageView(**map, mip);
-        if (!target)
-        {
-            freeTargets();
-            return std::unexpected{ target.error() };
-        }
-        targets.push_back(*target);
-    }
-
-    const auto environmentSize = static_cast<float>(m_device->get(cube.image()).extent().x);
-
-    const auto image = (*map)->image();
+        return std::unexpected{ map.error() };
     auto submitted = render_graph::submitImmediate(*m_device, "PrefilterEnvironment", [&](const rhi::CommandBuffer& cmd) {
-        cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
-        cmd.bindPipeline(m_prefilter);
-        for (std::uint32_t mip = 0; mip < prefilteredMipLevels; ++mip)
-        {
-            cmd.pushConstants(PrefilterConstants{
-                .environment = cube.descriptor(),
-                .prefiltered = *m_device->get(targets[mip]).storageDescriptor(),
-                .roughness = static_cast<float>(mip) / static_cast<float>(prefilteredMipLevels - 1),
-                .envResolution = environmentSize,
-            });
-            const auto size = std::max(prefilteredSize >> mip, 1u);
-            cmd.dispatch(groups(size), groups(size), 6);
-        }
-        cmd.transitionImageLayout(image, computeStorage, sampled);
+        recordPrefiltered(cmd, cube, *map);
     });
-    freeTargets();
+    freeViews(*map);
     if (!submitted)
         return std::unexpected{ submitted.error() };
-    return std::move(*map);
+    return std::move(map->texture);
 }
 
 auto Ibl::brdfLut() -> std::expected<std::shared_ptr<assets::Texture>, render_graph::Error>
@@ -213,11 +289,11 @@ auto Ibl::brdfLut() -> std::expected<std::shared_ptr<assets::Texture>, render_gr
         });
     if (!lut)
         return fromAssets(lut.error(), "Failed to create BRDF LUT");
-    auto target = storageView(**lut, 0);
-    if (!target)
-        return std::unexpected{ target.error() };
+    auto view = storageView(**lut, 0);
+    if (!view)
+        return std::unexpected{ view.error() };
 
-    const BrdfLutConstants constants{ *m_device->get(*target).storageDescriptor() };
+    const BrdfLutConstants constants{ *m_device->get(*view).storageDescriptor() };
     const auto image = (*lut)->image();
     auto submitted = render_graph::submitImmediate(*m_device, "BrdfLut", [&](const rhi::CommandBuffer& cmd) {
         cmd.transitionImageLayout(image, rhi::ResourceState::unknown, computeStorage);
@@ -226,7 +302,7 @@ auto Ibl::brdfLut() -> std::expected<std::shared_ptr<assets::Texture>, render_gr
         cmd.dispatch(groups(brdfLutSize), groups(brdfLutSize), 1);
         cmd.transitionImageLayout(image, computeStorage, sampled);
     });
-    m_device->free(*target);
+    m_device->free(*view);
     if (!submitted)
         return std::unexpected{ submitted.error() };
     return std::move(*lut);

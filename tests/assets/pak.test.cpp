@@ -318,6 +318,22 @@ TEST_SUITE("assets::PakStore")
         CHECK(texture->texture == expected->texture);
     }
 
+    TEST_CASE("a model's external images are read from its cooked entry, as the development store reads them")
+    {
+        const Fixture fixture;
+        const auto pak = fixture.open();
+        const auto& entry = fixture.entry("tri.gltf");
+        const auto cooked = pak->modelImages(entry);
+        REQUIRE(cooked);
+        CHECK(*cooked == std::vector<std::string>{ "tex.png" });
+        const auto project = fixture.project->modelImages(entry);
+        REQUIRE(project);
+        CHECK(*project == *cooked);
+
+        // An asset that is no model has no model entry
+        CHECK_FALSE(pak->modelImages(fixture.entry("tex.png")));
+    }
+
     TEST_CASE("a texture, an audio clip and a scene load as from the development store")
     {
         const Fixture fixture;

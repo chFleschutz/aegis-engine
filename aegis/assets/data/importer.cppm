@@ -25,6 +25,12 @@ public:
     [[nodiscard]] virtual auto importModel(const std::filesystem::path& source, core::JobSystem* jobs) const
         -> std::expected<ModelData, Error> = 0;
 
+    /// @brief The URIs of the external images of the .gltf / .glb / .obj file 'source' (ModelImage::uri, as importModel
+    ///        gives them), without importing it: a glTF's JSON is read, but none of its buffers; an .obj has none.
+    /// @return ErrorCode::FileNotFound if 'source' does not exist, ErrorCode::UnsupportedFormat for another extension,
+    ///         or ErrorCode::DecodeFailed for JSON that cannot be parsed.
+    [[nodiscard]] virtual auto modelImages(const std::filesystem::path& source) const -> std::expected<std::vector<std::string>, Error> = 0;
+
     /// @brief The texture of the encoded image 'encoded' (PNG, JPEG, Radiance HDR, ...) as 'import' asks for it: decoded
     ///        (RGBA32F for an environment map, else RGBA8), unless 'decoded' already holds its pixels in that format,
     ///        then given a full mip chain (an environment map keeps mip 0 only).

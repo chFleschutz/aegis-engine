@@ -485,6 +485,17 @@ auto PakStore::loadModel(const AssetEntry& entry, core::JobSystem*) const -> std
     return ModelLoad{ .model = std::move(*loaded), .cached = true };
 }
 
+auto PakStore::modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error>
+{
+    const auto found = record(entry, 1);
+    if (!found)
+        return std::unexpected{ found.error() };
+    const auto json = readBlob((*found)->firstBlob, std::format("the model {} ('{}')", entry.id, entry.path));
+    if (!json)
+        return std::unexpected{ json.error() };
+    return modelEntryImages(*json, std::format("{}:{}", m_path.generic_string(), entry.path));
+}
+
 auto PakStore::loadTexture(const AssetEntry& entry, const TextureImport&) const -> std::expected<TextureLoad, Error>
 {
     const auto found = record(entry, 1);

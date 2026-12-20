@@ -155,6 +155,10 @@ _Avoid_: pipeline id, pipeline hash
 The engine's one store of the passes' pipelines and the BRDF lookup table, which outlives every frame graph: each view's passes and each rebuilt graph take their pipelines from it, so a pipeline is created once.
 _Avoid_: pipeline cache (a pass's lookup by pipeline key), pipeline pool
 
+**Pending pipeline**:
+A graphics pipeline that a job is creating for the pipeline library. Its draw batches are not drawn until a frame's lookup finds it done.
+_Avoid_: async pipeline, compiling pipeline
+
 **Surface shader**:
 A material template's shader code: it turns a material's parameters into the properties of a surface (albedo, normal, ARM, emissive, alpha), and every technique calls it.
 _Avoid_: material shader
@@ -463,8 +467,12 @@ Writing a game's pak: every asset its scenes reach and its listed extras, import
 _Avoid_: bake, package, export (the whole shipped folder)
 
 **Request**:
-Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load waits until the asset is ready or failed.
+Asking the library for an asset without waiting: the `AssetRef` comes back pending and the asset is published later. A load is a request that finishes at once: its job runs on the calling thread, and the asset is ready or failed when it returns.
 _Avoid_: async load, prefetch
+
+**Load queue**:
+The asset cache's requests in flight, in the order they were made: each runs its job (if it has CPU work), waits for the assets its upload needs, and is published or dropped at a safe point. Only so many run their jobs or wait to upload at once (*loads in flight*); the rest wait *queued*, in order.
+_Avoid_: in-flight list, job list
 
 **Publish**:
 Giving a slot its loaded contents, which makes the asset ready or failed for every `AssetRef` that shares the slot. Only the main thread publishes: a load at once, a request at a later safe point.
