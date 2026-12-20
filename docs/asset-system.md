@@ -265,6 +265,8 @@ a standalone asset of that type has, so an embedded image's color space (and lat
 compression) is set in the model's sidecar like an external image's in its own. An embedded image
 defaults to the usage its materials imply (base color and emissive sRGB, the others linear); the
 model owns it, so nothing can disagree. Meshes and materials can take settings the same way later.
+Extracting a part to a file of its own ("Extract material", "Extract textures") keeps its ID and
+marks its key as extracted; it is an idea, not planned (#245).
 
 **Sockets per skeleton** (#738): a skeleton part's entry can also hold its sockets, named attachment
 points that a `JointAttachment` follows by name (`socket`) instead of repeating a joint and an
@@ -290,8 +292,6 @@ offset:
   the skeleton lacks warns once per attachment, and the attachment stays where its Transform puts it.
 - They sit under the part's key, so the sockets of a skin that a reimport removed stay, like its
   ID, and come back with it.
-Extracting a part to a file of its own ("Extract material", "Extract textures") keeps its ID and
-marks its key as extracted; it is an idea, not planned (#245).
 
 **Finding an asset by ID** goes through an index, the one place paths exist:
 - *Development:* the database scans `content/` and the engine content, reading sidecars and native

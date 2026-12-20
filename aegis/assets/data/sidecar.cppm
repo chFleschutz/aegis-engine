@@ -63,7 +63,8 @@ struct Sidecar
 
 /// @brief Parses a sidecar (JSON; comments allowed). IDs must be 16 lowercase hex digits and the file's own
 ///        ID must be set. Of a socket name repeated within a part, the first is kept, with a warning.
-/// @return ErrorCode::DecodeFailed for malformed JSON, ErrorCode::InvalidData for a bad or missing ID.
+/// @return ErrorCode::DecodeFailed for malformed JSON or a socket offset that is not an array of 3 (a rotation: 4)
+///         numbers, ErrorCode::InvalidData for a bad or missing ID.
 [[nodiscard]] auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>;
 
 /// @brief The sidecar as pretty-printed JSON with a fixed key order and sorted sub-asset table.
