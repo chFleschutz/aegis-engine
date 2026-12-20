@@ -45,11 +45,21 @@ struct InputResult
     bool pointerConsumed{ false };
     // The whole keyboard is the UI's: the tree is modal. The host hides every key from scripts then.
     bool keyboardConsumed{ false };
-    // The keys the UI reads while a control has the focus (Tab with Shift, Enter, Space, Left and Right; not Escape),
-    // modal or not; none without the focus. The host hides these keys from scripts and leaves them the others.
+    // The keys the UI reads while a control has the focus, modal or not: Tab (with Shift) and the keys that control
+    // reads (Control::keysRead: Enter and Space for a Button, Left and Right for a Slider), every key while textFocus
+    // is set; none without the focus. It is the control that has the focus after this frame's handling, reported on
+    // every frame the focus holds and not only when a key goes down. The host hides these keys from scripts and leaves
+    // them the others.
     InputKey keysConsumed{ InputKey::None };
+    // The control that had the focus when this frame's keys were handled takes text (Control::takesText): every key
+    // and the typed text are the UI's, the frame's Escape that drops that focus included. Unlike keyboardConsumed it
+    // leaves the gamepad to the game.
+    bool textFocus{ false };
     // What the controls did this frame, in the order it happened.
     std::vector<ControlEvent> events;
+    // Text for the host to write to the clipboard: the last one a control set this frame (InputResponse::clipboard);
+    // none when none did.
+    std::optional<std::string> clipboard;
 };
 
 // Owns a root control and the tree below it, and lays them out. The root takes the whole target; its children are
@@ -123,6 +133,10 @@ public:
     // invisible, disabled or removed loses it at the next.
     [[nodiscard]] auto focused() -> Control*;
     [[nodiscard]] auto focused() const -> const Control*;
+    // Gives `control` the focus, whatever gave it before (a script opening a menu on its first Button); null clears
+    // it. A control that can't take it leaves the focus where it was: one that is not in this tree, is disabled, has
+    // focus mode None, or is invisible itself or through an ancestor.
+    void setFocus(Control* control);
 
     // Reacts to one frame of input against the rectangles of the last layout, and returns what the UI consumed and the
     // control events it caused. First, a control that became invisible or disabled since loses its hover, press and
@@ -134,11 +148,15 @@ public:
     //    (Control::pointerDragged) and learning at release whether the pointer is still over it; it ends with no
     //    release when the cursor leaves the tree, and when a frame has the button neither down nor released (a release
     //    the host missed). The hovered control is the hit target, or while a press is held, the pressed control when
-    //    the pointer is over it.
+    //    the pointer is over it; with no press held it learns where the pointer is (Control::pointerMoved).
+    //  - The wheel: its steps go to the hit target, then up its ancestors until one scrolls (Control::wheelMoved). Over
+    //    no hit target they go nowhere.
     //  - The keyboard: Tab moves the focus to the next visible, enabled control of focus mode All in tree order,
-    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. Enter, Space, Left
-    //    and Right go to the focused control (Control::keyPressed). Escape adds a Cancel event for the root while the
-    //    tree is modal; in a tree that is not, it drops the focus, and is not consumed.
+    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. The focused control
+    //    then gets the typed and the pasted text when it takes text (Control::textEntered, Control::pasted), and the
+    //    keys it reads (Control::keyPressed), in InputKey's order. Escape drops the focus of a control that takes text,
+    //    modal or not, and is consumed; otherwise it adds a Cancel event for the root while the tree is modal, and in a
+    //    tree that is not, it drops the focus, and is not consumed.
     auto handleInput(const InputFrame& frame) -> InputResult;
 
     // The pixels per UI unit of the last layout; 1 before the first.
@@ -165,9 +183,22 @@ private:
     // Whether `control` is the root or below it
     [[nodiscard]] auto contains(const Control& control) const -> bool;
 
+    // The last press of the primary button, which the next one counts its clicks on from
+    struct LastPress
+    {
+        const Control* control{ nullptr }; // Only compared, never read: the control may be gone. Null for a press on none
+        math::Float2 position;
+        double time{ 0.0 };
+        std::uint32_t clicks{ 0 };
+    };
+    // The clicks of a press on `control` (null for none, or a disabled one) at `position` and `time`, which becomes
+    // the last press
+    auto countClicks(const Control* control, math::Float2 position, double time) -> std::uint32_t;
+
     std::unique_ptr<Control> m_root;
     ScaleSettings m_settings;
     float m_scale{ 1.0f };
     bool m_modal{ false };
+    LastPress m_lastPress;
 };
 }

@@ -329,11 +329,19 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   never (a click still presses it and leaves the focus where it was). Tab moves to the next `"All"`
   control in tree order (Shift+Tab back), also from a focused `"Click"` control; a click on nothing
   drops the focus. Set a HUD's Buttons to `"None"` so clicking them never takes the game's keys.
-- **Keys:** while a control of a non-modal canvas has the focus, the canvas takes only the UI's
-  keys, Tab (with both Shift keys, for Shift+Tab), Enter, Space, Left and Right; every other key reaches the game. Enter and Space
-  press a Button or toggle a CheckBox; Left and Right step a Slider by its `step` (a twentieth of
-  its range without one). Escape on such a canvas drops the focus and still reaches the game (its
-  pause key, say). A **modal** canvas takes every key, and Escape there sends `CanvasCancelled`.
+- **Keys:** while a control of a non-modal canvas has the focus, the canvas takes only Tab (with
+  both Shift keys, for Shift+Tab) and the keys that control reads; every other key reaches the
+  game. A Button or CheckBox reads Enter and Space, which press or toggle it, and a Slider reads
+  Left and Right, which step it by its `step` (a twentieth of its range without one): the arrow
+  keys still reach the game while a Button has the focus. Escape on such a canvas drops the focus
+  and still reaches the game (its pause key, say). A **modal** canvas takes every key, and Escape
+  there sends `CanvasCancelled`.
+- **Text focus:** while a control that takes text (a text field) has the focus, the canvas takes
+  the whole keyboard, typed text included, but not the gamepad. Escape then drops the focus and
+  does not reach the game; on a modal canvas the next Escape sends `CanvasCancelled`.
+- **From a script:** `tree->setFocus(control)` gives a control the focus (a menu opening on its
+  first Button), and `tree->setFocus(nullptr)` drops it. A control that is invisible, disabled or
+  of focus mode `"None"` leaves the focus where it was.
 
 ## Limits
 
