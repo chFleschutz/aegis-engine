@@ -12,17 +12,19 @@ namespace
 constexpr int maxBaseChain = 32;
 
 // Looks a property up in one control's themes, in the order Control::themeColor gives. `get` returns a pointer to
-// the property in a ThemeProperties, or null.
+// the property in a ThemeProperties, or null. With a `type`, each theme is asked for that theme type's entry alone,
+// instead of the control's theme variation and control type.
 template<class Get>
 class PropertyLookup
 {
 public:
     using Result = std::invoke_result_t<const Get&, const ThemeProperties&>;
 
-    PropertyLookup(const Control& control, ControlState state, Get get) :
+    PropertyLookup(const Control& control, ControlState state, Get get, std::string_view type = {}) :
         m_control{ control },
         m_state{ state },
-        m_get{ std::move(get) }
+        m_get{ std::move(get) },
+        m_type{ type }
     {
     }
 
@@ -54,9 +56,15 @@ private:
         return m_state == ControlState::Normal ? Result{} : m_get(states[ControlState::Normal]);
     }
 
-    // The control's theme variation, the bases it falls back to, then its control type
+    // The control's theme variation, the bases it falls back to, then its control type; the named theme type's entry
+    // alone when there is one
     [[nodiscard]] auto inTheme(const Theme& theme) const -> Result
     {
+        if (!m_type.empty())
+        {
+            const ThemeEntry* named = theme.find(m_type);
+            return named ? inStates(named->properties) : Result{};
+        }
         const std::string_view type = m_control.themeType();
         std::string_view name = m_control.themeVariation().empty() ? type : std::string_view{ m_control.themeVariation() };
         for (int step = 0; step < maxBaseChain; ++step)
@@ -78,6 +86,7 @@ private:
     const Control& m_control;
     ControlState m_state;
     Get m_get;
+    std::string_view m_type;
 };
 
 // The member `name` of a by-name property map, or null
@@ -183,26 +192,26 @@ auto makeDefaultTheme() -> Theme
     return theme;
 }
 
-auto Control::themeColor(std::string_view name, ControlState state) const -> std::optional<math::Float4>
+auto Control::themeColor(std::string_view name, ControlState state, std::string_view type) const -> std::optional<math::Float4>
 {
-    const math::Float4* found = PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.colors, name); } }.find();
+    const math::Float4* found = PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.colors, name); }, type }.find();
     return found ? std::optional{ *found } : std::nullopt;
 }
 
-auto Control::themeConstant(std::string_view name, ControlState state) const -> std::optional<float>
+auto Control::themeConstant(std::string_view name, ControlState state, std::string_view type) const -> std::optional<float>
 {
-    const float* found = PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.constants, name); } }.find();
+    const float* found = PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.constants, name); }, type }.find();
     return found ? std::optional{ *found } : std::nullopt;
 }
 
-auto Control::themeStyleBox(std::string_view name, ControlState state) const -> const StyleBox*
+auto Control::themeStyleBox(std::string_view name, ControlState state, std::string_view type) const -> const StyleBox*
 {
-    return PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.styleBoxes, name); } }.find();
+    return PropertyLookup{ *this, state, [name](const ThemeProperties& p) { return byName(p.styleBoxes, name); }, type }.find();
 }
 
-auto Control::themeFont(ControlState state) const -> assets::AssetRef<Font>
+auto Control::themeFont(ControlState state, std::string_view type) const -> assets::AssetRef<Font>
 {
-    const PropertyLookup lookup{ *this, state, [](const ThemeProperties& p) { return p.font ? &*p.font : nullptr; } };
+    const PropertyLookup lookup{ *this, state, [](const ThemeProperties& p) { return p.font ? &*p.font : nullptr; }, type };
     if (const auto* found = lookup.find(); found && found->get())
         return *found;
     if (const auto* fallback = lookup.inDefaultTheme())
@@ -210,9 +219,9 @@ auto Control::themeFont(ControlState state) const -> assets::AssetRef<Font>
     return {};
 }
 
-auto Control::themeFontSize(ControlState state) const -> float
+auto Control::themeFontSize(ControlState state, std::string_view type) const -> float
 {
-    const float* found = PropertyLookup{ *this, state, [](const ThemeProperties& p) { return p.fontSize ? &*p.fontSize : nullptr; } }.find();
+    const float* found = PropertyLookup{ *this, state, [](const ThemeProperties& p) { return p.fontSize ? &*p.fontSize : nullptr; }, type }.find();
     return found ? *found : 16.0f;
 }
 }
