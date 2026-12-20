@@ -524,8 +524,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 ### Persistence
 
 - **Layout:** `imgui.ini` goes in `<project>/.aegis/editor/imgui.ini` (per project, per machine, never
-  committed, the one ignored folder of [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), with the pinned drawer panels in its `[Aegis][Drawers]` section and the
-  folded side column in `[Aegis][Rail]`. A View → Reset Layout action rebuilds the default with `DockBuilder`.
+  committed, the one ignored folder of [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), with the pinned drawer panels in its `[Aegis][Drawers]` section, the
+  folded side column in `[Aegis][Rail]` and the viewport's render size in `[Aegis][Viewport]`. The editor reads it in
+  `onStartup`, before the first frame, so the frame graph is built once for the viewport's view at that size (else at
+  the window's; `Viewport::firstView`), and a size of the panel's that differs settles before the view is resized
+  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
   `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
@@ -931,5 +934,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
+[#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

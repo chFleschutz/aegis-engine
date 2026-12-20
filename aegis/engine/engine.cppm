@@ -276,6 +276,9 @@ public:
 
     /// @brief The frame graph; buildGraph must have run.
     [[nodiscard]] auto frameGraph() -> render_graph::FrameGraph& { return *m_frameGraph; }
+    /// @brief How many frame graphs were built (buildGraph, and followViews' rebuilds): what a check counts, a
+    ///        rebuild costing a wait for the GPU and a long frame.
+    [[nodiscard]] auto graphBuilds() const -> std::uint32_t { return m_graphBuilds; }
     /// @brief The views the frame graph renders into targets of their own; none: onto the renderer's target.
     [[nodiscard]] auto views() const -> const std::vector<ViewTarget>& { return m_views; }
     /// @brief The views the frame graph renders: views() at their current extents, with their shadow views. The frame
@@ -326,6 +329,7 @@ private:
     std::vector<ViewTarget> m_views;
     // The shell's graph revision (ShellReply::graphRevision) the frame graph was last built for, beside its views.
     std::uint64_t m_graphRevision{ 0 };
+    std::uint32_t m_graphBuilds{ 0 }; // graphBuilds()
     render_passes::ViewPlan m_viewPlan;
     // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
     render_passes::ShadowMapSize m_shadowMapSize;
@@ -667,6 +671,10 @@ public:
 
     /// @brief How much larger than 100% the window's monitor shows things (high DPI), as of now; 1 headless.
     [[nodiscard]] auto contentScale() const -> float;
+
+    /// @brief The size of what the frame renders onto: the window's framebuffer, headless the offscreen target. A shell
+    ///        sizes its first views by it (Shell::onStartup).
+    [[nodiscard]] auto targetExtent() const -> rhi::Extent2D;
 
     /// @brief The cursor in the window's pixels, as of this frame's input; none headless, while the cursor is disabled
     ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window.

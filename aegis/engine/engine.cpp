@@ -460,6 +460,11 @@ auto Engine::contentScale() const -> float
     return m_platform->window ? m_platform->window->contentScale() : 1.0f;
 }
 
+auto Engine::targetExtent() const -> rhi::Extent2D
+{
+    return m_gpu->renderer->extent();
+}
+
 auto Engine::windowCursor() const -> std::optional<math::Float2>
 {
     if (!m_platform->window || m_platform->input->cursorMode() == platform::CursorMode::Disabled)
