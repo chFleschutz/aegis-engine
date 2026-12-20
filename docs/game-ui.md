@@ -59,7 +59,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 |---|---|---|
 | `visible` | bool; an invisible control and its subtree take no space and no input | `true` |
 | `disabled` | bool; takes no input and draws in the theme's `disabled` state | `false` |
-| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider |
+| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer |
 | `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, Slider |
 | `anchorLeft` `anchorTop` `anchorRight` `anchorBottom` | number, a fraction of the parent's rectangle | `0` |
 | `offsetLeft` `offsetTop` `offsetRight` `offsetBottom` | number, UI units added to each anchored edge | `0` |
@@ -67,7 +67,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `horizontalAlign` `verticalAlign` | `"Fill"`, `"Start"`, `"Center"`, `"End"`: how a container places it | `"Fill"` |
 | `horizontalExpand` `verticalExpand` | bool: takes a share of the space a container has left | `false` |
 | `stretchRatio` | number: its share against siblings that expand too | `1` |
-| `clipChildren` | bool: cuts its and its children's drawing to its rectangle | `false` |
+| `clipChildren` | bool: cuts its and its children's drawing to its rectangle | `false`; `true` on ScrollContainer |
 | `theme` | a theme's asset ID, or `null`: the theme this control and its subtree use | `null` |
 | `themeVariation` | string: the theme variation it is styled as (`"TitleLabel"`), `""` for none | `""` |
 
@@ -80,6 +80,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `Grid` | nothing (container) | `columns` (default 1), `horizontalSeparation`, `verticalSeparation` |
 | `Margin` | nothing (container) | `marginLeft` `marginTop` `marginRight` `marginBottom` |
 | `Center` | nothing (container) | none |
+| `ScrollContainer` | a panel and its scroll bars (container, [Scrolling](#scrolling)) | `horizontalScrollMode`, `verticalScrollMode` (`"Disabled"`, `"Auto"`, `"ShowAlways"`, `"ShowNever"`; default `"Auto"`), `followFocus` (default `true`) |
 | `Label` | text | `text`, `fontSize` (0 takes the theme's), `horizontalTextAlign` (`"Start"`, `"Center"`, `"End"`), `verticalTextAlign` (`"Top"`, `"Center"`, `"Bottom"`), `wrap`, `ellipsis` |
 | `Box` | a style box (a panel) | none |
 | `TextureRect` | a texture | `texture` (asset ID), `stretch` (`"Stretch"`, `"KeepAspect"`, `"Center"`), `tint` (linear RGBA) |
@@ -112,7 +113,49 @@ All sizes are in **UI units**; the canvas's scale mode turns them into pixels.
   the axis; children whose `horizontalExpand` (Row) or `verticalExpand` (Column) is set share the
   space left by `stretchRatio`. Across the axis each child fills or sits at the start, center or end
   by its other align field. `Grid` fills `columns` cells per row; `Margin` insets each child by its
-  margins; `Center` puts each child at its minimum size in the middle.
+  margins; `Center` puts each child at its minimum size in the middle. `ScrollContainer` shows
+  content larger than itself ([Scrolling](#scrolling)).
+
+### Scrolling
+
+A `ScrollContainer` shows its children through a **viewport**: its rectangle less the scroll bars
+that show, the vertical one down its right edge and the horizontal one along its bottom. Give it
+one child that holds the content, usually a `Column`:
+
+```json
+{
+  "id": "7c1d2e3f4a5b6c7d", "name": "Options", "type": "ScrollContainer",
+  "fields": { "anchorRight": 1, "anchorBottom": 1, "horizontalScrollMode": "Disabled" },
+  "children": [{ "id": "8d2e3f4a5b6c7d8e", "name": "Rows", "type": "Column", "children": [] }]
+}
+```
+
+- **Placement:** every visible child sits at the viewport's top left, moved by the scroll offset,
+  and gets the larger of its minimum size and the viewport's size on each axis, whatever its align
+  fields. The content's size is the largest child's minimum size.
+- **Scroll modes,** one per axis: `"Auto"` scrolls and shows a bar while the content overflows;
+  `"ShowAlways"` always shows the bar; `"ShowNever"` scrolls by the wheel and by following the
+  focus, with no bar; `"Disabled"` doesn't scroll, and the children are laid out to the container's
+  size on that axis (a list that only scrolls down sets `horizontalScrollMode` to `"Disabled"`, so
+  the container is at least as wide as its rows).
+- **Minimum size:** its children's on a `"Disabled"` axis, and nothing on an axis that scrolls, so
+  size it by its anchors, a `customMinimumSize` or its parent container. A bar that shows adds its
+  width to the other axis.
+- **Wheel:** a wheel step scrolls vertically by the theme's `scrollStep`, and horizontally with
+  Shift held or for a wheel's sideways steps. At the end of its range a container leaves the wheel
+  to the container around it.
+- **Bars:** dragging a bar's grabber scrolls, keeping where the grabber was taken; a press on the
+  track pages by the viewport's size towards the pointer. The bars are part of the container, not
+  controls: a document never lists them, and they are styled by the theme type `ScrollBar`
+  ([Properties per control type](#properties-per-control-type)).
+- **Follow focus:** with `followFocus`, a control below the container that takes the focus by Tab
+  or by a press is scrolled into view by the least distance. Nested containers each do so; the
+  outer one may take a second frame to settle.
+- **The scroll offset** is in UI units and is run-time state: a document never saves it, and the
+  editor shows the container at offset 0. It is kept inside the content at every layout, so
+  content that shrinks pulls it back.
+- The children are cut to the viewport by `clipChildren`, which a ScrollContainer starts with;
+  with it off they draw and take the pointer over the bars and outside the container.
 
 ## Canvases and scale modes
 
@@ -229,6 +272,11 @@ is Inter at size 16; a `fontSize` no theme has is 16.
 | Control type | Property | Kind | What it draws |
 |---|---|---|---|
 | `Control`, `Row`, `Column`, `Grid`, `Margin`, `Center` | none | | nothing |
+| `ScrollContainer` | `panel` | style box | behind the viewport (none in the default theme) |
+| `ScrollBar` (every scroll bar; not a control type) | `scroll` | style box | the bar's track |
+| | `grabber`, `grabberHighlight`, `grabberPressed` | style box | the grabber: at rest, with the pointer over it, while dragged |
+| | `scrollBarWidth` | constant | how wide a bar is (fallback 8) |
+| | `scrollStep` | constant | what a wheel step scrolls (fallback 48) |
 | `TextureRect` | none | | its texture and `tint` field |
 | `Label` | text | | its text |
 | `Box` | `panel` | style box | the whole rectangle |
@@ -260,6 +308,15 @@ their minimum size); a Box's panel margins move nothing, so inset a Box's childr
 offsets. A game's own control class is styled by the type name it
 returns from `themeType()`.
 
+`ScrollBar` is a theme type without a control: every scroll bar reads it, whichever control the bar
+is on, so one entry restyles all bars. A bar looks its properties up through its control, in the
+order above with the `ScrollBar` entry in place of the control's variation and type: the control's
+own `themeOverrides` first (a `grabber` override on one ScrollContainer restyles that container's
+bars), then the nearest theme's `ScrollBar` entry, then the default theme's. A theme variation
+can't restyle bars. The bar's boxes are looked up in the `normal` state, or `disabled` on a
+disabled control. A control class of a game's reads another type's entry the same way
+(`themeStyleBox(name, state, "ScrollBar")`).
+
 ### The default theme
 
 What every property falls back to (`makeDefaultTheme` in `aegis/ui/theme.cpp`). Colors are linear;
@@ -278,13 +335,17 @@ a 1-unit border of that color and those content margins on every side.
 | `Slider` | normal | `slider` flat(panel, 2, edge, 0); `grabberArea` flat(accent, 2, transparent, 0); `grabber` flat(`[0.85, 0.85, 0.85, 1]`, 8, `[0, 0, 0, 0.75]`, 0); `focus` as Button's; `trackHeight` 4; `grabberSize` 16 |
 | | hover | `grabber` with a white fill |
 | | disabled | `grabber` with a `[0.35, 0.35, 0.35, 1]` fill |
+| `ScrollBar` | normal | `scroll` flat(panel, 4, transparent, 0); `grabber` flat(`[1, 1, 1, 0.25]`, 4, transparent, 0); `grabberHighlight` flat(`[1, 1, 1, 0.4]`, 4, transparent, 0); `grabberPressed` flat(accent, 4, transparent, 0); `scrollBarWidth` 8; `scrollStep` 48 |
+
+The default theme has no `ScrollContainer` entry: a ScrollContainer draws no panel until a theme
+gives it one.
 
 ### Applying a theme
 
 Set the root control's `theme` field to the theme's asset ID: every control of the document then
 uses it. To restyle a whole document, give the theme an entry for each control type the document
-uses that draws something (its header's `types`, less `Control` and the containers) and one for each
-`themeVariation` its controls pick; `pause.ui`, for example, needs `Box`, `Backdrop`, `Label`,
+uses that draws something (its header's `types`, less `Control` and the containers; `ScrollBar` for
+a document with a ScrollContainer) and one for each `themeVariation` its controls pick; `pause.ui`, for example, needs `Box`, `Backdrop`, `Label`,
 `TitleLabel`, `Button`, `CheckBox` and `Slider`.
 
 ## Scripts
@@ -315,6 +376,12 @@ for (const auto& pressed : context.events<aegis::ControlPressed>())
         close = true;
 ```
 
+A `ScrollContainer` is scrolled from a script in UI units: `scrollOffset()` and
+`setScrollOffset({x, y})` (kept as given until the next layout brings it inside the content, so it
+may be set right after filling the container), `maxScrollOffset()` (as of the last layout) and
+`ensureVisible(control)`, which scrolls a control below it into view as following the focus does.
+`tree->setFocus(control)` does not scroll: call `ensureVisible` with it.
+
 **Pausing:** `context.setTimeScale(0.0f)` stops the world's simulation from the next update; scripts
 still run, with a delta of 0, and what must keep moving while paused (a menu's animation) reads
 `context.time().unscaledDeltaSeconds`. The samples' `PauseMenu` (`games/examples/pause_menu.cpp`)
@@ -325,6 +392,8 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 
 - **Pointer:** the topmost control with `mouseFilter` `"Stop"` under the cursor takes it; the game
   then doesn't see the mouse buttons. A modal canvas takes the pointer everywhere.
+- **Wheel:** the wheel goes to the control under the cursor that takes the pointer, then up its
+  parents until one scrolls (a `ScrollContainer` that is not at the end of its range).
 - **Focus mode:** `"All"` takes the focus by a click and by Tab, `"Click"` by a click only, `"None"`
   never (a click still presses it and leaves the focus where it was). Tab moves to the next `"All"`
   control in tree order (Shift+Tab back), also from a focused `"Click"` control; a click on nothing
@@ -350,4 +419,7 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   scripts). A glyph the font lacks shows its missing glyph.
 - **Outlines** reach at most the font's distance field: `FontSettings::spread` / `baseSize` ems past
   the glyph's edge (8 / 48 = 1/6 em by default), whatever `outlineSize` asks for.
-- **No scrolling** containers and **no text input** controls yet.
+- **Scrolling:** no touch drag-to-scroll, no kinetic or smooth scrolling, and no scrolling while a
+  press is dragged near a container's edge; a press held on a bar's track pages once. Bars sit
+  beside the content, never over it.
+- **No text input** controls yet.
