@@ -218,7 +218,8 @@ enum class ExposureMode
 };
 
 /// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma and bloom. Read from the
-///        main camera's entity; a main camera without one renders with these defaults.
+///        main camera's entity, the base (a main camera without one renders with these defaults), and from each
+///        PostProcessVolume's entity, which blends over it in the volume's area; ignored on any other entity.
 /// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
 struct PostProcess
 {
