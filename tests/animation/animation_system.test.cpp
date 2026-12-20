@@ -1380,6 +1380,17 @@ TEST_SUITE("animation")
         CHECK(animation::attachedPose(registry, hat) != plain.pose);
         CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
 
+        // A socket no Pose below has yet is found once it is added to a loaded skeleton in place
+        const auto cape = registry.create("Cape");
+        REQUIRE(registry.setParent(cape, group));
+        registry.add<animation::JointAttachment>(cape, animation::JointAttachment{ .joint = "", .socket = "Cape" });
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(animation::attachedPose(registry, cape));
+        registry.get<Pose>(plain.pose).skeleton.get()->sockets.push_back(assets::Socket{ .name = "Cape", .joint = "hip" });
+        fixture.run(1, 0.25f);
+        CHECK(animation::attachedPose(registry, cape) == plain.pose);
+        CHECK(near(world::globalFromTransforms(registry, cape).matrix, fixture.jointInWorld(plain.pose, 0)));
+
         // Naming a joint instead finds the first Pose that has it
         registry.get<animation::JointAttachment>(hat).socket.clear();
         registry.get<animation::JointAttachment>(hat).joint = "spine";
