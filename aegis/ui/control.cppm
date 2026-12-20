@@ -124,7 +124,7 @@ public:
     void setDisabled(bool disabled) { m_disabled = disabled; }
 
     // Whether the control takes the pointer over its rectangle. Ignore by default, so a HUD never takes the pointer from
-    // the game; Button, CheckBox and Slider start with Stop.
+    // the game; Button, CheckBox, Slider and ScrollContainer start with Stop.
     [[nodiscard]] auto mouseFilter() const -> MouseFilter { return m_mouseFilter; }
     void setMouseFilter(MouseFilter filter) { m_mouseFilter = filter; }
 
@@ -177,7 +177,8 @@ public:
     [[nodiscard]] auto stretchRatio() const -> float { return m_stretchRatio; }
     void setStretchRatio(float ratio) { m_stretchRatio = ratio; }
 
-    // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too.
+    // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too; a
+    // ScrollContainer starts with it on.
     [[nodiscard]] auto clipChildren() const -> bool { return m_clipChildren; }
     void setClipChildren(bool clip) { m_clipChildren = clip; }
     // The rectangle the children are cut to while clipChildren() is set, in pixels, for drawing and for hit testing:
