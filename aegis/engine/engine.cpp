@@ -1183,7 +1183,10 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
         // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
         // input is the one checks apply events to, which the scripts read with the same capture.
         setCaptured(m_reply.capture);
-        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor, time, [this] { return clipboardText(); });
+        // Only a control that takes text gets a paste, so without a text focus (as of the last routing) Ctrl+V reads no
+        // clipboard: a game's own Ctrl and V bindings cost nothing
+        const std::function<std::string()> clipboard = [this] { return clipboardText(); };
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor, time, m_canvasInput.consumed.textFocus ? clipboard : std::function<std::string()>{});
         captureInput(m_reply);
     }
     m_canvasInput.routed = [this, fromPlatform = !feed] {
