@@ -46,4 +46,21 @@ struct Chord
 {
     return chord.ctrl || chord.shift || chord.alt;
 }
+
+/// @brief Whether a text field takes 'chord' itself, so no shortcut that runs while one has the keyboard may use it:
+///        a key without Ctrl and Alt that is no function key (typing, Del), any chord with Ctrl and Alt (AltGr types
+///        characters on Windows), and Ctrl or Ctrl+Shift with X, C, V, Z, Y or Del (the keys of ImGui's text field list
+///        that Key has; a key added to Key that the list names joins it).
+[[nodiscard]] constexpr auto isTextFieldChord(const Chord& chord) -> bool
+{
+    const bool functionKey = chord.key == Key::F1 || chord.key == Key::F2 || chord.key == Key::F11;
+    if (!chord.ctrl && !chord.alt)
+        return !functionKey;
+    if (chord.ctrl && chord.alt)
+        return true;
+    if (!chord.ctrl)
+        return false;
+    constexpr std::array textKeys{ Key::X, Key::C, Key::V, Key::Z, Key::Y, Key::Delete };
+    return std::ranges::contains(textKeys, chord.key);
+}
 }
