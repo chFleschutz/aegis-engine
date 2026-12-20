@@ -775,7 +775,7 @@ TEST_SUITE("ui::ControlTree input")
     {
         ControlTree tree = makeTree();
         auto& first = placed(tree.root().emplaceChild<Probe>(), 2, 10.0f, 10.0f, 100.0f, 40.0f);
-        auto& second = placed(tree.root().emplaceChild<Probe>(), 3, 10.0f, 60.0f, 100.0f, 40.0f);
+        auto& second = placed(tree.root().emplaceChild<Probe>(), 3, 110.0f, 10.0f, 100.0f, 40.0f); // Adjoins the first
         layout(tree);
 
         SUBCASE("0.3 seconds apart: a double click, and a triple click after it")
@@ -794,9 +794,10 @@ TEST_SUITE("ui::ControlTree input")
         }
         SUBCASE("on two controls: single clicks, also back on the first")
         {
-            static_cast<void>(tree.handleInput(pressAt(50.0f, 30.0f, 10.0)));
-            static_cast<void>(tree.handleInput(pressAt(50.0f, 80.0f, 10.1)));
-            static_cast<void>(tree.handleInput(pressAt(50.0f, 30.0f, 10.2)));
+            // Two pixels apart, across the edge between them
+            static_cast<void>(tree.handleInput(pressAt(109.0f, 30.0f, 10.0)));
+            static_cast<void>(tree.handleInput(pressAt(111.0f, 30.0f, 10.1)));
+            static_cast<void>(tree.handleInput(pressAt(109.0f, 30.0f, 10.2)));
             CHECK(first.clicks == std::vector<std::uint32_t>{ 1, 1 });
             CHECK(second.clicks == std::vector<std::uint32_t>{ 1 });
         }
