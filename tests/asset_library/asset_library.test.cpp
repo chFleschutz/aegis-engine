@@ -986,9 +986,10 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         const auto& clip = registry.get<audio::AudioSource>(registry.find(StableId{ 1 })).clip;
         CHECK(clip.state() == AssetState::Ready);
         CHECK(clip.get() == library.loadAudioClip(clip.id()).get());
-        // A sky without an environment gets the default one
+        // A sky without an environment keeps none (the renderer draws it with the default one)
         const auto& sky = registry.get<Sky>(registry.find(StableId{ 2 }));
-        CHECK(sky.environment.get() == library.defaultEnvironment().get());
+        CHECK_FALSE(sky.environment.id().valid());
+        CHECK(sky.environment.slot() == nullptr);
         // Without a device the mesh fails: the renderer holds the failed reference, so it is not drawn
         const auto& renderer = registry.get<MeshRenderer>(registry.find(StableId{ 3 }));
         CHECK(renderer.mesh.id() == boxMeshId);
@@ -1135,7 +1136,8 @@ TEST_SUITE("AssetLibrary::resolve")
 
         Sky sky;
         library.resolve(*types.find<Sky>(), &sky, types);
-        CHECK(sky.environment.get() == library.defaultEnvironment().get());
+        CHECK_FALSE(sky.environment.id().valid());
+        CHECK(sky.environment.slot() == nullptr);
 
         // Any other type's asset fields that a member holds, a script's say
         ClipHolder holder{ .clip = AssetRef<assets::AudioClip>{ *tone }, .texture = AssetRef<assets::Texture>{ assets::engine::checker } };
