@@ -1,6 +1,6 @@
 aegis_add_test(
     render_bridge
-    SOURCES extract.test.cpp instance_bridge.test.cpp worlds.test.cpp
+    SOURCES extract.test.cpp instance_bridge.test.cpp post_process.test.cpp worlds.test.cpp
     LIBS
         aegis-render-bridge
         aegis-animation # SkinnedMeshRenderer and Pose

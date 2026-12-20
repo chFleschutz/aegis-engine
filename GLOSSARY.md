@@ -75,13 +75,17 @@ Said of a persistent texture or history pair that holds nothing of the previous 
 _Avoid_: invalidated, reset
 
 **Pass settings**:
-A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives on the camera's `PostProcess` component.
+A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
 _Avoid_: pass options, debug UI
 
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, today the main camera's `PostProcess`), the lights and the sky's environment.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights and the sky's environment.
+
+**Post-process volume**:
+An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float field lerps, and an enum switches at half weight.
+_Avoid_: post-process zone, post-process area, override volume
 
 **View**:
 One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
@@ -100,7 +104,7 @@ A frame in which a main view's camera comes from elsewhere than in the last fram
 _Avoid_: camera switch, history reset
 
 **Auto exposure**:
-A main view's exposure metered from its own frame and adapted over time: the average log2 luminance of its pixels (the darkest and brightest few percent left out) sets a target that maps it to middle grey, and the exposure moves towards it by the frame's time, snapping on a camera cut. It lives in the view's persistent texture "Exposure". The camera's `PostProcess` picks it (`ExposureMode::Auto`) or a fixed exposure (`Manual`, the default). EV here is log2 of a luminance, 0 being a luminance of 1.
+A main view's exposure metered from its own frame and adapted over time: the average log2 luminance of its pixels (the darkest and brightest few percent left out) sets a target that maps it to middle grey, and the exposure moves towards it by the frame's time, snapping on a camera cut. It lives in the view's persistent texture "Exposure". The view's post-processing settings (the main camera's `PostProcess` and the post-process volumes) pick it (`ExposureMode::Auto`) or a fixed exposure (`Manual`, the default). EV here is log2 of a luminance, 0 being a luminance of 1.
 _Avoid_: eye adaptation, auto-exposure (hyphenated), tone adaptation
 
 **Motion vector**:

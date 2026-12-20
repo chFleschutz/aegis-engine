@@ -153,6 +153,18 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
             builder->category("Rendering").field("environment", &Sky::environment);
         check(builder);
     }
+    {
+        auto builder = registerComponent<PostProcessVolume>(types, "PostProcessVolume");
+        if (builder)
+        {
+            builder->displayName("Post Process Volume")
+                .category("Rendering")
+                .field("unbounded", &PostProcessVolume::unbounded, { .tooltip = "Covers everywhere, whatever the transform; else the unit box the transform's scale sizes" })
+                .field("priority", &PostProcessVolume::priority, { .min = 0.0, .step = 1.0, .tooltip = "Volumes blend in from the lowest priority to the highest, over the main camera's Post Process" })
+                .field("blendDistance", &PostProcessVolume::blendDistance, { .min = 0.0, .step = 0.1, .unit = "m", .tooltip = "Distance outside the box over which the volume's weight falls from 1 to 0" });
+        }
+        check(builder);
+    }
     return status;
 }
 }

@@ -28,6 +28,26 @@ auto descriptorOf(const std::shared_ptr<assets::Texture>& texture) -> std::optio
         return std::nullopt;
     return texture->descriptor();
 }
+
+auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameScene::PostProcess
+{
+    return render_passes::FrameScene::PostProcess{
+        .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
+                                                                     : render_passes::ToneMapping::Aces,
+        .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_passes::ExposureMode::Auto
+                                                                    : render_passes::ExposureMode::Manual,
+        .exposure = settings.exposure,
+        .exposureCompensation = settings.exposureCompensation,
+        .minExposure = settings.minExposure,
+        .maxExposure = settings.maxExposure,
+        .adaptationSpeedUp = settings.adaptationSpeedUp,
+        .adaptationSpeedDown = settings.adaptationSpeedDown,
+        .gamma = settings.gamma,
+        .bloomIntensity = settings.bloomIntensity,
+        .bloomThreshold = settings.bloomThreshold,
+        .bloomSoftThreshold = settings.bloomSoftThreshold,
+    };
+}
 }
 
 // Instance bridge ------------------------------------------------------------------------------------
@@ -383,34 +403,92 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
 
 auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void
 {
-    using render_passes::FrameScene;
-    FrameScene::PostProcess resolved;
     auto& registry = world.registry();
-    if (const auto camera = world.mainCamera(); camera && registry.has<PostProcess>(camera))
+    PostProcess base;
+    if (const auto camera = world.mainCamera(); camera && registry.has<PostProcess>(camera) && !registry.has<PostProcessVolume>(camera))
+        base = registry.get<PostProcess>(camera);
+
+    // The volumes in the order they blend in, each with its box in the world: its location, the inverse of its
+    // rotation and half its size on each axis, in meters
+    struct Volume
     {
-        const auto& settings = registry.get<PostProcess>(camera);
-        resolved = FrameScene::PostProcess{
-            .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
-                                                                         : render_passes::ToneMapping::Aces,
-            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_passes::ExposureMode::Auto
-                                                                        : render_passes::ExposureMode::Manual,
-            .exposure = settings.exposure,
-            .exposureCompensation = settings.exposureCompensation,
-            .minExposure = settings.minExposure,
-            .maxExposure = settings.maxExposure,
-            .adaptationSpeedUp = settings.adaptationSpeedUp,
-            .adaptationSpeedDown = settings.adaptationSpeedDown,
-            .gamma = settings.gamma,
-            .bloomIntensity = settings.bloomIntensity,
-            .bloomThreshold = settings.bloomThreshold,
-            .bloomSoftThreshold = settings.bloomSoftThreshold,
-        };
+        float priority;
+        std::uint64_t id;
+        PostProcessVolume shape;
+        PostProcess settings;
+        math::Float3 location;
+        math::Quat inverseRotation = math::Quat::identity();
+        math::Float3 halfSize;
+    };
+    std::vector<Volume> volumes;
+    for (auto&& [handle, volume, stableId] : registry.view<PostProcessVolume, StableId>().each())
+    {
+        const world::Entity entity{ handle };
+        if (!volume.unbounded && !registry.has<GlobalTransform>(entity))
+            continue; // A box with no place in the world
+        Volume& added = volumes.emplace_back(Volume{
+            .priority = volume.priority,
+            .id = stableId.value,
+            .shape = volume,
+            .settings = registry.has<PostProcess>(entity) ? registry.get<PostProcess>(entity) : PostProcess{},
+        });
+        if (!volume.unbounded)
+        {
+            const auto parts = math::decomposeTRS(registry.get<GlobalTransform>(entity).matrix);
+            added.location = parts.location;
+            added.inverseRotation = math::inverse(parts.rotation);
+            added.halfSize = math::abs(parts.scale) * 0.5f;
+        }
     }
+    std::ranges::sort(volumes, [](const Volume& a, const Volume& b) {
+        return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
+    });
+
+    // A volume's weight at 'point': 1 inside its box, falling to 0 over its blend distance outside it
+    auto weight = [](const Volume& volume, math::Float3 point) -> float {
+        if (volume.shape.unbounded)
+            return 1.0f;
+        const math::Float3 local = volume.inverseRotation * (point - volume.location);
+        const float distance = math::length(math::max(math::abs(local) - volume.halfSize, math::Float3{}));
+        if (distance == 0.0f)
+            return 1.0f;
+        return volume.shape.blendDistance > 0.0f ? std::max(0.0f, 1.0f - (distance / volume.shape.blendDistance)) : 0.0f;
+    };
+
     for (auto& view : scene.views)
     {
-        if (view.kind == render_passes::ViewKind::Main)
-            view.postProcess = resolved;
+        if (view.kind != render_passes::ViewKind::Main)
+            continue;
+        PostProcess settings = base;
+        if (view.camera)
+        {
+            for (const Volume& volume : volumes)
+            {
+                if (const float t = weight(volume, view.camera->position); t > 0.0f)
+                    settings = blendPostProcess(settings, volume.settings, t);
+            }
+        }
+        view.postProcess = frameScenePostProcess(settings);
     }
+}
+
+auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess
+{
+    const bool switched = t >= 0.5f;
+    return PostProcess{
+        .toneMapping = switched ? to.toneMapping : from.toneMapping,
+        .exposureMode = switched ? to.exposureMode : from.exposureMode,
+        .exposure = std::lerp(from.exposure, to.exposure, t),
+        .exposureCompensation = std::lerp(from.exposureCompensation, to.exposureCompensation, t),
+        .minExposure = std::lerp(from.minExposure, to.minExposure, t),
+        .maxExposure = std::lerp(from.maxExposure, to.maxExposure, t),
+        .adaptationSpeedUp = std::lerp(from.adaptationSpeedUp, to.adaptationSpeedUp, t),
+        .adaptationSpeedDown = std::lerp(from.adaptationSpeedDown, to.adaptationSpeedDown, t),
+        .gamma = std::lerp(from.gamma, to.gamma, t),
+        .bloomIntensity = std::lerp(from.bloomIntensity, to.bloomIntensity, t),
+        .bloomThreshold = std::lerp(from.bloomThreshold, to.bloomThreshold, t),
+        .bloomSoftThreshold = std::lerp(from.bloomSoftThreshold, to.bloomSoftThreshold, t),
+    };
 }
 
 // Worlds ---------------------------------------------------------------------------------------------

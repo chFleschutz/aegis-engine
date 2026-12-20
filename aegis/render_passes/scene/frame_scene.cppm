@@ -140,8 +140,9 @@ struct FrameScene
         /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
         ///        none: it draws into its own "Depth".
         std::optional<rhi::Rect2D> tile;
-        /// @brief A main view's post-processing settings (aegis::resolvePostProcess: the main camera's); a shadow
-        ///        view keeps the defaults, and nothing reads them.
+        /// @brief A main view's post-processing settings (aegis::resolvePostProcess: the main camera's, with the
+        ///        post-process volumes at the view's camera blended over them); a shadow view keeps the defaults, and
+        ///        nothing reads them.
         PostProcess postProcess;
     };
 

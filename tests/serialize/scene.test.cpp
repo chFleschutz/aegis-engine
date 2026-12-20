@@ -278,6 +278,39 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a post-process volume")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto box = original.createWithId(0xc0ffee0000000003, "Cave", { 1.0f, 2.0f, 3.0f });
+        original.get<aegis::Transform>(box).scale = math::Float3{ 4.0f, 6.0f, 2.0f };
+        original.add<aegis::PostProcessVolume>(box, aegis::PostProcessVolume{ .unbounded = false, .priority = 2.0f, .blendDistance = 0.5f });
+        original.add<aegis::PostProcess>(box, aegis::PostProcess{ .exposure = 0.5f });
+        const auto everywhere = original.createWithId(0xc0ffee0000000004, "Outdoors");
+        original.add<aegis::PostProcessVolume>(everywhere, aegis::PostProcessVolume{ .unbounded = true });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("PostProcessVolume")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedBox = loaded.find(aegis::StableId{ 0xc0ffee0000000003 });
+        REQUIRE(loaded.has<aegis::PostProcessVolume>(loadedBox));
+        const auto& volume = loaded.get<aegis::PostProcessVolume>(loadedBox);
+        CHECK_FALSE(volume.unbounded);
+        CHECK(volume.priority == 2.0f);
+        CHECK(volume.blendDistance == 0.5f);
+        REQUIRE(loaded.has<aegis::PostProcess>(loadedBox));
+        CHECK(loaded.get<aegis::PostProcess>(loadedBox).exposure == 0.5f);
+        const auto loadedEverywhere = loaded.find(aegis::StableId{ 0xc0ffee0000000004 });
+        REQUIRE(loaded.has<aegis::PostProcessVolume>(loadedEverywhere));
+        CHECK(loaded.get<aegis::PostProcessVolume>(loadedEverywhere).unbounded);
+        CHECK_FALSE(loaded.has<aegis::PostProcess>(loadedEverywhere));
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("keeps loading the golden scene file unchanged")
     {
         TypeRegistry types;
