@@ -513,7 +513,9 @@ TEST_SUITE("editor::rowDropZone")
     TEST_CASE("a drag of roots gets only the middle of a root row")
     {
         CHECK(rowDropZone(0.1f, true, false) == std::nullopt);
+        CHECK(rowDropZone(0.25f, true, false) == DropZone::Into);
         CHECK(rowDropZone(0.5f, true, false) == DropZone::Into);
+        CHECK(rowDropZone(0.75f, true, false) == DropZone::Into);
         CHECK(rowDropZone(0.9f, true, false) == std::nullopt);
     }
 
