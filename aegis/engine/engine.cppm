@@ -58,8 +58,11 @@ struct AppDesc
     std::string screenshot;
     /// @brief Engine::start waits for every requested asset (Engine::waitForAssets) before and after the shell's onStartup,
     ///        so the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
-    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Off, the frames
-    ///        draw while the assets arrive (aegis-test's --late-ready and --reset-during-load need them late).
+    ///        headless game run, a smoke test or a reference image, renders the same frames every time. Each frame then
+    ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
+    ///        so a material changed or an instance added mid-run draws from the next frame. Off, the frames draw while
+    ///        the assets arrive and their pipelines are created on jobs (aegis-test's --late-ready and
+    ///        --reset-during-load need them late).
     bool waitForStartupAssets{ false };
     /// @brief With a shell's views: the screenshot shows each view's target only, not the window's whole frame
     ///        with the shell's UI over it. One view's goes to 'screenshot'; with several, each view's goes next to it,
@@ -120,7 +123,8 @@ inline constexpr int exitUsage{ 2 };
 [[nodiscard]] auto parseArgs(int argc, char** argv) -> std::expected<AppDesc, EngineError>;
 
 /// @brief The --help text, laid out like clang-format's: OVERVIEW, USAGE naming 'program', then OPTIONS, parseArgs's
-///        and the shell's ('shellOptions', such as editor::optionsHelp) sorted by name, each description in one column.
+///        but --project and --dump-asset, and 'shellOptions' (the shell's, such as editor::optionsHelp, and those the
+///        launcher adds for its flavor) sorted by name, each description in one column.
 [[nodiscard]] auto helpText(std::string_view program, std::string_view overview, std::span<const OptionHelp> shellOptions = {}) -> std::string;
 
 /// @brief What follows a command-line error: a pointer to 'program' --help.
@@ -222,6 +226,9 @@ public:
         std::uint32_t framesInFlight;
         /// @brief Whether the frame graph renders GPU-driven (Engine::useGpuDrivenRendering).
         bool gpuDriven;
+        /// @brief Where the passes' pipeline library creates the draw batches' pipelines
+        ///        (render_passes::PipelineLibrary::startGraphics); null: at once.
+        core::JobSystem* jobs{ nullptr };
         GraphDeclaration declare;
     };
 
@@ -269,6 +276,9 @@ public:
 
     /// @brief The frame graph; buildGraph must have run.
     [[nodiscard]] auto frameGraph() -> render_graph::FrameGraph& { return *m_frameGraph; }
+    /// @brief How many frame graphs were built (buildGraph, and followViews' rebuilds): what a check counts, a
+    ///        rebuild costing a wait for the GPU and a long frame.
+    [[nodiscard]] auto graphBuilds() const -> std::uint32_t { return m_graphBuilds; }
     /// @brief The views the frame graph renders into targets of their own; none: onto the renderer's target.
     [[nodiscard]] auto views() const -> const std::vector<ViewTarget>& { return m_views; }
     /// @brief The views the frame graph renders: views() at their current extents, with their shadow views. The frame
@@ -278,6 +288,7 @@ public:
     [[nodiscard]] auto frameScene() -> render_passes::FrameSceneSource& { return m_frameScene; }
     /// @brief The passes' pipelines and BRDF LUT, which every frame graph shares.
     [[nodiscard]] auto pipelines() const -> const render_passes::PipelineLibrary& { return *m_pipelines; }
+    [[nodiscard]] auto pipelines() -> render_passes::PipelineLibrary& { return *m_pipelines; }
     /// @brief Where the canvas passes read the frame's canvases: bind each frame's before the graph prepares.
     [[nodiscard]] auto canvasSource() -> ui::CanvasSource& { return m_canvasSource; }
     /// @brief The images of the glyph atlases the canvas passes draw with, which every view's pass shares.
@@ -311,12 +322,14 @@ private:
     // The canvases each frame binds, and the glyph atlases' images, which every view's canvas pass shares
     ui::CanvasSource m_canvasSource;
     ui::GlyphAtlasImages m_glyphAtlases;
-    std::unique_ptr<render_passes::PipelineLibrary> m_pipelines{ std::make_unique<render_passes::PipelineLibrary>() };
+    // Goes before the job system its creations run on (Engine's m_jobs)
+    std::unique_ptr<render_passes::PipelineLibrary> m_pipelines;
     render_passes::RenderSettings m_renderSettings;
     std::unique_ptr<render_graph::FrameGraph> m_frameGraph;
     std::vector<ViewTarget> m_views;
     // The shell's graph revision (ShellReply::graphRevision) the frame graph was last built for, beside its views.
     std::uint64_t m_graphRevision{ 0 };
+    std::uint32_t m_graphBuilds{ 0 }; // graphBuilds()
     render_passes::ViewPlan m_viewPlan;
     // The size of each main view's "DirectionalShadowMap", which followLight gives the light's (all main views share it).
     render_passes::ShadowMapSize m_shadowMapSize;
@@ -489,17 +502,23 @@ struct LaunchFlavor
     /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
     ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
     bool cook{ false };
+    /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
+    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
+    ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
+    ///        it, --pak is a shell option like any other.
+    bool pak{ false };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
-    ///        --project, --dump-asset and --cook.
+    ///        --project, --dump-asset and --cook, which its --help doesn't list.
     bool shipped{ false };
 };
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
 ///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
-///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or a
-///        shipped flavor's on its pak (useCookedPak) instead of all of that, starts the game with the flavor's shell
+///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or on
+///        a cooked pak (useCookedPak) instead of all of that: the one --pak names, for a flavor that takes it, or a
+///        shipped flavor's own, beside the executable. It then starts the game with the flavor's shell
 ///        (Engine::start) and runs the engine. A failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line (a shell option among them), exitFailure when the
 ///         game can't start, else Engine::run's.
@@ -633,9 +652,10 @@ public:
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
     ///        the frame's safe point does: the worlds read their static sets again, and the instances whose scenes were
-    ///        pending get their entities (serialize::placePendingInstances). What start() calls with
-    ///        AppDesc::waitForStartupAssets, so the first frame sees the whole scene, and what a check calls before it
-    ///        changes the loaded assets.
+    ///        pending get their entities (serialize::placePendingInstances). The next frame waits for the pipelines its
+    ///        draw batches need, those in creation and those it starts (PipelineLibrary::setWaitForCreations), so it
+    ///        draws every batch. What start() calls with AppDesc::waitForStartupAssets, so the first frame sees the
+    ///        whole scene, and what a check calls before it changes the loaded assets.
     void waitForAssets();
 
     /// @brief Empties the main world for a new scene that has no file yet, and releases the assets nothing holds any
@@ -651,6 +671,10 @@ public:
 
     /// @brief How much larger than 100% the window's monitor shows things (high DPI), as of now; 1 headless.
     [[nodiscard]] auto contentScale() const -> float;
+
+    /// @brief The size of what the frame renders onto: the window's framebuffer, headless the offscreen target. A shell
+    ///        sizes its first views by it (Shell::onStartup).
+    [[nodiscard]] auto targetExtent() const -> rhi::Extent2D;
 
     /// @brief The cursor in the window's pixels, as of this frame's input; none headless, while the cursor is disabled
     ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window.
@@ -838,6 +862,7 @@ private:
     ShellReply m_reply;
     ShellReply m_lastReply;
     const world::World* m_lastRendered{ nullptr }; // The world whose instances the passes' buffers hold
+    bool m_waitForPipelines{ false };              // waitForAssets ran: the next frame's prepare waits for its pipelines
     /// @brief Where a main view's camera came from (frameScene): a world's main camera, or the shell's camera of it.
     struct CameraSource
     {

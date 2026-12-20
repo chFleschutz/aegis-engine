@@ -153,7 +153,8 @@ Windows (Clang + MSVC STL) and Linux (Clang + **libstdc++ 15**; Ubuntu 24.04's 1
 modules) must both build; CI proves the Linux build on every PR.
 - **Paths are case-sensitive on Linux**: asset paths must match the file names exactly.
 - **Platform headers stay behind a guard.** Windowing and input go through `aegis.platform` (GLFW);
-  the only Win32 code is `aegis-test`'s synthetic-input check, behind `#ifdef _WIN32`.
+  the only Win32 code is `aegis-test`'s synthetic-input check and the job workers' thread priority
+  (`aegis/core/job_system.cpp` and its test, with a POSIX `#else`), behind `#ifdef _WIN32`.
 
 ### Formatting
 C++ follows the root `.clang-format` (clang-format **22.x**; `ColumnLimit: 0` keeps your line
@@ -220,8 +221,8 @@ at once; the owner decides how many milestones run.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
 owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and
-the four builds with `ctest -LE device`, no lavapipe shards); the milestone PR into main stays a
-draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
+the four builds with `ctest -LE device`, no lavapipe shards or installed-game run); the milestone
+PR into main stays a draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
 milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
 for the owner and the questions still parked. The coordinator's worktree has `milestone/<slug>`
 checked out and follows it, so the owner builds and tries the milestone there; each issue

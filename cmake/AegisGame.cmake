@@ -27,9 +27,11 @@
 # from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor still links the importers and finds the project, for the
 # cook, but like every Shipping target it has no configured engine content, so a run by hand needs
 # AEGIS_CONTENT_DIR. `cmake --install` of a Shipping build gives <prefix>/<Name>/, a folder that runs as it is: <Name>,
-# its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/. Nothing else installs, and installing any
-# other build type installs nothing and says so. With tests on, <Name> renders headless as a
-# `device` test: once per scene of SCENES (game-<name>-<scene file stem>), else once with its startup scene.
+# its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/; `--component <Name>` installs that game
+# alone. Nothing else installs, and installing any other build type installs nothing and says so, with or without
+# --component. With tests on, <Name> renders headless as a `device` test: once per scene of SCENES
+# (game-<name>-<scene file stem>), else once with its startup scene. Outside Shipping it also renders as it ships:
+# game-<name>-cook cooks <build>/paks/<Name>.pak and game-<name>-pak runs <Name> --pak on it (with SCENES, both `slow`).
 # <Name>-Editor runs headless too (game-<name>-editor, -editor-default, -editor-play, -editor-play-stop, -editor-full and
 # -editor-folded, and with SCENES -editor-stats and -editor-statistics, -editor-profiler and -editor-renderer, each pinning
 # that debug panel, and -editor-inspect, previewing "Main/Normal" in the Renderer panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
@@ -193,11 +195,96 @@ function(_aegis_ship_game name)
         )
     endif()
     aegis_forbid_links(${name} FORBID aegis-assets-import ${decoders})
+
+    # The installed folder runs on a machine with a Vulkan driver (and, on Linux, the libraries games/README.md names): the
+    # game links the C++ runtime statically (AegisBuildTypes.cmake sets Windows's, Linux's is here), and the build fails
+    # when it imports one.
+    set(forbidden_imports "")
+    if(WIN32)
+        set(forbidden_imports "MSVCP*" "VCRUNTIME*" "ucrtbase*" "api-ms-win-crt-*")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # glibc stays dynamic: the game needs the build machine's or a newer one (games/README.md)
+        target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
+        set(forbidden_imports "libstdc++.so*" "libgcc_s.so*")
+    endif()
+    _aegis_split_symbols(${name})
+
+    if(forbidden_imports)
+        _aegis_find_objdump(objdump)
+        add_custom_command(
+            TARGET ${name}
+            POST_BUILD
+            COMMAND
+                ${CMAKE_COMMAND} "-DAEGIS_OBJDUMP=${objdump}"
+                "-DAEGIS_BINARY=$<TARGET_FILE:${name}>" -P
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AegisCheckImports.cmake" -- ${forbidden_imports}
+            COMMENT "Checking that ${name} imports no C++ runtime"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
+# The Shipping game <name> keeps the full debug info AegisBuildTypes.cmake compiles in, but in a file beside it in the
+# build tree that the install leaves out (games/README.md, "Shipping a game"): <name>.pdb on Windows, <name>.debug on
+# Linux, which the stripped <name> names in its .gnu_debuglink.
+function(_aegis_split_symbols name)
+    if(WIN32)
+        # /DEBUG turns off lld-link's and link.exe's default /OPT:REF and /OPT:ICF, which Release links with
+        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            target_link_options(${name} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
+        else()
+            target_link_options(${name} PRIVATE -Wl,/DEBUG:FULL -Wl,/OPT:REF -Wl,/OPT:ICF)
+        endif()
+    else()
+        if(NOT CMAKE_OBJCOPY)
+            message(
+                FATAL_ERROR
+                "aegis_add_game(${name}): a Shipping game splits off its symbols with CMAKE_OBJCOPY"
+            )
+        endif()
+        set(binary "$<TARGET_FILE:${name}>")
+        set(symbols "$<TARGET_FILE:${name}>.debug")
+        add_custom_command(
+            TARGET ${name}
+            POST_BUILD
+            COMMAND ${CMAKE_OBJCOPY} --only-keep-debug "${binary}" "${symbols}"
+            COMMAND ${CMAKE_OBJCOPY} --strip-debug "--add-gnu-debuglink=${symbols}" "${binary}"
+            COMMENT "Moving ${name}'s symbols to ${name}.debug"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
+# The tool that lists a binary's imports (AegisCheckImports.cmake): llvm-objdump beside the C++ compiler, else
+# CMAKE_OBJDUMP (GNU objdump prints the same `-p`).
+function(_aegis_find_objdump out)
+    file(REAL_PATH "${CMAKE_CXX_COMPILER}" compiler)
+    cmake_path(GET compiler PARENT_PATH compiler_dir)
+    find_program(
+        AEGIS_LLVM_OBJDUMP
+        llvm-objdump
+        HINTS "${compiler_dir}"
+        NO_DEFAULT_PATH
+        DOC "llvm-objdump beside the C++ compiler, for the Shipping games' import check"
+    )
+    if(AEGIS_LLVM_OBJDUMP)
+        set(${out} "${AEGIS_LLVM_OBJDUMP}" PARENT_SCOPE)
+    elseif(CMAKE_OBJDUMP)
+        set(${out} "${CMAKE_OBJDUMP}" PARENT_SCOPE)
+    else()
+        message(
+            FATAL_ERROR
+            "A Shipping game checks its imports with llvm-objdump, found neither in ${compiler_dir} nor as CMAKE_OBJDUMP"
+        )
+    endif()
 endfunction()
 
 # The install of the Shipping game <name>: <prefix>/<name>/ holds what it reads, <name> with its runtime DLLs, <name>.pak
 # and the engine's compiled shaders in shaders/ (paths::shaders() falls back to that folder beside the executable),
-# surface layouts (surfaces/*.layout.json) included. The layout stubs' SPIR-V is a by-product nothing loads.
+# surface layouts (surfaces/*.layout.json) included. The layout stubs' SPIR-V is a by-product nothing loads. All three
+# rules are in the component <name>, so `cmake --install <build> --component <name>` lays out that folder alone; each
+# component has its own copy of the shaders. No rule is OPTIONAL: a plain install with a game left unbuilt fails rather
+# than leaving its folder half laid out.
 function(_aegis_install_game name)
     if(NOT TARGET compile_shaders)
         message(
@@ -206,14 +293,16 @@ function(_aegis_install_game name)
         )
     endif()
     get_target_property(shaders compile_shaders AEGIS_SHADER_OUTPUT_DIR)
-    install(TARGETS ${name} RUNTIME DESTINATION ${name})
+    install(TARGETS ${name} RUNTIME DESTINATION ${name} COMPONENT ${name})
     install(
         FILES $<TARGET_RUNTIME_DLLS:${name}> "$<TARGET_FILE_DIR:${name}>/${name}.pak"
         DESTINATION ${name}
+        COMPONENT ${name}
     )
     install(
         DIRECTORY "${shaders}/"
         DESTINATION ${name}/shaders
+        COMPONENT ${name}
         FILES_MATCHING
         PATTERN "*.spv"
         PATTERN "*.layout.json"
@@ -242,9 +331,18 @@ function(aegis_add_game name)
         add_executable(${target} "${launcher}")
         target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
     endforeach()
-    # The engine defines it in its own folders only; a project that add_subdirectory()s the engine calls this from its own
+    # The engine sets these in its own folders only; a project that add_subdirectory()s the engine calls this from its
+    # own. The two warnings are the std module's own (the root CMakeLists.txt says why).
     foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
         target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+        set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES ON)
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            target_compile_options(
+                ${target}
+                PRIVATE
+                    "$<$<COMPILE_LANGUAGE:CXX>:-Wno-reserved-module-identifier;-Wno-include-angled-in-module-purview>"
+            )
+        endif()
     endforeach()
     # The launcher passes the importers to the development store, which a shipped game doesn't open
     set(developed ${name}-Editor)
@@ -260,6 +358,7 @@ function(aegis_add_game name)
             install(
                 CODE
                     "message(STATUS \"No game installed: only a Shipping build installs its games (the *-shipping presets)\")"
+                ALL_COMPONENTS
             )
         endif()
     endif()
@@ -337,13 +436,44 @@ function(aegis_add_game name)
             )
         endif()
 
+        # The game as it ships, but with asserts and validation on: game-<name>-cook cooks <build>/paks/<Name>.pak, the
+        # fixture game-<name>-pak needs, which renders the game from it (--pak; with SCENES, the first scene). Not in a
+        # Shipping build, whose <Name> runs on the pak beside it and takes no --pak. A game with SCENES cooks every one
+        # of them (Examples, every sample), so its pair is `slow`, out of CI's lavapipe games shard.
+        if(NOT CMAKE_BUILD_TYPE STREQUAL "Shipping")
+            set(pak "${PROJECT_BINARY_DIR}/paks/${name}.pak")
+            file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/paks")
+            set(cook_test game-${lowered}-cook)
+            set(pak_test game-${lowered}-pak)
+            set(pak_args ${args} --pak "${pak}")
+            set(pak_labels "device;game")
+            if(G_SCENES)
+                list(APPEND pak_args --scene ${first})
+                list(APPEND pak_labels slow)
+            endif()
+            add_test(NAME ${cook_test} COMMAND ${name}-Editor --cook "${pak}")
+            add_test(NAME ${pak_test} COMMAND ${name} ${pak_args})
+            set_tests_properties(
+                ${cook_test}
+                ${pak_test}
+                PROPERTIES
+                    LABELS "${pak_labels}"
+                    RESOURCE_LOCK gpu
+                    TIMEOUT 300
+                    FAIL_REGULAR_EXPRESSION "Failed to load"
+            )
+            set_tests_properties(${cook_test} PROPERTIES FIXTURES_SETUP ${pak_test}-file)
+            set_tests_properties(${pak_test} PROPERTIES FIXTURES_REQUIRED ${pak_test}-file)
+        endif()
+
         # The editor flavor runs 60 frames of its UI over the viewport and keeps the screenshot,
         # <build>/screenshots/<test>.png, for a reviewer to look at: once with every panel open and EDITOR_SELECT's
         # entity selected (its Inspector and gizmo), once with the panels a fresh editor opens (no layout file in a
         # headless run), which is what a user sees first, once in play mode, once playing and stopping again from full
         # viewport's bar (inside the viewport's draw, where the shell asserts that no world is swapped), once in full
         # viewport and once with the right column folded into the side rail and the Inspector of EDITOR_SELECT's entity
-        # in its flyout. The first scene stands for the project.
+        # in its flyout. The first scene stands for the project. Each checks that the frame graph is built once, before the
+        # first frame (--editor-check-graph): the first frame asks for the viewport's view onStartup named.
         set(editor_args
             --headless
             --frames
@@ -373,7 +503,7 @@ function(aegis_add_game name)
             ITEMS "" "-default" "-play" "-play-stop" "-full" "-folded"
         )
             set(editor_test game-${lowered}-editor${variant})
-            set(variant_args ${editor_args})
+            set(variant_args ${editor_args} --editor-check-graph)
             if(NOT variant)
                 list(APPEND variant_args --editor-panels all)
                 if(G_EDITOR_SELECT)
@@ -409,7 +539,8 @@ function(aegis_add_game name)
                     LABELS "${editor_labels}"
                     RESOURCE_LOCK gpu
                     TIMEOUT 300
-                    FAIL_REGULAR_EXPRESSION "Failed to load;play never stopped"
+                    FAIL_REGULAR_EXPRESSION
+                        "Failed to load;play never stopped;Editor graph check failed"
             )
         endforeach()
         # The reference images (aegis_add_golden_test, Debug only): aegis-test compares the screenshot the run saved, which

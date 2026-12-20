@@ -114,6 +114,11 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   string member by a view stop compiling in units that import the module, while the partition itself
   compiles. Import order doesn't help. Put the part that needs `aegis.world` in a partition of its own
   without `aegis.reflect` (`aegis.animation`'s `:skinned_mesh_renderer`, #734).
+- **Two `std::make_shared<assets::Skeleton>` call sites in one unit can fail on Linux only** (Clang
+  22, libstdc++ 15): "definition with same mangled name '_ZSt11make_shared…Skeleton…'". It needs
+  `aegis.world` loaded (its EnTT headers declare `std` again in its global module fragment; any
+  `aegis.test` unit loads it through `aegis.engine`) and is latent on main: an unrelated module change
+  makes it show. Give the unit one call site (a helper, as `tests/device/checks/skinning.cpp` does).
 - **The facade's "log, assert, return `T{}`" helper needs a default-constructible `T`.**
   `render_passes::Ibl` isn't one, so it is created explicitly.
 

@@ -11,6 +11,7 @@ export import :asset_cache;
 export import :error;
 export import :material_file;
 export import :model_parts;
+export import :typed_asset_id;
 
 export namespace aegis
 {
@@ -26,7 +27,8 @@ struct MaterialTemplates
 
 class AssetLoaderContext;
 
-/// @brief What AssetLibrary::reload changed, or what AssetLibrary::takeReadied found ready.
+/// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what
+///        AssetLibrary::takeReadied found ready.
 struct ReloadResult
 {
     std::vector<assets::AssetId> reloaded; // The loaded assets and parts that got new contents or fell back (or left Pending)
@@ -77,6 +79,15 @@ public:
         [[nodiscard]] static auto standard() -> Sources;
     };
 
+    /// @brief How a library loads, besides its store and job system.
+    struct Desc
+    {
+        // How many requests may run their jobs, or hold their output until it uploads, at once; the rest wait in
+        // request order. It bounds the memory and the workers that opening a large scene takes. 0: twice the job
+        // system's workers.
+        std::uint32_t loadsInFlight{ 0 };
+    };
+
     /// @brief A library that loads from 'store': the development store (openProjectStore) or a shipped game's. It
     ///        registers the loaders of the engine's types that need no device. Until registerGpuAssets gives it the GPU
     ///        types, those fail to load, with no fallback, templates() is empty, so createMaterial and copyMaterial fail
@@ -87,6 +98,9 @@ public:
     ///        still running when it goes, so 'jobs' must outlive it, or go first (which finishes every job, as the
     ///        engine's does).
     [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs = nullptr)
+        -> std::expected<AssetLibrary, AssetLibraryError>;
+    /// @brief create, loading as 'desc' says.
+    [[nodiscard]] static auto create(std::unique_ptr<assets::AssetStore> store, core::JobSystem* jobs, const Desc& desc)
         -> std::expected<AssetLibrary, AssetLibraryError>;
 
     /// @brief The ID of the asset made from a file of the project ('path' relative to the project's content/ folder,
@@ -124,16 +138,17 @@ public:
     }
 
     /// @brief Publishes the requests whose jobs finished, in the order they were requested, and drops those nothing
-    ///        holds any more (AssetCache::update); takeReadied then reports what published. With the GPU assets it
-    ///        uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget and uploadTime), resuming a
-    ///        model's upload where the last call stopped. The engine calls it at the frame's safe point.
+    ///        holds any more (AssetCache::update); takeReadied then reports what published, takeReloaded the reloads.
+    ///        With the GPU assets it uploads no more than their upload budget per call (GpuAssetsDesc::uploadBudget and
+    ///        uploadTime), resuming a model's upload where the last call stopped, and the device idles once before the
+    ///        first reload it publishes. The engine calls it at the frame's safe point.
     auto update() -> void;
 
-    /// @brief Publishes every request, waiting for their jobs, regardless of the upload budget: what a headless run
-    ///        does after loading its scene.
-    auto waitForAssets() -> void { m_cache->waitForAll(); }
+    /// @brief Publishes every request and reload, waiting for their jobs, regardless of the upload budget: what a
+    ///        headless run does after loading its scene, or after a reload.
+    auto waitForAssets() -> void;
 
-    /// @brief How many requests have not published yet.
+    /// @brief How many requests and reloads have not published yet.
     [[nodiscard]] auto jobsInFlight() const -> std::size_t { return m_cache->jobsInFlight(); }
 
     /// @brief The slot of 'id' as a T, created Pending if it has none (AssetCache::reserve): what a load that finishes
@@ -157,6 +172,12 @@ public:
     ///        instances the worlds' static sets only read again after world::Registry::invalidateStatic (the engine
     ///        calls it at the safe point, before the worlds update).
     [[nodiscard]] auto takeReadied() -> ReloadResult;
+
+    /// @brief The reloads that reload started in the background and that published since the last call (update,
+    ///        waitForAssets, or a load that waited for one), each ID once, as reload reports what it changed at once:
+    ///        a reloaded slot stayed ready (or failed), so the users that hold its object (a static instance's mesh, an
+    ///        editor's document of a material file) see it here, not in takeReadied.
+    [[nodiscard]] auto takeReloaded() -> ReloadResult;
 
     /// @brief Registers how assets of the type T load (load<T>): a game's own asset type, registered once (in its
     ///        onStartup, say), before a scene whose components reference it is instantiated (resolve).
@@ -269,17 +290,25 @@ public:
     [[nodiscard]] auto finishRescan() -> std::optional<std::expected<assets::SourceChanges, AssetLibraryError>>;
 
     /// @brief Hot reload: gives the loaded assets of the sources in 'changes' (from rescan) their new contents, through
-    ///        each asset type's loader (AssetCache::reload), so every reference sees them. A changed source is imported
-    ///        again through the import cache. A model file's loaded parts get the parts of the new import that have their
-    ///        sub-asset keys; a part the file no longer has, a removed source and a source that fails to import fall
-    ///        back to engine content with one warning each, and come back with their IDs once restored. A texture keeps
-    ///        its object and its descriptors (assets::Texture::adopt), so the materials that hold it need no update; a
-    ///        mesh or material gets a new object (see ReloadResult::resync). A source with nothing loaded only updates the
-    ///        index. A changed file that is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as
-    ///        the import cache's manifests list them; a moved source keeps its slots as they are (its IDs stay) and
-    ///        reloads only if it changed too. Does nothing without the development store. Call it at the frame's safe point: it waits for the device to idle first, and old GPU objects are
-    ///        freed once their last user lets go (deferred). A model file's scene (its node tree) is not read again, so
-    ///        new instances of it keep the old tree, and placed scenes are not updated entity by entity.
+    ///        each asset type's loader, so every reference sees them. A changed source is imported again through the
+    ///        import cache. With a job system, the types whose loaders have a prepare step reload in the background
+    ///        (AssetCache::requestReload): it returns at once, their slots keep their contents until update() publishes
+    ///        the reloads, and takeReloaded then reports them; a newer reload of a slot supersedes one in flight. The
+    ///        rest reload at once and are returned: the IDs that left the database (SourceChanges::gone), which fall
+    ///        back, and the types loaded without a prepare step (a game's). A model file's loaded parts get the parts of
+    ///        the new import that have their sub-asset keys once its model's reload publishes; a part the file no longer
+    ///        has, a removed source and a source that fails to import fall back to engine content with one warning each,
+    ///        and come back with their IDs once restored. A texture keeps its object and its descriptors
+    ///        (assets::Texture::adopt), so the materials that hold it need no update; a mesh or material gets a new
+    ///        object (see ReloadResult::resync). A source with nothing loaded only updates the index. A changed file that
+    ///        is no asset (a glTF's `.bin`) reloads the loaded models whose import read it, as the import cache's
+    ///        manifests list them; a moved source keeps its slots as they are (its IDs stay) and reloads only if it
+    ///        changed too. Does nothing without the development store. The device idles before a reload swaps a slot's
+    ///        contents, once per update() that publishes reloads (twice when a model's reload leaves a loaded part to
+    ///        fall back), and old GPU objects are freed once their last user lets go (deferred). A
+    ///        model file's scene (its node tree) is not read again, so new instances of it keep the old tree, and placed
+    ///        scenes are not updated entity by entity.
+    /// @return What changed at once.
     auto reload(const assets::SourceChanges& changes) -> ReloadResult;
 
     /// @brief Releases the assets that only the library still holds (AssetCache::collect): their slots go, and their
@@ -401,8 +430,9 @@ public:
         /// @brief Called once per update(): what it gives is asked before each upload whether the update may go on
         ///        (AssetCache::update's 'withinBudget'). Empty: no budget.
         std::function<std::function<bool()>()> beginUpdate;
-        /// @brief Called before a reload swaps loaded assets, once, if anything loaded is affected: no frame may still
-        ///        draw what is swapped out (the device idles).
+        /// @brief Called before a reload swaps loaded assets, once per update() that publishes reloads (again for the
+        ///        loaded parts a model's reload lacks, which fall back after the update) and once before the reloads
+        ///        that swap at once: no frame may still draw what is swapped out (the device idles).
         std::function<void()> beforeReload;
     };
 
@@ -431,27 +461,27 @@ public:
     /// @brief Whether 'entry' is the main asset of a .gltf, .glb or .obj file, which loads as a Model and as a Scene.
     [[nodiscard]] static auto isModelFile(const assets::AssetEntry& entry) -> bool;
 
-    /// @brief A part of a model file (a mesh, a material or an embedded texture) as a T: its slot, filled by loading
-    ///        the model. While a reload runs, only the parts its new load filled are there. 'what' names the kind of part.
+    /// @brief The prepare step of a part of a model file (a mesh, a material or an embedded texture) as a T ('what'
+    ///        names the kind of part): it requests its model, whose request reserves its parts' slots and whose upload
+    ///        fills them, so the cache then gives the part's slot. A part the model's request does not reserve (its model
+    ///        published already, or the part is of another type) gets an upload with no job that waits for the model and
+    ///        takes the part it filled: while a reload runs, only a part its model's new load filled.
     template<Asset T>
-    auto loadPart(assets::AssetId id, std::string_view what) -> Loaded<T>
+    auto requestPart(assets::AssetId id, std::string_view what) -> std::expected<AssetJob<T>, std::string>
     {
-        auto entry = loadOwner(id, what);
-        if (!entry)
-            return std::unexpected{ std::move(entry.error()) };
-        if (auto ref = m_cache->find<T>(id); ref && partFilled(id))
-            return ref->shared();
-        return std::unexpected{ std::format("'{}' has no {} '{}'", entry->path, what, entry->key) };
-    }
-
-    /// @brief A request's prepare step of a part of a model file: it requests its model, whose request reserves its
-    ///        parts' slots and whose upload fills them, so the cache then returns the part's slot. Anything else (an
-    ///        unknown ID, a part the model's sidecar does not list) loads at once.
-    template<Asset T>
-    auto requestPart(assets::AssetId id) -> std::expected<AssetJob<T>, std::string>
-    {
-        requestOwner(id);
-        return AssetJob<T>{};
+        auto part = requestOwner(id, what);
+        if (!part)
+            return std::unexpected{ std::move(part.error()) };
+        return AssetJob<T>{
+            .upload = AssetUpload<T>{
+                .request = [context = *this, owner = part->owner] { return context.requestModel(owner); },
+                .upload = [context = *this, id, what = std::format("'{}' has no {} '{}'", part->path, what, part->key)]() -> Loaded<T> {
+                    if (auto ref = context.m_cache->find<T>(id); ref && ref->state() == assets::AssetState::Ready && context.partFilled(id))
+                        return ref->shared();
+                    return std::unexpected{ what };
+                },
+            },
+        };
     }
 
     /// @brief Reads the sidecar registerModelParts adds new parts to. It is rewritten only when it is in the exact
@@ -469,11 +499,22 @@ public:
     /// @brief Resolves the external images of the model file 'entry' to their textures' IDs (assets::resolveExternalImages).
     auto resolveExternalImages(const assets::AssetEntry& entry, assets::ModelData& model) const -> void;
 
+    /// @brief The textures the external images of the model file 'entry' name, read from the store without importing
+    ///        it (assets::externalTextures): what a model's request requests with it (AssetJob::early).
+    [[nodiscard]] auto externalTextures(const assets::AssetEntry& entry) const -> std::vector<TypedAssetId>;
+
 private:
-    // Loads the model file the part 'id' belongs to; its entry, or why it is no part.
-    auto loadOwner(assets::AssetId id, std::string_view what) -> std::expected<assets::AssetEntry, std::string>;
-    // Requests the model file the part 'id' belongs to, if it is one.
-    auto requestOwner(assets::AssetId id) -> void;
+    // A part of a model file, as requestOwner finds it.
+    struct PartOwner
+    {
+        std::string path;      // Of its file
+        std::string key;       // Of the part in it
+        assets::AssetId owner; // The file's main asset, invalid if the database has none
+    };
+    // Requests the model file the part 'id' belongs to; the part, or why it is none ('what' names the kind of part).
+    auto requestOwner(assets::AssetId id, std::string_view what) -> std::expected<PartOwner, std::string>;
+    // Requests the model 'owner' (none if invalid) and names it: what a part's upload waits for.
+    auto requestModel(assets::AssetId owner) const -> std::vector<TypedAssetId>;
     // Whether a part's slot has its contents: always, but while a reload runs, only if its model's new load filled it.
     [[nodiscard]] auto partFilled(assets::AssetId id) const -> bool;
 

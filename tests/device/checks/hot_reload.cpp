@@ -9,7 +9,7 @@ import aegis.render_passes;
 import aegis.world;
 
 // --hot-reload: a texture changed on disk reaches the running engine (AssetLibrary::rescan and reload, what the editor
-// polls). A temporary project holds a 4x4 texture, a material that shows it as its emissive map and a scene of the
+// polls, then Engine::waitForAssets and AssetLibrary::takeReloaded for the reloads in the background). A temporary project holds a 4x4 texture, a material that shows it as its emissive map and a scene of the
 // engine's cube under a camera, lit by nothing, so the cube shows only the texture's colour. One engine renders it red,
 // then the shell overwrites the texture blue, rescans and reloads: the next frames must show blue, through the same
 // texture object (the material keeps its descriptor). Deleting the texture falls back to the engine's checker (magenta
@@ -452,7 +452,7 @@ private:
         if (changes->moved.size() != 1 || !changes->changed.empty() || !changes->added.empty() || !changes->removed.empty())
             return std::unexpected{ std::format("the rescan found {} moved, {} changed, {} added and {} removed sources, expected one moved",
                 changes->moved.size(), changes->changed.size(), changes->added.size(), changes->removed.size()) };
-        const auto reloaded = frame.assets.reload(*changes);
+        const auto reloaded = reloadAndWait(frame, *changes);
         if (!reloaded.reloaded.empty() || reloaded.resync)
             return std::unexpected{ std::format("moving the texture reloaded {} asset(s)", reloaded.reloaded.size()) };
         const auto texture = frame.assets.loadTexture(textureId);
@@ -479,7 +479,7 @@ private:
         if (changes->files.size() != 1 || !changes->changed.empty())
             return std::unexpected{ std::format("the rescan found {} changed files and {} changed sources, expected the buffer alone",
                 changes->files.size(), changes->changed.size()) };
-        const auto reloaded = frame.assets.reload(*changes);
+        const auto reloaded = reloadAndWait(frame, *changes);
         if (!std::ranges::contains(reloaded.reloaded, bufferedId) || !std::ranges::contains(reloaded.reloaded, meshC) || !reloaded.resync)
             return std::unexpected{ "rewriting the buffer did not reload the model that reads it" };
         frame.world.registry().invalidateStatic(); // As the editor does
@@ -526,6 +526,22 @@ private:
         return {};
     }
 
+    // What the editor does at each poll, and what it takes from the next frames: what the reload changed at once and
+    // what it published in the background, which a headless run waits for (Engine::waitForAssets).
+    static auto reloadAndWait(FrameContext& frame, const assets::SourceChanges& changes) -> ReloadResult
+    {
+        auto reloaded = frame.assets.reload(changes);
+        frame.engine.waitForAssets();
+        const auto published = frame.assets.takeReloaded();
+        for (const auto id : published.reloaded)
+        {
+            if (!std::ranges::contains(reloaded.reloaded, id))
+                reloaded.reloaded.push_back(id);
+        }
+        reloaded.resync = reloaded.resync || published.resync;
+        return reloaded;
+    }
+
     // What the editor does at each poll; 'source' must be the one source found and reloaded.
     // Returns whether the reload asked for the static instances to be read again.
     auto reload(FrameContext& frame, assets::AssetId source) -> std::expected<bool, std::string>
@@ -536,7 +552,7 @@ private:
         const auto found = changes->changed.size() + changes->added.size() + changes->removed.size();
         if (found != 1)
             return std::unexpected{ std::format("the rescan found {} changed sources, expected one (the library's own sidecar writes are none)", found) };
-        const auto reloaded = frame.assets.reload(*changes);
+        const auto reloaded = reloadAndWait(frame, *changes);
         if (!std::ranges::contains(reloaded.reloaded, source))
             return std::unexpected{ std::format("the reload did not reload {}", source) };
         if (source == textureId && reloaded.resync)
