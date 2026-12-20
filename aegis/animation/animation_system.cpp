@@ -143,15 +143,23 @@ struct AttachedPose
     world::Entity pose;
     // Found below its parent rather than at or above it
     bool below{ false };
-    // The other Poses below its parent whose skeleton names the joint, after 'pose' in subtree order
+    // The other Poses below its parent whose skeleton names the joint (or socket), after 'pose' in subtree order
     std::vector<world::Entity> others;
     // Whether its parent's subtree holds a Pose at all
     bool posesBelow{ false };
 };
 
+// Whether 'skeleton' has what 'attachment' follows: the socket when it names one, else the joint
+auto follows(const assets::Skeleton& skeleton, const JointAttachment& attachment) -> bool
+{
+    if (!attachment.socket.empty())
+        return std::ranges::contains(skeleton.sockets, attachment.socket, &assets::Socket::name);
+    return std::ranges::contains(skeleton.joints, attachment.joint, &assets::Joint::name);
+}
+
 // The nearest Pose at or above the attachment's parent; failing that, the first in its parent's subtree, the
-// attachment's own subtree left out, whose built skeleton names the joint
-auto findAttachedPose(const world::Registry& registry, world::Entity attachment, std::string_view joint) -> AttachedPose
+// attachment's own subtree left out, whose built skeleton has the joint or socket that 'target' follows
+auto findAttachedPose(const world::Registry& registry, world::Entity attachment, const JointAttachment& target) -> AttachedPose
 {
     AttachedPose found;
     const auto parent = registry.parent(attachment);
@@ -173,7 +181,7 @@ auto findAttachedPose(const world::Registry& registry, world::Entity attachment,
             continue;
         found.posesBelow = true;
         const auto& skeleton = registry.get<Pose>(entity).builtFor;
-        if (!skeleton || !std::ranges::contains(skeleton->joints, joint, &assets::Joint::name))
+        if (!skeleton || !follows(*skeleton, target))
             continue;
         if (found.pose)
             found.others.push_back(entity);
@@ -191,7 +199,7 @@ auto attachedPose(const world::Registry& registry, world::Entity attachment) -> 
 {
     if (!registry.valid(attachment) || !registry.has<JointAttachment>(attachment))
         return {};
-    return findAttachedPose(registry, attachment, registry.get<JointAttachment>(attachment).joint).pose;
+    return findAttachedPose(registry, attachment, registry.get<JointAttachment>(attachment)).pose;
 }
 
 struct AnimationSystem::Impl
@@ -211,15 +219,17 @@ struct AnimationSystem::Impl
     bool begunInPlay{ false };
     // The channels warned about, by clip and target, so each warns once
     std::set<std::pair<const AnimationClip*, std::string>> warned;
-    // The JointAttachments warned about, by entity and joint, so each warns once
-    std::set<std::pair<entt::entity, std::string>> warnedAttachments;
-    // The JointAttachments warned about for more than one Pose below their parent naming their joint, likewise
-    std::set<std::pair<entt::entity, std::string>> warnedAmbiguous;
+    // The JointAttachments warned about, by entity, joint and socket, so each warns once
+    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAttachments;
+    // The JointAttachments warned about for more than one Pose below their parent naming their joint or socket, likewise
+    std::set<std::tuple<entt::entity, std::string, std::string>> warnedAmbiguous;
 
-    // A JointAttachment's Pose entity (attachedPose's rule), kept until the hierarchy, the Poses or its joint change
+    // A JointAttachment's Pose entity (attachedPose's rule), kept until the hierarchy, the Poses or its joint or socket
+    // change
     struct Attached
     {
         std::string joint;
+        std::string socket;
         std::uint64_t hierarchyVersion{ 0 };
         std::uint64_t poseVersion{ 0 };
         world::Entity pose;
@@ -380,41 +390,87 @@ struct AnimationSystem::Impl
         }
     }
 
+    // What the attachment follows, for a warning: its socket when it names one, else its joint
+    static auto followed(const JointAttachment& attachment) -> std::string
+    {
+        return attachment.socket.empty() ? std::format("the joint '{}'", attachment.joint) : std::format("the socket '{}'", attachment.socket);
+    }
+
     void warnOnce(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, std::string_view why)
     {
-        if (warnedAttachments.emplace(entity.id(), attachment.joint).second)
-            log::warn("AnimationSystem: the JointAttachment of '{}' to the joint '{}' {}; it stays where its Transform puts it", registry.get<Name>(entity).name, attachment.joint, why);
+        if (warnedAttachments.emplace(entity.id(), attachment.joint, attachment.socket).second)
+            log::warn("AnimationSystem: the JointAttachment of '{}' to {} {}; it stays where its Transform puts it", registry.get<Name>(entity).name, followed(attachment), why);
     }
 
     // The attachment's Pose entity by attachedPose's rule, searched again only once the hierarchy, the Poses or its joint
-    // changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still loads: then
-    // it searches again next update.
+    // or socket changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still
+    // loads: then it searches again next update.
     auto resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
     {
         auto& cached = attachments[entity.id()];
-        if (cached.hierarchyVersion == registry.hierarchyVersion() && cached.poseVersion == poseVersion && cached.joint == attachment.joint)
+        if (cached.hierarchyVersion == registry.hierarchyVersion() && cached.poseVersion == poseVersion && cached.joint == attachment.joint && cached.socket == attachment.socket)
             return cached;
 
-        const auto found = findAttachedPose(registry, entity, attachment.joint);
+        const auto found = findAttachedPose(registry, entity, attachment);
         const auto parent = registry.parent(entity);
         const bool waiting = !found.pose && parent && waitsForLoading(registry, parent);
         // The registry's hierarchy version is never 0 once an entity exists
-        cached = Attached{ .joint = attachment.joint, .hierarchyVersion = waiting ? 0 : registry.hierarchyVersion(), .poseVersion = poseVersion, .pose = found.pose, .below = found.below };
+        cached = Attached{ .joint = attachment.joint,
+            .socket = attachment.socket,
+            .hierarchyVersion = waiting ? 0 : registry.hierarchyVersion(),
+            .poseVersion = poseVersion,
+            .pose = found.pose,
+            .below = found.below };
         if (!found.pose && !waiting)
-            warnOnce(registry, entity, attachment, found.posesBelow ? "names no joint of a Pose below its parent" : "has no Pose at or above its parent, or below it");
-        if (!found.others.empty() && warnedAmbiguous.emplace(entity.id(), attachment.joint).second)
+            warnOnce(registry, entity, attachment, found.posesBelow ? "is in no Pose below its parent" : "has no Pose at or above its parent, or below it");
+        if (!found.others.empty() && warnedAmbiguous.emplace(entity.id(), attachment.joint, attachment.socket).second)
         {
             std::string others;
             for (const auto other : found.others)
                 others += std::format(", '{}'", registry.get<Name>(other).name);
-            log::warn("AnimationSystem: the JointAttachment of '{}' to the joint '{}' finds it in more than one Pose below its parent: on '{}'{}; it follows the first",
-                registry.get<Name>(entity).name, attachment.joint, registry.get<Name>(found.pose).name, others);
+            log::warn("AnimationSystem: the JointAttachment of '{}' to {} finds it in more than one Pose below its parent: on '{}'{}; it follows the first",
+                registry.get<Name>(entity).name, followed(attachment), registry.get<Name>(found.pose).name, others);
         }
         return cached;
     }
 
-    // Writes each JointAttachment's Transform: its joint's matrix times its offset, in its parent's space. Parents go
-    // before their children, so an attachment below another composes with the other's new Transform.
+    // The matrix of the joint 'attachment' follows in 'pose' times the socket's offset (identity without a socket),
+    // or none with a warning when the Pose's skeleton lacks the socket or the joint. A socket is looked up on every
+    // update, not cached: a skeleton has a handful, and an edit of a loaded skeleton's sockets shows on the next one.
+    auto followedMatrix(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment, world::Entity poseEntity)
+        -> std::optional<math::Float4x4>
+    {
+        const auto& pose = registry.get<Pose>(poseEntity);
+        const auto& skeleton = *pose.builtFor;
+        std::string_view joint = attachment.joint;
+        auto socketOffset = math::Float4x4::identity();
+        if (!attachment.socket.empty())
+        {
+            const auto socket = std::ranges::find(skeleton.sockets, attachment.socket, &assets::Socket::name);
+            if (socket == skeleton.sockets.end())
+            {
+                warnOnce(registry, entity, attachment, std::format("is no socket of the Pose on '{}'", registry.get<Name>(poseEntity).name));
+                return std::nullopt;
+            }
+            joint = socket->joint;
+            socketOffset = math::transformMatrix(socket->translation, socket->rotation, socket->scale);
+        }
+        const auto found = std::ranges::find(skeleton.joints, joint, &assets::Joint::name);
+        const auto index = static_cast<std::size_t>(found - skeleton.joints.begin());
+        if (found == skeleton.joints.end() || index >= pose.matrices.size())
+        {
+            const auto& poseName = registry.get<Name>(poseEntity).name;
+            warnOnce(registry, entity, attachment,
+                attachment.socket.empty() ? std::format("names no joint of the Pose on '{}'", poseName)
+                                          : std::format("sits on the joint '{}', which the Pose on '{}' has not", joint, poseName));
+            return std::nullopt;
+        }
+        return pose.matrices[index] * socketOffset;
+    }
+
+    // Writes each JointAttachment's Transform: its joint's matrix times its socket's offset times its own, in its
+    // parent's space. Parents go before their children, so an attachment below another composes with the other's new
+    // Transform.
     void attach(world::Registry& registry, bool edit)
     {
         // Attachments that are gone
@@ -442,21 +498,15 @@ struct AnimationSystem::Impl
             const bool below = resolved.below;
             if (!poseEntity || !registry.valid(poseEntity) || !registry.has<Pose>(poseEntity))
                 continue;
-            const auto& pose = registry.get<Pose>(poseEntity);
             // A skeleton still loading has no joints yet
-            if (!pose.builtFor)
+            if (!registry.get<Pose>(poseEntity).builtFor)
                 continue;
-            const auto& joints = pose.builtFor->joints;
-            const auto found = std::ranges::find(joints, attachment.joint, &assets::Joint::name);
-            const auto index = static_cast<std::size_t>(found - joints.begin());
-            if (found == joints.end() || index >= pose.matrices.size())
-            {
-                warnOnce(registry, entity, attachment, std::format("names no joint of the Pose on '{}'", registry.get<Name>(poseEntity).name));
+            const auto followed = followedMatrix(registry, entity, attachment, poseEntity);
+            if (!followed)
                 continue;
-            }
 
             const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
-            const auto inPose = pose.matrices[index] * offset;
+            const auto inPose = *followed * offset;
             const auto parent = registry.parent(entity);
             auto& transform = registry.get<Transform>(entity);
             const auto before = transform;
