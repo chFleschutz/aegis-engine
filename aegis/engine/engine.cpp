@@ -1146,7 +1146,8 @@ void Engine::updateCameraAspect(const std::vector<RenderView>& views)
 auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
     -> render_passes::FrameScene
 {
-    // A Sky whose environment is still pending lights the scene with the default one meanwhile
+    // A Sky that names no environment is drawn with the default one, and so is one whose environment is still pending
+    // meanwhile
     const auto defaultEnvironment = m_assets->defaultEnvironment();
     auto scene = aegis::extractFrameScene(shown, instances, m_clock.delta(), defaultEnvironment.get());
     // The views the graph renders, from the plan it was built with. A main view renders through the camera of the
