@@ -46,7 +46,8 @@ public:
     [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
         -> std::expected<void, render_graph::Error> override;
     /// @brief Takes the pipelines of the frame's draw batches it draws, both front faces of each, from the
-    ///        PipelineLibrary of createResources.
+    ///        PipelineLibrary of createResources, which creates a new one on a job (PipelineLibrary::startGraphics):
+    ///        its instances draw from the frame it is done.
     [[nodiscard]] auto prepare(const FrameScene& frameScene) -> std::expected<void, render_graph::Error> override;
     auto render(const RenderContext& context) -> void override;
 
@@ -56,7 +57,7 @@ public:
     [[nodiscard]] auto counts() const noexcept -> DrawCounts { return m_counts; }
 
 private:
-    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>;
+    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<std::optional<const rhi::Pipeline*>, render_graph::Error>;
 
     Technique m_technique;
     assets::MaterialType m_type;

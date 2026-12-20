@@ -527,8 +527,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 ### Persistence
 
 - **Layout:** `imgui.ini` goes in `<project>/.aegis/editor/imgui.ini` (per project, per machine, never
-  committed, the one ignored folder of [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), with the pinned drawer panels in its `[Aegis][Drawers]` section and the
-  folded side column in `[Aegis][Rail]`. A View → Reset Layout action rebuilds the default with `DockBuilder`.
+  committed, the one ignored folder of [`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), with the pinned drawer panels in its `[Aegis][Drawers]` section, the
+  folded side column in `[Aegis][Rail]` and the viewport's render size in `[Aegis][Viewport]`. The editor reads it in
+  `onStartup`, before the first frame, so the frame graph is built once for the viewport's view at that size (else at
+  the window's; `Viewport::firstView`), and a size of the panel's that differs settles before the view is resized
+  ([#1001]; `--editor-check-graph` checks it in every `game-<name>-editor*` test). A View → Reset Layout action rebuilds the default with `DockBuilder`.
 - **Preferences** (camera speed, snap values, the viewport icons' and stats' toggles, recent projects, UI scale, the autosave interval, the drawer's height, full viewport on play) go in the user config folder
   (`%APPDATA%/Aegis/editor.json`, `$XDG_CONFIG_HOME/aegis/editor.json`), as JSON through glaze in a
   `.cpp`. The Preferences window doesn't list the recent projects until something opens them (a welcome
@@ -689,6 +692,9 @@ tokens, not this structure.
   display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
   averaged over the last 50 frames (`FrameTimeHistory`, which the shell feeds every frame); each in a slot as wide as
   its widest usual value, in tabular digits, so nothing moves as they change.
+  Left of them, while asset requests are in flight (`AssetLibrary::jobsInFlight`, those held back included), a spinner
+  and "Loading N assets" ([#787]), its tooltip the count of Pending slots; nothing once the last one publishes. Loads
+  report no progress and aren't cancellable, so it has neither.
 - **Full viewport** ([#323]): F11, the menu bar's button left of the scene name (Lucide `maximize-2`) or View →
   Full Viewport give the viewport the whole window. The menu bar, the status bar and every panel are hidden, and the
   viewport keeps its toolbar, icons and gizmo. A small bar centered at its top holds Play, Pause and Step and the
@@ -919,6 +925,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#393]: https://github.com/chFleschutz/aegis-engine/issues/393
 [#419]: https://github.com/chFleschutz/aegis-engine/issues/419
 [#676]: https://github.com/chFleschutz/aegis-engine/issues/676
+[#787]: https://github.com/chFleschutz/aegis-engine/issues/787
 [#791]: https://github.com/chFleschutz/aegis-engine/issues/791
 [#792]: https://github.com/chFleschutz/aegis-engine/issues/792
 [#793]: https://github.com/chFleschutz/aegis-engine/issues/793
@@ -931,5 +938,6 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
 [#987]: https://github.com/chFleschutz/aegis-engine/issues/987
+[#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29

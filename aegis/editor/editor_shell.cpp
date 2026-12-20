@@ -98,6 +98,47 @@ struct TimingSlot
     std::string_view widest;
 };
 
+// The status bar's loading indicator, its right end at 'right': while asset requests are in flight
+// (AssetLibrary::jobsInFlight, those held back included), a spinner and "Loading N assets", a slim line apart from what
+// is right of it if 'apart'; its tooltip counts the Pending slots. Loads report no progress, so the spinner turns
+// without one. Returns its left end, 'right' when nothing loads.
+auto drawLoading(const AssetLibrary& assets, float right, bool apart) -> float
+{
+    const std::size_t loading = assets.jobsInFlight();
+    if (loading == 0)
+        return right;
+    const std::string label = std::format("Loading {} {}", loading, loading == 1 ? "asset" : "assets");
+    const TabularText tabular;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float fontSize = ImGui::GetFontSize();
+    const float top = ImGui::GetCursorScreenPos().y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    float x = right;
+    if (apart)
+    {
+        x -= gap + std::max(1.0f, std::round(theme::scale()));
+        drawBarLine(drawList, x, top);
+        x -= gap;
+    }
+    const float textWidth = tabular.width(label);
+    tabular.draw(x - textWidth, top, theme::packed(theme::textDim), label);
+
+    // A three-quarter ring that turns once a second, as tall as the text
+    const float left = x - textWidth - gap * 0.5f - fontSize;
+    const ImVec2 center{ left + fontSize * 0.5f, top + fontSize * 0.5f };
+    constexpr float turn = 2.0f * std::numbers::pi_v<float>;
+    const float start = static_cast<float>(std::fmod(ImGui::GetTime(), 1.0)) * turn;
+    drawList->PathArcTo(center, fontSize * 0.35f, start, start + turn * 0.75f);
+    drawList->PathStroke(theme::packed(theme::accent), ImDrawFlags_None, std::max(1.0f, std::round(1.5f * theme::scale())));
+
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2{ left, top }, ImVec2{ x, top + fontSize }))
+    {
+        const std::size_t pending = assets.pendingCount();
+        ImGui::SetTooltip("%s", std::format("{} asset {} pending", pending, pending == 1 ? "slot" : "slots").c_str());
+    }
+    return left;
+}
+
 // Tints the windows while a play session runs, so nobody mistakes the play world for the edit world. Returns how
 // many colors to pop.
 auto pushPlayTint() -> int
@@ -212,6 +253,8 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     m_foldOnFirstFrame = options->fold;
     if (options->checkStats)
         m_statisticsCheck = std::make_unique<StatisticsCheck>();
+    if (options->checkGraph)
+        m_graphBuilds = 0;
     m_editUi = options->editUi;
     if (!options->inspect.empty())
     {
@@ -233,8 +276,15 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
         else
             log::warn("The recent scenes are reset: {}", describe(loaded.error()));
     }
-    m_workspace.addSettingsHandler(); // Before the layout file is read, at the first frame
+    m_workspace.addSettingsHandler(); // Before the layout file is read
     ImGui::GetIO().IniFilename = m_layoutFile.empty() ? nullptr : m_layoutFile.c_str();
+    // Now rather than at the first frame (ImGui's NewFrame, which then skips it), for the viewport's size it keeps
+    if (!m_layoutFile.empty() && std::filesystem::exists(m_layoutFile))
+        ImGui::LoadIniSettingsFromDisk(m_layoutFile.c_str());
+    // The frame graph is built for the viewport's view before the first frame, so the first frame's reply, which names
+    // it, doesn't rebuild it; only its extent may still change, which resizes the view's textures alone.
+    const auto target = engine.targetExtent();
+    first.renderViews.push_back(m_viewport.firstView({ .width = target.x, .height = target.y }));
 
     // Likewise the preferences: a headless run neither reads nor changes them.
     if (!engine.headless())
@@ -283,6 +333,10 @@ void EditorShell::onShutdown()
                 : state == TexturePreview::State::Uninspectable ? "its format can't be previewed"
                                                                 : "the panel never showed it");
     }
+    if (m_graphBuilds == 1u)
+        log::info("Editor graph check passed: the frame graph was built once, before the first frame");
+    else if (m_graphBuilds)
+        log::error("Editor graph check failed: the frame graph was built {} times, not once before the first frame", *m_graphBuilds);
     savePreferencesIfChanged();
     // ImGui would save on destroying its context, after this shell (and the file name) are gone.
     if (!m_layoutFile.empty())
@@ -357,6 +411,8 @@ void EditorShell::onFrame(FrameContext& frame)
     updateWorlds(frame);
     if (m_statisticsCheck)
         m_statisticsCheck->onFrame(m_context, frame);
+    if (m_graphBuilds)
+        m_graphBuilds = frame.presentation.graphBuilds(); // This frame's follow of the views came before
     // --editor-play: the first frame shows edit mode; the next one clicks Play
     if (std::exchange(m_playAfterFirstFrame, false))
         m_clickPlay = true;
@@ -428,7 +484,7 @@ void EditorShell::drawUi(FrameContext& frame)
     if (!m_workspace.fullViewport())
     {
         m_workspace.drawRail();
-        drawStatusBar();
+        drawStatusBar(frame);
         drawStyleEditor();
     }
     m_palette.draw(frame);
@@ -493,6 +549,10 @@ auto EditorShell::currentScene() const -> std::optional<assets::AssetId>
 
 void EditorShell::pollAssets(FrameContext& frame)
 {
+    // The reloads run in the background; the last safe point published these
+    const auto published = frame.assets.takeReloaded();
+    applyReloaded(frame, published.resync, published.reloaded);
+
     // The walk of the folders runs on a worker, one at a time; the database takes it here once it is done
     const auto now = std::chrono::steady_clock::now();
     if (!frame.assets.rescanPending() && (m_context.takeRescanRequest() || now >= m_nextAssetPoll))
@@ -518,7 +578,12 @@ void EditorShell::pollAssets(FrameContext& frame)
         return;
     m_context.assetsChanged();
     const auto reloaded = frame.assets.reload(*changes);
-    if (reloaded.resync)
+    applyReloaded(frame, reloaded.resync, reloaded.reloaded);
+}
+
+void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded)
+{
+    if (resync)
     {
         // Static instances keep the mesh and material objects they read until their static set is read again
         for (auto* world : { m_context.editWorld(), m_playWorld })
@@ -527,8 +592,10 @@ void EditorShell::pollAssets(FrameContext& frame)
                 world->registry().invalidateStatic();
         }
     }
-    reloadMaterialDocuments(frame, reloaded.reloaded);
-    reloadUiDocuments(frame, reloaded.reloaded);
+    if (reloaded.empty())
+        return;
+    reloadMaterialDocuments(frame, reloaded);
+    reloadUiDocuments(frame, reloaded);
 }
 
 void EditorShell::reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials)
@@ -1117,7 +1184,7 @@ void EditorShell::restoreAutosave(const std::filesystem::path& file, FrameContex
     m_document.restored();
 }
 
-void EditorShell::drawStatusBar()
+void EditorShell::drawStatusBar(FrameContext& frame)
 {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float height = theme::statusBarHeight();
@@ -1145,10 +1212,12 @@ void EditorShell::drawStatusBar()
         ImGui::SameLine();
         const float left = ImGui::GetCursorPosX();
 
-        // The key hints centered between the selection and the timings, which keep their place as the numbers change
+        // The key hints centered between the selection and the loading indicator left of the timings, which keep their
+        // place as the numbers change
         const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
         const float timings = m_showTimings ? drawTimings(right) : right;
-        drawKeyHints(keyHints(), left, timings - ImGui::GetWindowPos().x);
+        const float loading = drawLoading(frame.assets, timings, m_showTimings);
+        drawKeyHints(keyHints(), left, loading - ImGui::GetWindowPos().x);
     }
     ImGui::End();
 }

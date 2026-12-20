@@ -203,19 +203,21 @@ TEST_SUITE("render_passes::PipelineKey")
 
 TEST_SUITE("render_passes::PipelineCache")
 {
+    using Created = std::expected<std::optional<int>, aegis::render_graph::Error>;
+
     TEST_CASE("creates a pipeline the first time its key is prepared and keeps it")
     {
         int created{ 0 };
-        PipelineCache<int> cache{ [&](const PipelineKey&) -> std::expected<int, aegis::render_graph::Error> { return ++created; } };
+        PipelineCache<int> cache{ [&](const PipelineKey&) -> Created { return ++created; } };
         const auto key = makeKey();
         auto mirrored = key;
         mirrored.frontFace = FrontFace::Clockwise;
 
         CHECK(cache.find(key) == nullptr);
-        REQUIRE(cache.prepare(key));
-        REQUIRE(cache.prepare(key));
-        REQUIRE(cache.prepare(mirrored));
-        REQUIRE(cache.prepare(key));
+        CHECK(cache.prepare(key) == true);
+        CHECK(cache.prepare(key) == true);
+        CHECK(cache.prepare(mirrored) == true);
+        CHECK(cache.prepare(key) == true);
 
         CHECK(created == 2);
         CHECK(cache.size() == 2);
@@ -227,7 +229,7 @@ TEST_SUITE("render_passes::PipelineCache")
     TEST_CASE("a failed creation returns its error, caches nothing and is tried again")
     {
         int attempts{ 0 };
-        PipelineCache<int> cache{ [&](const PipelineKey&) -> std::expected<int, aegis::render_graph::Error> {
+        PipelineCache<int> cache{ [&](const PipelineKey&) -> Created {
             if (++attempts == 1)
                 return aegis::render_graph::makeError(ErrorCode::Unsupported, "no shader");
             return 7;
@@ -239,8 +241,51 @@ TEST_SUITE("render_passes::PipelineCache")
         CHECK(failed.error().code == ErrorCode::Unsupported);
         CHECK(!cache.contains(key));
 
-        REQUIRE(cache.prepare(key));
+        CHECK(cache.prepare(key) == true);
         CHECK(attempts == 2);
         CHECK(*cache.find(key) == 7);
+    }
+
+    TEST_CASE("a pipeline in creation is not ready and is not found until a prepare finds it done")
+    {
+        // The library's creation of 'key' finishes after its third lookup: until then each prepare asks again.
+        int lookups{ 0 };
+        PipelineCache<int> cache{ [&](const PipelineKey&) -> Created {
+            if (++lookups < 3)
+                return std::nullopt;
+            return 5;
+        } };
+        const auto key = makeKey();
+
+        CHECK(cache.prepare(key) == false);
+        CHECK(cache.find(key) == nullptr);
+        CHECK(!cache.contains(key));
+        CHECK(cache.size() == 0);
+        CHECK(cache.prepare(key) == false);
+        CHECK(cache.find(key) == nullptr);
+
+        CHECK(cache.prepare(key) == true);
+        REQUIRE(cache.find(key) != nullptr);
+        CHECK(*cache.find(key) == 5);
+        // Ready now: no more lookups
+        CHECK(cache.prepare(key) == true);
+        CHECK(lookups == 3);
+    }
+
+    TEST_CASE("a lookup's null pipeline is an entry in creation")
+    {
+        const auto inCreation = aegis::render_passes::cacheEntry(static_cast<const aegis::rhi::Pipeline*>(nullptr));
+        REQUIRE(inCreation.has_value());
+        CHECK(!inCreation->has_value());
+
+        // Any address will do: the entry only carries it.
+        const auto* pipeline = reinterpret_cast<const aegis::rhi::Pipeline*>(alignof(aegis::rhi::Pipeline));
+        const auto ready = aegis::render_passes::cacheEntry(pipeline);
+        REQUIRE(ready.has_value());
+        CHECK(ready->value() == pipeline);
+
+        const auto failed = aegis::render_passes::cacheEntry(aegis::render_graph::makeError(ErrorCode::Unsupported, "no shader"));
+        REQUIRE(!failed.has_value());
+        CHECK(failed.error().code == ErrorCode::Unsupported);
     }
 }

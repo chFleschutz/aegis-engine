@@ -37,6 +37,12 @@ export namespace aegis::assets
 [[nodiscard]] auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& directory = {},
     std::string_view name = {}, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
 
+/// @brief The URIs of the external images of the glTF / GLB file 'path' (ModelImage::uri, as importGltf records them),
+///        without importing it: every image of a .gltf's JSON, or of a .glb's JSON chunk, that names a file; no buffer
+///        is read and no data URI decoded. An image only the parts the import leaves out use is listed too.
+/// @return ErrorCode::FileNotFound if 'path' cannot be read, ErrorCode::DecodeFailed if its JSON cannot be parsed.
+[[nodiscard]] auto gltfImages(const std::filesystem::path& path) -> std::expected<std::vector<std::string>, Error>;
+
 /// @brief Imports a Wavefront OBJ from a stream. All shapes become one mesh on the root, with the default
 ///        material (.mtl files are ignored). The v texture coordinate is flipped to a top-left origin.
 ///        Corners without a normal get flat normals.
@@ -49,4 +55,11 @@ export namespace aegis::assets
 /// @return ErrorCode::FileNotFound if 'path' does not exist, ErrorCode::UnsupportedFormat for another
 ///         extension, otherwise the errors of importGltf / importObj with the path added.
 [[nodiscard]] auto importModel(const std::filesystem::path& path, core::JobSystem* jobs = nullptr) -> std::expected<ModelData, Error>;
+
+/// @brief The URIs of the external images of the .gltf / .glb / .obj file 'path' (by extension, case-insensitive), as
+///        importModel would give them in ModelData::images, without importing it (gltfImages). An .obj has none: its
+///        import reads no .mtl.
+/// @return ErrorCode::FileNotFound if 'path' does not exist, ErrorCode::UnsupportedFormat for another extension,
+///         otherwise the errors of gltfImages.
+[[nodiscard]] auto modelImages(const std::filesystem::path& path) -> std::expected<std::vector<std::string>, Error>;
 }

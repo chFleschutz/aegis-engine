@@ -58,6 +58,14 @@ public:
     /// @brief The view the world renders through: the editor camera (in the game view, the world's main camera) at the
     ///        settled panel size; none until the panel has a size.
     [[nodiscard]] auto renderView() const -> std::optional<RenderView>;
+    /// @brief The view the frame graph is first built for (the shell's first reply), before the panel has a size: at
+    ///        the size the layout file kept, else at 'fallback' (the window's). renderView gives it at that size until
+    ///        the panel's size settles at another (SettledExtent::start): in the first frames the panel's size is not yet
+    ///        the docked layout's.
+    [[nodiscard]] auto firstView(PixelSize fallback) -> RenderView;
+    /// @brief The render size as the layout file keeps it ("[Aegis][Viewport]", SettledExtent::settingsLine).
+    [[nodiscard]] auto settingsLine() const -> std::string { return m_extent.settingsLine(); }
+    void readSettingsLine(std::string_view line) { m_extent.readSettingsLine(line); }
     /// @brief Whether the viewport takes the mouse and keyboard: it is hovered, or the camera is being dragged.
     [[nodiscard]] auto capturesInput() const -> bool { return m_hovered || cameraDragged(); }
     /// @brief Whether the game gets the input: the game view has focus.
@@ -131,6 +139,8 @@ private:
     };
 
     [[nodiscard]] auto aspect() const -> float;
+    // The view renderView gives at 'extent'.
+    [[nodiscard]] auto viewAt(PixelSize extent) const -> RenderView;
     // Whether snapping is in effect: the snap button's state, inverted while Ctrl is held.
     [[nodiscard]] auto snapping() const -> bool;
     void placeCamera(world::World& world);

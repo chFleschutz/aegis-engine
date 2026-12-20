@@ -63,4 +63,45 @@ TEST_SUITE("editor::SettledExtent")
         CHECK_FALSE(extent.current());
         CHECK(extent.update(large) == large);
     }
+
+    TEST_CASE("a started size stays until another settles")
+    {
+        SettledExtent extent;
+        extent.start(large);
+        CHECK(extent.current() == large);
+        CHECK(extent.update(small) == large); // The first panel size, before the layout docks it
+        CHECK(extent.update(large) == large);
+        for (std::uint32_t frame = 1; frame < SettledExtent::settleFrames; ++frame)
+            CHECK(extent.update(small) == large);
+        CHECK(extent.update(small) == small);
+    }
+
+    TEST_CASE("keeps the current size in the layout file, else the saved one")
+    {
+        SettledExtent none;
+        CHECK(none.settingsLine() == "Extent=");
+
+        SettledExtent current;
+        current.update(PixelSize{ 1558, 1024 });
+        CHECK(current.settingsLine() == "Extent=1558,1024");
+
+        SettledExtent read;
+        read.readSettingsLine(current.settingsLine());
+        CHECK(read.saved() == PixelSize{ 1558, 1024 });
+        CHECK_FALSE(read.current()); // Saved, not applied
+        CHECK(read.settingsLine() == "Extent=1558,1024");
+        read.update(small);
+        CHECK(read.settingsLine() == "Extent=640,480");
+    }
+
+    TEST_CASE("ignores a settings line that isn't a size")
+    {
+        SettledExtent extent;
+        for (const auto* line : { "", "Extent=", "Extent=640", "Extent=0,480", "Extent=640,x", "Extent=640,480,1", "Folded=1", "Extent=-640,480" })
+        {
+            CAPTURE(line);
+            extent.readSettingsLine(line);
+            CHECK_FALSE(extent.saved());
+        }
+    }
 }

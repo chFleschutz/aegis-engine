@@ -69,6 +69,10 @@ public:
     /// @brief The import of the model file 'entry' (a `.gltf`, `.glb` or `.obj`), its parts imported on 'jobs' (null:
     ///        on the calling thread).
     [[nodiscard]] virtual auto loadModel(const AssetEntry& entry, core::JobSystem* jobs) const -> std::expected<ModelLoad, Error> = 0;
+    /// @brief The URIs of the external images of the model file 'entry' (ModelImage::uri, as loadModel gives them in
+    ///        ModelData::images), without importing it: what a model's request requests with it. Cheap enough for the
+    ///        main thread: it reads no buffer or mesh.
+    [[nodiscard]] virtual auto modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error> = 0;
     /// @brief The texture of the image file 'entry' (a texture or an environment file) with 'import'.
     [[nodiscard]] virtual auto loadTexture(const AssetEntry& entry, const TextureImport& import) const -> std::expected<TextureLoad, Error> = 0;
     /// @brief The texture of an image embedded in a model, 'encoded' its encoded bytes (ModelImage::encoded) and

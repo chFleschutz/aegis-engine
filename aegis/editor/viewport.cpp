@@ -156,11 +156,23 @@ auto Viewport::renderView() const -> std::optional<RenderView>
     const auto extent = m_extent.current();
     if (!extent)
         return std::nullopt;
+    return viewAt(*extent);
+}
+
+auto Viewport::firstView(PixelSize fallback) -> RenderView
+{
+    m_extent.start(m_extent.saved().value_or(fallback));
+    return viewAt(*m_extent.current());
+}
+
+auto Viewport::viewAt(PixelSize extent) const -> RenderView
+{
     if (m_gameView)
-        return RenderView{ .camera = std::nullopt, .extent = rhi::Extent2D{ extent->width, extent->height } };
+        return RenderView{ .camera = std::nullopt, .extent = rhi::Extent2D{ extent.width, extent.height } };
+    const float aspect = static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u));
     return RenderView{
-        .camera = RenderView::Camera{ .view = m_camera.view(), .projection = m_camera.projection(aspect()), .position = m_camera.position() },
-        .extent = rhi::Extent2D{ extent->width, extent->height },
+        .camera = RenderView::Camera{ .view = m_camera.view(), .projection = m_camera.projection(aspect), .position = m_camera.position() },
+        .extent = rhi::Extent2D{ extent.width, extent.height },
     };
 }
 

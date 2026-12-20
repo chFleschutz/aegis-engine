@@ -233,6 +233,8 @@ void Workspace::addSettingsHandler()
         const std::string_view section{ name };
         if (section == "Drawers")
             return &workspace->m_drawers;
+        if (section == "Viewport")
+            return &workspace->m_viewport;
         return section == "Rail" ? &workspace->m_rail : nullptr;
     };
     handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* self, void* entry, const char* line) {
@@ -241,11 +243,14 @@ void Workspace::addSettingsHandler()
             workspace->m_drawers.readSettingsLine(line);
         else if (entry == &workspace->m_rail)
             workspace->m_rail.readSettingsLine(line);
+        else if (entry == &workspace->m_viewport)
+            workspace->m_viewport.readSettingsLine(line);
     };
     handler.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* self, ImGuiTextBuffer* buffer) {
         const auto* workspace = static_cast<const Workspace*>(self->UserData);
         buffer->appendf("[Aegis][Drawers]\n%s\n\n", workspace->m_drawers.settingsLine().c_str());
         buffer->appendf("[Aegis][Rail]\n%s\n\n", workspace->m_rail.settingsLine().c_str());
+        buffer->appendf("[Aegis][Viewport]\n%s\n\n", workspace->m_viewport.settingsLine().c_str());
     };
     ImGui::AddSettingsHandler(&handler);
 }

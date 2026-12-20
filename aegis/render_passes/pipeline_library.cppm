@@ -3,6 +3,7 @@ import std;
 import :ibl;
 import :shader;
 import aegis.assets;
+import aegis.core;
 import aegis.render_graph;
 import aegis.rhi;
 
@@ -18,10 +19,16 @@ export namespace aegis::render_passes
 ///        pass to ask names it. A sampler's key is its rhi::Sampler::Desc without the name (detail::samplerKey), and
 ///        the library frees its samplers when it goes. The library binds to the device of its first lookup; every later
 ///        one passes the same.
+///
+///        startGraphics creates a pipeline on a job instead (rhi::Device::startPipeline), which the frames' lookups of a
+///        draw batch's pipeline use: a frame that asks for a new one draws without it until its creation is done
+///        (docs/adr/0020-pipelines-compile-on-jobs.md). The library holds the creations in flight and waits for them
+///        when it goes, so it must go before the job system and the device.
 class PipelineLibrary
 {
 public:
-    PipelineLibrary();
+    /// @param jobs Where startGraphics creates pipelines; null: at once, as graphics does.
+    explicit PipelineLibrary(core::JobSystem* jobs = nullptr);
     PipelineLibrary(const PipelineLibrary&) = delete;
     PipelineLibrary(PipelineLibrary&&) = delete;
     ~PipelineLibrary();
@@ -38,6 +45,22 @@ public:
     /// @return Valid while the library lives.
     [[nodiscard]] auto graphics(rhi::Device& device, const rhi::Pipeline::GraphicsDesc& desc,
         std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, render_graph::Error>;
+
+    /// @brief graphics, but a pipeline it lacks is created on a job: the first call starts its creation and returns
+    ///        null, as does every call until a later one finds the creation done and returns the pipeline. With no job
+    ///        system, or while waitForCreations(true) is set, it creates at once and waits as graphics does.
+    /// @return Null while the pipeline is in creation, else valid while the library lives; a failed creation's error
+    ///         once, after which the next call starts it again.
+    [[nodiscard]] auto startGraphics(rhi::Device& device, const rhi::Pipeline::GraphicsDesc& desc,
+        std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, render_graph::Error>;
+
+    /// @brief While set, startGraphics waits for the creation it starts or finds in flight, so the frame that prepares
+    ///        draws every batch: what Engine::waitForAssets asks of the next frame.
+    auto setWaitForCreations(bool wait) noexcept -> void { m_waitForCreations = wait; }
+
+    /// @brief Returns once every creation in flight is done; startGraphics takes them. Before the device's pipeline
+    ///        cache is saved, so it holds them.
+    auto waitForCreations() const -> void;
 
     /// @brief The usual case: a vertex and a fragment stage of 'shaderPath', "vertexMain" and "fragmentMain".
     [[nodiscard]] auto graphics(rhi::Device& device, std::string_view shaderPath, const rhi::Pipeline::GraphicsDesc& desc)
@@ -65,8 +88,12 @@ public:
 private:
     auto bind(rhi::Device& device) -> void;
 
+    core::JobSystem* m_jobs;
+    bool m_waitForCreations{ false };
     rhi::Device* m_device{ nullptr };
-    std::unordered_map<std::string, rhi::Pipeline> m_pipelines;     // By key; nodes keep their address
+    std::unordered_map<std::string, rhi::Pipeline> m_pipelines; // By key; nodes keep their address
+    // By key, startGraphics's, until it takes them; after m_pipelines, so they go first, waiting for their jobs
+    std::unordered_map<std::string, rhi::PendingPipeline> m_creations;
     std::unordered_map<std::string, rhi::SamplerHandle> m_samplers; // By key; freed by the destructor
     std::optional<Ibl> m_ibl;
     std::shared_ptr<assets::Texture> m_brdfLut;

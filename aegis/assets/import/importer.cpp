@@ -15,6 +15,11 @@ public:
         return assets::importModel(source, jobs);
     }
 
+    [[nodiscard]] auto modelImages(const std::filesystem::path& source) const -> std::expected<std::vector<std::string>, Error> override
+    {
+        return assets::modelImages(source);
+    }
+
     [[nodiscard]] auto importTexture(std::span<const std::byte> encoded, const TextureImport& import, const ImageData* decoded) const
         -> std::expected<TextureData, Error> override
     {
