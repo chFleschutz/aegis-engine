@@ -1,3 +1,16 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <doctest/doctest.h>
 
 import std;
@@ -5,6 +18,37 @@ import aegis.core;
 
 using aegis::core::JobHandle;
 using aegis::core::JobSystem;
+
+namespace
+{
+// The calling thread's OS priority, larger meaning it gets a core first: Windows' priority level, Linux's nice negated
+auto threadPriority() -> int
+{
+#ifdef _WIN32
+    return GetThreadPriority(GetCurrentThread());
+#else
+    return -getpriority(PRIO_PROCESS, static_cast<id_t>(gettid()));
+#endif
+}
+
+// The priority of the worker that runs a job of 'jobs', polled for, never waited for: a wait could run it on this thread.
+// Polls with a sleep and gives up after 30 s: on Windows a lowered worker gets no core while normal threads take them all.
+auto priorityOfAJob(JobSystem& jobs) -> int
+{
+    std::atomic<int> priority{ 0 };
+    std::atomic<std::thread::id> runner;
+    const auto handle = jobs.submit([&] {
+        priority = threadPriority();
+        runner = std::this_thread::get_id();
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 30 };
+    while (!handle.done() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+    REQUIRE_MESSAGE(handle.done(), "no worker ran the job within 30 s");
+    REQUIRE(runner.load() != std::this_thread::get_id());
+    return priority.load();
+}
+}
 
 TEST_SUITE("core::JobSystem")
 {
@@ -43,6 +87,23 @@ TEST_SUITE("core::JobSystem")
         CHECK(runner != std::thread::id{});
     }
 
+    TEST_CASE("a job of a system that lowers its priority runs below the thread that created it, which keeps its own")
+    {
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2, .lowerPriority = true } };
+        const auto worker = priorityOfAJob(jobs);
+        CHECK(worker < creator);
+        CHECK(threadPriority() == creator);
+    }
+
+    TEST_CASE("a job of a system that keeps its priority runs at the priority of the thread that created it")
+    {
+        // Windows starts a thread at normal priority, the test's own
+        const auto creator = threadPriority();
+        JobSystem jobs{ { .threads = 2 } };
+        CHECK(priorityOfAJob(jobs) == creator);
+    }
+
     TEST_CASE("done becomes true without a wait")
     {
         JobSystem jobs{ { .threads = 1 } };
@@ -59,9 +120,9 @@ TEST_SUITE("core::JobSystem")
         CHECK(handle.done());
     }
 
-    TEST_CASE("wait runs jobs on the waiting thread")
+    TEST_CASE("a wait on a job no worker started runs only that job, on the waiting thread")
     {
-        // One worker, held by a job that waits for a job only the waiting thread can run
+        // One worker, held until the end, so the queued jobs run only where a wait runs them
         JobSystem jobs{ { .threads = 1 } };
         std::atomic<bool> started{ false };
         std::atomic<bool> release{ false };
@@ -74,15 +135,99 @@ TEST_SUITE("core::JobSystem")
             std::this_thread::yield();
 
         std::thread::id runner;
-        const auto handle = jobs.submit([&] {
-            runner = std::this_thread::get_id();
-            release = true;
-        });
+        const auto handle = jobs.submit([&] { runner = std::this_thread::get_id(); });
+        // Queued after the awaited job: enkiTS's own WaitforTask would run these first (the queue's front)
+        std::vector<JobHandle> others;
+        for (int i = 0; i < 4; ++i)
+            others.push_back(jobs.submit([] {}));
+
         jobs.wait(handle);
-        jobs.wait(blocker);
         CHECK(handle.done());
-        CHECK(blocker.done());
         CHECK(runner == std::this_thread::get_id());
+        CHECK(std::ranges::none_of(others, [](const JobHandle& other) { return other.done(); }));
+
+        release = true;
+        for (const auto& other : others)
+            jobs.wait(other);
+        jobs.wait(blocker);
+        CHECK(blocker.done());
+    }
+
+    TEST_CASE("a job the waiting thread ran runs once, though its worker still gets it")
+    {
+        std::atomic<int> runs{ 0 };
+        {
+            JobSystem jobs{ { .threads = 1 } };
+            std::atomic<bool> started{ false };
+            std::atomic<bool> release{ false };
+            const auto blocker = jobs.submit([&] {
+                started = true;
+                while (!release.load())
+                    std::this_thread::yield();
+            });
+            while (!started.load())
+                std::this_thread::yield();
+            const auto handle = jobs.submit([&] { ++runs; });
+            jobs.wait(handle);
+            CHECK(runs.load() == 1);
+            release = true;
+            jobs.wait(blocker);
+        } // Destroying the system waits until the worker had the claimed job too
+        CHECK(runs.load() == 1);
+    }
+
+    TEST_CASE("a wait on a job a worker runs runs no other job meanwhile")
+    {
+        JobSystem jobs{ { .threads = 1 } };
+        std::atomic<bool> started{ false };
+        std::atomic<bool> finished{ false };
+        const auto running = jobs.submit([&] {
+            started = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+            finished = true;
+        });
+        while (!started.load())
+            std::this_thread::yield();
+
+        // The only worker is busy: only the waiting thread could run this one before the awaited job finished
+        std::atomic<bool> ranEarly{ false };
+        const auto other = jobs.submit([&] { ranEarly = !finished.load(); });
+
+        jobs.wait(running);
+        CHECK(running.done());
+        jobs.wait(other);
+        CHECK_FALSE(ranEarly.load());
+    }
+
+    TEST_CASE("a thread that waits for a parallelFor runs no submitted job meanwhile")
+    {
+        // The only worker takes part of the loop and submits a job while it still runs its part: the calling thread,
+        // done with its own calls, waits for the worker's instead of running that job
+        JobSystem jobs{ { .threads = 1 } };
+        const auto caller = std::this_thread::get_id();
+        std::atomic<bool> submitted{ false };
+        std::atomic<bool> loopDone{ false };
+        std::atomic<bool> ranInLoop{ false };
+        JobHandle job;
+        jobs.parallelFor(16, [&](std::uint32_t) {
+            if (std::this_thread::get_id() == caller)
+            {
+                // Holds the calling thread's part until the worker took one, however late it is scheduled
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while (!submitted.load() && std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::yield();
+            }
+            else if (!submitted.exchange(true))
+            {
+                job = jobs.submit([&] { ranInLoop = std::this_thread::get_id() == caller && !loopDone.load(); });
+                std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        });
+        loopDone = true;
+        REQUIRE(submitted.load());
+        jobs.wait(job);
+        CHECK_FALSE(ranInLoop.load());
     }
 
     TEST_CASE("a dropped handle's job still runs, and destroying the system waits for it")

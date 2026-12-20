@@ -120,6 +120,56 @@ auto utf8(const std::filesystem::path& path) -> std::string
     return { reinterpret_cast<const char*>(text.data()), text.size() };
 }
 
+/// @brief The start of a glTF file for fastgltf, which parses its JSON and never needs its buffers' bytes: all of a
+///        .gltf, a .glb's header and JSON chunk. Reads past them (a .glb's binary chunk, which fastgltf reads into the
+///        memory a BufferMapCallback gives) read nothing.
+class GltfJsonGetter final : public fastgltf::GltfDataGetter
+{
+public:
+    GltfJsonGetter(std::vector<std::byte> bytes, std::size_t fileSize) :
+        m_bytes{ std::move(bytes) },
+        m_size{ m_bytes.size() },
+        m_fileSize{ fileSize }
+    {
+    }
+
+    void read(void* ptr, std::size_t count) override
+    {
+        if (m_index < m_size)
+            std::memcpy(ptr, m_bytes.data() + m_index, std::min(count, m_size - m_index));
+        m_index += count;
+    }
+
+    [[nodiscard]] auto read(std::size_t count, std::size_t padding) -> fastgltf::span<std::byte> override
+    {
+        // Only the JSON is read this way, which lies within the bytes; the padding may hold anything
+        if (m_bytes.size() < m_index + count + padding)
+            m_bytes.resize(m_index + count + padding);
+        const auto start = std::min(m_index, m_size);
+        m_index += count;
+        return fastgltf::span<std::byte>{ m_bytes.data() + start, std::min(count, m_size - start) };
+    }
+
+    void reset() override { m_index = 0; }
+    [[nodiscard]] auto bytesRead() -> std::size_t override { return m_index; }
+    [[nodiscard]] auto totalSize() -> std::size_t override { return m_fileSize; }
+
+private:
+    std::vector<std::byte> m_bytes; // The bytes read from the file, then the padding of the last read
+    std::size_t m_size;             // How many of them the file holds
+    std::size_t m_fileSize;
+    std::size_t m_index{ 0 };
+};
+
+/// @brief 'count' bytes of 'file' from 'offset' on; none if it holds fewer.
+auto readBytes(std::ifstream& file, std::size_t offset, std::size_t count) -> std::optional<std::vector<std::byte>>
+{
+    std::vector<std::byte> bytes(count);
+    if (!file.seekg(static_cast<std::streamoff>(offset)) || !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count)))
+        return std::nullopt;
+    return bytes;
+}
+
 /// @brief Reads the buffers 'gltf' keeps in files into memory, as fastgltf's Options::LoadExternalBuffers would,
 ///        and returns their URIs, which fastgltf would forget (the import cache hashes these files).
 auto loadExternalBuffers(fastgltf::Asset& gltf, const std::filesystem::path& directory, std::string_view name)
@@ -1127,5 +1177,61 @@ auto importGltf(std::span<const std::byte> bytes, const std::filesystem::path& d
     if (!externalBuffers)
         return std::unexpected{ std::move(externalBuffers.error()) };
     return GltfImport{ asset.get(), name, std::move(*externalBuffers), jobs }.run();
+}
+
+auto gltfImages(const std::filesystem::path& path) -> std::expected<std::vector<std::string>, Error>
+{
+    std::error_code error;
+    const auto fileSize = static_cast<std::size_t>(std::filesystem::file_size(path, error));
+    std::ifstream file{ path, std::ios::binary };
+    if (error || !file)
+        return makeError(ErrorCode::FileNotFound, std::format("Cannot read the glTF '{}'", path.string()));
+
+    // A .glb's header (magic, version, length) and its JSON chunk's (length, type) come first: only the JSON chunk
+    // and the header of the chunk after it are read, which is where fastgltf looks for the binary chunk
+    constexpr std::size_t glbStart{ 20 };
+    constexpr std::uint32_t glbMagic{ 0x46546C67 }; // "glTF"
+    auto head = readBytes(file, 0, std::min(fileSize, glbStart));
+    if (!head)
+        return makeError(ErrorCode::FileNotFound, std::format("Cannot read the glTF '{}'", path.string()));
+    std::uint32_t magic{ 0 };
+    std::uint32_t jsonLength{ 0 };
+    if (head->size() == glbStart)
+    {
+        std::memcpy(&magic, head->data(), sizeof(magic));
+        std::memcpy(&jsonLength, head->data() + 12, sizeof(jsonLength));
+    }
+    const auto count = magic == glbMagic ? std::min(fileSize, glbStart + std::size_t{ jsonLength } + 8) : fileSize;
+    auto bytes = readBytes(file, 0, count);
+    if (!bytes)
+        return makeError(ErrorCode::FileNotFound, std::format("Cannot read the glTF '{}'", path.string()));
+
+    // No buffer's bytes are needed: a binary chunk goes to memory nothing reads (the getter writes none of it), and a
+    // data URI is not decoded. This holds as long as fastgltf fills mapped memory only through the getter's read and
+    // the decode callback (fastgltf.cpp, loadGltfBinary and decodeDataUri): check both when updating it, since the
+    // memory handed out is one byte
+    fastgltf::Parser parser;
+    parser.setBufferAllocationCallback([](std::uint64_t, void*) {
+        static std::byte unused{};
+        return fastgltf::BufferInfo{ .mappedMemory = &unused, .customId = 0 };
+    });
+    parser.setBase64DecodeCallback([](std::string_view, std::uint8_t*, std::size_t, std::size_t, void*) {});
+    GltfJsonGetter data{ std::move(*bytes), fileSize };
+    const auto directory = path.parent_path().empty() ? std::filesystem::path{ "." } : path.parent_path();
+    auto asset = parser.loadGltf(data, directory, fastgltf::Options::None, fastgltf::Category::Images);
+    if (asset.error() != fastgltf::Error::None)
+    {
+        return makeError(ErrorCode::DecodeFailed,
+            std::format("Failed to parse glTF '{}': {}", path.string(), fastgltf::getErrorMessage(asset.error())));
+    }
+
+    // As importImage records them
+    std::vector<std::string> uris;
+    for (const auto& image : asset->images)
+    {
+        if (const auto* uri = std::get_if<fastgltf::sources::URI>(&image.data))
+            uris.push_back(utf8(uri->uri.fspath()));
+    }
+    return uris;
 }
 }

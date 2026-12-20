@@ -168,6 +168,7 @@ Device::Device(
 
 Device::~Device()
 {
+    assert(m_pipelinesInCreation == 0 && "A PendingPipeline outlives its device: its job may still create the pipeline");
     waitIdle();
 }
 
@@ -407,6 +408,13 @@ auto Device::createPipeline(const Pipeline::GraphicsDesc& desc) const -> std::ex
 {
     m_pipelineCreated = true;
     return Pipeline::create(*this, m_pipelineCache, desc);
+}
+
+auto Device::startPipeline(core::JobSystem* jobs, const Pipeline::GraphicsDesc& desc) const -> PendingPipeline
+{
+    m_mainThread.assertSameThread();
+    m_pipelineCreated = true;
+    return PendingPipeline::start(*this, jobs, m_pipelineCache, desc);
 }
 
 auto Device::createQueryPool(const QueryPool::Desc& desc) const -> std::expected<QueryPool, Error>

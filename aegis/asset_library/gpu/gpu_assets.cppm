@@ -9,9 +9,21 @@ import aegis.rhi;
 // so what imports it (a game) does not import aegis.rhi; the engine, which holds the device, registers these.
 export namespace aegis
 {
-/// @brief Makes an environment from its equirectangular texture: the cube and its lighting maps, baked on the GPU
-///        (render_passes::Ibl, in the render passes this module doesn't link). The message says why it failed.
-using EnvironmentBaker = std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>(const assets::Texture& equirect)>;
+/// @brief An environment's bake on the GPU, as an EnvironmentBaker started it (render_passes::PendingBake behind it):
+///        the library polls it and publishes the environment once the GPU is done, so the CPU doesn't wait for it. The
+///        functions share the bake, and the last of them to go waits for the GPU if it is not done. Main thread only.
+struct EnvironmentBake
+{
+    /// @brief Whether the GPU finished the bake, without waiting.
+    std::function<bool()> done;
+    /// @brief The environment, once the bake is done (it waits for it otherwise), or why it failed. Once.
+    std::function<std::expected<std::shared_ptr<assets::Environment>, std::string>()> take;
+};
+
+/// @brief Starts the bake of an environment from its equirectangular texture: the cube and its lighting maps, on the
+///        GPU (render_passes::Ibl, in the render passes this module doesn't link), submitted without waiting. The bake
+///        holds 'equirect' until it is taken. The message says why it could not start.
+using EnvironmentBaker = std::function<std::expected<EnvironmentBake, std::string>(std::shared_ptr<const assets::Texture> equirect)>;
 
 /// @brief What the GPU assets of a library are created from.
 struct GpuAssetsDesc

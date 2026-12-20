@@ -40,6 +40,12 @@ struct TempRoot
         std::ofstream{ file.string() + ".meta", std::ios::binary } << writeSidecar(sidecar);
     }
 
+    // Replaces the contents of a source added with add.
+    void write(const std::string& relative, std::string_view text) const
+    {
+        std::ofstream{ path / relative, std::ios::binary } << text;
+    }
+
     [[nodiscard]] auto scan() const -> std::unique_ptr<ProjectStore>
     {
         auto store = ProjectStore::open({ .scan = { .roots = { { path } } }, .importer = &assets::importer() });
@@ -161,6 +167,46 @@ TEST_SUITE("assets::resolveExternalImages")
         const LogCapture log;
         resolveExternalImages(*store, entryOf(*store, "models/Helmet.gltf"), model);
         CHECK_FALSE(model.images[0].texture.valid());
+        CHECK(log.warnings.empty());
+    }
+}
+
+TEST_SUITE("assets::externalTextures")
+{
+    TEST_CASE("gives the texture assets a model file's images name, each once, without importing it")
+    {
+        TempRoot root;
+        const AssetId albedo{ 10 }, normal{ 11 };
+        root.add("models/helmet/Helmet.gltf", AssetId{ 1 }, "model");
+        root.add("models/helmet/albedo.png", albedo, "texture", true);
+        root.add("textures/normal.png", normal, "texture", false);
+        // Its buffer does not exist, so an import would fail
+        root.write("models/helmet/Helmet.gltf", R"json({ "asset": { "version": "2.0" },
+  "buffers": [ { "byteLength": 4, "uri": "missing.bin" } ],
+  "images": [ { "uri": "../../textures/normal.png" }, { "uri": "albedo.png" }, { "uri": "./albedo.png" } ] })json");
+        const auto store = root.scan();
+
+        const LogCapture log;
+        CHECK(externalTextures(*store, entryOf(*store, "models/helmet/Helmet.gltf")) == std::vector{ normal, albedo });
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("leaves out, silently, an image without a texture asset and a file it cannot read")
+    {
+        TempRoot root;
+        const AssetId albedo{ 10 };
+        root.add("models/Helmet.gltf", AssetId{ 1 }, "model");
+        root.add("models/Broken.gltf", AssetId{ 2 }, "model");
+        root.add("models/albedo.png", albedo, "texture", true);
+        root.add("models/scene.gltf", AssetId{ 3 }, "model");
+        root.write("models/Helmet.gltf", R"json({ "asset": { "version": "2.0" },
+  "images": [ { "uri": "missing.png" }, { "uri": "scene.gltf" }, { "uri": "../../outside.png" }, { "uri": "albedo.png" } ] })json");
+        root.write("models/Broken.gltf", "this is not glTF");
+        const auto store = root.scan();
+
+        const LogCapture log;
+        CHECK(externalTextures(*store, entryOf(*store, "models/Helmet.gltf")) == std::vector{ albedo });
+        CHECK(externalTextures(*store, entryOf(*store, "models/Broken.gltf")).empty());
         CHECK(log.warnings.empty());
     }
 }

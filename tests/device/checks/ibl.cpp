@@ -1,6 +1,7 @@
 module aegis.test;
 
 import std;
+import aegis.assets;
 import aegis.paths;
 import aegis.render_graph;
 import aegis.render_passes;
@@ -63,9 +64,55 @@ auto Harness::verifyIbl() -> std::expected<void, std::string>
     if (!(red > 0.0f && red < 1000.0f))
         return std::unexpected{ std::format("Irradiance at face 0's center is {}, want a positive radiance", red) };
 
-    std::println("IBL verified: environment cube, irradiance, prefiltered map and BRDF LUT from an HDR "
-                 "(LUT ({:.3f}, {:.3f}), irradiance red {:.3f})",
+    if (auto baked = verifyIblBake(*ibl, **environment); !baked)
+        return baked;
+
+    std::println("IBL verified: environment cube, irradiance, prefiltered map and BRDF LUT from an HDR, and the same maps "
+                 "from one bake (LUT ({:.3f}, {:.3f}), irradiance red {:.3f})",
         scale, bias, red);
+    return {};
+}
+
+// Ibl::bake records the steps of cubeFromEquirectangular and environmentFrom into one submit that the CPU doesn't wait
+// for: once done, its maps are those of the steps submitted one by one ('expected'), mip 0 of every face.
+auto Harness::verifyIblBake(render_passes::Ibl& ibl, const assets::Environment& expected) -> std::expected<void, std::string>
+{
+    using render_passes::Ibl;
+    auto equirect = loadEquirectangular(*m_device, paths::projectContent(paths::project()) / "environments/KloppenheimSky.hdr");
+    if (!equirect)
+        return std::unexpected{ std::format("IBL bake: {}", equirect.error()) };
+    auto bake = ibl.bake(std::move(*equirect));
+    if (!bake)
+        return std::unexpected{ std::format("IBL bake: {}", describe(bake.error())) };
+    if (!bake->wait() || !bake->done())
+        return std::unexpected{ "IBL bake: the wait for it failed, or it is not done after it" };
+    auto baked = bake->take();
+    if (!baked)
+        return std::unexpected{ std::format("IBL bake: {}", describe(baked.error())) };
+    if (bake->take())
+        return std::unexpected{ "IBL bake: a second take gave an environment" };
+
+    const std::array maps{
+        std::tuple{ (*baked)->skybox, expected.skybox, std::uint32_t{ 512 }, "environment cube" },
+        std::tuple{ (*baked)->irradiance, expected.irradiance, Ibl::irradianceSize, "irradiance map" },
+        std::tuple{ (*baked)->prefiltered, expected.prefiltered, Ibl::prefilteredSize, "prefiltered map" },
+    };
+    for (const auto& [texture, reference, size, what] : maps)
+    {
+        auto texels = readRgba16f(texture->image(), size, 6);
+        if (!texels)
+            return std::unexpected{ texels.error() };
+        auto read = readRgba16f(reference->image(), size, 6);
+        if (!read)
+            return std::unexpected{ read.error() };
+        // Exact: the same shaders on the same input. A NaN differs from itself, so a broken map fails too
+        const auto mismatch = std::ranges::mismatch(*texels, *read);
+        if (mismatch.in1 != texels->end())
+        {
+            return std::unexpected{ std::format("IBL bake: the baked {} differs from the one submitted step by step at float {} ({} vs {})",
+                what, mismatch.in1 - texels->begin(), *mismatch.in1, *mismatch.in2) };
+        }
+    }
     return {};
 }
 
