@@ -2,6 +2,7 @@ aegis_add_test(
     render_passes
     SOURCES
         auto_exposure.test.cpp
+        color_grading.test.cpp
         debug_lines.test.cpp
         default_graph.test.cpp
         draw_order.test.cpp
@@ -23,6 +24,7 @@ aegis_add_test(
         aegis-render-passes
         aegis-render-passes-scene
         aegis-assets
+        aegis-core
         aegis-math
         aegis-reflect
         aegis-rhi

@@ -415,7 +415,13 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(PostProcessConstants, exposureImage) == 28);
         CHECK(offsetof(PostProcessConstants, autoExposure) == 32);
         CHECK(offsetof(PostProcessConstants, viewChannel) == 36);
-        CHECK(sizeof(PostProcessConstants) == 40);
+        CHECK(offsetof(PostProcessConstants, whiteBalance) == 40); // float3x3, 36 bytes in the scalar layout
+        CHECK(offsetof(PostProcessConstants, contrast) == 76);
+        CHECK(offsetof(PostProcessConstants, saturation) == 80);
+        CHECK(offsetof(PostProcessConstants, vignetteIntensity) == 84);
+        CHECK(offsetof(PostProcessConstants, vignetteSmoothness) == 88);
+        CHECK(offsetof(PostProcessConstants, grading) == 92);
+        CHECK(sizeof(PostProcessConstants) == 96);
     }
 
     TEST_CASE("the auto exposure constants match auto_exposure/*.slang")

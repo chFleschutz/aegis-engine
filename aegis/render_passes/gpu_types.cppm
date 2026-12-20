@@ -76,6 +76,18 @@ enum class LightingViewMode : std::int32_t
     Normal = 8,         // The world-space normal as normal * 0.5 + 0.5
 };
 
+/// @brief post_process.slang's GRADE_* bits: the color grading steps PostProcessConstants::grading runs, each only while
+///        its settings differ from their neutral values (colorGradingSteps), so a frame without grading stays as it was.
+enum class ColorGradingSteps : std::uint32_t
+{
+    None = 0,
+    WhiteBalance = 1 << 0, // The white balance and the color filter: PostProcessConstants::whiteBalance
+    Contrast = 1 << 1,
+    Saturation = 1 << 2,
+    Vignette = 1 << 3,
+};
+AEGIS_FLAGS(ColorGradingSteps)
+
 /// @brief indirect_draw.slang's GEOMETRY_* bits: GpuDrivenGeometryConstants::flags.
 enum class GeometryFlags : std::uint32_t
 {
@@ -451,6 +463,13 @@ struct PostProcessConstants
     rhi::StorageImageDescriptor exposureImage; // "Exposure" (texel 0, 0) instead of 'exposure', if autoExposure
     std::uint32_t autoExposure;
     std::uint32_t viewChannel; // 1: 'color' holds a lighting view mode's channel, written without bloom, exposure or tone mapping
+    // Color grading, after exposure and before tone mapping: the steps in 'grading' only
+    math::Float3x3 whiteBalance = math::Float3x3::identity(); // whiteBalance() with the color filter folded in
+    float contrast;
+    float saturation;
+    float vignetteIntensity;
+    float vignetteSmoothness;
+    ColorGradingSteps grading;
 };
 
 /// @brief auto_exposure/clear.slang
