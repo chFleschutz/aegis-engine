@@ -18,6 +18,6 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
 #else
     constexpr bool shipped = false;
 #endif
-    return launchGame(game, argc, argv, configuredProject, importer, { .overview = std::format("Runs {}.", game.name), .shipped = shipped });
+    return launchGame(game, argc, argv, configuredProject, importer, { .overview = std::format("Runs {}.", game.name), .pak = !shipped, .shipped = shipped });
 }
 }
