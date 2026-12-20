@@ -258,6 +258,52 @@ TEST_SUITE("serialize::ui_document")
         CHECK(loadedBar->focusMode() == FocusMode::None);
     }
 
+    TEST_CASE("round-trips a document holding a ScrollContainer")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& scroll = tree.root().emplaceChild<aegis::ui::ScrollContainer>();
+        scroll.setName("List");
+        scroll.setId(ControlId{ 2 });
+        scroll.setHorizontalScrollMode(aegis::ui::ScrollMode::Disabled);
+        scroll.setVerticalScrollMode(aegis::ui::ScrollMode::ShowAlways);
+        scroll.setFollowFocus(false);
+        auto& items = scroll.emplaceChild<Column>();
+        items.setName("Items");
+        items.setId(ControlId{ 3 });
+        scroll.setScrollOffset({ 0.0f, 40.0f });
+        tree.layout({ 800.0f, 600.0f });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xbb);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("horizontalScrollMode": "Disabled")"));
+        CHECK(text.contains(R"("verticalScrollMode": "ShowAlways")"));
+        CHECK(text.contains(R"("followFocus": false)"));
+        // The scroll offset is run-time state: no field
+        CHECK_FALSE(text.contains("scrollOffset"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedScroll = loaded->find<aegis::ui::ScrollContainer>("List");
+        REQUIRE(loadedScroll != nullptr);
+        CHECK(loadedScroll->horizontalScrollMode() == aegis::ui::ScrollMode::Disabled);
+        CHECK(loadedScroll->verticalScrollMode() == aegis::ui::ScrollMode::ShowAlways);
+        CHECK_FALSE(loadedScroll->followFocus());
+        CHECK(loadedScroll->scrollOffset() == aegis::math::Float2{});
+        CHECK(loadedScroll->clipChildren());
+        CHECK(loadedScroll->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        // Its bars are no controls: the one child is the Column
+        REQUIRE(loadedScroll->children().size() == 1);
+        CHECK(loaded->find<Column>("List/Items") == loadedScroll->children()[0].get());
+    }
+
     TEST_CASE("reads a document that leaves out fields and children")
     {
         TypeRegistry types;

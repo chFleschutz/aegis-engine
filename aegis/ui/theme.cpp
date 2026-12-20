@@ -189,6 +189,15 @@ auto makeDefaultTheme() -> Theme
     sliderNormal.constants["grabberSize"] = 16.0f;
     slider.properties[ControlState::Hover].styleBoxes["grabber"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }, 8.0f, outline, 0.0f);
     slider.properties[ControlState::Disabled].styleBoxes["grabber"] = flat(disabledText, 8.0f, outline, 0.0f);
+
+    // Every scroll bar, whichever control it is on (ScrollBar::themeType)
+    ThemeProperties& scrollBar = theme.entries["ScrollBar"].properties[ControlState::Normal];
+    scrollBar.styleBoxes["scroll"] = flat(panel, 4.0f, math::Float4{}, 0.0f);
+    scrollBar.styleBoxes["grabber"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 0.25f }, 4.0f, math::Float4{}, 0.0f);
+    scrollBar.styleBoxes["grabberHighlight"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 0.4f }, 4.0f, math::Float4{}, 0.0f);
+    scrollBar.styleBoxes["grabberPressed"] = flat(accent, 4.0f, math::Float4{}, 0.0f);
+    scrollBar.constants["scrollBarWidth"] = 8.0f;
+    scrollBar.constants["scrollStep"] = 48.0f;
     return theme;
 }
 

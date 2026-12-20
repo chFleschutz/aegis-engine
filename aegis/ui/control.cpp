@@ -136,6 +136,11 @@ void Control::pasted(std::string_view text, InputResponse& response)
     static_cast<void>(response);
 }
 
+void Control::descendantFocused(const Control& control)
+{
+    static_cast<void>(control);
+}
+
 void Control::emit(InputResponse& response, ControlEventKind kind, float value) const
 {
     response.events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });

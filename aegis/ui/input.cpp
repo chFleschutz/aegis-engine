@@ -171,8 +171,11 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
         if (focused)
             focused->m_focused = false;
         focused = control;
-        if (focused)
-            focused->m_focused = true;
+        if (!focused)
+            return;
+        focused->m_focused = true;
+        for (Control* ancestor = focused->parent(); ancestor; ancestor = ancestor->parent())
+            ancestor->descendantFocused(*focused);
     };
     auto endPress = [&pressed] {
         if (pressed)

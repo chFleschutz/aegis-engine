@@ -30,6 +30,8 @@ target_sources(
                 interactive.cppm
                 label.cppm
                 registration.cppm
+                scroll_bar.cppm
+                scroll_container.cppm
                 text_layout.cppm
                 theme.cppm
     PRIVATE
@@ -44,6 +46,8 @@ target_sources(
         interactive.cpp
         label.cpp
         registration.cpp
+        scroll_bar.cpp
+        scroll_container.cpp
         text_layout.cpp
         theme.cpp
 )

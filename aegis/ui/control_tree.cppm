@@ -152,7 +152,8 @@ public:
     //  - The wheel: its steps go to the hit target, then up its ancestors until one scrolls (Control::wheelMoved). Over
     //    no hit target they go nowhere.
     //  - The keyboard: Tab moves the focus to the next visible, enabled control of focus mode All in tree order,
-    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. The focused control
+    //    Shift+Tab to the previous one, wrapping around; with no focus, to the first or the last. A control that takes
+    //    the focus by Tab or by a press is told to its ancestors (Control::descendantFocused). The focused control
     //    then gets the typed and the pasted text when it takes text (Control::textEntered, Control::pasted), and the
     //    keys it reads (Control::keyPressed), in InputKey's order. Escape drops the focus of a control that takes text,
     //    modal or not, and is consumed; otherwise it adds a Cancel event for the root while the tree is modal, and in a

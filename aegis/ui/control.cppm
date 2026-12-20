@@ -315,6 +315,10 @@ protected:
     virtual void textEntered(std::string_view text, InputResponse& response);
     // `text` (UTF-8, never empty) was pasted from the clipboard while the control has the focus and takesText().
     virtual void pasted(std::string_view text, InputResponse& response);
+    // The focus moved to `control`, one below this control, by Tab or by a press: each of its ancestors is told, from
+    // the nearest outwards, disabled ones too (a ScrollContainer then scrolls it into view). ControlTree::setFocus
+    // tells no one.
+    virtual void descendantFocused(const Control& control);
 
     // Adds an event of `kind` from this control to `response`, with `value` or, for the text kinds, `text`.
     void emit(InputResponse& response, ControlEventKind kind, float value = 0.0f) const;

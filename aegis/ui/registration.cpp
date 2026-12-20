@@ -122,7 +122,18 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
         slider->property("step", [](const Slider& s) { return s.step(); }, [](Slider& s, float value) { s.setStep(value); }, { .min = 0.0, .tooltip = "The steps the value snaps to from the minimum, and what the arrow keys move it by; 0 for none" });
         slider->property("value", [](const Slider& s) { return s.value(); }, [](Slider& s, float value) { s.setValue(value); }, { .tooltip = "The value, between the minimum and the maximum" });
     }
-    return finished(slider);
+    if (auto done = finished(slider); !done)
+        return done;
+
+    auto scroll = registerControl<ScrollContainer>(types, "ScrollContainer");
+    if (scroll)
+    {
+        const char* modeTooltip = "Disabled lays the children out to its size; Auto shows a bar while the content overflows; ShowAlways always shows one; ShowNever scrolls with no bar";
+        scroll->property("horizontalScrollMode", [](const ScrollContainer& s) { return s.horizontalScrollMode(); }, [](ScrollContainer& s, ScrollMode value) { s.setHorizontalScrollMode(value); }, { .tooltip = modeTooltip });
+        scroll->property("verticalScrollMode", [](const ScrollContainer& s) { return s.verticalScrollMode(); }, [](ScrollContainer& s, ScrollMode value) { s.setVerticalScrollMode(value); }, { .tooltip = modeTooltip });
+        scroll->property("followFocus", [](const ScrollContainer& s) { return s.followFocus(); }, [](ScrollContainer& s, bool value) { s.setFollowFocus(value); }, { .tooltip = "Scrolls to a control below it that takes the focus" });
+    }
+    return finished(scroll);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>
