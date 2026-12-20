@@ -43,8 +43,9 @@ func luminance(float3 color) -> float
 // 'color' graded by push's steps; 'pixel' and 'size' place the vignette
 func grade(float3 color, uint2 pixel, uint2 size) -> float3
 {
+    // A saturated color can leave the white balance below 0 in a channel, which tone mapping and gamma can't take
     if ((push.grading & GRADE_WHITE_BALANCE) != 0)
-        color = mul(push.whiteBalance, color);
+        color = max(mul(push.whiteBalance, color), float3(0.0));
     if ((push.grading & GRADE_CONTRAST) != 0)
     {
         // Each channel's distance from middle grey in stops, scaled; black stays black unless contrast is 0
