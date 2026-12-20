@@ -390,7 +390,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Undo stack:** commands with `apply` / `revert` on a `World`, merged by key (same entity, type and
   field, within one interaction), with a saved marker. The dirty flag is "position != saved". It is
   pure and tested on a device-less world ([#165]). Edit → Undo and Redo name the edit they would take
-  ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]).
+  ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
+  is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
+  console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
 - **Hierarchy:** rows come from `Parent` / `Children` / `Siblings`, walked iteratively (as today),
   with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
   rejecting cycles (`Registry::isInSubtree`). F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
@@ -923,6 +925,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
+[#893]: https://github.com/chFleschutz/aegis-engine/issues/893
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940

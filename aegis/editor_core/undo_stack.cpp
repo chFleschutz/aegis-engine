@@ -215,6 +215,35 @@ auto UndoStack::redo() -> std::span<const Edit>
     return m_entries[m_applied++].edits;
 }
 
+void UndoStack::sealAll()
+{
+    // An entry below the top can still be open: record does not seal the one it pushes past
+    for (auto& entry : m_entries)
+    {
+        for (auto& edit : entry.edits)
+            setOpen(edit, false);
+    }
+    m_groupRecorded = false;
+    m_groupContinues = false;
+}
+
+void UndoStack::dropUndoSide()
+{
+    m_entries.erase(m_entries.begin(), m_entries.begin() + static_cast<std::ptrdiff_t>(m_applied));
+    if (m_saved)
+        m_saved = *m_saved >= m_applied ? std::optional{ *m_saved - m_applied } : std::nullopt;
+    m_applied = 0;
+    sealAll();
+}
+
+void UndoStack::dropRedoSide()
+{
+    m_entries.resize(m_applied);
+    if (m_saved && *m_saved > m_applied)
+        m_saved.reset();
+    sealAll();
+}
+
 void UndoStack::markSaved()
 {
     seal();
