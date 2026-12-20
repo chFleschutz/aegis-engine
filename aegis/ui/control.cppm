@@ -27,9 +27,12 @@ struct ControlId
 // What a control event says happened.
 enum class ControlEventKind : std::uint8_t
 {
-    Pressed,      // A Button was pressed
-    ValueChanged, // A CheckBox was toggled or a Slider moved
-    Cancel,       // Escape, for the tree's root, while the tree is modal
+    Pressed,       // A Button was pressed
+    ValueChanged,  // A CheckBox was toggled or a Slider moved
+    Cancel,        // Escape, for the tree's root, while the tree is modal
+    TextChanged,   // A text field's text was edited
+    TextSubmitted, // A text field's text was confirmed
+    ItemActivated, // An item of a list was activated
 };
 
 // Something a control did in response to input, for the game (the glossary's Control event): what
@@ -38,9 +41,22 @@ struct ControlEvent
 {
     ControlId control;
     ControlEventKind kind{ ControlEventKind::Pressed };
-    // ValueChanged: the new value, a Slider's, or 1 for a checked CheckBox and 0 for an unchecked one. 0 otherwise.
+    // ValueChanged: the new value, a Slider's, or 1 for a checked CheckBox and 0 for an unchecked one. ItemActivated:
+    // the item's index. 0 otherwise.
     float value{ 0.0f };
+    // TextChanged and TextSubmitted: the control's text, UTF-8. Empty otherwise.
+    std::string text;
     friend constexpr auto operator==(const ControlEvent&, const ControlEvent&) -> bool = default;
+};
+
+// What the controls answer one frame's input with: every input hook ControlTree::handleInput calls adds to the same
+// one.
+struct InputResponse
+{
+    // The control events the input caused, in the order it happened (see Control::emit).
+    std::vector<ControlEvent> events;
+    // Text a control hands to the clipboard (Copy, Cut); the last one set in a frame is the host's to write.
+    std::optional<std::string> clipboard;
 };
 
 // The usual anchors, for Control::setAnchors. A preset sets the anchors only; the offsets stay.
@@ -120,6 +136,14 @@ public:
     // Whether the control places its children itself (a container), so their anchors and offsets are ignored: a rule
     // of its control type. No by default; Row, Column, Grid, Margin and Center say yes.
     [[nodiscard]] virtual auto placesChildren() const -> bool { return false; }
+
+    // The keys the control reacts to while it has the focus: the ones keyPressed gets, and the ones the tree then
+    // keeps from the game (InputResult::keysConsumed). Tab and Escape are the tree's and never among them. None by
+    // default; a BaseButton reads Enter and Space, a Slider Left and Right.
+    [[nodiscard]] virtual auto keysRead() const -> InputKey { return InputKey::None; }
+    // Whether the control takes typed text while it has the focus (a text field): it then gets textEntered and
+    // pasted, and every key is the UI's (InputResult::textFocus). No by default.
+    [[nodiscard]] virtual auto takesText() const -> bool { return false; }
 
     // The input state ControlTree::handleInput left: the pointer is over the control (the topmost hit target, or the
     // one held down); the primary button went down on it and is held, wherever the pointer is now; it has the focus.
@@ -251,21 +275,36 @@ protected:
     virtual void placeChildren(float scale);
 
     // What ControlTree::handleInput calls on an enabled control, which adds the control events the input causes to
-    // `events` (see emit). Positions are in pixels, the space of rect(). The defaults do nothing.
+    // `response` (see emit) and sets its clipboard text to hand one to the host. Positions are in pixels, the space of
+    // rect(). The defaults do nothing.
     //
-    // The primary button went down over the control, the topmost hit target.
-    virtual void pointerPressed(math::Float2 position, std::vector<ControlEvent>& events);
+    // The primary button went down over the control, the topmost hit target. `clicks` is 1, or 2 for a double click, 3
+    // for a triple click and so on: a press counts on from the last one when that was on this control, at most 0.4
+    // seconds earlier (InputFrame::time) and at most 4 pixels away.
+    virtual void pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response);
     // The pointer is at `position` while the press that began on the control is held: every frame until it ends, the
     // first and the last included, wherever the pointer is.
-    virtual void pointerDragged(math::Float2 position, std::vector<ControlEvent>& events);
+    virtual void pointerDragged(math::Float2 position, InputResponse& response);
     // The primary button went up, ending the press; `over` says whether the pointer is over the control. A press that
     // ends otherwise (the cursor leaves the tree, the control becomes invisible or disabled) calls nothing.
-    virtual void pointerReleased(bool over, std::vector<ControlEvent>& events);
-    // `key` (Enter, Space, Left or Right) went down while the control has the focus.
-    virtual void keyPressed(InputKey key, std::vector<ControlEvent>& events);
+    virtual void pointerReleased(bool over, InputResponse& response);
+    // The pointer is at `position` over the control, the hovered one, with no press held: every such frame, whether
+    // the pointer moved or not.
+    virtual void pointerMoved(math::Float2 position);
+    // The wheel turned by `steps` (InputFrame::wheel) with the cursor over the control or over a control below it in
+    // the tree; whether the control scrolled. The hit target under the cursor is asked first, then each of its
+    // ancestors until one says yes; a disabled one is passed over.
+    virtual auto wheelMoved(math::Float2 steps) -> bool;
+    // `key`, one of keysRead(), went down while the control has the focus.
+    virtual void keyPressed(InputKey key, InputResponse& response);
+    // `text` (UTF-8, never empty) was typed while the control has the focus and takesText().
+    virtual void textEntered(std::string_view text, InputResponse& response);
+    // `text` (UTF-8, never empty) was pasted from the clipboard while the control has the focus and takesText().
+    virtual void pasted(std::string_view text, InputResponse& response);
 
-    // Adds an event of `kind` from this control to `events`.
-    void emit(std::vector<ControlEvent>& events, ControlEventKind kind, float value = 0.0f) const;
+    // Adds an event of `kind` from this control to `response`, with `value` or, for the text kinds, `text`.
+    void emit(InputResponse& response, ControlEventKind kind, float value = 0.0f) const;
+    void emit(InputResponse& response, ControlEventKind kind, std::string text) const;
 
     // Sets `child`'s rectangle to `rect`, for placeChildren.
     static void setChildRect(Control& child, const Rect& rect) { child.m_rect = rect; }

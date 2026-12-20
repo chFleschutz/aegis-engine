@@ -66,8 +66,9 @@ auto treeCursor(std::optional<math::Float2> cursor, const ui::ControlTree& tree,
     return position;
 }
 
-// The world event of 'event', which a control of the canvas 'canvas' caused
-auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event) -> CanvasEvent
+// The world event of 'event', which a control of the canvas 'canvas' caused; none for a kind that has no world event
+// yet (the text and item kinds, which no control of the engine's emits)
+auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event) -> std::optional<CanvasEvent>
 {
     const auto* control = canvas.tree->find(event.control);
     auto path = control ? controlPath(*control) : std::string{};
@@ -77,6 +78,9 @@ auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event)
     case ui::ControlEventKind::ValueChanged:
         return ControlValueChanged{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .value = event.value };
     case ui::ControlEventKind::Cancel: return CanvasCancelled{ .canvas = canvas.entity };
+    case ui::ControlEventKind::TextChanged:
+    case ui::ControlEventKind::TextSubmitted:
+    case ui::ControlEventKind::ItemActivated: return std::nullopt;
     }
     std::unreachable();
 }
@@ -159,7 +163,10 @@ auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::Inp
         result.keyboardConsumed = result.keyboardConsumed || handled.keyboardConsumed;
         result.keysConsumed |= handled.keysConsumed;
         for (const auto& event : handled.events)
-            result.events.push_back(canvasEvent(*canvas, event));
+        {
+            if (auto mapped = canvasEvent(*canvas, event))
+                result.events.push_back(std::move(*mapped));
+        }
     }
     return result;
 }

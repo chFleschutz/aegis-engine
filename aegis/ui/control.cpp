@@ -85,33 +85,62 @@ void Control::clearInputState()
         child->clearInputState();
 }
 
-void Control::pointerPressed(math::Float2 position, std::vector<ControlEvent>& events)
+void Control::pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response)
 {
     static_cast<void>(position);
-    static_cast<void>(events);
+    static_cast<void>(clicks);
+    static_cast<void>(response);
 }
 
-void Control::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
+void Control::pointerDragged(math::Float2 position, InputResponse& response)
 {
     static_cast<void>(position);
-    static_cast<void>(events);
+    static_cast<void>(response);
 }
 
-void Control::pointerReleased(bool over, std::vector<ControlEvent>& events)
+void Control::pointerReleased(bool over, InputResponse& response)
 {
     static_cast<void>(over);
-    static_cast<void>(events);
+    static_cast<void>(response);
 }
 
-void Control::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void Control::pointerMoved(math::Float2 position)
+{
+    static_cast<void>(position);
+}
+
+auto Control::wheelMoved(math::Float2 steps) -> bool
+{
+    static_cast<void>(steps);
+    return false;
+}
+
+void Control::keyPressed(InputKey key, InputResponse& response)
 {
     static_cast<void>(key);
-    static_cast<void>(events);
+    static_cast<void>(response);
 }
 
-void Control::emit(std::vector<ControlEvent>& events, ControlEventKind kind, float value) const
+void Control::textEntered(std::string_view text, InputResponse& response)
 {
-    events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });
+    static_cast<void>(text);
+    static_cast<void>(response);
+}
+
+void Control::pasted(std::string_view text, InputResponse& response)
+{
+    static_cast<void>(text);
+    static_cast<void>(response);
+}
+
+void Control::emit(InputResponse& response, ControlEventKind kind, float value) const
+{
+    response.events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });
+}
+
+void Control::emit(InputResponse& response, ControlEventKind kind, std::string text) const
+{
+    response.events.push_back(ControlEvent{ .control = m_id, .kind = kind, .text = std::move(text) });
 }
 
 void Control::placeChildren(float scale)

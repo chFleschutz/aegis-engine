@@ -20,15 +20,18 @@ public:
     [[nodiscard]] auto text() const -> const std::string& { return m_text; }
     void setText(std::string text) { m_text = std::move(text); }
 
+    // Enter and Space
+    [[nodiscard]] auto keysRead() const -> InputKey override { return InputKey::Enter | InputKey::Space; }
+
 protected:
     BaseButton();
     explicit BaseButton(std::string text);
 
-    void pointerReleased(bool over, std::vector<ControlEvent>& events) override;
-    void keyPressed(InputKey key, std::vector<ControlEvent>& events) override;
+    void pointerReleased(bool over, InputResponse& response) override;
+    void keyPressed(InputKey key, InputResponse& response) override;
 
     // What a press does: a Button emits Pressed, a CheckBox toggles.
-    virtual void activate(std::vector<ControlEvent>& events) = 0;
+    virtual void activate(InputResponse& response) = 0;
 
     // The style box for the control's state (normal, hover, pressed or disabled; focus is drawn on top); null for none.
     [[nodiscard]] auto stateStyleBox() const -> const StyleBox*;
@@ -63,7 +66,7 @@ public:
 protected:
     // The text's size, inside the `normal` style box's content margins
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void activate(std::vector<ControlEvent>& events) override;
+    void activate(InputResponse& response) override;
 };
 
 // A check box with text: a press flips whether it is checked and emits ValueChanged (1 checked, 0 not). It draws its
@@ -86,7 +89,7 @@ public:
 
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void activate(std::vector<ControlEvent>& events) override;
+    void activate(InputResponse& response) override;
 
 private:
     // The check square's side and the gap after it, in UI units
@@ -124,14 +127,16 @@ public:
     [[nodiscard]] auto ratio() const -> float;
 
     [[nodiscard]] auto themeType() const -> std::string_view override { return "Slider"; }
+    // Left and Right
+    [[nodiscard]] auto keysRead() const -> InputKey override { return InputKey::Left | InputKey::Right; }
     void draw(DrawList& list) const override;
 
 protected:
     // The grabber's size high and two grabbers wide
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void pointerPressed(math::Float2 position, std::vector<ControlEvent>& events) override;
-    void pointerDragged(math::Float2 position, std::vector<ControlEvent>& events) override;
-    void keyPressed(InputKey key, std::vector<ControlEvent>& events) override;
+    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response) override;
+    void pointerDragged(math::Float2 position, InputResponse& response) override;
+    void keyPressed(InputKey key, InputResponse& response) override;
     // Keeps the layout's scale, which turns the grabber's size into pixels for input
     void placeChildren(float scale) override;
 
@@ -142,7 +147,7 @@ private:
     [[nodiscard]] auto grabberX() const -> float;
     [[nodiscard]] auto valueAt(float x) const -> float;
     // Snaps and clamps `value`, stores it, and emits ValueChanged when it changed
-    void change(float value, std::vector<ControlEvent>& events);
+    void change(float value, InputResponse& response);
 
     float m_value{ 0.0f };
     float m_minimum{ 0.0f };

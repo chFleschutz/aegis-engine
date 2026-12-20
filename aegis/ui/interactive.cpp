@@ -102,21 +102,21 @@ auto Button::contentMinimumSize() const -> math::Float2
     return textSize() + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
-void BaseButton::pointerReleased(bool over, std::vector<ControlEvent>& events)
+void BaseButton::pointerReleased(bool over, InputResponse& response)
 {
     if (over)
-        activate(events);
+        activate(response);
 }
 
-void BaseButton::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void BaseButton::keyPressed(InputKey key, InputResponse& response)
 {
     if (key == InputKey::Enter || key == InputKey::Space)
-        activate(events);
+        activate(response);
 }
 
-void Button::activate(std::vector<ControlEvent>& events)
+void Button::activate(InputResponse& response)
 {
-    emit(events, ControlEventKind::Pressed);
+    emit(response, ControlEventKind::Pressed);
 }
 
 auto CheckBox::checkSize() const -> float
@@ -153,10 +153,10 @@ auto CheckBox::contentMinimumSize() const -> math::Float2
     return content + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
-void CheckBox::activate(std::vector<ControlEvent>& events)
+void CheckBox::activate(InputResponse& response)
 {
     m_checked = !m_checked;
-    emit(events, ControlEventKind::ValueChanged, m_checked ? 1.0f : 0.0f);
+    emit(response, ControlEventKind::ValueChanged, m_checked ? 1.0f : 0.0f);
 }
 
 Slider::Slider()
@@ -194,7 +194,7 @@ auto Slider::valueAt(float x) const -> float
     return m_minimum + t * (m_maximum - m_minimum);
 }
 
-void Slider::change(float value, std::vector<ControlEvent>& events)
+void Slider::change(float value, InputResponse& response)
 {
     if (m_step > 0.0f)
         value = m_minimum + std::round((value - m_minimum) / m_step) * m_step;
@@ -202,35 +202,36 @@ void Slider::change(float value, std::vector<ControlEvent>& events)
     if (value == m_value)
         return;
     m_value = value;
-    emit(events, ControlEventKind::ValueChanged, value);
+    emit(response, ControlEventKind::ValueChanged, value);
 }
 
-void Slider::pointerPressed(math::Float2 position, std::vector<ControlEvent>& events)
+void Slider::pointerPressed(math::Float2 position, std::uint32_t clicks, InputResponse& response)
 {
+    static_cast<void>(clicks);
     const float center = grabberX();
     const bool onGrabber = std::abs(position.x - center) <= grabberSize() * m_scale * 0.5f;
     m_grabOffset = onGrabber ? position.x - center : 0.0f;
     m_dragX = position.x;
     if (!onGrabber)
-        change(valueAt(position.x), events);
+        change(valueAt(position.x), response);
 }
 
-void Slider::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
+void Slider::pointerDragged(math::Float2 position, InputResponse& response)
 {
     // Only a move changes the value: taking the grabber and holding it still keeps a value off the steps as it is
     if (position.x == m_dragX)
         return;
     m_dragX = position.x;
-    change(valueAt(position.x - m_grabOffset), events);
+    change(valueAt(position.x - m_grabOffset), response);
 }
 
-void Slider::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void Slider::keyPressed(InputKey key, InputResponse& response)
 {
     const float step = m_step > 0.0f ? m_step : (m_maximum - m_minimum) / 20.0f;
     if (key == InputKey::Left)
-        change(m_value - step, events);
+        change(m_value - step, response);
     else if (key == InputKey::Right)
-        change(m_value + step, events);
+        change(m_value + step, response);
 }
 
 void Slider::placeChildren(float scale)
