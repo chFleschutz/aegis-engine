@@ -249,8 +249,8 @@ unless the shell renders another.
   ("–" when it had no camera; the panel lists every view's drawn, culled and occluded instances). Every overlay is an
   ImGui item, so a click on one neither picks nor starts a camera drag; they scale with `theme::scale()`, stay in full viewport and are hidden in play.
 - **Show menu** ([#940]): the tool buttons' eye opens it, lit while any entry is on; its checkboxes are kept in the
-  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on) and Camera frusta (on), the last two
-  each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
+  preferences. Icons (on), Grid (on), Culling bounds (off), Light ranges (on), Camera frusta (on) and
+  Post-process volumes (on, [#987]), the last three each for the selection (the default) or for all. Every shape but the icons is a depth-tested line in the world
   (`render_passes::DebugLinePass`, [#935], one per view, which `EditorShell::buildGraph` adds): dimmed where the scene hides
   it and drawn under the game's canvases. `Viewport::drawShapes` refills the lines every frame, after the panels
   drew; there are none in the game view (play) or in UI mode.
@@ -265,6 +265,9 @@ unless the shell renders another.
     arrow (every directional light's, though the renderer lights only the world's first). A range of 0 draws nothing.
   - *Camera frusta:* the near plane and the edges out to the far plane or 10 m, whichever is nearer, cut by a
     rectangle there, at the viewport's aspect (the play view's).
+  - *Post-process volumes:* a bounded volume's box (the unit box its transform places, which `resolvePostProcess`
+    weighs by) and, dimmer, that box grown by its blend distance in meters on every side: how far the blend reaches
+    along each face (its corners reach further than the weight, which falls off rounded). An unbounded volume draws nothing.
 - **View-mode menu** ([#937]): the tool button after the Show menu (Lucide `layers-2`, lit while the mode isn't Scene
   color) picks what the image shows: Scene color, Albedo, Normal, Ambient occlusion, Roughness, Metallic, Emissive,
   Shadow cascades or Light clusters (`viewModeNames`, the display names beside `EnumNames`' save names). It sets
@@ -934,6 +937,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
 [#942]: https://github.com/chFleschutz/aegis-engine/issues/942
+[#987]: https://github.com/chFleschutz/aegis-engine/issues/987
 [#1001]: https://github.com/chFleschutz/aegis-engine/issues/1001
 [m10]: https://github.com/chFleschutz/aegis-engine/milestone/11
 [m28]: https://github.com/chFleschutz/aegis-engine/milestone/29
