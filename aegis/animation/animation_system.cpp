@@ -404,7 +404,7 @@ struct AnimationSystem::Impl
 
     // The attachment's Pose entity by attachedPose's rule, searched again only once the hierarchy, the Poses or its joint
     // or socket changed. Without one it warns once, unless a scene instance or a Pose's skeleton below its parent still
-    // loads: then it searches again next update.
+    // loads, and it searches again next update while that loads or while its socket is in no Pose below its parent.
     auto resolve(const world::Registry& registry, world::Entity entity, const JointAttachment& attachment) -> Attached
     {
         auto& cached = attachments[entity.id()];
