@@ -98,7 +98,7 @@ public:
         candidates.push_back(Candidate{ .control = &control, .clip = clip });
         std::optional<Rect> childClip = clip;
         if (control.clipChildren())
-            childClip = clip ? intersect(*clip, control.rect()) : control.rect();
+            childClip = clip ? intersect(*clip, control.childClip()) : control.childClip();
         for (const auto& child : control.children())
             visit(*child, childClip);
     }

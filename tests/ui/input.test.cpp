@@ -172,6 +172,14 @@ protected:
     }
     void pasted(std::string_view clipboard, InputResponse& /*response*/) override { pasteGot += clipboard; }
 };
+
+// A hit target that cuts its children to its left half
+class LeftHalf : public Control
+{
+public:
+    LeftHalf() { setMouseFilter(MouseFilter::Stop); }
+    [[nodiscard]] auto childClip() const -> Rect override { return { .position = rect().position, .size = { rect().size.x * 0.5f, rect().size.y } }; }
+};
 }
 
 TEST_SUITE("ui::ControlTree input")
@@ -574,6 +582,26 @@ TEST_SUITE("ui::ControlTree input")
         CHECK_FALSE(tree.handleInput(move(125.0f, 20.0f)).pointerConsumed);
         CHECK(click(tree, 125.0f, 20.0f).empty());
         CHECK(click(tree, 350.0f, 20.0f).empty());
+    }
+
+    TEST_CASE("a press outside a control's child clip hits the control and never a child")
+    {
+        ControlTree tree = makeTree();
+        auto& half = placed(tree.root().emplaceChild<LeftHalf>(), 2, 0.0f, 0.0f, 100.0f, 100.0f);
+        half.setClipChildren(true);
+        auto& child = placed(half.emplaceChild<Button>("Wide"), 3, 0.0f, 0.0f, 100.0f, 40.0f);
+        layout(tree);
+
+        CHECK(click(tree, 25.0f, 20.0f) == std::vector{ pressedEvent(3) });
+        // Inside the control's rectangle and the child's, but outside the clip
+        CHECK(click(tree, 75.0f, 20.0f).empty());
+        tree.handleInput(move(75.0f, 20.0f));
+        CHECK(half.isHovered());
+        CHECK_FALSE(child.isHovered());
+
+        // The clip only counts while the control clips its children
+        half.setClipChildren(false);
+        CHECK(click(tree, 75.0f, 20.0f) == std::vector{ pressedEvent(3) });
     }
 
     TEST_CASE("a modal tree takes the pointer everywhere and the keyboard always")

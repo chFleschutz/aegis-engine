@@ -180,6 +180,11 @@ public:
     // Whether the control's own drawing and its subtree's are cut to its rectangle. Off by default, containers too.
     [[nodiscard]] auto clipChildren() const -> bool { return m_clipChildren; }
     void setClipChildren(bool clip) { m_clipChildren = clip; }
+    // The rectangle the children are cut to while clipChildren() is set, in pixels, for drawing and for hit testing:
+    // rect() by default. A control that keeps a part of its rectangle to itself returns less (a ScrollContainer its
+    // viewport, beside its scroll bars): its own draw stays cut to rect(), and a press inside rect() but outside this
+    // rectangle hits the control itself, never a child.
+    [[nodiscard]] virtual auto childClip() const -> Rect { return m_rect; }
 
     // The theme the control and its subtree look properties up in before the tree's default theme; none by default. The
     // canvas's host loads it: a theme that is not ready yet is passed over, as if there were none.
@@ -224,6 +229,10 @@ public:
     // Adds what the control itself shows to `list`, in pixels within rect(); ControlTree::draw calls it after layout, in
     // tree order, a parent before its children. A plain Control draws nothing.
     virtual void draw(DrawList& list) const { static_cast<void>(list); }
+    // Adds what the control shows over its children to `list`: ControlTree::draw calls it after the control's subtree,
+    // outside the children's clip (childClip()) and, while clipChildren() is set, cut to rect() as draw is. Nothing by
+    // default.
+    virtual void drawOverChildren(DrawList& list) const { static_cast<void>(list); }
 
     // The control's rectangle in pixels, as the last layout left it, for drawing and hit testing.
     [[nodiscard]] auto rect() const -> const Rect& { return m_rect; }
