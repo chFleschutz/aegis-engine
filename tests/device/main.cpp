@@ -132,6 +132,11 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             options.scene = true;
             options.postProcess = true;
         }
+        else if (arg == "--color-grading")
+        {
+            options.scene = true;
+            options.colorGrading = true;
+        }
         else if (arg == "--post-process-volume")
         {
             options.scene = true;
@@ -305,6 +310,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             return std::unexpected{ "--post-process-volume is --post-process's run with its settings on a volume, so it can't run with --post-process, --view or --views" };
         options.postProcess = true; // The run --post-process makes, and the options it refuses
     }
+    if (options.colorGrading && !options.postProcess)
+        return std::unexpected{ "--color-grading grades --post-process's settings, so it needs --post-process or --post-process-volume" };
     if (options.postProcess && (options.view || options.views))
         return std::unexpected{ "--post-process renders through a view of its own, so it can't run with --view or --views" };
     if (options.movingCamera && (options.view || options.views || options.postProcess))
@@ -428,7 +435,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--post-process-volume] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--post-process-volume] [--color-grading] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 

@@ -255,6 +255,17 @@ constexpr PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
+// --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
+constexpr PostProcess colorGradingSettings = [] {
+    auto settings = postProcessSettings;
+    settings.temperature = 4000.0f;
+    settings.tint = 0.15f;
+    settings.contrast = 1.2f;
+    settings.saturation = 0.6f;
+    settings.vignetteIntensity = 0.85f;
+    return settings;
+}();
+
 // --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
 // distance (postProcessBoxOffset).
 constexpr PostProcess postProcessBoxSettings{
@@ -578,14 +589,16 @@ private:
                 // camera is out of: the frame matches --post-process's
                 const auto everywhere = registry.create("Post Process Volume");
                 registry.add<PostProcessVolume>(everywhere, PostProcessVolume{ .unbounded = true });
-                registry.add<PostProcess>(everywhere, postProcessSettings);
+                registry.add<PostProcess>(everywhere, m_options.colorGrading ? colorGradingSettings : postProcessSettings);
                 const auto box = registry.create("Post Process Box", registry.get<Transform>(camera).location + postProcessBoxOffset);
                 registry.add<PostProcessVolume>(box, PostProcessVolume{ .priority = 1.0f });
                 registry.add<PostProcess>(box, postProcessBoxSettings);
                 registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
             }
             else
-                registry.add<PostProcess>(camera, m_options.autoExposure ? autoExposureSettings : postProcessSettings);
+                registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
+                                                  : m_options.colorGrading ? colorGradingSettings
+                                                                           : postProcessSettings);
         }
         if (m_options.autoExposure)
         {
