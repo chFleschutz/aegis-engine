@@ -70,6 +70,8 @@ auto otherValue(const aegis::reflect::FieldInfo& field, const aegis::reflect::Va
     switch (field.kind)
     {
     case aegis::reflect::FieldKind::Float: return std::get<float>(value) + 1.5f;
+    case aegis::reflect::FieldKind::Vec3: return std::get<math::Float3>(value) + math::Float3{ 1.5f, 2.5f, 3.5f };
+    case aegis::reflect::FieldKind::Vec4: return std::get<math::Float4>(value) + math::Float4{ 1.5f, 2.5f, 3.5f, 4.5f };
     case aegis::reflect::FieldKind::Enum:
         for (const auto& entry : field.enumEntries)
         {
