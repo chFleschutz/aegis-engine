@@ -424,13 +424,15 @@ auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -
     for (auto&& [handle, volume, stableId] : registry.view<PostProcessVolume, StableId>().each())
     {
         const world::Entity entity{ handle };
+        if (!volume.unbounded && !registry.has<GlobalTransform>(entity))
+            continue; // A box with no place in the world
         Volume& added = volumes.emplace_back(Volume{
             .priority = volume.priority,
             .id = stableId.value,
             .shape = volume,
             .settings = registry.has<PostProcess>(entity) ? registry.get<PostProcess>(entity) : PostProcess{},
         });
-        if (!volume.unbounded && registry.has<GlobalTransform>(entity))
+        if (!volume.unbounded)
         {
             const auto parts = math::decomposeTRS(registry.get<GlobalTransform>(entity).matrix);
             added.location = parts.location;
