@@ -37,7 +37,8 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 /// 'layers' names the collision layers after Default, which comes first without being listed, up to 16 in all; each
 /// pair in 'ignore' names two layers (Default too, or one twice) whose bodies don't collide.
 /// 'include' names assets the cook (`--cook`) puts into the pak though no scene reaches them, those code loads by path,
-/// by their paths in the project's content; a folder means every asset under it.
+/// by their paths in the project's content; a folder means every asset under it. The cook takes the icon too
+/// (cookIncludes).
 struct ProjectFile
 {
     /// @brief Empty when not set, as are 'version' and 'icon'.
@@ -56,6 +57,10 @@ struct ProjectFile
 ///        more than 16 layers, a name, version or icon that is not a string, an empty icon path, a cook.include entry
 ///        that is not a path), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
+
+/// @brief What the cook puts into the pak though no scene reaches it: cook.include's paths, then the icon when it is set
+///        and not already listed, so a shipped game finds its window icon.
+[[nodiscard]] auto cookIncludes(const ProjectFile& file) -> std::vector<std::string>;
 
 /// @brief Reads the project file of the folder 'project'. A folder without one has the default settings (an empty
 ///        input map, Default the only layer), and so does an empty 'project'.

@@ -123,7 +123,8 @@ inline constexpr int exitUsage{ 2 };
 [[nodiscard]] auto parseArgs(int argc, char** argv) -> std::expected<AppDesc, EngineError>;
 
 /// @brief The --help text, laid out like clang-format's: OVERVIEW, USAGE naming 'program', then OPTIONS, parseArgs's
-///        and the shell's ('shellOptions', such as editor::optionsHelp) sorted by name, each description in one column.
+///        but --project and --dump-asset, and 'shellOptions' (the shell's, such as editor::optionsHelp, and those the
+///        launcher adds for its flavor) sorted by name, each description in one column.
 [[nodiscard]] auto helpText(std::string_view program, std::string_view overview, std::span<const OptionHelp> shellOptions = {}) -> std::string;
 
 /// @brief What follows a command-line error: a pointer to 'program' --help.
@@ -497,17 +498,23 @@ struct LaunchFlavor
     /// @brief Accepts `--cook <pak>`: cook the game's assets into that pak and exit instead of running (the editor
     ///        flavor, which always links the importers). Without it, --cook is a shell option like any other.
     bool cook{ false };
+    /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
+    ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
+    ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
+    ///        it, --pak is a shell option like any other.
+    bool pak{ false };
     /// @brief A shipped game (the runtime flavor of a Shipping build, which links no importer): it runs on the cooked
     ///        pak beside the executable, `<GameModule::name>.pak` (useCookedPak), with no project folder, and refuses
-    ///        --project, --dump-asset and --cook.
+    ///        --project, --dump-asset and --cook, which its --help doesn't list.
     bool shipped{ false };
 };
 
 /// @brief The launcher, both flavors' (runGame, editor::runGame): parses the command line (printing the help text for
 ///        --help), locates the project (--project, then `project/` beside the executable, then 'configuredProject'),
 ///        prints the asset --dump-asset names or, for a flavor that cooks, cooks the pak --cook names (both without a
-///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or a
-///        shipped flavor's on its pak (useCookedPak) instead of all of that, starts the game with the flavor's shell
+///        window or device), or creates the engine on the development store with 'importer' (openProjectStore), or on
+///        a cooked pak (useCookedPak) instead of all of that: the one --pak names, for a flavor that takes it, or a
+///        shipped flavor's own, beside the executable. It then starts the game with the flavor's shell
 ///        (Engine::start) and runs the engine. A failure is logged.
 /// @return The exit code for main: exitUsage for a bad command line (a shell option among them), exitFailure when the
 ///         game can't start, else Engine::run's.

@@ -120,7 +120,8 @@ my_game/
   engine version; `project.aegis`'s engine version becomes a check. An installed package
   (`find_package(Aegis)`, defining the same `Aegis::Engine`) can come with DLL game modules. The
   export is `cmake --install` of a Shipping build: one folder per game under
-  `build/export/<preset>/` (`games/README.md`, "Shipping a game").
+  `build/export/<preset>/`, or one game's alone with `--component <Name>` (`games/README.md`,
+  "Shipping a game").
 - **`.aegis/` is everything local:** `cache/` is regenerated and "clear cache" deletes only it;
   `editor/` and `saved/` aren't disposable, so they live beside it. A shipped game writes to the
   user's folders instead (see the shipped game's folders above).
@@ -808,12 +809,14 @@ slot; a **request** returns at once and the asset is **published** into its slot
   `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
 - **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
-  take the whole engine content and what `project.aegis` lists under `cook.include` (assets only code
-  loads by path), import what the cache lacks, copy native files as they are (compiling them to
-  binary is #752), and pack them with an ID table (`PakWriter`), `project.aegis` as a named blob. No
-  window, device or GPU: the types come from `registerEngineTypes` and the game's `registerTypes`. The
-  same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it
-  was. Importers then leave the shipped executable.
+  take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
+  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
+  what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
+  them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
+  types come from `registerEngineTypes` and the game's `registerTypes`. The same project and cache
+  give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable.
+  Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
+  the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).
 
 ## Formats and libraries
 
