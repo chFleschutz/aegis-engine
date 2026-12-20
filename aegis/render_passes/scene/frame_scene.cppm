@@ -31,8 +31,8 @@ enum class ViewKind
             // a main view's lighting samples
 };
 
-/// @brief What the passes draw of the world in one frame: the instances, the views (each a camera), the lights, the
-///        sky's environment and the post-processing settings. Cameras, lights and environment are copied out of the
+/// @brief What the passes draw of the world in one frame: the instances, the views (each a camera with its
+///        post-processing settings), the lights and the sky's environment. Cameras, lights and environment are copied out of the
 ///        world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
 ///        as it changes (aegis::InstanceBridge). Passes read it instead of the ECS, and tests build one by hand.
 struct FrameScene
@@ -46,25 +46,6 @@ struct FrameScene
         /// @brief The camera jumped since the last frame (another camera, another world): nothing of earlier frames
         ///        carries over (CameraData::previousViewProjection is this frame's).
         bool cut{ false };
-    };
-
-    /// @brief One rendering of the world in the frame: its scene passes run in a frame graph scope of its name, with
-    ///        resources of their own (ViewContext::index picks the view by its index in 'views').
-    struct View
-    {
-        std::string name;
-        /// @brief None: the world has no camera to render through, and the view's passes draw nothing.
-        std::optional<Camera> camera;
-        /// @brief The extent its textures have; none: the output's (the window, or the offscreen target).
-        std::optional<rhi::Extent2D> extent;
-        ViewKind kind{ ViewKind::Main };
-        /// @brief A main view's: the index in 'views' of the first of the directional light's shadow views (its
-        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
-        ///        none: it is lit unshadowed.
-        std::optional<std::uint32_t> shadow;
-        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
-        ///        none: it draws into its own "Depth".
-        std::optional<rhi::Rect2D> tile;
     };
 
     struct AmbientLight
@@ -142,6 +123,28 @@ struct FrameScene
         float bloomSoftThreshold{ 0.5f };
     };
 
+    /// @brief One rendering of the world in the frame: its scene passes run in a frame graph scope of its name, with
+    ///        resources of their own (ViewContext::index picks the view by its index in 'views').
+    struct View
+    {
+        std::string name;
+        /// @brief None: the world has no camera to render through, and the view's passes draw nothing.
+        std::optional<Camera> camera;
+        /// @brief The extent its textures have; none: the output's (the window, or the offscreen target).
+        std::optional<rhi::Extent2D> extent;
+        ViewKind kind{ ViewKind::Main };
+        /// @brief A main view's: the index in 'views' of the first of the directional light's shadow views (its
+        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
+        ///        none: it is lit unshadowed.
+        std::optional<std::uint32_t> shadow;
+        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
+        ///        none: it draws into its own "Depth".
+        std::optional<rhi::Rect2D> tile;
+        /// @brief A main view's post-processing settings, resolved at its camera (aegis::resolvePostProcess); a shadow
+        ///        view keeps the defaults, and nothing reads them.
+        PostProcess postProcess;
+    };
+
     const InstanceStore& instances;
     /// @brief The view plan's (ViewPlan::sceneViews), so a view's index is its index in the plan.
     std::vector<View> views;
@@ -150,7 +153,6 @@ struct FrameScene
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;
     Environment environment;
-    PostProcess postProcess;
     /// @brief Seconds since the last frame, unscaled by any world's time scale or pause (what the engine's clock
     ///        ticked): what time-based effects such as auto exposure advance by.
     float deltaSeconds{ 0.0f };

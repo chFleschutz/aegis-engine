@@ -1182,6 +1182,7 @@ auto Engine::frameScene(world::World& shown, const render_passes::InstanceStore&
         sources.emplace(target.name, source);
     }
     m_cameraSources = std::move(sources);
+    aegis::resolvePostProcess(shown, scene);
     render_passes::fitShadowViews(scene);
     return scene;
 }

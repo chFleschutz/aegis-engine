@@ -115,7 +115,7 @@ auto AutoExposurePass::createResources(render_graph::ResourcePool& pool) -> std:
 auto AutoExposurePass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
     const auto& scene = m_scene.current();
-    const auto& settings = scene.postProcess;
+    const auto& settings = scene.views[m_view].postProcess;
     if (settings.exposureMode != ExposureMode::Auto)
     {
         m_adapted = false;
@@ -161,10 +161,11 @@ auto AutoExposurePass::execute(render_graph::ResourcePool& pool, const render_gr
 // Bloom ----------------------------------------------------------------------------------------------
 
 BloomPass::BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-    Settings& settings) :
+    Settings& settings, std::uint32_t view) :
     m_scene{ scene },
     m_pipelines{ pipelines },
     m_settings{ settings },
+    m_view{ view },
     m_temporalColor{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
     m_bloom{ declarations.addTexture(names::bloom, render_graph::access::storageWriteCompute,
         { .format = rhi::Format::RGBA16_SFLOAT, .mipLevels = mipLevels }, render_graph::access::sampledCompute) }
@@ -216,7 +217,7 @@ auto BloomPass::execute(render_graph::ResourcePool& pool, const render_graph::Fr
     };
 
     const auto& cmd = frameInfo.cmd;
-    const auto& settings = m_scene.current().postProcess;
+    const auto& settings = m_scene.current().views[m_view].postProcess;
 
     // Bright regions into mip 0. The graph left every mip in computeStorage.
     cmd.bindPipeline(*m_threshold);

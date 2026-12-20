@@ -90,8 +90,8 @@ auto addScenePasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& 
     forward.addRenderSystem<PointLightRenderSystem>();
     graph.add<TemporalAaPass>(scene, desc.pipelines, desc.settings.temporalAa, view.index);
     graph.add<AutoExposurePass>(scene, desc.pipelines, view.index);
-    graph.add<BloomPass>(scene, desc.pipelines, desc.settings.bloom);
-    graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .targetEncodes = desc.targetEncodes(), .lighting = &desc.settings.lighting });
+    graph.add<BloomPass>(scene, desc.pipelines, desc.settings.bloom, view.index);
+    graph.add<PostProcessingPass>(scene, desc.pipelines, PostProcessingPass::Desc{ .view = view.index, .targetEncodes = desc.targetEncodes(), .lighting = &desc.settings.lighting });
 }
 
 auto addShadowPasses(render_graph::GraphBuilder& graph, const DefaultPassesDesc& desc, const ViewContext& view) -> void

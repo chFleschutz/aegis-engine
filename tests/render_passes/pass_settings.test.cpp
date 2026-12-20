@@ -100,7 +100,7 @@ TEST_SUITE("render_passes::passSettingsTypes")
     {
         BloomPass::Settings bloom;
         GraphBuilder builder;
-        auto& pass = builder.add<BloomPass>(scene, pipelines, bloom);
+        auto& pass = builder.add<BloomPass>(scene, pipelines, bloom, 0u);
         const auto settings = pass.settings();
         REQUIRE(settings.has_value());
         CHECK(settings->object == &bloom);

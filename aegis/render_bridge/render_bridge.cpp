@@ -318,26 +318,6 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .position = registry.get<GlobalTransform>(camera).location(),
         };
     }
-    if (const auto camera = world.mainCamera(); camera && registry.has<PostProcess>(camera))
-    {
-        const auto& settings = registry.get<PostProcess>(camera);
-        scene.postProcess = FrameScene::PostProcess{
-            .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
-                                                                         : render_passes::ToneMapping::Aces,
-            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_passes::ExposureMode::Auto
-                                                                        : render_passes::ExposureMode::Manual,
-            .exposure = settings.exposure,
-            .exposureCompensation = settings.exposureCompensation,
-            .minExposure = settings.minExposure,
-            .maxExposure = settings.maxExposure,
-            .adaptationSpeedUp = settings.adaptationSpeedUp,
-            .adaptationSpeedDown = settings.adaptationSpeedDown,
-            .gamma = settings.gamma,
-            .bloomIntensity = settings.bloomIntensity,
-            .bloomThreshold = settings.bloomThreshold,
-            .bloomSoftThreshold = settings.bloomSoftThreshold,
-        };
-    }
     if (const auto ambient = world.ambientLight(); ambient && registry.has<AmbientLight>(ambient))
     {
         const auto& light = registry.get<AmbientLight>(ambient);
@@ -397,7 +377,40 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             };
         }
     }
+    resolvePostProcess(world, scene);
     return scene;
+}
+
+auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void
+{
+    using render_passes::FrameScene;
+    FrameScene::PostProcess resolved;
+    auto& registry = world.registry();
+    if (const auto camera = world.mainCamera(); camera && registry.has<PostProcess>(camera))
+    {
+        const auto& settings = registry.get<PostProcess>(camera);
+        resolved = FrameScene::PostProcess{
+            .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
+                                                                         : render_passes::ToneMapping::Aces,
+            .exposureMode = settings.exposureMode == ExposureMode::Auto ? render_passes::ExposureMode::Auto
+                                                                        : render_passes::ExposureMode::Manual,
+            .exposure = settings.exposure,
+            .exposureCompensation = settings.exposureCompensation,
+            .minExposure = settings.minExposure,
+            .maxExposure = settings.maxExposure,
+            .adaptationSpeedUp = settings.adaptationSpeedUp,
+            .adaptationSpeedDown = settings.adaptationSpeedDown,
+            .gamma = settings.gamma,
+            .bloomIntensity = settings.bloomIntensity,
+            .bloomThreshold = settings.bloomThreshold,
+            .bloomSoftThreshold = settings.bloomSoftThreshold,
+        };
+    }
+    for (auto& view : scene.views)
+    {
+        if (view.kind == render_passes::ViewKind::Main)
+            view.postProcess = resolved;
+    }
 }
 
 // Worlds ---------------------------------------------------------------------------------------------
