@@ -56,7 +56,7 @@ namespace fog
         if (fog.sunIntensity > 0.0)
         {
             let viewDirection = normalize(worldPosition - cameraPosition);
-            let towardsSun = lighting->directional.direction.xyz;
+            let towardsSun = normalize(lighting->directional.direction.xyz);
             fogColor += fog.sunColor * fog.sunIntensity * pow(saturate(dot(viewDirection, towardsSun)), fog.sunExponent);
         }
         return lerp(color, fogColor, opacity);

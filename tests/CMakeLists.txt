@@ -432,7 +432,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     )
     aegis_add_device_test(
         aegis-test-scene-gpu-driven-fog
-        ARGS --headless --gpu-driven --fog --frames 120
+        ARGS --headless --gpu-driven --scene --fog --frames 120
         LABELS mesh-shaders
     )
 
@@ -571,7 +571,7 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         REFERENCE scene-color-grading.png
         ARGS --headless --scene --post-process --color-grading --frames 120 --no-overlay
     )
-    # The helmet tinted by the height fog, the horizon fogged and the sky glowing towards the sun, above the frame's top left.
+    # The helmet tinted by the height fog, the horizon fogged and the sky glowing towards the sun, low on the frame's right.
     aegis_add_golden_test(
         aegis-test-golden-scene-fog
         REFERENCE scene-fog.png

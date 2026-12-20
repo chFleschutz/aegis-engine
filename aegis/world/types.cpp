@@ -166,14 +166,14 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         {
             builder->displayName("Height Fog")
                 .category("Rendering")
-                .field("color", &HeightFog::color, { .widget = FieldWidget::Color })
-                .field("density", &HeightFog::density, { .min = 0.0, .step = 0.001, .tooltip = "Per meter at the fog's height (its entity's Z)" })
-                .field("heightFalloff", &HeightFog::heightFalloff, { .min = 0.0, .step = 0.01, .tooltip = "Per meter above the fog's height: how fast it thins (0: the same density everywhere)" })
+                .field("color", &HeightFog::color, { .widget = FieldWidget::Color, .tooltip = "The fog's color, which it blends what is behind it towards" })
+                .field("density", &HeightFog::density, { .min = 0.0, .max = 10.0, .step = 0.001, .tooltip = "Per meter at the fog's height (its entity's Z)" })
+                .field("heightFalloff", &HeightFog::heightFalloff, { .min = 0.0, .max = 10.0, .step = 0.01, .tooltip = "Per meter above the fog's height: how fast it thins (0: the same density everywhere)" })
                 .field("startDistance", &HeightFog::startDistance, { .min = 0.0, .step = 1.0, .unit = "m", .tooltip = "Distance from the camera with no fog" })
                 .field("maxOpacity", &HeightFog::maxOpacity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How much of what is behind the fog it hides at most" })
                 .field("sunColor", &HeightFog::sunColor, { .widget = FieldWidget::Color, .tooltip = "The color of the glow towards the directional light", .group = "Sun" })
-                .field("sunIntensity", &HeightFog::sunIntensity, { .min = 0.0, .step = 0.1, .tooltip = "How bright the glow towards the directional light is (0: none)", .group = "Sun" })
-                .field("sunExponent", &HeightFog::sunExponent, { .min = 1.0, .step = 1.0, .tooltip = "How tight the glow around the directional light is", .group = "Sun" });
+                .field("sunIntensity", &HeightFog::sunIntensity, { .min = 0.0, .max = 100.0, .step = 0.1, .tooltip = "How bright the glow towards the directional light is (0: none)", .group = "Sun" })
+                .field("sunExponent", &HeightFog::sunExponent, { .min = 1.0, .max = 256.0, .step = 1.0, .tooltip = "How tight the glow around the directional light is", .group = "Sun" });
         }
         check(builder);
     }
