@@ -44,9 +44,10 @@ public:
     /// @brief The mode setCursorMode last set; Normal before.
     [[nodiscard]] auto cursorMode() const -> CursorMode { return m_cursorMode; }
 
-    /// @brief While captured (e.g. by a modal UI), the state reports no keyboard or mouse input, and no input of the
-    ///        captured 'keys' (see InputState). Bindings and the cursor position are not affected.
-    auto setCaptured(bool keyboard, bool mouse, std::span<const Key> keys = {}) -> void { m_state.setCaptured(keyboard, mouse, keys); }
+    /// @brief While captured (e.g. by a modal UI), the state reports no keyboard or mouse input, no input of the
+    ///        captured 'keys', and with 'text' no key and no typed text (see InputState). Bindings and the cursor
+    ///        position are not affected.
+    auto setCaptured(bool keyboard, bool mouse, std::span<const Key> keys = {}, bool text = false) -> void { m_state.setCaptured(keyboard, mouse, keys, text); }
 
     /// @brief Calls 'callback' whenever 'key' sees 'action' while exactly 'modifiers' are held; see KeyBindings.
     /// @return The id to unbind with. Dropping it keeps the binding for the life of this Input.
