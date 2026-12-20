@@ -121,17 +121,32 @@ result there is the change's. `ctest -N -L flaky` lists them. The fix that makes
 
 Label `slow` marks device tests that CI's lavapipe games shard skips (`-L game -LE slow`) because a software
 driver makes them the longest checks: the editor variants of a game with `SCENES` (`aegis_add_game`) that a
-scene-less game's twin already covers. Local `ctest` runs them and writes their screenshots to
+scene-less game's twin already covers, and such a game's pak pair, `game-<name>-cook` and `game-<name>-pak`
+(Examples' cook takes every sample). Local `ctest` runs them and writes their screenshots to
 `<build>/screenshots/`; `ctest -N -L slow` lists them.
 
 ### What CI covers
+
+`Linux (debug)` and `Windows (debug)` build Debug and run the unit tests (`ctest -LE device`);
+`Linux (release)` and `Windows (release)` do the same with Shipping (`linux-clang-shipping`,
+`windows-clang-shipping`), so CI builds no Release. `Linux (release)` then installs it and runs `Template`
+from its folder in a bare `ubuntu:26.04` container (`games/README.md`, "Shipping a game"), except on PRs
+into a milestone branch.
+
+`Subproject (linux)` checks a game outside this repository: `tests/subproject/` builds the engine as a
+subproject and calls `aegis_add_game(Sub ...)` (`docs/adr/0019-engine-is-a-subproject.md`). The job
+configures it in Release and in Shipping, then builds `Sub` in Release, so a change that only works when
+the engine is the top project (a path from `CMAKE_SOURCE_DIR`, a setting in the engine's folders that a
+game's targets need) fails there. It runs beside `Linux (release)`, since building `Sub` builds the
+engine again, and, like the lavapipe shards, not on PRs into a milestone branch.
 
 The `Linux device tests (lavapipe, <shard>)` jobs run every `device` test on Mesa's lavapipe, a software
 Vulkan driver, with validation, except `golden` and `slow`, on Debug builds (`dev` saves no test time on
 lavapipe, whose rendering and the validation layer take nearly all of it, and builds slower). The tests
 share the `gpu` lock and run one at a time, so they are split over four jobs that run in parallel
 (`.github/workflows/build.yml`):
-- `games`: the game executables (`-L game -LE slow`),
+- `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
+  cooks its pak in the fixture `game-template-pak` needs, which renders from it),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
   scene of 1024 lights on both paths, the gameplay scene) (`-L long -LE "golden|game"`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
@@ -148,9 +163,9 @@ device test that runs a new executable needs that target added to its shard's li
 run these on a real GPU before pushing:
 - the reference images (`golden`; software rendering differs in the last bits),
 - the `slow` tests: the lavapipe `games` shard skips them (`-LE slow`) to cut its wall time.
-  They are the Examples editor variants (`-default`, `-play`, `-play-stop`, `-full`, `-folded`) whose
-  Template twins run in CI, so only the Inspector flyout of a selected entity
-  (`game-examples-editor-folded`) goes unchecked there. A local `ctest` runs them; `ctest -L slow`
+  They are the Examples editor variants (`-default`, `-play`, `-play-stop`, `-full`, `-folded`) and its
+  pak pair (`-cook`, `-pak`), whose Template twins run in CI, so only the Inspector flyout of a selected
+  entity (`game-examples-editor-folded`) and the samples' assets read from a pak go unchecked there. A local `ctest` runs them; `ctest -L slow`
   runs only them,
 - windowed runs: surface, swapchain, acquire, present and `platform::Input` (`aegis-test --frames 600`),
 - Windows drivers, and anything timing- or performance-related.

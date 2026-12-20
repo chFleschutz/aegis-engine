@@ -221,8 +221,8 @@ at once; the owner decides how many milestones run.
 Its issues' PRs target `milestone/<slug>` instead of main, and its coordinator session merges them
 there with `tools/merge-into-milestone.sh` (the only agent merge; nothing merges into main but the
 owner) and closes each issue as it merges. PRs into `milestone/*` run the light CI (format and
-the four builds with `ctest -LE device`, no lavapipe shards); the milestone PR into main stays a
-draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
+the four builds with `ctest -LE device`, no lavapipe shards or installed-game run); the milestone
+PR into main stays a draft, which skips CI, until its last issue is in, then runs everything. The owner reviews the
 milestone PR one issue merge commit at a time; its body lists the provisional decisions taken
 for the owner and the questions still parked. The coordinator's worktree has `milestone/<slug>`
 checked out and follows it, so the owner builds and tries the milestone there; each issue
