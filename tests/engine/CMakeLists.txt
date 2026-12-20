@@ -6,11 +6,17 @@ aegis_add_test(
         graph_build.test.cpp
         parse_args.test.cpp
         project_file.test.cpp
+        ui_asset_loaders.test.cpp
     LIBS
+        aegis-asset-library # registerUiAssetLoaders' library
+        aegis-assets-data
+        aegis-core
         aegis-engine
         aegis-math
+        aegis-paths # The engine content, which holds Inter
         aegis-physics
         aegis-platform
+        aegis-reflect
         aegis-render-graph
         aegis-render-passes
         aegis-rhi

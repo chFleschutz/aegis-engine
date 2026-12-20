@@ -472,7 +472,8 @@ function(aegis_add_game name)
         # headless run), which is what a user sees first, once in play mode, once playing and stopping again from full
         # viewport's bar (inside the viewport's draw, where the shell asserts that no world is swapped), once in full
         # viewport and once with the right column folded into the side rail and the Inspector of EDITOR_SELECT's entity
-        # in its flyout. The first scene stands for the project.
+        # in its flyout. The first scene stands for the project. Each checks that the frame graph is built once, before the
+        # first frame (--editor-check-graph): the first frame asks for the viewport's view onStartup named.
         set(editor_args
             --headless
             --frames
@@ -502,7 +503,7 @@ function(aegis_add_game name)
             ITEMS "" "-default" "-play" "-play-stop" "-full" "-folded"
         )
             set(editor_test game-${lowered}-editor${variant})
-            set(variant_args ${editor_args})
+            set(variant_args ${editor_args} --editor-check-graph)
             if(NOT variant)
                 list(APPEND variant_args --editor-panels all)
                 if(G_EDITOR_SELECT)
@@ -538,7 +539,8 @@ function(aegis_add_game name)
                     LABELS "${editor_labels}"
                     RESOURCE_LOCK gpu
                     TIMEOUT 300
-                    FAIL_REGULAR_EXPRESSION "Failed to load;play never stopped"
+                    FAIL_REGULAR_EXPRESSION
+                        "Failed to load;play never stopped;Editor graph check failed"
             )
         endforeach()
         # The reference images (aegis_add_golden_test, Debug only): aegis-test compares the screenshot the run saved, which

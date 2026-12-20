@@ -9,7 +9,11 @@ import aegis.rhi;
 
 namespace aegis::render_passes
 {
-PipelineLibrary::PipelineLibrary() = default;
+PipelineLibrary::PipelineLibrary(core::JobSystem* jobs) :
+    m_jobs{ jobs }
+{
+}
+
 PipelineLibrary::~PipelineLibrary()
 {
     for (const auto& [key, sampler] : m_samplers)
@@ -48,6 +52,41 @@ auto PipelineLibrary::graphics(rhi::Device& device, const rhi::Pipeline::Graphic
     if (!pipeline)
         return std::unexpected{ std::move(pipeline.error()) };
     return &m_pipelines.emplace(std::move(key), std::move(*pipeline)).first->second;
+}
+
+auto PipelineLibrary::startGraphics(rhi::Device& device, const rhi::Pipeline::GraphicsDesc& desc,
+    std::span<const ShaderEntry> stages) -> std::expected<const rhi::Pipeline*, render_graph::Error>
+{
+    if (!m_jobs)
+        return graphics(device, desc, stages);
+
+    bind(device);
+    auto key = detail::graphicsPipelineKey(desc, stages);
+    if (const auto found = m_pipelines.find(key); found != m_pipelines.end())
+        return &found->second;
+
+    auto creation = m_creations.find(key);
+    if (creation == m_creations.end())
+    {
+        auto started = startGraphicsPipeline(device, m_jobs, desc, stages);
+        if (!started)
+            return std::unexpected{ std::move(started.error()) };
+        creation = m_creations.emplace(key, std::move(*started)).first;
+    }
+    if (!m_waitForCreations && !creation->second.done())
+        return nullptr;
+
+    auto pipeline = creation->second.take();
+    m_creations.erase(creation);
+    if (!pipeline)
+        return render_graph::makeError(render_graph::ErrorCode::ShaderLoadFailed, std::format("Failed to create pipeline '{}'", desc.name), pipeline.error());
+    return &m_pipelines.emplace(std::move(key), std::move(*pipeline)).first->second;
+}
+
+auto PipelineLibrary::waitForCreations() const -> void
+{
+    for (const auto& [key, creation] : m_creations)
+        creation.wait();
 }
 
 auto PipelineLibrary::graphics(rhi::Device& device, std::string_view shaderPath, const rhi::Pipeline::GraphicsDesc& desc)

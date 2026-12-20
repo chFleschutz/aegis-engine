@@ -62,8 +62,9 @@ public:
     auto operator=(const EditorShell&) -> EditorShell& = delete;
     auto operator=(EditorShell&&) -> EditorShell& = delete;
 
-    /// @brief Reads the editor's options (parseOptions) and fails on a bad one. The first frame's reply keeps the
-    ///        defaults: the viewport has no view until its first draw gives it an extent.
+    /// @brief Reads the editor's options (parseOptions) and fails on a bad one, and the layout file. The first frame's
+    ///        reply names the viewport's view (Viewport::firstView) at the size the layout file kept, else the window's,
+    ///        so the frame graph is built for it once, before the first frame; the panel's size then resizes it.
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
@@ -101,10 +102,14 @@ private:
     ///        (SceneDocument::save). A material that fails to save stops it, dropping the pending action.
     void save(FrameContext& frame);
     /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
-    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done reloads the loaded assets of
-    ///        the files that changed (AssetLibrary::reload), at the frame's safe point. A mesh or material that got a
-    ///        new object has the worlds read their static sets again.
+    ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
+    ///        loaded assets of the files that changed (AssetLibrary::reload). Each frame it takes the reloads that
+    ///        published at the last safe point (AssetLibrary::takeReloaded), and with them what reload changed at once
+    ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
+    /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
+    ///        worlds read their static sets again, and the documents of reloaded material files and UI documents read them.
+    void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The Material panel's documents of the reloaded 'materials': one without unsaved edits reads its file
     ///        again; one with them keeps them, puts them back on the reloaded material and warns.
     void reloadMaterialDocuments(FrameContext& frame, std::span<const assets::AssetId> materials);
@@ -187,7 +192,7 @@ private:
     void updateWorlds(FrameContext& frame);
     /// @brief The drawer buttons and the selection at the left, the keys for what the cursor is over in the middle, the
     ///        average CPU and GPU times and the frame rate at the right (none with --editor-no-timings).
-    void drawStatusBar();
+    void drawStatusBar(FrameContext& frame);
     /// @brief The CPU time, the GPU time and the frame rate, ending at 'right' on the bar's line, each in a slot of the
     ///        width its widest usual value takes, so neither they nor what is laid out left of them move as they change.
     ///        Returns where they start.
@@ -258,6 +263,7 @@ private:
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
     bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
+    std::optional<std::uint32_t> m_graphBuilds;            // --editor-check-graph: the frame graphs built, as of the last frame
     bool m_showTimings{ true };                            // Off with --editor-no-timings
     std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan

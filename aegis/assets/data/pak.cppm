@@ -93,6 +93,8 @@ public:
 
     /// @note The embedded images' ModelImage::encoded hold their texture blobs, which loadEmbeddedTexture reads.
     [[nodiscard]] auto loadModel(const AssetEntry& entry, core::JobSystem* jobs) const -> std::expected<ModelLoad, Error> override;
+    /// @brief Read from the cooked model's entry (its `model.json`), as loadModel reads it.
+    [[nodiscard]] auto modelImages(const AssetEntry& entry) const -> std::expected<std::vector<std::string>, Error> override;
     /// @note 'import' is ignored: the cook made the texture with it.
     [[nodiscard]] auto loadTexture(const AssetEntry& entry, const TextureImport& import) const -> std::expected<TextureLoad, Error> override;
     /// @brief The texture blob 'encoded' (what loadModel put into an embedded image's ModelImage::encoded).

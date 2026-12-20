@@ -57,10 +57,10 @@ auto loadModel(const assets::Loader::Desc& desc, const std::filesystem::path& pa
     return assets::Loader::upload(withFiles, std::move(*prepared));
 }
 
-auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
-    -> std::expected<std::shared_ptr<assets::Environment>, std::string>
+auto loadEquirectangular(rhi::Device& device, const std::filesystem::path& hdr)
+    -> std::expected<std::shared_ptr<assets::Texture>, std::string>
 {
-    // The equirectangular map as the asset library uploads an environment file: RGBA32F, mip 0 only, clamped.
+    // As the asset library uploads an environment file: RGBA32F, mip 0 only, clamped.
     auto image = assets::decodeImageFile(hdr, assets::PixelFormat::RGBA32F);
     if (!image)
         return std::unexpected{ assets::describe(image.error()) };
@@ -70,6 +70,15 @@ auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::fi
     auto texture = assets::Texture::create(device, *equirect, hdr.filename().string(), { .addressMode = rhi::SamplerAddressMode::ClampToEdge });
     if (!texture)
         return std::unexpected{ assets::describe(texture.error()) };
+    return std::move(*texture);
+}
+
+auto loadEnvironment(rhi::Device& device, render_passes::Ibl& ibl, const std::filesystem::path& hdr)
+    -> std::expected<std::shared_ptr<assets::Environment>, std::string>
+{
+    auto texture = loadEquirectangular(device, hdr);
+    if (!texture)
+        return std::unexpected{ std::move(texture.error()) };
 
     auto cube = ibl.cubeFromEquirectangular(**texture);
     if (!cube)

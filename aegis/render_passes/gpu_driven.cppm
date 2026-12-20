@@ -236,7 +236,8 @@ public:
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
-    /// @brief Takes the pipelines of the frame's draw batches it draws from its PipelineLibrary.
+    /// @brief Takes the pipelines of the frame's draw batches it draws from its PipelineLibrary, which creates a new
+    ///        one on a job (PipelineLibrary::startGraphics): its batches draw from the frame it is done.
     [[nodiscard]] auto prepare(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
@@ -245,7 +246,7 @@ public:
     [[nodiscard]] auto pipelines() const noexcept -> const PipelineCache<>& { return m_pipelines; }
 
 private:
-    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<const rhi::Pipeline*, render_graph::Error>;
+    [[nodiscard]] auto findPipeline(const PipelineKey& key) const -> std::expected<std::optional<const rhi::Pipeline*>, render_graph::Error>;
 
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelineLibrary;
