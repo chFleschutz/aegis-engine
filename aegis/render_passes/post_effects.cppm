@@ -68,7 +68,8 @@ private:
 class AutoExposurePass : public render_graph::RenderPass
 {
 public:
-    /// @param view The index of the view in FrameScene::views whose camera cut snaps its exposure.
+    /// @param view The index of the view in FrameScene::views whose settings it reads and whose camera cut snaps its
+    ///        exposure.
     AutoExposurePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         std::uint32_t view = 0);
 
@@ -90,8 +91,8 @@ private:
 };
 
 /// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into
-///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the frame's
-///        (FrameScene::PostProcess).
+///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the view's
+///        (FrameScene::View::postProcess).
 class BloomPass : public render_graph::RenderPass
 {
 public:
@@ -106,8 +107,9 @@ public:
     };
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
+    /// @param view The index of the view in FrameScene::views whose post-processing settings it reads.
     BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-        Settings& settings);
+        Settings& settings, std::uint32_t view = 0);
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -118,6 +120,7 @@ private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
+    std::uint32_t m_view;
     render_graph::ResourceId m_temporalColor;
     render_graph::ResourceId m_bloom;
     rhi::SamplerDescriptor m_sampler{}; // The library's

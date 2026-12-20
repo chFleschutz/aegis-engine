@@ -75,7 +75,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(matrices.aspect == 1.5f); // Read, not written
     }
 
-    TEST_CASE("without a PostProcess on the main camera the frame has the default settings")
+    TEST_CASE("without a PostProcess on the main camera the main view has the default settings")
     {
         aegis::world::World world;
         const InstanceStore instances;
@@ -85,8 +85,8 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.add<aegis::PostProcess>(registry.create("Other"), aegis::PostProcess{ .exposure = 3.0f });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
-        // The component's defaults are the frame's
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).views[0].postProcess;
+        // The component's defaults are the view's
         const aegis::PostProcess component;
         CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Aces);
         CHECK(component.toneMapping == aegis::ToneMapping::Aces);
@@ -127,7 +127,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
                                                  });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).views[0].postProcess;
         CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Reinhard);
         CHECK(settings.exposureMode == aegis::render_passes::ExposureMode::Auto);
         CHECK(settings.exposure == 2.0f);
@@ -140,6 +140,42 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(settings.bloomIntensity == 0.5f);
         CHECK(settings.bloomThreshold == 1.0f);
         CHECK(settings.bloomSoftThreshold == 0.25f);
+    }
+
+    TEST_CASE("resolvePostProcess gives every main view the main camera's settings and leaves a shadow view's")
+    {
+        using aegis::render_passes::FrameScene;
+        using aegis::render_passes::ViewKind;
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto camera = registry.create("Camera");
+        registry.add<aegis::Camera>(camera);
+        registry.add<aegis::PostProcess>(camera, aegis::PostProcess{ .toneMapping = aegis::ToneMapping::Reinhard, .exposure = 2.0f, .bloomIntensity = 0.5f });
+        world.setMainCamera(camera);
+
+        FrameScene scene{
+            .instances = instances,
+            .views = {
+                { .name = "Main" },
+                { .name = "Side" },
+                { .name = "Shadow", .kind = ViewKind::Shadow },
+            },
+        };
+        aegis::resolvePostProcess(world, scene);
+        for (const auto index : { 0u, 1u })
+        {
+            CAPTURE(index);
+            const auto& settings = scene.views[index].postProcess;
+            CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Reinhard);
+            CHECK(settings.exposure == 2.0f);
+            CHECK(settings.bloomIntensity == 0.5f);
+        }
+        const FrameScene::PostProcess defaults;
+        const auto& shadow = scene.views[2].postProcess;
+        CHECK(shadow.toneMapping == defaults.toneMapping);
+        CHECK(shadow.exposure == defaults.exposure);
+        CHECK(shadow.bloomIntensity == defaults.bloomIntensity);
     }
 
     TEST_CASE("carries the frame's delta time")

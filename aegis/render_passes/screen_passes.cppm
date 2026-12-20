@@ -11,8 +11,8 @@ import aegis.rhi;
 export namespace aegis::render_passes
 {
 /// @brief Tone maps "TemporalColor" (plus "Bloom", if enabled) into "Final" (RGBA16F), gamma encoded
-///        unless the frame's target is an sRGB format that encodes by itself. The settings are the frame's
-///        (FrameScene::PostProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure". While the
+///        unless the frame's target is an sRGB format that encodes by itself. The settings are the view's
+///        (FrameScene::View::postProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure". While the
 ///        lighting settings show a channel (a LightingViewMode other than SceneColor), it writes "TemporalColor" without
 ///        bloom, exposure or tone mapping, only gamma encoded as above, so the channel's values reach the image.
 class PostProcessingPass : public render_graph::RenderPass
@@ -20,6 +20,8 @@ class PostProcessingPass : public render_graph::RenderPass
 public:
     struct Desc
     {
+        /// @brief The index of the view in FrameScene::views whose post-processing settings it reads.
+        std::uint32_t view{ 0 };
         /// @brief The frame's target encodes on write (an sRGB format, DefaultPassesDesc::targetEncodes): "Final"
         ///        stays linear, as gamma here would apply it twice.
         bool targetEncodes{ false };
@@ -43,6 +45,7 @@ public:
 private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
+    std::uint32_t m_view;
     render_graph::ResourceId m_color; // "TemporalColor"
     std::optional<render_graph::ResourceId> m_bloom;
     std::optional<render_graph::ResourceId> m_exposure;

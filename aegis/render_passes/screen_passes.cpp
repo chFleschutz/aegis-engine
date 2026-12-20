@@ -11,6 +11,7 @@ PostProcessingPass::PostProcessingPass(render_graph::ResourceDeclarations& decla
     PipelineLibrary& pipelines, Desc desc) :
     m_scene{ scene },
     m_pipelines{ pipelines },
+    m_view{ desc.view },
     m_color{ declarations.addReference(names::temporalColor, render_graph::access::storageReadCompute) },
     m_bloom{ desc.bloom ? std::optional{ declarations.addReference(names::bloom, render_graph::access::storageReadCompute) } : std::nullopt },
     m_exposure{ desc.autoExposure ? std::optional{ declarations.addReference(names::exposure, render_graph::access::storageReadCompute) } : std::nullopt },
@@ -38,7 +39,7 @@ auto PostProcessingPass::createResources(render_graph::ResourcePool& pool) -> st
 
 auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void
 {
-    const auto& settings = m_scene.current().postProcess;
+    const auto& settings = m_scene.current().views[m_view].postProcess;
     const auto color = pool.storageDescriptor(m_color);
     const bool autoExposure = m_exposure && settings.exposureMode == ExposureMode::Auto;
     const bool viewChannel = m_lighting && m_lighting->viewMode != LightingViewMode::SceneColor;
