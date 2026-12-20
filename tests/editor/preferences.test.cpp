@@ -55,6 +55,8 @@ TEST_SUITE("editor::EditorPreferences")
         saved.showLightRangesForAll = true;
         saved.showCameraFrusta = false;
         saved.showCameraFrustaForAll = true;
+        saved.showPostProcessVolumes = false;
+        saved.showPostProcessVolumesForAll = true;
         saved.uiScale = 1.5f;
         saved.autosaveMinutes = 5;
         saved.drawerHeight = 0.6f;
@@ -76,6 +78,8 @@ TEST_SUITE("editor::EditorPreferences")
         CHECK(loaded->showLightRangesForAll == saved.showLightRangesForAll);
         CHECK(loaded->showCameraFrusta == saved.showCameraFrusta);
         CHECK(loaded->showCameraFrustaForAll == saved.showCameraFrustaForAll);
+        CHECK(loaded->showPostProcessVolumes == saved.showPostProcessVolumes);
+        CHECK(loaded->showPostProcessVolumesForAll == saved.showPostProcessVolumesForAll);
         CHECK(loaded->uiScale == saved.uiScale);
         CHECK(loaded->autosaveMinutes == saved.autosaveMinutes);
         CHECK(loaded->drawerHeight == saved.drawerHeight);
