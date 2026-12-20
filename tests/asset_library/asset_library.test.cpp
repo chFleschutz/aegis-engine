@@ -218,15 +218,23 @@ public:
         write("models/cube.obj.meta", assets::writeSidecar(sidecar));
     }
 
-    // models/skinned.gltf (tests/assets/skinned_gltf.h), whose sidecar records the IDs of its skeleton and its mesh.
-    void writeSkinned(std::string_view gltf = skinnedGltf) const
+    // models/skinned.gltf (tests/assets/skinned_gltf.h), whose sidecar records the IDs of its skeleton and its mesh,
+    // and gives the skeleton 'sockets'.
+    void writeSkinned(std::string_view gltf = skinnedGltf, const std::vector<assets::Socket>& sockets = {}) const
     {
         write("models/skinned.gltf", gltf);
+        writeSkinnedSidecar(sockets);
+    }
+
+    void writeSkinnedSidecar(const std::vector<assets::Socket>& sockets) const
+    {
         assets::Sidecar sidecar;
         sidecar.id = skinnedId;
         sidecar.importer = "model";
         sidecar.subAssets.emplace("Skeleton/rig", rigId);
         sidecar.subAssets.emplace("StaticMesh/body/0", bodyMeshId);
+        if (!sockets.empty())
+            sidecar.partSockets.emplace("Skeleton/rig", sockets);
         write("models/skinned.gltf.meta", assets::writeSidecar(sidecar));
     }
 
@@ -666,6 +674,18 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(skeleton->joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
         CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get());
         CHECK(library.store().find(rigId)->type == assets::Skeleton::assetType);
+    }
+
+    TEST_CASE("a loaded skeleton carries its sidecar's sockets")
+    {
+        TempProject project;
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root", .translation = { 0.0f, 1.0f, 0.0f } }, { .name = "Hat", .joint = "root" } };
+        project.writeSkinned(skinnedGltf, sockets);
+        auto library = project.library();
+
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE_MESSAGE(skeleton.state() == AssetState::Ready, skeleton.slot()->message);
+        CHECK(skeleton->sockets == sockets);
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
@@ -1464,6 +1484,46 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(std::ranges::contains(reloaded.reloaded, rigId));
         REQUIRE(skeleton.state() == AssetState::Ready);
         CHECK(skeleton->joints[0].name == "hips");
+    }
+
+    TEST_CASE("a reimport keeps a skeleton's sockets")
+    {
+        TempProject project;
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root", .scale = math::Float3{ 2.0f } } };
+        project.writeSkinned(skinnedGltf, sockets);
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(skeleton->sockets == sockets);
+
+        // The model file changes and its sidecar stays: the new skeleton carries the sockets again
+        project.write("models/skinned.gltf", replaced(skinnedGltf, R"("name": "root")", R"("name": "hips")"));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, rigId));
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->joints[0].name == "hips");
+        CHECK(skeleton->sockets == sockets);
+    }
+
+    TEST_CASE("a loaded skeleton gets the sockets of its changed sidecar")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(skeleton->sockets.empty());
+
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root" } };
+        project.writeSkinnedSidecar(sockets);
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, rigId));
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->sockets == sockets);
     }
 
     TEST_CASE("a loaded animation clip gets the new keys of its model file")
