@@ -8,6 +8,7 @@ import aegis.world;
 namespace
 {
 using aegis::StableId;
+using aegis::editor::AddComponentEdit;
 using aegis::editor::applyEdit;
 using aegis::editor::applyEdits;
 using aegis::editor::ComponentEdit;
@@ -520,6 +521,24 @@ TEST_SUITE("editor::applyEdits")
         const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::Old);
         CHECK(failures.size() == 1);
         CHECK(registry.get<Health>(entity).value == 2.0f);
+    }
+
+    TEST_CASE("does not reverse a failing edit that changed nothing")
+    {
+        TypeRegistry types;
+        registerHealth(types);
+        World world;
+        auto& registry = world.registry();
+        const auto entity = registry.create();
+        const auto id = registry.get<StableId>(entity);
+        registry.add<Health>(entity).value = 5.0f; // Added outside the history, after the edit was undone
+
+        // Its new side adds Health, which the entity already has: its old side would remove that one
+        const std::vector<Edit> edits{ AddComponentEdit{ .entity = id, .type = "Health" } };
+        const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::New);
+        CHECK(failures.size() == 1);
+        REQUIRE(registry.has<Health>(entity));
+        CHECK(registry.get<Health>(entity).value == 5.0f);
     }
 
     TEST_CASE("a failed redo leaves the world unchanged")

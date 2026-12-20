@@ -314,8 +314,9 @@ struct EditFailure
 
 /// @brief Writes one side of every edit of an undo entry (UndoStack::nextUndo, nextRedo): the old sides last to first,
 ///        the new sides first to last. At the first edit that no longer applies it rolls back, best effort: it writes
-///        the other side of that edit (which may have written some of its fields), then of each edit written before it,
-///        in the opposite order, so the world is as before the call.
+///        the other side of that edit if it is a component or override edit (which may have written some of its
+///        fields; every other kind changes nothing when it fails), then of each edit written before it, in the
+///        opposite order, so the world is as before the call.
 /// @return Empty when every edit applied; else why the failing edit no longer applies, followed by any edit whose
 ///         rollback failed too
 [[nodiscard]] auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>;

@@ -744,8 +744,11 @@ auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide si
             continue;
         std::vector<EditFailure> failures;
         failures.push_back({ .edit = describe(at(step)), .error = std::move(applied.error()) });
-        // It may have written some of its fields; its target is usually gone, so its own failure here says nothing new
-        (void)applyEdit(world, at(step), otherSide);
+        // A component or override edit may have written some of its fields (writeComponent); its target is usually
+        // gone, so its own failure here says nothing new. Every other kind checks before it changes anything, and its
+        // other side would create or destroy what the failed step never touched (a restore whose ID is taken).
+        if (std::holds_alternative<ComponentEdit>(at(step)) || std::holds_alternative<OverrideEdit>(at(step)))
+            (void)applyEdit(world, at(step), otherSide);
         for (std::size_t undone = step; undone-- > 0;)
         {
             if (auto reverted = applyEdit(world, at(undone), otherSide); !reverted)
