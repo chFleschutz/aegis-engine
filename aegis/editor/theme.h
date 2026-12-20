@@ -102,6 +102,8 @@ inline constexpr ImVec4 textureIcon = rgb(0x8CCF8C);
 inline constexpr ImVec4 sceneIcon = rgb(0xE79AC4);
 inline constexpr ImVec4 iconBackdrop = rgb(0x1E1E1E, 0.78f);
 inline constexpr ImVec4 iconSelected = rgb(0xFFA028);
+// A post-process volume's box in the viewport (a line in the world, not text).
+inline constexpr ImVec4 postProcessVolume = rgb(0x5CD6B8);
 
 // The color of secondary content on a row: textMuted, or textDim on a selected row, where textMuted falls below 4.5:1.
 // Read-only rows carry the lock icon as well, so the state shows without the color.

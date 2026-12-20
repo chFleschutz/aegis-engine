@@ -28,8 +28,8 @@ export namespace aegis::editor
 ///        control type dragged from the UI Document panel's Add list lands where it is dropped,
 ///        and the Anchors popup gives the selected controls an anchor preset that keeps their rectangles. The camera still
 ///        moves. The toolbar's Show menu picks what it draws over the scene: the icons, and as depth-tested lines in
-///        the world (drawShapes) the grid, the selected meshes' culling spheres, the lights' ranges and the cameras'
-///        frusta. EditorShell owns it.
+///        the world (drawShapes) the grid, the selected meshes' culling spheres, the lights' ranges, the cameras'
+///        frusta and the post-process volumes' boxes. EditorShell owns it.
 class Viewport
 {
 public:
