@@ -106,9 +106,18 @@ private:
 [[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
     float deltaSeconds, const assets::Environment* pendingSky = nullptr) -> render_passes::FrameScene;
 
-/// @brief Sets the post-processing settings of each main view of 'scene' from the main camera's PostProcess of
-///        'world' (the defaults without one); a shadow view's stay as they are. Reads the world, never writes it.
+/// @brief Sets the post-processing settings of each main view of 'scene' from 'world', at the view's camera's position:
+///        the base, the main camera's PostProcess (the defaults without one, or when the main camera's entity has a
+///        PostProcessVolume, which makes it a volume), with each PostProcessVolume of a positive weight there blended over
+///        it (blendPostProcess) by priority from the lowest to the highest, equal priorities by StableId. A main view
+///        without a camera gets the base alone, and a shadow view's settings stay as they are. Reads the world, never
+///        writes it.
 auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void;
+
+/// @brief The settings a fraction 't' of the way from 'from' to 'to': every float field lerps (std::lerp, so 'to'
+///        exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. A field added to PostProcess
+///        blends here too.
+[[nodiscard]] auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an
 ///        InstanceBridge keeps in step with the world. A world is set up (its systems added) when it is created and
