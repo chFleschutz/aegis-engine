@@ -47,6 +47,14 @@ auto rootsOf(world::Registry& registry) -> std::vector<world::Entity>
     return roots;
 }
 
+auto rowDropZone(float share, bool rootRow, bool movesChild) -> std::optional<DropZone>
+{
+    const DropZone zone = share < 0.25f ? DropZone::Before : (share > 0.75f ? DropZone::After : DropZone::Into);
+    if (zone != DropZone::Into && rootRow && !movesChild)
+        return std::nullopt; // Beside a root only a child moves: it becomes a root
+    return zone;
+}
+
 auto entityKind(const world::Registry& registry, world::Entity entity) -> EntityKind
 {
     if (registry.has<Camera>(entity))

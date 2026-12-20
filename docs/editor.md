@@ -395,7 +395,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
 - **Hierarchy:** rows come from `Parent` / `Children` / `Siblings`, walked iteratively (as today),
   with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
-  rejecting cycles (`Registry::isInSubtree`). F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
+  rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
+  only a drag that moves a child, which becomes a root ("Make a root entity"; `rowDropZone` in `editor_core/hierarchy`).
+  F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
   an entity of each creatable component type, by category a separator apart, each with its icon and no submenus, so
   anything is one click away; one undo entry each, the new entity selected and named at once) sits behind the "+"
   button beside the filter and in the Entity menu, and makes up the window's context menu; a row's context menu

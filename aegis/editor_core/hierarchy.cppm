@@ -39,6 +39,22 @@ enum class EntityKind
 /// @brief The ImGui drag and drop type of a hierarchy row; its payload is the row's StableId.
 inline constexpr const char* entityPayloadType = "AEGIS_ENTITY";
 
+/// @brief Where a drop on a hierarchy row puts the entities it moves: before or after the row, as its siblings, or into
+///        it, as its last children.
+enum class DropZone
+{
+    Before,
+    Into,
+    After,
+};
+
+/// @brief The zone of a hierarchy row that an entity drag over it is in, or none when the row takes no such drop there.
+///        'share' is how far down the row the cursor is (0 at its top, 1 at its bottom): the top and bottom quarters are
+///        Before and After, the middle Into. Roots have no order (rootsOf), so on a root row ('rootRow') the quarters take
+///        the drag only when an entity it moves has a parent ('movesChild'), which the drop makes a root; a drag of roots
+///        only gets Into there.
+[[nodiscard]] auto rowDropZone(float share, bool rootRow, bool movesChild) -> std::optional<DropZone>;
+
 /// @brief What an entity slot shows for the StableId value 'id': "None" for 0, the entity's name ("Entity" for one
 ///        with an empty name), or "Missing" when no entity of the registry has that ID (missing is then true).
 struct EntityRefLabel

@@ -56,14 +56,6 @@ auto holdsOnlyDefaults(world::World& scene, std::span<const HierarchyRow> rows) 
     });
 }
 
-// Where a row was dropped on another: before or after it among its siblings, or into it as its last child.
-enum class DropZone
-{
-    Before,
-    Into,
-    After,
-};
-
 // A drop to apply once the hierarchy is drawn: moving the entity while walking the tree would break the walk.
 struct Drop
 {
@@ -72,6 +64,18 @@ struct Drop
     DropZone zone{ DropZone::Into };
     std::uint64_t asset{ 0 }; // A scene or model from the content browser, instantiated into the target, instead of 'entity'
 };
+
+auto hasParent(world::Registry& registry, world::Entity entity) -> bool
+{
+    return registry.has<Parent>(entity) && registry.get<Parent>(entity).entity;
+}
+
+// What a drag of the row of 'dragged' moves: a selected row takes the other selected roots along, in their order; one
+// that is not selected moves alone.
+auto draggedEntities(EditorContext& editor, world::Registry& registry, world::Entity dragged) -> std::vector<world::Entity>
+{
+    return editor.isSelected(dragged) ? selectedRoots(registry, editor.selection()) : std::vector{ dragged };
+}
 
 // A scene or model dragged from the content browser, dropped this frame.
 auto acceptInstance() -> std::uint64_t
@@ -94,8 +98,12 @@ void applyDrop(const Drop& drop, EditorContext& editor, FrameContext& frame)
     const auto dragged = registry.find(drop.entity);
     if (!dragged)
         return;
-    // A selected row takes the other selected roots along, in their order; one that is not selected moves alone
-    const auto entities = editor.isSelected(dragged) ? selectedRoots(registry, editor.selection()) : std::vector{ dragged };
+    auto entities = draggedEntities(editor, registry, dragged);
+    // Roots have no order: beside a root the entities that have a parent become roots, and the roots stay where they are
+    const bool makeRoots = target && drop.zone != DropZone::Into && !hasParent(registry, target);
+    if (makeRoots)
+        std::erase_if(entities, [&registry](world::Entity entity) { return !hasParent(registry, entity); });
+    const auto parent = makeRoots ? world::Entity{} : target;
     const auto edits = editWorld(editor, frame);
     auto& history = editor.undoStack();
     std::optional<UndoGroup> group;
@@ -107,11 +115,11 @@ void applyDrop(const Drop& drop, EditorContext& editor, FrameContext& frame)
     for (const auto entity : entities)
     {
         std::expected<void, Error> moved;
-        if (drop.zone == DropZone::Into || !target)
+        if (drop.zone == DropZone::Into || !parent)
         {
-            if (entity == target)
+            if (entity == parent)
                 continue; // The row dropped into, also selected
-            moved = moveEntity(edits, history, entity, target, std::numeric_limits<std::size_t>::max());
+            moved = moveEntity(edits, history, entity, parent, std::numeric_limits<std::size_t>::max());
         }
         else if (previous)
             moved = moveEntityBeside(edits, history, entity, previous, true);
@@ -435,9 +443,10 @@ private:
     }
 
     // The row just drawn as a drag source and a drop target: the top and bottom quarters of the row place the
-    // dragged entity before or after it, the middle makes it the row's last child. A selected row drags the other
-    // selected roots along (see applyDrop). A scene or model dropped from the content browser is instantiated as its last
-    // child.
+    // dragged entity before or after it, the middle makes it the row's last child (rowDropZone). Roots have no order, so
+    // the quarters of a root row take only a drag that moves a child, which becomes a root. A selected row drags the
+    // other selected roots along (draggedEntities). A scene or model dropped from the content browser is instantiated as
+    // its last child.
     static void dragAndDrop(EditorContext& editor, world::Registry& registry, world::Entity entity, std::optional<Drop>& drop)
     {
         const auto id = registry.get<StableId>(entity);
@@ -457,21 +466,43 @@ private:
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
         const float y = (ImGui::GetMousePos().y - min.y) / std::max(max.y - min.y, 1.0f);
-        const DropZone zone = y < 0.25f ? DropZone::Before : (y > 0.75f ? DropZone::After : DropZone::Into);
-        const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | (zone == DropZone::Into ? 0 : ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
-        if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayloadType, flags))
+        const bool root = !hasParent(registry, entity);
+        if (const auto zone = entityDropZone(editor, registry, y, root))
         {
-            if (zone != DropZone::Into)
+            const bool makesRoot = *zone != DropZone::Into && root;
+            // The tooltip that says so replaces the dragged row's name, which would hide it when that row comes later
+            const ImGuiDragDropFlags flags = ImGuiDragDropFlags_AcceptBeforeDelivery | (*zone == DropZone::Into ? 0 : ImGuiDragDropFlags_AcceptNoDrawDefaultRect) |
+                                             (makesRoot ? ImGuiDragDropFlags_AcceptNoPreviewTooltip : 0);
+            if (const auto* payload = ImGui::AcceptDragDropPayload(entityPayloadType, flags))
             {
-                const float lineY = zone == DropZone::Before ? min.y : max.y;
-                ImGui::GetWindowDrawList()->AddLine(ImVec2{ min.x, lineY }, ImVec2{ max.x, lineY }, ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f * theme::scale());
+                if (makesRoot)
+                    ImGui::SetTooltip("Make a root entity"); // Roots have no order: no line promises a place among them
+                else if (*zone != DropZone::Into)
+                {
+                    const float lineY = *zone == DropZone::Before ? min.y : max.y;
+                    ImGui::GetWindowDrawList()->AddLine(ImVec2{ min.x, lineY }, ImVec2{ max.x, lineY }, ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f * theme::scale());
+                }
+                if (payload->IsDelivery())
+                    drop = Drop{ .entity = *static_cast<const StableId*>(payload->Data), .target = id, .zone = *zone };
             }
-            if (payload->IsDelivery())
-                drop = Drop{ .entity = *static_cast<const StableId*>(payload->Data), .target = id, .zone = zone };
         }
         else if (const auto asset = acceptInstance()) // Instantiated as the row's last child, wherever it is dropped
             drop = Drop{ .target = id, .asset = asset };
         ImGui::EndDragDropTarget();
+    }
+
+    // The zone of a row (a root one or not) that the entity drag in progress is over, 'share' of the way down the row
+    // (see rowDropZone), or none: no entity is dragged, or the row takes no drop there.
+    static auto entityDropZone(EditorContext& editor, world::Registry& registry, float share, bool rootRow) -> std::optional<DropZone>
+    {
+        const auto* payload = ImGui::GetDragDropPayload();
+        if (!payload || !payload->IsDataType(entityPayloadType))
+            return std::nullopt;
+        const auto dragged = registry.find(*static_cast<const StableId*>(payload->Data));
+        if (!dragged)
+            return std::nullopt;
+        const bool movesChild = rootRow && std::ranges::any_of(draggedEntities(editor, registry, dragged), [&registry](world::Entity entity) { return hasParent(registry, entity); });
+        return rowDropZone(share, rootRow, movesChild);
     }
 
     ActionRegistry& m_actions;
