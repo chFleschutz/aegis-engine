@@ -171,7 +171,8 @@ one child that holds the content, usually a `Column`:
 An `ItemList` shows a column of one-line text items from data, with no control per row: it lays
 out, draws and hits only the rows in view, so a list of 100,000 items costs about what one of 100
 does. Its `items` field holds **one item per line**: a line break between two items, an empty line
-for an empty item, and a line break at the very end adds none.
+for an empty item, and a line break at the very end adds none. The editor's inspector edits it over
+several lines, one item per line, as it does a Label's `text`.
 
 ```json
 {
@@ -229,7 +230,8 @@ It starts closed; whether it is open is run-time state, which a document never s
 
 An `OptionButton` is a dropdown choosing one of a few named options (a quality level, a language).
 It shows the selected option and opens a list of all of them. Its `items` field holds one option
-per line, as an ItemList's does; its text is the selected option's, never a field of its own.
+per line, as an ItemList's does (and the inspector edits it over several lines as well); its text is
+the selected option's, never a field of its own.
 
 ```json
 {

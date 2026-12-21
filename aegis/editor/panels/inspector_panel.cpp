@@ -312,6 +312,15 @@ auto drawText(const reflect::Value& value, bool mixed) -> std::optional<reflect:
     return ImGui::InputTextWithHint("##value", mixed ? mixedText : "", &text) ? std::optional{ reflect::Value{ std::move(text) } } : std::nullopt;
 }
 
+// A text over several lines, about four high with its own scroll: Enter types a line break. A 'mixed' text is empty
+// until typed in (a multi-line field takes no hint).
+auto drawMultilineText(const reflect::Value& value, bool mixed) -> std::optional<reflect::Value>
+{
+    auto text = mixed ? std::string{} : as<std::string>(value);
+    const ImVec2 size{ -FLT_MIN, 4.0f * ImGui::GetTextLineHeight() + 2.0f * ImGui::GetStyle().FramePadding.y };
+    return ImGui::InputTextMultiline("##value", &text, size) ? std::optional{ reflect::Value{ std::move(text) } } : std::nullopt;
+}
+
 // An asset as an asset slot and its picker show it.
 struct SlotAsset
 {
@@ -756,6 +765,7 @@ auto drawValue(const reflect::TypeInfo& type, const PropertyRow& row, const refl
     case PropertyWidget::Rotation: return drawRotation(row, value, mixed != 0);
     case PropertyWidget::Combo: return drawCombo(row, value, mixed != 0);
     case PropertyWidget::Text: return drawText(value, mixed != 0);
+    case PropertyWidget::MultilineText: return drawMultilineText(value, mixed != 0);
     case PropertyWidget::AssetSlot: return drawAssetSlot(row, value, database, editable, mixed != 0, openDocument);
     case PropertyWidget::EntitySlot: return drawEntitySlot(value, editable, mixed != 0, registry, select);
     }
