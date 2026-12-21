@@ -254,6 +254,8 @@ TEST_SUITE("serialize::scene")
                                                      .colorFilter = math::Float3{ 1.0f, 0.75f, 0.5f },
                                                      .contrast = 1.25f,
                                                      .saturation = 0.5f,
+                                                     .colorLut = aegis::assets::AssetRef<aegis::assets::Texture>{ aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 } },
+                                                     .colorLutIntensity = 0.6f,
                                                      .vignetteIntensity = 0.75f,
                                                      .vignetteSmoothness = 0.25f,
                                                  });
@@ -262,6 +264,7 @@ TEST_SUITE("serialize::scene")
         CHECK(text.find(R"("exposureMode": "Auto")") != std::string::npos);
         // The manual exposure is inactive in Auto mode: not saved, so it loads as its default
         CHECK(text.find(R"("exposure":)") == std::string::npos);
+        CHECK(text.find(R"("colorLut": "1a2b3c4d5e6f7081")") != std::string::npos);
 
         auto scene = parse(text, types);
         REQUIRE(scene.has_value());
@@ -287,6 +290,8 @@ TEST_SUITE("serialize::scene")
         CHECK(settings.colorFilter == math::Float3{ 1.0f, 0.75f, 0.5f });
         CHECK(settings.contrast == 1.25f);
         CHECK(settings.saturation == 0.5f);
+        CHECK(settings.colorLut.id() == aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 });
+        CHECK(settings.colorLutIntensity == 0.6f);
         CHECK(settings.vignetteIntensity == 0.75f);
         CHECK(settings.vignetteSmoothness == 0.25f);
         CHECK(saveText(loaded, types) == text);

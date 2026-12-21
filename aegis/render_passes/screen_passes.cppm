@@ -26,7 +26,8 @@ export namespace aegis::render_passes
 ///        unless the frame's target is an sRGB format that encodes by itself. The settings are the view's
 ///        (FrameScene::View::postProcess); in ExposureMode::Auto the exposure is AutoExposurePass's "Exposure". Between
 ///        exposure and tone mapping it grades the colors in linear HDR, running the colorGradingSteps only: the white
-///        balance and the color filter, the contrast, the saturation and the vignette. While the lighting settings show
+///        balance and the color filter, the contrast, the saturation and the vignette; after tone mapping, the color
+///        lookup table, in sRGB-encoded display space. While the lighting settings show
 ///        a channel (a LightingViewMode other than SceneColor), it writes "TemporalColor" without bloom, exposure,
 ///        grading or tone mapping, only gamma encoded as above, so the channel's values reach the image.
 class PostProcessingPass : public render_graph::RenderPass

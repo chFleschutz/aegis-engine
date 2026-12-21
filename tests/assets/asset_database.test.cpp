@@ -294,7 +294,7 @@ TEST_SUITE("assets::AssetDatabase")
     {
         const auto database = AssetDatabase::scan({ .roots = { { std::filesystem::path{ AEGIS_TEST_CONTENT_DIR }, true } } });
         REQUIRE(database);
-        CHECK(database->size() == 10); // The eight files and the cube's mesh and default material
+        CHECK(database->size() == 11); // The nine files and the cube's mesh and default material
 
         const auto path = [&](AssetId id) -> std::string {
             const auto* entry = database->find(id);
@@ -308,6 +308,7 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(path(engine::pbrTemplate) == "pbr.template");
         CHECK(path(engine::unlitTemplate) == "unlit.template");
         CHECK(path(engine::defaultFont) == "fonts/Inter-Regular.ttf");
+        CHECK(path(engine::neutralLut) == "neutral_lut.png");
         CHECK(database->find(engine::defaultFont)->type == "Font");
     }
 

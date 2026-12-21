@@ -56,7 +56,7 @@ auto Texture::create(rhi::Device& device, const Desc& desc) -> std::expected<std
         return makeError(sampler.error(), std::format("Failed to create sampler of texture '{}'", desc.name));
     }
 
-    return std::shared_ptr<Texture>{ new Texture{ device, *image, *view, *sampler } };
+    return std::shared_ptr<Texture>{ new Texture{ device, *image, *view, *sampler, { desc.extent.x, desc.extent.y } } };
 }
 
 auto Texture::create(rhi::Device& device, const Desc& desc, std::span<const std::byte> mip0)
@@ -182,11 +182,13 @@ auto Texture::solidColorCube(rhi::Device& device, math::Float4 color, std::strin
         std::as_bytes(std::span{ faces }));
 }
 
-Texture::Texture(rhi::Device& device, rhi::ImageHandle image, rhi::ImageViewHandle view, rhi::SamplerHandle sampler) :
+Texture::Texture(rhi::Device& device, rhi::ImageHandle image, rhi::ImageViewHandle view, rhi::SamplerHandle sampler,
+    rhi::Extent2D extent) :
     m_device{ device },
     m_image{ image },
     m_view{ view },
-    m_sampler{ sampler }
+    m_sampler{ sampler },
+    m_extent{ extent }
 {
 }
 
@@ -211,6 +213,7 @@ auto Texture::adopt(Texture& source) -> std::expected<void, Error>
     if (!view)
         return makeError(view.error(), "Failed to give a texture its reloaded image");
     std::swap(m_image, source.m_image);
+    std::swap(m_extent, source.m_extent);
     return {};
 }
 

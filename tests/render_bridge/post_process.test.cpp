@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.assets.data;
 import aegis.math;
 import aegis.reflect;
 import aegis.render_bridge;
@@ -64,6 +65,12 @@ struct VolumeWorld
 const aegis::PostProcess baseSettings{ .exposure = 1.0f, .bloomIntensity = 0.2f };
 const aegis::PostProcess volumeSettings{ .toneMapping = aegis::ToneMapping::Reinhard, .exposure = 3.0f, .bloomIntensity = 1.0f };
 
+// A color lookup table by its ID alone, as a scene file gives it
+auto lut(std::uint64_t id) -> aegis::assets::AssetRef<aegis::assets::Texture>
+{
+    return aegis::assets::AssetRef<aegis::assets::Texture>{ aegis::assets::AssetId{ id } };
+}
+
 // A different value than 'value' for a field of kind 'field'
 auto otherValue(const aegis::reflect::FieldInfo& field, const aegis::reflect::Value& value) -> aegis::reflect::Value
 {
@@ -72,6 +79,7 @@ auto otherValue(const aegis::reflect::FieldInfo& field, const aegis::reflect::Va
     case aegis::reflect::FieldKind::Float: return std::get<float>(value) + 1.5f;
     case aegis::reflect::FieldKind::Vec3: return std::get<math::Float3>(value) + math::Float3{ 1.5f, 2.5f, 3.5f };
     case aegis::reflect::FieldKind::Vec4: return std::get<math::Float4>(value) + math::Float4{ 1.5f, 2.5f, 3.5f, 4.5f };
+    case aegis::reflect::FieldKind::AssetRef: return std::get<std::uint64_t>(value) + 0x1234u;
     case aegis::reflect::FieldKind::Enum:
         for (const auto& entry : field.enumEntries)
         {
@@ -88,6 +96,15 @@ auto otherValue(const aegis::reflect::FieldInfo& field, const aegis::reflect::Va
 
 TEST_SUITE("render_bridge::resolvePostProcess")
 {
+    TEST_CASE("a color lookup table still loading renders without it")
+    {
+        VolumeWorld scene{ aegis::PostProcess{ .colorLut = lut(0x10), .colorLutIntensity = 0.5f } };
+        const auto settings = scene.resolveAt(math::Float3{ 0.0f });
+        CHECK_FALSE(settings.colorLut.has_value());
+        CHECK(settings.colorLutSize == 0u);
+        CHECK(settings.colorLutIntensity == 0.5f);
+    }
+
     TEST_CASE("a camera inside a box volume gets the volume's settings")
     {
         VolumeWorld scene{ baseSettings };
@@ -250,6 +267,42 @@ TEST_SUITE("render_bridge::blendPostProcess")
             CHECK(*blendedValue == *info->get(&to, field.name));
             CHECK(*blendedValue != *info->get(&from, field.name));
         }
+    }
+
+    TEST_CASE("a color lookup table on one side only is the result's, the other side at intensity 0")
+    {
+        const aegis::PostProcess without{ .colorLutIntensity = 1.0f };
+        const aegis::PostProcess with{ .colorLut = lut(0x10), .colorLutIntensity = 0.8f };
+
+        const auto in = aegis::blendPostProcess(without, with, 0.25f);
+        CHECK(in.colorLut == lut(0x10));
+        CHECK(in.colorLutIntensity == doctest::Approx(0.2f));
+
+        const auto out = aegis::blendPostProcess(with, without, 0.25f);
+        CHECK(out.colorLut == lut(0x10));
+        CHECK(out.colorLutIntensity == doctest::Approx(0.6f));
+        CHECK(aegis::blendPostProcess(with, without, 1.0f).colorLutIntensity == 0.0f);
+    }
+
+    TEST_CASE("two different color lookup tables switch at half weight and their intensities lerp")
+    {
+        const aegis::PostProcess from{ .colorLut = lut(0x10), .colorLutIntensity = 1.0f };
+        const aegis::PostProcess to{ .colorLut = lut(0x20), .colorLutIntensity = 0.5f };
+        const auto below = aegis::blendPostProcess(from, to, 0.49f);
+        CHECK(below.colorLut == lut(0x10));
+        CHECK(below.colorLutIntensity == doctest::Approx(0.755f));
+        const auto half = aegis::blendPostProcess(from, to, 0.5f);
+        CHECK(half.colorLut == lut(0x20));
+        CHECK(half.colorLutIntensity == doctest::Approx(0.75f));
+    }
+
+    TEST_CASE("without a color lookup table on either side the result has none")
+    {
+        const aegis::PostProcess from{ .colorLutIntensity = 1.0f };
+        const aegis::PostProcess to{ .colorLutIntensity = 0.5f };
+        const auto blended = aegis::blendPostProcess(from, to, 0.5f);
+        CHECK(blended.colorLut == aegis::assets::AssetRef<aegis::assets::Texture>{});
+        CHECK(blended.colorLutIntensity == doctest::Approx(0.75f));
     }
 
     TEST_CASE("the enums switch at half weight and the floats lerp")

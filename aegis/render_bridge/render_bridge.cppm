@@ -111,13 +111,17 @@ private:
 ///        the base, the main camera's PostProcess (the defaults without one, or when the main camera's entity has a
 ///        PostProcessVolume, which makes it a volume), with each PostProcessVolume of a positive weight there blended over
 ///        it (blendPostProcess) by priority from the lowest to the highest, equal priorities by StableId. A main view
-///        without a camera gets the base alone, and a shadow view's settings stay as they are. Reads the world, never
-///        writes it.
+///        without a camera gets the base alone, and a shadow view's settings stay as they are. The color lookup table is
+///        the blended settings' once its texture has loaded and its extent is one render_passes::colorLutSize accepts;
+///        none while it is pending or failed, and none with a warning, once per asset, for another extent. Reads the
+///        world, never writes it; main thread only.
 auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void;
 
 /// @brief The settings a fraction 't' of the way from 'from' to 'to': every float and vector field lerps (std::lerp and
-///        math::lerp, so 'to' exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. A field
-///        added to PostProcess blends here too.
+///        math::lerp, so 'to' exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. The color
+///        lookup table is one side's, never a mix: with a table on one side only, the result has it and the other side's
+///        colorLutIntensity counts as 0; two different tables switch at t >= 0.5, as the enums do. A field added to
+///        PostProcess blends here too.
 [[nodiscard]] auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an

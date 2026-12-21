@@ -248,7 +248,7 @@ constexpr std::size_t timingAverageFrames{ 100 };
 constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
 
 // --post-process: settings far enough from the defaults that a frame rendered with the defaults fails the reference.
-constexpr PostProcess postProcessSettings{
+const PostProcess postProcessSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposure = 1.8f,
     .bloomIntensity = 0.5f,
@@ -256,7 +256,7 @@ constexpr PostProcess postProcessSettings{
 };
 
 // --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
-constexpr PostProcess colorGradingSettings = [] {
+const PostProcess colorGradingSettings = [] {
     auto settings = postProcessSettings;
     settings.temperature = 4000.0f;
     settings.tint = 0.15f;
@@ -285,7 +285,7 @@ constexpr float fogSunPitch{ math::radians(8.0f) };
 
 // --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
 // distance (postProcessBoxOffset).
-constexpr PostProcess postProcessBoxSettings{
+const PostProcess postProcessBoxSettings{
     .bloomIntensity = 2.0f,
 };
 
@@ -297,7 +297,7 @@ constexpr math::Float3 postProcessBoxOffset{ 0.0f, 0.0f, 3.0f };
 // bloom the frame holds only what the meter read. It adapts at 15 per second, not the defaults' 3 and 1, so a quarter
 // second's hold (autoExposureHoldFrames) leaves e^-3.75 of what the move left: the courtyard ends within 0.02 EV of
 // middle grey, where the default speed up leaves it about 0.9 EV off.
-constexpr PostProcess autoExposureSettings{
+const PostProcess autoExposureSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposureMode = ExposureMode::Auto,
     .adaptationSpeedUp = 15.0f,
@@ -388,7 +388,7 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
-            setUp(frame.world);
+            setUp(frame.world, frame.assets);
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -577,7 +577,7 @@ private:
     }
 
     // The first frame: the edits the options ask for on the scene as the file left it.
-    void setUp(world::World& world)
+    void setUp(world::World& world, AssetLibrary& library)
     {
         m_world = &world;
         auto& registry = world.registry();
@@ -613,9 +613,23 @@ private:
                 registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
             }
             else
-                registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
-                                                  : m_options.colorGrading ? colorGradingSettings
-                                                                           : postProcessSettings);
+            {
+                auto& settings = registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
+                                                                   : m_options.colorGrading ? colorGradingSettings
+                                                                                            : postProcessSettings);
+                if (!m_options.colorLut.empty())
+                {
+                    // By its path in the project's content, else in the engine's
+                    const auto& store = library.store();
+                    auto id = store.find(assets::AssetStore::projectRoot, m_options.colorLut);
+                    if (!id)
+                        id = store.find(assets::AssetStore::engineRoot, m_options.colorLut);
+                    if (!id)
+                        m_result.errors.push_back(std::format("--color-lut: no asset at {} in the project's or the engine's content", m_options.colorLut));
+                    else
+                        settings.colorLut = library.load<assets::Texture>(*id);
+                }
+            }
         }
         if (m_options.fog)
         {

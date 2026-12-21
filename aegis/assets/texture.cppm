@@ -93,6 +93,8 @@ public:
     [[nodiscard]] auto image() const noexcept -> rhi::ImageHandle { return m_image; }
     [[nodiscard]] auto view() const noexcept -> rhi::ImageViewHandle { return m_view; }
     [[nodiscard]] auto sampler() const noexcept -> rhi::SamplerHandle { return m_sampler; }
+    /// @brief The size of its mip 0, in texels (what code without the device reads instead of the image's).
+    [[nodiscard]] auto extent() const noexcept -> rhi::Extent2D { return m_extent; }
 
     [[nodiscard]] auto sampledDescriptor() const -> rhi::SampledImageDescriptor;
     [[nodiscard]] auto samplerDescriptor() const -> rhi::SamplerDescriptor;
@@ -100,12 +102,14 @@ public:
     [[nodiscard]] auto descriptor() const -> rhi::TextureDescriptor;
 
 private:
-    Texture(rhi::Device& device, rhi::ImageHandle image, rhi::ImageViewHandle view, rhi::SamplerHandle sampler);
+    Texture(rhi::Device& device, rhi::ImageHandle image, rhi::ImageViewHandle view, rhi::SamplerHandle sampler,
+        rhi::Extent2D extent);
 
     rhi::Device& m_device;
     rhi::ImageHandle m_image;
     rhi::ImageViewHandle m_view;
     rhi::SamplerHandle m_sampler;
+    rhi::Extent2D m_extent;
 };
 }
 }

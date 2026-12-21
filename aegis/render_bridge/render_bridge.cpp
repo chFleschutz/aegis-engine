@@ -29,8 +29,31 @@ auto descriptorOf(const std::shared_ptr<assets::Texture>& texture) -> std::optio
     return texture->descriptor();
 }
 
+// The descriptor and size of the color lookup table 'lut' names: none while it is pending, failed or of an extent that
+// holds no table, the last logged once per asset
+auto colorLutOf(const assets::AssetRef<assets::Texture>& lut) -> std::pair<std::optional<rhi::TextureDescriptor>, std::uint32_t>
+{
+    if (lut.state() != assets::AssetState::Ready || !lut)
+        return { std::nullopt, 0 };
+    const auto extent = lut->extent();
+    const auto size = render_passes::colorLutSize(extent);
+    if (!size)
+    {
+        // Main thread only (docs/adr/0014-main-thread-owns-the-device.md), as resolvePostProcess is
+        static std::unordered_set<assets::AssetId> warned;
+        if (warned.insert(lut.id()).second)
+        {
+            log::warn("Color lookup table {} is {}x{}, not an N²×N image with N from {} to {}: rendering without it",
+                lut.id(), extent.x, extent.y, render_passes::colorLutMinSize, render_passes::colorLutMaxSize);
+        }
+        return { std::nullopt, 0 };
+    }
+    return { lut->descriptor(), *size };
+}
+
 auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameScene::PostProcess
 {
+    const auto [colorLut, colorLutSize] = colorLutOf(settings.colorLut);
     return render_passes::FrameScene::PostProcess{
         .toneMapping = settings.toneMapping == ToneMapping::Reinhard ? render_passes::ToneMapping::Reinhard
                                                                      : render_passes::ToneMapping::Aces,
@@ -51,6 +74,9 @@ auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameS
         .colorFilter = settings.colorFilter,
         .contrast = settings.contrast,
         .saturation = settings.saturation,
+        .colorLut = colorLut,
+        .colorLutSize = colorLutSize,
+        .colorLutIntensity = settings.colorLutIntensity,
         .vignetteIntensity = settings.vignetteIntensity,
         .vignetteSmoothness = settings.vignetteSmoothness,
     };
@@ -497,6 +523,12 @@ auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -
 auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess
 {
     const bool switched = t >= 0.5f;
+    // A side without a table has none to show: its intensity counts as 0, and the other side's table is the result's
+    const bool fromLut = from.colorLut != assets::AssetRef<assets::Texture>{};
+    const bool toLut = to.colorLut != assets::AssetRef<assets::Texture>{};
+    const auto& colorLut = fromLut && toLut ? (switched ? to.colorLut : from.colorLut) : (toLut ? to.colorLut : from.colorLut);
+    const float fromIntensity = fromLut || !toLut ? from.colorLutIntensity : 0.0f;
+    const float toIntensity = toLut || !fromLut ? to.colorLutIntensity : 0.0f;
     return PostProcess{
         .toneMapping = switched ? to.toneMapping : from.toneMapping,
         .exposureMode = switched ? to.exposureMode : from.exposureMode,
@@ -515,6 +547,8 @@ auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -
         .colorFilter = math::lerp(from.colorFilter, to.colorFilter, t),
         .contrast = std::lerp(from.contrast, to.contrast, t),
         .saturation = std::lerp(from.saturation, to.saturation, t),
+        .colorLut = colorLut,
+        .colorLutIntensity = std::lerp(fromIntensity, toIntensity, t),
         .vignetteIntensity = std::lerp(from.vignetteIntensity, to.vignetteIntensity, t),
         .vignetteSmoothness = std::lerp(from.vignetteSmoothness, to.vignetteSmoothness, t),
     };
