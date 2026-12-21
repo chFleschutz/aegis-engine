@@ -221,6 +221,11 @@ TEST_SUITE("ui::LineEdit")
         CHECK(f.field.text() == "abcdefgh");
         f.run(key(InputKey::Backspace));
         CHECK(f.field.text() == "abcdefg");
+
+        // setText keeps one line too: a line break would break the drawn text away from its caret
+        f.field.setText("Ada\r\nLove\tlace");
+        CHECK(f.field.text() == "AdaLove lace");
+        CHECK(f.field.caret() == 12);
     }
 
     TEST_CASE("copies and cuts the selection to the clipboard")

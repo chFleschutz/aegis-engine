@@ -37,8 +37,9 @@ public:
     LineEdit();
     explicit LineEdit(std::string text);
 
-    // The text, UTF-8. Setting it puts the caret at the end, clears the selection and emits nothing; it keeps the text
-    // as given, longer than `maxLength` too.
+    // The text, UTF-8. Setting it cleans the text as typed text is (line breaks and other control characters dropped,
+    // a tab as a space, an invalid byte as U+FFFD), so it stays one line, but keeps it longer than `maxLength`; it puts
+    // the caret at the end, clears the selection and emits nothing.
     [[nodiscard]] auto text() const -> const std::string& { return m_text; }
     void setText(std::string text);
 

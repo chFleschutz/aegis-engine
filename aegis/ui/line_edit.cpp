@@ -51,7 +51,8 @@ LineEdit::LineEdit(std::string text) :
 
 void LineEdit::setText(std::string text)
 {
-    m_text = std::move(text);
+    // One line, as input leaves it, but not cut: maxLength limits input only
+    m_text = oneLine(text, std::numeric_limits<std::size_t>::max());
     textChanged();
     m_caret = m_text.size();
     m_anchor = m_caret;

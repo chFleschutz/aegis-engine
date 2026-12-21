@@ -285,8 +285,8 @@ typed into a tool. It takes the [text focus](#focus-and-keys) while it has the f
 - **Typing and pasting** (Ctrl+V) replace the selection at the caret. The text loses its line
   breaks and other control characters first (a tab becomes a space) and is cut to `maxLength`.
   Every edit by input sends `ControlTextChanged` with the whole text; setting `text` (a field, or
-  `setText` from a script) sends nothing, and keeps a text longer than `maxLength`, which input
-  then can't lengthen.
+  `setText` from a script) sends nothing, drops line breaks and control characters as input does,
+  and keeps a text longer than `maxLength`, which input then can't lengthen.
 - **Pointer:** a press puts the caret at the nearest place between two codepoints, and dragging
   extends the selection; Shift+press extends it from the caret. Two clicks select the word under
   the press (a run between whitespace, or a run of whitespace), three the whole text.
