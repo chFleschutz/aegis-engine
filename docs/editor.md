@@ -331,8 +331,8 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Widgets map from `FieldKind` plus metadata (R2):** Bool → checkbox; Int/UInt → drag (or a slider
   with a range); Float/Double → drag with a step, and the `Angle` hint shows radians as degrees;
   Vec2/3/4 → axis-colored drags, and the `Color` hint shows a linear color picker that edits in sRGB
-  ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)); Quat → Euler degrees; Enum → combo from the `EnumEntry` list; String → text field (edits
-  commit on deactivate), and the `MultilineText` hint shows a field about four lines high, with its
+  ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)); Quat → Euler degrees; Enum → combo from the `EnumEntry` list; String → text field (each change is written as it is
+  typed, one undo entry per edit), and the `MultilineText` hint shows a field about four lines high, with its
   own scroll, where Enter types a line break; AssetRef → an asset slot that shows the asset's kind icon and short name (a
   file's name without folder and extension, a part's key without the type prefix: `assetDisplayName`;
   the full path in the tooltip), opens a picker of the field's asset type (a search above the list,

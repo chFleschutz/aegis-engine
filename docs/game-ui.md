@@ -81,7 +81,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `Margin` | nothing (container) | `marginLeft` `marginTop` `marginRight` `marginBottom` |
 | `Center` | nothing (container) | none |
 | `ScrollContainer` | a panel and its scroll bars (container, [Scrolling](#scrolling)) | `horizontalScrollMode`, `verticalScrollMode` (`"Disabled"`, `"Auto"`, `"ShowAlways"`, `"ShowNever"`; default `"Auto"`), `followFocus` (default `true`) |
-| `Label` | text | `text`, `fontSize` (0 takes the theme's), `horizontalTextAlign` (`"Start"`, `"Center"`, `"End"`), `verticalTextAlign` (`"Top"`, `"Center"`, `"Bottom"`), `wrap`, `ellipsis` |
+| `Label` | text | `text` (a line break starts a new line; the inspector edits it over several lines), `fontSize` (0 takes the theme's), `horizontalTextAlign` (`"Start"`, `"Center"`, `"End"`), `verticalTextAlign` (`"Top"`, `"Center"`, `"Bottom"`), `wrap`, `ellipsis` |
 | `Box` | a style box (a panel) | none |
 | `TextureRect` | a texture | `texture` (asset ID), `stretch` (`"Stretch"`, `"KeepAspect"`, `"Center"`), `tint` (linear RGBA) |
 | `ProgressBar` | a bar | `minimum` (0), `maximum` (100), `value`, `showPercentage` |
