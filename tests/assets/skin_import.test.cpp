@@ -70,6 +70,34 @@ auto weightsAt(const assets::ModelData& model, math::Float3 position) -> SkinWei
 }
 
 using Slots = std::array<std::uint16_t, 4>;
+
+// The skinned document with a second copy of the rig, root2 -> upper2 -> helper2 -> tip2 (nodes 6, 7, 9, 8), and a
+// node 'copy' that skins the mesh with the skin 'copyRig' of those joints, listed as 'joints' and without inverse bind
+// matrices. "[8, 6, 7]" lists them as the first skin does (tip, root, upper).
+auto twoCopies(std::string_view joints) -> std::string
+{
+    auto text = skinned(R"("joints": [3, 1, 2] } ])", std::format(R"("joints": [3, 1, 2] }}, {{ "name": "copyRig", "joints": {} }} ])", joints));
+    const auto replace = [&text](std::string_view from, std::string_view to) {
+        const auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+    };
+    replace(R"({ "name": "helper", "children": [3] })", R"({ "name": "helper", "children": [3] },
+    { "name": "copy", "mesh": 0, "skin": 1 },
+    { "name": "root2", "children": [7] },
+    { "name": "upper2", "translation": [0, 1, 0], "children": [9] },
+    { "name": "tip2", "translation": [0, 1, 0], "rotation": [0, 0, 0.6, 0.8] },
+    { "name": "helper2", "children": [8] })");
+    replace(R"("nodes": [0, 1] })", R"("nodes": [0, 1, 5, 6] })");
+    return text;
+}
+
+auto node(const assets::ModelData& model, std::string_view name) -> const assets::ModelNode&
+{
+    const auto found = std::ranges::find(model.nodes, name, &assets::ModelNode::name);
+    REQUIRE(found != model.nodes.end());
+    return *found;
+}
 }
 
 TEST_SUITE("assets::importGltf skins")
@@ -233,7 +261,46 @@ TEST_SUITE("assets::importGltf skins")
         CHECK(weightsAt(*model, { 0, 2, 0 }).joints == Slots{ 2, 2, 0, 0 });
     }
 
-    TEST_CASE("a node that skins a mesh with a second skin names the skeleton its weights index")
+    TEST_CASE("a node that skins a shared mesh with a skin that orders its joints alike names its own skeleton")
+    {
+        LogCapture log;
+        const auto model = import(twoCopies("[8, 6, 7]"));
+        REQUIRE(model);
+        CHECK(log.warnings.empty());
+        REQUIRE(model->skeletons.size() == 2);
+        CHECK(model->skeletons[1].name == "copyRig");
+        CHECK(node(*model, "mesh").skeleton == 0u);
+        CHECK(node(*model, "copy").skeleton == 1u);
+        CHECK(node(*model, "root2").joint == 1u);
+        CHECK(node(*model, "tip2").joint == 1u);
+        // Each skeleton's radii against its own joints: the copy's bind at the origin (see the case without inverse binds)
+        const auto& joints = model->skeletons[0].joints;
+        CHECK(joints[0].radius == doctest::Approx(1.0f));
+        CHECK(joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
+        CHECK(joints[2].radius == doctest::Approx(1.0f));
+        const auto& copyJoints = model->skeletons[1].joints;
+        REQUIRE(copyJoints.size() == 3);
+        CHECK(copyJoints[0].name == "root2");
+        CHECK(copyJoints[0].radius == doctest::Approx(1.0f));
+        CHECK(copyJoints[1].radius == doctest::Approx(std::sqrt(5.0f)));
+        CHECK(copyJoints[2].radius == doctest::Approx(std::sqrt(5.0f)));
+    }
+
+    TEST_CASE("a node that skins a shared mesh with a skin that orders its joints differently names the first skeleton and warns")
+    {
+        LogCapture log;
+        // The copy's joints in walk order: JOINTS_0's 0 is root2 for the copy, but tip for the mesh's weights
+        const auto model = import(twoCopies("[6, 7, 8]"));
+        REQUIRE(model);
+        CHECK(log.mentions("skinned with skins 0 and 1, which order their joints differently"));
+        REQUIRE(model->skeletons.size() == 2);
+        CHECK(node(*model, "copy").skeleton == 0u);
+        CHECK(node(*model, "root2").joint == 1u);
+        // The weights are measured against the first skin's joints only
+        CHECK(std::ranges::all_of(model->skeletons[1].joints, [](const assets::Joint& joint) { return joint.radius == 0.0f; }));
+    }
+
+    TEST_CASE("a node that skins a shared mesh with a skin of other joints names the first skeleton and warns")
     {
         LogCapture log;
         // Node 5, "copy", skins the mesh with a skin of root alone

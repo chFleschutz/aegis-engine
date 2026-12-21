@@ -37,6 +37,7 @@ using aegis::editor::renameControl;
 using aegis::editor::selectedRoots;
 using aegis::editor::UndoStack;
 using aegis::editor::uniqueChildName;
+using aegis::editor::VectorElements;
 using aegis::reflect::TypeRegistry;
 using aegis::reflect::Value;
 using aegis::ui::Control;
@@ -562,7 +563,7 @@ TEST_SUITE("editor::editControlFields")
     TEST_CASE("edits one control through its own type, undoably")
     {
         Fixture f;
-        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score }, "text", Value{ std::string{ "10" } }).has_value());
+        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score }, "text", Value{ std::string{ "10" } }, VectorElements::All).has_value());
         CHECK(labelText(f.document(), score) == "10");
         CHECK(f.document().unpublished());
         CHECK(editTitle(f.history.nextUndo().front(), f.world.registry()) == "Edit Label.text 'Score'");
@@ -574,7 +575,7 @@ TEST_SUITE("editor::editControlFields")
     {
         Fixture f;
         // A Label and a plain Control share Control's fields
-        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, hudRow }, "visible", Value{ false }).has_value());
+        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, hudRow }, "visible", Value{ false }, VectorElements::All).has_value());
         CHECK_FALSE(f.document().tree().find(score)->visible());
         CHECK_FALSE(f.document().tree().find(hudRow)->visible());
         CHECK(f.history.nextUndo().size() == 2);
@@ -590,7 +591,7 @@ TEST_SUITE("editor::editControlFields")
     {
         Fixture f;
         for (const auto* text : { "1", "2", "3" })
-            REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, best }, "text", Value{ std::string{ text } }, true).has_value());
+            REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, best }, "text", Value{ std::string{ text } }, VectorElements::All, true).has_value());
         f.history.seal();
         CHECK(labelText(f.document(), best) == "3");
         f.undo();
@@ -602,9 +603,26 @@ TEST_SUITE("editor::editControlFields")
     TEST_CASE("refuses a field the control's type lacks, a missing control and a document that is not open")
     {
         Fixture f;
-        CHECK(editControlFields(f.edits, f.history, hud, std::array{ hudRow }, "text", Value{ std::string{ "10" } }).error().code == ErrorCode::UnknownField);
-        CHECK(editControlFields(f.edits, f.history, pause, std::array{ score }, "text", Value{ std::string{ "10" } }).error().code == ErrorCode::MissingDocument);
-        CHECK(editControlFields(f.edits, f.history, hud, std::array{ ControlId{ 77 } }, "visible", Value{ false }).error().code == ErrorCode::MissingControl);
+        CHECK(editControlFields(f.edits, f.history, hud, std::array{ hudRow }, "text", Value{ std::string{ "10" } }, VectorElements::All).error().code == ErrorCode::UnknownField);
+        CHECK(editControlFields(f.edits, f.history, pause, std::array{ score }, "text", Value{ std::string{ "10" } }, VectorElements::All).error().code == ErrorCode::MissingDocument);
+        CHECK(editControlFields(f.edits, f.history, hud, std::array{ ControlId{ 77 } }, "visible", Value{ false }, VectorElements::All).error().code == ErrorCode::MissingControl);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("writes the edited element of a vector to every control, also one the active control already has")
+    {
+        Fixture f;
+        f.document().tree().find(score)->setCustomMinimumSize({ 0.0f, 2.0f });
+        f.document().tree().find(best)->setCustomMinimumSize({ 5.0f, 4.0f });
+
+        // x of the first control's size was set to 0, its own x: y is each control's own
+        REQUIRE(editControlFields(f.edits, f.history, hud, std::array{ score, best }, "customMinimumSize", Value{ aegis::math::Float2{ 0.0f, 2.0f } }, VectorElements::X).has_value());
+        CHECK(f.document().tree().find(score)->customMinimumSize() == aegis::math::Float2{ 0.0f, 2.0f });
+        CHECK(f.document().tree().find(best)->customMinimumSize() == aegis::math::Float2{ 0.0f, 4.0f });
+        CHECK(f.history.nextUndoTitle() == "Edit customMinimumSize on 2 controls");
+
+        f.undo();
+        CHECK(f.document().tree().find(best)->customMinimumSize() == aegis::math::Float2{ 5.0f, 4.0f });
         CHECK_FALSE(f.history.canUndo());
     }
 }

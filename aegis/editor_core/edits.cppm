@@ -9,6 +9,7 @@ import aegis.world;
 import :error;
 import :inspector;
 import :material_document;
+import :skeleton_document;
 import :ui_document;
 
 export namespace aegis::editor
@@ -129,6 +130,35 @@ struct MaterialModeEdit
     rhi::CullMode newCullMode{ rhi::CullMode::Back };
 };
 
+/// @brief What a SocketEdit changes, for titles.
+enum class SocketChange
+{
+    Add,
+    Remove,
+    Rename,
+    Joint,  ///< The joint the socket sits on
+    Offset, ///< Its translation, rotation or scale
+};
+
+/// @brief A socket of a skeleton added, removed, renamed, moved to another joint or given another offset (the Skeleton
+///        panel), each side all of the skeleton's sockets. It changes the editor's copy of them (SkeletonDocuments) and
+///        the loaded skeleton, not the world; Save writes them to the model's sidecar.
+struct SocketEdit
+{
+    std::uint64_t skeleton{ 0 }; ///< The skeleton's asset ID
+    std::string file;            ///< The model file's name, for titles ("Fox.gltf")
+    SocketChange change{ SocketChange::Offset };
+    std::string socket; ///< The socket's name, for titles (before a rename)
+    std::vector<assets::Socket> oldSockets;
+    std::vector<assets::Socket> newSockets;
+    bool open{ false }; ///< A continuous edit (a drag) that the next edit of the same socket extends
+
+    [[nodiscard]] auto sameTarget(const SocketEdit& other) const -> bool
+    {
+        return skeleton == other.skeleton && change == other.change && socket == other.socket;
+    }
+};
+
 /// @brief Fields of a component of a scene instance's entity set as overrides (an edit of the entity records one), or
 ///        set back to the values of the instance's scene (Revert). The holder's serialize::SceneInstance keeps the
 ///        overrides, so saving writes them.
@@ -138,8 +168,9 @@ struct OverrideEdit
     std::uint64_t localId{ 0 }; ///< The entity's ID in the instance's scene (serialize::InstanceMember::localId)
     StableId entity;
     std::string type;                       ///< The registered component type
-    FieldValues oldValues;                  ///< The fields the edit changes, before it
-    FieldValues newValues;                  ///< The same fields after it
+    FieldValues oldValues;                  ///< The fields the edit changes, before it; for a field that decides about
+                                            ///< others (a Collider's shape) also those active before it, in the type's order
+    FieldValues newValues;                  ///< The fields the edit changes, after it: a subset of the old side's
     std::vector<std::string> oldOverridden; ///< Which of those fields had an override before
     std::vector<std::string> newOverridden; ///< Which have one after: all of them for an edit, none for a revert
     bool open{ false };                     ///< A continuous edit (a drag) that the next edit of the same fields extends
@@ -250,7 +281,7 @@ struct ControlThemeEdit
 
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit, SocketEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide
@@ -262,8 +293,11 @@ enum class EditSide
 /// @brief Gives a loaded material the parameters of its edited file (the asset library's applyMaterialFile).
 using ApplyMaterial = std::function<std::expected<void, Error>(const MaterialDocument& document)>;
 
-/// @brief The world edits apply to, with the type registry they are recorded through, and the material files and UI
-///        documents they edit.
+/// @brief Gives a loaded skeleton the sockets of its edited document (the asset library's setSkeletonSockets).
+using ApplySockets = std::function<std::expected<void, Error>(const SkeletonDocument& document)>;
+
+/// @brief The world edits apply to, with the type registry they are recorded through, and the material files, skeletons
+///        and UI documents they edit.
 struct EditWorld
 {
     const reflect::TypeRegistry& types;
@@ -272,6 +306,8 @@ struct EditWorld
     MaterialDocuments* materials{ nullptr };   ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
     ApplyMaterial applyMaterial{};             ///< Shows a changed material file in its loaded material; none changes only the file
     EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents the control edits change; none refuses them
+    SkeletonDocuments* skeletons{ nullptr };   ///< The skeletons a SocketEdit changes; none refuses them
+    ApplySockets applySockets{};               ///< Shows a skeleton's changed sockets in the loaded skeleton; none changes only the document
     std::uint64_t scene{ 0 };                  ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
 };
 
@@ -312,9 +348,13 @@ struct EditFailure
     Error error;
 };
 
-/// @brief Writes one side of every edit of an undo entry (UndoStack::undo, redo): the old sides last to first, the new
-///        sides first to last. An edit that no longer applies is skipped and the others are still written.
-/// @return Why each skipped edit no longer applies; empty when every edit applied
+/// @brief Writes one side of every edit of an undo entry (UndoStack::nextUndo, nextRedo): the old sides last to first,
+///        the new sides first to last. At the first edit that no longer applies it rolls back, best effort: it writes
+///        the other side of that edit if it is a component or override edit (which may have written some of its
+///        fields; every other kind changes nothing when it fails), then of each edit written before it, in the
+///        opposite order, so the world is as before the call.
+/// @return Empty when every edit applied; else why the failing edit no longer applies, followed by any edit whose
+///         rollback failed too
 [[nodiscard]] auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>;
 
 /// @brief Adds a default control of the registered control type 'typeName' (ui::createControl) to the UI document

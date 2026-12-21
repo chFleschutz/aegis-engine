@@ -40,6 +40,8 @@ export namespace aegis::editor
 ///        `--editor-stop <n>` clicks Stop once play has run n frames (and logs an error if it never stopped),
 ///        `--editor-fold` starts with the right column folded and the Inspector in the flyout, and `--editor-edit-ui <path>`
 ///        opens that UI document in UI mode on the first frame (and logs an error unless it stays in UI mode to the end),
+///        `--editor-edit-skeleton <id>` opens that skeleton in the Skeleton panel on the first frame (and logs an error
+///        unless the panel showed it with its joints),
 ///        and `--editor-inspect <name>` previews that frame-graph texture in the Renderer panel, pinned in front (and logs
 ///        an error unless the preview showed it).
 ///        Opening a UI document that a canvas of the edit world shows enters the viewport's UI mode on that canvas.
@@ -98,8 +100,9 @@ private:
     void run(const SceneAction& action, FrameContext& frame);
     /// @brief The document's scene (none for a new scene) as an asset ID.
     [[nodiscard]] auto currentScene() const -> std::optional<assets::AssetId>;
-    /// @brief Writes the edited material files, then the edit world to the open scene file, or opens Save As without one
-    ///        (SceneDocument::save). A material that fails to save stops it, dropping the pending action.
+    /// @brief Writes the edited material files and skeletons' sidecars, then the edit world to the open scene file, or
+    ///        opens Save As without one (SceneDocument::save). A file that fails to save stops it, dropping the pending
+    ///        action.
     void save(FrameContext& frame);
     /// @brief Hot reload: rescans the asset folders about twice a second (or at once on EditorContext::requestRescan),
     ///        walking them on a worker (AssetLibrary::beginRescan), and once a walk is done starts the reloads of the
@@ -108,7 +111,8 @@ private:
     ///        (applyReloaded).
     void pollAssets(FrameContext& frame);
     /// @brief What a reload changed ('reloaded', the IDs): a mesh or material that got a new object ('resync') has the
-    ///        worlds read their static sets again, and the documents of reloaded material files and UI documents read them.
+    ///        worlds read their static sets again, and the documents of reloaded material files, skeletons and UI documents
+    ///        read them.
     void applyReloaded(FrameContext& frame, bool resync, std::span<const assets::AssetId> reloaded);
     /// @brief The Material panel's documents of the reloaded 'materials': one without unsaved edits reads its file
     ///        again; one with them keeps them, puts them back on the reloaded material and warns.
@@ -117,6 +121,18 @@ private:
     [[nodiscard]] auto saveMaterials(FrameContext& frame) -> bool;
     /// @brief Reverts the material files with unsaved changes and their loaded materials to the files as saved (Don't Save).
     void revertMaterials(FrameContext& frame);
+    /// @brief The Skeleton panel's documents of the reloaded 'skeletons' (a reimport, or the sidecar changed on disk): one
+    ///        without unsaved edits takes the sockets of the new skeleton; one with them keeps them, puts them on the new
+    ///        skeleton and warns. A skeleton the reload removed (it failed to load) leaves its document read-only, its
+    ///        unsaved edits dropped with a warning. Each reads its read-only reason again (skeletonReadOnlyReason).
+    void reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons);
+    /// @brief Writes the sockets of the skeletons with unsaved changes (SkeletonDocuments::unsaved) to their models'
+    ///        sidecars, each read again first and written once through assets::ProjectStore::writeSidecar, which records
+    ///        it in the database, so nothing reloads; false if one failed (logged), as for a sidecar not in the written
+    ///        form.
+    [[nodiscard]] auto saveSkeletons(FrameContext& frame) -> bool;
+    /// @brief Reverts the skeletons with unsaved changes and their loaded skeletons to the sockets as saved (Don't Save).
+    void revertSkeletons(FrameContext& frame);
     /// @brief Opens the UI document file 'asset' (EditorContext::requestOpenUiDocument): reads and parses it against the
     ///        game's types and instantiates it (EditedUiDocuments::open; one opened before keeps its edits), then shows it
     ///        in the UI Document panel. A file that can't be read or parsed is logged (with its line) and not opened.
@@ -186,6 +202,9 @@ private:
     auto requestEditUi(FrameContext& frame) -> bool;
     /// @brief --editor-edit-ui: whether the canvas UI mode edits has a laid out tree, as the canvases it draws have.
     [[nodiscard]] auto uiModeCanvasLaidOut() const -> bool;
+    /// @brief --editor-edit-skeleton: asks the Skeleton panel to show that skeleton; false, logging the failure, for an
+    ///        ID that is no skeleton of the project.
+    auto requestEditSkeleton(FrameContext& frame) -> bool;
     /// @brief Selects the first entity created with that Name, or warns that there is none (--editor-select).
     void selectByName(std::string_view name);
     /// @brief Asks for this frame's updates: the edit world in edit mode, or the play world.
@@ -262,6 +281,9 @@ private:
     std::string m_editUi;                                  // --editor-edit-ui's path; empty for none
     std::optional<std::uint64_t> m_editUiAsset;            // Its asset ID, once the first frame asked to open it
     bool m_editUiFailed{ false };                          // Its failure was logged
+    std::optional<std::uint64_t> m_editSkeleton;           // --editor-edit-skeleton's asset ID
+    bool m_editSkeletonRequested{ false };                 // The first frame asked the Skeleton panel to show it
+    bool m_editSkeletonFailed{ false };                    // Its failure was logged
     bool m_inspectCheck{ false };                          // --editor-inspect: the preview must have shown its texture
     std::optional<std::uint32_t> m_graphBuilds;            // --editor-check-graph: the frame graphs built, as of the last frame
     bool m_showTimings{ true };                            // Off with --editor-no-timings

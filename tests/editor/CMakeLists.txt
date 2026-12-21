@@ -32,6 +32,7 @@ aegis_add_test(
         selection.test.cpp
         side_rail.test.cpp
         settled_extent.test.cpp
+        skeleton_document.test.cpp
         theme_overrides.test.cpp
         ui_document.test.cpp
         ui_mode.test.cpp

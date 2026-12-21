@@ -359,17 +359,20 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   carry `InstanceMember`, and `saveScene` leaves them out: the holder recreates them. Their component
   fields stay editable (the inspector, Reset, Paste, the gizmo), and each edit records an override on
   the holder's `SceneInstance` (`OverrideEdit`), which the scene file saves; an accent bar marks the
-  overridden rows and "Revert Overrides" in a section's menu drops them. Names, scripts, components and
+  overridden rows and "Revert Overrides" in a section's menu drops them, writing back the values a fresh
+  instance has (an entity reference with the world ID placing gives it, [#899]). An edit of a field that
+  decides about others (a Collider's shape) overrides only the fields it changes, and its undo writes back
+  every field active before it, with the overrides they had ([#900]). Names, scripts, components and
   the hierarchy stay the scene's. Entities of an instance nested in another are read-only (a note says
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
   instance's entities plain entities of the scene. Instancing a scene that holds the scene being
-  edited is refused.
+  edited is refused, and so is pasting an instance that holds it ([#896]).
 - **Multi-edit** ([#582]): with several entities selected, the inspector reads "N entities" and shows the components
   all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose
   values differ is mixed (`mixedFields`, per element for vectors): a dash in place of the number, an indeterminate
   checkbox, "Mixed" for enums, strings, asset slots and colors. An edit writes the same value to every entity as one
   undo entry ("Edit PointLight.color on 3 entities", a continuous `UndoGroup` while dragging); of a vector other than a color only the
-  elements it changed. Reset, Paste, Add and Remove apply to all of them; Copy copies the active entity's. Add and
+  elements the widget edited (the axis dragged or reset, `VectorElements`), also one the active entity already had. Reset, Paste, Add and Remove apply to all of them; Copy copies the active entity's. Add and
   Remove need every entity to be plain, and a locked one makes the fields read-only.
 - **Custom drawers are the exception.** The generic drawer plus metadata covers every built-in type.
   A drawer registry keyed by type name (editor-side) exists for the few that need more (a future
@@ -391,10 +394,14 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Undo stack:** commands with `apply` / `revert` on a `World`, merged by key (same entity, type and
   field, within one interaction), with a saved marker. The dirty flag is "position != saved". It is
   pure and tested on a device-less world ([#165]). Edit → Undo and Redo name the edit they would take
-  ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]).
+  ("Undo Move 'Helmet'", `editTitle` in `editor_core/edits`; [#281]). An entry that no longer applies (what it names
+  is gone) is rolled back, so the world stays as it was, and is dropped with the side of the history it was on: a
+  console warning names it, and a saved state among the dropped entries leaves the scene dirty until the next save ([#893]).
 - **Hierarchy:** rows come from `Parent` / `Children` / `Siblings`, walked iteratively (as today),
   with a name filter (matching rows keep their ancestors). Drag and drop reparents and reorders,
-  rejecting cycles (`Registry::isInSubtree`). F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
+  rejecting cycles (`Registry::isInSubtree`). Roots keep their creation order: a root row's top and bottom edges take
+  only a drag that moves a child, which becomes a root ("Make a root entity"; `rowDropZone` in `editor_core/hierarchy`).
+  F2 renames, Del deletes, Ctrl+D duplicates, F frames the entity. One Create menu (Empty, then
   an entity of each creatable component type, by category a separator apart, each with its icon and no submenus, so
   anything is one click away; one undo entry each, the new entity selected and named at once) sits behind the "+"
   button beside the filter and in the Entity menu, and makes up the window's context menu; a row's context menu
@@ -409,8 +416,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file (in the Material panel) or a UI document (in the UI Document panel), or shows a
-  model's parts. A right click opens a menu: Open (a scene, material or UI document file, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, a material file (in the Material panel), a UI document (in the UI Document panel) or a model's
+  skeleton (in the Skeleton panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
+  document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
   New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
@@ -420,7 +428,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The editor rescans the asset folders about twice a second and reloads what changed ([#143]); the Rescan button
   does it at once.
 - **Material panel** ([#141]): a floating panel with one material file (`.material`) at a time: a row per parameter of
-  its template in block order, showing the file's value or the template's default; a parameter the file sets has its
+  its template in block order, showing the file's value or the template's default. A number drags only inside its
+  template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
+  in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
   label in the accent color and a reset button, which removes it from the file (as a texture slot set to None does).
   Above them, an Alpha Mode and a Cull Mode row pick the material's variant ([#419]), as a `MaterialModeEdit`.
   `MaterialDocuments` (editor core) keeps every material file opened in the session with its edits; a `MaterialEdit`
@@ -429,6 +439,23 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. A model's materials and engine content don't open for editing: "Extract material" is [#245].
+- **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
+  by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
+  its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
+  and translation, rotation and scale (the inspector's widgets), each with Remove, then Add, which names a new socket
+  `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
+  filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
+  keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
+  document and the loaded skeleton in place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't
+  revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
+  through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
+  unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
+  new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
+  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning. Engine content's skeletons, and
+  those whose sidecar is not in the written form (comments, unknown keys, hand edits: the library keeps such a
+  sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset. `--editor-edit-skeleton <id>`
+  opens a skeleton in it on the first frame, a headless check that it shows the skeleton (`game-examples-editor-skeleton`).
 - **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
   opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
   icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
@@ -517,9 +544,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   unsaved, with an empty history; Discard deletes it; an edit hides the bar. Headless runs neither
   write nor read autosaves.
 - **Console:** a log sink (R13) feeds a ring buffer with level filters and counts, search, clear, copy and a
-  Collapse toggle that merges repeated messages, while stderr output continues. A line's context menu offers Copy (the
-  line), Copy All (the lines shown, as the Copy button) and Go to Subject (as a double click on a linked line). The status bar's Console button
-  carries the warning and error counts in the same button while there are any, with the last problem in its tooltip
+  Collapse toggle that merges repeated messages, while stderr output continues. A message with line breaks takes one
+  row: its first line and a muted "+N lines", with the whole message in its tooltip; search, Collapse and the copies
+  use the whole message ([#898]). A line's context menu offers Copy (the line), Copy All (the lines shown, as the Copy
+  button) and Go to Subject (as a double click on a linked line). The status bar's Console button carries the warning and error counts in the same button while there are any, with the last problem in its tooltip
   ([#279], [#322]).
 
 ### Persistence
@@ -770,7 +798,9 @@ tokens, not this structure.
   sky, mesh, scene instance, scripted, group, empty) has an icon and a color (`entityIcon`, `entityIconColor`),
   shown in its hierarchy row and the inspector's header. Bold non-default values are a follow-up.
 - **Shortcuts:** one action registry (`editor/actions.cppm`: id, label, icon, chord, `enabled()`, `run()`) feeds the
-  menus, the tooltips, the command palette and the shortcut handler, which skips a frame while a text box has the keyboard.
+  menus, the tooltips, the command palette and the shortcut handler. While a text box has the keyboard only the file,
+  view, drawer and play chords run (`Action::whileTyping`, all but Step's Ctrl+Alt+P): typing, Del, Ctrl+Z/Y and
+  Ctrl+X/C/V stay the box's own (`isTextFieldChord`), and the edit actions never act on entities from a text box.
 
   | Action | Shortcut |
   |---|---|
@@ -877,6 +907,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#134]: https://github.com/chFleschutz/aegis-engine/issues/134
 [#140]: https://github.com/chFleschutz/aegis-engine/issues/140
 [#141]: https://github.com/chFleschutz/aegis-engine/issues/141
+[#738]: https://github.com/chFleschutz/aegis-engine/issues/738
+[#975]: https://github.com/chFleschutz/aegis-engine/issues/975
 [#142]: https://github.com/chFleschutz/aegis-engine/issues/142
 [#143]: https://github.com/chFleschutz/aegis-engine/issues/143
 [#165]: https://github.com/chFleschutz/aegis-engine/issues/165
@@ -931,6 +963,12 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#795]: https://github.com/chFleschutz/aegis-engine/issues/795
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
+[#893]: https://github.com/chFleschutz/aegis-engine/issues/893
+[#896]: https://github.com/chFleschutz/aegis-engine/issues/896
+[#897]: https://github.com/chFleschutz/aegis-engine/issues/897
+[#898]: https://github.com/chFleschutz/aegis-engine/issues/898
+[#899]: https://github.com/chFleschutz/aegis-engine/issues/899
+[#900]: https://github.com/chFleschutz/aegis-engine/issues/900
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940

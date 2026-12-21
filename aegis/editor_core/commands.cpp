@@ -1,6 +1,7 @@
 module aegis.editor.core;
 import std;
 import aegis.assets.data;
+import aegis.math;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
@@ -102,6 +103,15 @@ auto snapshot(const EditWorld& world, world::Entity root) -> std::expected<seria
     return std::move(*scene);
 }
 
+// An error when the subtree of 'root', just created in the edited scene, holds that scene through its instances: saved, the
+// scene would hold itself and no longer open. A world with no scene file checks nothing.
+auto checkNoInstanceCycle(const EditWorld& world, world::Entity root) -> Result
+{
+    if (world.scene != 0 && serialize::holdsScene(world.registry, world.scene, root))
+        return makeError(ErrorCode::InstanceCycle, std::format("the instance holds the scene {:016x} it would be part of", world.scene));
+    return {};
+}
+
 // Applies 'edit' and records it once it applied.
 auto perform(const EditWorld& world, UndoStack& history, Edit edit, bool continuous = false) -> Result
 {
@@ -135,10 +145,38 @@ auto findObject(const EditWorld& world, world::Entity entity, const reflect::Typ
 }
 
 // Whether another field of 'type' is active only for some values of 'field' (a Collider's shape, which decides about its
-// radius): an edit of it is recorded with every field, so undo brings back the values the fields had with the old one.
+// radius): an edit of it goes through changeFields, whose undo writes back every field (of an instance member, every
+// field active before the edit), so undo brings back the values the fields had with the old one.
 auto controlsFields(const reflect::TypeInfo& type, const reflect::FieldInfo& field) -> bool
 {
     return std::ranges::any_of(type.fields, [&](const reflect::FieldInfo& other) { return other.activeWhen && other.activeWhen->field == field.name; });
+}
+
+// Widens the old side of 'edit', which changes a field that decides about others, to every field active before it (in
+// 'oldValues', the object's values before the edit) and the edit's own: the deciding field's setter resets the rest, so
+// undo writes them back after it, in the type's order, with the overrides they had. An inactive field keeps its stored
+// override, and a read-only or state field is not the editor's to write.
+auto widenOldSide(world::Registry& registry, const OverrideTarget& target, const reflect::TypeInfo& type, const void* object,
+    const FieldValues& oldValues, OverrideEdit& edit) -> void
+{
+    const auto& instance = registry.get<serialize::SceneInstance>(target.holder);
+    FieldValues values;
+    std::vector<std::string> overridden;
+    for (const reflect::FieldInfo& field : type.fields)
+    {
+        const auto own = std::ranges::find(edit.oldValues, field.name, &FieldValue::field);
+        const auto before = std::ranges::find(oldValues, field.name, &FieldValue::field);
+        if (own != edit.oldValues.end())
+            values.push_back(*own);
+        else if (before != oldValues.end() && type.isActive(object, field) && !field.meta.readOnly && !field.state)
+            values.push_back(*before);
+        else
+            continue;
+        if (instance.findOverride(target.localId, type.name, field.name))
+            overridden.push_back(field.name);
+    }
+    edit.oldValues = std::move(values);
+    edit.oldOverridden = std::move(overridden);
 }
 
 // Writes 'changes' (fields of the entity's component or script) as one edit that undo reverts whole.
@@ -171,7 +209,16 @@ auto changeFields(const EditWorld& world, UndoStack& history, world::Entity enti
             if (old != oldValues.end() && !sameValue(old->value, value.value))
                 changed.push_back(value);
         }
-        return perform(world, history, overrideEdit(world.registry, entity, **target, type, oldValues, changed));
+        auto edit = overrideEdit(world.registry, entity, **target, type, oldValues, changed);
+        if (edit.newValues.empty())
+            return {};
+        const bool controls = std::ranges::any_of(edit.newValues, [&type](const FieldValue& value) {
+            const auto* field = type.findField(value.field);
+            return field && controlsFields(type, *field);
+        });
+        if (controls)
+            widenOldSide(world.registry, **target, type, object, oldValues, edit);
+        return perform(world, history, std::move(edit));
     }
     return perform(world, history, ComponentEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .scriptIndex = scriptIndex, .oldValues = std::move(oldValues), .newValues = std::move(newValues) });
 }
@@ -226,10 +273,10 @@ auto instantiateEntity(const EditWorld& world, UndoStack& history, world::Entity
     const auto holder = create(parent);
     if (!holder)
         return std::unexpected{ holder.error() };
-    if (world.scene != 0 && serialize::holdsScene(registry, world.scene, *holder))
+    if (auto acyclic = checkNoInstanceCycle(world, *holder); !acyclic)
     {
         registry.destroySubtree(*holder);
-        return makeError(ErrorCode::InstanceCycle, std::format("the instance holds the scene {:016x} it would be part of", world.scene));
+        return std::unexpected{ std::move(acyclic.error()) };
     }
     auto scene = snapshot(world, *holder);
     if (!scene)
@@ -379,6 +426,12 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
             return makeError(copy.error(), "cannot paste the entities");
         }
         copies.push_back(*copy);
+        // The clipboard carries subtrees between scenes, so a copy may hold an instance of the one edited here
+        if (auto acyclic = checkNoInstanceCycle(world, *copy); !acyclic)
+        {
+            rollback();
+            return std::unexpected{ std::move(acyclic.error()) };
+        }
 
         // The subtree holds the root's world transform
         auto& transform = registry.get<Transform>(*copy);
@@ -439,7 +492,7 @@ auto controlField(const reflect::TypeRegistry& types, const ui::Control& control
 
 // Edits the field of one control, as editControlFields does; 'changed' names the elements of 'value' to write.
 auto editControlField(const EditWorld& world, UndoStack& history, std::uint64_t document, ui::ControlId control, std::string_view field,
-    const reflect::Value& value, MixedElements changed, bool continuous) -> Result
+    const reflect::Value& value, VectorElements changed, bool continuous) -> Result
 {
     const auto found = findEditedControl(world, document, control);
     if (!found)
@@ -467,12 +520,11 @@ auto editControlField(const EditWorld& world, UndoStack& history, std::uint64_t 
 }
 
 auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t document, std::span<const ui::ControlId> controls,
-    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
 {
     if (controls.empty())
         return {};
-    // The elements the first control's value shares with 'value' are those the edit leaves alone; a color is picked as a
-    // whole (its mixed state shows no channels), so it is written whole
+    // A color is picked as a whole (its mixed state shows no channels), so it is written whole
     const auto first = findEditedControl(world, document, controls.front());
     if (!first)
         return std::unexpected{ first.error() };
@@ -481,7 +533,7 @@ auto editControlFields(const EditWorld& world, UndoStack& history, std::uint64_t
         return std::unexpected{ typed.error() };
     const auto* info = typed->second;
     const bool whole = controls.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
-    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(dynamic_cast<const void*>(first->second)), value);
+    const VectorElements changed = whole ? VectorElements::All : elements;
 
     std::optional<UndoGroup> group;
     if (controls.size() > 1)
@@ -822,6 +874,131 @@ auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t
         false);
 }
 
+namespace
+{
+// The open, editable skeleton 'skeleton' a socket edit changes.
+auto editableSkeleton(const EditWorld& world, std::uint64_t skeleton) -> std::expected<const SkeletonDocument*, Error>
+{
+    const auto* document = world.skeletons ? world.skeletons->find(skeleton) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingSkeleton, std::format("the skeleton {:016x} is not open in the editor", skeleton));
+    if (document->removed())
+        return makeError(ErrorCode::MissingSkeleton, std::format("'{}' no longer has the skeleton {}", document->fileName(), document->key()));
+    if (!document->editable())
+        return makeError(ErrorCode::NotEditable, std::format("the sockets of '{}' are read-only: {}", document->fileName(), document->readOnlyReason()));
+    return document;
+}
+
+// The index of the socket 'socket' in 'document'.
+auto socketIndex(const SkeletonDocument& document, std::string_view socket) -> std::expected<std::size_t, Error>
+{
+    const auto& sockets = document.sockets();
+    const auto found = std::ranges::find(sockets, socket, &assets::Socket::name);
+    if (found == sockets.end())
+        return makeError(ErrorCode::MissingSocket, std::format("{} of '{}' has no socket called '{}'", document.key(), document.fileName(), socket));
+    return static_cast<std::size_t>(found - sockets.begin());
+}
+
+// Changes the socket 'socket' of the skeleton 'skeleton' with 'change' (given the socket, by reference) as one SocketEdit.
+auto changeSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, SocketChange kind,
+    const std::function<std::expected<void, Error>(std::vector<assets::Socket>& sockets, std::size_t index)>& change, bool continuous)
+    -> std::expected<void, Error>
+{
+    const auto document = editableSkeleton(world, skeleton);
+    if (!document)
+        return std::unexpected{ document.error() };
+    const auto index = socketIndex(**document, socket);
+    if (!index)
+        return std::unexpected{ index.error() };
+    auto sockets = (*document)->sockets();
+    if (auto changed = change(sockets, *index); !changed)
+        return changed;
+    return perform(world, history,
+        SocketEdit{
+            .skeleton = skeleton,
+            .file = std::string{ (*document)->fileName() },
+            .change = kind,
+            .socket = std::string{ socket },
+            .oldSockets = (*document)->sockets(),
+            .newSockets = std::move(sockets),
+        },
+        continuous);
+}
+}
+
+auto addSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view joint) -> std::expected<std::string, Error>
+{
+    const auto document = editableSkeleton(world, skeleton);
+    if (!document)
+        return std::unexpected{ document.error() };
+    auto sockets = (*document)->sockets();
+    auto name = newSocketName(sockets);
+    sockets.push_back({ .name = name, .joint = std::string{ joint } });
+    auto added = perform(world, history,
+        SocketEdit{
+            .skeleton = skeleton,
+            .file = std::string{ (*document)->fileName() },
+            .change = SocketChange::Add,
+            .socket = name,
+            .oldSockets = (*document)->sockets(),
+            .newSockets = std::move(sockets),
+        });
+    if (!added)
+        return std::unexpected{ added.error() };
+    return name;
+}
+
+auto removeSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket) -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Remove,
+        [](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets.erase(sockets.begin() + static_cast<std::ptrdiff_t>(index));
+            return {};
+        },
+        false);
+}
+
+auto renameSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view newName)
+    -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Rename,
+        [newName](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            if (auto checked = checkSocketName(sockets, newName, index); !checked)
+                return checked;
+            sockets[index].name = std::string{ newName };
+            return {};
+        },
+        false);
+}
+
+auto setSocketJoint(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view joint)
+    -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Joint,
+        [joint](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets[index].joint = std::string{ joint };
+            return {};
+        },
+        false);
+}
+
+auto setSocketOffset(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, const math::Float3& translation,
+    const math::Quat& rotation, const math::Float3& scale, bool continuous) -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Offset,
+        [&](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets[index].translation = translation;
+            sockets[index].rotation = rotation;
+            sockets[index].scale = scale;
+            return {};
+        },
+        continuous);
+}
+
 auto editField(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type, std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, bool continuous)
     -> std::expected<void, Error>
 {
@@ -836,16 +1013,16 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
     const auto* info = type.findField(field);
     if (!info)
         return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type.name, field));
+    if (*target && (info->meta.readOnly || type.type == typeid(serialize::SceneInstance)))
+        return makeError(ErrorCode::NotEditable, std::format("{}.{} of a scene instance's entity cannot be overridden", type.name, info->name));
+    if (controlsFields(type, *info))
+        return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
     if (*target)
     {
-        if (info->meta.readOnly || type.type == typeid(serialize::SceneInstance))
-            return makeError(ErrorCode::NotEditable, std::format("{}.{} of a scene instance's entity cannot be overridden", type.name, info->name));
         const FieldValues oldValues{ { .field = info->name, .value = info->getter(object) } };
         const FieldValues newValues{ { .field = info->name, .value = value } };
         return perform(world, history, overrideEdit(world.registry, entity, **target, type, oldValues, newValues), continuous);
     }
-    if (controlsFields(type, *info))
-        return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
     return perform(world, history,
         FieldEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .field = info->name, .scriptIndex = scriptIndex, .oldValue = info->getter(object), .newValue = value },
         continuous);
@@ -872,14 +1049,13 @@ auto applyToEach(UndoStack& history, std::span<const world::Entity> entities, st
 }
 
 auto editField(const EditWorld& world, UndoStack& history, std::span<const world::Entity> entities, const reflect::TypeInfo& type,
-    std::string_view field, const reflect::Value& value, bool continuous) -> std::expected<void, Error>
+    std::string_view field, const reflect::Value& value, VectorElements elements, bool continuous) -> std::expected<void, Error>
 {
-    // A vector's elements the edit leaves alone keep each entity's value: those the first entity's value differs in. A
-    // color is picked as a whole (its mixed state shows no channels), so it is written whole
+    // A vector's elements the edit leaves alone keep each entity's value. A color is picked as a whole (its mixed state
+    // shows no channels), so it is written whole
     const auto* info = type.findField(field);
-    const void* first = entities.empty() ? nullptr : findObject(world, entities.front(), type, std::nullopt);
-    const bool whole = !info || !first || info->meta.widget == reflect::FieldWidget::Color;
-    const MixedElements changed = whole ? MixedElements{ 0xff } : differingElements(info->getter(first), value);
+    const bool whole = !info || entities.size() == 1 || info->meta.widget == reflect::FieldWidget::Color;
+    const VectorElements changed = whole ? VectorElements::All : elements;
     return applyToEach(history, entities, std::format("Edit {}.{} on {} entities", type.name, field, entities.size()), continuous,
         [&](world::Entity entity) {
             const void* object = info ? findObject(world, entity, type, std::nullopt) : nullptr;
@@ -987,7 +1163,7 @@ auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity e
         const auto* field = type.findField(name);
         if (!field)
             return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type.name, name));
-        auto value = serialize::sceneValue(*scene, (*target)->localId, type, *field);
+        auto value = serialize::sceneValue(*scene, edit.holder.value, (*target)->localId, type, *field, world.prepare);
         if (!value)
             return makeError(value.error(), std::format("cannot read the scene's {}.{}", type.name, name));
         edit.oldValues.push_back({ .field = field->name, .value = field->getter(object) });

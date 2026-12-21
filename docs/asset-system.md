@@ -268,6 +268,31 @@ model owns it, so nothing can disagree. Meshes and materials can take settings t
 Extracting a part to a file of its own ("Extract material", "Extract textures") keeps its ID and
 marks its key as extracted; it is an idea, not planned (#245).
 
+**Sockets per skeleton** (#738): a skeleton part's entry can also hold its sockets, named attachment
+points that a `JointAttachment` follows by name (`socket`) instead of repeating a joint and an
+offset:
+
+```json
+"Skeleton/#0": {
+  "id": "35e129819b99264f",
+  "sockets": [
+    { "name": "Hat", "joint": "b_Head_05", "translation": [3, 13, 0], "rotation": [-0.70710677, 0, 0, 0.70710677], "scale": [28, 28, 28] }
+  ]
+}
+```
+
+- They are authored data, not import data: the skeleton's loader (`prepareSkeleton`) copies them
+  from the sidecar onto the loaded `Skeleton`, so a socket edit needs no reimport, the import cache
+  never holds them, and the pak gets them with the sidecar it stores beside the model. A changed
+  sidecar reloads the model and its loaded parts like a changed model file.
+- `writeSidecar` keeps them in their order and leaves out offsets that are the identity. Each
+  offset is an array on one line and a rotation is `[x, y, z, w]`, as in scene files (the example
+  puts the whole socket on one line to save room). A part without sockets stays its bare ID.
+- A socket name repeated within a skeleton: the first is read, with a warning. A socket whose joint
+  the skeleton lacks warns once per attachment, and the attachment stays where its Transform puts it.
+- They sit under the part's key, so the sockets of a skin that a reimport removed stay, like its
+  ID, and come back with it.
+
 **Finding an asset by ID** goes through an index, the one place paths exist:
 - *Development:* the database scans `content/` and the engine content, reading sidecars and native
   headers into `ID → path (+ key)`. It keeps the index in `.aegis/cache/index` with each file's
@@ -539,7 +564,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   readies later is reported by `AssetLibrary::takeReadied`: the engine then reads the worlds' static
   sets again (for a mesh or material), a collider waiting for its collision mesh gets its body, an
   `AudioSource` waiting for its clip starts, and a pending `Sky` is lit by the default environment
-  meanwhile.
+  meanwhile. A `Sky` that names no environment keeps none, in the world and in its scene file, and is lit
+  by the default environment too (`skyEnvironment`, `aegis/render_bridge/`).
 - **Failed or missing:** a loud fallback from engine content, logged once: the default cube for a
   mesh, a magenta and black checker for a texture, the default material with that checker for a
   material.
@@ -573,8 +599,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   is one `AssetLibrary::registerLoader<T>` call
   (a game makes it in its `onStartup`), then `load<T>(id)`. `resolve` requests every `AssetRef` field of a component
   or script through its asset type's loader (`reflect::FieldInfo::assetSlot`, `AssetCache::requestSlot`), so a field
-  of a new type loads from a scene file like the engine's; it names only `Sky`, whose empty environment gets the
-  default one. Each engine loader of a file is a `prepare…` step and an `upload…` step (`AssetLibrary::Impl`, the
+  of a new type loads from a scene file like the engine's. Each engine loader of a file is a `prepare…` step and an
+  `upload…` step (`AssetLibrary::Impl`, the
   GPU module's `GpuLoaders`, `assets::Loader::prepare` / `upload`): the prepare does the CPU work (the store's loads, decoding) on copies of the
   entry and a model's sidecar, and never calls the device, fills a slot or writes the database or a
   sidecar; the upload creates the GPU objects and registers a model's parts. Those loaders have no load step of

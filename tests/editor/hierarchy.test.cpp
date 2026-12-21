@@ -491,6 +491,42 @@ TEST_SUITE("editor::selectedRoots")
     }
 }
 
+TEST_SUITE("editor::rowDropZone")
+{
+    using aegis::editor::DropZone;
+    using aegis::editor::rowDropZone;
+
+    TEST_CASE("the top and bottom quarters of a child row place the drag beside it, the middle into it")
+    {
+        for (const bool movesChild : { false, true })
+        {
+            CHECK(rowDropZone(0.0f, false, movesChild) == DropZone::Before);
+            CHECK(rowDropZone(0.2f, false, movesChild) == DropZone::Before);
+            CHECK(rowDropZone(0.25f, false, movesChild) == DropZone::Into);
+            CHECK(rowDropZone(0.5f, false, movesChild) == DropZone::Into);
+            CHECK(rowDropZone(0.75f, false, movesChild) == DropZone::Into);
+            CHECK(rowDropZone(0.8f, false, movesChild) == DropZone::After);
+            CHECK(rowDropZone(1.0f, false, movesChild) == DropZone::After);
+        }
+    }
+
+    TEST_CASE("a drag of roots gets only the middle of a root row")
+    {
+        CHECK(rowDropZone(0.1f, true, false) == std::nullopt);
+        CHECK(rowDropZone(0.25f, true, false) == DropZone::Into);
+        CHECK(rowDropZone(0.5f, true, false) == DropZone::Into);
+        CHECK(rowDropZone(0.75f, true, false) == DropZone::Into);
+        CHECK(rowDropZone(0.9f, true, false) == std::nullopt);
+    }
+
+    TEST_CASE("a drag that moves a child gets the quarters of a root row too")
+    {
+        CHECK(rowDropZone(0.1f, true, true) == DropZone::Before);
+        CHECK(rowDropZone(0.5f, true, true) == DropZone::Into);
+        CHECK(rowDropZone(0.9f, true, true) == DropZone::After);
+    }
+}
+
 namespace
 {
 using aegis::editor::ancestorIds;

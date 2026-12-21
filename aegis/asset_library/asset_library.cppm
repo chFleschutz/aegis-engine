@@ -27,6 +27,15 @@ struct MaterialTemplates
 
 class AssetLoaderContext;
 
+/// @brief The sidecar of a model file as the library reads it, and why writing it back would lose something (empty if
+///        it would not): the engine content's sidecars and those not in the exact form assets::writeSidecar gives (line
+///        endings aside: comments, unknown keys, hand edits) are never written.
+struct ModelSidecar
+{
+    assets::Sidecar sidecar;
+    std::string keepReason;
+};
+
 /// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what
 ///        AssetLibrary::takeReadied found ready.
 struct ReloadResult
@@ -206,8 +215,8 @@ public:
     /// @brief Reads the scene file 'scene' (or a model file's scene, see below) and creates its entities in 'world'
     ///        with the IDs the file gives them (a world's root scene keeps its local IDs). 'types' names the components and scripts the file may
     ///        hold. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
-    ///        resolve); waitForAssets() then waits for them. A Sky without an environment gets
-    ///        defaultEnvironment(); a mesh renderer without a mesh or material is not drawn. The scenes its
+    ///        resolve); waitForAssets() then waits for them. A Sky without an environment keeps none (the renderer
+    ///        draws it with defaultEnvironment()); a mesh renderer without a mesh or material is not drawn. The scenes its
     ///        SceneInstance components name are instantiated under their holders (see the overload below); a model
     ///        file's is requested, and its holder gets its entities once it has published. A model file as 'scene'
     ///        itself loads at once.
@@ -238,7 +247,8 @@ public:
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
     ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
     ///        against 'types'); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
-    ///        without an environment gets defaultEnvironment(). The editor calls it after assigning an asset by ID.
+    ///        without an environment keeps none and is drawn with defaultEnvironment(). The editor calls it after
+    ///        assigning an asset by ID.
     void resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.
@@ -267,6 +277,19 @@ public:
     ///         fallback is shared, so it stays as it is), InvalidValue if 'file' names another template or a value the
     ///         template does not take; the material is unchanged then.
     [[nodiscard]] auto applyMaterialFile(assets::AssetId material, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>;
+
+    /// @brief Gives the loaded skeleton 'skeleton' (a model file's Skeleton part) the sockets 'sockets' in place (the
+    ///        editor's edited copy of its sidecar's), loading it first if needed. Every attachment reads them on its
+    ///        next update (they are looked up by name), and no Pose rebuilds: a socket changes no joint. The sidecar on
+    ///        disk is not written, and a reload of the model reads it again.
+    /// @return NotFound or WrongType if 'skeleton' names no skeleton part, ReadFailed if it failed to load, InvalidValue
+    ///         for an empty or repeated socket name; the skeleton is unchanged then.
+    [[nodiscard]] auto setSkeletonSockets(assets::AssetId skeleton, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>;
+
+    /// @brief The sidecar of the model file 'model' as it is now on disk, and why it must not be rewritten (ModelSidecar):
+    ///        what the editor changes a part's settings in before it writes it (assets::ProjectStore::writeSidecar).
+    /// @return NotFound for an unknown ID, WrongType if 'model' is no model file's main asset.
+    [[nodiscard]] auto modelSidecar(assets::AssetId model) const -> std::expected<ModelSidecar, AssetLibraryError>;
 
     /// @brief Scans the asset folders of the development store again, picking up files added, changed or removed since
     ///        (new sources get sidecars). Assets already loaded stay as they are until reload is given the changes; on
@@ -412,12 +435,7 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 class AssetLoaderContext
 {
 public:
-    /// @brief The sidecar of a model file, and why writing it back would lose something (empty if it would not).
-    struct ModelSidecar
-    {
-        assets::Sidecar sidecar;
-        std::string keepReason;
-    };
+    using ModelSidecar = aegis::ModelSidecar;
 
     /// @brief What a device gives the library (install).
     struct Gpu

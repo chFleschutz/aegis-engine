@@ -214,6 +214,21 @@ TEST_SUITE("editor::materialType")
         CHECK(type.fields[2].assetType == "Texture");
     }
 
+    TEST_CASE("limits a number to its template's range")
+    {
+        auto ranged = roughness;
+        ranged.min = 0.0;
+        ranged.max = 1.0;
+        const std::array parameters{ ranged, roughness, albedoMap };
+        const auto type = aegis::editor::materialType(parameters);
+        REQUIRE(type.fields.size() == 3);
+        CHECK(type.fields[0].meta.min == 0.0);
+        CHECK(type.fields[0].meta.max == 1.0);
+        CHECK_FALSE(type.fields[1].meta.min.has_value());
+        CHECK_FALSE(type.fields[1].meta.max.has_value());
+        CHECK_FALSE(type.fields[2].meta.min.has_value());
+    }
+
     TEST_CASE("writes a texture of None as no value")
     {
         const auto none = aegis::editor::parameterNode(albedoMap, Value{ std::uint64_t{ 0 } });

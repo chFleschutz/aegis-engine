@@ -140,12 +140,6 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
 // and overrides name instance entities by it, so it must never change (a test pins it).
 [[nodiscard]] auto deriveEntityId(std::uint64_t holderId, std::uint64_t localId) -> std::uint64_t;
 
-// The value the scene gives the field `field` of the component `type` of its entity `localId`: the file's, or a
-// default instance's if the file leaves out the field or the component (every entity has a Transform). What
-// reverting an override writes back. Fails with MissingEntity for no such entity.
-[[nodiscard]] auto sceneValue(const Scene& scene, std::uint64_t localId, const reflect::TypeInfo& type, const reflect::FieldInfo& field)
-    -> std::expected<reflect::Value, Error>;
-
 // Whether `root` or one of its descendants holds an instance of the scene `scene`, directly or through the
 // instances it holds: a new instance in a world saved as `scene` must not.
 [[nodiscard]] auto holdsScene(world::Registry& registry, std::uint64_t scene, world::Entity root) -> bool;
@@ -239,6 +233,14 @@ enum class EntityIds
 // the holder.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const assets::AssetRef<Scene>& scene,
     world::Entity parent, const PrepareComponent& prepare = {}, std::uint64_t holderId = 0) -> std::expected<world::Entity, Error>;
+
+// The value a fresh instance of `scene` held by the entity `holderId` (its world ID) gives the field `field` of the
+// component `type` of its entity `localId`: the file's, or a default instance's if the file leaves out the field or
+// the component (every entity has a Transform). An EntityRef value is mapped as instantiate maps it (the scenes of
+// nested holders loaded through `prepare`; without it only the scene's own entities are mapped). What reverting an
+// override writes back. Fails with MissingEntity for no such entity.
+[[nodiscard]] auto sceneValue(const Scene& scene, std::uint64_t holderId, std::uint64_t localId, const reflect::TypeInfo& type,
+    const reflect::FieldInfo& field, const PrepareComponent& prepare = {}) -> std::expected<reflect::Value, Error>;
 
 // Creates the entities of the instances whose holders have PendingInstance and whose scenes are no longer pending, as
 // instantiating them would have (derived IDs, overrides, the instances they hold, `prepare`), and takes the mark off.

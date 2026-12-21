@@ -10,7 +10,7 @@ namespace aegis::editor
 {
 namespace
 {
-// Field, component, override, rename, material, control field, control rename and control theme edits merge while
+// Field, component, override, rename, material, control field, control rename, control theme and socket edits merge while
 // continuous; they have an 'open' flag and a target.
 template<class T>
 concept Mergeable = requires(T edit) {
@@ -46,6 +46,10 @@ void extendWith(ControlRenameEdit& edit, ControlRenameEdit&& next)
 void extendWith(ControlThemeEdit& edit, ControlThemeEdit&& next)
 {
     edit.newOverrides = std::move(next.newOverrides);
+}
+void extendWith(SocketEdit& edit, SocketEdit&& next)
+{
+    edit.newSockets = std::move(next.newSockets);
 }
 void extendWith(OverrideEdit& edit, OverrideEdit&& next)
 {
@@ -106,6 +110,8 @@ auto changesNothing(const Edit& edit) -> bool
         return controlRename->oldName == controlRename->newName;
     if (const auto* controlTheme = std::get_if<ControlThemeEdit>(&edit))
         return controlTheme->oldOverrides == controlTheme->newOverrides;
+    if (const auto* sockets = std::get_if<SocketEdit>(&edit))
+        return sockets->oldSockets == sockets->newSockets;
     if (const auto* move = std::get_if<MoveEdit>(&edit))
         return move->oldPlace.parent == move->newPlace.parent && (!move->newPlace.parent || move->oldPlace.index == move->newPlace.index);
     return false;
@@ -213,6 +219,35 @@ auto UndoStack::redo() -> std::span<const Edit>
     m_groupRecorded = false;
     m_groupContinues = false;
     return m_entries[m_applied++].edits;
+}
+
+void UndoStack::sealAll()
+{
+    // An entry below the top can still be open: record does not seal the one it pushes past
+    for (auto& entry : m_entries)
+    {
+        for (auto& edit : entry.edits)
+            setOpen(edit, false);
+    }
+    m_groupRecorded = false;
+    m_groupContinues = false;
+}
+
+void UndoStack::dropUndoSide()
+{
+    m_entries.erase(m_entries.begin(), m_entries.begin() + static_cast<std::ptrdiff_t>(m_applied));
+    if (m_saved)
+        m_saved = *m_saved >= m_applied ? std::optional{ *m_saved - m_applied } : std::nullopt;
+    m_applied = 0;
+    sealAll();
+}
+
+void UndoStack::dropRedoSide()
+{
+    m_entries.resize(m_applied);
+    if (m_saved && *m_saved > m_applied)
+        m_saved.reset();
+    sealAll();
 }
 
 void UndoStack::markSaved()

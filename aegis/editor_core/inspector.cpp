@@ -41,36 +41,36 @@ auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std:
     return result;
 }
 
-// The elements of the vectors 'a' and 'b' that differ (see MixedElements).
+// The elements of the vectors 'a' and 'b' that differ.
 template<class Vector>
-auto differingVectorElements(const Vector& a, const Vector& b) -> MixedElements
+auto differingVectorElements(const Vector& a, const Vector& b) -> VectorElements
 {
-    MixedElements elements{ 0 };
+    VectorElements elements{ VectorElements::None };
     for (std::size_t i = 0; i < Vector::componentCount; ++i)
     {
         if (a[i] != b[i])
-            elements = static_cast<MixedElements>(elements | (1u << i));
+            elements |= vectorElement(static_cast<int>(i));
     }
     return elements;
 }
 
 // 'base' with the 'elements' of 'source'.
 template<class Vector>
-auto replaceVectorElements(Vector base, const Vector& source, MixedElements elements) -> Vector
+auto replaceVectorElements(Vector base, const Vector& source, VectorElements elements) -> Vector
 {
     for (std::size_t i = 0; i < Vector::componentCount; ++i)
     {
-        if ((elements & (1u << i)) != 0)
+        if (core::hasFlag(elements, vectorElement(static_cast<int>(i))))
             base[i] = source[i];
     }
     return base;
 }
 }
 
-auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements
+auto differingElements(const reflect::Value& a, const reflect::Value& b) -> VectorElements
 {
     return std::visit(
-        [&b](const auto& left) -> MixedElements {
+        [&b](const auto& left) -> VectorElements {
             using T = std::decay_t<decltype(left)>;
             if constexpr (std::same_as<T, math::Float2> || std::same_as<T, math::Float3> || std::same_as<T, math::Float4>)
             {
@@ -80,14 +80,14 @@ auto differingElements(const reflect::Value& a, const reflect::Value& b) -> Mixe
             else
             {
                 if (const auto* right = std::get_if<T>(&b); right && left == *right)
-                    return 0;
+                    return VectorElements::None;
             }
-            return 1;
+            return VectorElements::X;
         },
         a);
 }
 
-auto replaceElements(const reflect::Value& base, const reflect::Value& source, MixedElements elements) -> reflect::Value
+auto replaceElements(const reflect::Value& base, const reflect::Value& source, VectorElements elements) -> reflect::Value
 {
     return std::visit(
         [&source, elements](const auto& left) -> reflect::Value {
@@ -125,10 +125,10 @@ auto mixedFields(const reflect::TypeInfo& type, std::span<const void* const> obj
     for (const auto& field : type.fields)
     {
         const auto reference = field.getter(objects.front());
-        MixedElements elements{ 0 };
+        VectorElements elements{ VectorElements::None };
         for (const void* object : objects.subspan(1))
-            elements = static_cast<MixedElements>(elements | differingElements(reference, field.getter(object)));
-        if (elements != 0)
+            elements |= differingElements(reference, field.getter(object));
+        if (elements != VectorElements::None)
             mixed.push_back({ .field = field.name, .elements = elements });
     }
     return mixed;

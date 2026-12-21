@@ -29,9 +29,25 @@ struct Joint
     float radius{ 0.0f };
 };
 
+/// @brief A named attachment point of a Skeleton: a joint and an offset from it, so the entities that hold a prop at
+///        the same place name the socket instead of repeating the joint and the offset (JointAttachment::socket).
+///        Authored in the model's sidecar (Sidecar::partSockets), not imported.
+struct Socket
+{
+    std::string name;
+    /// @brief The name of the joint it sits on, as Joint::name
+    std::string joint;
+    /// @brief The offset from the joint, in the joint's space
+    math::Float3 translation{ 0.0f };
+    math::Quat rotation = math::Quat::identity();
+    math::Float3 scale{ 1.0f };
+
+    [[nodiscard]] friend auto operator==(const Socket&, const Socket&) -> bool = default;
+};
+
 /// @brief A skinned model's joints, imported from a glTF skin: a part of its model file with the sub-asset key
 ///        `Skeleton/<skin name>`. The asset library loads it from the model's import (AssetStore::loadModel), with no
-///        device.
+///        device, and adds the sockets its sidecar gives the part.
 struct Skeleton
 {
     /// @brief The asset type's name (an asset library's AssetLoader is registered under it)
@@ -41,5 +57,8 @@ struct Skeleton
     std::string name;
     /// @brief In palette order, the order SkinWeights::joints index: a parent before its children.
     std::vector<Joint> joints;
+    /// @brief Its sockets, in the sidecar's order, names unique: read from the model's sidecar at load, not imported, so
+    ///        a socket edit needs no reimport
+    std::vector<Socket> sockets;
 };
 }

@@ -26,13 +26,33 @@ auto nameOf(world::Registry& registry, world::Entity entity) -> const char*
     return registry.has<Name>(entity) ? registry.get<Name>(entity).name.c_str() : "Entity";
 }
 
-// The entry's edits, one side of each, written to the world.
-auto apply(std::span<const Edit> edits, EditSide side, EditorContext& editor, FrameContext& frame) -> bool
+// Writes the next entry to undo (Old) or redo (New) and steps the history over it. An entry that can't apply is rolled
+// back (applyEdits) and can never apply again: one warning names it, and the side of the history it was on, which
+// can no longer be reached past it, is dropped.
+auto step(EditSide side, EditorContext& editor, FrameContext& frame) -> bool
 {
+    auto& history = editor.undoStack();
+    const bool undo = side == EditSide::Old;
+    const auto edits = undo ? history.nextUndo() : history.nextRedo();
+    if (edits.empty())
+        return false;
     const auto failures = applyEdits(editWorld(editor, frame), edits, side);
+    if (failures.empty())
+    {
+        (void)(undo ? history.undo() : history.redo());
+        return true;
+    }
+    // Read before the drop: the entry dies with it
+    const auto title = entryTitle(edits, undo ? history.nextUndoTitle() : history.nextRedoTitle(), editor.world()->registry());
+    std::string reasons;
     for (const auto& failure : failures)
-        log::warn("Cannot {} {}: {}", side == EditSide::Old ? "undo" : "redo", failure.edit, describe(failure.error));
-    return failures.empty();
+        reasons += std::format("{}{}: {}", reasons.empty() ? "" : "; ", failure.edit, describe(failure.error));
+    log::warn("Cannot {} {}, so it and everything {} it leave the history: {}", undo ? "undo" : "redo", title, undo ? "before" : "after", reasons);
+    if (undo)
+        history.dropUndoSide();
+    else
+        history.dropRedoSide();
+    return false;
 }
 }
 
@@ -54,20 +74,41 @@ auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld
             return {};
         },
         .uiDocuments = &editor.uiDocuments(),
+        .skeletons = &editor.skeletons(),
+        .applySockets = [&frame](const SkeletonDocument& document) -> std::expected<void, Error> {
+            if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
+                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
+            return {};
+        },
         .scene = editor.scene().value_or(0),
     };
 }
 
+auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string
+{
+    const auto& database = frame.assets.store();
+    const auto* entry = database.find(assets::AssetId{ document.model() });
+    const auto* project = frame.assets.projectStore();
+    if (!entry || !project)
+        return std::format("'{}' is no longer in the project", document.path());
+    if (project->readOnly(*entry))
+        return "Engine content is read-only";
+    const auto sidecar = frame.assets.modelSidecar(assets::AssetId{ document.model() });
+    if (!sidecar)
+        return std::format("Its sidecar cannot be read: {}", describe(sidecar.error()));
+    if (!sidecar->keepReason.empty())
+        return std::format("'{}' is kept as it is, as {}: edit its sockets there by hand", document.sidecarName(), sidecar->keepReason);
+    return {};
+}
+
 auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool
 {
-    const auto edits = editor.undoStack().undo();
-    return !edits.empty() && apply(edits, EditSide::Old, editor, frame);
+    return step(EditSide::Old, editor, frame);
 }
 
 auto redoEdit(EditorContext& editor, FrameContext& frame) -> bool
 {
-    const auto edits = editor.undoStack().redo();
-    return !edits.empty() && apply(edits, EditSide::New, editor, frame);
+    return step(EditSide::New, editor, frame);
 }
 
 auto duplicateSelected(EditorContext& editor, FrameContext& frame) -> bool

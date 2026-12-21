@@ -96,7 +96,7 @@ public:
     // kept across graph rebuilds): runtime tunables, not scene data, so no undo entry.
     static void drawSettings(const render_graph::PassSettings& settings, FrameContext& frame)
     {
-        const auto edit = [&](const PropertyRow& row, const reflect::Value& value, bool) {
+        const auto edit = [&](const PropertyRow& row, const reflect::Value& value, VectorElements, bool) {
             if (auto written = row.field->setter(settings.object, value); !written)
                 log::warn("Cannot set {}.{}: {}", settings.type.name, row.field->name, describe(written.error()));
         };

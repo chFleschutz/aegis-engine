@@ -1,0 +1,31 @@
+{
+  "id": "6266418f409a3a1d",
+  "importer": "model",
+  "importerVersion": 1,
+  "settings": {
+    "upAxis": "Y",
+    "handedness": "Right",
+    "scale": 1,
+    "strictNames": false
+  },
+  "subAssets": {
+    "AnimationClip/Run": "b529faafe250a26b",
+    "Skeleton/#0": {
+      "id": "35e129819b99264f",
+      "sockets": [
+        {
+          "name": "Hat",
+          "joint": "b_Head_05",
+          "translation": [3, 13, 0],
+          "rotation": [-0.70710677, 0, 0, 0.70710677],
+          "scale": [28, 28, 28]
+        },
+        {
+          "name": "Tail",
+          "joint": "b_Tail01_012"
+        }
+      ]
+    },
+    "StaticMesh/fox1/0": "1d1f535706f76af1"
+  }
+}

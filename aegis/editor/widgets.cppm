@@ -35,7 +35,8 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 
 /// @brief The registered fields of 'object' (an instance of 'type') as a two-column property grid, one row per field
 ///        (propertyRows): the inspector's sections and the renderer panel's pass settings. 'edit' gets each field edited
-///        this frame, its new value and whether its widget is still active (being dragged or typed in); 'released', if
+///        this frame, its new value, the elements of it the edit wrote (those of a vector the user dragged or reset, All for
+///        the whole value) and whether its widget is still active (being dragged or typed in); 'released', if
 ///        set, is called when a widget is let go. 'readOnly' disables every row; 'database' names the assets of asset slots.
 ///        The rows of the fields 'overridden' names (a scene instance's overrides) are marked with an accent bar, and the
 ///        values of the fields 'mixed' names (which differ between several edited objects, 'object' the reference) as mixed.
@@ -51,7 +52,7 @@ auto searchField(const char* id, const char* hint, std::string& text, int flags 
 ///        'groupHeader', if set, is called with each group's name below its sub-header, before its rows: what a caller
 ///        draws there (the Layout group's Anchors button) goes above them.
 void drawPropertyGrid(const reflect::TypeInfo& type, const void* object, bool readOnly, const assets::AssetDatabase& database,
-    const std::function<void(const PropertyRow& row, const reflect::Value& value, bool active)>& edit,
+    const std::function<void(const PropertyRow& row, const reflect::Value& value, VectorElements elements, bool active)>& edit,
     const std::function<void()>& released = {}, std::span<const std::string> overridden = {}, std::span<const MixedField> mixed = {},
     std::span<const std::string> inactive = {}, const world::Registry* registry = nullptr, const std::function<void(world::Entity)>& select = {},
     const std::function<void(std::uint64_t document)>& openDocument = {}, const std::function<void(const std::string& group)>& groupHeader = {});

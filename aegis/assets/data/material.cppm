@@ -64,6 +64,10 @@ struct MaterialParameter
     std::size_t offset;
     std::size_t size;
     MaterialValue defaultValue;
+    // The template's range for a number or each element of a vector (TemplateParameter): the editor clamps to it,
+    // setParameter does not check it.
+    std::optional<double> min;
+    std::optional<double> max;
 };
 
 /// @brief The parameters a kind of material has, their defaults and their block layout, and the surface shader
@@ -87,9 +91,10 @@ public:
     [[nodiscard]] static auto create(const MaterialTemplateDesc& desc, const SurfaceBlock& block, const DefaultTextures& textures)
         -> std::expected<MaterialTemplate, Error>;
 
-    /// @brief Appends a parameter after the existing ones.
+    /// @brief Appends a parameter after the existing ones, with the range the editor keeps it in (none: no limit).
     /// @return ErrorCode::InvalidArgument if 'name' exists or a texture default is null.
-    [[nodiscard]] auto addParameter(const std::string& name, MaterialValue defaultValue) -> std::expected<void, Error>;
+    [[nodiscard]] auto addParameter(const std::string& name, MaterialValue defaultValue, std::optional<double> min = {}, std::optional<double> max = {})
+        -> std::expected<void, Error>;
 
     [[nodiscard]] auto surface() const noexcept -> const std::string& { return m_surface; }
     [[nodiscard]] auto type() const noexcept -> MaterialType { return m_type; }
