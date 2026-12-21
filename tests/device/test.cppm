@@ -32,6 +32,10 @@ inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
 // DamagedHelmet under the sky with a canvas showing ui/test.ui and a PressCounter script, in the sample project: what
 // --ui plays.
 inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
+// DamagedHelmet under the sky with a canvas showing ui/controls.ui (settings in a ScrollContainer, a Name LineEdit, a
+// Quality OptionButton, an Items ItemList and a Status Label) and a ControlsGallery script, in the sample project: what
+// --controls plays.
+inline constexpr std::string_view controlsSceneFile{ "scenes/controls.scene" };
 
 struct Options
 {
@@ -109,6 +113,9 @@ struct Options
                                 // the device's memory stats and the sizes the graph reports (see runMemory)
     bool canvas{ false };       // Headless: draw a fixed draw list through the canvas pass and check its pixels (see runCanvas)
     bool ui{ false };           // Headless: play the UI scene (uiSceneFile), click its canvas and read it back (see runUi)
+    bool controls{ false };     // Headless: play the controls scene (controlsSceneFile) through the platform's events alone and
+                                // check each control's events (see runControls); --screenshot and --compare take its
+                                // last frame, the Quality's list open
     bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
                                 // back (see runDebugLines); with --gpu-driven, on that path
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
@@ -151,6 +158,9 @@ inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
+// --controls: the size of the view it plays and reads back, 3/4 of the canvas's reference resolution, so the default
+// theme's 16-unit text stays legible in the reference image.
+inline constexpr rhi::Extent2D controlsExtent{ 960, 540 };
 
 // checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options). Returns the exit code.
 auto runScene(const Options& options) -> int;
@@ -176,6 +186,12 @@ auto runGameplay(const Options& options) -> int;
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
 // code.
 auto runUi(const Options& options) -> int;
+// checks/controls.cpp: --controls, the controls scene played with the Examples game's module through the headless
+// engine's input alone: wheel steps and Tab scroll its settings, a click, typed characters and the editing keys fill and
+// submit its Name field (whose W the scene's ControlsGallery script must not see), PageDown and Enter activate one of
+// its 10,000 items, and Space, Down and Enter pick a quality from its dropdown, which the last frame shows open again.
+// Returns the exit code.
+auto runControls(const Options& options) -> int;
 // checks/debug_lines.cpp: --debug-lines, the test scene rendered into a view of its own through a camera facing its first
 // mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
 // behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
