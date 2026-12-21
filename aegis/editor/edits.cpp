@@ -54,8 +54,31 @@ auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld
             return {};
         },
         .uiDocuments = &editor.uiDocuments(),
+        .skeletons = &editor.skeletons(),
+        .applySockets = [&frame](const SkeletonDocument& document) -> std::expected<void, Error> {
+            if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ document.asset() }, document.sockets()); !set)
+                return makeAssetError(describe(set.error()), std::format("cannot show the sockets of '{}'", document.fileName()));
+            return {};
+        },
         .scene = editor.scene().value_or(0),
     };
+}
+
+auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string
+{
+    const auto& database = frame.assets.store();
+    const auto* entry = database.find(assets::AssetId{ document.model() });
+    const auto* project = frame.assets.projectStore();
+    if (!entry || !project)
+        return std::format("'{}' is no longer in the project", document.path());
+    if (project->readOnly(*entry))
+        return "Engine content is read-only";
+    const auto sidecar = frame.assets.modelSidecar(assets::AssetId{ document.model() });
+    if (!sidecar)
+        return std::format("Its sidecar cannot be read: {}", describe(sidecar.error()));
+    if (!sidecar->keepReason.empty())
+        return std::format("'{}' is kept as it is, as {}: edit its sockets there by hand", document.sidecarName(), sidecar->keepReason);
+    return {};
 }
 
 auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool

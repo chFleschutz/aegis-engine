@@ -30,10 +30,12 @@ enum class ErrorCode
     InstanceCycle,      // An instance that would hold the scene it is part of, directly or through its own instances
     MissingDocument,    // A UI document an edit names is not open in the editor (EditedUiDocuments)
     MissingControl,     // A control an edit names by its control ID is not in its UI document
-    InvalidName,        // A control name that is empty, has a '/' or is a sibling's (checkControlName)
+    InvalidName,        // A control name that is empty, has a '/' or is a sibling's (checkControlName), or a socket name that is empty or taken (checkSocketName)
     RootControl,        // The root control of a UI document, which can't be deleted, duplicated or moved
     TakenControlId,     // A control ID an edit restores is zero or in its UI document already
     UiFailed,           // The control tree refused a change, or a control could not be created; the cause is in Error::ui
+    MissingSkeleton,    // A skeleton an edit names is not open in the editor (SkeletonDocuments), or a reimport removed it
+    MissingSocket,      // A socket an edit names by its name is not in its skeleton
 };
 
 struct Error

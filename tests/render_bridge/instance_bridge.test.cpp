@@ -4,6 +4,8 @@ import std;
 import aegis.animation;
 import aegis.asset_library;
 import aegis.assets;
+import aegis.core;
+import aegis.math;
 import aegis.render_bridge;
 import aegis.render_passes.scene;
 import aegis.world;
@@ -271,6 +273,47 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.sync();
         CHECK(store.instanceCount() == 0);
         CHECK(!scene.get<aegis::SkinnedRenderInstance>(body).id);
+    }
+
+    TEST_CASE("a pose that mirrors a joint warns once naming it and a plain pose warns nothing")
+    {
+        std::vector<std::string> warnings;
+        aegis::log::setSink([&](const aegis::log::Message& message) {
+            if (message.level == aegis::log::Level::Warn)
+                warnings.emplace_back(message.text);
+        });
+
+        aegis::world::Registry scene;
+        InstanceStore store;
+        InstanceBridge bridge{ store };
+        bridge.connect(scene);
+
+        // A Pose entity whose pose is built for a two-joint skeleton, as the AnimationSystem's update leaves it, and a
+        // renderer naming it; with no mesh it draws nothing, but its pose is still checked.
+        const auto posed = [&](std::string_view skeletonName, const aegis::math::Float3& wristScale) {
+            auto skeleton = std::make_shared<aegis::assets::Skeleton>();
+            skeleton->name = skeletonName;
+            skeleton->joints = { { .name = "shoulder" }, { .name = "wrist", .parent = 0 } };
+            const auto rig = scene.create();
+            auto& pose = scene.add<aegis::animation::Pose>(rig);
+            pose.builtFor = skeleton;
+            pose.matrices = { aegis::math::Float4x4::identity(),
+                aegis::math::transformMatrix(aegis::math::Float3{ 0.0f }, aegis::math::Quat::identity(), wristScale) };
+            const auto body = scene.create();
+            scene.add<aegis::animation::SkinnedMeshRenderer>(body).pose = aegis::EntityRef{ scene.get<aegis::StableId>(rig) };
+        };
+        posed("plain", aegis::math::Float3{ 1.0f, 1.0f, 1.0f });
+        bridge.sync();
+        CHECK(warnings.empty());
+
+        posed("mirrored", aegis::math::Float3{ 1.0f, -1.0f, 1.0f });
+        bridge.sync();
+        bridge.sync();
+        aegis::log::setSink({});
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0].contains("'mirrored'"));
+        CHECK(warnings[0].contains("'wrist'"));
+        CHECK(store.instanceCount() == 0);
     }
 
     TEST_CASE("a disconnected bridge no longer reports changes")

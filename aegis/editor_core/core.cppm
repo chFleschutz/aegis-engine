@@ -30,6 +30,8 @@
 //                   pass list's scope groups, and the editor's megabytes.
 //   :material_document MaterialDocuments: the material files the Material panel edits, their parameters' values and
 //                   saved state, and new material files' names.
+//   :skeleton_document SkeletonDocuments: the skeletons whose sockets the Skeleton panel edits, their saved state, and
+//                   the rules of a socket's name.
 //   :ui_document    EditedUiDocuments: the UI documents the editor edits, as live control trees with their saved text,
 //                   ControlSelection and the rules of a control's name.
 //   :ui_mode        The viewport's UI mode as data: which control a click picks, the resize handles, and what a drag
@@ -37,7 +39,7 @@
 //   :theme_overrides The inspector's Theme Overrides section as data: a control's set overrides, what its Add menu
 //                   offers, and the fields of the values and style boxes as registered types.
 //   :edits          The edits the editor makes (fields, components, scripts, names, hierarchy, subtrees, material
-//                   parameters, controls' fields, names and theme overrides) and applyEdit.
+//                   parameters, controls' fields, names and theme overrides, sockets) and applyEdit.
 //   :error          Error: what the editor returns when an edit, a file or a copy fails, and describe().
 //   :undo_stack     UndoStack: the history of edits (merged drags, the saved marker).
 //   :commands       The structural edits (create, destroy, duplicate, move, ...), applied and recorded.
@@ -78,6 +80,7 @@ export import :scene_document;
 export import :scene_file;
 export import :selection;
 export import :side_rail;
+export import :skeleton_document;
 export import :settled_extent;
 export import :theme_overrides;
 export import :ui_document;

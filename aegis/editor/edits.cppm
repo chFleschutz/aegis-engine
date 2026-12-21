@@ -17,8 +17,14 @@ namespace aegis::editor
 
 /// @brief The world the panels show (the edit world, or the play world while playing) as the edits see it; the asset library resolves the references of written components.
 ///        Material edits change the context's material files and their loaded materials (AssetLibrary::applyMaterialFile);
-///        control edits change the context's UI documents, which the shell publishes to their asset slots.
+///        socket edits the context's skeletons and their loaded skeletons (AssetLibrary::setSkeletonSockets); control
+///        edits change the context's UI documents, which the shell publishes to their asset slots.
 [[nodiscard]] auto editWorld(EditorContext& editor, FrameContext& frame) -> EditWorld;
+
+/// @brief Why the sockets of 'document' can't be edited in the editor (SkeletonDocument::readOnlyReason): the engine
+///        content's, or its model's sidecar on disk not in the form assets::writeSidecar gives (the library keeps such a
+///        sidecar as it is, so a write would drop its comments, unknown keys and hand edits). Empty if they can.
+[[nodiscard]] auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string;
 
 /// @brief Steps the edit history back (or forward) and writes the value to the world; false if there is nothing to do or
 ///        the edit no longer applies (logged).

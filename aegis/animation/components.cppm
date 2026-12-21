@@ -76,16 +76,23 @@ struct Animator
     bool startPending{ false };
 };
 
-/// @brief Makes its entity follow one joint of the nearest Pose at or above its parent, at an offset from the joint: how a
-///        prop sits in a hand or a collider follows a limb (AnimationSystem)
-/// @note The AnimationSystem writes the entity's Transform (the joint's matrix times the offset, in the parent's space)
-///       each update, right after it computes the pose, so the entity never lags the joint; the Transform's own value
-///       is overwritten. Without such a joint or a Pose above, the entity stays where its Transform puts it.
+/// @brief Makes its entity follow one joint of a Pose, at an offset from the joint: how a prop sits in a hand or a
+///        collider follows a limb (AnimationSystem). The joint is named directly, or through a socket of the Pose's
+///        skeleton (assets::Socket), which adds the socket's offset before its own. The Pose is the nearest at or above
+///        its parent, failing that the first below its parent whose skeleton names the joint or the socket
+///        (animation::attachedPose), so a child of a scene instance's holder follows the instance's Pose.
+/// @note The AnimationSystem writes the entity's Transform (the joint's matrix times the socket's offset times its own,
+///       in the parent's space) each update, right after it computes the pose, so the entity never lags the joint; the
+///       Transform's own value is overwritten. Without such a joint, socket or Pose, the entity stays where its
+///       Transform puts it.
 struct JointAttachment
 {
-    /// @brief The name of the joint it follows, as the Pose's skeleton names it
+    /// @brief The name of the joint it follows, as the Pose's skeleton names it; not read while 'socket' is set
     std::string joint;
-    /// @brief The offset from the joint, in the joint's space
+    /// @brief The name of the socket of the Pose's skeleton it follows (assets::Skeleton::sockets), looked up on every
+    ///        update; when set, it wins over 'joint'
+    std::string socket;
+    /// @brief The offset from the joint, in the joint's space; with a socket, from the socket, in the socket's space
     math::Float3 translation{ 0.0f };
     math::Quat rotation = math::Quat::identity();
     math::Float3 scale{ 1.0f };
@@ -93,7 +100,7 @@ struct JointAttachment
 
 /// @brief Registers Pose, Animator, JointAttachment and SkinnedMeshRenderer (see world::registerComponent), so a scene
 ///        file saves them and the editor shows them: a Pose's skeleton, an Animator's clip, speed, loop and playOnBegin, a
-///        JointAttachment's joint and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
+///        JointAttachment's joint, socket and offset, and a SkinnedMeshRenderer's mesh, material and Pose entity. An Animator's time, playing and stateSet are state fields (reflect::TypeBuilder::state):
 ///        save games keep them, scene files don't. The rest is run-time state that nothing saves.
 auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 }

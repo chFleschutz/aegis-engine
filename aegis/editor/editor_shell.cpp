@@ -197,6 +197,7 @@ EditorShell::EditorShell()
     m_workspace.add(makeContentPanel());
     m_workspace.add(makeConsolePanel());
     m_workspace.add(makeMaterialPanel());
+    m_workspace.add(makeSkeletonPanel());
     m_workspace.add(makeRendererPanel(m_preview));
     m_workspace.add(makeStatisticsPanel());
     m_workspace.add(makeProfilerPanel());
@@ -256,6 +257,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     if (options->checkGraph)
         m_graphBuilds = 0;
     m_editUi = options->editUi;
+    m_editSkeleton = options->editSkeleton;
     if (!options->inspect.empty())
     {
         m_preview.inspect(options->inspect);
@@ -319,6 +321,15 @@ void EditorShell::onShutdown()
             log::error("Editor UI check failed: the canvas UI mode edits '{}' on was never laid out, so it was not drawn", m_editUi);
         else
             log::info("Editor UI check passed: '{}' was edited in UI mode on its drawn canvas until the run ended", m_editUi);
+    }
+    if (m_editSkeletonRequested && !m_editSkeletonFailed)
+    {
+        const auto* document = m_context.skeletons().find(*m_editSkeleton);
+        if (m_context.shownSkeleton() != *m_editSkeleton || !document)
+            log::error("Editor skeleton check failed: the Skeleton panel never showed {}", assets::AssetId{ *m_editSkeleton });
+        else
+            log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
+                document->sockets().size());
     }
     if (m_stopAfter && m_stops == 0)
         log::error("--editor-stop: play never stopped");
@@ -401,6 +412,9 @@ void EditorShell::onFrame(FrameContext& frame)
 
     // --editor-edit-ui: the first frame asks to open the document, which enters UI mode as drawUi opens it
     const bool checkUiMode = !m_editUi.empty() && !m_editUiAsset && !m_editUiFailed && requestEditUi(frame);
+    // --editor-edit-skeleton: the first frame asks the Skeleton panel to show it, which it does once it has loaded
+    if (m_editSkeleton && !std::exchange(m_editSkeletonRequested, true))
+        m_editSkeletonFailed = !requestEditSkeleton(frame);
     drawUi(frame);
     if (checkUiMode && m_viewport.uiModeDocument() != *m_editUiAsset)
     {
@@ -458,6 +472,11 @@ void EditorShell::drawUi(FrameContext& frame)
     {
         m_workspace.reveal(panels::material); // It takes the request when it draws
         ImGui::SetWindowFocus(windowName(panels::material).c_str());
+    }
+    if (m_context.skeletonRequested())
+    {
+        m_workspace.reveal(panels::skeleton); // It takes the request when it draws
+        ImGui::SetWindowFocus(windowName(panels::skeleton).c_str());
     }
     if (const auto document = m_context.takeUiDocumentRequest())
         openUiDocument(*document, frame);
@@ -595,6 +614,7 @@ void EditorShell::applyReloaded(FrameContext& frame, bool resync, std::span<cons
     if (reloaded.empty())
         return;
     reloadMaterialDocuments(frame, reloaded);
+    reloadSkeletonDocuments(frame, reloaded);
     reloadUiDocuments(frame, reloaded);
 }
 
@@ -666,6 +686,90 @@ void EditorShell::revertMaterials(FrameContext& frame)
         const auto* document = m_context.materials().find(material);
         if (auto applied = frame.assets.applyMaterialFile(assets::AssetId{ material }, document->file()); !applied)
             log::warn("Cannot revert '{}': {}", document->path(), describe(applied.error()));
+    }
+}
+
+void EditorShell::reloadSkeletonDocuments(FrameContext& frame, std::span<const assets::AssetId> skeletons)
+{
+    for (const auto id : skeletons)
+    {
+        auto* document = m_context.skeletons().find(id.value);
+        if (!document)
+            continue;
+        const auto skeleton = frame.assets.request<assets::Skeleton>(id); // Published: its slot is ready or failed
+        if (skeleton.state() != assets::AssetState::Ready)
+        {
+            if (document->markRemoved())
+                log::warn("'{}' no longer has the skeleton {}: its unsaved socket edits are dropped", document->path(), document->key());
+            continue;
+        }
+        document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+        // Kept edits that match the disk now leave nothing unsaved
+        if (!document->reload(skeleton->sockets) || !document->dirty())
+            continue;
+        // The new skeleton has the sockets on disk: the edits go back on it
+        if (auto set = frame.assets.setSkeletonSockets(id, document->sockets()); !set)
+            log::warn("'{}' changed on disk, and the unsaved socket edits of {} cannot be applied again: {}", document->sidecarName(), document->key(),
+                describe(set.error()));
+        else if (!document->editable())
+            log::warn("'{}' changed on disk and is read-only now ({}): Save cannot write the unsaved socket edits of {}, so undo them or "
+                      "choose Don't Save",
+                document->sidecarName(), document->readOnlyReason(), document->key());
+        else
+            log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
+                document->sidecarName(), document->key());
+    }
+}
+
+auto EditorShell::saveSkeletons(FrameContext& frame) -> bool
+{
+    // One write per sidecar, with the sockets of each of its model's skeletons
+    std::map<std::uint64_t, std::vector<SkeletonDocument*>> byModel;
+    for (auto* document : m_context.skeletons().unsaved())
+        byModel[document->model()].push_back(document);
+    auto* project = frame.assets.projectStore();
+    bool saved = true;
+    for (const auto& [model, documents] : byModel)
+    {
+        const auto name = documents.front()->sidecarName();
+        // Read again: the library may have recorded new parts in it since the skeleton was opened
+        auto sidecar = frame.assets.modelSidecar(assets::AssetId{ model });
+        const auto* entry = project ? project->database().find(assets::AssetId{ model }) : nullptr;
+        if (!sidecar || !entry)
+        {
+            log::warn("Cannot save '{}': {}", name, sidecar ? std::string{ "the model is no longer in the project" } : describe(sidecar.error()));
+            saved = false;
+            continue;
+        }
+        if (!sidecar->keepReason.empty())
+        {
+            log::warn("Cannot save the sockets to '{}': {}", name, sidecar->keepReason);
+            saved = false;
+            continue;
+        }
+        for (const auto* document : documents)
+            document->writeTo(sidecar->sidecar);
+        // A copy: the write moves the database's entries
+        const assets::AssetEntry file = *entry;
+        if (auto written = project->writeSidecar(file, sidecar->sidecar); !written)
+        {
+            log::warn("Cannot save '{}': {}", name, assets::describe(written.error()));
+            saved = false;
+            continue;
+        }
+        for (auto* document : documents)
+            document->markSaved();
+    }
+    return saved;
+}
+
+void EditorShell::revertSkeletons(FrameContext& frame)
+{
+    for (const auto skeleton : m_context.skeletons().revert())
+    {
+        const auto* document = m_context.skeletons().find(skeleton);
+        if (auto set = frame.assets.setSkeletonSockets(assets::AssetId{ skeleton }, document->sockets()); !set)
+            log::warn("Cannot revert the sockets of '{}' {}: {}", document->path(), document->key(), describe(set.error()));
     }
 }
 
@@ -807,8 +911,9 @@ void EditorShell::save(FrameContext& frame)
 {
     // Every file is tried, so one that fails doesn't keep the others unsaved
     const bool materials = saveMaterials(frame);
+    const bool skeletons = saveSkeletons(frame);
     const bool documents = saveUiDocuments(frame);
-    if (!materials || !documents)
+    if (!materials || !skeletons || !documents)
     {
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
@@ -983,10 +1088,16 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
         ImGui::OpenPopup("Unsaved Changes");
     if (!ImGui::BeginPopupModal("Unsaved Changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    // The files Save writes besides the scene: the material files, then the UI documents
+    // The files Save writes besides the scene: the material files, the skeletons' sidecars, then the UI documents
     std::string files;
     for (const auto* document : m_context.materials().unsaved())
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
+    std::set<std::uint64_t> models; // A sidecar once, whichever of its skeletons changed
+    for (const auto* document : m_context.skeletons().unsaved())
+    {
+        if (models.insert(document->model()).second)
+            files += std::format("{}{}", files.empty() ? "" : ", ", document->sidecarName());
+    }
     for (const auto* document : m_context.uiDocuments().unsaved(frame.types))
         files += std::format("{}{}", files.empty() ? "" : ", ", document->fileName());
     if (files.empty())
@@ -1004,6 +1115,7 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
     {
         ImGui::CloseCurrentPopup();
         revertMaterials(frame);   // The loaded materials show their files again
+        revertSkeletons(frame);   // And the loaded skeletons their sockets
         revertUiDocuments(frame); // And the canvases their documents, once published
         m_document.discard();
     }
@@ -1081,6 +1193,18 @@ auto EditorShell::requestEditUi(FrameContext& frame) -> bool
     }
     m_editUiAsset = id->value;
     m_context.requestOpenUiDocument(id->value);
+    return true;
+}
+
+auto EditorShell::requestEditSkeleton(FrameContext& frame) -> bool
+{
+    const auto* entry = projectDatabase(frame.assets).find(assets::AssetId{ *m_editSkeleton });
+    if (!entry || entry->type != assets::Skeleton::assetType)
+    {
+        log::error("Editor skeleton check failed: {} is not a skeleton of the project", assets::AssetId{ *m_editSkeleton });
+        return false;
+    }
+    m_context.requestOpenSkeleton(*m_editSkeleton);
     return true;
 }
 

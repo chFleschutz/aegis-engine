@@ -8,6 +8,7 @@ aegis_add_test(
         aegis-serialize # worlds.test.cpp copies a scene into two worlds
         aegis-assets
         aegis-assets-data # AssetRef, for a color lookup table
+        aegis-core # Captures the bridge's warnings
         aegis-math
         aegis-reflect
         aegis-render-passes-scene

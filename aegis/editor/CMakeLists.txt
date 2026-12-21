@@ -70,6 +70,7 @@ target_sources(
         panels/preferences_panel.cpp
         panels/inspector_panel.cpp
         panels/material_panel.cpp
+        panels/skeleton_panel.cpp
         panels/profiler_panel.cpp
         panels/renderer_panel.cpp
         panels/scene_panel.cpp

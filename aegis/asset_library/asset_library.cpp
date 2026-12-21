@@ -306,6 +306,40 @@ public:
         return {};
     }
 
+    auto setSkeletonSockets(AssetId id, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>
+    {
+        const auto* entry = m_store->find(id);
+        if (!entry)
+            return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
+        if (entry->type != assets::Skeleton::assetType || entry->key.empty())
+            return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' / {} is not a skeleton", entry->path, entry->key));
+        const auto where = std::format("'{}' / {}", entry->path, entry->key);
+        for (auto socket = sockets.begin(); socket != sockets.end(); ++socket)
+        {
+            if (socket->name.empty())
+                return makeError(AssetLibraryErrorCode::InvalidValue, std::format("{}: a socket has no name", where));
+            if (std::ranges::contains(sockets.begin(), socket, socket->name, &assets::Socket::name))
+                return makeError(AssetLibraryErrorCode::InvalidValue, std::format("{}: two sockets are called '{}'", where, socket->name));
+        }
+
+        auto skeleton = m_cache.load<assets::Skeleton>(id);
+        if (skeleton.state() != AssetState::Ready)
+            return makeError(AssetLibraryErrorCode::ReadFailed, std::format("{} did not load: {}", where, skeleton.slot()->message));
+        // In place: the Poses that hold it keep it, and attachments look sockets up by name on every update
+        skeleton.shared()->sockets = std::move(sockets);
+        return {};
+    }
+
+    auto modelSidecar(AssetId id) const -> std::expected<ModelSidecar, AssetLibraryError>
+    {
+        const auto* entry = m_store->find(id);
+        if (!entry)
+            return makeError(AssetLibraryErrorCode::NotFound, std::format("no asset has the ID {}", id));
+        if (!isModelFile(*entry))
+            return makeError(AssetLibraryErrorCode::WrongType, std::format("'{}' is not a model file", entry->path));
+        return readModelSidecar(*entry);
+    }
+
 private:
     template<std::size_t N>
     static auto firstError(const std::array<std::expected<void, AssetLibraryError>, N>& results) -> std::expected<void, AssetLibraryError>
@@ -691,7 +725,8 @@ private:
         return std::unexpected{ std::format("'{}' has no mesh '{}'", source.part.path, source.part.key) };
     }
 
-    // A skin's skeleton, found by its key.
+    // A skin's skeleton, found by its key, with the sockets its sidecar gives the part: they are read here, not
+    // imported, so a socket edit needs no reimport and the import cache never holds them.
     auto prepareSkeleton(const ModelPartSource& source) const -> Prepared<std::shared_ptr<assets::Skeleton>>
     {
         auto imported = importParts(source);
@@ -701,7 +736,10 @@ private:
         const auto found = std::ranges::find(skeletonKeys, source.part.key);
         if (found == skeletonKeys.end())
             return std::unexpected{ std::format("'{}' has no skeleton '{}'", source.part.path, source.part.key) };
-        return std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+        auto skeleton = std::make_shared<assets::Skeleton>(std::move(imported->model.skeletons[static_cast<std::size_t>(found - skeletonKeys.begin())]));
+        if (const auto sockets = source.sidecar.partSockets.find(source.part.key); sockets != source.sidecar.partSockets.end())
+            skeleton->sockets = sockets->second;
+        return skeleton;
     }
 
     // An animation of the model file, found by its key.
@@ -892,9 +930,9 @@ private:
     // Reads the sidecar registerParts adds new parts to. It is rewritten only when it is in the exact form
     // writeSidecar gives (line endings aside): comments, keys this version does not know and hand edits are
     // never lost, and an unreadable sidecar is never replaced by a fresh one.
-    auto readModelSidecar(const assets::AssetEntry& entry) const -> AssetLoaderContext::ModelSidecar
+    auto readModelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar
     {
-        AssetLoaderContext::ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
+        ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
         if (!m_project)
             result.keepReason = "its asset store is read-only";
         else if (m_project->readOnly(entry))
@@ -1341,6 +1379,16 @@ auto AssetLibrary::createMaterial(std::shared_ptr<const assets::MaterialTemplate
 auto AssetLibrary::applyMaterialFile(assets::AssetId material, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>
 {
     return m_impl->applyMaterialFile(material, file);
+}
+
+auto AssetLibrary::setSkeletonSockets(assets::AssetId skeleton, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>
+{
+    return m_impl->setSkeletonSockets(skeleton, std::move(sockets));
+}
+
+auto AssetLibrary::modelSidecar(assets::AssetId model) const -> std::expected<ModelSidecar, AssetLibraryError>
+{
+    return m_impl->modelSidecar(model);
 }
 
 auto AssetLibrary::copyMaterial(const AssetRef<assets::Material>& material) -> std::expected<AssetRef<assets::Material>, AssetLibraryError>

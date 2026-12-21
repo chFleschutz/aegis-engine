@@ -23,8 +23,9 @@ export namespace aegis::assets
 ///       through textures with different samplers.
 ///       Skins: the skins the scene's meshes are skinned with become ModelData::skeletons, their joints reordered so a
 ///       parent precedes its children and the JOINTS_n indices remapped to that order. A mesh's weights are read for the
-///       skin of the first node that skins it (a warning if another node skins it with another one,
-///       and that node names the first skin's skeleton too); a mesh no node skins
+///       skin of the first node that skins it. Another node that skins it with another skin names that skin's
+///       skeleton when the skin remaps the joint indices alike (the same count, each at the same skeleton index), so
+///       each copy draws with its own Pose; else it names the first skin's skeleton, with a warning. A mesh no node skins
 ///       imports static. A primitive with more than one JOINTS_n set keeps each vertex's four largest weights (a warning).
 ///       Animations: every animation of the file becomes one of ModelData::animations, its keys as the file stores them.
 ///       A channel on a node outside the imported scene is left out with a warning, and a clip's morph-target weights

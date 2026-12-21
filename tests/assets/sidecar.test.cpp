@@ -2,10 +2,13 @@
 
 import std;
 import aegis.assets.data;
+import aegis.core;
+import aegis.math;
 
 using aegis::assets::AssetId;
 using aegis::assets::ErrorCode;
 using aegis::assets::Sidecar;
+using aegis::assets::Socket;
 
 namespace
 {
@@ -233,6 +236,99 @@ TEST_SUITE("assets::Sidecar")
             "id": "a3f09c2e4b1d7788", "importer": "gltf", "future": 1
         })");
         CHECK(parsed);
+    }
+
+    TEST_CASE("the golden sidecar with sockets keeps loading and is written back byte for byte")
+    {
+        const auto text = readGolden("Fox.gltf.meta");
+        REQUIRE_FALSE(text.empty());
+
+        const auto sidecar = aegis::assets::parseSidecar(text);
+        REQUIRE(sidecar);
+        CHECK(sidecar->subAssets.at("Skeleton/#0") == AssetId{ 0x35e129819b99264fULL });
+        CHECK(sidecar->partSettings.empty());
+        REQUIRE(sidecar->partSockets.size() == 1);
+        const auto& sockets = sidecar->partSockets.at("Skeleton/#0");
+        REQUIRE(sockets.size() == 2);
+        CHECK(sockets[0] == Socket{ .name = "Hat", .joint = "b_Head_05", .translation = { 3.0f, 13.0f, 0.0f }, .rotation = aegis::math::Quat::fromXyzw(-0.70710677f, 0.0f, 0.0f, 0.70710677f), .scale = aegis::math::Float3{ 28.0f } });
+        CHECK(sockets[1] == Socket{ .name = "Tail", .joint = "b_Tail01_012" });
+        CHECK(aegis::assets::writeSidecar(*sidecar) == text);
+    }
+
+    TEST_CASE("a sidecar with sockets round-trips in the order kept")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId::generate();
+        sidecar.importer = "model";
+        sidecar.subAssetId("Skeleton/Hero");
+        sidecar.subAssetId("Skeleton/Sidekick");
+        sidecar.partSettings["Skeleton/Sidekick"].scale = 2.0;
+        sidecar.partSockets["Skeleton/Hero"] = { Socket{ .name = "RightHand", .joint = "hand_r", .translation = { 0.0f, 0.1f, 0.0f } },
+            Socket{ .name = "Back", .joint = "spine", .rotation = aegis::math::Quat::fromXyzw(0.0f, 1.0f, 0.0f, 0.0f) } };
+        sidecar.partSockets["Skeleton/Sidekick"] = { Socket{ .name = "Head", .joint = "head", .scale = { 1.0f, 2.0f, 3.0f } } };
+
+        const auto text = aegis::assets::writeSidecar(sidecar);
+        const auto parsed = aegis::assets::parseSidecar(text);
+        REQUIRE(parsed);
+        CHECK(*parsed == sidecar);
+        CHECK(aegis::assets::writeSidecar(*parsed) == text);
+    }
+
+    TEST_CASE("a socket leaves out the offsets that are the identity")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId{ 1 };
+        sidecar.subAssets.emplace("Skeleton/#0", AssetId{ 2 });
+        sidecar.partSockets["Skeleton/#0"] = { Socket{ .name = "Grip", .joint = "hand" } };
+        const auto text = aegis::assets::writeSidecar(sidecar);
+        const auto entry = text.substr(text.find("\"subAssets\""));
+        CHECK(entry.contains(R"("name": "Grip")"));
+        CHECK(entry.contains(R"("joint": "hand")"));
+        CHECK_FALSE(entry.contains("translation"));
+        CHECK_FALSE(entry.contains("rotation"));
+        CHECK_FALSE(entry.contains("scale"));
+        CHECK_FALSE(entry.contains("settings"));
+    }
+
+    TEST_CASE("a part without sockets is written as its ID")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId{ 1 };
+        sidecar.subAssets.emplace("Skeleton/#0", AssetId{ 2 });
+        sidecar.partSockets["Skeleton/#0"] = {};
+        CHECK(aegis::assets::writeSidecar(sidecar).contains(std::format(R"("Skeleton/#0": "{}")", AssetId{ 2 }.toString())));
+    }
+
+    TEST_CASE("a socket name repeated within a part reads the first and warns")
+    {
+        std::vector<std::string> warnings;
+        aegis::log::setSink([&](const aegis::log::Message& message) {
+            if (message.level == aegis::log::Level::Warn)
+                warnings.emplace_back(message.text);
+        });
+        const auto parsed = aegis::assets::parseSidecar(R"({"id":"a3f09c2e4b1d7788","importer":"model","subAssets":{
+            "Skeleton/#0":{"id":"35e129819b99264f","sockets":[
+                {"name":"Hat","joint":"head"},
+                {"name":"Hand","joint":"hand"},
+                {"name":"Hat","joint":"neck"}]}}})");
+        aegis::log::setSink({});
+        REQUIRE(parsed);
+        const auto& sockets = parsed->partSockets.at("Skeleton/#0");
+        REQUIRE(sockets.size() == 2);
+        CHECK(sockets[0].joint == "head");
+        CHECK(sockets[1].name == "Hand");
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0].contains("'Hat'"));
+        CHECK(warnings[0].contains("Skeleton/#0"));
+    }
+
+    TEST_CASE("a socket offset that is not its count of numbers is a decode error")
+    {
+        const auto parsed = aegis::assets::parseSidecar(R"({"id":"a3f09c2e4b1d7788","importer":"model","subAssets":{
+            "Skeleton/#0":{"id":"35e129819b99264f","sockets":[{"name":"Hat","joint":"head","rotation":[0, 0, 1]}]}}})");
+        REQUIRE_FALSE(parsed);
+        CHECK(parsed.error().code == ErrorCode::DecodeFailed);
+        CHECK(parsed.error().message.contains("'Hat' rotation"));
     }
 
     TEST_CASE("the sidecar of a file is its full name plus meta")
