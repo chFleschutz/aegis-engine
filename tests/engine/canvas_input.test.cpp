@@ -450,6 +450,14 @@ TEST_SUITE("engine canvas input")
         CHECK(controlPath(hud) == "Hud");
         CHECK(controlPath(score) == "Hud/Score");
         CHECK(tree.find(controlPath(score)) == &score);
+
+        // An internal child and the controls below one have none
+        auto& part = hud.addInternalChild(std::make_unique<ui::Control>());
+        part.setName("Part");
+        auto& below = part.emplaceChild<ui::Control>();
+        below.setName("Below");
+        CHECK(controlPath(part).empty());
+        CHECK(controlPath(below).empty());
     }
 
     TEST_CASE("the game loses the input the shell keeps and the canvases consumed")

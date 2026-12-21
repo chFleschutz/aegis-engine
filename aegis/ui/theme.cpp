@@ -198,6 +198,9 @@ auto makeDefaultTheme() -> Theme
     scrollBar.styleBoxes["grabberPressed"] = flat(accent, 4.0f, math::Float4{}, 0.0f);
     scrollBar.constants["scrollBarWidth"] = 8.0f;
     scrollBar.constants["scrollStep"] = 48.0f;
+
+    // Nearly opaque, as it shows over the controls below it
+    theme.entries["Popup"].properties[ControlState::Normal].styleBoxes["panel"] = flat(math::Float4{ 0.02f, 0.022f, 0.03f, 0.97f }, 6.0f, edge, 4.0f);
     return theme;
 }
 

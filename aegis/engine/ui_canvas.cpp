@@ -95,8 +95,7 @@ void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& typ
     if (const auto* type = types.find(std::type_index{ typeid(control) }))
         assets.resolve(*type, dynamic_cast<void*>(&control), types); // The fields take the most derived object
     requestStateAssets(assets, control.themeOverrides());
-    for (const auto& child : control.children())
-        requestControlAssets(assets, types, *child);
+    control.forEachChild([&](ui::Control& child) { requestControlAssets(assets, types, child); });
 }
 }
 
@@ -118,7 +117,12 @@ auto controlPath(const ui::Control& control) -> std::string
 {
     std::vector<const std::string*> names;
     for (const auto* each = &control; each->parent(); each = each->parent())
+    {
+        // An internal child is no document content: it and the controls below it have no path
+        if (each->isInternal())
+            return {};
         names.push_back(&each->name());
+    }
     std::string path;
     for (auto name = names.rbegin(); name != names.rend(); ++name)
     {

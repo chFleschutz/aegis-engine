@@ -7,6 +7,7 @@ import :draw_list;
 import :error;
 import :font;
 import :input;
+import :popup;
 import :theme;
 
 export namespace aegis::ui
@@ -83,7 +84,8 @@ public:
     [[nodiscard]] auto root() const -> const Control& { return *m_root; }
 
     // The control with the control ID `id`, the root's included; null for none or an invalid ID. With an ID used twice
-    // (controls created in code), the first in depth-first order.
+    // (controls created in code), the first in depth-first order. Internal children and the controls below them are
+    // never found, by ID or by path.
     [[nodiscard]] auto find(ControlId id) -> Control*;
     [[nodiscard]] auto find(ControlId id) const -> const Control*;
 
@@ -135,7 +137,7 @@ public:
     [[nodiscard]] auto focused() const -> const Control*;
     // Gives `control` the focus, whatever gave it before (a script opening a menu on its first Button); null clears
     // it. A control that can't take it leaves the focus where it was: one that is not in this tree, is disabled, has
-    // focus mode None, or is invisible itself or through an ancestor.
+    // focus mode None, or is invisible or in a closed popup, itself or through an ancestor. An internal child can.
     void setFocus(Control* control);
 
     // Reacts to one frame of input against the rectangles of the last layout, and returns what the UI consumed and the
@@ -158,6 +160,14 @@ public:
     //    keys it reads (Control::keyPressed), in InputKey's order. Escape drops the focus of a control that takes text,
     //    modal or not, and is consumed; otherwise it adds a Cancel event for the root while the tree is modal, and in a
     //    tree that is not, it drops the focus, and is not consumed.
+    //  - Popups (Popup): the tree first takes in the popups opened and closed since it last looked (see layout). While
+    //    one is open, the tree takes the pointer and the keyboard as a modal tree does, and the open popups' subtrees
+    //    are hit-tested before the rest of the tree, the topmost first, each cut to its popup's rectangle. A press
+    //    outside the topmost popup closes every open popup it is outside of, from the top down to the first that holds
+    //    it, and presses nothing. Tab cycles within the topmost popup. Escape closes the topmost popup, with no Cancel,
+    //    unless a control in it that takes text has the focus: that one drops the focus first, as above. A press held
+    //    when a popup opens stays with its control, its drags and its release included. The wheel and the focus's
+    //    news (Control::descendantFocused) stop at a popup: its ancestors never scroll for it.
     auto handleInput(const InputFrame& frame) -> InputResult;
 
     // The pixels per UI unit of the last layout; 1 before the first.
@@ -168,23 +178,65 @@ public:
     // one changed (a wrapping Label's height at its new width) the tree is placed once more, never more. A target with a
     // side at or below zero (a minimized window) or an invisible root changes nothing, keeping the last rectangles and
     // scale.
+    //
+    // Before that, as handleInput does, the tree takes in its popups: an open one that it or an ancestor made invisible
+    // or disabled closes; one closed or removed since gives the focus back to the control that had it when it opened,
+    // if the focus was in it or nowhere and that control can still take it; one opened since takes the next number of
+    // the tree's open order (in tree order, for two opened at once) and gives the focus to its first control of focus
+    // mode All, if any. Each open popup is then laid out after the rest of the tree, in open order, at
+    // popupRect(its anchor, the larger of its minimum size and the anchor's width by its minimum height, the root's
+    // rectangle).
     void layout(math::Float2 targetSize, float contentScale = 1.0f);
 
     // Adds what the visible tree shows to `list` after its commands, with the scale of the last layout: each control's
-    // Control::draw in tree order (a parent, then its children in order), so later controls draw on top, then its
-    // Control::drawOverChildren after its subtree. A control that clips its children has its own commands and its
-    // subtree's between a PushClip of its rectangle and a PopClip; one whose Control::childClip() is not its rectangle
-    // has its subtree's between a second PushClip, of that rectangle, and its PopClip.
+    // Control::draw in tree order (a parent, then its children in order, then its internal children), so later controls
+    // draw on top, then its Control::drawOverChildren after its subtree. A control that clips its children has its own
+    // commands and its subtree's between a PushClip of its rectangle and a PopClip; one whose Control::childClip() is not
+    // its rectangle has its subtree's between a second PushClip, of that rectangle, and its PopClip. Open popups are left
+    // out of that walk and drawn after it in open order, each with its subtree between a PushClip of its own rectangle
+    // and a PopClip, outside every ancestor's clip; one the tree has not taken in yet is not drawn.
     void draw(DrawList& list) const;
 
     // Moves `control` with its subtree from its parent to `newParent`, before the child at `index` there (counted
     // without `control`), or last for an index past the end or none. Fails with NotInTree when either is not in this
-    // tree, and with InvalidMove for the root or a move into `control` itself or its subtree.
+    // tree, and with InvalidMove for the root or a move into `control` itself or its subtree. An internal child and the
+    // controls below one are not in the tree for a move, either way.
     auto moveControl(Control& control, Control& newParent, std::optional<std::size_t> index = std::nullopt) -> std::expected<void, Error>;
 
 private:
-    // Whether `control` is the root or below it
+    // Whether `control` is the root or below it through children alone: no internal child on the way
     [[nodiscard]] auto contains(const Control& control) const -> bool;
+
+    // An open popup the tree has taken in
+    struct OpenPopup
+    {
+        Popup* popup{ nullptr };               // Only compared until a walk finds it again: it may have been removed
+        std::uint64_t order{ 0 };              // Its Popup::m_order
+        const Control* focusBefore{ nullptr }; // Only compared: the control that had the focus when it opened
+        ControlId focusBeforeId;
+    };
+    // Closes popups opened or hidden since the last call, gives the focus back from those closed, and takes in those
+    // opened, giving them the focus
+    void updatePopups();
+    // Closes the open popups from index `keep` on, the topmost first, and gives the focus back from each
+    void closePopups(std::size_t keep);
+    // Gives the focus back to the control that had it when `closed` opened; `popup` is the popup when it is still in
+    // the tree, null otherwise
+    void returnFocus(const OpenPopup& closed, const Popup* popup);
+    // Lays the open popups out at their places, in open order
+    void placePopups();
+    // Lays `popup` out at its place, from the scale and the root's rectangle of the last layout
+    void placePopup(Popup& popup);
+    // The topmost open popup, after taking in the popups closed or removed since updatePopups (by a control's hook in
+    // this frame's handleInput); null for none
+    [[nodiscard]] auto topmostPopup() -> const Popup*;
+    // Adds `control` and its shown subtree to `list`, open popups below it left out
+    static void drawSubtree(const Control& control, DrawList& list);
+    // Moves the focus to `control` (null for none) by clearing every other control's
+    void focusOnly(Control* control);
+    // Whether `control` may take the focus: in this tree (internal children too), enabled, of a focus mode other than
+    // None, and shown with all of its ancestors
+    [[nodiscard]] auto canFocus(const Control& control) const -> bool;
 
     // The last press of the primary button, which the next one counts its clicks on from
     struct LastPress
@@ -203,5 +255,9 @@ private:
     float m_scale{ 1.0f };
     bool m_modal{ false };
     LastPress m_lastPress;
+    // The open popups the tree has taken in, in open order: the last is the topmost
+    std::vector<OpenPopup> m_popups;
+    // The last number of the open order given
+    std::uint64_t m_openOrder{ 0 };
 };
 }

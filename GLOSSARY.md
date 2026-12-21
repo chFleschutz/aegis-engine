@@ -547,6 +547,14 @@ _Avoid_: scroll position, scroll value
 The bar a control that scrolls draws beside its content (`ui::ScrollBar`): a part of that control, not a control of its own, styled by the one theme type `ScrollBar` whichever control it is on.
 _Avoid_: scroller, VScrollBar and HScrollBar (Godot's, which are controls)
 
+**Popup**:
+A control (`ui::Popup`) whose subtree shows above the whole control tree while it is open, outside its parent's rectangle and clip, and takes the pointer and the keyboard as a modal tree does: a dropdown's list. It stays where its owner put it in the tree, so it keeps its control path and its theme lookups; only its layout, drawing and hit testing are the tree's own.
+_Avoid_: overlay, popup window (Godot's popups are windows), dropdown (a control that opens one)
+
+**Internal child**:
+A control another control owns as a part of itself (`Control::addInternalChild`): laid out, drawn, hit and focused like a child, but absent from `children()`, so a UI document never saves it, the editor never lists it and it has no control path. Its control events go to its owner, never to the game.
+_Avoid_: private child, hidden child, sub-control
+
 **Theme**:
 An asset of style properties (colors, fonts, sizes, style boxes) per control type and state, which a control looks up through its ancestors to the default theme.
 _Avoid_: stylesheet, skin

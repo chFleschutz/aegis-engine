@@ -14,6 +14,7 @@
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
 //   :label         Label: a control that shows text.
 //   :interactive   BaseButton, Button, CheckBox and Slider: controls that take input.
+//   :popup         Popup and popupRect: a control that shows above the whole tree while it is open.
 //   :scroll_bar    ScrollBar: one scroll bar of a control that scrolls, a value type its owner holds.
 //   :scroll_container  ScrollContainer: a container that scrolls content larger than itself.
 //   :registration  registerControl, registerControls and createControl: controls in the type registry.
@@ -30,6 +31,7 @@ export import :geometry;
 export import :input;
 export import :interactive;
 export import :label;
+export import :popup;
 export import :registration;
 export import :scroll_bar;
 export import :scroll_container;

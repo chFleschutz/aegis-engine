@@ -59,7 +59,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 |---|---|---|
 | `visible` | bool; an invisible control and its subtree take no space and no input | `true` |
 | `disabled` | bool; takes no input and draws in the theme's `disabled` state | `false` |
-| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer |
+| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer, Popup |
 | `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, Slider |
 | `anchorLeft` `anchorTop` `anchorRight` `anchorBottom` | number, a fraction of the parent's rectangle | `0` |
 | `offsetLeft` `offsetTop` `offsetRight` `offsetBottom` | number, UI units added to each anchored edge | `0` |
@@ -88,6 +88,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `Button` | a style box and centered text | `text` |
 | `CheckBox` | a check box and text after it | `text`, `checked` |
 | `Slider` | a track and a grabber | `minimum` (0), `maximum` (100), `step` (1; 0 for none; also what the arrow keys move), `value` |
+| `Popup` | a panel behind its children, above everything while open ([Popups](#popups)) | none |
 
 Button and CheckBox share their input and drawing (`ui::BaseButton`), but a CheckBox is no Button:
 each has its own theme entry, and a theme's `Button` entry never styles a CheckBox.
@@ -156,6 +157,34 @@ one child that holds the content, usually a `Column`:
   content that shrinks pulls it back.
 - The children are cut to the viewport by `clipChildren`, which a ScrollContainer starts with;
   with it off they draw and take the pointer over the bars and outside the container.
+
+### Popups
+
+A `Popup` shows its subtree above the whole canvas while it is open: a dropdown's list, a menu.
+It sits in the document where its owner needs it (a child of the Button that opens it, say), so
+it keeps its control path and its theme, but it is laid out, drawn and hit apart from the tree.
+It starts closed; whether it is open is run-time state, which a document never saves.
+
+- **Closed** it is skipped as an invisible control is: not drawn, not hit, never focused.
+- **Layout:** open or closed, its parent never places it and it adds nothing to its parent's
+  minimum size (in a Column it takes no row). Open, it sits below the rectangle it was opened
+  from (its anchor), left edges aligned; above it when it doesn't fit below; when it fits
+  neither, on the side with more room, its height cut to that room. It is kept inside the canvas
+  sideways. Its size is its minimum size (its `customMinimumSize` or its largest child's), at
+  least as wide as the anchor. Its children are placed by their anchors and offsets inside it.
+- **Drawing:** open popups draw after the whole canvas, in the order they opened, each cut to its
+  own rectangle and to nothing else: a popup opened from inside a ScrollContainer shows past its
+  viewport.
+- **Input:** while one is open, the canvas takes the pointer and the keyboard as a modal canvas
+  does. A press outside the topmost popup closes it, and every other open popup the press is
+  outside of, and presses nothing: the Button under a closing dropdown stays unpressed. Escape
+  closes the topmost popup (and sends no `CanvasCancelled`), unless a text field in it has the
+  focus, which Escape drops first. Tab cycles within the topmost popup. A press already held when
+  a popup opens stays with its control until its release.
+- **Focus:** opening moves the focus to the popup's first control of focus mode `"All"`, if any;
+  closing gives it back to the control that had it, if the focus is still in the popup or nowhere.
+- **Closing by itself:** an open popup closes when it or a parent becomes invisible or disabled,
+  or when it is removed. An invisible popup doesn't open.
 
 ## Canvases and scale modes
 
@@ -273,6 +302,7 @@ is Inter at size 16; a `fontSize` no theme has is 16.
 |---|---|---|---|
 | `Control`, `Row`, `Column`, `Grid`, `Margin`, `Center` | none | | nothing |
 | `ScrollContainer` | `panel` | style box | behind the viewport (none in the default theme) |
+| `Popup` | `panel` | style box | the whole popup, behind its children |
 | `ScrollBar` (every scroll bar; not a control type) | `scroll` | style box | the bar's track |
 | | `grabber`, `grabberHighlight`, `grabberPressed` | style box | the grabber: at rest, with the pointer over it, while dragged |
 | | `scrollBarWidth` | constant | how wide a bar is (fallback 8) |
@@ -336,6 +366,7 @@ a 1-unit border of that color and those content margins on every side.
 | | hover | `grabber` with a white fill |
 | | disabled | `grabber` with a `[0.35, 0.35, 0.35, 1]` fill |
 | `ScrollBar` | normal | `scroll` flat(panel, 4, transparent, 0); `grabber` flat(`[1, 1, 1, 0.25]`, 4, transparent, 0); `grabberHighlight` flat(`[1, 1, 1, 0.4]`, 4, transparent, 0); `grabberPressed` flat(accent, 4, transparent, 0); `scrollBarWidth` 8; `scrollStep` 48 |
+| `Popup` | normal | `panel` flat(`[0.02, 0.022, 0.03, 0.97]`, 6, edge, 4) |
 
 The default theme has no `ScrollContainer` entry: a ScrollContainer draws no panel until a theme
 gives it one.
@@ -388,6 +419,19 @@ may be set right after filling the container), `maxScrollOffset()` (as of the la
 `tree->setFocus(control)` does not scroll: call `ensureVisible` with it. `ensureVisible` reads the
 control's rectangle of the last layout and does nothing for a control added since (its rectangle is
 still empty): call it in a later update.
+
+A `Popup` is opened from a script with the rectangle it opens from, in the canvas's pixels: usually
+the rectangle of the control that opens it. `close()` closes it and `isOpen()` says whether it is
+open; no event tells a script that it closed (by a press outside it or Escape), so a script that
+cares checks `isOpen()`.
+
+```cpp
+for (const auto& pressed : context.events<aegis::ControlPressed>())
+    if (pressed.canvas == context.entity() && pressed.path == "Menu/Sort")
+        if (auto* tree = context.get<aegis::UiCanvas>().tree())
+            if (auto* choices = tree->find<aegis::ui::Popup>("Menu/Sort/Choices"))
+                choices->open(tree->find("Menu/Sort")->rect());
+```
 
 A text field keeps the text focus after Enter, and with it every key (see "Focus and keys"). A
 script that takes the text and gives the game its keys back drops the focus, as a chat or name box
@@ -460,6 +504,9 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 - **Scrolling:** no touch drag-to-scroll, no kinetic or smooth scrolling, and no scrolling while a
   press is dragged near a container's edge; a press held on a bar's track pages once. Bars sit
   beside the content, never over it.
+- **Popups:** no menus with submenus, tooltips or context menus yet; a popup doesn't close when the
+  focus leaves it, doesn't animate, and doesn't follow its anchor when the opener moves or scrolls.
+  The editor's UI mode never shows one open.
 - **No text input** controls yet: typed text, the shortcuts and the clipboard reach a canvas, and a
   game's own control can take them.
 - **Text input:** no input method's composition (only its committed text arrives), and the shortcuts

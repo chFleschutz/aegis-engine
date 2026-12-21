@@ -5,6 +5,7 @@ aegis_add_test(
         containers.test.cpp
         draw.test.cpp
         input.test.cpp
+        popup.test.cpp
         registration.test.cpp
         scroll.test.cpp
         text.test.cpp

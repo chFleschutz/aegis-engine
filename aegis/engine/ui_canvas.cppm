@@ -203,7 +203,8 @@ struct CanvasInputResult
     -> CanvasInputResult;
 
 /// @brief The control path of 'control' (ui::ControlTree::find takes it): the names of the control and its ancestors
-///        below the root, joined by '/'; empty for the root.
+///        below the root, joined by '/'; empty for the root, and for an internal child or a control below one
+///        (ui::Control::internalChildren), which have none.
 [[nodiscard]] auto controlPath(const ui::Control& control) -> std::string;
 
 /// @brief The game's input for one world's canvases this frame, and what they consumed. The engine fills it before the

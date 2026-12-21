@@ -10,11 +10,8 @@ namespace
 auto largestChild(const Control& control) -> math::Float2
 {
     math::Float2 largest;
-    for (const auto& child : control.children())
-    {
-        if (child->visible())
-            largest = math::max(largest, child->minimumSize());
-    }
+    for (const Control* child : control.placedChildren())
+        largest = math::max(largest, child->minimumSize());
     return largest;
 }
 
@@ -145,11 +142,8 @@ void ScrollContainer::placeChildren(float scale)
 
     m_placedOffset = scrollOffset();
     const math::Float2 origin = m_viewportRect.position - m_placedOffset * scale;
-    for (const auto& child : children())
-    {
-        if (child->visible())
-            setChildRect(*child, Rect{ .position = origin, .size = math::max(child->minimumSize() * scale, m_viewportRect.size) });
-    }
+    for (Control* child : placedChildren())
+        setChildRect(*child, Rect{ .position = origin, .size = math::max(child->minimumSize() * scale, m_viewportRect.size) });
 }
 
 void ScrollContainer::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)

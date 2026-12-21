@@ -29,6 +29,7 @@ target_sources(
                 input.cppm
                 interactive.cppm
                 label.cppm
+                popup.cppm
                 registration.cppm
                 scroll_bar.cppm
                 scroll_container.cppm
@@ -45,6 +46,7 @@ target_sources(
         input.cpp
         interactive.cpp
         label.cpp
+        popup.cpp
         registration.cpp
         scroll_bar.cpp
         scroll_container.cpp

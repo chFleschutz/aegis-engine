@@ -11,15 +11,10 @@ using Axis = std::size_t;
 constexpr Axis Horizontal = 0;
 constexpr Axis Vertical = 1;
 
+// The children a container places: its visible children and internal children, without popups
 auto visibleChildren(const Control& control) -> std::vector<Control*>
 {
-    std::vector<Control*> visible;
-    for (const auto& child : control.children())
-    {
-        if (child->visible())
-            visible.push_back(child.get());
-    }
-    return visible;
+    return control.placedChildren();
 }
 
 auto sizeFlags(const Control& control, Axis axis) -> const SizeFlags&
