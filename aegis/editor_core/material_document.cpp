@@ -209,6 +209,8 @@ auto materialType(std::span<const MaterialParameterInfo> parameters) -> reflect:
             field.meta.widget = reflect::FieldWidget::Color;
         else
             field.meta.step = numberStep;
+        field.meta.min = parameter.min;
+        field.meta.max = parameter.max;
         field.getter = [parameter](const void* object) { return parameterValue(*static_cast<const MaterialDocument*>(object), parameter); };
         type.fields.push_back(std::move(field));
     }
