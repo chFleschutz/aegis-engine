@@ -249,6 +249,8 @@ public:
                     if (hovered && (shown.more > 0 || entry.subject))
                     {
                         std::string tooltip = shown.more > 0 ? entry.message : std::string{};
+                        while (tooltip.ends_with('\n') || tooltip.ends_with('\r')) // A break that ends the message
+                            tooltip.pop_back();
                         if (entry.subject)
                         {
                             const auto& database = projectDatabase(frame.assets);
