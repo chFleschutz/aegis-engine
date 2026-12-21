@@ -559,8 +559,36 @@ The names of a control and of its ancestors below the document's root, joined by
 _Avoid_: node path, selector
 
 **Container**:
-A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `Center`), in place of their anchors and offsets.
+A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `Center`, `ScrollContainer`), in place of their anchors and offsets.
 _Avoid_: layout group, panel
+
+**Scroll offset**:
+How far a `ScrollContainer`'s content (or an item list's rows) is moved up and left behind its viewport (its rectangle less the scroll bars that show), in UI units: run-time state, which a UI document never saves.
+_Avoid_: scroll position, scroll value
+
+**Scroll bar**:
+The bar a control that scrolls draws beside its content (`ui::ScrollBar`): a part of that control, not a control of its own, styled by the one theme type `ScrollBar` whichever control it is on.
+_Avoid_: scroller, VScrollBar and HScrollBar (Godot's, which are controls)
+
+**Item list**:
+A control (`ui::ItemList`) that draws a column of one-line text items from data, with no control per row, so it lays out, draws and hits only the rows in view (a virtualized list); one item is selected at most, and activating it (a double click or Enter) is an event of its own.
+_Avoid_: list view, list box, virtual list
+
+**Line edit**:
+A control (`ui::LineEdit`) that edits one line of UTF-8 text: the engine's text field, after Godot's `LineEdit`. While it has the focus and is editable it holds the **Text focus**.
+_Avoid_: text box, input field, text input (the host's typed text)
+
+**Caret**:
+Where a text field's typing goes: a byte index into its UTF-8 text, always on a codepoint boundary, drawn as a bar between two glyphs. With the selection's other end it marks the selection, which is empty when both are the same.
+_Avoid_: cursor (the mouse's), insertion point
+
+**Popup**:
+A control (`ui::Popup`) whose subtree shows above the whole control tree while it is open, outside its parent's rectangle and clip, and takes the pointer and the keyboard as a modal tree does: a dropdown's list. It stays where its owner put it in the tree, so it keeps its control path and its theme lookups; only its layout, drawing and hit testing are the tree's own.
+_Avoid_: overlay, popup window (Godot's popups are windows), dropdown (a control that opens one)
+
+**Internal child**:
+A control another control owns as a part of itself (`Control::addInternalChild`): laid out, drawn, hit and focused like a child, but absent from `children()`, so a UI document never saves it, the editor never lists it and it has no control path. Its control events go to its owner, never to the game.
+_Avoid_: private child, hidden child, sub-control
 
 **Theme**:
 An asset of style properties (colors, fonts, sizes, style boxes) per control type and state, which a control looks up through its ancestors to the default theme.
@@ -569,6 +597,10 @@ _Avoid_: stylesheet, skin
 **Theme variation**:
 A named variant of a control type in a theme (`DangerButton` for a `Button`), which a control picks by name and which falls back to its base type.
 _Avoid_: style class
+
+**Theme type chain**:
+The control types a control is styled as, nearest first, declared in code (`Control::themeTypes()`): an `OptionButton` is styled as `OptionButton`, then `Button`, so a theme's `Button` entry styles it where its own entry is silent. Most controls' chain is their own type alone.
+_Avoid_: theme inheritance, type fallback
 
 **Style box**:
 How a theme draws a control's background: a flat fill with corner radius, border and shadow, or a nine-slice texture.
@@ -591,15 +623,19 @@ Whether a control takes the pointer over its rectangle (`MouseFilter`): `Stop` m
 _Avoid_: hit test mode, raycast target, pointer events
 
 **Focus**:
-The one control of a control tree that the UI's keys go to, given by a click or by Tab as its **Focus mode** allows; while a control has it, the keys it reads (Tab, Shift, Enter, Space, Left and Right) don't reach the game, and Escape drops it unless the tree is modal (a modal tree takes every key).
+The one control of a control tree that the UI's keys go to, given by a click or by Tab as its **Focus mode** allows, or by a script (`ControlTree::setFocus`); while a control has it, Tab (with Shift) and the keys that control reads (Enter and Space for a Button, Left and Right for a Slider) stay the UI's and don't reach the game, and Escape drops it unless the tree is modal (a modal tree takes every key).
 _Avoid_: selection (the editor's), active control
+
+**Text focus**:
+The **Focus** held by a control that takes text (a text field): while it lasts, every key and the typed text are the UI's, the Escape that drops it included, and the gamepad stays the game's.
+_Avoid_: keyboard capture (a modal tree's, which takes the gamepad too), input focus
 
 **Focus mode**:
 What gives a control the **Focus** (`FocusMode`), as Godot's: `None` never (a click presses it and leaves the focus where it was), `Click` a click on it, `All` a click and Tab. A control field; Button, CheckBox and Slider start with `All`, other controls with `None`.
 _Avoid_: focusable, tab stop (for the mode itself)
 
 **Control event**:
-What a control did in response to input (`ControlEvent`): pressed, value changed or cancel, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
+What a control did in response to input (`ControlEvent`): pressed, value changed, cancel, text changed, text submitted or item activated, with its control ID. `ControlTree::handleInput` returns them for the host to pass on to scripts.
 _Avoid_: signal, callback, UI message
 
 **UI mode**:

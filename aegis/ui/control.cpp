@@ -61,7 +61,16 @@ auto Control::removeChild(const Control& child) -> std::unique_ptr<Control>
 {
     std::unique_ptr<Control> removed = detachChild(child);
     if (removed)
+    {
         removed->clearInputState();
+        // A popup removed from its tree closes
+        const auto closePopups = [](this const auto& self, Control& control) -> void {
+            if (control.m_popup)
+                static_cast<Popup&>(control).close();
+            control.forEachChild(self);
+        };
+        closePopups(*removed);
+    }
     return removed;
 }
 
@@ -81,46 +90,111 @@ void Control::clearInputState()
     m_hovered = false;
     m_pressed = false;
     m_focused = false;
-    for (const auto& child : m_children)
-        child->clearInputState();
+    forEachChild([](Control& child) { child.clearInputState(); });
 }
 
-void Control::pointerPressed(math::Float2 position, std::vector<ControlEvent>& events)
+auto Control::placedChildren() const -> std::vector<Control*>
+{
+    std::vector<Control*> placed;
+    forEachChild([&placed](Control& child) {
+        if (child.m_visible && !child.m_popup)
+            placed.push_back(&child);
+    });
+    return placed;
+}
+
+void Control::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
 {
     static_cast<void>(position);
-    static_cast<void>(events);
+    static_cast<void>(clicks);
+    static_cast<void>(modifiers);
+    static_cast<void>(response);
 }
 
-void Control::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
+void Control::pointerDragged(math::Float2 position, InputResponse& response)
 {
     static_cast<void>(position);
-    static_cast<void>(events);
+    static_cast<void>(response);
 }
 
-void Control::pointerReleased(bool over, std::vector<ControlEvent>& events)
+void Control::pointerReleased(bool over, InputResponse& response)
 {
     static_cast<void>(over);
-    static_cast<void>(events);
+    static_cast<void>(response);
 }
 
-void Control::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void Control::pointerMoved(math::Float2 position)
+{
+    static_cast<void>(position);
+}
+
+auto Control::wheelMoved(math::Float2 steps, InputModifiers modifiers) -> bool
+{
+    static_cast<void>(steps);
+    static_cast<void>(modifiers);
+    return false;
+}
+
+void Control::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
 {
     static_cast<void>(key);
-    static_cast<void>(events);
+    static_cast<void>(modifiers);
+    static_cast<void>(response);
 }
 
-void Control::emit(std::vector<ControlEvent>& events, ControlEventKind kind, float value) const
+void Control::textEntered(std::string_view text, InputResponse& response)
 {
-    events.push_back(ControlEvent{ .control = m_id, .kind = kind, .value = value });
+    static_cast<void>(text);
+    static_cast<void>(response);
+}
+
+void Control::pasted(std::string_view text, InputResponse& response)
+{
+    static_cast<void>(text);
+    static_cast<void>(response);
+}
+
+void Control::descendantFocused(const Control& control)
+{
+    static_cast<void>(control);
+}
+
+void Control::internalEvent(const ControlEvent& event, InputResponse& response)
+{
+    static_cast<void>(event);
+    static_cast<void>(response);
+}
+
+void Control::emit(InputResponse& response, ControlEventKind kind, float value) const
+{
+    deliver(ControlEvent{ .control = m_id, .kind = kind, .value = value }, response);
+}
+
+void Control::emit(InputResponse& response, ControlEventKind kind, std::string text) const
+{
+    deliver(ControlEvent{ .control = m_id, .kind = kind, .text = std::move(text) }, response);
+}
+
+void Control::deliver(ControlEvent event, InputResponse& response) const
+{
+    // The nearest internal child at or above the control decides: its owner gets the event, so no host sees one from
+    // a control it has no path to
+    for (const Control* each = this; each->m_parent; each = each->m_parent)
+    {
+        if (each->m_internal)
+        {
+            each->m_parent->internalEvent(event, response);
+            return;
+        }
+    }
+    response.events.push_back(std::move(event));
 }
 
 void Control::placeChildren(float scale)
 {
     const Rect& parent = m_rect;
-    for (const auto& child : m_children)
+    for (Control* child : placedChildren())
     {
-        if (!child->m_visible)
-            continue;
         const Sides& anchors = child->m_anchors;
         const Sides& offsets = child->m_offsets;
         const float left = parent.left() + anchors.left * parent.size.x + offsets.left * scale;
@@ -145,12 +219,12 @@ void Control::fitChild(Control& child, const Rect& slot, float scale)
 
 auto Control::updateMinimumSizes() -> bool
 {
+    // An open popup's subtree too: the tree sizes the popup by its minimum size, though its parent doesn't
     bool changed = false;
-    for (const auto& child : m_children)
-    {
-        if (child->m_visible && child->updateMinimumSizes())
+    forEachChild([&changed](Control& child) {
+        if (child.shown() && child.updateMinimumSizes())
             changed = true;
-    }
+    });
     const math::Float2 minimum = math::max(m_customMinimumSize, contentMinimumSize());
     if (minimum != m_minimumSize)
         changed = true;
@@ -161,10 +235,10 @@ auto Control::updateMinimumSizes() -> bool
 void Control::layoutChildren(float scale)
 {
     placeChildren(scale);
-    for (const auto& child : m_children)
-    {
-        if (child->m_visible)
-            child->layoutChildren(scale);
-    }
+    // The tree lays a popup out itself, open or closed
+    forEachChild([scale](Control& child) {
+        if (child.m_visible && !child.m_popup)
+            child.layoutChildren(scale);
+    });
 }
 }

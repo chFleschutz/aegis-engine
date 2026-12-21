@@ -16,6 +16,17 @@ auto finished(const std::expected<reflect::TypeBuilder<T>, reflect::Error>& buil
         return std::unexpected{ builder.error() };
     return builder->status();
 }
+
+// Registers a button's `actionMode` field
+template<std::derived_from<BaseButton> T>
+void addActionMode(reflect::TypeBuilder<T>& builder)
+{
+    builder.property(
+        "actionMode",
+        [](const T& button) { return button.actionMode(); },
+        [](T& button, ActionMode mode) { button.setActionMode(mode); },
+        { .tooltip = "When the pointer activates it: Press when the button goes down on it, Release when it goes up over it", .group = "Input" });
+}
 }
 
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -65,7 +76,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     auto label = registerControl<Label>(types, "Label");
     if (label)
     {
-        label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it shows; a line break starts a new line" });
+        label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The text it shows; a line break starts a new line" });
         label->property("fontSize", [](const Label& l) { return l.fontSize(); }, [](Label& l, float value) { l.setFontSize(value); }, { .min = 0.0, .step = 1.0, .tooltip = "The em size, in UI units; 0 takes the theme's" });
         label->property("horizontalTextAlign", [](const Label& l) { return l.horizontalTextAlign(); }, [](Label& l, HorizontalAlign value) { l.setHorizontalTextAlign(value); }, { .tooltip = "Where each line sits across the label", .group = "Text" });
         label->property("verticalTextAlign", [](const Label& l) { return l.verticalTextAlign(); }, [](Label& l, VerticalAlign value) { l.setVerticalTextAlign(value); }, { .tooltip = "Where the lines sit down the label", .group = "Text" });
@@ -101,7 +112,10 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
 
     auto button = registerControl<Button>(types, "Button");
     if (button)
+    {
         button->property("text", [](const Button& b) -> const std::string& { return b.text(); }, [](Button& b, std::string value) { b.setText(std::move(value)); }, { .tooltip = "The text it shows" });
+        addActionMode(*button);
+    }
     if (auto done = finished(button); !done)
         return done;
 
@@ -110,6 +124,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     {
         checkBox->property("text", [](const CheckBox& c) -> const std::string& { return c.text(); }, [](CheckBox& c, std::string value) { c.setText(std::move(value)); }, { .tooltip = "The text it shows after the check box" });
         checkBox->property("checked", [](const CheckBox& c) { return c.checked(); }, [](CheckBox& c, bool value) { c.setChecked(value); }, { .tooltip = "Whether it is checked" });
+        addActionMode(*checkBox);
     }
     if (auto done = finished(checkBox); !done)
         return done;
@@ -122,7 +137,54 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
         slider->property("step", [](const Slider& s) { return s.step(); }, [](Slider& s, float value) { s.setStep(value); }, { .min = 0.0, .tooltip = "The steps the value snaps to from the minimum, and what the arrow keys move it by; 0 for none" });
         slider->property("value", [](const Slider& s) { return s.value(); }, [](Slider& s, float value) { s.setValue(value); }, { .tooltip = "The value, between the minimum and the maximum" });
     }
-    return finished(slider);
+    if (auto done = finished(slider); !done)
+        return done;
+
+    auto scroll = registerControl<ScrollContainer>(types, "ScrollContainer");
+    if (scroll)
+    {
+        const char* modeTooltip = "Disabled lays the children out to its size; Auto shows a bar while the content overflows; ShowAlways always shows one; ShowNever scrolls with no bar";
+        scroll->property("horizontalScrollMode", [](const ScrollContainer& s) { return s.horizontalScrollMode(); }, [](ScrollContainer& s, ScrollMode value) { s.setHorizontalScrollMode(value); }, { .tooltip = modeTooltip });
+        scroll->property("verticalScrollMode", [](const ScrollContainer& s) { return s.verticalScrollMode(); }, [](ScrollContainer& s, ScrollMode value) { s.setVerticalScrollMode(value); }, { .tooltip = modeTooltip });
+        scroll->property("followFocus", [](const ScrollContainer& s) { return s.followFocus(); }, [](ScrollContainer& s, bool value) { s.setFollowFocus(value); }, { .tooltip = "Scrolls to a control below it that takes the focus" });
+    }
+    if (auto done = finished(scroll); !done)
+        return done;
+
+    auto itemList = registerControl<ItemList>(types, "ItemList");
+    if (itemList)
+    {
+        itemList->property("items", [](const ItemList& l) { return l.itemsText(); }, [](ItemList& l, std::string value) { l.setItemsText(value); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The items it lists, one per line" });
+        itemList->property("selected", [](const ItemList& l) { return l.selected(); }, [](ItemList& l, std::int32_t value) { l.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected item's index, -1 for none" });
+    }
+    if (auto done = finished(itemList); !done)
+        return done;
+
+    // Its caret, selection and scroll offset are run-time state: no fields
+    auto lineEdit = registerControl<LineEdit>(types, "LineEdit");
+    if (lineEdit)
+    {
+        lineEdit->property("text", [](const LineEdit& l) -> const std::string& { return l.text(); }, [](LineEdit& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it holds, one line" });
+        lineEdit->property("placeholder", [](const LineEdit& l) -> const std::string& { return l.placeholder(); }, [](LineEdit& l, std::string value) { l.setPlaceholder(std::move(value)); }, { .tooltip = "Shown dimmed while the text is empty" });
+        lineEdit->property("maxLength", [](const LineEdit& l) { return l.maxLength(); }, [](LineEdit& l, std::int32_t value) { l.setMaxLength(value); }, { .min = 0.0, .step = 1.0, .tooltip = "The most codepoints typing and pasting leave in the text, 0 for no limit" });
+        lineEdit->property("editable", [](const LineEdit& l) { return l.editable(); }, [](LineEdit& l, bool value) { l.setEditable(value); }, { .tooltip = "Whether typing and pasting edit the text; a field that isn't still selects and copies" });
+    }
+    if (auto done = finished(lineEdit); !done)
+        return done;
+
+    // Whether it is open is run-time state: no field
+    if (auto done = finished(registerControl<Popup>(types, "Popup")); !done)
+        return done;
+
+    // Its text is its selected item's, and its popup and list are internal children: no fields of their own
+    auto optionButton = registerControl<OptionButton>(types, "OptionButton");
+    if (optionButton)
+    {
+        optionButton->property("items", [](const OptionButton& o) { return o.itemsText(); }, [](OptionButton& o, std::string value) { o.setItemsText(value); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The options it offers, one per line" });
+        optionButton->property("selected", [](const OptionButton& o) { return o.selected(); }, [](OptionButton& o, std::int32_t value) { o.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected option's index, -1 for none" });
+        addActionMode(*optionButton);
+    }
+    return finished(optionButton);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>

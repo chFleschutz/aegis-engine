@@ -489,6 +489,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # ui/test_alt.ui shows that document instead.
     aegis_add_device_test(aegis-test-ui ARGS --headless --ui)
 
+    # The controls scene (#1016): wheel steps and Tab scroll its settings, typing and the editing keys fill and submit
+    # its Name field while its script sees no W, PageDown and Enter activate an item of its list, and Space, Down and
+    # Enter pick its quality, all through the platform's events; its last frame, the Quality's list open, against
+    # controls.png.
+    aegis_add_device_test(aegis-test-controls ARGS --headless --controls)
+    aegis_add_golden_test(
+        aegis-test-golden-controls
+        REFERENCE controls.png
+        ARGS --headless --controls
+    )
+
     # The debug-line pass (#935): a line through the test scene's helmet drawn whole beside it and dimmed behind its
     # front, then a box, a sphere and a grid, which --screenshot shows; on both geometry paths.
     aegis_add_device_test(aegis-test-debug-lines ARGS --headless --debug-lines)

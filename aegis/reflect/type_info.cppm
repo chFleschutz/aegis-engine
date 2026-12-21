@@ -9,10 +9,11 @@ export namespace aegis::reflect
 // How an editor shows a field, beyond what its kind implies.
 enum class FieldWidget
 {
-    Default, // The kind's widget: a checkbox, a drag, a text field, a combo
-    Color,   // A color picker (Vec3, Vec4; the value is linear)
-    Angle,   // Radians shown as degrees (Float, Double); min and max stay in radians
-    Slider,  // A slider between min and max, which it needs (Int, UInt, Float, Double)
+    Default,       // The kind's widget: a checkbox, a drag, a text field, a combo
+    Color,         // A color picker (Vec3, Vec4; the value is linear)
+    Angle,         // Radians shown as degrees (Float, Double); min and max stay in radians
+    Slider,        // A slider between min and max, which it needs (Int, UInt, Float, Double)
+    MultilineText, // A text edited over several lines (String)
 };
 
 // Editor metadata of a field. Serializers ignore it: it never changes a file.

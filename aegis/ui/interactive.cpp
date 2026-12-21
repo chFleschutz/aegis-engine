@@ -2,39 +2,16 @@ module aegis.ui;
 import std;
 import aegis.assets.data;
 import aegis.math;
+import :drawing;
 
 namespace aegis::ui
 {
 namespace
 {
-// `rect` (pixels) less `margins` (UI units) on each edge, never below a size of zero
-auto inset(const Rect& rect, const Sides& margins, float scale) -> Rect
-{
-    const math::Float2 start{ rect.left() + margins.left * scale, rect.top() + margins.top * scale };
-    const math::Float2 size{ rect.size.x - (margins.left + margins.right) * scale, rect.size.y - (margins.top + margins.bottom) * scale };
-    return Rect{ .position = start, .size = math::max(size, math::Float2{}) };
-}
-
-auto marginsSize(const StyleBox* box) -> math::Float2
-{
-    if (!box)
-        return {};
-    const Sides& margins = contentMargins(*box);
-    return { margins.left + margins.right, margins.top + margins.bottom };
-}
-
 // A square of `side` pixels, its left edge at `left` and its center at `centerY`
 auto square(float left, float centerY, float side) -> Rect
 {
     return Rect{ .position = { left, centerY - side * 0.5f }, .size = { side, side } };
-}
-
-void drawFocus(const Control& control, DrawList& list)
-{
-    if (!control.hasFocus())
-        return;
-    if (const StyleBox* focus = control.themeStyleBox("focus"))
-        list.addStyleBox(control.rect(), *focus);
 }
 }
 
@@ -63,7 +40,7 @@ auto BaseButton::stateStyleBox() const -> const StyleBox*
     return themeStyleBox("normal");
 }
 
-void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
+void BaseButton::drawText(DrawList& list, const Rect& area, bool centered, bool ellipsis) const
 {
     if (m_text.empty() || list.scale() <= 0.0f)
         return;
@@ -77,6 +54,7 @@ void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
                                                           .box = area.size / list.scale(),
                                                           .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
                                                           .verticalAlign = VerticalAlign::Center,
+                                                          .ellipsis = ellipsis,
                                                       });
     list.addText(area.position, layout, font, fontSize, themeColor("fontColor").value_or(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }),
         themeColor("fontOutlineColor").value_or(math::Float4{}), themeConstant("outlineSize").value_or(0.0f));
@@ -102,21 +80,31 @@ auto Button::contentMinimumSize() const -> math::Float2
     return textSize() + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
-void BaseButton::pointerReleased(bool over, std::vector<ControlEvent>& events)
+void BaseButton::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
 {
-    if (over)
-        activate(events);
+    static_cast<void>(position);
+    static_cast<void>(clicks);
+    static_cast<void>(modifiers);
+    if (m_actionMode == ActionMode::Press)
+        activate(response);
 }
 
-void BaseButton::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void BaseButton::pointerReleased(bool over, InputResponse& response)
 {
+    if (over && m_actionMode == ActionMode::Release)
+        activate(response);
+}
+
+void BaseButton::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
+{
+    static_cast<void>(modifiers);
     if (key == InputKey::Enter || key == InputKey::Space)
-        activate(events);
+        activate(response);
 }
 
-void Button::activate(std::vector<ControlEvent>& events)
+void Button::activate(InputResponse& response)
 {
-    emit(events, ControlEventKind::Pressed);
+    emit(response, ControlEventKind::Pressed);
 }
 
 auto CheckBox::checkSize() const -> float
@@ -153,10 +141,10 @@ auto CheckBox::contentMinimumSize() const -> math::Float2
     return content + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
-void CheckBox::activate(std::vector<ControlEvent>& events)
+void CheckBox::activate(InputResponse& response)
 {
     m_checked = !m_checked;
-    emit(events, ControlEventKind::ValueChanged, m_checked ? 1.0f : 0.0f);
+    emit(response, ControlEventKind::ValueChanged, m_checked ? 1.0f : 0.0f);
 }
 
 Slider::Slider()
@@ -194,7 +182,7 @@ auto Slider::valueAt(float x) const -> float
     return m_minimum + t * (m_maximum - m_minimum);
 }
 
-void Slider::change(float value, std::vector<ControlEvent>& events)
+void Slider::change(float value, InputResponse& response)
 {
     if (m_step > 0.0f)
         value = m_minimum + std::round((value - m_minimum) / m_step) * m_step;
@@ -202,35 +190,38 @@ void Slider::change(float value, std::vector<ControlEvent>& events)
     if (value == m_value)
         return;
     m_value = value;
-    emit(events, ControlEventKind::ValueChanged, value);
+    emit(response, ControlEventKind::ValueChanged, value);
 }
 
-void Slider::pointerPressed(math::Float2 position, std::vector<ControlEvent>& events)
+void Slider::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
 {
+    static_cast<void>(clicks);
+    static_cast<void>(modifiers);
     const float center = grabberX();
     const bool onGrabber = std::abs(position.x - center) <= grabberSize() * m_scale * 0.5f;
     m_grabOffset = onGrabber ? position.x - center : 0.0f;
     m_dragX = position.x;
     if (!onGrabber)
-        change(valueAt(position.x), events);
+        change(valueAt(position.x), response);
 }
 
-void Slider::pointerDragged(math::Float2 position, std::vector<ControlEvent>& events)
+void Slider::pointerDragged(math::Float2 position, InputResponse& response)
 {
     // Only a move changes the value: taking the grabber and holding it still keeps a value off the steps as it is
     if (position.x == m_dragX)
         return;
     m_dragX = position.x;
-    change(valueAt(position.x - m_grabOffset), events);
+    change(valueAt(position.x - m_grabOffset), response);
 }
 
-void Slider::keyPressed(InputKey key, std::vector<ControlEvent>& events)
+void Slider::keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response)
 {
+    static_cast<void>(modifiers);
     const float step = m_step > 0.0f ? m_step : (m_maximum - m_minimum) / 20.0f;
     if (key == InputKey::Left)
-        change(m_value - step, events);
+        change(m_value - step, response);
     else if (key == InputKey::Right)
-        change(m_value + step, events);
+        change(m_value + step, response);
 }
 
 void Slider::placeChildren(float scale)

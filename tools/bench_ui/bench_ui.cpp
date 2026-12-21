@@ -6,7 +6,11 @@
 // default theme with the engine content's Inter. Each frame lays the tree out at 1920 x 1080 (ControlTree::layout),
 // draws it into a draw list (ControlTree::draw) and packs that into canvas quads (detail::packCanvasQuads); each phase
 // is timed on its own and the median over the frames reported. The vertices are what the canvas pass draws for those
-// quads. A last phase times theme property lookups alone: four per control, the kinds a control's draw makes.
+// quads. A further phase times theme property lookups alone: four per control, the kinds a control's draw makes.
+//
+// A last phase, on trees of their own, lays out and draws an ItemList of 100 items and one of 100,000, each 400 x 600
+// units and scrolled to its middle: a virtualized list pays only for the rows in view, so the two should cost about
+// the same.
 //
 // Timings depend on the build type and the machine: compare runs of one build on one machine. Release is what a game
 // ships; Debug is -O0 and reports the code's shape more than its speed.
@@ -129,6 +133,23 @@ void advance(Bench& bench, std::int32_t frame)
     }
 }
 
+// A tree holding one ItemList of `count` items, 400 x 600 units, scrolled to the middle of its range
+auto makeItemList(std::int32_t count) -> std::unique_ptr<ui::ControlTree>
+{
+    auto tree = std::make_unique<ui::ControlTree>();
+    auto& list = tree->root().emplaceChild<ui::ItemList>();
+    list.setOffsets({ 16.0f, 16.0f, 416.0f, 616.0f });
+    std::vector<std::string> items;
+    items.reserve(static_cast<std::size_t>(count));
+    for (std::int32_t i = 0; i < count; ++i)
+        items.push_back(std::format("assets/models/environment/props/item_{:06}.gltf", i));
+    list.setItems(std::move(items));
+    list.setSelected(count / 2);
+    tree->layout(viewSize);
+    list.setScrollOffset(list.maxScrollOffset() * 0.5f);
+    return tree;
+}
+
 auto elapsedUs(Clock::time_point start) -> double
 {
     return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
@@ -138,6 +159,38 @@ auto median(std::vector<double> values) -> double
 {
     std::ranges::sort(values);
     return values.empty() ? 0.0 : values[values.size() / 2];
+}
+
+// The medians of laying out and drawing a tree each frame, in microseconds, and the draw commands of the last frame
+struct ListTimes
+{
+    double layout{ 0.0 };
+    double draw{ 0.0 };
+    std::size_t commands{ 0 };
+};
+
+auto timeTree(ui::ControlTree& tree, const Options& options) -> ListTimes
+{
+    ui::DrawList list;
+    std::vector<double> layoutUs;
+    std::vector<double> drawUs;
+    for (int frame = 0; frame < options.warmup + options.frames; ++frame)
+    {
+        const auto layoutStart = Clock::now();
+        tree.layout(viewSize);
+        const double layout = elapsedUs(layoutStart);
+
+        const auto drawStart = Clock::now();
+        list.clear();
+        tree.draw(list);
+        const double draw = elapsedUs(drawStart);
+
+        if (frame < options.warmup)
+            continue;
+        layoutUs.push_back(layout);
+        drawUs.push_back(draw);
+    }
+    return { .layout = median(layoutUs), .draw = median(drawUs), .commands = list.commands().size() };
 }
 
 auto parse(int argc, char** argv, Options& options) -> bool
@@ -247,5 +300,15 @@ auto main(int argc, char** argv) -> int
     std::println("  vertices        {:9}", vertices);
     std::println("  theme lookup    {:9.1f} ns ({} controls x 4: {:.1f} us; {} found)", lookupUs * 1000.0 / lookups, bench->controls.size(),
         lookupUs / lookupPasses, found / lookupPasses);
+
+    // Item lists, each on its own tree and scrolled to its middle: layout and draw, median per frame
+    std::println("  item list, scrolled to the middle (layout + draw)");
+    for (const std::int32_t count : { 100, 100'000 })
+    {
+        auto tree = makeItemList(count);
+        const ListTimes times = timeTree(*tree, options);
+        std::println("    {:>7} items {:9.1f} us (layout {:.1f}, draw {:.1f}; {} draw commands)", count, times.layout + times.draw, times.layout,
+            times.draw, times.commands);
+    }
     return 0;
 }

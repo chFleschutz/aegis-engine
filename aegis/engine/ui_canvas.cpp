@@ -67,7 +67,7 @@ auto treeCursor(std::optional<math::Float2> cursor, const ui::ControlTree& tree,
 }
 
 // The world event of 'event', which a control of the canvas 'canvas' caused
-auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event) -> CanvasEvent
+auto canvasEvent(const CanvasInputTarget& canvas, ui::ControlEvent event) -> CanvasEvent
 {
     const auto* control = canvas.tree->find(event.control);
     auto path = control ? controlPath(*control) : std::string{};
@@ -77,6 +77,13 @@ auto canvasEvent(const CanvasInputTarget& canvas, const ui::ControlEvent& event)
     case ui::ControlEventKind::ValueChanged:
         return ControlValueChanged{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .value = event.value };
     case ui::ControlEventKind::Cancel: return CanvasCancelled{ .canvas = canvas.entity };
+    case ui::ControlEventKind::TextChanged:
+        return ControlTextChanged{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .text = std::move(event.text) };
+    case ui::ControlEventKind::TextSubmitted:
+        return ControlTextSubmitted{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .text = std::move(event.text) };
+    case ui::ControlEventKind::ItemActivated:
+        // The control event carries the index as its value
+        return ControlItemActivated{ .canvas = canvas.entity, .control = event.control, .path = std::move(path), .index = static_cast<std::int32_t>(std::lround(event.value)) };
     }
     std::unreachable();
 }
@@ -88,8 +95,7 @@ void requestControlAssets(AssetLibrary& assets, const reflect::TypeRegistry& typ
     if (const auto* type = types.find(std::type_index{ typeid(control) }))
         assets.resolve(*type, dynamic_cast<void*>(&control), types); // The fields take the most derived object
     requestStateAssets(assets, control.themeOverrides());
-    for (const auto& child : control.children())
-        requestControlAssets(assets, types, *child);
+    control.forEachChild([&](ui::Control& child) { requestControlAssets(assets, types, child); });
 }
 }
 
@@ -111,7 +117,12 @@ auto controlPath(const ui::Control& control) -> std::string
 {
     std::vector<const std::string*> names;
     for (const auto* each = &control; each->parent(); each = each->parent())
+    {
+        // An internal child is no document content: it and the controls below it have no path
+        if (each->isInternal())
+            return {};
         names.push_back(&each->name());
+    }
     std::string path;
     for (auto name = names.rbegin(); name != names.rend(); ++name)
     {
@@ -137,31 +148,43 @@ auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::Inp
     CanvasInputResult result;
     for (const auto* canvas : fromTop)
     {
-        ui::InputFrame own = frame;
-        own.cursor = treeCursor(frame.cursor, *canvas->tree, viewSize);
-        if (result.pointerConsumed)
-        {
-            own.cursor.reset();
-            own.primaryDown = false;
-            own.primaryPressed = false;
-            own.primaryReleased = false;
-        }
-        if (result.keyboardConsumed)
-        {
-            own.keysPressed = ui::InputKey::None;
-            own.shiftDown = false;
-        }
-        own.keysPressed &= ~result.keysConsumed;
-        if (core::hasFlag(result.keysConsumed, ui::InputKey::Tab))
-            own.shiftDown = false;
-        const auto handled = canvas->tree->handleInput(own);
+        ui::InputFrame own = canvasFrameBelow(frame, result);
+        own.cursor = treeCursor(own.cursor, *canvas->tree, viewSize);
+        auto handled = canvas->tree->handleInput(own);
         result.pointerConsumed = result.pointerConsumed || handled.pointerConsumed;
         result.keyboardConsumed = result.keyboardConsumed || handled.keyboardConsumed;
         result.keysConsumed |= handled.keysConsumed;
-        for (const auto& event : handled.events)
-            result.events.push_back(canvasEvent(*canvas, event));
+        result.textFocus = result.textFocus || handled.textFocus;
+        for (auto& event : handled.events)
+            result.events.push_back(canvasEvent(*canvas, std::move(event)));
+        // The topmost canvas's wins
+        if (handled.clipboard && !result.clipboard)
+            result.clipboard = std::move(handled.clipboard);
     }
     return result;
+}
+
+auto canvasFrameBelow(ui::InputFrame frame, const CanvasInputResult& above) -> ui::InputFrame
+{
+    if (above.pointerConsumed)
+    {
+        frame.cursor.reset();
+        frame.primaryDown = false;
+        frame.primaryPressed = false;
+        frame.primaryReleased = false;
+        frame.wheel = {};
+    }
+    if (above.keyboardConsumed || above.textFocus)
+    {
+        frame.keysPressed = ui::InputKey::None;
+        frame.shiftDown = false;
+        frame.text.clear();
+        frame.paste.reset();
+    }
+    frame.keysPressed &= ~above.keysConsumed;
+    if (core::hasFlag(above.keysConsumed, ui::InputKey::Tab))
+        frame.shiftDown = false;
+    return frame;
 }
 
 auto registerUiCanvas(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -283,7 +306,13 @@ void UiCanvasSystem::routeInput(world::Registry& registry)
     auto routed = routeCanvasInput(canvases, m_input->frame, m_input->viewSize);
     for (auto& event : routed.events)
         std::visit([&registry](auto& each) { registry.events().emit(std::move(each)); }, event);
-    m_input->consumed = { .pointerConsumed = routed.pointerConsumed, .keyboardConsumed = routed.keyboardConsumed, .keysConsumed = routed.keysConsumed };
+    m_input->consumed = {
+        .pointerConsumed = routed.pointerConsumed,
+        .keyboardConsumed = routed.keyboardConsumed,
+        .keysConsumed = routed.keysConsumed,
+        .textFocus = routed.textFocus,
+        .clipboard = std::move(routed.clipboard),
+    };
     m_input->target = nullptr;
     if (m_input->routed)
         m_input->routed();

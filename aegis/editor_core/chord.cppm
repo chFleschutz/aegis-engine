@@ -47,6 +47,17 @@ struct Chord
     return chord.ctrl || chord.shift || chord.alt;
 }
 
+/// @brief Whether the editor runs the action 'actionId' for 'chord' rather than leave the keys to a playing game.
+///        While 'gameHasKeyboard' only chords with a modifier run (hasModifier), and while a canvas of the game had
+///        the text focus last frame ('canvasTextFocus') only the play actions ("play." ids: Play/Stop, Pause, Step,
+///        release the input) do, so the game's text field gets its Ctrl shortcuts. Without the game, every chord runs.
+[[nodiscard]] constexpr auto editorTakesChord(std::string_view actionId, const Chord& chord, bool gameHasKeyboard, bool canvasTextFocus) -> bool
+{
+    if (!gameHasKeyboard)
+        return true;
+    return hasModifier(chord) && (!canvasTextFocus || actionId.starts_with("play."));
+}
+
 /// @brief Whether a text field takes 'chord' itself, so no shortcut that runs while one has the keyboard may use it:
 ///        a key without Ctrl and Alt that is no function key (typing, Del), any chord with Ctrl and Alt (AltGr types
 ///        characters on Windows), and Ctrl or Ctrl+Shift with X, C, V, Z, Y or Del (the keys of ImGui's text field list

@@ -303,7 +303,8 @@ unless the shell renders another.
   the input" meanwhile. Shift+F1 drops the viewport's focus and shows the cursor again, and a click on the
   viewport gives the input back. The shell sets the capture flags: ImGui's, plus everything while the
   viewport is hovered or the camera is being dragged. While the game has the input, only chords with a
-  modifier run in the editor (plain keys are the game's), and the key of one is kept from the game from
+  modifier run in the editor (plain keys are the game's; only the play chords while a game's text field has the
+  focus, see Shortcuts), and the key of one is kept from the game from
   the frame it is pressed (the engine asks for the capture again after the shell's frame) until it is
   released. Holding Ctrl alone still reaches the game, which may use it (the movement controller's slow
   walk). In play mode without the input the shell keeps all of it, so neither the scripts nor the canvases get
@@ -334,8 +335,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Widgets map from `FieldKind` plus metadata (R2):** Bool → checkbox; Int/UInt → drag (or a slider
   with a range); Float/Double → drag with a step, and the `Angle` hint shows radians as degrees;
   Vec2/3/4 → axis-colored drags, and the `Color` hint shows a linear color picker that edits in sRGB
-  ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)); Quat → Euler degrees; Enum → combo from the `EnumEntry` list; String → text field (edits
-  commit on deactivate); AssetRef → an asset slot that shows the asset's kind icon and short name (a
+  ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)); Quat → Euler degrees; Enum → combo from the `EnumEntry` list; String → text field (each change is written as it is
+  typed, one undo entry per edit), and the `MultilineText` hint shows a field about four lines high, with its
+  own scroll, where Enter types a line break; AssetRef → an asset slot that shows the asset's kind icon and short name (a
   file's name without folder and extension, a part's key without the type prefix: `assetDisplayName`;
   the full path in the tooltip), opens a picker of the field's asset type (a search above the list,
   Enter picks the first match, the assets by name with their file's name, "None" first), accepts drops
@@ -803,6 +805,11 @@ tokens, not this structure.
   menus, the tooltips, the command palette and the shortcut handler. While a text box has the keyboard only the file,
   view, drawer and play chords run (`Action::whileTyping`, all but Step's Ctrl+Alt+P): typing, Del, Ctrl+Z/Y and
   Ctrl+X/C/V stay the box's own (`isTextFieldChord`), and the edit actions never act on entities from a text box.
+  In play, while the game has the input and one of its text fields (a `LineEdit`) has the focus, only the play
+  chords run in the editor: Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P and Shift+F1, so play can always be stopped and the
+  input released. Every other chord, Ctrl+C/X/V, Ctrl+Z and Ctrl+S included, goes to the field
+  (`editorTakesChord`, by the `play.` id prefix). The shell reads the last frame's text focus
+  (`FrameContext::canvasTextFocus`), so the frame the field takes the focus in still runs the editor's chords.
 
   | Action | Shortcut |
   |---|---|
@@ -844,7 +851,7 @@ instantiation (`saveScene` / `instantiate`, [#131], [#183]), the `FrameScene` ([
 | # | Runtime feature | Why the editor needs it | Lands in | Needed by |
 |---|---|---|---|---|
 | R1 | **Component storage, complete:** `remove(registry, entity)` and a change hook `changed(registry, entity)` on `world::ComponentStorage`. Transform → `markStaticDirty` unless dynamic, MeshRenderer → `invalidateStatic` | Remove Component by name; generic edits keep the rule of [`0002-static-dynamic-hybrid.md`](adr/0002-static-dynamic-hybrid.md) | [#191] (with R2) | E3 |
-| R2 | **Type and field metadata** in `reflect`: display name, category, `required`; per field a widget hint (`Color`, `Angle`, `Slider`), min/max/step, a unit (`"m"`; angles and rotations show degrees), `readOnly`, tooltip; the asset type of `AssetRef` fields. The serializer ignores it | Generated widgets; replaces `ComponentTraits` | [#191] (with R1) | E3 |
+| R2 | **Type and field metadata** in `reflect`: display name, category, `required`; per field a widget hint (`Color`, `Angle`, `Slider`, `MultilineText`), min/max/step, a unit (`"m"`; angles and rotations show degrees), `readOnly`, tooltip; the asset type of `AssetRef` fields. The serializer ignores it | Generated widgets; replaces `ComponentTraits` | [#191] (with R1) | E3 |
 | R3 | **UI at the safe point:** `Presentation` owns the ImGui context and both backends, builds the UI before the world update and calls `ImGui::Render` before rendering; `UiPass` only records. Headless UI with no platform backend | Edits outside the frame; headless editor screenshots | [#83] | E1 |
 | R4 | **`Shell`:** startup, frame safe point, update mode, input capture (views with R5, close veto with E5); `GameShell` default; replaces `Engine::pushLayer` and the layer stack | The editor plugs in without runtime hooks of its own | [#83] (merged, layers removed too) | E1 |
 | R5 | **Render views:** the shell supplies the camera (view, projection, position) instead of `extractFrameScene`'s main camera, and the scene renders into a graph texture of the view's own extent instead of the swapchain | Viewport texture, editor camera | [#192] | E2 |

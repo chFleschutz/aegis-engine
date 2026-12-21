@@ -178,7 +178,7 @@ struct CanvasKey
     ui::InputKey uiKey;
     bool repeats; // Its repeats count as presses: holding it keeps stepping (the focus, a Slider)
 };
-constexpr std::array<CanvasKey, 7> CANVAS_KEYS{ {
+constexpr std::array<CanvasKey, 15> CANVAS_KEYS{ {
     { platform::Key::Tab, ui::InputKey::Tab, true },
     { platform::Key::Enter, ui::InputKey::Enter, false },
     { platform::Key::KeyPadEnter, ui::InputKey::Enter, false },
@@ -186,7 +186,37 @@ constexpr std::array<CanvasKey, 7> CANVAS_KEYS{ {
     { platform::Key::Left, ui::InputKey::Left, true },
     { platform::Key::Right, ui::InputKey::Right, true },
     { platform::Key::Escape, ui::InputKey::Escape, false },
+    { platform::Key::Up, ui::InputKey::Up, true },
+    { platform::Key::Down, ui::InputKey::Down, true },
+    { platform::Key::Home, ui::InputKey::Home, false },
+    { platform::Key::End, ui::InputKey::End, false },
+    { platform::Key::PageUp, ui::InputKey::PageUp, true },
+    { platform::Key::PageDown, ui::InputKey::PageDown, true },
+    { platform::Key::Backspace, ui::InputKey::Backspace, true },
+    { platform::Key::Delete, ui::InputKey::Delete, true },
 } };
+
+// The letter key of a canvas command, which counts with a Control key held and no Alt key (commandHeld). By GLFW's key
+// code, which names the key's US position: the platform's keys stay positional for games' bindings.
+struct CanvasCommand
+{
+    platform::Key key;
+    ui::InputKey command;
+};
+constexpr std::array<CanvasCommand, 3> CANVAS_COMMANDS{ {
+    { platform::Key::A, ui::InputKey::SelectAll },
+    { platform::Key::C, ui::InputKey::Copy },
+    { platform::Key::X, ui::InputKey::Cut },
+} };
+constexpr platform::Key PASTE_KEY{ platform::Key::V };
+
+// Whether a letter key going down is a command: Control without Alt. AltGr arrives as Control with Alt on Windows, and
+// types a character on some layouts (the Polish AltGr+A), which must not also be a command.
+auto commandHeld(const platform::InputState& state) -> bool
+{
+    using platform::Key;
+    return (state.keyDown(Key::LeftControl) || state.keyDown(Key::RightControl)) && !state.keyDown(Key::LeftAlt) && !state.keyDown(Key::RightAlt);
+}
 }
 
 auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture
@@ -195,7 +225,11 @@ auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) ->
         .keyboard = shell.keyboard || canvases.keyboardConsumed,
         .mouse = shell.mouse || canvases.pointerConsumed,
         .keys = std::move(shell.keys),
+        .text = shell.text || canvases.textFocus,
     };
+    // The text capture hides every key by one flag: no list of them is built
+    if (canvases.textFocus)
+        return capture;
     for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
     {
         if (core::hasFlag(canvases.keysConsumed, uiKey))
@@ -204,25 +238,68 @@ auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) ->
     // Shift+Tab moves the focus back
     if (core::hasFlag(canvases.keysConsumed, ui::InputKey::Tab))
         capture.keys.insert(capture.keys.end(), { platform::Key::LeftShift, platform::Key::RightShift });
+    bool command = false;
+    for (const auto& [key, uiKey] : CANVAS_COMMANDS)
+    {
+        if (core::hasFlag(canvases.keysConsumed, uiKey))
+        {
+            capture.keys.push_back(key);
+            command = true;
+        }
+    }
+    if (command)
+        capture.keys.insert(capture.keys.end(), { platform::Key::LeftControl, platform::Key::RightControl });
     return capture;
 }
 
-auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame
+auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor, double time, const std::function<std::string()>& clipboard)
+    -> ui::InputFrame
 {
     using platform::Key;
+    const auto scroll = state.scroll();
     ui::InputFrame frame{
         .cursor = cursor,
         .primaryDown = state.mouseDown(platform::MouseButton::Left),
         .primaryPressed = state.mousePressed(platform::MouseButton::Left),
         .primaryReleased = state.mouseReleased(platform::MouseButton::Left),
         .shiftDown = state.keyDown(Key::LeftShift) || state.keyDown(Key::RightShift),
+        .wheel = { static_cast<float>(scroll.x), static_cast<float>(scroll.y) },
+        .text = std::string{ state.text() },
+        .time = time,
     };
     for (const auto& [key, uiKey, repeats] : CANVAS_KEYS)
     {
         if (state.keyPressed(key) || (repeats && state.keyRepeated(key)))
             frame.keysPressed |= uiKey;
     }
+    if (commandHeld(state))
+    {
+        for (const auto& [key, uiKey] : CANVAS_COMMANDS)
+        {
+            if (state.keyPressed(key))
+                frame.keysPressed |= uiKey;
+        }
+        // The one time the clipboard is read: on X11 that is a round trip to its owner
+        if (state.keyPressed(PASTE_KEY) && clipboard)
+            frame.paste = clipboard();
+    }
     return frame;
+}
+
+auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame
+{
+    frame.time = time;
+    return frame;
+}
+
+auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>
+{
+    if (!state.hasCursor())
+        return std::nullopt;
+    const auto cursor = state.cursor();
+    if (cursor.x < 0.0 || cursor.y < 0.0 || cursor.x >= static_cast<double>(extent.x) || cursor.y >= static_cast<double>(extent.y))
+        return std::nullopt;
+    return math::Float2{ static_cast<float>(cursor.x), static_cast<float>(cursor.y) };
 }
 
 auto dumpAsset(const AppDesc& desc) -> std::expected<std::string, EngineError>
@@ -467,7 +544,9 @@ auto Engine::targetExtent() const -> rhi::Extent2D
 
 auto Engine::windowCursor() const -> std::optional<math::Float2>
 {
-    if (!m_platform->window || m_platform->input->cursorMode() == platform::CursorMode::Disabled)
+    if (!m_platform->window)
+        return headlessCursor(m_platform->headlessInput, targetExtent());
+    if (m_platform->input->cursorMode() == platform::CursorMode::Disabled)
         return std::nullopt;
     const auto pixels = m_platform->window->toPixels(m_platform->input->state().cursor());
     const auto [width, height] = m_platform->window->extent();
@@ -1054,9 +1133,22 @@ auto Engine::inputState() const -> const platform::InputState&
 void Engine::setCaptured(const InputCapture& capture)
 {
     if (m_platform->input)
-        m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys);
+        m_platform->input->setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
     else
-        m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys);
+        m_platform->headlessInput.setCaptured(capture.keyboard, capture.mouse, capture.keys, capture.text);
+}
+
+auto Engine::clipboardText() const -> std::string
+{
+    return m_platform->window ? m_platform->window->clipboardText() : m_platform->headlessClipboard;
+}
+
+void Engine::setClipboardText(std::string_view text)
+{
+    if (m_platform->window)
+        m_platform->window->setClipboardText(text);
+    else
+        m_platform->headlessClipboard = text;
 }
 
 void Engine::captureInput(const ShellReply& reply)
@@ -1081,19 +1173,30 @@ void Engine::prepareCanvasInput(const std::vector<RenderView>& views)
 
     const auto extent = gameViewExtent(views);
     m_canvasInput.viewSize = { static_cast<float>(extent.x), static_cast<float>(extent.y) };
-    m_canvasInput.routed = nullptr;
+    // The UI's clock, which ticked before this: headless at the fixed delta, so a run's click counts don't depend on the
+    // machine
+    const double time = m_clock.elapsed();
     if (feed)
-        m_canvasInput.frame = *feed;
+        m_canvasInput.frame = fedCanvasFrame(*feed, time);
     else
     {
         // The canvases read past what they consumed themselves, but not past what the shell keeps. Headless, the
         // input is the one checks apply events to, which the scripts read with the same capture.
         setCaptured(m_reply.capture);
-        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor);
+        // Only a control that takes text gets a paste, so without a text focus (as of the last routing) Ctrl+V reads no
+        // clipboard: a game's own Ctrl and V bindings cost nothing
+        const std::function<std::string()> clipboard = [this] { return clipboardText(); };
+        m_canvasInput.frame = canvasInputFrame(inputState(), m_reply.gameCursor, time, m_canvasInput.consumed.textFocus ? clipboard : std::function<std::string()>{});
         captureInput(m_reply);
-        // Once the canvases routed it, what they consumed this frame replaces last frame's, before the scripts read
-        m_canvasInput.routed = [this] { captureInput(m_reply); };
     }
+    m_canvasInput.routed = [this, fromPlatform = !feed] {
+        // What a control copied or cut
+        if (const auto copied = std::exchange(m_canvasInput.consumed.clipboard, std::nullopt))
+            setClipboardText(*copied);
+        // What the canvases consumed of the platform's frame replaces last frame's, before the scripts read
+        if (fromPlatform)
+            captureInput(m_reply);
+    };
     m_canvasInput.target = &shown.registry();
 }
 
@@ -1111,6 +1214,7 @@ void Engine::runShell(float deltaSeconds)
         .presentation = *m_presentation,
         .renderer = *m_gpu->renderer,
         .deltaSeconds = deltaSeconds,
+        .canvasTextFocus = m_canvasInput.consumed.textFocus,
         .reply = m_reply,
     };
     m_shell->onFrame(frame);

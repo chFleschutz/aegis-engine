@@ -42,6 +42,7 @@ auto widgetOf(const reflect::FieldInfo& field) -> PropertyWidget
     case FieldWidget::Color: return PropertyWidget::Color;
     case FieldWidget::Angle: return PropertyWidget::Angle;
     case FieldWidget::Slider: return PropertyWidget::Slider;
+    case FieldWidget::MultilineText: return PropertyWidget::MultilineText;
     case FieldWidget::Default: break;
     }
 

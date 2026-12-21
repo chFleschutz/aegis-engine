@@ -50,17 +50,17 @@ using ReadyTheme = std::function<const ui::Theme*(const assets::AssetRef<ui::The
 ///        style boxes, each kind by name.
 [[nodiscard]] auto setThemeOverrides(const ui::ThemeProperties& properties) -> std::vector<ThemeOverride>;
 
-/// @brief What the Add menu offers for 'state' of 'control': the color, constant and style box names that the entry of
-///        its themeType() has, in any state, in the default theme (ui::ControlTree::defaultTheme) or in 'theme' (its
-///        nearest ready theme; null for none), then the font and the font size, leaving out what the state's overrides
-///        set already. Each kind is sorted by name.
+/// @brief What the Add menu offers for 'state' of 'control': the color, constant and style box names that the entries of
+///        its theme type chain (themeTypes()) have, in any state, in the default theme (ui::ControlTree::defaultTheme) or
+///        in 'theme' (its nearest ready theme; null for none), then the font and the font size, leaving out what the
+///        state's overrides set already. Each kind is sorted by name.
 [[nodiscard]] auto addableThemeOverrides(const ui::Control& control, const ui::Theme* theme, ui::ControlState state) -> std::vector<ThemeOverride>;
 
 /// @brief The theme overrides of 'control' with 'property' added to 'state'. It starts at the value the control's own
-///        overrides give, else the themeType()'s entry of 'theme' (the control's nearest ready theme; null for none),
-///        else of the default theme, each for the state, else the normal state: what the control shows now, unless a
-///        theme variation changes it. A property no
-///        theme has starts at white, zero, the default font, 16 or an empty flat style box.
+///        overrides give, else the entries of its theme type chain in 'theme' (the control's nearest ready theme; null
+///        for none), else in the default theme, each for the state, else the normal state: what the control shows now,
+///        unless a theme variation changes it. A property no theme has starts at white, zero, the default font, 16 or an
+///        empty flat style box.
 [[nodiscard]] auto withThemeOverride(const ui::Control& control, const ui::Theme* theme, ui::ControlState state, const ThemeOverride& property)
     -> ui::ThemeStates;
 
