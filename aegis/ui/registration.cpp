@@ -136,6 +136,15 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     if (auto done = finished(scroll); !done)
         return done;
 
+    auto itemList = registerControl<ItemList>(types, "ItemList");
+    if (itemList)
+    {
+        itemList->property("items", [](const ItemList& l) { return l.itemsText(); }, [](ItemList& l, std::string value) { l.setItemsText(value); }, { .tooltip = "The items it lists, one per line" });
+        itemList->property("selected", [](const ItemList& l) { return l.selected(); }, [](ItemList& l, std::int32_t value) { l.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected item's index, -1 for none" });
+    }
+    if (auto done = finished(itemList); !done)
+        return done;
+
     // Whether it is open is run-time state: no field
     return finished(registerControl<Popup>(types, "Popup"));
 }

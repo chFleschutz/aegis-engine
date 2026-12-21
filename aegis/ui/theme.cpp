@@ -190,6 +190,16 @@ auto makeDefaultTheme() -> Theme
     slider.properties[ControlState::Hover].styleBoxes["grabber"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }, 8.0f, outline, 0.0f);
     slider.properties[ControlState::Disabled].styleBoxes["grabber"] = flat(disabledText, 8.0f, outline, 0.0f);
 
+    // Its bar's properties are the ScrollBar entry's
+    ThemeEntry& itemList = theme.entries["ItemList"] = textEntry();
+    ThemeProperties& list = itemList.properties[ControlState::Normal];
+    list.styleBoxes["panel"] = flat(panel, 4.0f, edge, 4.0f);
+    list.styleBoxes["hovered"] = flat(math::Float4{ 1.0f, 1.0f, 1.0f, 0.06f }, 3.0f, math::Float4{}, 0.0f);
+    list.styleBoxes["selected"] = flat(accent, 3.0f, math::Float4{}, 0.0f);
+    list.styleBoxes["focus"] = focus;
+    list.colors["fontSelectedColor"] = math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f };
+    list.constants["itemMargin"] = 4.0f;
+
     // Every scroll bar, whichever control it is on (ScrollBar::themeType)
     ThemeProperties& scrollBar = theme.entries["ScrollBar"].properties[ControlState::Normal];
     scrollBar.styleBoxes["scroll"] = flat(panel, 4.0f, math::Float4{}, 0.0f);

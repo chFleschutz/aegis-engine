@@ -109,7 +109,7 @@ TEST_SUITE("ui::registerControls")
     {
         TypeRegistry types;
         REQUIRE(registerControls(types).has_value());
-        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center", "Label", "Box", "TextureRect", "ProgressBar", "Button", "CheckBox", "Slider", "ScrollContainer", "Popup" })
+        for (const auto* name : { "Control", "Row", "Column", "Grid", "Margin", "Center", "Label", "Box", "TextureRect", "ProgressBar", "Button", "CheckBox", "Slider", "ScrollContainer", "ItemList", "Popup" })
         {
             CAPTURE(name);
             const reflect::TypeInfo* info = types.find(name);

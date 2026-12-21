@@ -9,6 +9,7 @@ import :display;
 import :geometry;
 import :error;
 import :input;
+import :item_list;
 import :scroll_container;
 import :text_layout;
 import :theme;
@@ -228,7 +229,7 @@ template<std::derived_from<Control> T>
 }
 
 // Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center, Label, Box,
-// TextureRect, ProgressBar, Button, CheckBox, Slider, ScrollContainer and Popup.
+// TextureRect, ProgressBar, Button, CheckBox, Slider, ScrollContainer, ItemList and Popup.
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 // Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when
