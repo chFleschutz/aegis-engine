@@ -408,8 +408,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   expandable below it, or (the default) a grid of tiles with large icons and names on up to two lines, a model's
   sub-assets shown after it (filled) by a button at its tile's edge. Every line carries its kind's icon in
   its kind's color (the theme's asset icon tokens); a click selects it, a double click enters a folder,
-  opens a scene file, a material file (in the Material panel) or a UI document (in the UI Document panel), or shows a
-  model's parts. A right click opens a menu: Open (a scene, material or UI document file, as a double click), Instantiate (a model or scene, under the active entity or as a
+  opens a scene file, a material file (in the Material panel), a UI document (in the UI Document panel) or a model's
+  skeleton (in the Skeleton panel), or shows a model's parts. A right click opens a menu: Open (a scene, material or UI
+  document file or a skeleton, as a double click), Instantiate (a model or scene, under the active entity or as a
   root, as a drop on the hierarchy), Copy ID and Copy Path, the items that don't apply disabled; a folder's offers Copy
   Path. The toolbar's New Material writes `New Material.material` (the PBR template, nothing set) into the open folder of the project and opens it;
   New UI Document writes `New UI Document.ui` (a root `Control` named "Root" with `FullRect` anchors) and opens it. Search and a type filter cover both views. A drag carries an `AssetId` payload with its type:
@@ -428,6 +429,23 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   `*` and the unsaved-changes prompt cover them, and Don't Save reverts them. A file changed on disk reloads ([#143]):
   an open document without unsaved edits reads it again; one with them keeps them, puts them back on the reloaded
   material and warns. A model's materials and engine content don't open for editing: "Extract material" is [#245].
+- **Skeleton panel** ([#975]): a floating panel with one skeleton at a time (a `Skeleton` part of a model file, opened
+  by a double click on it among the model's parts in Content or by its Open; a model with several skins picks among
+  its skeletons in a combo). Its sockets ([#738]) are rows: name, joint (a filterable combo of the skeleton's joints)
+  and translation, rotation and scale (the inspector's widgets), each with Remove, then Add, which names a new socket
+  `Socket`, `Socket 1`, ... on the joint picked in the tree below: the joints, indented below their parents, with a
+  filter, read-only. A socket name is unique in its skeleton (`checkSocketName`). `SkeletonDocuments` (editor core)
+  keeps every skeleton opened in the session with its edits; a `SocketEdit` on the one undo history changes the
+  document and the loaded skeleton in place (`AssetLibrary::setSkeletonSockets`), also while playing (Stop doesn't
+  revert it): attachments look sockets up by name on every update, so they show the edit on the next frame, and a drag
+  of an offset is one entry. Save writes each edited model's sidecar before the scene, read again and written once
+  through `ProjectStore::writeSidecar`, which records it in the database, so nothing reloads; the `*` and the
+  unsaved-changes prompt cover them, and Don't Save reverts them. A reimport or a sidecar changed on disk publishes a
+  new skeleton: a document without unsaved edits takes its sockets; one with them keeps them, puts them on it and
+  warns; one whose skeleton is gone turns read-only, its edits dropped with a warning. Engine content's skeletons, and
+  those whose sidecar is not in the written form (comments, unknown keys, hand edits: the library keeps such a
+  sidecar as it is), open read-only with a note. No gizmo: the attached prop shows the offset. `--editor-edit-skeleton <id>`
+  opens a skeleton in it on the first frame, a headless check that it shows the skeleton (`game-examples-editor-skeleton`).
 - **UI Document panel** ([#792]): a column panel, docked as a tab beside the Hierarchy, with the UI documents (`.ui`)
   opened in the session: a picker of them (`*` while dirty), and the shown one's controls as rows, indented, with an
   icon per control type and the name. A click selects a control, Ctrl+click toggles it, Shift+click selects the range
@@ -876,6 +894,8 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#134]: https://github.com/chFleschutz/aegis-engine/issues/134
 [#140]: https://github.com/chFleschutz/aegis-engine/issues/140
 [#141]: https://github.com/chFleschutz/aegis-engine/issues/141
+[#738]: https://github.com/chFleschutz/aegis-engine/issues/738
+[#975]: https://github.com/chFleschutz/aegis-engine/issues/975
 [#142]: https://github.com/chFleschutz/aegis-engine/issues/142
 [#143]: https://github.com/chFleschutz/aegis-engine/issues/143
 [#165]: https://github.com/chFleschutz/aegis-engine/issues/165
