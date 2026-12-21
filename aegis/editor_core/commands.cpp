@@ -150,6 +150,33 @@ auto controlsFields(const reflect::TypeInfo& type, const reflect::FieldInfo& fie
     return std::ranges::any_of(type.fields, [&](const reflect::FieldInfo& other) { return other.activeWhen && other.activeWhen->field == field.name; });
 }
 
+// Widens the old side of 'edit', which changes a field that decides about others, to every field active before it (in
+// 'oldValues', the object's values before the edit) and the edit's own: the deciding field's setter resets the rest, so
+// undo writes them back after it, in the type's order, with the overrides they had. An inactive field keeps its stored
+// override, and a read-only or state field is not the editor's to write.
+auto widenOldSide(world::Registry& registry, const OverrideTarget& target, const reflect::TypeInfo& type, const void* object,
+    const FieldValues& oldValues, OverrideEdit& edit) -> void
+{
+    const auto& instance = registry.get<serialize::SceneInstance>(target.holder);
+    FieldValues values;
+    std::vector<std::string> overridden;
+    for (const reflect::FieldInfo& field : type.fields)
+    {
+        const auto own = std::ranges::find(edit.oldValues, field.name, &FieldValue::field);
+        const auto before = std::ranges::find(oldValues, field.name, &FieldValue::field);
+        if (own != edit.oldValues.end())
+            values.push_back(*own);
+        else if (before != oldValues.end() && type.isActive(object, field) && !field.meta.readOnly && !field.state)
+            values.push_back(*before);
+        else
+            continue;
+        if (instance.findOverride(target.localId, type.name, field.name))
+            overridden.push_back(field.name);
+    }
+    edit.oldValues = std::move(values);
+    edit.oldOverridden = std::move(overridden);
+}
+
 // Writes 'changes' (fields of the entity's component or script) as one edit that undo reverts whole.
 auto changeFields(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type, std::optional<std::size_t> scriptIndex, FieldValues changes) -> Result
 {
@@ -180,7 +207,16 @@ auto changeFields(const EditWorld& world, UndoStack& history, world::Entity enti
             if (old != oldValues.end() && !sameValue(old->value, value.value))
                 changed.push_back(value);
         }
-        return perform(world, history, overrideEdit(world.registry, entity, **target, type, oldValues, changed));
+        auto edit = overrideEdit(world.registry, entity, **target, type, oldValues, changed);
+        if (edit.newValues.empty())
+            return {};
+        const bool controls = std::ranges::any_of(edit.newValues, [&type](const FieldValue& value) {
+            const auto* field = type.findField(value.field);
+            return field && controlsFields(type, *field);
+        });
+        if (controls)
+            widenOldSide(world.registry, **target, type, object, oldValues, edit);
+        return perform(world, history, std::move(edit));
     }
     return perform(world, history, ComponentEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .scriptIndex = scriptIndex, .oldValues = std::move(oldValues), .newValues = std::move(newValues) });
 }
@@ -850,16 +886,16 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
     const auto* info = type.findField(field);
     if (!info)
         return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type.name, field));
+    if (*target && (info->meta.readOnly || type.type == typeid(serialize::SceneInstance)))
+        return makeError(ErrorCode::NotEditable, std::format("{}.{} of a scene instance's entity cannot be overridden", type.name, info->name));
+    if (controlsFields(type, *info))
+        return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
     if (*target)
     {
-        if (info->meta.readOnly || type.type == typeid(serialize::SceneInstance))
-            return makeError(ErrorCode::NotEditable, std::format("{}.{} of a scene instance's entity cannot be overridden", type.name, info->name));
         const FieldValues oldValues{ { .field = info->name, .value = info->getter(object) } };
         const FieldValues newValues{ { .field = info->name, .value = value } };
         return perform(world, history, overrideEdit(world.registry, entity, **target, type, oldValues, newValues), continuous);
     }
-    if (controlsFields(type, *info))
-        return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
     return perform(world, history,
         FieldEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .field = info->name, .scriptIndex = scriptIndex, .oldValue = info->getter(object), .newValue = value },
         continuous);
