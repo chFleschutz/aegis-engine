@@ -326,6 +326,101 @@ TEST_SUITE("editor::revertOverrides")
     }
 }
 
+// The link of a holder to its scene comes and goes with the instance's entities, never by itself
+TEST_SUITE("editor::SceneInstance as a component")
+{
+    TEST_CASE("neither the Add menu nor the Create menu offers it")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto offers = [](std::span<const aegis::reflect::TypeInfo* const> types, std::string_view name) {
+            return std::ranges::any_of(types, [&](const auto* type) { return type->name == name; });
+        };
+        const std::array entities{ registry.create("Plain"), registry.create("Other") };
+        const auto addable = aegis::editor::addableComponents(f.types, registry, entities.front());
+        const auto addableToSeveral = aegis::editor::addableComponents(f.types, registry, entities);
+        const auto creatable = aegis::editor::creatableComponents(f.types, registry);
+        for (const auto& offered : { addable, addableToSeveral, creatable })
+        {
+            CHECK(offers(offered, "PointLight"));
+            CHECK_FALSE(offers(offered, "SceneInstance"));
+        }
+    }
+
+    TEST_CASE("no entity is created with it")
+    {
+        Fixture f;
+        const auto count = f.registry().entityCount();
+        const std::array components{ &f.type("PointLight"), &f.type("SceneInstance") };
+        const auto created = aegis::editor::createEntity(f.edits(), f.history, "Instance", {}, components);
+        REQUIRE_FALSE(created.has_value());
+        CHECK(created.error().code == ErrorCode::InstanceLink);
+        CHECK(f.registry().entityCount() == count);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("no entity is given it")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const std::array entities{ registry.create("Plain"), registry.create("Other") };
+        const auto added = aegis::editor::addComponent(f.edits(), f.history, entities.front(), f.type("SceneInstance"));
+        REQUIRE_FALSE(added.has_value());
+        CHECK(added.error().code == ErrorCode::InstanceLink);
+        const auto addedToSeveral = aegis::editor::addComponent(f.edits(), f.history, entities, f.type("SceneInstance"));
+        REQUIRE_FALSE(addedToSeveral.has_value());
+        CHECK(addedToSeveral.error().code == ErrorCode::InstanceLink);
+        CHECK_FALSE(registry.has<SceneInstance>(entities[0]));
+        CHECK_FALSE(registry.has<SceneInstance>(entities[1]));
+        CHECK_FALSE(f.history.canUndo());
+    }
+
+    TEST_CASE("a refused Remove leaves the members and the overrides, and Unpack and Delete still work")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto before = f.picture();
+        const auto linked = [&] {
+            return registry.has<SceneInstance>(f.holder()) && intensityOverride(f.instance(), 2) == 300.0f &&
+                   registry.has<InstanceMember>(f.member(1)) && registry.has<InstanceMember>(f.member(2)) &&
+                   aegis::editor::entityAccess(registry, f.member(1)) == EntityAccess::Overridable && f.picture() == before;
+        };
+        REQUIRE(linked());
+
+        const auto removed = aegis::editor::removeComponent(f.edits(), f.history, f.holder(), f.type("SceneInstance"));
+        REQUIRE_FALSE(removed.has_value());
+        CHECK(removed.error().code == ErrorCode::InstanceLink);
+        CHECK(linked());
+        CHECK_FALSE(f.history.canUndo());
+
+        REQUIRE(aegis::editor::unpackInstance(f.edits(), f.history, f.holder()).has_value());
+        CHECK_FALSE(registry.has<SceneInstance>(f.holder()));
+        CHECK(f.undo());
+        CHECK(linked());
+
+        REQUIRE(aegis::editor::destroyEntity(f.edits(), f.history, f.holder()).has_value());
+        CHECK(registry.entityCount() == 0);
+        CHECK(f.undo());
+        CHECK(linked());
+    }
+
+    TEST_CASE("a Remove on several holders leaves them all")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto other = aegis::serialize::instantiate(registry, f.types, f.refs.at(lampId), Entity{});
+        REQUIRE(other.has_value());
+        const std::array holders{ f.holder(), *other };
+        const auto removed = aegis::editor::removeComponent(f.edits(), f.history, holders, f.type("SceneInstance"));
+        REQUIRE_FALSE(removed.has_value());
+        CHECK(removed.error().code == ErrorCode::InstanceLink);
+        CHECK(registry.has<SceneInstance>(holders[0]));
+        CHECK(registry.has<SceneInstance>(holders[1]));
+        CHECK(intensityOverride(f.instance(), 2) == 300.0f);
+        CHECK_FALSE(f.history.canUndo());
+    }
+}
+
 TEST_SUITE("editor::unpackInstance")
 {
     TEST_CASE("makes the instance's entities plain and keeps the world as it was, and undo links them again")

@@ -366,7 +366,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   every field active before it, with the overrides they had ([#900]). Names, scripts, components and
   the hierarchy stay the scene's. Entities of an instance nested in another are read-only (a note says
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
-  instance's entities plain entities of the scene. Instancing a scene that holds the scene being
+  instance's entities plain entities of the scene. The holder's `SceneInstance` comes and goes only with those
+  entities (placing the scene, Unpack, Delete): the Create menu and "Add..." leave it out, its Remove is greyed
+  out, and the commands behind them refuse it (`isInstanceLink` in `editor_core/commands`), since a holder without a
+  scene shows nothing and members without their holder's link are not saved. Instancing a scene that holds the scene being
   edited is refused, and so is pasting an instance that holds it ([#896]).
 - **Multi-edit** ([#582]): with several entities selected, the inspector reads "N entities" and shows the components
   all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose

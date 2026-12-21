@@ -1064,8 +1064,8 @@ auto drawSectionMenu(const reflect::TypeInfo& type, void* object, const SectionT
             log::warn("Cannot revert {}: {}", type.name, describe(reverted.error()));
     }
     ImGui::Separator();
-    // A scene instance's entities keep the components of its scene
-    const bool removable = access == EntityAccess::Plain && !type.meta.required;
+    // A scene instance's entities keep the components of its scene, and its holder the link to it (Unpack or Delete ends that)
+    const bool removable = access == EntityAccess::Plain && !type.meta.required && !isInstanceLink(type);
     if (ImGui::MenuItem(scriptIndex ? "Detach" : "Remove", nullptr, false, removable))
         action = SectionAction::Remove;
     ImGui::EndPopup();
