@@ -204,10 +204,13 @@ private:
 
         // A copy: an edit replaces the document's sockets while the rows draw
         const auto sockets = document.sockets();
+        // A rename pending for a socket that is gone (an undo while typing) is dropped
+        if (m_renaming && !std::ranges::contains(sockets, *m_renaming, &assets::Socket::name))
+            m_renaming.reset();
         for (std::size_t i = 0; i < sockets.size(); ++i)
         {
             ImGui::PushID(static_cast<int>(i));
-            drawSocket(editor, frame, document, skeleton, sockets[i], i, editable);
+            drawSocket(editor, frame, document, skeleton, sockets[i], editable);
             ImGui::PopID();
         }
 
@@ -226,7 +229,7 @@ private:
 
     // One socket: its name (renamed once the field is left or Enter is pressed), its joint and its offset, and Remove.
     void drawSocket(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const assets::Skeleton& skeleton,
-        const assets::Socket& socket, std::size_t index, bool editable)
+        const assets::Socket& socket, bool editable)
     {
         ImGui::SeparatorText(socket.name.c_str());
         if (!ImGui::BeginTable("##socket", 2, ImGuiTableFlags_SizingStretchProp))
@@ -238,16 +241,20 @@ private:
         label("Name");
         // The text typed is kept while the field has the keyboard, and renames the socket once it is left: with Enter or a
         // click elsewhere (Escape gives the field its old name back first, so nothing changes)
-        std::string name = m_renaming == index ? m_renameText : socket.name;
+        std::string name = m_renaming == socket.name ? m_renameText : socket.name;
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::InputText("##name", &name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
             rename(editor, frame, document, socket.name, name);
         else if (ImGui::IsItemActive())
         {
-            m_renaming = index;
+            // Another socket's field had the keyboard (one drawn below this one sees it left only after this row): its
+            // rename comes first
+            if (m_renaming && *m_renaming != socket.name)
+                rename(editor, frame, document, std::string{ *m_renaming }, m_renameText);
+            m_renaming = socket.name;
             m_renameText = std::move(name);
         }
-        else if (m_renaming == index)
+        else if (m_renaming == socket.name)
             rename(editor, frame, document, socket.name, name);
 
         label("Joint");
@@ -384,7 +391,7 @@ private:
     std::string m_selectedJoint;              // The joint picked in the tree, which Add puts a new socket on
     std::string m_jointFilter;
     std::string m_jointPickFilter;         // The joint combo's
-    std::optional<std::size_t> m_renaming; // The socket whose name field has the keyboard
+    std::optional<std::string> m_renaming; // The socket whose name field has the keyboard
     std::string m_renameText;              // What it holds
     std::optional<reflect::TypeInfo> m_offsetType;
     std::vector<PropertyRow> m_offsetRows; // Of m_offsetType, which they point into

@@ -326,7 +326,7 @@ void EditorShell::onShutdown()
     {
         const auto* document = m_context.skeletons().find(*m_editSkeleton);
         if (m_context.shownSkeleton() != *m_editSkeleton || !document)
-            log::error("Editor skeleton check failed: the Skeleton panel never showed {} with its joints", assets::AssetId{ *m_editSkeleton });
+            log::error("Editor skeleton check failed: the Skeleton panel never showed {}", assets::AssetId{ *m_editSkeleton });
         else
             log::info("Editor skeleton check passed: the Skeleton panel showed '{}' {} with {} socket(s)", document->path(), document->key(),
                 document->sockets().size());
@@ -704,12 +704,17 @@ void EditorShell::reloadSkeletonDocuments(FrameContext& frame, std::span<const a
             continue;
         }
         document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
-        if (!document->reload(skeleton->sockets))
+        // Kept edits that match the disk now leave nothing unsaved
+        if (!document->reload(skeleton->sockets) || !document->dirty())
             continue;
         // The new skeleton has the sockets on disk: the edits go back on it
         if (auto set = frame.assets.setSkeletonSockets(id, document->sockets()); !set)
             log::warn("'{}' changed on disk, and the unsaved socket edits of {} cannot be applied again: {}", document->sidecarName(), document->key(),
                 describe(set.error()));
+        else if (!document->editable())
+            log::warn("'{}' changed on disk and is read-only now ({}): Save cannot write the unsaved socket edits of {}, so undo them or "
+                      "choose Don't Save",
+                document->sidecarName(), document->readOnlyReason(), document->key());
         else
             log::warn("'{}' changed on disk; the Skeleton panel keeps the unsaved socket edits of {}, which Save writes over the change",
                 document->sidecarName(), document->key());
