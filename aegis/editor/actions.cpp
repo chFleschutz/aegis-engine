@@ -79,6 +79,10 @@ void ActionRegistry::add(Action action)
             assert((!chord || (other.chord != chord && other.alternate != chord)) && "Two actions share a shortcut");
         }
     }
+    for (const auto& chord : { action.chord, action.alternate })
+    {
+        assert((!action.whileTyping || !chord || !isTextFieldChord(*chord)) && "An action that runs while typing takes a text field's chord");
+    }
     m_actions.push_back(std::move(action));
 }
 
@@ -146,13 +150,14 @@ void ActionRegistry::handleShortcuts(FrameContext& frame, bool gameHasKeyboard)
 {
     if (m_heldKey && !ImGui::IsKeyDown(toImGui(*m_heldKey)))
         m_heldKey.reset();
-    if (ImGui::GetIO().WantTextInput)
-        return;
+    const bool typing = ImGui::GetIO().WantTextInput;
     const auto hit = [gameHasKeyboard](const std::optional<Chord>& chord, bool repeats) {
         return chord && (!gameHasKeyboard || hasModifier(*chord)) && pressed(*chord, repeats);
     };
     for (const auto& action : m_actions)
     {
+        if (typing && !action.whileTyping)
+            continue;
         const auto& chord = hit(action.chord, action.repeats) ? action.chord : action.alternate;
         if (!hit(chord, action.repeats))
             continue;

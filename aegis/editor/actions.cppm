@@ -24,6 +24,10 @@ struct Action
     ///        drawn (ActionRegistry::runDeferred), since a panel that keeps a world or registry across the call would
     ///        read a destroyed world.
     bool deferred{ false };
+    /// @brief Whether its chord also runs while a text field has the keyboard (Save, the view toggles). Its chords must
+    ///        be none a text field takes itself (isTextFieldChord); the edit actions keep it off, so a chord that
+    ///        reaches the field never duplicates or deletes an entity instead.
+    bool whileTyping{ false };
     /// @brief Whether it can run now; empty means always.
     std::function<bool()> enabled;
     std::function<void(FrameContext& frame)> run;
@@ -34,7 +38,7 @@ struct Action
 class ActionRegistry
 {
 public:
-    /// @brief Adds 'action'. Its id and chords must not be taken yet.
+    /// @brief Adds 'action'. Its id and chords must not be taken yet, nor, if it runs while typing, a text field's.
     void add(Action action);
 
     [[nodiscard]] auto find(std::string_view id) const -> const Action*;
@@ -54,9 +58,10 @@ public:
     /// @brief A menu item for the action: its label (or 'label') and shortcut, checked while 'checked' (a toggle),
     ///        disabled while it can't run; a click runs it (run).
     void menuItem(std::string_view id, FrameContext& frame, std::string_view label = {}, bool checked = false);
-    /// @brief Runs the action whose chord was pressed this frame. Not while a text box has the keyboard (it has its own
-    ///        undo). While 'gameHasKeyboard' only chords with a modifier run (hasModifier): plain keys are the game's. A
-    ///        deferred action is queued (run).
+    /// @brief Runs the action whose chord was pressed this frame. While a text box has the keyboard only the actions
+    ///        marked whileTyping run: the rest leave their keys to the field (it has its own undo). While
+    ///        'gameHasKeyboard' only chords with a modifier run (hasModifier): plain keys are the game's. A deferred action
+    ///        is queued (run).
     void handleShortcuts(FrameContext& frame, bool gameHasKeyboard = false);
     /// @brief Whether the key of the last chord pressed for an action, enabled or not, is still held: the game
     ///        doesn't see it until it is released.

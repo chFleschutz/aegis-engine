@@ -773,7 +773,9 @@ tokens, not this structure.
   sky, mesh, scene instance, scripted, group, empty) has an icon and a color (`entityIcon`, `entityIconColor`),
   shown in its hierarchy row and the inspector's header. Bold non-default values are a follow-up.
 - **Shortcuts:** one action registry (`editor/actions.cppm`: id, label, icon, chord, `enabled()`, `run()`) feeds the
-  menus, the tooltips, the command palette and the shortcut handler, which skips a frame while a text box has the keyboard.
+  menus, the tooltips, the command palette and the shortcut handler. While a text box has the keyboard only the file,
+  view, drawer and play chords run (`Action::whileTyping`, all but Step's Ctrl+Alt+P): typing, Del, Ctrl+Z/Y and
+  Ctrl+X/C/V stay the box's own (`isTextFieldChord`), and the edit actions never act on entities from a text box.
 
   | Action | Shortcut |
   |---|---|
