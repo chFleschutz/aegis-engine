@@ -9,6 +9,7 @@ import :display;
 import :geometry;
 import :error;
 import :input;
+import :interactive;
 import :item_list;
 import :scroll_container;
 import :text_layout;
@@ -22,6 +23,15 @@ struct aegis::reflect::EnumNames<aegis::ui::ScrollMode>
         { "Auto", aegis::ui::ScrollMode::Auto },
         { "ShowAlways", aegis::ui::ScrollMode::ShowAlways },
         { "ShowNever", aegis::ui::ScrollMode::ShowNever },
+    });
+};
+
+export template<>
+struct aegis::reflect::EnumNames<aegis::ui::ActionMode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, aegis::ui::ActionMode>>({
+        { "Press", aegis::ui::ActionMode::Press },
+        { "Release", aegis::ui::ActionMode::Release },
     });
 };
 
@@ -229,7 +239,7 @@ template<std::derived_from<Control> T>
 }
 
 // Registers the built-in controls and their fields: Control itself, Row, Column, Grid, Margin, Center, Label, Box,
-// TextureRect, ProgressBar, Button, CheckBox, Slider, ScrollContainer, ItemList and Popup.
+// TextureRect, ProgressBar, Button, CheckBox, Slider, ScrollContainer, ItemList, Popup and OptionButton.
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>;
 
 // Creates a control by its registered name. Fails with UnknownControl when no type has that name, WrongCategory when

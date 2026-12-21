@@ -341,6 +341,72 @@ TEST_SUITE("serialize::ui_document")
         CHECK(loaded->find<Column>("Choices/Items") != nullptr);
     }
 
+    TEST_CASE("round-trips buttons' action modes and an OptionButton, writing no popup or list")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& play = tree.root().emplaceChild<aegis::ui::Button>("Play");
+        play.setName("Play");
+        play.setId(ControlId{ 2 });
+        play.setActionMode(aegis::ui::ActionMode::Press);
+        auto& quality = tree.root().emplaceChild<aegis::ui::OptionButton>();
+        quality.setName("Quality");
+        quality.setId(ControlId{ 3 });
+        quality.setItemsText("Low\nMedium\nHigh");
+        quality.setSelected(2);
+        quality.setActionMode(aegis::ui::ActionMode::Release);
+        // Open: its popup and list are run-time parts, saved neither open nor closed
+        tree.layout({ 800.0f, 600.0f });
+        tree.setFocus(&quality);
+        tree.handleInput({ .keysPressed = aegis::ui::InputKey::Space });
+        tree.layout({ 800.0f, 600.0f });
+        REQUIRE(quality.popup().isOpen());
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xee);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("actionMode": "Press")"));
+        CHECK(text.contains(R"("actionMode": "Release")"));
+        CHECK(text.contains(R"("items": "Low\nMedium\nHigh")"));
+        CHECK(text.contains(R"("selected": 2)"));
+        CHECK_FALSE(text.contains("Popup"));
+        CHECK_FALSE(text.contains("ItemList"));
+        CHECK(saved->root.children.size() == 2);
+        CHECK(saved->root.children[1].children.empty());
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedPlay = loaded->find<aegis::ui::Button>("Play");
+        REQUIRE(loadedPlay != nullptr);
+        CHECK(loadedPlay->actionMode() == aegis::ui::ActionMode::Press);
+        auto* loadedQuality = loaded->find<aegis::ui::OptionButton>("Quality");
+        REQUIRE(loadedQuality != nullptr);
+        CHECK(loadedQuality->actionMode() == aegis::ui::ActionMode::Release);
+        CHECK(loadedQuality->itemsText() == "Low\nMedium\nHigh");
+        CHECK(loadedQuality->selected() == 2);
+        CHECK(loadedQuality->text() == "High");
+        CHECK_FALSE(loadedQuality->popup().isOpen());
+    }
+
+    TEST_CASE("a button whose document leaves its action mode out activates on release")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(documentText(controlText("0000000000000002", "Play", "Button"), R"("Button": 1, "Control": 1)"), types);
+        REQUIRE(document.has_value());
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* play = loaded->find<aegis::ui::Button>("Play");
+        REQUIRE(play != nullptr);
+        CHECK(play->actionMode() == aegis::ui::ActionMode::Release);
+    }
+
     TEST_CASE("writes no internal child of a control")
     {
         TypeRegistry types;

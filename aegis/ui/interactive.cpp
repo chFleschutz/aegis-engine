@@ -63,7 +63,7 @@ auto BaseButton::stateStyleBox() const -> const StyleBox*
     return themeStyleBox("normal");
 }
 
-void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
+void BaseButton::drawText(DrawList& list, const Rect& area, bool centered, bool ellipsis) const
 {
     if (m_text.empty() || list.scale() <= 0.0f)
         return;
@@ -77,6 +77,7 @@ void BaseButton::drawText(DrawList& list, const Rect& area, bool centered) const
                                                           .box = area.size / list.scale(),
                                                           .horizontalAlign = centered ? HorizontalAlign::Center : HorizontalAlign::Start,
                                                           .verticalAlign = VerticalAlign::Center,
+                                                          .ellipsis = ellipsis,
                                                       });
     list.addText(area.position, layout, font, fontSize, themeColor("fontColor").value_or(math::Float4{ 1.0f, 1.0f, 1.0f, 1.0f }),
         themeColor("fontOutlineColor").value_or(math::Float4{}), themeConstant("outlineSize").value_or(0.0f));
@@ -102,9 +103,18 @@ auto Button::contentMinimumSize() const -> math::Float2
     return textSize() + marginsSize(themeStyleBox("normal", ControlState::Normal));
 }
 
+void BaseButton::pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response)
+{
+    static_cast<void>(position);
+    static_cast<void>(clicks);
+    static_cast<void>(modifiers);
+    if (m_actionMode == ActionMode::Press)
+        activate(response);
+}
+
 void BaseButton::pointerReleased(bool over, InputResponse& response)
 {
-    if (over)
+    if (over && m_actionMode == ActionMode::Release)
         activate(response);
 }
 

@@ -202,6 +202,11 @@ public:
 
     // The control type a theme styles it as ("Label"); a control class of a game's overrides it with its own.
     [[nodiscard]] virtual auto themeType() const -> std::string_view { return "Control"; }
+    // The control's theme type chain: the theme types its lookups search after its theme variation, nearest first.
+    // {themeType()} by default; a control that takes another type's style for what its own entry leaves out returns
+    // more (an OptionButton's is {OptionButton, Button}). It is declared in code, never in a theme file, so a theme
+    // that restyles Button restyles the controls that fall back to it.
+    [[nodiscard]] virtual auto themeTypes() const -> std::span<const std::string_view>;
     // The state whose properties the control draws with, from its input state: disabled, else pressed while it is held
     // down with the pointer over it, else hover, else focused, else normal.
     [[nodiscard]] virtual auto themeState() const -> ControlState;
@@ -209,9 +214,12 @@ public:
     // A theme property of the control in `state` (its themeState() without one). It is looked up, by name, in:
     //  1. its themeOverrides();
     //  2. the theme of the control or, failing that, of its nearest ancestor with a ready one: in the entry of its theme
-    //     variation, then of each base it falls back to, then of its control type (themeType());
+    //     variation, then of each base it falls back to until one is a type of its theme type chain, then of each type
+    //     of that chain in turn (themeTypes());
     //  3. the same entries in the tree's default theme (ControlTree::defaultTheme()).
-    // Each entry is asked for `state`, then for the normal state, before the next. None when no entry has it.
+    // Each entry is asked for `state`, then for the normal state, before the next. None when no entry has it. A theme is
+    // searched through the whole chain before the next theme: a game theme's Button entry styles an OptionButton before
+    // the default theme's OptionButton entry does.
     //
     // With a `type` that is not empty, the lookup is of that theme type instead of the control's own, for a part that
     // is no control (a scroll bar is styled as "ScrollBar", whichever control it is on): the control's overrides, then
@@ -422,6 +430,8 @@ private:
     Control* m_parent{ nullptr };
     std::vector<std::unique_ptr<Control>> m_children;
     std::vector<std::unique_ptr<Control>> m_internalChildren;
+    // themeType(), which the default themeTypes() points at
+    mutable std::string_view m_ownThemeType;
     bool m_internal{ false }; // An internal child of its parent
     bool m_popup{ false };    // A Popup, which sets it
 };

@@ -567,6 +567,10 @@ _Avoid_: stylesheet, skin
 A named variant of a control type in a theme (`DangerButton` for a `Button`), which a control picks by name and which falls back to its base type.
 _Avoid_: style class
 
+**Theme type chain**:
+The control types a control is styled as, nearest first, declared in code (`Control::themeTypes()`): an `OptionButton` is styled as `OptionButton`, then `Button`, so a theme's `Button` entry styles it where its own entry is silent. Most controls' chain is their own type alone.
+_Avoid_: theme inheritance, type fallback
+
 **Style box**:
 How a theme draws a control's background: a flat fill with corner radius, border and shadow, or a nine-slice texture.
 _Avoid_: background, frame

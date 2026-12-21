@@ -59,8 +59,8 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 |---|---|---|
 | `visible` | bool; an invisible control and its subtree take no space and no input | `true` |
 | `disabled` | bool; takes no input and draws in the theme's `disabled` state | `false` |
-| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer, ItemList, Popup |
-| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, Slider, ItemList |
+| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, OptionButton, Slider, ScrollContainer, ItemList, Popup |
+| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, OptionButton, Slider, ItemList |
 | `anchorLeft` `anchorTop` `anchorRight` `anchorBottom` | number, a fraction of the parent's rectangle | `0` |
 | `offsetLeft` `offsetTop` `offsetRight` `offsetBottom` | number, UI units added to each anchored edge | `0` |
 | `customMinimumSize` | `[width, height]` in UI units | `[0, 0]` |
@@ -85,14 +85,20 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `Box` | a style box (a panel) | none |
 | `TextureRect` | a texture | `texture` (asset ID), `stretch` (`"Stretch"`, `"KeepAspect"`, `"Center"`), `tint` (linear RGBA) |
 | `ProgressBar` | a bar | `minimum` (0), `maximum` (100), `value`, `showPercentage` |
-| `Button` | a style box and centered text | `text` |
-| `CheckBox` | a check box and text after it | `text`, `checked` |
+| `Button` | a style box and centered text | `text`, `actionMode` (`"Press"` or `"Release"`: when the pointer activates it; default `"Release"`) |
+| `CheckBox` | a check box and text after it | `text`, `checked`, `actionMode` (as Button's) |
+| `OptionButton` | a Button's box, the selected item's text and an arrow ([Option buttons](#option-buttons)) | `items` (one option per line), `selected` (the selected option's index, `-1` for none; default `-1`), `actionMode` (default `"Press"`) |
 | `Slider` | a track and a grabber | `minimum` (0), `maximum` (100), `step` (1; 0 for none; also what the arrow keys move), `value` |
 | `ItemList` | a panel, its rows of text and a scroll bar ([Item lists](#item-lists)) | `items` (one item per line), `selected` (the selected item's index, `-1` for none; default `-1`) |
 | `Popup` | a panel behind its children, above everything while open ([Popups](#popups)) | none |
 
-Button and CheckBox share their input and drawing (`ui::BaseButton`), but a CheckBox is no Button:
-each has its own theme entry, and a theme's `Button` entry never styles a CheckBox.
+Button, CheckBox and OptionButton share their input and drawing (`ui::BaseButton`). Their
+`actionMode` says when the pointer activates them (Godot's `action_mode`): `"Release"` when the
+button goes up over the control after a press on it (a press dragged off counts if it comes back),
+`"Press"` when it goes down on it, and not again at the release. Enter and Space activate them
+either way. A CheckBox is no Button: it has its own theme entry, and a theme's `Button` entry never
+styles it. An OptionButton falls back to the `Button` entry through its theme type chain
+([Where a control finds a property](#where-a-control-finds-a-property)).
 
 ## Layout
 
@@ -218,6 +224,42 @@ It starts closed; whether it is open is run-time state, which a document never s
 - **Closing by itself:** an open popup closes when it or a parent becomes invisible or disabled,
   or when it is removed. An invisible popup doesn't open.
 
+### Option buttons
+
+An `OptionButton` is a dropdown choosing one of a few named options (a quality level, a language).
+It shows the selected option and opens a list of all of them. Its `items` field holds one option
+per line, as an ItemList's does; its text is the selected option's, never a field of its own.
+
+```json
+{
+  "id": "5c6d7e8f9a0b1c2d", "name": "Quality", "type": "OptionButton",
+  "fields": { "items": "Low\nMedium\nHigh\nUltra", "selected": 2, "customMinimumSize": [200, 0] }
+}
+```
+
+- **Opening:** activating it opens its list: a press (its `actionMode` is `"Press"`, so it opens as
+  the button goes down), or Enter or Space while it has the focus. The list opens below it (above
+  it near the canvas's bottom) as a [popup](#popups), at least as wide as the button and at most
+  `maxVisibleItems` rows high, scrolling past that; it shows the selected option selected and in
+  view, and takes the focus. With no items it opens nothing and shows no text.
+- **Picking:** a press on an option, or Enter in the list (after Up and Down move its highlight),
+  picks it: the OptionButton sends `ControlValueChanged` with its index when that changed, the list
+  closes and the focus goes back to the button. Press, drag into the list and release over an
+  option picks it in one gesture; a release anywhere else (on the button itself, outside the list)
+  leaves the list open for a second click. Escape or a press outside closes it with no change.
+- **While closed:** with the focus, Up and Down select the option before or after the selected one,
+  each sending `ControlValueChanged`.
+- **One control:** its popup and list are parts of it, as a ScrollContainer's bars are: a document
+  holds only its `items`, `selected` and `actionMode`, the editor lists one control, and only its
+  own `ControlValueChanged` reaches scripts (never the list's events).
+- **Drawing:** a Button's box by its state, the selected option's text at the start, ending with
+  "…" before the arrow where it doesn't fit, and the arrow ▼ (U+25BC) at 0.6 of its font size, in
+  its font and `fontColor`, at its end, inset by the `normal` box's right content margin. A font
+  without that glyph shows its missing glyph.
+- **Minimum size:** the arrow and one line high, inside the `normal` box's content margins; the
+  options' text isn't counted, so give it its width with `customMinimumSize`, its anchors or a
+  container.
+
 ## Canvases and scale modes
 
 A `UiCanvas` component on an entity shows a document on every main view. Its fields (in a scene
@@ -312,11 +354,21 @@ A control looks each property up by name, in this order (`Control::themeColor`):
 
 1. its own `themeOverrides`;
 2. the `theme` of the control or of its **nearest** ancestor that has one loaded: the entry of its
-   theme variation, then each `base` in turn, then its control type's entry;
+   theme variation, then each `base` in turn (until one names a type of its theme type chain),
+   then each entry of its **theme type chain**, nearest first;
 3. the same entries in the engine's **default theme** (below).
 
-Each entry is asked for the control's state, then for `normal`, before the next entry. Only the
-nearest theme is searched: a theme set on a control replaces its ancestors' themes for its
+Each entry is asked for the control's state, then for `normal`, before the next entry.
+
+A control's **theme type chain** is the list of control types it is styled as, nearest first,
+declared in code (`Control::themeTypes()`), never in a theme file: an `OptionButton`'s is
+`OptionButton`, then `Button`; every other built-in control's is its own type alone (a CheckBox
+keeps its own entry). The whole chain is searched in one theme before the next: a game theme's
+`Button` entry styles an OptionButton before the default theme's `OptionButton` entry does, so a
+theme that restyles Button restyles OptionButton without naming it. A theme's `OptionButton` entry
+still comes first, for what it sets. A game's own control class may return its own chain.
+
+Only the nearest theme is searched: a theme set on a control replaces its ancestors' themes for its
 subtree, and whatever it leaves out comes from the default theme. A theme cannot extend another
 theme: to change part of the samples' `game.theme`, copy it and edit the copy. A variation the theme lacks falls
 through to the control type's entry. A property no theme has uses the control's built-in fallback
@@ -351,6 +403,9 @@ is Inter at size 16; a `fontSize` no theme has is 16.
 | `ProgressBar` | `background` | style box | the whole bar |
 | | `fill` | style box | the filled part, from the left |
 | | text | | the percentage, when `showPercentage` |
+| `OptionButton` | `maxVisibleItems` | constant | the most rows its list shows before it scrolls (fallback 10) |
+| | `normal`, `hover`, `pressed`, `disabled`, `focus`, text | | as a Button's, from its `Button` entry where its own doesn't set them; its text at the start, the arrow in its `fontColor`, inset by `normal`'s right content margin |
+| | | | its list is styled by the `ItemList` and `Popup` entries |
 | `Button` | `normal`, `hover`, `pressed`, `disabled` | style box | the background, the one of its state (`normal` while focused); its content margins inset the text |
 | | `focus` | style box | over the button while it has the focus |
 | | text | | its centered text |
@@ -371,10 +426,10 @@ A style box no theme has is not drawn. Every box is drawn in the rectangle named
 outset: `focus` covers the control's own rectangle (so give it the same corner radius as the
 background), a CheckBox's box sits at the left of the area inside its background's content margins,
 centered vertically, and a Slider's grabber is a square of `grabberSize` centered on the track, its
-border inside it. Only Button and CheckBox read `contentMargins` (to inset their content and to grow
-their minimum size); a Box's panel margins move nothing, so inset a Box's children with their
+border inside it. Only Button, CheckBox and OptionButton read `contentMargins` (to inset their content and
+to grow their minimum size); a Box's panel margins move nothing, so inset a Box's children with their
 offsets. A game's own control class is styled by the type name it
-returns from `themeType()`.
+returns from `themeType()`, and by the chain it returns from `themeTypes()`.
 
 `ScrollBar` is a theme type without a control: every scroll bar reads it, whichever control the bar
 is on, so one entry restyles all bars. A bar looks its properties up through its control, in the
@@ -406,6 +461,7 @@ a 1-unit border of that color and those content margins on every side.
 | `ScrollBar` | normal | `scroll` flat(panel, 4, transparent, 0); `grabber` flat(`[1, 1, 1, 0.25]`, 4, transparent, 0); `grabberHighlight` flat(`[1, 1, 1, 0.4]`, 4, transparent, 0); `grabberPressed` flat(accent, 4, transparent, 0); `scrollBarWidth` 8; `scrollStep` 48 |
 | `ItemList` | normal | `panel` flat(panel, 4, edge, 4); `hovered` flat(`[1, 1, 1, 0.06]`, 3, transparent, 0); `selected` flat(accent, 3, transparent, 0); `focus` as Button's; `fontSelectedColor` `[1, 1, 1, 1]`; `itemMargin` 4; its bar's properties are the `ScrollBar` entry's |
 | `Popup` | normal | `panel` flat(`[0.02, 0.022, 0.03, 0.97]`, 6, edge, 4) |
+| `OptionButton` | normal | `maxVisibleItems` 10; everything else from `Button` through its theme type chain |
 
 The default theme has no `ScrollContainer` entry: a ScrollContainer draws no panel until a theme
 gives it one.
@@ -434,10 +490,10 @@ The tree is made from the document and changing a control changes only it, never
 document or a hot reload makes a new tree. What the controls did arrives as world events, read in the
 update after the one they happened in:
 
-- `ControlPressed {canvas, control, path}`: a Button was pressed (a click released over it, or Enter
-  or Space while it has the focus).
+- `ControlPressed {canvas, control, path}`: a Button was pressed (a click released over it, or
+  pressed on it with `actionMode` `"Press"`, or Enter or Space while it has the focus).
 - `ControlValueChanged {canvas, control, path, value}`: a Slider's new value, 1 for a checked and
-  0 for an unchecked CheckBox, or the index an ItemList selected.
+  0 for an unchecked CheckBox, or the index an ItemList or an OptionButton selected.
 - `CanvasCancelled {canvas}`: Escape on a **modal** canvas (a pause menu closing).
 - `ControlTextChanged {canvas, control, path, text}`: a text field's text was edited; `text` is its
   whole text, UTF-8.
@@ -464,6 +520,10 @@ with `items()`; `selected()` and `setSelected(index)` (which sends no event and 
 its selection, `ensureVisible(index)` scrolls an item into view, and `scrollOffset()` and
 `setScrollOffset(offset)` are its scroll offset in UI units, kept as given until the next layout as
 a ScrollContainer's. Filtering or sorting is the script's: it sets the items it wants.
+
+An `OptionButton`'s options are set from a script as a list, `setItems(std::vector<std::string>)`,
+and read with `items()`; `selected()` and `setSelected(index)` (which sends no event) are its
+selection.
 
 A `Popup` is opened from a script with the rectangle it opens from, in the canvas's pixels: usually
 the rectangle of the control that opens it. `close()` closes it and `isOpen()` says whether it is
@@ -515,8 +575,9 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   both Shift keys, for Shift+Tab) and the keys that control reads; every other key reaches the
   game. A Button or CheckBox reads Enter and Space, which press or toggle it, a Slider reads
   Left and Right, which step it by its `step` (a twentieth of its range without one), and an
-  ItemList reads Up, Down, Home, End, PageUp, PageDown and Enter ([Item lists](#item-lists)): the arrow
-  keys still reach the game while a Button has the focus. Escape on such a canvas drops the focus
+  ItemList reads Up, Down, Home, End, PageUp, PageDown and Enter ([Item lists](#item-lists)), and an
+  OptionButton Up, Down, Enter and Space ([Option buttons](#option-buttons)): the arrow keys still
+  reach the game while a Button has the focus. Escape on such a canvas drops the focus
   and still reaches the game (its pause key, say). A **modal** canvas takes every key, and Escape
   there sends `CanvasCancelled`.
 - **The keys a control can read:** Enter (the keypad's too), Space, the four arrows, Home, End,
@@ -553,6 +614,8 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 - **Popups:** no menus with submenus, tooltips or context menus yet; a popup doesn't close when the
   focus leaves it, doesn't animate, and doesn't follow its anchor when the opener moves or scrolls.
   The editor's UI mode never shows one open.
+- **Option buttons:** no icons per option, separators or disabled options, no editable combo box
+  (a text field with a list) and no searching in the list.
 - **No text input** controls yet: typed text, the shortcuts and the clipboard reach a canvas, and a
   game's own control can take them.
 - **Text input:** no input method's composition (only its committed text arrives), and the shortcuts

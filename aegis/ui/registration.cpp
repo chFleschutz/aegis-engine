@@ -16,6 +16,17 @@ auto finished(const std::expected<reflect::TypeBuilder<T>, reflect::Error>& buil
         return std::unexpected{ builder.error() };
     return builder->status();
 }
+
+// Registers a button's `actionMode` field
+template<std::derived_from<BaseButton> T>
+void addActionMode(reflect::TypeBuilder<T>& builder)
+{
+    builder.property(
+        "actionMode",
+        [](const T& button) { return button.actionMode(); },
+        [](T& button, ActionMode mode) { button.setActionMode(mode); },
+        { .tooltip = "When the pointer activates it: Press when the button goes down on it, Release when it goes up over it", .group = "Input" });
+}
 }
 
 auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -101,7 +112,10 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
 
     auto button = registerControl<Button>(types, "Button");
     if (button)
+    {
         button->property("text", [](const Button& b) -> const std::string& { return b.text(); }, [](Button& b, std::string value) { b.setText(std::move(value)); }, { .tooltip = "The text it shows" });
+        addActionMode(*button);
+    }
     if (auto done = finished(button); !done)
         return done;
 
@@ -110,6 +124,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     {
         checkBox->property("text", [](const CheckBox& c) -> const std::string& { return c.text(); }, [](CheckBox& c, std::string value) { c.setText(std::move(value)); }, { .tooltip = "The text it shows after the check box" });
         checkBox->property("checked", [](const CheckBox& c) { return c.checked(); }, [](CheckBox& c, bool value) { c.setChecked(value); }, { .tooltip = "Whether it is checked" });
+        addActionMode(*checkBox);
     }
     if (auto done = finished(checkBox); !done)
         return done;
@@ -146,7 +161,18 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
         return done;
 
     // Whether it is open is run-time state: no field
-    return finished(registerControl<Popup>(types, "Popup"));
+    if (auto done = finished(registerControl<Popup>(types, "Popup")); !done)
+        return done;
+
+    // Its text is its selected item's, and its popup and list are internal children: no fields of their own
+    auto optionButton = registerControl<OptionButton>(types, "OptionButton");
+    if (optionButton)
+    {
+        optionButton->property("items", [](const OptionButton& o) { return o.itemsText(); }, [](OptionButton& o, std::string value) { o.setItemsText(value); }, { .tooltip = "The options it offers, one per line" });
+        optionButton->property("selected", [](const OptionButton& o) { return o.selected(); }, [](OptionButton& o, std::int32_t value) { o.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected option's index, -1 for none" });
+        addActionMode(*optionButton);
+    }
+    return finished(optionButton);
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>

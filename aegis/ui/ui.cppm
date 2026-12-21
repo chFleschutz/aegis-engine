@@ -13,8 +13,9 @@
 //   :draw_list     DrawList: what a control tree draws, in pixels: style boxes, textures, glyphs and clip rectangles.
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
 //   :label         Label: a control that shows text.
-//   :interactive   BaseButton, Button, CheckBox and Slider: controls that take input.
+//   :interactive   ActionMode, BaseButton, Button, CheckBox and Slider: controls that take input.
 //   :item_list     ItemList: a virtualized list of one-line text items, drawn from data with no control per row.
+//   :option_button OptionButton: a dropdown choosing one of a few named options.
 //   :popup         Popup and popupRect: a control that shows above the whole tree while it is open.
 //   :scroll_bar    ScrollBar: one scroll bar of a control that scrolls, a value type its owner holds.
 //   :scroll_container  ScrollContainer: a container that scrolls content larger than itself.
@@ -33,6 +34,7 @@ export import :input;
 export import :interactive;
 export import :item_list;
 export import :label;
+export import :option_button;
 export import :popup;
 export import :registration;
 export import :scroll_bar;
