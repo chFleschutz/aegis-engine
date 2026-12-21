@@ -222,6 +222,23 @@ TEST_SUITE("ui::OptionButton")
         CHECK_FALSE(f.button.popup().isOpen());
     }
 
+    TEST_CASE("a click where its list last showed opens the list and picks nothing")
+    {
+        Fixture f;
+        f.open();
+        CHECK(f.input(keys(InputKey::Escape)).empty());
+        // The button moves down over where its closed list was last laid out, which a closed popup keeps
+        f.button.setOffsets({ 100.0f, 140.0f, 300.0f, 172.0f });
+        f.layout();
+        const math::Float2 at = f.center();
+        REQUIRE(f.button.list().itemAt(at) >= 0);
+
+        // The press and the release in one frame, before the tree places the list anew
+        CHECK(f.input({ .cursor = at, .primaryDown = false, .primaryPressed = true, .primaryReleased = true }).empty());
+        CHECK(f.button.popup().isOpen());
+        CHECK(f.button.selected() == 1);
+    }
+
     TEST_CASE("Down and Enter in the open list pick the next item")
     {
         Fixture f;
