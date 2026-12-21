@@ -135,6 +135,15 @@ void toggleButton(const std::string& label, bool& on)
         on = !on;
 }
 
+// The mark after a line whose message has 'more' lines than the row shows ("+2 lines").
+void drawMoreLines(std::size_t more)
+{
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, theme::textMuted);
+    ImGui::TextUnformatted(std::format("+{} {}", more, more == 1 ? "line" : "lines").c_str());
+    ImGui::PopStyleColor();
+}
+
 // The repeat count ("x25") after a line that stands for 'repeats' messages (Collapse).
 void drawRepeats(std::size_t repeats)
 {
@@ -149,7 +158,8 @@ void drawRepeats(std::size_t repeats)
 }
 
 // The log lines of the editor (EditorContext::console) with level toggles and their counts, Collapse, a search, Clear
-// and Copy. A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes to it on a double
+// and Copy. A message with line breaks takes one row: its first line and how many follow, the whole message in its
+// tooltip (Copy keeps it whole). A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes to it on a double
 // click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content panel. A right click
 // on a line opens its menu: Copy, Copy All (the lines shown, as the Copy button) and Go to Subject.
 class ConsolePanel final : public Panel
@@ -217,23 +227,36 @@ public:
                 for (int line = clipper.DisplayStart; line < clipper.DisplayEnd; ++line)
                 {
                     const auto& entry = m_lines[static_cast<std::size_t>(line)];
+                    // One text line per row, as the clipper takes every row to be as high as the first: the rest of
+                    // a message with line breaks goes into the tooltip
+                    const auto shown = firstLine(entry.message);
                     ImGui::PushStyleColor(ImGuiCol_Text, levelColor(entry.level));
-                    ImGui::TextUnformatted(std::format("[{}] {}", log::levelName(entry.level), entry.message).c_str());
+                    ImGui::TextUnformatted(std::format("[{}] {}", log::levelName(entry.level), shown.text).c_str());
                     ImGui::PopStyleColor();
                     bool hovered = ImGui::IsItemHovered();
+                    if (shown.more > 0)
+                    {
+                        drawMoreLines(shown.more);
+                        hovered = hovered || ImGui::IsItemHovered();
+                    }
                     if (entry.repeats > 1)
                         drawRepeats(entry.repeats);
                     if (entry.subject)
                     {
                         drawSubjectMark();
                         hovered = hovered || ImGui::IsItemHovered();
-                        if (hovered)
+                    }
+                    if (hovered && (shown.more > 0 || entry.subject))
+                    {
+                        std::string tooltip = shown.more > 0 ? entry.message : std::string{};
+                        if (entry.subject)
                         {
                             const auto& database = projectDatabase(frame.assets);
-                            ImGui::SetTooltip("%s", describeSubject(editor, database, entry.subject).c_str());
+                            tooltip += std::format("{}{}", tooltip.empty() ? "" : "\n\n", describeSubject(editor, database, entry.subject));
                             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                                 goToSubject(editor, database, entry.subject);
                         }
+                        ImGui::SetTooltip("%s", tooltip.c_str());
                     }
                     if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
                     {

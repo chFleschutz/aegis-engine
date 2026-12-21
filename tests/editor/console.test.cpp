@@ -119,6 +119,85 @@ TEST_SUITE("editor::ConsoleBuffer")
         CHECK(aegis::editor::lineText({ .level = Level::Warn, .message = "slow", .repeats = 3 }) == "[warn] slow (×3)");
     }
 
+    TEST_CASE("copies a message with line breaks whole")
+    {
+        CHECK(aegis::editor::lineText({ .level = Level::Warn, .message = "first\nsecond" }) == "[warn] first\nsecond");
+
+        ConsoleBuffer console;
+        console.push(Level::Info, "first\nsecond");
+        CHECK(console.text() == "[info] first\nsecond\n");
+    }
+
+    TEST_CASE("the first line of a message without a line break is the message")
+    {
+        const auto line = aegis::editor::firstLine("one line");
+        CHECK(line.text == "one line");
+        CHECK(line.more == 0);
+    }
+
+    TEST_CASE("the first line ends at the first line break and counts the lines after it")
+    {
+        const auto two = aegis::editor::firstLine("first\nsecond");
+        CHECK(two.text == "first");
+        CHECK(two.more == 1);
+
+        const auto four = aegis::editor::firstLine("first\nsecond\n\nfourth");
+        CHECK(four.text == "first");
+        CHECK(four.more == 3);
+    }
+
+    TEST_CASE("the first line drops the carriage return of a CRLF break")
+    {
+        const auto line = aegis::editor::firstLine("first\r\nsecond\r\nthird");
+        CHECK(line.text == "first");
+        CHECK(line.more == 2);
+    }
+
+    TEST_CASE("a trailing line break counts no empty line")
+    {
+        const auto one = aegis::editor::firstLine("only\n");
+        CHECK(one.text == "only");
+        CHECK(one.more == 0);
+
+        const auto two = aegis::editor::firstLine("first\r\nsecond\r\n");
+        CHECK(two.text == "first");
+        CHECK(two.more == 1);
+
+        const auto empty = aegis::editor::firstLine("first\n\n");
+        CHECK(empty.text == "first");
+        CHECK(empty.more == 1);
+    }
+
+    TEST_CASE("the first line of an empty message is empty")
+    {
+        const auto empty = aegis::editor::firstLine("");
+        CHECK(empty.text.empty());
+        CHECK(empty.more == 0);
+
+        const auto lineBreak = aegis::editor::firstLine("\n");
+        CHECK(lineBreak.text.empty());
+        CHECK(lineBreak.more == 0);
+    }
+
+    TEST_CASE("search and collapse compare the whole message")
+    {
+        ConsoleBuffer console;
+        console.push(Level::Warn, "first\nsecond 1");
+        console.push(Level::Warn, "first\nsecond 2");
+        console.push(Level::Warn, "first\nother");
+
+        ConsoleFilter filter;
+        filter.search = "SECOND";
+        CHECK(console.entries(filter).size() == 2);
+
+        ConsoleFilter collapse;
+        collapse.collapse = true;
+        const auto entries = console.entries(collapse);
+        REQUIRE(entries.size() == 2);
+        CHECK(entries[0].repeats == 2);
+        CHECK(entries[1].message == "first\nother");
+    }
+
     TEST_CASE("counts the messages of each level, with fatal counting as error")
     {
         ConsoleBuffer console;
