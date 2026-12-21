@@ -219,6 +219,23 @@ TEST_SUITE("ui::ControlTree input")
         CHECK(button.themeState() == ControlState::Hover);
     }
 
+    TEST_CASE("a Button of action mode Press is pressed by the press and not again by the release")
+    {
+        ControlTree tree = makeTree();
+        auto& button = placed(tree.root().emplaceChild<Button>("Play"), 2, 10.0f, 10.0f, 100.0f, 40.0f);
+        CHECK(button.actionMode() == ActionMode::Release);
+        button.setActionMode(ActionMode::Press);
+        layout(tree);
+
+        CHECK(tree.handleInput(press(50.0f, 30.0f)).events == std::vector{ pressedEvent(2) });
+        CHECK(button.isPressed());
+        CHECK(tree.handleInput(hold(52.0f, 30.0f)).events.empty());
+        CHECK(tree.handleInput(release(52.0f, 30.0f)).events.empty());
+
+        // Enter and Space press it as they do any button
+        CHECK(tree.handleInput(keys(InputKey::Space)).events == std::vector{ pressedEvent(2) });
+    }
+
     TEST_CASE("a press and release in one frame presses a Button")
     {
         ControlTree tree = makeTree();

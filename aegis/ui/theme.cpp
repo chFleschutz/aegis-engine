@@ -56,8 +56,8 @@ private:
         return m_state == ControlState::Normal ? Result{} : m_get(states[ControlState::Normal]);
     }
 
-    // The control's theme variation, the bases it falls back to, then its control type; the named theme type's entry
-    // alone when there is one
+    // The control's theme variation and the bases it falls back to, then each type of its theme type chain; the named
+    // theme type's entry alone when there is one
     [[nodiscard]] auto inTheme(const Theme& theme) const -> Result
     {
         if (!m_type.empty())
@@ -65,22 +65,28 @@ private:
             const ThemeEntry* named = theme.find(m_type);
             return named ? inStates(named->properties) : Result{};
         }
-        const std::string_view type = m_control.themeType();
-        std::string_view name = m_control.themeVariation().empty() ? type : std::string_view{ m_control.themeVariation() };
-        for (int step = 0; step < maxBaseChain; ++step)
+        const std::span<const std::string_view> types = m_control.themeTypes();
+        // The variation's chain ends at a type of the control's chain, which the loop below then searches in its order,
+        // or at an entry with no base or a missing one
+        std::string_view name = m_control.themeVariation();
+        for (int step = 0; step < maxBaseChain && !name.empty() && std::ranges::find(types, name) == types.end(); ++step)
         {
             const ThemeEntry* entry = theme.find(name);
-            if (entry)
+            if (!entry)
+                break;
+            if (Result found = inStates(entry->properties))
+                return found;
+            name = entry->base;
+        }
+        for (const std::string_view type : types)
+        {
+            if (const ThemeEntry* entry = theme.find(type))
             {
                 if (Result found = inStates(entry->properties))
                     return found;
             }
-            if (name == type)
-                return Result{};
-            name = entry && !entry->base.empty() ? std::string_view{ entry->base } : type;
         }
-        const ThemeEntry* entry = theme.find(type);
-        return entry ? inStates(entry->properties) : Result{};
+        return Result{};
     }
 
     const Control& m_control;
@@ -107,6 +113,12 @@ auto flat(math::Float4 fill, float radius, math::Float4 border, float margin) ->
         .contentMargins = { margin, margin, margin, margin },
     };
 }
+}
+
+auto Control::themeTypes() const -> std::span<const std::string_view>
+{
+    m_ownThemeType = themeType();
+    return { &m_ownThemeType, 1 };
 }
 
 auto contentMargins(const StyleBox& box) -> const Sides&
@@ -208,6 +220,9 @@ auto makeDefaultTheme() -> Theme
     scrollBar.styleBoxes["grabberPressed"] = flat(accent, 4.0f, math::Float4{}, 0.0f);
     scrollBar.constants["scrollBarWidth"] = 8.0f;
     scrollBar.constants["scrollStep"] = 48.0f;
+
+    // Its boxes and text come from Button through its theme type chain, its popup and list from Popup and ItemList
+    theme.entries["OptionButton"].properties[ControlState::Normal].constants["maxVisibleItems"] = 10.0f;
 
     // Nearly opaque, as it shows over the controls below it
     theme.entries["Popup"].properties[ControlState::Normal].styleBoxes["panel"] = flat(math::Float4{ 0.02f, 0.022f, 0.03f, 0.97f }, 6.0f, edge, 4.0f);

@@ -102,8 +102,8 @@ auto byName(const Map& map, std::string_view name) -> const typename Map::mapped
     return found == map.end() ? nullptr : &found->second;
 }
 
-// The first property 'get' finds for 'state' (then the normal state) in the control's overrides, then in the entry of
-// its theme type in 'theme', then in the default theme's
+// The first property 'get' finds for 'state' (then the normal state) in the control's overrides, then in the entries
+// of its theme type chain in 'theme', then in the default theme's
 template<class Get>
 auto lookUp(const ui::Control& control, const ui::Theme* theme, ui::ControlState state, Get get) -> std::invoke_result_t<const Get&, const ui::ThemeProperties&>
 {
@@ -115,11 +115,14 @@ auto lookUp(const ui::Control& control, const ui::Theme* theme, ui::ControlState
         return found;
     for (const ui::Theme* each : { theme, &ui::ControlTree::defaultTheme() })
     {
-        const ui::ThemeEntry* entry = each ? each->find(control.themeType()) : nullptr;
-        if (!entry)
-            continue;
-        if (auto found = inStates(entry->properties))
-            return found;
+        for (const std::string_view type : control.themeTypes())
+        {
+            const ui::ThemeEntry* entry = each ? each->find(type) : nullptr;
+            if (!entry)
+                continue;
+            if (auto found = inStates(entry->properties))
+                return found;
+        }
     }
     return nullptr;
 }
@@ -183,11 +186,17 @@ auto addableThemeOverrides(const ui::Control& control, const ui::Theme* theme, u
     std::set<std::string, std::less<>> colors;
     std::set<std::string, std::less<>> constants;
     std::set<std::string, std::less<>> styleBoxes;
+    std::vector<const ui::ThemeEntry*> entries;
     for (const ui::Theme* each : { &ui::ControlTree::defaultTheme(), theme })
     {
-        const ui::ThemeEntry* entry = each ? each->find(control.themeType()) : nullptr;
-        if (!entry)
-            continue;
+        for (const std::string_view type : control.themeTypes())
+        {
+            if (const ui::ThemeEntry* entry = each ? each->find(type) : nullptr)
+                entries.push_back(entry);
+        }
+    }
+    for (const ui::ThemeEntry* entry : entries)
+    {
         for (const auto& properties : entry->properties.states)
         {
             for (const auto& name : properties.colors | std::views::keys)

@@ -9,16 +9,27 @@ import :theme;
 
 export namespace aegis::ui
 {
-// The base of the controls a press activates (Button, CheckBox): an abstract control with one line of text. It is
-// activated when the primary button goes down and up on it, or by Enter or Space while it has the focus; a press
-// dragged off it is released over it to count. It starts with focus mode All and mouse filter Stop. It is not
-// registered, so a UI document can't hold one, and its theme type is its derived control's.
+// When the pointer activates a button (Godot's BaseButton.action_mode).
+enum class ActionMode : std::uint8_t
+{
+    Press,   // The primary button going down on it
+    Release, // The primary button going up over it, after a press on it
+};
+
+// The base of the controls a press activates (Button, CheckBox, OptionButton): an abstract control with one line of
+// text. The pointer activates it by its action mode: with Release (the default) when the primary button goes down and up
+// on it, a press dragged off it counting when it is released over it; with Press when the button goes down on it, and
+// not again at the release. Enter or Space activate it while it has the focus. It starts with focus mode All and mouse
+// filter Stop. It is not registered, so a UI document can't hold one, and its theme type is its derived control's.
 class BaseButton : public Control
 {
 public:
     // UTF-8, one line.
     [[nodiscard]] auto text() const -> const std::string& { return m_text; }
     void setText(std::string text) { m_text = std::move(text); }
+
+    [[nodiscard]] auto actionMode() const -> ActionMode { return m_actionMode; }
+    void setActionMode(ActionMode mode) { m_actionMode = mode; }
 
     // Enter and Space
     [[nodiscard]] auto keysRead() const -> InputKey override { return InputKey::Enter | InputKey::Space; }
@@ -27,21 +38,24 @@ protected:
     BaseButton();
     explicit BaseButton(std::string text);
 
+    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response) override;
     void pointerReleased(bool over, InputResponse& response) override;
     void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override;
 
-    // What a press does: a Button emits Pressed, a CheckBox toggles.
+    // What a press does: a Button emits Pressed, a CheckBox toggles, an OptionButton opens its list.
     virtual void activate(InputResponse& response) = 0;
 
     // The style box for the control's state (normal, hover, pressed or disabled; focus is drawn on top); null for none.
     [[nodiscard]] auto stateStyleBox() const -> const StyleBox*;
-    // Draws `text` in `area` (pixels), aligned to its start or middle, in the theme's font and font color.
-    void drawText(DrawList& list, const Rect& area, bool centered) const;
+    // Draws the text in `area` (pixels), aligned to its start or middle, in the theme's font and font color; with
+    // `ellipsis`, cut to the area's width with "…".
+    void drawText(DrawList& list, const Rect& area, bool centered, bool ellipsis = false) const;
     // The size of the text in UI units with the theme's font; zero without one.
     [[nodiscard]] auto textSize() const -> math::Float2;
 
 private:
     std::string m_text;
+    ActionMode m_actionMode{ ActionMode::Release };
     // The text as drawText and textSize last laid it out, made again when the text, the font, its size or the area
     // changes
     mutable TextLayoutCache m_drawnText;
