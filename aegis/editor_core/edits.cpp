@@ -351,6 +351,34 @@ auto nameSuffix(std::string_view name) -> std::string
     return name.empty() ? std::string{} : std::format(" '{}'", name);
 }
 
+// What a socket edit does, for messages: "adding", "renaming".
+auto socketVerb(SocketChange change) -> std::string_view
+{
+    switch (change)
+    {
+    case SocketChange::Add: return "adding";
+    case SocketChange::Remove: return "removing";
+    case SocketChange::Rename: return "renaming";
+    case SocketChange::Joint: return "moving to another joint";
+    case SocketChange::Offset: return "the edit of the offset of";
+    }
+    return "editing";
+}
+
+// A socket edit's menu title: "Add Socket 'Hat'", "Move Socket 'Hat'".
+auto socketTitle(const SocketEdit& edit) -> std::string
+{
+    switch (edit.change)
+    {
+    case SocketChange::Add: return std::format("Add Socket{}", nameSuffix(edit.socket));
+    case SocketChange::Remove: return std::format("Remove Socket{}", nameSuffix(edit.socket));
+    case SocketChange::Rename: return std::format("Rename Socket{}", nameSuffix(edit.socket));
+    case SocketChange::Joint: return std::format("Change Joint of Socket{}", nameSuffix(edit.socket));
+    case SocketChange::Offset: return std::format("Move Socket{}", nameSuffix(edit.socket));
+    }
+    return "Edit Sockets";
+}
+
 // What a material mode edit changes, for titles: the alpha mode, the cull mode, or both.
 auto materialModeName(const MaterialModeEdit& edit) -> std::string_view
 {
@@ -397,6 +425,8 @@ auto describe(const Edit& edit) -> std::string
                 return std::format("moving '{}' in '{}'", entry.name, entry.file);
             else if constexpr (std::same_as<T, ControlThemeEdit>)
                 return std::format("the edit of the theme overrides of '{}' in '{}'", entry.name, entry.file);
+            else if constexpr (std::same_as<T, SocketEdit>)
+                return std::format("{} the socket '{}' of '{}'", socketVerb(entry.change), entry.socket, entry.file);
             else
                 return std::format("unpacking the instance {:016x}", entry.holder.value);
         },
@@ -465,6 +495,8 @@ auto editTitle(const Edit& edit, const world::Registry& registry) -> std::string
                 return std::format("Move{}", nameSuffix(entry.name));
             else if constexpr (std::same_as<T, ControlThemeEdit>)
                 return std::format("Edit '{}' Theme Overrides", entry.name);
+            else if constexpr (std::same_as<T, SocketEdit>)
+                return socketTitle(entry);
             else
                 return std::format("Unpack{}", nameSuffix(registry, entry.holder));
         },
@@ -544,6 +576,26 @@ auto applyMaterialModeEdit(const EditWorld& world, const MaterialModeEdit& edit,
 
 namespace
 {
+// Writes one side of a socket edit to its skeleton's document, then to the loaded skeleton; a failure leaves the
+// document as it was. A skeleton a reimport removed takes no edit.
+auto applySocketEdit(const EditWorld& world, const SocketEdit& edit, EditSide side) -> std::expected<void, Error>
+{
+    auto* document = world.skeletons ? world.skeletons->find(edit.skeleton) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingSkeleton, std::format("the skeleton of '{}' is not open in the editor", edit.file));
+    if (document->removed())
+        return makeError(ErrorCode::MissingSkeleton, std::format("'{}' no longer has the skeleton {}", edit.file, document->key()));
+    auto before = document->sockets();
+    if (!document->setSockets(side == EditSide::Old ? edit.oldSockets : edit.newSockets) || !world.applySockets)
+        return {};
+    if (auto applied = world.applySockets(*document); !applied)
+    {
+        document->setSockets(std::move(before));
+        return applied;
+    }
+    return {};
+}
+
 // The control 'control' of the open UI document 'document', for an edit of 'file'.
 auto findControl(const EditWorld& world, std::uint64_t document, std::string_view file, ui::ControlId control)
     -> std::expected<std::pair<EditedUiDocument*, ui::Control*>, Error>
@@ -719,6 +771,8 @@ auto applyEdit(const EditWorld& world, const Edit& edit, EditSide side) -> std::
                 return applyControlMove(world, entry, side);
             else if constexpr (std::same_as<T, ControlThemeEdit>)
                 return applyControlTheme(world, entry, side);
+            else if constexpr (std::same_as<T, SocketEdit>)
+                return applySocketEdit(world, entry, side);
             else
                 return applyUnpack(world, entry, side);
         },

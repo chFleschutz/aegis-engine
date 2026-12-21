@@ -27,6 +27,15 @@ struct MaterialTemplates
 
 class AssetLoaderContext;
 
+/// @brief The sidecar of a model file as the library reads it, and why writing it back would lose something (empty if
+///        it would not): the engine content's sidecars and those not in the exact form assets::writeSidecar gives (line
+///        endings aside: comments, unknown keys, hand edits) are never written.
+struct ModelSidecar
+{
+    assets::Sidecar sidecar;
+    std::string keepReason;
+};
+
 /// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what
 ///        AssetLibrary::takeReadied found ready.
 struct ReloadResult
@@ -269,6 +278,19 @@ public:
     ///         template does not take; the material is unchanged then.
     [[nodiscard]] auto applyMaterialFile(assets::AssetId material, const serialize::MaterialFile& file) -> std::expected<void, AssetLibraryError>;
 
+    /// @brief Gives the loaded skeleton 'skeleton' (a model file's Skeleton part) the sockets 'sockets' in place (the
+    ///        editor's edited copy of its sidecar's), loading it first if needed. Every attachment reads them on its
+    ///        next update (they are looked up by name), and no Pose rebuilds: a socket changes no joint. The sidecar on
+    ///        disk is not written, and a reload of the model reads it again.
+    /// @return NotFound or WrongType if 'skeleton' names no skeleton part, ReadFailed if it failed to load, InvalidValue
+    ///         for an empty or repeated socket name; the skeleton is unchanged then.
+    [[nodiscard]] auto setSkeletonSockets(assets::AssetId skeleton, std::vector<assets::Socket> sockets) -> std::expected<void, AssetLibraryError>;
+
+    /// @brief The sidecar of the model file 'model' as it is now on disk, and why it must not be rewritten (ModelSidecar):
+    ///        what the editor changes a part's settings in before it writes it (assets::ProjectStore::writeSidecar).
+    /// @return NotFound for an unknown ID, WrongType if 'model' is no model file's main asset.
+    [[nodiscard]] auto modelSidecar(assets::AssetId model) const -> std::expected<ModelSidecar, AssetLibraryError>;
+
     /// @brief Scans the asset folders of the development store again, picking up files added, changed or removed since
     ///        (new sources get sidecars). Assets already loaded stay as they are until reload is given the changes; on
     ///        failure the database is unchanged. Cheap enough to poll (assets::AssetDatabase::rescan).
@@ -413,12 +435,7 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 class AssetLoaderContext
 {
 public:
-    /// @brief The sidecar of a model file, and why writing it back would lose something (empty if it would not).
-    struct ModelSidecar
-    {
-        assets::Sidecar sidecar;
-        std::string keepReason;
-    };
+    using ModelSidecar = aegis::ModelSidecar;
 
     /// @brief What a device gives the library (install).
     struct Gpu

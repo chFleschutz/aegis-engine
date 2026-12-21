@@ -49,12 +49,13 @@ auto aroundZ(float degrees) -> math::Quat
 }
 
 // A skeleton of two joints: 'hip' at (0, 0, 1) and 'spine' 0.5 above it
-auto makeSkeleton(std::uint64_t id = 1) -> assets::AssetRef<assets::Skeleton>
+auto makeSkeleton(std::uint64_t id = 1, std::vector<assets::Socket> sockets = {}) -> assets::AssetRef<assets::Skeleton>
 {
     auto skeleton = std::make_shared<assets::Skeleton>();
     skeleton->name = "Rig";
     skeleton->joints.push_back(assets::Joint{ .name = "hip", .parent = std::nullopt, .translation = { 0.0f, 0.0f, 1.0f } });
     skeleton->joints.push_back(assets::Joint{ .name = "spine", .parent = 0u, .translation = { 0.0f, 0.0f, 0.5f } });
+    skeleton->sockets = std::move(sockets);
     return assets::AssetRef<assets::Skeleton>::ready(assets::AssetId{ id }, std::move(skeleton));
 }
 
@@ -63,6 +64,18 @@ auto makeSkeleton(std::uint64_t id = 1) -> assets::AssetRef<assets::Skeleton>
 auto helperOffset() -> math::Float4x4
 {
     return math::transformMatrix(math::Float3{ 1.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::Float3{ 0.0f, 0.0f, 1.0f }, math::radians(90.0f)), math::Float3{ 1.0f });
+}
+
+// A skeleton still loading: its slot stays Pending until loadSkeleton fills it with makeSkeleton's
+auto pendingSkeleton(std::uint64_t id) -> assets::AssetRef<assets::Skeleton>
+{
+    return assets::AssetRef<assets::Skeleton>{ assets::AssetId{ id }, std::make_shared<assets::AssetSlot<assets::Skeleton>>() };
+}
+
+void loadSkeleton(const assets::AssetRef<assets::Skeleton>& pending)
+{
+    pending.slot()->value = makeSkeleton().shared();
+    pending.slot()->state = assets::AssetState::Ready;
 }
 
 // A skeleton of two joints: 'upper' at (0, 0, 1) and 'tip' 0.5 above it in the space of the node between them
@@ -154,6 +167,43 @@ struct Fixture
     }
 
     auto joint(world::Entity entity, std::size_t index) -> const animation::JointTransform& { return registry().get<Pose>(entity).joints.at(index); }
+
+    struct Instance
+    {
+        world::Entity holder;
+        world::Entity pose;
+    };
+
+    // A model's scene instance below 'parent' (none: a root), shaped as serialize::modelScene makes it: a moved, turned
+    // and scaled holder 'name' whose child, the model's root entity, turns by 90 degrees about x and holds the Pose
+    // entity '<name> pose', raised by 2
+    auto addInstance(std::string_view name, assets::AssetRef<assets::Skeleton> skeleton = makeSkeleton(), world::Entity parent = {}) -> Instance
+    {
+        const auto holder = registry().create(std::string{ name });
+        registry().get<Transform>(holder) = Transform{ .location = { 3.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 0.5f } };
+        if (parent)
+            REQUIRE(registry().setParent(holder, parent));
+        const auto model = registry().create("#root");
+        registry().get<Transform>(model).rotation = math::Quat::fromAxisAngle(math::Float3{ 1.0f, 0.0f, 0.0f }, math::radians(90.0f));
+        REQUIRE(registry().setParent(model, holder));
+        const auto pose = registry().create(std::format("{} pose", name));
+        registry().get<Transform>(pose).location = { 0.0f, 0.0f, 2.0f };
+        registry().add<Pose>(pose, Pose{ .skeleton = std::move(skeleton) });
+        REQUIRE(registry().setParent(pose, model));
+        return { .holder = holder, .pose = pose };
+    }
+
+    // An entity 'name' below 'parent' that follows the joint
+    auto addAttachment(world::Entity parent, std::string_view name, std::string joint) -> world::Entity
+    {
+        const auto entity = registry().create(std::string{ name });
+        REQUIRE(registry().setParent(entity, parent));
+        registry().add<animation::JointAttachment>(entity, animation::JointAttachment{ .joint = std::move(joint) });
+        return entity;
+    }
+
+    // The matrix of the Pose's joint in the world, from the Transforms above the Pose entity
+    auto jointInWorld(world::Entity pose, std::size_t joint) -> math::Float4x4 { return world::globalFromTransforms(registry(), pose).matrix * registry().get<Pose>(pose).matrices.at(joint); }
 };
 
 struct LogCapture
@@ -1148,6 +1198,267 @@ TEST_SUITE("animation")
 
         CHECK(near(fixture.registry().get<Transform>(prop).location, { 5.0f, 0.0f, 1.5f }));
         CHECK_FALSE(fixture.registry().has<DynamicTag>(prop));
+    }
+
+    TEST_CASE("JointAttachment that is a child of a holder follows a joint of the instance's Pose")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto fox = fixture.addInstance("Fox");
+        // The Animator goes on the holder, which binds the member Pose through its subtree
+        registry.add<Animator>(fox.holder, Animator{ .clip = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }), rotation("spine", aroundZ(0.0f), aroundZ(90.0f)) }) });
+        const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
+        fixture.world.begin();
+        // Before an AnimationSystem has built the Pose's skeleton, its joints are unknown
+        CHECK_FALSE(animation::attachedPose(registry, hat));
+
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            fixture.run(1, 0.25f);
+            CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+        }
+        CHECK(animation::attachedPose(registry, hat) == fox.pose);
+        // At 0.75 s the hip is at x = 1.5 in the Pose entity's space
+        CHECK(near(math::Float3{ registry.get<Pose>(fox.pose).matrices.at(0).column(3) }, { 1.5f, 0.0f, 1.0f }));
+        CHECK(registry.has<DynamicTag>(hat));
+    }
+
+    TEST_CASE("JointAttachment follows a Pose at or above its parent before one below it")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto character = registry.create("Character");
+        registry.add<Pose>(character, Pose{ .skeleton = makeSkeleton() });
+        const auto group = registry.create("Group");
+        REQUIRE(registry.setParent(group, character));
+        fixture.addInstance("Fox", makeSkeleton(), group);
+        const auto hat = fixture.addAttachment(group, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+
+        CHECK(animation::attachedPose(registry, hat) == character);
+        CHECK(near(registry.get<Transform>(group).matrix() * registry.get<Transform>(hat).matrix(), registry.get<Pose>(character).matrices.at(1)));
+    }
+
+    TEST_CASE("JointAttachment follows the Pose below its parent whose skeleton names its joint")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto group = registry.create("Group");
+        const auto arm = fixture.addInstance("Arm", makeOffsetSkeleton(), group);
+        const auto fox = fixture.addInstance("Fox", makeSkeleton(), group);
+        registry.get<Transform>(fox.holder).location = { -4.0f, 1.0f, 0.0f };
+        const auto hat = fixture.addAttachment(group, "Hat", "spine");
+        const auto glove = fixture.addAttachment(group, "Glove", "tip");
+        const auto tail = fixture.addAttachment(group, "Tail", "tail");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        CHECK(animation::attachedPose(registry, hat) == fox.pose);
+        CHECK(animation::attachedPose(registry, glove) == arm.pose);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+        CHECK(near(world::globalFromTransforms(registry, glove).matrix, fixture.jointInWorld(arm.pose, 1)));
+        // A joint no Pose below names leaves the Transform alone and warns once
+        CHECK_FALSE(animation::attachedPose(registry, tail));
+        CHECK(near(registry.get<Transform>(tail).location, {}));
+        CHECK(std::ranges::count_if(capture.warnings, [](const std::string& text) { return text.contains("'Tail' to the joint 'tail'"); }) == 1);
+        CHECK(capture.warnings.size() == 1);
+    }
+
+    TEST_CASE("JointAttachment follows the first of two Poses below its parent that name its joint and warns once")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto group = registry.create("Group");
+        const auto first = fixture.addInstance("FoxA", makeSkeleton(), group);
+        const auto second = fixture.addInstance("FoxB", makeSkeleton(), group);
+        registry.get<Transform>(second.holder).location = { -4.0f, 1.0f, 0.0f };
+        const auto hat = fixture.addAttachment(group, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(3, 0.25f);
+
+        CHECK(animation::attachedPose(registry, hat) == first.pose);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(first.pose, 1)));
+        REQUIRE(capture.warnings.size() == 1);
+        const auto& warning = capture.warnings.front();
+        CHECK(warning.contains("'Hat' to the joint 'spine'"));
+        CHECK(warning.contains("'FoxA pose'"));
+        CHECK(warning.contains("'FoxB pose'"));
+    }
+
+    TEST_CASE("JointAttachment to a socket follows the socket's joint with the socket's offset and its own composed")
+    {
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        const assets::Socket grip{ .name = "Grip", .joint = "spine", .translation = { 0.0f, 0.2f, 0.0f }, .rotation = aroundZ(45.0f), .scale = math::Float3{ 2.0f } };
+        fixture.registry().get<Pose>(root).skeleton = makeSkeleton(1, { grip });
+        const auto sword = fixture.registry().create("Sword");
+        REQUIRE(fixture.registry().setParent(sword, root));
+        const animation::JointAttachment attachment{ .joint = "", .socket = "Grip", .translation = { 1.0f, 0.0f, 0.0f }, .rotation = aroundZ(90.0f), .scale = math::Float3{ 1.0f } };
+        fixture.registry().add<animation::JointAttachment>(sword, attachment);
+        const auto socketOffset = math::transformMatrix(grip.translation, grip.rotation, grip.scale);
+        const auto offset = math::transformMatrix(attachment.translation, attachment.rotation, attachment.scale);
+        fixture.world.begin();
+
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            fixture.run(1, 0.25f);
+            const auto& spine = fixture.registry().get<Pose>(root).matrices.at(1);
+            CHECK(near(fixture.registry().get<Transform>(sword).matrix(), spine * socketOffset * offset));
+        }
+        CHECK(animation::attachedPose(fixture.registry(), sword) == root);
+    }
+
+    TEST_CASE("JointAttachment with a socket and a joint follows the socket")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        fixture.registry().get<Pose>(root).skeleton = makeSkeleton(1, { assets::Socket{ .name = "Back", .joint = "spine" } });
+        const auto sword = fixture.registry().create("Sword");
+        REQUIRE(fixture.registry().setParent(sword, root));
+        fixture.registry().add<animation::JointAttachment>(sword, animation::JointAttachment{ .joint = "hip", .socket = "Back" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        CHECK(near(fixture.registry().get<Transform>(sword).matrix(), fixture.registry().get<Pose>(root).matrices.at(1)));
+        CHECK(capture.warnings.empty());
+    }
+
+    TEST_CASE("JointAttachment to an unknown socket stays put and warns once, and follows once the skeleton has it")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        const auto root = fixture.addCharacter(walkClip());
+        auto skeleton = makeSkeleton(1, { assets::Socket{ .name = "Tail", .joint = "tail" } });
+        fixture.registry().get<Pose>(root).skeleton = skeleton;
+        const auto cape = fixture.registry().create("Cape");
+        const auto tail = fixture.registry().create("Tail");
+        for (const auto entity : { cape, tail })
+        {
+            REQUIRE(fixture.registry().setParent(entity, root));
+            fixture.registry().get<Transform>(entity).location = { 7.0f, 0.0f, 0.0f };
+        }
+        // 'hip' would be found as a joint: a socket name never falls back to a joint of the same name
+        fixture.registry().add<animation::JointAttachment>(cape, animation::JointAttachment{ .joint = "", .socket = "hip" });
+        fixture.registry().add<animation::JointAttachment>(tail, animation::JointAttachment{ .joint = "", .socket = "Tail" });
+        fixture.world.begin();
+        fixture.run(3, 0.25f);
+
+        CHECK(near(fixture.registry().get<Transform>(cape).location, { 7.0f, 0.0f, 0.0f }));
+        CHECK(near(fixture.registry().get<Transform>(tail).location, { 7.0f, 0.0f, 0.0f }));
+        const auto count = [&](std::string_view text) { return std::ranges::count_if(capture.warnings, [&](const std::string& warning) { return warning.contains(text); }); };
+        CHECK(count("'Cape' to the socket 'hip' is no socket of the Pose on 'Character'") == 1);
+        CHECK(count("'Tail' to the socket 'Tail' sits on the joint 'tail', which the Pose on 'Character' has not") == 1);
+        CHECK(capture.warnings.size() == 2);
+
+        // A socket added to the loaded skeleton in place (as the editor's Skeleton panel does) shows on the next update
+        skeleton.get()->sockets.push_back(assets::Socket{ .name = "hip", .joint = "hip" });
+        fixture.run(1, 0.25f);
+        CHECK(near(fixture.registry().get<Transform>(cape).matrix(), fixture.registry().get<Pose>(root).matrices.at(0)));
+        CHECK(capture.warnings.size() == 2);
+    }
+
+    TEST_CASE("JointAttachment follows the Pose below its parent whose skeleton has its socket")
+    {
+        LogCapture capture; // Naming 'spine' instead finds it in both Poses
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto group = registry.create("Group");
+        const auto plain = fixture.addInstance("Plain", makeSkeleton(1), group);
+        const auto fox = fixture.addInstance("Fox", makeSkeleton(3, { assets::Socket{ .name = "Hat", .joint = "spine" } }), group);
+        registry.get<Transform>(fox.holder).location = { -4.0f, 1.0f, 0.0f };
+        const auto hat = registry.create("Hat");
+        REQUIRE(registry.setParent(hat, group));
+        registry.add<animation::JointAttachment>(hat, animation::JointAttachment{ .joint = "", .socket = "Hat" });
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+
+        CHECK(animation::attachedPose(registry, hat) == fox.pose);
+        CHECK(animation::attachedPose(registry, hat) != plain.pose);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+
+        // A socket no Pose below has yet is found once it is added to a loaded skeleton in place
+        const auto cape = registry.create("Cape");
+        REQUIRE(registry.setParent(cape, group));
+        registry.add<animation::JointAttachment>(cape, animation::JointAttachment{ .joint = "", .socket = "Cape" });
+        fixture.run(1, 0.25f);
+        CHECK_FALSE(animation::attachedPose(registry, cape));
+        registry.get<Pose>(plain.pose).skeleton.get()->sockets.push_back(assets::Socket{ .name = "Cape", .joint = "hip" });
+        fixture.run(1, 0.25f);
+        CHECK(animation::attachedPose(registry, cape) == plain.pose);
+        CHECK(near(world::globalFromTransforms(registry, cape).matrix, fixture.jointInWorld(plain.pose, 0)));
+
+        // Naming a joint instead finds the first Pose that has it
+        registry.get<animation::JointAttachment>(hat).socket.clear();
+        registry.get<animation::JointAttachment>(hat).joint = "spine";
+        fixture.run(1, 0.25f);
+        CHECK(animation::attachedPose(registry, hat) == plain.pose);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(plain.pose, 1)));
+    }
+
+    TEST_CASE("JointAttachment below a holder whose instance is pending waits without warning and follows once it is placed")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto holder = registry.create("Fox");
+        registry.add<PendingInstance>(holder);
+        const auto hat = fixture.addAttachment(holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK_FALSE(animation::attachedPose(registry, hat));
+
+        // The instance is placed: the tag comes off and its entities arrive
+        registry.remove<PendingInstance>(holder);
+        const auto pose = registry.create("root");
+        registry.get<Transform>(pose).location = { 0.0f, 0.0f, 2.0f };
+        registry.add<Pose>(pose, Pose{ .skeleton = makeSkeleton() });
+        REQUIRE(registry.setParent(pose, holder));
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(animation::attachedPose(registry, hat) == pose);
+        CHECK(near(registry.get<Transform>(hat).matrix(), registry.get<Transform>(pose).matrix() * registry.get<Pose>(pose).matrices.at(1)));
+    }
+
+    TEST_CASE("Animator and JointAttachment wait for a placed instance's skeleton without warning")
+    {
+        LogCapture capture;
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto fox = fixture.addInstance("Fox", pendingSkeleton(7));
+        registry.add<Animator>(fox.holder, Animator{ .clip = makeClip({ translation("hip", { 0.0f, 0.0f, 1.0f }, { 2.0f, 0.0f, 1.0f }) }) });
+        const auto hat = fixture.addAttachment(fox.holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(2, 0.25f);
+        CHECK(capture.warnings.empty());
+
+        loadSkeleton(registry.get<Pose>(fox.pose).skeleton);
+        fixture.run(1, 0.25f);
+        CHECK(capture.warnings.empty());
+        CHECK(near(fixture.joint(fox.pose, 0).translation, { 1.5f, 0.0f, 1.0f }));
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(fox.pose, 1)));
+    }
+
+    TEST_CASE("JointAttachment reparented to another holder follows the new instance's Pose")
+    {
+        Fixture fixture;
+        auto& registry = fixture.registry();
+        const auto first = fixture.addInstance("FoxA");
+        const auto second = fixture.addInstance("FoxB");
+        registry.get<Transform>(second.holder).location = { -4.0f, 1.0f, 0.0f };
+        const auto hat = fixture.addAttachment(first.holder, "Hat", "spine");
+        fixture.world.begin();
+        fixture.run(1, 0.25f);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(first.pose, 1)));
+
+        REQUIRE(registry.setParent(hat, second.holder));
+        fixture.run(1, 0.25f);
+        CHECK(animation::attachedPose(registry, hat) == second.pose);
+        CHECK(near(world::globalFromTransforms(registry, hat).matrix, fixture.jointInWorld(second.pose, 1)));
     }
 
     TEST_CASE("Animation components register with their state fields")

@@ -1,6 +1,7 @@
 module aegis.editor.core;
 import std;
 import aegis.assets.data;
+import aegis.math;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.scripting;
@@ -871,6 +872,131 @@ auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t
             .newCullMode = cullMode,
         },
         false);
+}
+
+namespace
+{
+// The open, editable skeleton 'skeleton' a socket edit changes.
+auto editableSkeleton(const EditWorld& world, std::uint64_t skeleton) -> std::expected<const SkeletonDocument*, Error>
+{
+    const auto* document = world.skeletons ? world.skeletons->find(skeleton) : nullptr;
+    if (!document)
+        return makeError(ErrorCode::MissingSkeleton, std::format("the skeleton {:016x} is not open in the editor", skeleton));
+    if (document->removed())
+        return makeError(ErrorCode::MissingSkeleton, std::format("'{}' no longer has the skeleton {}", document->fileName(), document->key()));
+    if (!document->editable())
+        return makeError(ErrorCode::NotEditable, std::format("the sockets of '{}' are read-only: {}", document->fileName(), document->readOnlyReason()));
+    return document;
+}
+
+// The index of the socket 'socket' in 'document'.
+auto socketIndex(const SkeletonDocument& document, std::string_view socket) -> std::expected<std::size_t, Error>
+{
+    const auto& sockets = document.sockets();
+    const auto found = std::ranges::find(sockets, socket, &assets::Socket::name);
+    if (found == sockets.end())
+        return makeError(ErrorCode::MissingSocket, std::format("{} of '{}' has no socket called '{}'", document.key(), document.fileName(), socket));
+    return static_cast<std::size_t>(found - sockets.begin());
+}
+
+// Changes the socket 'socket' of the skeleton 'skeleton' with 'change' (given the socket, by reference) as one SocketEdit.
+auto changeSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, SocketChange kind,
+    const std::function<std::expected<void, Error>(std::vector<assets::Socket>& sockets, std::size_t index)>& change, bool continuous)
+    -> std::expected<void, Error>
+{
+    const auto document = editableSkeleton(world, skeleton);
+    if (!document)
+        return std::unexpected{ document.error() };
+    const auto index = socketIndex(**document, socket);
+    if (!index)
+        return std::unexpected{ index.error() };
+    auto sockets = (*document)->sockets();
+    if (auto changed = change(sockets, *index); !changed)
+        return changed;
+    return perform(world, history,
+        SocketEdit{
+            .skeleton = skeleton,
+            .file = std::string{ (*document)->fileName() },
+            .change = kind,
+            .socket = std::string{ socket },
+            .oldSockets = (*document)->sockets(),
+            .newSockets = std::move(sockets),
+        },
+        continuous);
+}
+}
+
+auto addSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view joint) -> std::expected<std::string, Error>
+{
+    const auto document = editableSkeleton(world, skeleton);
+    if (!document)
+        return std::unexpected{ document.error() };
+    auto sockets = (*document)->sockets();
+    auto name = newSocketName(sockets);
+    sockets.push_back({ .name = name, .joint = std::string{ joint } });
+    auto added = perform(world, history,
+        SocketEdit{
+            .skeleton = skeleton,
+            .file = std::string{ (*document)->fileName() },
+            .change = SocketChange::Add,
+            .socket = name,
+            .oldSockets = (*document)->sockets(),
+            .newSockets = std::move(sockets),
+        });
+    if (!added)
+        return std::unexpected{ added.error() };
+    return name;
+}
+
+auto removeSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket) -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Remove,
+        [](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets.erase(sockets.begin() + static_cast<std::ptrdiff_t>(index));
+            return {};
+        },
+        false);
+}
+
+auto renameSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view newName)
+    -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Rename,
+        [newName](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            if (auto checked = checkSocketName(sockets, newName, index); !checked)
+                return checked;
+            sockets[index].name = std::string{ newName };
+            return {};
+        },
+        false);
+}
+
+auto setSocketJoint(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view joint)
+    -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Joint,
+        [joint](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets[index].joint = std::string{ joint };
+            return {};
+        },
+        false);
+}
+
+auto setSocketOffset(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, const math::Float3& translation,
+    const math::Quat& rotation, const math::Float3& scale, bool continuous) -> std::expected<void, Error>
+{
+    return changeSocket(
+        world, history, skeleton, socket, SocketChange::Offset,
+        [&](std::vector<assets::Socket>& sockets, std::size_t index) -> std::expected<void, Error> {
+            sockets[index].translation = translation;
+            sockets[index].rotation = rotation;
+            sockets[index].scale = scale;
+            return {};
+        },
+        continuous);
 }
 
 auto editField(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type, std::optional<std::size_t> scriptIndex, std::string_view field, const reflect::Value& value, bool continuous)

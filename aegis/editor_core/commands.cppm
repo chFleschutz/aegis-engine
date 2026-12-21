@@ -1,6 +1,7 @@
 export module aegis.editor.core:commands;
 import std;
 import aegis.assets.data;
+import aegis.math;
 import aegis.reflect;
 import aegis.rhi.types;
 import aegis.serialize;
@@ -100,6 +101,37 @@ auto editMaterial(const EditWorld& world, UndoStack& history, std::uint64_t mate
 /// @return MissingMaterial if the file is not open, or why the loaded material refused it (nothing changed then)
 auto editMaterialModes(const EditWorld& world, UndoStack& history, std::uint64_t material, assets::AlphaMode alphaMode,
     rhi::CullMode cullMode) -> std::expected<void, Error>;
+
+/// @brief Adds a socket on the joint 'joint' to the skeleton 'skeleton' (open in EditWorld::skeletons), with no offset and
+///        named by newSocketName, after its sockets, and shows it in the loaded skeleton (EditWorld::applySockets).
+/// @return The new socket's name; MissingSkeleton if the skeleton is not open or a reimport removed it, NotEditable if
+///         its sockets are read-only (SkeletonDocument::editable), or why the loaded skeleton refused it (nothing
+///         changed then)
+[[nodiscard]] auto addSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view joint)
+    -> std::expected<std::string, Error>;
+
+/// @brief Removes the socket 'socket' from the skeleton 'skeleton' (open in EditWorld::skeletons).
+/// @return MissingSocket for a name the skeleton has no socket of, or the errors of addSocket
+auto removeSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket) -> std::expected<void, Error>;
+
+/// @brief Renames the socket 'socket' of the skeleton 'skeleton' (open in EditWorld::skeletons) to 'newName'.
+/// @return InvalidName for an empty name or one another socket of the skeleton has (checkSocketName), or the errors of
+///         removeSocket
+auto renameSocket(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view newName)
+    -> std::expected<void, Error>;
+
+/// @brief Puts the socket 'socket' of the skeleton 'skeleton' (open in EditWorld::skeletons) on the joint 'joint', keeping
+///        its offset.
+/// @return The errors of removeSocket
+auto setSocketJoint(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, std::string_view joint)
+    -> std::expected<void, Error>;
+
+/// @brief Gives the socket 'socket' of the skeleton 'skeleton' (open in EditWorld::skeletons) the offset from its joint
+///        'translation', 'rotation' and 'scale'. With 'continuous' (a drag) the next offset edit of the same socket
+///        extends this one, so the drag is one undo entry.
+/// @return The errors of removeSocket
+auto setSocketOffset(const EditWorld& world, UndoStack& history, std::uint64_t skeleton, std::string_view socket, const math::Float3& translation,
+    const math::Quat& rotation, const math::Float3& scale, bool continuous = false) -> std::expected<void, Error>;
 
 /// @brief Gives the field 'field' of each of 'controls' (of the UI document 'document', open in EditWorld::uiDocuments)
 ///        'value', through the setter of the control's own registered type (ControlFieldEdit). Of several controls, only

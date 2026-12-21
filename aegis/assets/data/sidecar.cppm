@@ -2,6 +2,7 @@ export module aegis.assets.data:sidecar;
 import std;
 import :asset_id;
 import :error;
+import :skeleton;
 
 export namespace aegis::assets
 {
@@ -37,6 +38,11 @@ struct Sidecar
     /// @brief The settings of the parts in subAssets that have any, by key. In the file a part's entry is its ID, or
     ///        `{ "id", "settings" }` for a part listed here; only the settings that differ from the defaults are written.
     std::map<std::string, ImportSettings> partSettings;
+    /// @brief The sockets of the skeleton parts in subAssets that have any, by key, in the order kept. In the file a
+    ///        skeleton part's entry is then `{ "id", "sockets": [ { "name", "joint", "translation", "rotation", "scale" } ] }`
+    ///        (with "settings" too when it has some), offsets that are the identity left out. Read at load
+    ///        (AssetLibrary's skeleton loader), not at import, so a reimport keeps them and an edit needs none.
+    std::map<std::string, std::vector<Socket>> partSockets;
 
     /// @brief The ID of the part 'key': the table's entry, else derived (deriveSubAssetId) from 'id' and
     ///        recorded. A recorded ID is never recomputed, so older random IDs stay as they are.
@@ -56,8 +62,9 @@ struct Sidecar
 [[nodiscard]] auto sidecarPath(const std::filesystem::path& source) -> std::filesystem::path;
 
 /// @brief Parses a sidecar (JSON; comments allowed). IDs must be 16 lowercase hex digits and the file's own
-///        ID must be set.
-/// @return ErrorCode::DecodeFailed for malformed JSON, ErrorCode::InvalidData for a bad or missing ID.
+///        ID must be set. Of a socket name repeated within a part, the first is kept, with a warning.
+/// @return ErrorCode::DecodeFailed for malformed JSON or a socket offset that is not an array of 3 (a rotation: 4)
+///         numbers, ErrorCode::InvalidData for a bad or missing ID.
 [[nodiscard]] auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>;
 
 /// @brief The sidecar as pretty-printed JSON with a fixed key order and sorted sub-asset table.

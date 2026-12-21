@@ -5,7 +5,8 @@
 #       PROJECT <dir>           # the game's project folder, its data
 #       [SCENES <path> ...]     # scene files of the project to run as device tests (--scene)
 #       [EDITOR_SELECT <name>]  # an entity of the first scene the editor test selects (--editor-select)
-#       [EDITOR_UI <scene> <document> ...]) # UI documents the editor edits in UI mode on that scene's canvases
+#       [EDITOR_UI <scene> <document> ...] # UI documents the editor edits in UI mode on that scene's canvases
+#       [EDITOR_SKELETON <scene> <asset id>]) # a skeleton the editor shows in its Skeleton panel on that scene
 #
 # Creates
 # - <Name>-module: the game's sources, compiled once. An OBJECT library, because a static one would let the
@@ -36,7 +37,9 @@
 # -editor-folded, and with SCENES -editor-stats and -editor-statistics, -editor-profiler and -editor-renderer, each pinning
 # that debug panel, and -editor-inspect, previewing "Main/Normal" in the Renderer panel; with SCENES -editor-default, -play, -play-stop, -full and -folded also carry the label `slow`),
 # and once per document of EDITOR_UI (game-<name>-editor-ui-<document file stem>: --scene <scene> --editor-edit-ui
-# <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
+# <document>, which fails unless a canvas of the scene shows the document and UI mode lays it out), and with
+# EDITOR_SKELETON once more (game-<name>-editor-skeleton: --scene <scene> --editor-edit-skeleton <asset id>, which fails
+# unless the Skeleton panel shows the skeleton with its joints). A missing asset only logs a warning and renders a fallback, so that warning fails the test too.
 # The game's smoke test (game-<name>, or with SCENES game-<name>-<first scene>) and game-<name>-editor-default save
 # their last frame to <build>/screenshots/<test>.png; in a Debug build each has a golden test, <test>-golden, when the
 # engine has its reference image (tests/device/golden/game-<name>.png, game-<name>-editor.png; tests/README.md,
@@ -312,13 +315,26 @@ function(_aegis_install_game name)
 endfunction()
 
 function(aegis_add_game name)
-    cmake_parse_arguments(G "" "PROJECT;EDITOR_SELECT" "SOURCES;SCENES;EDITOR_UI" ${ARGN})
+    cmake_parse_arguments(
+        G
+        ""
+        "PROJECT;EDITOR_SELECT"
+        "SOURCES;SCENES;EDITOR_UI;EDITOR_SKELETON"
+        ${ARGN}
+    )
     if(NOT G_SOURCES OR NOT G_PROJECT)
         message(FATAL_ERROR "aegis_add_game(${name}) needs SOURCES and PROJECT")
     endif()
     list(LENGTH G_EDITOR_UI editor_ui_count)
     if(editor_ui_count EQUAL 1)
         message(FATAL_ERROR "aegis_add_game(${name}): EDITOR_UI needs a scene, then UI documents")
+    endif()
+    list(LENGTH G_EDITOR_SKELETON editor_skeleton_count)
+    if(G_EDITOR_SKELETON AND NOT editor_skeleton_count EQUAL 2)
+        message(
+            FATAL_ERROR
+            "aegis_add_game(${name}): EDITOR_SKELETON needs a scene, then a skeleton's asset ID"
+        )
     endif()
     cmake_path(ABSOLUTE_PATH G_PROJECT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
     # Relative to this file, so a project that add_subdirectory()s the engine can call it too.
@@ -658,6 +674,28 @@ function(aegis_add_game name)
                         FAIL_REGULAR_EXPRESSION "Failed to load;Editor UI check failed"
                 )
             endforeach()
+        endif()
+        # The Skeleton panel, a floating window --editor-panels all leaves closed: it opens on the first frame with the
+        # skeleton's sockets and joints once its model has loaded. Not `slow`, like the UI mode runs.
+        if(G_EDITOR_SKELETON)
+            list(GET G_EDITOR_SKELETON 0 skeleton_scene)
+            list(GET G_EDITOR_SKELETON 1 skeleton_id)
+            set(skeleton_test game-${lowered}-editor-skeleton)
+            add_test(
+                NAME ${skeleton_test}
+                COMMAND
+                    ${name}-Editor --headless --frames 60 --width 1280 --height 720 --scene
+                    ${skeleton_scene} --editor-edit-skeleton ${skeleton_id} --screenshot
+                    "${PROJECT_BINARY_DIR}/screenshots/${skeleton_test}.png"
+            )
+            set_tests_properties(
+                ${skeleton_test}
+                PROPERTIES
+                    LABELS "device;game;editor"
+                    RESOURCE_LOCK gpu
+                    TIMEOUT 300
+                    FAIL_REGULAR_EXPRESSION "Failed to load;Editor skeleton check failed"
+            )
         endif()
     endif()
 endfunction()
