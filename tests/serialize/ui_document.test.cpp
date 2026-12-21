@@ -258,6 +258,224 @@ TEST_SUITE("serialize::ui_document")
         CHECK(loadedBar->focusMode() == FocusMode::None);
     }
 
+    TEST_CASE("round-trips a document holding a ScrollContainer")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& scroll = tree.root().emplaceChild<aegis::ui::ScrollContainer>();
+        scroll.setName("List");
+        scroll.setId(ControlId{ 2 });
+        scroll.setHorizontalScrollMode(aegis::ui::ScrollMode::Disabled);
+        scroll.setVerticalScrollMode(aegis::ui::ScrollMode::ShowAlways);
+        scroll.setFollowFocus(false);
+        auto& items = scroll.emplaceChild<Column>();
+        items.setName("Items");
+        items.setId(ControlId{ 3 });
+        scroll.setScrollOffset({ 0.0f, 40.0f });
+        tree.layout({ 800.0f, 600.0f });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xbb);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("horizontalScrollMode": "Disabled")"));
+        CHECK(text.contains(R"("verticalScrollMode": "ShowAlways")"));
+        CHECK(text.contains(R"("followFocus": false)"));
+        // The scroll offset is run-time state: no field
+        CHECK_FALSE(text.contains("scrollOffset"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedScroll = loaded->find<aegis::ui::ScrollContainer>("List");
+        REQUIRE(loadedScroll != nullptr);
+        CHECK(loadedScroll->horizontalScrollMode() == aegis::ui::ScrollMode::Disabled);
+        CHECK(loadedScroll->verticalScrollMode() == aegis::ui::ScrollMode::ShowAlways);
+        CHECK_FALSE(loadedScroll->followFocus());
+        CHECK(loadedScroll->scrollOffset() == aegis::math::Float2{});
+        CHECK(loadedScroll->clipChildren());
+        CHECK(loadedScroll->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        // Its bars are no controls: the one child is the Column
+        REQUIRE(loadedScroll->children().size() == 1);
+        CHECK(loaded->find<Column>("List/Items") == loadedScroll->children()[0].get());
+    }
+
+    TEST_CASE("round-trips a document holding a Popup, closed")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& popup = tree.root().emplaceChild<aegis::ui::Popup>();
+        popup.setName("Choices");
+        popup.setId(ControlId{ 2 });
+        popup.setCustomMinimumSize({ 120.0f, 80.0f });
+        auto& items = popup.emplaceChild<Column>();
+        items.setName("Items");
+        items.setId(ControlId{ 3 });
+        // Whether it is open is run-time state: an open one saves as a closed one
+        popup.open(aegis::ui::Rect{ .position = { 10.0f, 10.0f }, .size = { 100.0f, 20.0f } });
+        tree.layout({ 800.0f, 600.0f });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xcc);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("type": "Popup")"));
+        CHECK_FALSE(text.contains("open"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedPopup = loaded->find<aegis::ui::Popup>("Choices");
+        REQUIRE(loadedPopup != nullptr);
+        CHECK_FALSE(loadedPopup->isOpen());
+        CHECK(loadedPopup->customMinimumSize() == aegis::math::Float2{ 120.0f, 80.0f });
+        CHECK(loadedPopup->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        CHECK(loaded->find<Column>("Choices/Items") != nullptr);
+    }
+
+    TEST_CASE("round-trips buttons' action modes and an OptionButton, writing no popup or list")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& play = tree.root().emplaceChild<aegis::ui::Button>("Play");
+        play.setName("Play");
+        play.setId(ControlId{ 2 });
+        play.setActionMode(aegis::ui::ActionMode::Press);
+        auto& quality = tree.root().emplaceChild<aegis::ui::OptionButton>();
+        quality.setName("Quality");
+        quality.setId(ControlId{ 3 });
+        quality.setItemsText("Low\nMedium\nHigh");
+        quality.setSelected(2);
+        quality.setActionMode(aegis::ui::ActionMode::Release);
+        // Open: its popup and list are run-time parts, saved neither open nor closed
+        tree.layout({ 800.0f, 600.0f });
+        tree.setFocus(&quality);
+        tree.handleInput({ .keysPressed = aegis::ui::InputKey::Space });
+        tree.layout({ 800.0f, 600.0f });
+        REQUIRE(quality.popup().isOpen());
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xee);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("actionMode": "Press")"));
+        CHECK(text.contains(R"("actionMode": "Release")"));
+        CHECK(text.contains(R"("items": "Low\nMedium\nHigh")"));
+        CHECK(text.contains(R"("selected": 2)"));
+        CHECK_FALSE(text.contains("Popup"));
+        CHECK_FALSE(text.contains("ItemList"));
+        CHECK(saved->root.children.size() == 2);
+        CHECK(saved->root.children[1].children.empty());
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedPlay = loaded->find<aegis::ui::Button>("Play");
+        REQUIRE(loadedPlay != nullptr);
+        CHECK(loadedPlay->actionMode() == aegis::ui::ActionMode::Press);
+        auto* loadedQuality = loaded->find<aegis::ui::OptionButton>("Quality");
+        REQUIRE(loadedQuality != nullptr);
+        CHECK(loadedQuality->actionMode() == aegis::ui::ActionMode::Release);
+        CHECK(loadedQuality->itemsText() == "Low\nMedium\nHigh");
+        CHECK(loadedQuality->selected() == 2);
+        CHECK(loadedQuality->text() == "High");
+        CHECK_FALSE(loadedQuality->popup().isOpen());
+    }
+
+    TEST_CASE("round-trips a LineEdit's fields, writing no caret or selection")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& name = tree.root().emplaceChild<aegis::ui::LineEdit>();
+        name.setName("Name");
+        name.setId(ControlId{ 2 });
+        name.setText("Ad\xC3\xA1");
+        name.setPlaceholder("Your name");
+        name.setMaxLength(12);
+        name.setEditable(false);
+        name.selectAll();
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xef);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("type": "LineEdit")"));
+        CHECK(text.contains(R"("placeholder": "Your name")"));
+        CHECK(text.contains(R"("maxLength": 12)"));
+        CHECK(text.contains(R"("editable": false)"));
+        CHECK_FALSE(text.contains("caret"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedName = loaded->find<aegis::ui::LineEdit>("Name");
+        REQUIRE(loadedName != nullptr);
+        CHECK(loadedName->text() == "Ad\xC3\xA1");
+        CHECK(loadedName->placeholder() == "Your name");
+        CHECK(loadedName->maxLength() == 12);
+        CHECK_FALSE(loadedName->editable());
+        CHECK(loadedName->caret() == 4);
+        CHECK(loadedName->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        CHECK(loadedName->focusMode() == aegis::ui::FocusMode::All);
+    }
+
+    TEST_CASE("a button whose document leaves its action mode out activates on release")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto document = parse(documentText(controlText("0000000000000002", "Play", "Button"), R"("Button": 1, "Control": 1)"), types);
+        REQUIRE(document.has_value());
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* play = loaded->find<aegis::ui::Button>("Play");
+        REQUIRE(play != nullptr);
+        CHECK(play->actionMode() == aegis::ui::ActionMode::Release);
+    }
+
+    TEST_CASE("writes no internal child of a control")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& owner = tree.root().emplaceChild<Row>();
+        owner.setName("Owner");
+        owner.setId(ControlId{ 2 });
+        auto& child = owner.emplaceChild<Control>();
+        child.setName("Child");
+        child.setId(ControlId{ 3 });
+        // An internal child of an unregistered type, with an ID used above: saving would fail if it were walked
+        auto& internal = owner.addInternalChild(std::make_unique<Unregistered>());
+        internal.setName("Part");
+        internal.setId(ControlId{ 3 });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xdd);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("name": "Child")"));
+        CHECK_FALSE(text.contains("Part"));
+        auto subtree = aegis::serialize::saveControl(owner, types);
+        REQUIRE(subtree.has_value());
+        CHECK(subtree->children.size() == 1);
+    }
+
     TEST_CASE("reads a document that leaves out fields and children")
     {
         TypeRegistry types;

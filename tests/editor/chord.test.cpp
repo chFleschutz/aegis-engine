@@ -48,6 +48,59 @@ TEST_SUITE("editor::Chord")
         CHECK_FALSE(hasModifier(Chord{ .key = Key::F }));
     }
 
+    TEST_CASE("while a game's text field has the focus in play only the play chords are the editor's")
+    {
+        const std::array<std::pair<std::string_view, Chord>, 4> edits{ {
+            { "edit.copy", Chord{ .key = Key::C, .ctrl = true } },
+            { "edit.paste", Chord{ .key = Key::V, .ctrl = true } },
+            { "edit.undo", Chord{ .key = Key::Z, .ctrl = true } },
+            { "file.save", Chord{ .key = Key::S, .ctrl = true } },
+        } };
+        for (const auto& [id, chord] : edits)
+        {
+            CAPTURE(id);
+            CHECK_FALSE(editorTakesChord(id, chord, true, true));
+        }
+        const std::array<std::pair<std::string_view, Chord>, 4> plays{ {
+            { "play.toggle", Chord{ .key = Key::P, .ctrl = true } },
+            { "play.pause", Chord{ .key = Key::P, .ctrl = true, .shift = true } },
+            { "play.step", Chord{ .key = Key::P, .ctrl = true, .alt = true } },
+            { "play.release", Chord{ .key = Key::F1, .shift = true } },
+        } };
+        for (const auto& [id, chord] : plays)
+        {
+            CAPTURE(id);
+            CHECK(editorTakesChord(id, chord, true, true));
+        }
+    }
+
+    TEST_CASE("without a game's text focus the game keeps only plain keys from the editor")
+    {
+        // Ctrl chords run beside the game, plain keys are the game's, and without the game every chord runs
+        for (const auto& [id, chord] : { std::pair{ "edit.copy", Chord{ .key = Key::C, .ctrl = true } },
+                 std::pair{ "file.save", Chord{ .key = Key::S, .ctrl = true } },
+                 std::pair{ "play.toggle", Chord{ .key = Key::P, .ctrl = true } },
+                 std::pair{ "play.release", Chord{ .key = Key::F1, .shift = true } } })
+        {
+            CAPTURE(id);
+            CHECK(editorTakesChord(id, chord, true, false));
+            CHECK(editorTakesChord(id, chord, false, false));
+        }
+        for (const auto& [id, chord] : { std::pair{ "edit.delete", Chord{ .key = Key::Delete } }, std::pair{ "edit.rename", Chord{ .key = Key::F2 } } })
+        {
+            CAPTURE(id);
+            CHECK_FALSE(editorTakesChord(id, chord, true, false));
+            CHECK(editorTakesChord(id, chord, false, false));
+        }
+    }
+
+    TEST_CASE("a canvas's text focus without the game having the keyboard changes nothing")
+    {
+        // The text focus is the play world's; while the editor keeps the keyboard every chord is its own
+        CHECK(editorTakesChord("edit.copy", Chord{ .key = Key::C, .ctrl = true }, false, true));
+        CHECK(editorTakesChord("edit.delete", Chord{ .key = Key::Delete }, false, true));
+    }
+
     TEST_CASE("a text field takes typing, Del and its own Ctrl shortcuts")
     {
         CHECK(isTextFieldChord(Chord{ .key = Key::F }));

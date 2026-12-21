@@ -62,6 +62,9 @@ auto Harness::verifyInput() -> std::expected<void, std::string>
 
     postKey(WM_KEYDOWN, 'K');
     const bool keyDown = frame()->keyDown(platform::Key::K) && m_input->state().keyPressed(platform::Key::K);
+    // GLFW's message loop translates the key message, so the key may also type its letter, in this frame
+    const std::string typedByKey{ m_input->state().text() };
+    const bool keyTyped = typedByKey.empty() || typedByKey == "k" || typedByKey == "K";
     const auto pressesAfterDown = *presses;
     const bool actionDown = actionIs(true, true, false) && m_input->state().axis("Turn") == 1.0f;
 
@@ -94,6 +97,26 @@ auto Harness::verifyInput() -> std::expected<void, std::string>
     const bool captured = !m_input->state().keyDown(platform::Key::K) && m_input->state().cursorDelta().x == 0.0;
     m_input->setCaptured(false, false);
 
+    // Typed characters, as the message loop delivers them: one, two and (as a surrogate pair) four bytes of UTF-8. A
+    // control character (Backspace's) types nothing.
+    constexpr std::string_view typedExpected{ "h\xC3\xA9\xF0\x9F\x98\x80" };
+    for (const WPARAM unit : { WPARAM{ L'h' }, WPARAM{ 0x00E9 }, WPARAM{ 0x0008 }, WPARAM{ 0xD83D }, WPARAM{ 0xDE00 } })
+        PostMessageW(hwnd, WM_CHAR, unit, 0);
+    const std::string typed{ frame()->text() };
+    // The text capture hides the text and the keys; the keyboard's hides the text too
+    postKey(WM_KEYDOWN, 'J');
+    PostMessageW(hwnd, WM_CHAR, WPARAM{ L'z' }, 0);
+    frame();
+    const std::string typedBeside{ m_input->state().text() }; // "z", with the J's letter if the loop typed one
+    m_input->setCaptured(false, false, {}, true);
+    const bool textCaptured = m_input->state().text().empty() && !m_input->state().keyDown(platform::Key::J);
+    m_input->setCaptured(true, false);
+    const bool textCapturedByKeyboard = m_input->state().text().empty();
+    m_input->setCaptured(false, false);
+    const bool textBack = m_input->state().text() == typedBeside && typedBeside.contains('z') && m_input->state().keyDown(platform::Key::J);
+    postKey(WM_KEYUP, 'J');
+    const bool textCleared = frame()->text().empty();
+
     if (!keyDown || !keyHeld || !keyUp)
         return std::unexpected{ std::format("Input: key state wrong (down {}, held {}, released {})", keyDown, keyHeld, keyUp) };
     if (pressesAfterDown != 1 || *presses != 1)
@@ -112,11 +135,18 @@ auto Harness::verifyInput() -> std::expected<void, std::string>
         return std::unexpected{ std::format("Input: scroll wrong (seen {}, cleared next frame {})", scrolled, scrollCleared) };
     if (!captured)
         return std::unexpected{ "Input: a captured state still reports input" };
+    if (!keyTyped)
+        return std::unexpected{ std::format("Input: the key K typed '{}', expected its letter or nothing", typedByKey) };
+    if (typed != typedExpected || !textCleared)
+        return std::unexpected{ std::format("Input: typed characters gave the text '{}', expected '{}' (cleared next frame {})", typed, typedExpected, textCleared) };
+    if (!textCaptured || !textCapturedByKeyboard || !textBack)
+        return std::unexpected{ std::format("Input: text capture wrong (hides text and keys {}, keyboard capture hides text {}, both back after {}, typed '{}')",
+            textCaptured, textCapturedByKeyboard, textBack, typedBeside) };
     if (!actionDown || !actionHeld || !actionUp || !actionByButton)
         return std::unexpected{ std::format("Input: input action or axis wrong (down {}, held {}, released {}, by mouse button {})",
             actionDown, actionHeld, actionUp, actionByButton) };
 
-    std::println("Input verified: InputState snapshot (keys, mouse button, cursor delta, scroll, capture), input action and axis, and key binding (press only, exact modifiers)");
+    std::println("Input verified: InputState snapshot (keys, mouse button, cursor delta, scroll, typed text, capture and text capture), input action and axis, and key binding (press only, exact modifiers)");
     return {};
 #endif
 }

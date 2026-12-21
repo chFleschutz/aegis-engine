@@ -31,7 +31,7 @@ void pickIn(const ui::Control& control, math::Float2 point, const std::optional<
         picked = control.id();
     std::optional<ui::Rect> childClip = clip;
     if (control.clipChildren())
-        childClip = clip ? intersect(*clip, control.rect()) : control.rect();
+        childClip = clip ? intersect(*clip, control.childClip()) : control.childClip();
     for (const auto& child : control.children())
         pickIn(*child, point, childClip, picked);
 }

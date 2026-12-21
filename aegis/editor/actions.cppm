@@ -60,8 +60,9 @@ public:
     void menuItem(std::string_view id, FrameContext& frame, std::string_view label = {}, bool checked = false);
     /// @brief Runs the action whose chord was pressed this frame. While a text box has the keyboard only the actions
     ///        marked whileTyping run: the rest leave their keys to the field (it has its own undo). While
-    ///        'gameHasKeyboard' only chords with a modifier run (hasModifier): plain keys are the game's. A deferred action
-    ///        is queued (run).
+    ///        'gameHasKeyboard' only chords with a modifier run (hasModifier): plain keys are the game's; while a canvas of
+    ///        the game also had the text focus (FrameContext::canvasTextFocus) only the play chords run, so its text field
+    ///        gets Ctrl+C, Ctrl+V and the rest (editorTakesChord). A deferred action is queued (run).
     void handleShortcuts(FrameContext& frame, bool gameHasKeyboard = false);
     /// @brief Whether the key of the last chord pressed for an action, enabled or not, is still held: the game
     ///        doesn't see it until it is released.

@@ -2,7 +2,7 @@
 // component names a UI document, the canvas system makes its control tree, and the engine lays the trees out and draws
 // them on every main view through the canvas pass. The engine also routes the game's input to the canvases of the world
 // it shows (routeCanvasInput), and the canvas system turns what the controls did into world events for scripts (the
-// ControlPressed family). aegis.ui stays free of the world; the engine joins the two.
+// ControlPressed family: CanvasEvent). aegis.ui stays free of the world; the engine joins the two.
 export module aegis.game:ui_canvas;
 
 import std;
@@ -105,8 +105,9 @@ struct ControlPressed
     std::string path;      ///< The control's control path ("Panel/Press")
 };
 
-/// @brief A control of a canvas changed its value (ui::ControlEventKind::ValueChanged): a Slider's new value, or 1 for
-///        a checked CheckBox and 0 for an unchecked one. A world event, as ControlPressed is.
+/// @brief A control of a canvas changed its value (ui::ControlEventKind::ValueChanged): a Slider's new value, 1 for a
+///        checked CheckBox and 0 for an unchecked one, or the index an ItemList or an OptionButton selected. A world
+///        event, as ControlPressed is.
 struct ControlValueChanged
 {
     world::Entity canvas;
@@ -122,8 +123,39 @@ struct CanvasCancelled
     world::Entity canvas;
 };
 
+/// @brief The text of a control of a canvas was edited (ui::ControlEventKind::TextChanged): a text field's new text.
+///        A world event, as ControlPressed is.
+struct ControlTextChanged
+{
+    world::Entity canvas;
+    ui::ControlId control;
+    std::string path;
+    std::string text; ///< The control's whole text after the edit, UTF-8
+};
+
+/// @brief The text of a control of a canvas was confirmed (ui::ControlEventKind::TextSubmitted): Enter in a text field.
+///        The field keeps the text focus, and with it the keyboard: a script that takes the text and gives the game its
+///        keys back drops the focus (`tree->setFocus(nullptr)`). A world event, as ControlPressed is.
+struct ControlTextSubmitted
+{
+    world::Entity canvas;
+    ui::ControlId control;
+    std::string path;
+    std::string text; ///< The control's whole text, UTF-8
+};
+
+/// @brief An item of a control of a canvas was activated (ui::ControlEventKind::ItemActivated): a list's item, by a
+///        double click or Enter. A world event, as ControlPressed is.
+struct ControlItemActivated
+{
+    world::Entity canvas;
+    ui::ControlId control;
+    std::string path;
+    std::int32_t index{ 0 }; ///< The item's index in its control
+};
+
 /// @brief A world event of a canvas, as routeCanvasInput returns it.
-using CanvasEvent = std::variant<ControlPressed, ControlValueChanged, CanvasCancelled>;
+using CanvasEvent = std::variant<ControlPressed, ControlValueChanged, CanvasCancelled, ControlTextChanged, ControlTextSubmitted, ControlItemActivated>;
 
 /// @brief A canvas as routeCanvasInput sees it.
 struct CanvasInputTarget
@@ -143,24 +175,37 @@ struct CanvasInputResult
     bool keyboardConsumed{ false };
     /// @brief The keys the canvases with the focus read (ui::InputResult::keysConsumed): the game doesn't see these.
     ui::InputKey keysConsumed{ ui::InputKey::None };
+    /// @brief A canvas has the text focus (ui::InputResult::textFocus): the game sees no key and no typed text, and
+    ///        keeps the gamepad.
+    bool textFocus{ false };
     /// @brief The world events of what the controls did, the top canvas's first, each canvas's in the order it happened.
     std::vector<CanvasEvent> events;
+    /// @brief Text a control handed to the clipboard (ui::InputResult::clipboard), the topmost canvas's when several
+    ///        did in one frame; none when none did. The engine writes it to the clipboard.
+    std::optional<std::string> clipboard;
 };
+
+/// @brief The part of 'frame' a canvas gets below the canvases that consumed 'above' (routeCanvasInput, before the
+///        cursor is put into the canvas's pixels). Once one took the pointer: no cursor, no buttons and no wheel. Once
+///        one took the whole keyboard or has the text focus: no keys, no Shift, no typed text and no paste. Otherwise
+///        the keys without those the canvases above read, and no Shift once one of them reads Tab.
+[[nodiscard]] auto canvasFrameBelow(ui::InputFrame frame, const CanvasInputResult& above) -> ui::InputFrame;
 
 /// @brief Feeds one frame of input to the visible canvases of 'canvases' (in any order), from the top down: by sort
 ///        order, then entity, the reverse of the order they draw in. 'frame' has its cursor in the pixels of the view
 ///        that shows the game, of 'viewSize' pixels; each tree gets it in its own pixels, scaled by its root's size at
 ///        the last layout, which the engine makes the game view's (canvasLayoutOrder); none for a tree not laid out
 ///        yet, or a cursor outside the tree. The first canvas that takes the pointer takes it from the canvases below
-///        it, which get no cursor and no buttons; the first that takes the whole keyboard takes the keys from them, and
-///        one with the focus the keys it reads (the others still reach them). A hidden canvas takes nothing and gets
-///        nothing.
-/// @return What they consumed, and their events, each control's with its control path.
+///        it, which get no cursor, no buttons and no wheel; the first that takes the whole keyboard or has the text
+///        focus takes the keys, the typed text and the paste from them, and one with the focus the keys it reads (the
+///        others still reach them). A hidden canvas takes nothing and gets nothing.
+/// @return What they consumed, their events, each control's with its control path, and the text for the clipboard.
 [[nodiscard]] auto routeCanvasInput(std::span<const CanvasInputTarget> canvases, const ui::InputFrame& frame, math::Float2 viewSize)
     -> CanvasInputResult;
 
 /// @brief The control path of 'control' (ui::ControlTree::find takes it): the names of the control and its ancestors
-///        below the root, joined by '/'; empty for the root.
+///        below the root, joined by '/'; empty for the root, and for an internal child or a control below one
+///        (ui::Control::internalChildren), which have none.
 [[nodiscard]] auto controlPath(const ui::Control& control) -> std::string;
 
 /// @brief The game's input for one world's canvases this frame, and what they consumed. The engine fills it before the
@@ -176,11 +221,12 @@ struct CanvasInput
     ui::InputFrame frame;
     /// @brief That view's size in pixels.
     math::Float2 viewSize;
-    /// @brief What the canvases consumed when they last took input (its events stay empty); the engine clears it in a
-    ///        frame in which no canvas takes input.
+    /// @brief What the canvases consumed when they last took input (its events stay empty, and its clipboard text is
+    ///        the engine's to take in 'routed'); the engine clears it in a frame in which no canvas takes input.
     CanvasInputResult consumed;
     /// @brief Called by the canvas system once it routed the frame and set 'consumed', before the scripts of its world
-    ///        update, so they don't see this frame's input that a canvas took; empty for none.
+    ///        update, so they don't see this frame's input that a canvas took, and the clipboard gets what a control
+    ///        copied; empty for none.
     std::function<void()> routed;
 };
 

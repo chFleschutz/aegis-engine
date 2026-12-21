@@ -171,6 +171,37 @@ TEST_SUITE("ui::Theme lookup")
         CHECK(font.get() != nullptr);
     }
 
+    TEST_CASE("looks a named theme type up through the control's overrides, nearest theme and the default theme")
+    {
+        Fixture f;
+        // A plain Control has no properties of its own type; by name it reads the Label entry of its nearest theme
+        CHECK_FALSE(f.parent.themeColor("fontColor"));
+        CHECK(f.parent.themeColor("fontColor", ControlState::Normal, "Label") == red);
+        CHECK(f.parent.themeColor("fontColor", ControlState::Hover, "Label") == yellow);
+        CHECK(f.parent.themeConstant("fromType", ControlState::Normal, "Label") == 1.0f);
+
+        // What that theme's entry lacks comes from the same entry of the default theme
+        const auto& defaults = ControlTree::defaultTheme().find("Label")->properties[ControlState::Normal];
+        CHECK(f.parent.themeColor("fontOutlineColor", ControlState::Normal, "Label") == defaults.colors.at("fontOutlineColor"));
+        CHECK(f.parent.themeFontSize(ControlState::Normal, "Label") == defaults.fontSize);
+        CHECK(f.parent.themeFont(ControlState::Normal, "Label").get() == ControlTree::defaultFont().get());
+        const StyleBox* panel = f.parent.themeStyleBox("panel", ControlState::Normal, "Box");
+        REQUIRE(panel != nullptr);
+        CHECK(*panel == ControlTree::defaultTheme().find("Box")->properties[ControlState::Normal].styleBoxes.at("panel"));
+
+        // Only the named entry is asked: not the control's theme variation, its own type or the entry's base
+        f.label.setThemeVariation("Title");
+        CHECK(f.label.themeColor("fontColor") == green);
+        CHECK(f.label.themeColor("fontColor", ControlState::Normal, "Label") == red);
+        CHECK(f.label.themeColor("fontColor", ControlState::Normal, "Heading") == blue);
+        CHECK_FALSE(f.label.themeConstant("fromBase", ControlState::Normal, "Title"));
+        CHECK_FALSE(f.label.themeColor("fontColor", ControlState::Normal, "NoSuchType"));
+
+        // The control's own overrides come first, whatever the type
+        f.parent.themeOverrides()[ControlState::Normal].colors["fontColor"] = white;
+        CHECK(f.parent.themeColor("fontColor", ControlState::Normal, "Label") == white);
+    }
+
     TEST_CASE("finds style boxes and their content margins")
     {
         ControlTree tree;

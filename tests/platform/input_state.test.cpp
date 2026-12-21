@@ -272,6 +272,127 @@ TEST_SUITE("platform::InputState")
         CHECK(state.keyRepeated(Key::Space));
     }
 
+    TEST_CASE("typed characters become the frame's text as UTF-8 until the next frame")
+    {
+        InputState state;
+        CHECK(state.text().empty());
+        state.beginFrame();
+        // One, two, three and four bytes: a, e acute, the euro sign and an emoji
+        for (const char32_t codepoint : { U'a', U'\u00E9', U'\u20AC', U'\U0001F600' })
+            state.apply(CharEvent{ codepoint });
+        CHECK(state.text() == "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+
+        // A key types nothing by itself: the platform sends the character beside it
+        state.apply(down(Key::B));
+        CHECK(state.text() == "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+
+        state.beginFrame();
+        CHECK(state.text().empty());
+        state.apply(CharEvent{ U'z' });
+        CHECK(state.text() == "z");
+    }
+
+    TEST_CASE("a code point that is no Unicode scalar value types nothing")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(CharEvent{ static_cast<char32_t>(0xD800) }); // A lone surrogate
+        state.apply(CharEvent{ static_cast<char32_t>(0xDFFF) });
+        state.apply(CharEvent{ static_cast<char32_t>(0x110000) }); // Past the last code point
+        CHECK(state.text().empty());
+        state.apply(CharEvent{ U'\uD7FF' });
+        state.apply(CharEvent{ U'\uE000' });
+        state.apply(CharEvent{ U'\U0010FFFF' });
+        CHECK(state.text() == "\xED\x9F\xBF\xEE\x80\x80\xF4\x8F\xBF\xBF");
+    }
+
+    TEST_CASE("reports no typed text while the keyboard or the text is captured")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(CharEvent{ U'q' });
+
+        state.setCaptured(true, false);
+        CHECK(state.text().empty());
+        state.setCaptured(false, false, {}, true);
+        CHECK(state.textCaptured());
+        CHECK(state.text().empty());
+        // The mouse's capture and a single key's leave the text
+        const std::array captured{ Key::Q };
+        state.setCaptured(false, true, captured);
+        CHECK_FALSE(state.textCaptured());
+        CHECK(state.text() == "q");
+        state.setCaptured(false, false);
+        CHECK(state.text() == "q"); // Still this frame's underneath
+    }
+
+    TEST_CASE("the text capture hides every key and leaves the gamepad readable")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
+        REQUIRE(map.addAxis("Move", { AxisPair{ Key::A, Key::D }, GamepadAxis::LeftX }));
+        InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        state.apply(down(Key::Space, Modifiers::Shift));
+        state.apply(down(Key::D));
+        state.apply(repeat(Key::D));
+        GamepadEvent gamepad{ .connected = true };
+        gamepad.buttons[static_cast<std::size_t>(GamepadButton::B)] = true;
+        gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftY)] = -0.75f;
+        state.apply(gamepad);
+        state.setCaptured(false, false, {}, true);
+
+        CHECK_FALSE(state.keyboardCaptured());
+        CHECK(state.keyCaptured(Key::Space));
+        CHECK(state.keyCaptured(Key::F5)); // Every key, not a list
+        CHECK_FALSE(state.keyDown(Key::Space));
+        CHECK_FALSE(state.keyPressed(Key::Space));
+        CHECK_FALSE(state.keyDown(Key::D));
+        CHECK_FALSE(state.keyRepeated(Key::D));
+        CHECK(state.modifiers() == Modifiers::None);
+        // The keys' halves of the map read as up, and the gamepad's don't
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK(state.axis("Move") == 0.0f);
+        CHECK(state.gamepadDown(GamepadButton::B));
+        CHECK(state.gamepadPressed(GamepadButton::B));
+        CHECK(state.gamepadAxis(GamepadAxis::LeftY) == -0.75f);
+
+        state.beginFrame();
+        gamepad.buttons[static_cast<std::size_t>(GamepadButton::A)] = true;
+        gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = 1.0f;
+        state.apply(gamepad);
+        state.setCaptured(false, false, {}, true);
+        CHECK(state.action("Jump").pressed());
+        CHECK(state.axis("Move") == 1.0f);
+
+        // The whole keyboard's capture still takes the gamepad with it
+        state.setCaptured(true, false, {}, true);
+        CHECK_FALSE(state.gamepadDown(GamepadButton::B));
+        CHECK_FALSE(state.action("Jump").down());
+
+        state.setCaptured(false, false);
+        CHECK(state.keyDown(Key::Space)); // Still held underneath
+        CHECK(state.keyDown(Key::D));
+    }
+
+    TEST_CASE("the cursor has no position until one is placed or moved to")
+    {
+        InputState placed;
+        CHECK_FALSE(placed.hasCursor());
+        placed.placeCursor({ 4.0, 5.0 });
+        CHECK(placed.hasCursor());
+
+        InputState moved;
+        moved.beginFrame();
+        moved.apply(down(Key::W));
+        CHECK_FALSE(moved.hasCursor());
+        moved.apply(moveTo(1.0, 2.0));
+        CHECK(moved.hasCursor());
+        moved.beginFrame();
+        CHECK(moved.hasCursor()); // It stays where it was
+    }
+
     TEST_CASE("reports no mouse input while the mouse is captured but keeps the cursor position")
     {
         InputState state;

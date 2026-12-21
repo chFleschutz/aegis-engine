@@ -9,10 +9,18 @@ import :theme;
 
 export namespace aegis::ui
 {
-// The base of the controls a press activates (Button, CheckBox): an abstract control with one line of text. It is
-// activated when the primary button goes down and up on it, or by Enter or Space while it has the focus; a press
-// dragged off it is released over it to count. It starts with focus mode All and mouse filter Stop. It is not
-// registered, so a UI document can't hold one, and its theme type is its derived control's.
+// When the pointer activates a button (Godot's BaseButton.action_mode).
+enum class ActionMode : std::uint8_t
+{
+    Press,   // The primary button going down on it
+    Release, // The primary button going up over it, after a press on it
+};
+
+// The base of the controls a press activates (Button, CheckBox, OptionButton): an abstract control with one line of
+// text. The pointer activates it by its action mode: with Release (the default) when the primary button goes down and up
+// on it, a press dragged off it counting when it is released over it; with Press when the button goes down on it, and
+// not again at the release. Enter or Space activate it while it has the focus. It starts with focus mode All and mouse
+// filter Stop. It is not registered, so a UI document can't hold one, and its theme type is its derived control's.
 class BaseButton : public Control
 {
 public:
@@ -20,25 +28,34 @@ public:
     [[nodiscard]] auto text() const -> const std::string& { return m_text; }
     void setText(std::string text) { m_text = std::move(text); }
 
+    [[nodiscard]] auto actionMode() const -> ActionMode { return m_actionMode; }
+    void setActionMode(ActionMode mode) { m_actionMode = mode; }
+
+    // Enter and Space
+    [[nodiscard]] auto keysRead() const -> InputKey override { return InputKey::Enter | InputKey::Space; }
+
 protected:
     BaseButton();
     explicit BaseButton(std::string text);
 
-    void pointerReleased(bool over, std::vector<ControlEvent>& events) override;
-    void keyPressed(InputKey key, std::vector<ControlEvent>& events) override;
+    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response) override;
+    void pointerReleased(bool over, InputResponse& response) override;
+    void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override;
 
-    // What a press does: a Button emits Pressed, a CheckBox toggles.
-    virtual void activate(std::vector<ControlEvent>& events) = 0;
+    // What a press does: a Button emits Pressed, a CheckBox toggles, an OptionButton opens its list.
+    virtual void activate(InputResponse& response) = 0;
 
     // The style box for the control's state (normal, hover, pressed or disabled; focus is drawn on top); null for none.
     [[nodiscard]] auto stateStyleBox() const -> const StyleBox*;
-    // Draws `text` in `area` (pixels), aligned to its start or middle, in the theme's font and font color.
-    void drawText(DrawList& list, const Rect& area, bool centered) const;
+    // Draws the text in `area` (pixels), aligned to its start or middle, in the theme's font and font color; with
+    // `ellipsis`, cut to the area's width with "…".
+    void drawText(DrawList& list, const Rect& area, bool centered, bool ellipsis = false) const;
     // The size of the text in UI units with the theme's font; zero without one.
     [[nodiscard]] auto textSize() const -> math::Float2;
 
 private:
     std::string m_text;
+    ActionMode m_actionMode{ ActionMode::Release };
     // The text as drawText and textSize last laid it out, made again when the text, the font, its size or the area
     // changes
     mutable TextLayoutCache m_drawnText;
@@ -63,7 +80,7 @@ public:
 protected:
     // The text's size, inside the `normal` style box's content margins
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void activate(std::vector<ControlEvent>& events) override;
+    void activate(InputResponse& response) override;
 };
 
 // A check box with text: a press flips whether it is checked and emits ValueChanged (1 checked, 0 not). It draws its
@@ -86,7 +103,7 @@ public:
 
 protected:
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void activate(std::vector<ControlEvent>& events) override;
+    void activate(InputResponse& response) override;
 
 private:
     // The check square's side and the gap after it, in UI units
@@ -124,14 +141,16 @@ public:
     [[nodiscard]] auto ratio() const -> float;
 
     [[nodiscard]] auto themeType() const -> std::string_view override { return "Slider"; }
+    // Left and Right
+    [[nodiscard]] auto keysRead() const -> InputKey override { return InputKey::Left | InputKey::Right; }
     void draw(DrawList& list) const override;
 
 protected:
     // The grabber's size high and two grabbers wide
     [[nodiscard]] auto contentMinimumSize() const -> math::Float2 override;
-    void pointerPressed(math::Float2 position, std::vector<ControlEvent>& events) override;
-    void pointerDragged(math::Float2 position, std::vector<ControlEvent>& events) override;
-    void keyPressed(InputKey key, std::vector<ControlEvent>& events) override;
+    void pointerPressed(math::Float2 position, std::uint32_t clicks, InputModifiers modifiers, InputResponse& response) override;
+    void pointerDragged(math::Float2 position, InputResponse& response) override;
+    void keyPressed(InputKey key, InputModifiers modifiers, InputResponse& response) override;
     // Keeps the layout's scale, which turns the grabber's size into pixels for input
     void placeChildren(float scale) override;
 
@@ -142,7 +161,7 @@ private:
     [[nodiscard]] auto grabberX() const -> float;
     [[nodiscard]] auto valueAt(float x) const -> float;
     // Snaps and clamps `value`, stores it, and emits ValueChanged when it changed
-    void change(float value, std::vector<ControlEvent>& events);
+    void change(float value, InputResponse& response);
 
     float m_value{ 0.0f };
     float m_minimum{ 0.0f };

@@ -87,6 +87,13 @@ struct Tree
     auto control(std::uint64_t id) -> Control& { return *tree.find(ControlId{ id }); }
 };
 
+// A control that cuts its children to its top half
+class TopHalf : public Control
+{
+public:
+    [[nodiscard]] auto childClip() const -> Rect override { return { .position = rect().position, .size = { rect().size.x, rect().size.y * 0.5f } }; }
+};
+
 constexpr std::uint64_t hud{ 0x4f1a9c0e7b2d5836 };
 constexpr ControlId score{ 3 };
 constexpr ControlId best{ 4 };
@@ -169,6 +176,22 @@ TEST_SUITE("editor::pickControl")
         CHECK(pickControl(t.tree, Float2{ 600.0f, 250.0f }) == ControlId{ 1 }); // Outside the panel that clips it
         t.control(2).setClipChildren(false);
         CHECK(pickControl(t.tree, Float2{ 600.0f, 250.0f }) == ControlId{ 4 });
+    }
+
+    TEST_CASE("leaves out the part of a child outside its parent's child clip")
+    {
+        ControlTree tree;
+        tree.root().setId(ControlId{ 1 });
+        auto& half = add<TopHalf>(tree.root(), 2, { 100.0f, 100.0f, 300.0f, 300.0f });
+        half.setClipChildren(true);
+        add(half, 3, { 0.0f, 0.0f, 200.0f, 200.0f });
+        tree.layout({ 1920.0f, 1080.0f });
+
+        CHECK(pickControl(tree, Float2{ 150.0f, 150.0f }) == ControlId{ 3 });
+        // In the parent's rectangle and the child's, below the clip: the parent itself
+        CHECK(pickControl(tree, Float2{ 150.0f, 250.0f }) == ControlId{ 2 });
+        half.setClipChildren(false);
+        CHECK(pickControl(tree, Float2{ 150.0f, 250.0f }) == ControlId{ 3 });
     }
 
     TEST_CASE("ignores mouse filters and the disabled state")

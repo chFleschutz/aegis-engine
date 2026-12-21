@@ -296,6 +296,8 @@ private:
             if (!scalar)
                 return "a Slider widget needs a number field";
             return meta.min && meta.max ? std::string_view{} : "a Slider widget needs a min and a max";
+        case FieldWidget::MultilineText:
+            return kind == FieldKind::String ? std::string_view{} : "a MultilineText widget needs a String field";
         }
         return {};
     }

@@ -159,17 +159,36 @@ struct InputCapture
     bool keyboard{ false }; ///< The whole keyboard, the gamepad with it
     bool mouse{ false };
     std::vector<platform::Key> keys; ///< Single keys, beside the whole keyboard (platform::InputState::setCaptured)
+    bool text{ false };              ///< The typing: every key and the typed text, without the gamepad
 };
 
 /// @brief What the game doesn't see this frame: what the shell keeps ('shell') and what the canvases consumed when
-///        they last took input ('canvases'), the pointer as the mouse. The keys a canvas with the focus reads become
-///        their platform keys: Tab with both Shift keys, Enter with KeyPadEnter, Space, Left and Right.
+///        they last took input ('canvases'), the pointer as the mouse. A canvas with the text focus
+///        (CanvasInputResult::textFocus) captures the typing (InputCapture::text). Otherwise the keys a canvas with the
+///        focus reads become their platform keys: Tab with both Shift keys, Enter with KeyPadEnter, Space, the arrows,
+///        Home, End, PageUp, PageDown, Backspace and Delete, and for a command (ui::InputKey::SelectAll, Copy, Cut) its
+///        letter key (A, C, X) with both Control keys.
 [[nodiscard]] auto withCanvasCapture(InputCapture shell, const CanvasInputResult& canvases) -> InputCapture;
 
-/// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor'. Tab, Left and Right
-///        count as pressed when they went down or repeated this frame, so holding them keeps moving the focus or a
-///        Slider; Enter, Space and Escape only when they went down.
-[[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor) -> ui::InputFrame;
+/// @brief The canvases' input of a frame from the platform's 'state', with the pointer at 'cursor' and the engine's
+///        clock at 'time' (seconds, ui::InputFrame::time), with the wheel's turn and the typed text. Tab, the arrows,
+///        PageUp, PageDown, Backspace and Delete count as pressed when they went down or repeated this frame, so
+///        holding them keeps moving the focus or a Slider; Enter, Space, Escape, Home and End only when they went down.
+///        A, C and X going down with a Control key held and no Alt key (AltGr is Control with Alt on Windows, and types
+///        a character) are the commands SelectAll, Copy and Cut; V going down so sets the paste to what 'clipboard'
+///        returns, which is called then only (none without one). The letters are the keys at their US positions, not
+///        the layout's.
+[[nodiscard]] auto canvasInputFrame(const platform::InputState& state, std::optional<math::Float2> cursor, double time, const std::function<std::string()>& clipboard = {})
+    -> ui::InputFrame;
+
+/// @brief A frame given through Engine::feedCanvasInput as the canvases take it: at the engine's 'time', as a frame from
+///        the platform is, whatever the frame's own.
+[[nodiscard]] auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame;
+
+/// @brief The cursor of a headless run: the headless input's ('state', what checks apply events to), taken as pixels of
+///        the offscreen target of 'extent' (there is no window to convert screen coordinates); none until a cursor is
+///        placed (platform::InputState::hasCursor) and while it is outside the target.
+[[nodiscard]] auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>;
 
 /// @brief The order the engine lays each canvas's tree out on the main views of 'views': the indices of views() of kind
 ///        Main in the plan's order, with the one named 'gameView' last. A canvas keeps one tree, so the rectangles it
@@ -407,6 +426,10 @@ struct FrameContext
     const renderer::Renderer& renderer;
     /// @brief The time since the last frame, which the UI runs by; each world updates by its own (World::clock).
     float deltaSeconds;
+    /// @brief Whether a canvas of the shown world had the text focus (ui::InputResult::textFocus) when the canvases took
+    ///        the last frame's input: the shell runs before this frame's canvases. False when they took none then. A
+    ///        shell that runs shortcuts beside a playing game leaves the typing to the game's text field while it is set.
+    bool canvasTextFocus;
     /// @brief This frame's reply, at the defaults until the shell fills it; update and render write into it.
     ShellReply& reply;
 
@@ -676,13 +699,16 @@ public:
     ///        sizes its first views by it (Shell::onStartup).
     [[nodiscard]] auto targetExtent() const -> rhi::Extent2D;
 
-    /// @brief The cursor in the window's pixels, as of this frame's input; none headless, while the cursor is disabled
-    ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window.
+    /// @brief The cursor in the window's pixels, as of this frame's input; none while the cursor is disabled
+    ///        (platform::CursorMode::Disabled, a game's camera control) and while it is outside the window. Headless,
+    ///        the headless input's cursor in the offscreen target's pixels, once a check placed one (headlessCursor).
     [[nodiscard]] auto windowCursor() const -> std::optional<math::Float2>;
 
     /// @brief Replaces this frame's canvas input from the platform with 'frame', its cursor in the pixels of the view
     ///        that shows the game (ShellReply::gameCursor's): what a headless check clicks and types with. At the safe
-    ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it.
+    ///        point (Shell::onFrame), for this frame alone; the shown world must update in Play mode to take it. Its
+    ///        time is the engine's, as a platform frame's (fedCanvasFrame): presses on one control fewer than 0.4 s
+    ///        apart, 24 headless frames, count on as a double click.
     void feedCanvasInput(const ui::InputFrame& frame) { m_canvasFeed = frame; }
 
     /// @brief Ends run() after this frame, without asking the shell (Shell::canClose).
@@ -717,8 +743,9 @@ public:
 
     /// @brief The input every world's scripts read when headless: the project's input map, and nothing down until a
     ///        check applies events to it (beginFrame, then apply, at the safe point before the worlds update). The
-    ///        canvases take their input from it too, with no cursor, and keep what they consume from the scripts as
-    ///        with a window. Null with a window, whose input comes from the platform.
+    ///        canvases take their input from it too (with a cursor once the check places one, windowCursor), and keep
+    ///        what they consume from the scripts as with a window. Null with a window, whose input comes from the
+    ///        platform.
     [[nodiscard]] auto headlessInput() -> platform::InputState* { return headless() ? &m_platform->headlessInput : nullptr; }
 
 private:
@@ -733,6 +760,7 @@ private:
         std::unique_ptr<platform::Window> window;
         std::unique_ptr<platform::Input> input; // After the window, whose callbacks it installs
         platform::InputState headlessInput;     // The input map, and what checks apply
+        std::string headlessClipboard;          // The clipboard of a headless run: what a canvas copied, for a later paste
         std::unique_ptr<audio::AudioEngine> audio;
     };
 
@@ -805,9 +833,14 @@ private:
     /// @brief Gives the canvases of the shown world this frame's input (CanvasInput), if it updates in Play mode: the
     ///        frame feedCanvasInput gave, or else one from the input the scripts read (inputState: headless, what
     ///        checks applied) and this frame's reply's gameCursor, in the view that shows the game ('views', as
-    ///        updateCameraAspect picks it). A frame from that input captures what the canvases consume once they
-    ///        routed it, before the world's scripts update.
+    ///        updateCameraAspect picks it); either at the UI clock's time. A frame from that input captures what the
+    ///        canvases consume once they routed it, before the world's scripts update; either frame's clipboard text
+    ///        (what a control copied) is written then.
     void prepareCanvasInput(const std::vector<RenderView>& views);
+    /// @brief The clipboard's text: the window's (platform::Window::clipboardText), or headless an in-process one.
+    [[nodiscard]] auto clipboardText() const -> std::string;
+    /// @brief Puts 'text' on that clipboard.
+    void setClipboardText(std::string_view text);
     /// @brief The world this frame renders: this frame's reply's, or the main world.
     [[nodiscard]] auto shownWorld() -> world::World& { return m_reply.render ? *m_reply.render : world(); }
     /// @brief Updates the worlds the shell asked for, each by its own clock, ticked at 'now'; the others' clocks stand still.

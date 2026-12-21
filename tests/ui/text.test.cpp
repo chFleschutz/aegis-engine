@@ -441,6 +441,50 @@ TEST_SUITE("ui::TextLayout")
         REQUIRE(layout.glyphs.size() == 1);
         CHECK(layout.glyphs[0].codepoint == U'�');
     }
+
+    TEST_CASE("puts the caret offsets where the glyphs' pens are, kerned pairs included")
+    {
+        auto font = inter();
+        const float fontSize = 20.0f;
+        // Inter kerns A-V, W-a and 7-5; the spaces have no glyph quad but a boundary each
+        REQUIRE(font->kerning(U'A', U'V') != 0.0f);
+        REQUIRE(font->kerning(U'W', U'a') != 0.0f);
+        REQUIRE(font->kerning(U'7', U'5') != 0.0f);
+        const std::string text = "AVA Wave 75 \xC3\xA9\xE2\x82\xAC";
+        const std::u32string codepoints = decodeUtf8(text);
+        const std::vector<float> offsets = caretOffsets(*font, text, fontSize);
+        const TextLayout layout = TextLayout::create(*font, { .text = text, .fontSize = fontSize });
+        REQUIRE(offsets.size() == codepoints.size() + 1);
+        CHECK(offsets.front() == 0.0f);
+        CHECK(offsets.back() == doctest::Approx(layout.size.x));
+
+        // Each glyph quad's pen (its left less the glyph's bearing) is the boundary before its codepoint
+        std::size_t quad = 0;
+        for (std::size_t k = 0; k < codepoints.size(); ++k)
+        {
+            if (codepoints[k] == U' ')
+                continue;
+            REQUIRE(quad < layout.glyphs.size());
+            const GlyphQuad& glyph = layout.glyphs[quad++];
+            REQUIRE(glyph.codepoint == codepoints[k]);
+            CHECK(glyph.rect.left() - font->glyph(codepoints[k]).offset.x * fontSize == doctest::Approx(offsets[k]));
+        }
+        CHECK(quad == layout.glyphs.size());
+        // Kerned: the boundary after A is its advance plus the A-V kerning
+        CHECK(offsets[1] == doctest::Approx((font->glyph(U'A').advance + font->kerning(U'A', U'V')) * fontSize));
+    }
+
+    TEST_CASE("gives one caret offset per codepoint and one more, U+FFFD for each invalid byte")
+    {
+        auto font = inter();
+        CHECK(caretOffsets(*font, "", 16.0f) == std::vector{ 0.0f });
+        CHECK(caretOffsets(*font, "\xF0\x9F\x98\x80", 16.0f).size() == 2);
+        const std::vector<float> invalid = caretOffsets(*font, "a\xFF"
+                                                               "b",
+            16.0f);
+        REQUIRE(invalid.size() == 4);
+        CHECK(invalid[2] - invalid[1] == doctest::Approx(font->glyph(U'\xFFFD').advance * 16.0f + font->kerning(U'\xFFFD', U'b') * 16.0f));
+    }
 }
 
 TEST_SUITE("ui::TextLayoutCache")

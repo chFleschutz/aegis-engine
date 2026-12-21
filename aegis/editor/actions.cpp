@@ -151,15 +151,16 @@ void ActionRegistry::handleShortcuts(FrameContext& frame, bool gameHasKeyboard)
     if (m_heldKey && !ImGui::IsKeyDown(toImGui(*m_heldKey)))
         m_heldKey.reset();
     const bool typing = ImGui::GetIO().WantTextInput;
-    const auto hit = [gameHasKeyboard](const std::optional<Chord>& chord, bool repeats) {
-        return chord && (!gameHasKeyboard || hasModifier(*chord)) && pressed(*chord, repeats);
+    // A chord the editor leaves to the game is no hit, so its key isn't held from the game either (chordHeld)
+    const auto hit = [&frame, gameHasKeyboard](const Action& action, const std::optional<Chord>& chord) {
+        return chord && editorTakesChord(action.id, *chord, gameHasKeyboard, frame.canvasTextFocus) && pressed(*chord, action.repeats);
     };
     for (const auto& action : m_actions)
     {
         if (typing && !action.whileTyping)
             continue;
-        const auto& chord = hit(action.chord, action.repeats) ? action.chord : action.alternate;
-        if (!hit(chord, action.repeats))
+        const auto& chord = hit(action, action.chord) ? action.chord : action.alternate;
+        if (!hit(action, chord))
             continue;
         m_heldKey = chord->key;
         if (canRun(action))

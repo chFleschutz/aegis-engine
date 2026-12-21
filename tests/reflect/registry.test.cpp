@@ -991,6 +991,22 @@ TEST_SUITE("reflect::FieldMeta")
         }
     }
 
+    TEST_CASE("takes a MultilineText widget on a String field only")
+    {
+        TypeRegistry types;
+        auto builder = types.component<Everything>("Everything");
+        REQUIRE(builder.has_value());
+        builder->field("text", &Everything::text, { .widget = FieldWidget::MultilineText });
+        REQUIRE(builder->status().has_value());
+        CHECK(types.find<Everything>()->findField("text")->meta.widget == FieldWidget::MultilineText);
+
+        builder->field("real", &Everything::real, { .widget = FieldWidget::MultilineText });
+        REQUIRE_FALSE(builder->status().has_value());
+        CHECK(builder->status().error().code == ErrorCode::InvalidMeta);
+        CHECK(builder->status().error().message.contains("a MultilineText widget needs a String field"));
+        CHECK(types.find<Everything>()->findField("real") == nullptr);
+    }
+
     TEST_CASE("rejects limits that do not fit")
     {
         auto status = [](FieldMeta meta, bool onText = false) {
