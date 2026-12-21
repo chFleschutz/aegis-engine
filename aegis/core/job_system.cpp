@@ -176,12 +176,14 @@ auto JobSystem::submit(std::function<void()> job) -> JobHandle
 {
     m_impl->assertMayUse();
     auto submitted = std::make_shared<JobHandle::Job>(std::move(job));
+    // enkiTS first, the list second: a task set enkiTS doesn't have yet reads as complete, so a submit on another
+    // thread would drop the job from the list while enkiTS still has to run it. 'submitted' keeps it alive in between.
+    m_impl->scheduler.AddTaskSetToPipe(submitted.get());
     {
         const std::scoped_lock lock{ m_impl->mutex };
         std::erase_if(m_impl->jobs, [](const auto& kept) { return kept->GetIsComplete(); });
         m_impl->jobs.push_back(submitted);
     }
-    m_impl->scheduler.AddTaskSetToPipe(submitted.get());
     return JobHandle{ std::move(submitted) };
 }
 
