@@ -71,6 +71,12 @@ public:
     std::vector<std::string> warnings;
 };
 
+// 'text' in UTF-8 as a path, whatever the process's code page.
+auto utf8Path(std::string_view text) -> std::filesystem::path
+{
+    return std::filesystem::path{ std::u8string{ text.begin(), text.end() } };
+}
+
 auto external(std::string uri, bool srgb) -> ModelImage
 {
     return ModelImage{ .name = uri, .uri = std::move(uri), .srgb = srgb };
@@ -101,6 +107,31 @@ TEST_SUITE("assets::resolveExternalImages")
         resolveExternalImages(*store, entryOf(*store, "models/helmet/Helmet.gltf"), model);
         CHECK(model.images[0].texture == albedo);
         CHECK(model.images[1].texture == normal);
+        CHECK(log.warnings.empty());
+    }
+
+    TEST_CASE("a model in an accented folder finds its accented image")
+    {
+        TempRoot root;
+        const AssetId bark{ 10 };
+        const auto folder = root.path / utf8Path("models/b\u00e4ume");
+        std::filesystem::create_directories(folder);
+        const auto add = [&folder](std::string_view name, AssetId id, std::string importer, std::string_view text) {
+            std::ofstream{ folder / utf8Path(name), std::ios::binary } << text;
+            std::ofstream{ folder / utf8Path(std::format("{}.meta", name)), std::ios::binary } << writeSidecar({ .id = id, .importer = std::move(importer) });
+        };
+        add("tree.gltf", AssetId{ 1 }, "model", "{ \"asset\": { \"version\": \"2.0\" }, \"images\": [ { \"uri\": \"rinde_\u00e4.png\" } ] }");
+        add("rinde_\u00e4.png", bark, "texture", "source");
+        const auto store = root.scan();
+        const auto* tree = store->find(AssetId{ 1 });
+        REQUIRE(tree);
+
+        ModelData model;
+        model.images = { external("rinde_\u00e4.png", true) };
+        const LogCapture log;
+        resolveExternalImages(*store, *tree, model);
+        CHECK(model.images[0].texture == bark);
+        CHECK(externalTextures(*store, *tree) == std::vector{ bark });
         CHECK(log.warnings.empty());
     }
 

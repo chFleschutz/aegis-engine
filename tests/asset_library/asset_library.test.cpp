@@ -1175,6 +1175,24 @@ TEST_SUITE("AssetLibrary::instantiateScene")
         CHECK(registry.get<serialize::SceneInstance>(*second).scene.slot() == registry.get<serialize::SceneInstance>(*first).scene.slot());
     }
 
+    TEST_CASE("an instance of a file with an accented name is saved and read back")
+    {
+        TempProject project;
+        std::ofstream{ project.content() / std::filesystem::path{ u8"M\u00f6bel.scene" }, std::ios::binary } << sceneText(propId, { entityText(1, "Lamp") });
+        auto library = project.library();
+        world::World world;
+        const auto holder = library.instantiateScene(world, componentTypes(), propId, world::Entity{});
+        REQUIRE(holder);
+        CHECK(world.registry().get<Name>(*holder).name == "M\u00f6bel");
+
+        const auto saved = serialize::saveScene(world.registry(), componentTypes(), levelId.value);
+        REQUIRE(saved);
+        const auto read = serialize::parseScene(serialize::writeScene(*saved), componentTypes());
+        REQUIRE_MESSAGE(read, (read ? std::string{} : serialize::describe(read.error())));
+        REQUIRE(read->entities.size() == 1);
+        CHECK(read->entities[0].name == "M\u00f6bel");
+    }
+
     TEST_CASE("an instance fails for a holder ID in use, a scene that does not load and a model without a device")
     {
         TempProject project;
