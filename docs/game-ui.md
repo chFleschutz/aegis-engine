@@ -59,8 +59,8 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 |---|---|---|
 | `visible` | bool; an invisible control and its subtree take no space and no input | `true` |
 | `disabled` | bool; takes no input and draws in the theme's `disabled` state | `false` |
-| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, OptionButton, Slider, ScrollContainer, ItemList, Popup |
-| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, OptionButton, Slider, ItemList |
+| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, OptionButton, Slider, ScrollContainer, ItemList, LineEdit, Popup |
+| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, OptionButton, Slider, ItemList, LineEdit |
 | `anchorLeft` `anchorTop` `anchorRight` `anchorBottom` | number, a fraction of the parent's rectangle | `0` |
 | `offsetLeft` `offsetTop` `offsetRight` `offsetBottom` | number, UI units added to each anchored edge | `0` |
 | `customMinimumSize` | `[width, height]` in UI units | `[0, 0]` |
@@ -90,6 +90,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `OptionButton` | a Button's box, the selected item's text and an arrow ([Option buttons](#option-buttons)) | `items` (one option per line), `selected` (the selected option's index, `-1` for none; default `-1`), `actionMode` (default `"Press"`) |
 | `Slider` | a track and a grabber | `minimum` (0), `maximum` (100), `step` (1; 0 for none; also what the arrow keys move), `value` |
 | `ItemList` | a panel, its rows of text and a scroll bar ([Item lists](#item-lists)) | `items` (one item per line), `selected` (the selected item's index, `-1` for none; default `-1`) |
+| `LineEdit` | a box, its text or placeholder, the selection and a caret ([Text fields](#text-fields)) | `text`, `placeholder` (shown dimmed while the text is empty), `maxLength` (the most codepoints typing and pasting leave, `0` for no limit; default `0`), `editable` (default `true`) |
 | `Popup` | a panel behind its children, above everything while open ([Popups](#popups)) | none |
 
 Button, CheckBox and OptionButton share their input and drawing (`ui::BaseButton`). Their
@@ -260,6 +261,41 @@ per line, as an ItemList's does; its text is the selected option's, never a fiel
   options' text isn't counted, so give it its width with `customMinimumSize`, its anchors or a
   container.
 
+### Text fields
+
+A `LineEdit` is a one-line text field (Godot's `LineEdit`): a player's name, a search, a number
+typed into a tool. It takes the [text focus](#focus-and-keys) while it has the focus and is
+`editable`, so every key is the UI's until Escape drops it or a script calls `setFocus(nullptr)`.
+
+```json
+{
+  "id": "6d7e8f9a0b1c2d3e", "name": "Name", "type": "LineEdit",
+  "fields": { "text": "", "placeholder": "Your name", "maxLength": 16, "customMinimumSize": [240, 0] }
+}
+```
+
+- **Caret and selection:** byte indices into the UTF-8 text, always between two codepoints; a
+  combining mark or an emoji sequence is several codepoints, each stepped over on its own. They
+  are run-time state, which a document never saves.
+- **Keys:** Left and Right move the caret by a codepoint (with a selection and no Shift, to its
+  start or end), Home and End to the ends; with Shift held they extend the selection. Backspace and
+  Delete remove the selection, or the codepoint before or after the caret. Ctrl+A selects all,
+  Ctrl+C copies the selection and Ctrl+X cuts it (nothing selected: nothing copied). Enter sends
+  `ControlTextSubmitted` and **keeps the focus**; Escape drops it.
+- **Typing and pasting** (Ctrl+V) replace the selection at the caret. The text loses its line
+  breaks and other control characters first (a tab becomes a space) and is cut to `maxLength`.
+  Every edit by input sends `ControlTextChanged` with the whole text; setting `text` (a field, or
+  `setText` from a script) sends nothing, and keeps a text longer than `maxLength`, which input
+  then can't lengthen.
+- **Pointer:** a press puts the caret at the nearest place between two codepoints, and dragging
+  extends the selection; Shift+press extends it from the caret. Two clicks select the word under
+  the press (a run between whitespace, or a run of whitespace), three the whole text.
+- **Scrolling:** a text wider than the field scrolls sideways so the caret stays inside the
+  `normal` box's content rectangle, and is cut to it.
+- **Read-only:** with `editable` false it takes no typing or pasting and draws no caret, but the
+  keys that move the caret, Ctrl+A and Ctrl+C still work, and it draws its `readOnly` box.
+- **Minimum size:** one line high and 4 ems wide, inside the `normal` box's content margins.
+
 ## Canvases and scale modes
 
 A `UiCanvas` component on an entity shows a document on every main view. Its fields (in a scene
@@ -393,6 +429,15 @@ is Inter at size 16; a `fontSize` no theme has is 16.
 | | `focus` | style box | over the list while it has the focus |
 | | `itemMargin` | constant | the space above, below and left of a row's text (fallback 4) |
 | | text, `fontSelectedColor` | | each row's text; the selected row's in `fontSelectedColor` (fallback `fontColor`) |
+| `LineEdit` | `normal` | style box | the background; its content margins inset the text, which is cut to them |
+| | `readOnly` | style box | the background while `editable` is false |
+| | `disabled` | style box | the background while disabled |
+| | `focus` | style box | over the field while it has the focus |
+| | text | | its text |
+| | `placeholderColor` | color | the placeholder, while the text is empty (fallback `fontColor`) |
+| | `selectionColor` | color | behind the selected text (none without it) |
+| | `caretColor` | color | the caret, while focused and editable (fallback `fontColor`) |
+| | `caretWidth` | constant | the caret's width (fallback 1) |
 | `ScrollBar` (every scroll bar; not a control type) | `scroll` | style box | the bar's track |
 | | `grabber`, `grabberHighlight`, `grabberPressed` | style box | the grabber: at rest, with the pointer over it, while dragged |
 | | `scrollBarWidth` | constant | how wide a bar is (fallback 8) |
@@ -426,7 +471,7 @@ A style box no theme has is not drawn. Every box is drawn in the rectangle named
 outset: `focus` covers the control's own rectangle (so give it the same corner radius as the
 background), a CheckBox's box sits at the left of the area inside its background's content margins,
 centered vertically, and a Slider's grabber is a square of `grabberSize` centered on the track, its
-border inside it. Only Button, CheckBox and OptionButton read `contentMargins` (to inset their content and
+border inside it. Only Button, CheckBox, OptionButton and LineEdit read `contentMargins` (to inset their content and
 to grow their minimum size); a Box's panel margins move nothing, so inset a Box's children with their
 offsets. A game's own control class is styled by the type name it
 returns from `themeType()`, and by the chain it returns from `themeTypes()`.
@@ -449,7 +494,7 @@ a 1-unit border of that color and those content margins on every side.
 
 | Entry | State | Values |
 |---|---|---|
-| `Label`, `ProgressBar`, `Button`, `CheckBox`, `ItemList` | normal | `font` Inter, `fontSize` 16, `fontColor` `[0.85, 0.85, 0.85, 1]`, `fontOutlineColor` `[0, 0, 0, 0.75]`, `outlineSize` 1 |
+| `Label`, `ProgressBar`, `Button`, `CheckBox`, `ItemList`, `LineEdit` | normal | `font` Inter, `fontSize` 16, `fontColor` `[0.85, 0.85, 0.85, 1]`, `fontOutlineColor` `[0, 0, 0, 0.75]`, `outlineSize` 1 |
 | | disabled | `fontColor` `[0.35, 0.35, 0.35, 1]` |
 | `Box` | normal | `panel` flat(panel, 6, edge, 8) |
 | `ProgressBar` | normal | `background` flat(panel, 4, edge, 0); `fill` flat(accent, 4, transparent, 0) |
@@ -460,6 +505,7 @@ a 1-unit border of that color and those content margins on every side.
 | | disabled | `grabber` with a `[0.35, 0.35, 0.35, 1]` fill |
 | `ScrollBar` | normal | `scroll` flat(panel, 4, transparent, 0); `grabber` flat(`[1, 1, 1, 0.25]`, 4, transparent, 0); `grabberHighlight` flat(`[1, 1, 1, 0.4]`, 4, transparent, 0); `grabberPressed` flat(accent, 4, transparent, 0); `scrollBarWidth` 8; `scrollStep` 48 |
 | `ItemList` | normal | `panel` flat(panel, 4, edge, 4); `hovered` flat(`[1, 1, 1, 0.06]`, 3, transparent, 0); `selected` flat(accent, 3, transparent, 0); `focus` as Button's; `fontSelectedColor` `[1, 1, 1, 1]`; `itemMargin` 4; its bar's properties are the `ScrollBar` entry's |
+| `LineEdit` | normal | `normal` flat(panel, 4, edge) and `readOnly` and `disabled` flat(`[0.008, 0.009, 0.012, 0.5]`, 4, edge), each with content margins `[8, 6, 8, 6]`; `focus` as Button's; `placeholderColor` `[0.85, 0.85, 0.85, 0.4]`; `caretColor` `[0.85, 0.85, 0.85, 1]`; `selectionColor` accent at 0.5 alpha; `caretWidth` 1 |
 | `Popup` | normal | `panel` flat(`[0.02, 0.022, 0.03, 0.97]`, 6, edge, 4) |
 | `OptionButton` | normal | `maxVisibleItems` 10; everything else from `Button` through its theme type chain |
 
@@ -525,6 +571,12 @@ An `OptionButton`'s options are set from a script as a list, `setItems(std::vect
 and read with `items()`; `selected()` and `setSelected(index)` (which sends no event) are its
 selection.
 
+A `LineEdit`'s text is `text()` and `setText(text)`, which puts the caret at the end, clears the
+selection and sends no event. `caret()` and `setCaret(index)` are the caret as a byte index
+(`setCaret` snaps it to the codepoint boundary at or before it and clears the selection),
+`selection()` the selection's start and end byte indices (equal for none) and `selectAll()` selects
+everything.
+
 A `Popup` is opened from a script with the rectangle it opens from, in the canvas's pixels: usually
 the rectangle of the control that opens it. `close()` closes it and `isOpen()` says whether it is
 open; no event tells a script that it closed (by a press outside it or Escape), so a script that
@@ -576,7 +628,8 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   game. A Button or CheckBox reads Enter and Space, which press or toggle it, a Slider reads
   Left and Right, which step it by its `step` (a twentieth of its range without one), and an
   ItemList reads Up, Down, Home, End, PageUp, PageDown and Enter ([Item lists](#item-lists)), and an
-  OptionButton Up, Down, Enter and Space ([Option buttons](#option-buttons)): the arrow keys still
+  OptionButton Up, Down, Enter and Space ([Option buttons](#option-buttons)), and a read-only
+  LineEdit Left, Right, Home, End and the commands select all and copy: the arrow keys still
   reach the game while a Button has the focus. Escape on such a canvas drops the focus
   and still reaches the game (its pause key, say). A **modal** canvas takes every key, and Escape
   there sends `CanvasCancelled`.
@@ -616,7 +669,7 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   The editor's UI mode never shows one open.
 - **Option buttons:** no icons per option, separators or disabled options, no editable combo box
   (a text field with a list) and no searching in the list.
-- **No text input** controls yet: typed text, the shortcuts and the clipboard reach a canvas, and a
-  game's own control can take them.
-- **Text input:** no input method's composition (only its committed text arrives), and the shortcuts
-  don't follow the keyboard layout.
+- **Text input:** a LineEdit holds one line only: no multi-line text field, undo or redo,
+  Ctrl+arrow word moves, blinking caret, password fields or input filters (numbers only); the mouse
+  cursor keeps its shape over it. No input method's composition (only its committed text arrives),
+  and the shortcuts don't follow the keyboard layout.

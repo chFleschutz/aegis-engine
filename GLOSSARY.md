@@ -551,6 +551,14 @@ _Avoid_: scroller, VScrollBar and HScrollBar (Godot's, which are controls)
 A control (`ui::ItemList`) that draws a column of one-line text items from data, with no control per row, so it lays out, draws and hits only the rows in view (a virtualized list); one item is selected at most, and activating it (a double click or Enter) is an event of its own.
 _Avoid_: list view, list box, virtual list
 
+**Line edit**:
+A control (`ui::LineEdit`) that edits one line of UTF-8 text: the engine's text field, after Godot's `LineEdit`. While it has the focus and is editable it holds the **Text focus**.
+_Avoid_: text box, input field, text input (the host's typed text)
+
+**Caret**:
+Where a text field's typing goes: a byte index into its UTF-8 text, always on a codepoint boundary, drawn as a bar between two glyphs. With the selection's other end it marks the selection, which is empty when both are the same.
+_Avoid_: cursor (the mouse's), insertion point
+
 **Popup**:
 A control (`ui::Popup`) whose subtree shows above the whole control tree while it is open, outside its parent's rectangle and clip, and takes the pointer and the keyboard as a modal tree does: a dropdown's list. It stays where its owner put it in the tree, so it keeps its control path and its theme lookups; only its layout, drawing and hit testing are the tree's own.
 _Avoid_: overlay, popup window (Godot's popups are windows), dropdown (a control that opens one)
