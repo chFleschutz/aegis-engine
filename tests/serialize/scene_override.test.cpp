@@ -30,10 +30,19 @@ constexpr std::uint64_t propId = 0x00000000000000bb;
 constexpr std::uint64_t lampId = 0x00000000000000cc;
 constexpr std::uint64_t holderId = 0x0000000000000010;
 
+// A game's component that names another entity
+struct Sensor
+{
+    aegis::EntityRef target;
+};
+
 auto registerTypes(TypeRegistry& types) -> void
 {
     REQUIRE(aegis::world::registerComponents(types).has_value());
     REQUIRE(aegis::serialize::registerComponents(types).has_value());
+    auto sensor = aegis::world::registerComponent<Sensor>(types, "Sensor");
+    REQUIRE(sensor.has_value());
+    REQUIRE(sensor->field("target", &Sensor::target).status().has_value());
 }
 
 constexpr std::string_view defaultTypes = R"("PointLight": 1, "SceneInstance": 1, "Transform": 1)";
@@ -422,21 +431,70 @@ TEST_SUITE("serialize::sceneValue")
         const auto* type = types.find("PointLight");
         REQUIRE(type);
 
-        auto intensity = aegis::serialize::sceneValue(prop, 2, *type, *type->findField("intensity"));
+        auto intensity = aegis::serialize::sceneValue(prop, holderId, 2, *type, *type->findField("intensity"));
         REQUIRE(intensity.has_value());
         CHECK(*intensity == aegis::reflect::Value{ 150.0f });
-        auto color = aegis::serialize::sceneValue(prop, 2, *type, *type->findField("color"));
+        auto color = aegis::serialize::sceneValue(prop, holderId, 2, *type, *type->findField("color"));
         REQUIRE(color.has_value());
         CHECK(*color == aegis::reflect::Value{ PointLight{}.color });
 
         // The entity's Transform, which the file leaves out
         const auto* transform = types.find("Transform");
         REQUIRE(transform);
-        auto scale = aegis::serialize::sceneValue(prop, 2, *transform, *transform->findField("scale"));
+        auto scale = aegis::serialize::sceneValue(prop, holderId, 2, *transform, *transform->findField("scale"));
         REQUIRE(scale.has_value());
         CHECK(*scale == aegis::reflect::Value{ aegis::Transform{}.scale });
 
-        CHECK(aegis::serialize::sceneValue(prop, 3, *type, *type->findField("color")).error().code == ErrorCode::MissingEntity);
+        CHECK(aegis::serialize::sceneValue(prop, holderId, 3, *type, *type->findField("color")).error().code == ErrorCode::MissingEntity);
+    }
+
+    TEST_CASE("names the entities a fresh instance names")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        constexpr std::uint64_t innerId = 0x00000000000000dd;
+        constexpr std::string_view sensorTypes = R"("PointLight": 1, "SceneInstance": 1, "Sensor": 1, "Transform": 1)";
+        scenes.add(innerId, lampText(1, 50.0f) + "\n" + lampText(2, 50.0f));
+        // Sensors naming the prop's lamp 2, the inner instance's lamp 2 (by the ID the prop gives it) and an ID the
+        // prop does not have
+        const auto sensorText = [](std::uint64_t id, std::uint64_t target) {
+            return std::format(R"(    {{ "id": "{:016x}", "name": "Sensor", "components": {{ "Sensor": {{ "target": "{:016x}" }} }} }},)", id, target);
+        };
+        const Scene& prop = scenes.add(propId,
+            lampText(2, 150.0f) + "\n" + holderText(5, innerId) + "\n" + sensorText(6, 2) + "\n" + sensorText(7, deriveEntityId(5, 2)) + "\n" + sensorText(8, 0x1234),
+            sensorTypes);
+        const Scene& level = scenes.add(levelId, holderText(holderId, propId));
+        const auto* type = types.find("Sensor");
+        REQUIRE(type);
+        const auto& target = *type->findField("target");
+        const auto valueOf = [&](std::uint64_t localId, const aegis::serialize::PrepareComponent& prepare) {
+            auto value = aegis::serialize::sceneValue(prop, holderId, localId, *type, target, prepare);
+            REQUIRE(value.has_value());
+            return *value;
+        };
+
+        CHECK(valueOf(6, scenes.prepare()) == aegis::reflect::Value{ deriveEntityId(holderId, 2) });
+        CHECK(valueOf(7, scenes.prepare()) == aegis::reflect::Value{ deriveEntityId(deriveEntityId(holderId, 5), 2) });
+        CHECK(valueOf(8, scenes.prepare()) == aegis::reflect::Value{ std::uint64_t{ 0x1234 } });
+        // Without `prepare` the inner scene is not collected, as when placing
+        CHECK(valueOf(7, {}) == aegis::reflect::Value{ deriveEntityId(5, 2) });
+
+        // The values the placed instance has
+        Registry registry;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        for (const std::uint64_t localId : std::to_array<std::uint64_t>({ 6, 7, 8 }))
+        {
+            const aegis::reflect::Value placed{ registry.get<Sensor>(entity(registry, deriveEntityId(holderId, localId))).target.id.value };
+            CHECK(placed == valueOf(localId, scenes.prepare()));
+        }
+
+        // A field of another kind is the file's
+        const auto* light = types.find("PointLight");
+        REQUIRE(light);
+        const auto intensity = aegis::serialize::sceneValue(prop, holderId, 2, *light, *light->findField("intensity"), scenes.prepare());
+        REQUIRE(intensity.has_value());
+        CHECK(*intensity == aegis::reflect::Value{ 150.0f });
     }
 }
 

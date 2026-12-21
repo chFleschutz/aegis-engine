@@ -675,6 +675,51 @@ auto addComponents(world::Registry& registry, const reflect::TypeRegistry& types
 
 namespace
 {
+// The scene the SceneInstance of `entity` names, loaded through `prepare` as placing it does; null for an entity
+// without one, a scene that did not load, or no `prepare`.
+auto heldScene(const SceneEntity& entity, const PrepareComponent& prepare) -> assets::AssetRef<Scene>
+{
+    const auto component = std::ranges::find_if(entity.components, [](const SceneComponent& component) { return component.type->type == typeid(SceneInstance); });
+    if (component == entity.components.end() || !prepare)
+        return {};
+    SceneInstance instance;
+    if (!loadFields(*component, &instance))
+        return {};
+    prepare(*component->type, &instance);
+    return instance.scene;
+}
+
+// `localHolder` is the local ID of the holder of `scene` in the outermost scene (none for that scene),
+// `worldHolder` its world ID. `chain` keeps a scene that holds itself from recursing (placing reports it).
+void collectWorldIds(const Scene& scene, std::optional<std::uint64_t> localHolder, std::uint64_t worldHolder, const PrepareComponent& prepare,
+    IdMap& ids, std::vector<std::uint64_t>& chain)
+{
+    for (const SceneEntity& entity : scene.entities)
+    {
+        const std::uint64_t local = localHolder ? deriveEntityId(*localHolder, entity.id) : entity.id;
+        const std::uint64_t world = deriveEntityId(worldHolder, entity.id);
+        ids.emplace(local, world);
+        const assets::AssetRef<Scene> nested = heldScene(entity, prepare);
+        if (!nested || std::ranges::contains(chain, nested->id))
+            continue;
+        chain.push_back(nested->id);
+        collectWorldIds(*nested, local, world, prepare, ids, chain);
+        chain.pop_back();
+    }
+}
+
+// The world IDs of the entities that the EntityRef values of `scene`, placed under the holder `holderId`, may
+// name: by their IDs in the scene's own ID space, those of its entities and of the members of the instances it
+// holds, at any depth (deriveEntityId of the nested holder's local ID). The scenes of nested holders are loaded
+// through `prepare`; without it only the scene's own entities are collected.
+auto worldIds(const Scene& scene, std::uint64_t holderId, const PrepareComponent& prepare) -> IdMap
+{
+    IdMap ids;
+    std::vector<std::uint64_t> chain{ scene.id };
+    collectWorldIds(scene, std::nullopt, holderId, prepare, ids, chain);
+    return ids;
+}
+
 // Creates a scene's entities and then the instances they hold, and destroys all it created when told to.
 class Instantiator
 {
@@ -722,7 +767,7 @@ private:
         const std::vector<InstanceOverride> overrides = holder ? m_registry.get<SceneInstance>(holder).overrides : std::vector<InstanceOverride>{};
         std::vector<bool> applied(overrides.size(), false);
         // The holder's overrides are written in its world and need no mapping; the scene's own values do
-        const std::optional<IdMap> referenceIds = holder && namesEntities(scene) ? std::optional{ worldIds(scene, holderId) } : std::nullopt;
+        const std::optional<IdMap> referenceIds = holder && namesEntities(scene) ? std::optional{ worldIds(scene, holderId, m_prepare) } : std::nullopt;
         const IdMap* ids = referenceIds ? &*referenceIds : nullptr;
 
         for (const SceneEntity& saved : scene.entities)
@@ -807,50 +852,6 @@ private:
         return {};
     }
 
-    // The world IDs of the entities that the EntityRef values of `scene`, placed under the holder `holderId`, may
-    // name: by their IDs in the scene's own ID space, those of its entities and of the members of the instances it
-    // holds, at any depth (deriveEntityId of the nested holder's local ID).
-    auto worldIds(const Scene& scene, std::uint64_t holderId) const -> IdMap
-    {
-        IdMap ids;
-        std::vector<std::uint64_t> chain{ scene.id };
-        collectWorldIds(scene, std::nullopt, holderId, ids, chain);
-        return ids;
-    }
-
-    // `localHolder` is the local ID of the holder of `scene` in the outermost scene (none for that scene),
-    // `worldHolder` its world ID. `chain` keeps a scene that holds itself from recursing (place reports it).
-    void collectWorldIds(const Scene& scene, std::optional<std::uint64_t> localHolder, std::uint64_t worldHolder, IdMap& ids,
-        std::vector<std::uint64_t>& chain) const
-    {
-        for (const SceneEntity& entity : scene.entities)
-        {
-            const std::uint64_t local = localHolder ? deriveEntityId(*localHolder, entity.id) : entity.id;
-            const std::uint64_t world = deriveEntityId(worldHolder, entity.id);
-            ids.emplace(local, world);
-            const assets::AssetRef<Scene> nested = heldScene(entity);
-            if (!nested || std::ranges::contains(chain, nested->id))
-                continue;
-            chain.push_back(nested->id);
-            collectWorldIds(*nested, local, world, ids, chain);
-            chain.pop_back();
-        }
-    }
-
-    // The scene the SceneInstance of `entity` names, loaded through `prepare` as placing it does; null for an entity
-    // without one, a scene that did not load, or no `prepare`.
-    auto heldScene(const SceneEntity& entity) const -> assets::AssetRef<Scene>
-    {
-        const auto component = std::ranges::find_if(entity.components, [](const SceneComponent& component) { return component.type->type == typeid(SceneInstance); });
-        if (component == entity.components.end() || !m_prepare)
-            return {};
-        SceneInstance instance;
-        if (!loadFields(*component, &instance))
-            return {};
-        m_prepare(*component->type, &instance);
-        return instance.scene;
-    }
-
     world::Registry& m_registry;
     const reflect::TypeRegistry& m_types;
     const PrepareComponent& m_prepare;
@@ -901,7 +902,8 @@ auto SceneInstance::removeOverride(std::uint64_t entity, std::string_view compon
     return std::erase_if(overrides, [&](const InstanceOverride& entry) { return entry.entity == entity && entry.component == component && entry.field == field; }) > 0;
 }
 
-auto sceneValue(const Scene& scene, std::uint64_t localId, const reflect::TypeInfo& type, const reflect::FieldInfo& field) -> std::expected<reflect::Value, Error>
+auto sceneValue(const Scene& scene, std::uint64_t holderId, std::uint64_t localId, const reflect::TypeInfo& type, const reflect::FieldInfo& field,
+    const PrepareComponent& prepare) -> std::expected<reflect::Value, Error>
 {
     const auto entity = std::ranges::find(scene.entities, localId, &SceneEntity::id);
     if (entity == scene.entities.end())
@@ -912,6 +914,12 @@ auto sceneValue(const Scene& scene, std::uint64_t localId, const reflect::TypeIn
         auto value = reflect::fromNode(field.kind, *node, field.enumEntries);
         if (!value)
             return makeError(ErrorCode::InvalidValue, value.error(), std::format("bad value for '{}.{}'", type.name, field.name), node->line);
+        // The file names entities by their IDs in the scene; a fresh instance holds their world IDs, as placing maps them
+        if (field.kind == reflect::FieldKind::EntityRef)
+        {
+            const IdMap ids = worldIds(scene, holderId, prepare);
+            mapReference(field.kind, *value, &ids);
+        }
         return std::move(*value);
     }
     auto instance = type.create();

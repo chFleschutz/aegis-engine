@@ -1000,7 +1000,7 @@ auto revertOverrides(const EditWorld& world, UndoStack& history, world::Entity e
         const auto* field = type.findField(name);
         if (!field)
             return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type.name, name));
-        auto value = serialize::sceneValue(*scene, (*target)->localId, type, *field);
+        auto value = serialize::sceneValue(*scene, edit.holder.value, (*target)->localId, type, *field, world.prepare);
         if (!value)
             return makeError(value.error(), std::format("cannot read the scene's {}.{}", type.name, name));
         edit.oldValues.push_back({ .field = field->name, .value = field->getter(object) });

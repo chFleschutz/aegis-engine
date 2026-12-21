@@ -582,6 +582,53 @@ TEST_SUITE("editor::duplicateEntities")
     }
 }
 
+TEST_SUITE("editor::revertOverrides")
+{
+    TEST_CASE("an entity reference names the entity a fresh instance names")
+    {
+        Fixture f;
+        REQUIRE(aegis::serialize::registerComponents(f.types).has_value());
+        // A scene of a lamp whose Sensor names its bulb, as the asset library would have loaded it
+        World source;
+        const auto lamp = source.registry().create("Lamp");
+        const auto bulb = source.registry().create("Bulb");
+        REQUIRE(source.registry().addChild(lamp, bulb).has_value());
+        source.registry().add<Sensor>(lamp, aegis::EntityRef{ source.registry().get<StableId>(bulb) });
+        const auto lampId = source.registry().get<StableId>(lamp).value;
+        const auto bulbId = source.registry().get<StableId>(bulb).value;
+        auto saved = aegis::serialize::saveScene(source.registry(), f.types, lamp, 0x5ce4e);
+        REQUIRE(saved.has_value());
+        const auto scene = aegis::assets::AssetRef<aegis::serialize::Scene>::ready(aegis::assets::AssetId{ 0x5ce4e }, std::make_shared<aegis::serialize::Scene>(std::move(*saved)));
+        const auto prepare = [&scene](const aegis::reflect::TypeInfo& type, void* component) {
+            if (type.type == typeid(aegis::serialize::SceneInstance))
+                static_cast<aegis::serialize::SceneInstance*>(component)->scene = scene;
+        };
+        const EditWorld world{ f.types, f.registry(), prepare };
+
+        auto holder = aegis::serialize::instantiate(f.registry(), f.types, scene, Entity{}, prepare);
+        REQUIRE(holder.has_value());
+        const auto holderId = f.idOf(*holder);
+        const auto member = f.find(aegis::serialize::deriveEntityId(holderId, lampId));
+        REQUIRE(member);
+        const auto fresh = aegis::serialize::deriveEntityId(holderId, bulbId);
+        REQUIRE(f.targetOf(member) == fresh);
+
+        const auto* type = f.types.find<Sensor>();
+        REQUIRE(type);
+        REQUIRE(aegis::editor::editField(world, f.history, member, *type, std::nullopt, "target", aegis::reflect::Value{ holderId }).has_value());
+        REQUIRE(f.targetOf(member) == holderId);
+
+        REQUIRE(aegis::editor::revertOverrides(world, f.history, member, *type).has_value());
+        CHECK(f.targetOf(member) == fresh);
+        CHECK(f.registry().get<aegis::serialize::SceneInstance>(*holder).overrides.empty());
+
+        CHECK(f.undo());
+        CHECK(f.targetOf(member) == holderId);
+        CHECK(f.redo());
+        CHECK(f.targetOf(member) == fresh);
+    }
+}
+
 TEST_SUITE("editor::pasteSubtrees")
 {
     TEST_CASE("Cut then Paste in the same world keeps the IDs and the references")
