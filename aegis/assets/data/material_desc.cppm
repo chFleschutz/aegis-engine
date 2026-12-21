@@ -36,6 +36,10 @@ struct TemplateParameter
 {
     std::string name;
     ParameterDefault defaultValue;
+    // The range the editor keeps a number, or each element of a vector, in; none for no limit. Only the editor
+    // clamps: a material file may hold a value outside it, and the material loads it as it is.
+    std::optional<double> min;
+    std::optional<double> max;
 };
 
 /// @brief A material template as its file describes it (serialize::parseTemplate): its surface shader and its

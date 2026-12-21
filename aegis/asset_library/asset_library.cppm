@@ -215,8 +215,8 @@ public:
     /// @brief Reads the scene file 'scene' (or a model file's scene, see below) and creates its entities in 'world'
     ///        with the IDs the file gives them (a world's root scene keeps its local IDs). 'types' names the components and scripts the file may
     ///        hold. The assets a MeshRenderer or Sky names are requested before the component joins its entity (see
-    ///        resolve); waitForAssets() then waits for them. A Sky without an environment gets
-    ///        defaultEnvironment(); a mesh renderer without a mesh or material is not drawn. The scenes its
+    ///        resolve); waitForAssets() then waits for them. A Sky without an environment keeps none (the renderer
+    ///        draws it with defaultEnvironment()); a mesh renderer without a mesh or material is not drawn. The scenes its
     ///        SceneInstance components name are instantiated under their holders (see the overload below); a model
     ///        file's is requested, and its holder gets its entities once it has published. A model file as 'scene'
     ///        itself loads at once.
@@ -247,7 +247,8 @@ public:
     ///        instantiateScene does to each component and script it reads. Every AssetRef field of the type, a member's
     ///        or a property's, is requested through the asset loader of its asset type (a SceneInstance's scene file is read
     ///        against 'types'); a field of a type without a loader keeps its ID without a slot and is logged. A Sky
-    ///        without an environment gets defaultEnvironment(). The editor calls it after assigning an asset by ID.
+    ///        without an environment keeps none and is drawn with defaultEnvironment(). The editor calls it after
+    ///        assigning an asset by ID.
     void resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types);
 
     /// @brief Registers an asset made at run time under a new ID, so it can be referenced like a loaded one.

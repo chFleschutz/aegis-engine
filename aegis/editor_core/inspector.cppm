@@ -1,3 +1,7 @@
+module;
+
+#include "aegis/core/flags.h"
+
 export module aegis.editor.core:inspector;
 import std;
 import aegis.reflect;
@@ -22,22 +26,38 @@ struct ComponentSection
 [[nodiscard]] auto sharedComponents(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
     -> std::vector<const reflect::TypeInfo*>;
 
-/// @brief Which elements of a field's value differ between objects: bit i for element i of a Vec2/3/4 (x is bit 0),
-///        bit 0 for a value of any other kind (a Quat as a whole); 0 when they are equal.
-using MixedElements = std::uint8_t;
+/// @brief Elements of a field's value, as flags: element i of a Vec2/3/4 is vectorElement(i) (X is element 0), and a
+///        value of any other kind (a Quat as a whole) is X. Which elements differ between objects (MixedField), or which
+///        an edit wrote (All for the whole value).
+enum class VectorElements : std::uint8_t
+{
+    None = 0,
+    X = 1 << 0,
+    Y = 1 << 1,
+    Z = 1 << 2,
+    W = 1 << 3,
+    All = 0xff,
+};
+AEGIS_FLAGS(VectorElements)
+
+/// @brief Element 'index' of a vector (0 for X).
+[[nodiscard]] constexpr auto vectorElement(int index) -> VectorElements
+{
+    return static_cast<VectorElements>(1u << static_cast<unsigned>(index));
+}
 
 /// @brief A field whose value differs between objects, and where.
 struct MixedField
 {
     std::string field;
-    MixedElements elements{ 0 };
+    VectorElements elements{ VectorElements::None };
 };
 
 /// @brief Which elements of 'a' and 'b' differ.
-[[nodiscard]] auto differingElements(const reflect::Value& a, const reflect::Value& b) -> MixedElements;
+[[nodiscard]] auto differingElements(const reflect::Value& a, const reflect::Value& b) -> VectorElements;
 
 /// @brief 'base' with the 'elements' of 'source', a vector of the same kind; 'source' for a value of another kind.
-[[nodiscard]] auto replaceElements(const reflect::Value& base, const reflect::Value& source, MixedElements elements) -> reflect::Value;
+[[nodiscard]] auto replaceElements(const reflect::Value& base, const reflect::Value& source, VectorElements elements) -> reflect::Value;
 
 /// @brief The fields of 'type' whose values differ between 'objects' (instances of it), in registration order:
 ///        the inspector shows them as mixed. None for fewer than two objects.

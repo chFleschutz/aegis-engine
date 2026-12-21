@@ -104,10 +104,16 @@ private:
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, the main camera's PostProcess (the defaults
 ///        without one), the ambient and directional light, every point light, the environment of the first
-///        aegis::Sky ('pendingSky' while the Sky's environment slot is pending, if given), 'instances' (kept by an
-///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
+///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending),
+///        'instances' (kept by an InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the
+///        world, never writes it.
 [[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
-    float deltaSeconds, const assets::Environment* pendingSky = nullptr) -> render_passes::FrameScene;
+    float deltaSeconds, const assets::Environment* fallbackSky = nullptr) -> render_passes::FrameScene;
+
+/// @brief The environment 'sky' is drawn with: 'fallbackSky' (the default environment, if given) when the Sky names
+///        no environment or its slot is pending (a load that finishes later), else the one it names. A reference with an
+///        ID but without a slot, which no load fills, draws none. Null when there is nothing to draw.
+[[nodiscard]] auto skyEnvironment(const Sky& sky, const assets::Environment* fallbackSky) -> const assets::Environment*;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an
 ///        InstanceBridge keeps in step with the world. A world is set up (its systems added) when it is created and

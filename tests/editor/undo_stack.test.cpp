@@ -8,8 +8,10 @@ import aegis.world;
 namespace
 {
 using aegis::StableId;
+using aegis::editor::AddComponentEdit;
 using aegis::editor::applyEdit;
 using aegis::editor::applyEdits;
+using aegis::editor::ComponentEdit;
 using aegis::editor::Edit;
 using aegis::editor::EditSide;
 using aegis::editor::EditWorld;
@@ -473,7 +475,33 @@ TEST_SUITE("editor::applyEdits")
         CHECK(registry.get<Health>(entity).value == 3.0f); // Backwards would leave 2
     }
 
-    TEST_CASE("applies the other edits when one no longer applies")
+    TEST_CASE("rolls back the edits that applied when one no longer applies")
+    {
+        TypeRegistry types;
+        registerHealth(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        const auto b = registry.create();
+        const auto idA = registry.get<StableId>(a);
+        const auto idB = registry.get<StableId>(b);
+        registry.add<Health>(a).value = 2.0f; // The edits, already applied
+        registry.add<Health>(b).value = 2.0f;
+
+        UndoStack stack;
+        {
+            UndoGroup group{ stack, "Two entities" };
+            stack.record(edit(idA, "value", 1.0f, 2.0f));
+            stack.record(edit(idB, "value", 1.0f, 2.0f));
+        }
+        registry.destroy(a); // Outside the history: the Old side writes b, then fails on a
+
+        const auto failures = applyEdits(EditWorld{ types, registry }, stack.nextUndo(), EditSide::Old);
+        CHECK(failures.size() == 1);
+        CHECK(registry.get<Health>(b).value == 2.0f);
+    }
+
+    TEST_CASE("rolls back the fields a failing component edit wrote")
     {
         TypeRegistry types;
         registerHealth(types);
@@ -483,10 +511,171 @@ TEST_SUITE("editor::applyEdits")
         const auto id = registry.get<StableId>(entity);
         registry.add<Health>(entity).value = 2.0f;
 
-        const std::vector<Edit> edits{ edit(id, "value", 1.0f, 2.0f), edit(StableId{ 999 }, "value", 1.0f, 2.0f) };
+        // Its old side writes 'value', then fails on a field Health does not have
+        const std::vector<Edit> edits{ ComponentEdit{
+            .entity = id,
+            .type = "Health",
+            .oldValues = { { "value", Value{ 1.0f } }, { "missing", Value{ 0.0f } } },
+            .newValues = { { "value", Value{ 2.0f } } },
+        } };
         const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::Old);
         CHECK(failures.size() == 1);
-        CHECK(registry.get<Health>(entity).value == 1.0f);
+        CHECK(registry.get<Health>(entity).value == 2.0f);
+    }
+
+    TEST_CASE("does not reverse a failing edit that changed nothing")
+    {
+        TypeRegistry types;
+        registerHealth(types);
+        World world;
+        auto& registry = world.registry();
+        const auto entity = registry.create();
+        const auto id = registry.get<StableId>(entity);
+        registry.add<Health>(entity).value = 5.0f; // Added outside the history, after the edit was undone
+
+        // Its new side adds Health, which the entity already has: its old side would remove that one
+        const std::vector<Edit> edits{ AddComponentEdit{ .entity = id, .type = "Health" } };
+        const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::New);
+        CHECK(failures.size() == 1);
+        REQUIRE(registry.has<Health>(entity));
+        CHECK(registry.get<Health>(entity).value == 5.0f);
+    }
+
+    TEST_CASE("a failed redo leaves the world unchanged")
+    {
+        TypeRegistry types;
+        registerHealth(types);
+        World world;
+        auto& registry = world.registry();
+        const auto a = registry.create();
+        const auto b = registry.create();
+        const auto idA = registry.get<StableId>(a);
+        const auto idB = registry.get<StableId>(b);
+        registry.add<Health>(a).value = 1.0f; // The edits, undone
+        registry.add<Health>(b).value = 1.0f;
+
+        const std::vector<Edit> edits{ edit(idA, "value", 1.0f, 2.0f), edit(idB, "value", 1.0f, 2.0f) };
+        registry.destroy(b); // The New side writes a, then fails on b
+
+        const auto failures = applyEdits(EditWorld{ types, registry }, edits, EditSide::New);
+        CHECK(failures.size() == 1);
+        CHECK(registry.get<Health>(a).value == 1.0f);
+    }
+}
+
+namespace
+{
+// Three entries of one edit each, the last two undone: the position is 1
+auto threeEntriesAtOne() -> UndoStack
+{
+    UndoStack stack;
+    stack.record(edit(entityA, "value", 1.0f, 2.0f));
+    stack.record(edit(entityA, "value", 2.0f, 3.0f));
+    stack.record(edit(entityA, "value", 3.0f, 4.0f));
+    (void)stack.undo();
+    (void)stack.undo();
+    return stack;
+}
+}
+
+TEST_SUITE("editor::UndoStack drop")
+{
+    TEST_CASE("dropUndoSide removes what can be undone and keeps the redo side")
+    {
+        auto stack = threeEntriesAtOne();
+        stack.markSaved();
+        stack.dropUndoSide();
+
+        CHECK_FALSE(stack.canUndo());
+        CHECK_FALSE(stack.dirty()); // The saved marker was at the position
+        CHECK(std::get<float>(field(stack.redo()).newValue) == 3.0f);
+        CHECK(std::get<float>(field(stack.redo()).newValue) == 4.0f);
+        CHECK_FALSE(stack.canRedo());
+    }
+
+    TEST_CASE("dropUndoSide moves a saved marker on the redo side with its entry")
+    {
+        auto stack = threeEntriesAtOne();
+        (void)stack.redo();
+        stack.markSaved(); // At 2
+        (void)stack.undo();
+        stack.dropUndoSide();
+
+        CHECK(stack.dirty());
+        (void)stack.redo();
+        CHECK_FALSE(stack.dirty());
+        (void)stack.redo();
+        CHECK(stack.dirty());
+    }
+
+    TEST_CASE("dropUndoSide with the saved marker among the dropped entries stays dirty until saved")
+    {
+        auto stack = threeEntriesAtOne();
+        (void)stack.undo();
+        stack.markSaved(); // At 0
+        (void)stack.redo();
+        stack.dropUndoSide();
+
+        CHECK(stack.dirty());
+        (void)stack.redo();
+        CHECK(stack.dirty());
+        stack.markSaved();
+        CHECK_FALSE(stack.dirty());
+    }
+
+    TEST_CASE("dropRedoSide removes what can be redone and keeps the undo side")
+    {
+        auto stack = threeEntriesAtOne();
+        stack.dropRedoSide();
+
+        CHECK_FALSE(stack.canRedo());
+        CHECK(stack.dirty());
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 1.0f);
+        CHECK_FALSE(stack.dirty());
+        CHECK_FALSE(stack.canUndo());
+    }
+
+    TEST_CASE("dropRedoSide with the saved marker among the dropped entries stays dirty until saved")
+    {
+        auto stack = threeEntriesAtOne();
+        (void)stack.redo();
+        stack.markSaved(); // At 2
+        (void)stack.undo();
+        stack.dropRedoSide();
+
+        CHECK(stack.dirty());
+        (void)stack.undo();
+        CHECK(stack.dirty());
+    }
+
+    TEST_CASE("after dropRedoSide a continuous edit opens an entry of its own")
+    {
+        UndoStack stack;
+        stack.record(edit(entityA, "value", 1.0f, 2.0f), true); // Still open: the next entry does not seal it
+        stack.record(edit(entityB, "value", 1.0f, 2.0f));
+        (void)stack.undo();
+        stack.dropRedoSide();
+
+        stack.record(edit(entityA, "value", 2.0f, 3.0f), true);
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 2.0f);
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 1.0f);
+    }
+
+    TEST_CASE("after dropRedoSide a continuous group opens an entry of its own")
+    {
+        UndoStack stack;
+        {
+            UndoGroup group{ stack, "Drag", true };
+            stack.record(edit(entityA, "value", 1.0f, 2.0f), true);
+        }
+        stack.dropRedoSide(); // Nothing to redo: the drag's entry stays, ended
+
+        {
+            UndoGroup group{ stack, "Drag", true };
+            stack.record(edit(entityA, "value", 2.0f, 3.0f), true);
+        }
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 2.0f);
+        CHECK(std::get<float>(field(stack.undo()).oldValue) == 1.0f);
     }
 }
 

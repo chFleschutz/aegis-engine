@@ -196,6 +196,38 @@ auto near(const math::Float3& a, const math::Float3& b) -> bool
 {
     return math::length(a - b) < 1e-4f;
 }
+
+// The entity of a scene instance whose scene is one entity with 'shaped', as the asset library would have loaded it.
+auto shapedMember(Fixture& f, const Shaped& shaped) -> Entity
+{
+    REQUIRE(aegis::serialize::registerComponents(f.types).has_value());
+    registerShaped(f.types);
+    World source;
+    const auto block = source.registry().create("Block");
+    source.registry().add<Shaped>(block, shaped);
+    const auto blockId = source.registry().get<StableId>(block).value;
+    auto saved = aegis::serialize::saveScene(source.registry(), f.types, block, 0x5ce4e);
+    REQUIRE(saved.has_value());
+    const auto scene = aegis::assets::AssetRef<aegis::serialize::Scene>::ready(aegis::assets::AssetId{ 0x5ce4e }, std::make_shared<aegis::serialize::Scene>(std::move(*saved)));
+    const auto prepare = [&scene](const aegis::reflect::TypeInfo& type, void* component) {
+        if (type.type == typeid(aegis::serialize::SceneInstance))
+            static_cast<aegis::serialize::SceneInstance*>(component)->scene = scene;
+    };
+    auto holder = aegis::serialize::instantiate(f.registry(), f.types, scene, Entity{}, prepare);
+    REQUIRE(holder.has_value());
+    const auto member = f.find(aegis::serialize::deriveEntityId(f.idOf(*holder), blockId));
+    REQUIRE(member);
+    return member;
+}
+
+// The value of the override of the member's Shaped field 'field'; none if it has none.
+auto shapedOverride(Fixture& f, Entity member, std::string_view field) -> std::optional<aegis::reflect::Value>
+{
+    const auto& instanceMember = f.registry().get<aegis::serialize::InstanceMember>(member);
+    const auto& instance = f.registry().get<aegis::serialize::SceneInstance>(f.find(instanceMember.holder));
+    const auto* found = instance.findOverride(instanceMember.localId, "Shaped", field);
+    return found ? std::optional{ found->value } : std::nullopt;
+}
 }
 
 TEST_SUITE("editor::createEntity")
@@ -579,6 +611,53 @@ TEST_SUITE("editor::duplicateEntities")
         CHECK(copies.error().code == aegis::editor::ErrorCode::NotEditable);
         CHECK(std::ranges::distance(f.registry().view<StableId>()) == count);
         CHECK_FALSE(f.history.canUndo());
+    }
+}
+
+TEST_SUITE("editor::revertOverrides")
+{
+    TEST_CASE("an entity reference names the entity a fresh instance names")
+    {
+        Fixture f;
+        REQUIRE(aegis::serialize::registerComponents(f.types).has_value());
+        // A scene of a lamp whose Sensor names its bulb, as the asset library would have loaded it
+        World source;
+        const auto lamp = source.registry().create("Lamp");
+        const auto bulb = source.registry().create("Bulb");
+        REQUIRE(source.registry().addChild(lamp, bulb).has_value());
+        source.registry().add<Sensor>(lamp, aegis::EntityRef{ source.registry().get<StableId>(bulb) });
+        const auto lampId = source.registry().get<StableId>(lamp).value;
+        const auto bulbId = source.registry().get<StableId>(bulb).value;
+        auto saved = aegis::serialize::saveScene(source.registry(), f.types, lamp, 0x5ce4e);
+        REQUIRE(saved.has_value());
+        const auto scene = aegis::assets::AssetRef<aegis::serialize::Scene>::ready(aegis::assets::AssetId{ 0x5ce4e }, std::make_shared<aegis::serialize::Scene>(std::move(*saved)));
+        const auto prepare = [&scene](const aegis::reflect::TypeInfo& type, void* component) {
+            if (type.type == typeid(aegis::serialize::SceneInstance))
+                static_cast<aegis::serialize::SceneInstance*>(component)->scene = scene;
+        };
+        const EditWorld world{ f.types, f.registry(), prepare };
+
+        auto holder = aegis::serialize::instantiate(f.registry(), f.types, scene, Entity{}, prepare);
+        REQUIRE(holder.has_value());
+        const auto holderId = f.idOf(*holder);
+        const auto member = f.find(aegis::serialize::deriveEntityId(holderId, lampId));
+        REQUIRE(member);
+        const auto fresh = aegis::serialize::deriveEntityId(holderId, bulbId);
+        REQUIRE(f.targetOf(member) == fresh);
+
+        const auto* type = f.types.find<Sensor>();
+        REQUIRE(type);
+        REQUIRE(aegis::editor::editField(world, f.history, member, *type, std::nullopt, "target", aegis::reflect::Value{ holderId }).has_value());
+        REQUIRE(f.targetOf(member) == holderId);
+
+        REQUIRE(aegis::editor::revertOverrides(world, f.history, member, *type).has_value());
+        CHECK(f.targetOf(member) == fresh);
+        CHECK(f.registry().get<aegis::serialize::SceneInstance>(*holder).overrides.empty());
+
+        CHECK(f.undo());
+        CHECK(f.targetOf(member) == holderId);
+        CHECK(f.redo());
+        CHECK(f.targetOf(member) == fresh);
     }
 }
 
@@ -1085,6 +1164,23 @@ TEST_SUITE("editor::resetFields")
         CHECK(f.registry().get<Health>(entity).value == 2.0f);
         CHECK_FALSE(f.history.canUndo());
     }
+
+    TEST_CASE("undo of a Reset that changes the deciding field of an instance member brings back the old sizes")
+    {
+        Fixture f;
+        const auto member = shapedMember(f, Shaped{ .form = Form::Round, .radius = 2.0f });
+        const auto& shaped = *f.types.find("Shaped");
+
+        REQUIRE(resetFields(f.edits(), f.history, member, shaped).has_value());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Square);
+        CHECK(shapedOverride(f, member, "shape").has_value());
+
+        CHECK(f.undo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Round);
+        CHECK(f.registry().get<Shaped>(member).radius == 2.0f);
+        CHECK_FALSE(shapedOverride(f, member, "shape").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "radius").has_value());
+    }
 }
 
 TEST_SUITE("editor::pasteFields")
@@ -1164,6 +1260,28 @@ TEST_SUITE("editor::pasteFields")
         CHECK(registry.get<Health>(entity).value == 1.0f);
         CHECK_FALSE(f.history.canUndo());
     }
+
+    TEST_CASE("undo of a Paste that changes the deciding field of an instance member leaves no override of the pasted sizes")
+    {
+        Fixture f;
+        const auto member = shapedMember(f, Shaped{ .form = Form::Square, .side = 4.0f });
+        const auto& shaped = *f.types.find("Shaped");
+        const Shaped round{ .form = Form::Round, .radius = 3.0f };
+        const auto text = componentToText(shaped, &round);
+        REQUIRE(text.has_value());
+
+        REQUIRE(pasteFields(f.edits(), f.history, member, shaped, std::nullopt, *text).has_value());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Round);
+        CHECK(f.registry().get<Shaped>(member).radius == 3.0f);
+        CHECK(shapedOverride(f, member, "radius").has_value());
+
+        CHECK(f.undo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Square);
+        CHECK(f.registry().get<Shaped>(member).side == 4.0f);
+        CHECK_FALSE(shapedOverride(f, member, "shape").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "side").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "radius").has_value());
+    }
 }
 
 TEST_SUITE("editor::editField")
@@ -1214,6 +1332,60 @@ TEST_SUITE("editor::editField")
         CHECK(registry.get<Shaped>(entity).radius == 2.0f);
     }
 
+    TEST_CASE("undo of a field that decides about others on an instance member brings back their values")
+    {
+        Fixture f;
+        const auto member = shapedMember(f, Shaped{ .form = Form::Square, .side = 4.0f });
+        const auto& shaped = *f.types.find("Shaped");
+
+        REQUIRE(editField(f.edits(), f.history, member, shaped, std::nullopt, "shape", aegis::reflect::Value{ std::int64_t{ 1 } }).has_value());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Round);
+
+        CHECK(f.undo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Square);
+        CHECK(f.registry().get<Shaped>(member).side == 4.0f);
+        CHECK_FALSE(shapedOverride(f, member, "shape").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "side").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "radius").has_value());
+    }
+
+    TEST_CASE("undo of a field that decides about others on an instance member brings back their overrides")
+    {
+        Fixture f;
+        const auto member = shapedMember(f, Shaped{ .form = Form::Square, .side = 4.0f });
+        const auto& shaped = *f.types.find("Shaped");
+        REQUIRE(editField(f.edits(), f.history, member, shaped, std::nullopt, "side", aegis::reflect::Value{ 7.0f }).has_value());
+        REQUIRE(shapedOverride(f, member, "side") == aegis::reflect::Value{ 7.0f });
+
+        REQUIRE(editField(f.edits(), f.history, member, shaped, std::nullopt, "shape", aegis::reflect::Value{ std::int64_t{ 1 } }).has_value());
+        CHECK(f.undo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Square);
+        CHECK(f.registry().get<Shaped>(member).side == 7.0f);
+        CHECK(shapedOverride(f, member, "side") == aegis::reflect::Value{ 7.0f });
+        CHECK_FALSE(shapedOverride(f, member, "shape").has_value());
+
+        // The reset sizes are what the scene's values and the overrides give; the inactive side keeps its override
+        CHECK(f.redo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Round);
+        CHECK(f.registry().get<Shaped>(member).radius == 0.5f);
+        CHECK(shapedOverride(f, member, "shape").has_value());
+        CHECK(shapedOverride(f, member, "side") == aegis::reflect::Value{ 7.0f });
+        CHECK_FALSE(shapedOverride(f, member, "radius").has_value());
+    }
+
+    TEST_CASE("picking the overridden shape an instance member already has records nothing")
+    {
+        Fixture f;
+        const auto member = shapedMember(f, Shaped{ .form = Form::Square, .side = 4.0f });
+        const auto& shaped = *f.types.find("Shaped");
+        REQUIRE(editField(f.edits(), f.history, member, shaped, std::nullopt, "shape", aegis::reflect::Value{ std::int64_t{ 1 } }).has_value());
+
+        REQUIRE(editField(f.edits(), f.history, member, shaped, std::nullopt, "shape", aegis::reflect::Value{ std::int64_t{ 1 } }).has_value());
+        CHECK(f.undo());
+        CHECK(f.registry().get<Shaped>(member).form == Form::Square);
+        CHECK_FALSE(f.history.canUndo());
+    }
+
     TEST_CASE("an edit after the widget was released is an entry of its own")
     {
         Fixture f;
@@ -1243,7 +1415,7 @@ TEST_SUITE("editor::editField")
         const std::array entities{ left, right };
         const auto doorId = f.idOf(door);
 
-        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }).has_value());
+        REQUIRE(editField(f.edits(), f.history, entities, *f.types.find("Sensor"), "target", aegis::reflect::Value{ doorId }, aegis::editor::VectorElements::All).has_value());
         CHECK(f.targetOf(left) == doorId);
         CHECK(f.targetOf(right) == doorId);
 

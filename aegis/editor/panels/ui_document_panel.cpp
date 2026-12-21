@@ -337,7 +337,7 @@ private:
         if (toggled)
         {
             const std::array ids{ id };
-            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }); !written)
+            if (auto written = editControlFields(editWorld(editor, frame), editor.undoStack(), document.asset(), ids, "visible", reflect::Value{ hidden }, VectorElements::All); !written)
                 log::warn("Cannot {} '{}': {}", hidden ? "show" : "hide", row.control->name(), describe(written.error()));
         }
         if (m_renaming == id && !m_renameError.empty())

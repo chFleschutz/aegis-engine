@@ -26,8 +26,9 @@ namespace aegis::editor
 ///        sidecar as it is, so a write would drop its comments, unknown keys and hand edits). Empty if they can.
 [[nodiscard]] auto skeletonReadOnlyReason(FrameContext& frame, const SkeletonDocument& document) -> std::string;
 
-/// @brief Steps the edit history back (or forward) and writes the value to the world; false if there is nothing to do or
-///        the edit no longer applies (logged).
+/// @brief Writes the entry the edit history would undo (or redo) to the world and steps the history once it applied;
+///        false if there is nothing to do or the entry no longer applies. Then the world is rolled back, a warning names
+///        the entry, and the history drops it with everything before (after) it (UndoStack::dropUndoSide, dropRedoSide).
 auto undoEdit(EditorContext& editor, FrameContext& frame) -> bool;
 auto redoEdit(EditorContext& editor, FrameContext& frame) -> bool;
 

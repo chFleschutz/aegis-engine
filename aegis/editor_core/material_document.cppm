@@ -10,12 +10,15 @@ export namespace aegis::editor
 {
 /// @brief A parameter of a material's template as the Material panel shows it: the kind of its value (Int, UInt, Float,
 ///        Vec2, Vec3, Vec4, or AssetRef for a texture) and the default a material file without it takes. A texture's
-///        default is 0: the template's solid colour, which no asset ID names.
+///        default is 0: the template's solid colour, which no asset ID names. 'min' and 'max' are the template's range
+///        for a number or each element of a vector, which the panel's drag keeps the value in (none: no limit).
 struct MaterialParameterInfo
 {
     std::string name;
     reflect::FieldKind kind{ reflect::FieldKind::Float };
     reflect::Value defaultValue;
+    std::optional<double> min;
+    std::optional<double> max;
 };
 
 /// @brief A material file (`.material`) the editor edits: the file as it is now, and as it was last read or saved.

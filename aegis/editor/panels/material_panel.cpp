@@ -30,7 +30,7 @@ auto templateParameters(const assets::MaterialTemplate& materialTemplate) -> std
     std::vector<std::pair<std::size_t, MaterialParameterInfo>> ordered;
     for (const auto& [name, parameter] : materialTemplate.parameters())
     {
-        MaterialParameterInfo info{ .name = name };
+        MaterialParameterInfo info{ .name = name, .min = parameter.min, .max = parameter.max };
         std::visit(
             [&info](const auto& value) {
                 using T = std::decay_t<decltype(value)>;
