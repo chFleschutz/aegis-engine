@@ -362,7 +362,7 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   the hierarchy stay the scene's. Entities of an instance nested in another are read-only (a note says
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
   instance's entities plain entities of the scene. Instancing a scene that holds the scene being
-  edited is refused.
+  edited is refused, and so is pasting an instance that holds it ([#896]).
 - **Multi-edit** ([#582]): with several entities selected, the inspector reads "N entities" and shows the components
   all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose
   values differ is mixed (`mixedFields`, per element for vectors): a dash in place of the number, an indeterminate
@@ -937,6 +937,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#796]: https://github.com/chFleschutz/aegis-engine/issues/796
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
 [#893]: https://github.com/chFleschutz/aegis-engine/issues/893
+[#896]: https://github.com/chFleschutz/aegis-engine/issues/896
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940

@@ -102,6 +102,15 @@ auto snapshot(const EditWorld& world, world::Entity root) -> std::expected<seria
     return std::move(*scene);
 }
 
+// An error when the subtree of 'root', just created in the edited scene, holds that scene through its instances: saved, the
+// scene would hold itself and no longer open. A world with no scene file checks nothing.
+auto checkNoInstanceCycle(const EditWorld& world, world::Entity root) -> Result
+{
+    if (world.scene != 0 && serialize::holdsScene(world.registry, world.scene, root))
+        return makeError(ErrorCode::InstanceCycle, std::format("the instance holds the scene {:016x} it would be part of", world.scene));
+    return {};
+}
+
 // Applies 'edit' and records it once it applied.
 auto perform(const EditWorld& world, UndoStack& history, Edit edit, bool continuous = false) -> Result
 {
@@ -226,10 +235,10 @@ auto instantiateEntity(const EditWorld& world, UndoStack& history, world::Entity
     const auto holder = create(parent);
     if (!holder)
         return std::unexpected{ holder.error() };
-    if (world.scene != 0 && serialize::holdsScene(registry, world.scene, *holder))
+    if (auto acyclic = checkNoInstanceCycle(world, *holder); !acyclic)
     {
         registry.destroySubtree(*holder);
-        return makeError(ErrorCode::InstanceCycle, std::format("the instance holds the scene {:016x} it would be part of", world.scene));
+        return std::unexpected{ std::move(acyclic.error()) };
     }
     auto scene = snapshot(world, *holder);
     if (!scene)
@@ -379,6 +388,12 @@ auto pasteSubtrees(const EditWorld& world, UndoStack& history, world::Entity par
             return makeError(copy.error(), "cannot paste the entities");
         }
         copies.push_back(*copy);
+        // The clipboard carries subtrees between scenes, so a copy may hold an instance of the one edited here
+        if (auto acyclic = checkNoInstanceCycle(world, *copy); !acyclic)
+        {
+            rollback();
+            return std::unexpected{ std::move(acyclic.error()) };
+        }
 
         // The subtree holds the root's world transform
         auto& transform = registry.get<Transform>(*copy);
