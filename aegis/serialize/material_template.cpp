@@ -102,9 +102,43 @@ auto parseDefault(const Node& node, ParameterType type, std::string_view name) -
     return makeError(ErrorCode::InvalidValue, std::format("'{}' has no type", name), node.line);
 }
 
+// The parameter's limit 'key' ("min" or "max"), if it has one: a number.
+auto parseLimit(const Node& node, std::string_view key, std::string_view name) -> std::expected<std::optional<double>, Error>
+{
+    const auto* limit = node.find(key);
+    if (!limit)
+        return std::optional<double>{};
+    const auto value = limit->number();
+    if (!value)
+        return makeError(ErrorCode::InvalidValue, std::format("the {} of '{}' must be a number", key, name), limit->line);
+    return value;
+}
+
+// Whether 'min' is not above 'max' and the default lies inside them, each of its numbers for a vector. It compares the
+// numbers as the file writes them, before a float default is rounded. A texture has no range.
+auto checkRange(const Node& node, ParameterType type, const Node& defaultNode, std::optional<double> min, std::optional<double> max,
+    std::string_view name) -> std::expected<void, Error>
+{
+    if (!min && !max)
+        return {};
+    if (type == ParameterType::Texture)
+        return makeError(ErrorCode::InvalidValue, std::format("'{}' is a texture, which has no \"min\" or \"max\"", name), node.line);
+    if (min && max && *min > *max)
+        return makeError(ErrorCode::InvalidValue, std::format("the min of '{}' ({}) is above its max ({})", name, *min, *max), node.line);
+
+    const auto inside = [&](const Node& number) {
+        const double value = number.number().value_or(0.0);
+        return (!min || value >= *min) && (!max || value <= *max);
+    };
+    const bool vector = defaultNode.kind == Node::Kind::Array;
+    if (vector ? !std::ranges::all_of(defaultNode.items, inside) : !inside(defaultNode))
+        return makeError(ErrorCode::InvalidValue, std::format("the default of '{}' lies outside its \"min\" and \"max\"", name), defaultNode.line);
+    return {};
+}
+
 auto parseParameter(const Node& node) -> std::expected<assets::TemplateParameter, Error>
 {
-    static constexpr auto keys = std::to_array<std::string_view>({ "name", "type", "default" });
+    static constexpr auto keys = std::to_array<std::string_view>({ "name", "type", "default", "min", "max" });
     if (auto checked = expectKind(node, Node::Kind::Object, "a parameter"); !checked)
         return std::unexpected{ checked.error() };
     if (auto checked = checkKeys(node, keys, "a parameter"); !checked)
@@ -130,7 +164,16 @@ auto parseParameter(const Node& node) -> std::expected<assets::TemplateParameter
     auto defaultValue = parseDefault(*defaultNode, *type, (*name)->text);
     if (!defaultValue)
         return std::unexpected{ defaultValue.error() };
-    return assets::TemplateParameter{ .name = (*name)->text, .defaultValue = *defaultValue };
+
+    auto min = parseLimit(node, "min", (*name)->text);
+    if (!min)
+        return std::unexpected{ min.error() };
+    auto max = parseLimit(node, "max", (*name)->text);
+    if (!max)
+        return std::unexpected{ max.error() };
+    if (auto checked = checkRange(node, *type, *defaultNode, *min, *max, (*name)->text); !checked)
+        return std::unexpected{ checked.error() };
+    return assets::TemplateParameter{ .name = (*name)->text, .defaultValue = *defaultValue, .min = *min, .max = *max };
 }
 
 // The member 'key' of 'object' as a whole number of at least 0.

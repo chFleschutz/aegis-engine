@@ -145,7 +145,62 @@ TEST_SUITE("serialize::parseTemplate")
     TEST_CASE("rejects a parameter without a default or with an unknown key")
     {
         CHECK(parameterError(R"({ "name": "scale", "type": "float" })").message.contains("'scale' has no \"default\""));
-        CHECK(parameterError(R"({ "name": "scale", "type": "float", "default": 1, "min": 0 })").code == ErrorCode::InvalidData);
+        CHECK(parameterError(R"({ "name": "scale", "type": "float", "default": 1, "step": 0.1 })").code == ErrorCode::InvalidData);
+    }
+
+    TEST_CASE("reads a parameter's min and max, each optional")
+    {
+        auto parsed = parseTemplate(templateText(R"(
+    { "name": "roughness", "type": "float", "default": 1, "min": 0, "max": 1 },
+    { "name": "offset", "type": "vec2", "default": [0.5, 2], "min": -1 },
+    { "name": "count", "type": "int", "default": 3, "max": 3 },
+    { "name": "scale", "type": "float", "default": 5 })"));
+        REQUIRE(parsed.has_value());
+        const auto& parameters = parsed->desc.parameters;
+        REQUIRE(parameters.size() == 4);
+        CHECK(parameters[0].min == 0.0);
+        CHECK(parameters[0].max == 1.0);
+        CHECK(parameters[1].min == -1.0);
+        CHECK_FALSE(parameters[1].max.has_value());
+        CHECK_FALSE(parameters[2].min.has_value());
+        CHECK(parameters[2].max == 3.0);
+        CHECK_FALSE(parameters[3].min.has_value());
+        CHECK_FALSE(parameters[3].max.has_value());
+    }
+
+    TEST_CASE("compares a float default with its range as the file writes it")
+    {
+        auto parsed = parseTemplate(templateText(R"({ "name": "cutoff", "type": "float", "default": 0.1, "min": 0.1, "max": 0.1 })"));
+        CHECK(parsed.has_value());
+    }
+
+    TEST_CASE("rejects a default outside its range, naming the parameter")
+    {
+        const auto below = parameterError(R"({ "name": "roughness", "type": "float", "default": -0.5, "min": 0, "max": 1 })");
+        CHECK(below.code == ErrorCode::InvalidValue);
+        CHECK(below.line == 7);
+        CHECK(below.message.contains("the default of 'roughness' lies outside"));
+
+        const auto above = parameterError(R"({ "name": "count", "type": "uint", "default": 4, "max": 3 })");
+        CHECK(above.message.contains("the default of 'count' lies outside"));
+
+        const auto element = parameterError(R"({ "name": "offset", "type": "vec3", "default": [0, 2, 0], "min": 0, "max": 1 })");
+        CHECK(element.message.contains("the default of 'offset' lies outside"));
+    }
+
+    TEST_CASE("rejects a min above the max, a limit that is not a number and a texture's range")
+    {
+        const auto inverted = parameterError(R"({ "name": "alpha", "type": "float", "default": 0.5, "min": 1, "max": 0 })");
+        CHECK(inverted.code == ErrorCode::InvalidValue);
+        CHECK(inverted.message.contains("the min of 'alpha' (1) is above its max (0)"));
+
+        const auto text = parameterError(R"({ "name": "alpha", "type": "float", "default": 0.5, "min": "zero" })");
+        CHECK(text.code == ErrorCode::InvalidValue);
+        CHECK(text.message.contains("the min of 'alpha' must be a number"));
+
+        const auto texture = parameterError(R"({ "name": "colorMap", "type": "texture", "default": "white", "max": 1 })");
+        CHECK(texture.code == ErrorCode::InvalidValue);
+        CHECK(texture.message.contains("'colorMap' is a texture"));
     }
 
     TEST_CASE("rejects a parameter listed twice")
