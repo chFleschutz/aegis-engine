@@ -382,7 +382,7 @@ auto InstanceBridge::onDynamicDestroy(entt::registry& registry, entt::entity ent
 // Frame scene ----------------------------------------------------------------------------------------
 
 auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances, float deltaSeconds,
-    const assets::Environment* pendingSky) -> render_passes::FrameScene
+    const assets::Environment* fallbackSky) -> render_passes::FrameScene
 {
     using render_passes::FrameScene;
     auto& registry = world.registry();
@@ -445,10 +445,7 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
     }
     if (const auto sky = registry.first<Sky>())
     {
-        // A pending slot (a load that finishes later), not a reference without one, which no load fills
-        const auto& ref = registry.get<Sky>(sky).environment;
-        const bool pending = ref.slot() && ref.state() == assets::AssetState::Pending;
-        if (const auto* environment = pending && pendingSky ? pendingSky : ref.get())
+        if (const auto* environment = skyEnvironment(registry.get<Sky>(sky), fallbackSky))
         {
             scene.environment = {
                 .irradiance = descriptorOf(environment->irradiance),
@@ -579,6 +576,18 @@ auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -
         .vignetteIntensity = std::lerp(from.vignetteIntensity, to.vignetteIntensity, t),
         .vignetteSmoothness = std::lerp(from.vignetteSmoothness, to.vignetteSmoothness, t),
     };
+}
+
+auto skyEnvironment(const Sky& sky, const assets::Environment* fallbackSky) -> const assets::Environment*
+{
+    // No environment named, or a pending slot (a load that finishes later), not a reference without a slot, which no
+    // load fills
+    const auto& ref = sky.environment;
+    const bool none = !ref.id().valid();
+    const bool pending = ref.slot() && ref.state() == assets::AssetState::Pending;
+    if ((none || pending) && fallbackSky)
+        return fallbackSky;
+    return ref.get();
 }
 
 // Worlds ---------------------------------------------------------------------------------------------

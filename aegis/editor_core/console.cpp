@@ -98,6 +98,21 @@ auto lineText(const ConsoleEntry& entry) -> std::string
     return line;
 }
 
+auto firstLine(std::string_view message) -> FirstLine
+{
+    const auto end = message.find('\n');
+    if (end == std::string_view::npos)
+        return { .text = message, .more = 0 };
+    auto text = message.substr(0, end);
+    if (text.ends_with('\r'))
+        text.remove_suffix(1);
+    // Every line break starts one more line, except one that ends the message
+    auto breaks = static_cast<std::size_t>(std::ranges::count(message, '\n'));
+    if (message.ends_with('\n'))
+        --breaks;
+    return { .text = text, .more = breaks };
+}
+
 auto ConsoleBuffer::text(const ConsoleFilter& filter) const -> std::string
 {
     std::string result;

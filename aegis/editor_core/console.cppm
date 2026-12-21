@@ -16,8 +16,22 @@ struct ConsoleEntry
     log::Subject subject;
 };
 
-/// @brief The entry as one line for copying, without a line break: `[level] message`, then ` (×n)` for repeats.
+/// @brief The entry as text for copying, with no line break added: `[level] message`, then ` (×n)` for repeats. The
+///        message's own line breaks stay.
 [[nodiscard]] auto lineText(const ConsoleEntry& entry) -> std::string;
+
+/// @brief What the console's row shows of a message: its first line, and how many lines follow it.
+struct FirstLine
+{
+    /// @brief The text before the first line break ('\n'), without a carriage return before it.
+    std::string_view text;
+    /// @brief The lines after the first; a line break at the end of the message starts none.
+    std::size_t more{ 0 };
+};
+
+/// @brief The first line of 'message' (a view into it) and how many lines follow; a message without a line break gives
+///        itself and 0.
+[[nodiscard]] auto firstLine(std::string_view message) -> FirstLine;
 
 /// @brief How many messages of each level arrived since the last clear (Error includes Fatal), also those the buffer
 ///        dropped since.

@@ -208,13 +208,6 @@ public:
     // AssetRef field of its type, through the asset loader of the field's asset type.
     auto resolve(const reflect::TypeInfo& type, void* component, const reflect::TypeRegistry& types) -> void
     {
-        // A sky without an environment shows the default one
-        if (type.type == typeid(Sky))
-        {
-            auto& sky = *static_cast<Sky*>(component);
-            if (!sky.environment.id().valid())
-                sky.environment = defaultEnvironment();
-        }
         // The scene loader reads a scene file against the types (a SceneInstance's scene, a script's spawned scene)
         const auto* outer = std::exchange(m_types, &types);
         for (const reflect::FieldInfo& field : type.fields)

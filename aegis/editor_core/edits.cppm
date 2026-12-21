@@ -168,8 +168,9 @@ struct OverrideEdit
     std::uint64_t localId{ 0 }; ///< The entity's ID in the instance's scene (serialize::InstanceMember::localId)
     StableId entity;
     std::string type;                       ///< The registered component type
-    FieldValues oldValues;                  ///< The fields the edit changes, before it
-    FieldValues newValues;                  ///< The same fields after it
+    FieldValues oldValues;                  ///< The fields the edit changes, before it; for a field that decides about
+                                            ///< others (a Collider's shape) also those active before it, in the type's order
+    FieldValues newValues;                  ///< The fields the edit changes, after it: a subset of the old side's
     std::vector<std::string> oldOverridden; ///< Which of those fields had an override before
     std::vector<std::string> newOverridden; ///< Which have one after: all of them for an edit, none for a revert
     bool open{ false };                     ///< A continuous edit (a drag) that the next edit of the same fields extends
@@ -347,9 +348,13 @@ struct EditFailure
     Error error;
 };
 
-/// @brief Writes one side of every edit of an undo entry (UndoStack::undo, redo): the old sides last to first, the new
-///        sides first to last. An edit that no longer applies is skipped and the others are still written.
-/// @return Why each skipped edit no longer applies; empty when every edit applied
+/// @brief Writes one side of every edit of an undo entry (UndoStack::nextUndo, nextRedo): the old sides last to first,
+///        the new sides first to last. At the first edit that no longer applies it rolls back, best effort: it writes
+///        the other side of that edit if it is a component or override edit (which may have written some of its
+///        fields; every other kind changes nothing when it fails), then of each edit written before it, in the
+///        opposite order, so the world is as before the call.
+/// @return Empty when every edit applied; else why the failing edit no longer applies, followed by any edit whose
+///         rollback failed too
 [[nodiscard]] auto applyEdits(const EditWorld& world, std::span<const Edit> edits, EditSide side) -> std::vector<EditFailure>;
 
 /// @brief Adds a default control of the registered control type 'typeName' (ui::createControl) to the UI document

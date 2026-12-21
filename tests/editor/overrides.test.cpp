@@ -416,6 +416,30 @@ TEST_SUITE("editor::instantiateEntity cycles")
             return *aegis::serialize::instantiate(f.registry(), f.types, f.refs.at(propId), parent, f.prepare());
         }).has_value());
     }
+
+    TEST_CASE("refuses a paste that holds the scene being edited")
+    {
+        Fixture f;
+        // The holder holds the prop, which holds a lamp; pasted while the lamp scene is edited
+        auto edits = f.edits();
+        edits.scene = lampId;
+        const Entity roots[]{ f.holder() };
+        const auto copied = aegis::editor::copySubtrees(edits, roots);
+        REQUIRE(copied.has_value());
+        const auto count = f.registry().entityCount();
+        const auto pasted = aegis::editor::pasteSubtrees(edits, f.history, Entity{}, 0, *copied);
+        REQUIRE_FALSE(pasted.has_value());
+        CHECK(pasted.error().code == ErrorCode::InstanceCycle);
+        CHECK(f.registry().entityCount() == count);
+        CHECK_FALSE(f.history.canUndo());
+
+        // Pasted into the level, it is fine
+        edits.scene = levelId;
+        const auto accepted = aegis::editor::pasteSubtrees(edits, f.history, Entity{}, 0, *copied);
+        REQUIRE(accepted.has_value());
+        CHECK(accepted->size() == 1);
+        CHECK(f.history.canUndo());
+    }
 }
 
 TEST_SUITE("editor::TransformDrag overrides")

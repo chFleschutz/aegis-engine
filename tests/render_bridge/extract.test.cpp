@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 import std;
+import aegis.assets;
 import aegis.math;
 import aegis.render_bridge;
 import aegis.render_passes.scene;
@@ -322,6 +323,47 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
+    }
+}
+
+TEST_SUITE("render_bridge::skyEnvironment")
+{
+    using aegis::assets::AssetId;
+    using aegis::assets::AssetRef;
+    using aegis::assets::AssetSlot;
+    using aegis::assets::Environment;
+
+    constexpr AssetId environmentId{ 0x5359 };
+
+    TEST_CASE("a sky that names no environment is drawn with the fallback")
+    {
+        const Environment fallback;
+        const aegis::Sky sky;
+        CHECK(aegis::skyEnvironment(sky, &fallback) == &fallback);
+        CHECK(aegis::skyEnvironment(sky, nullptr) == nullptr);
+    }
+
+    TEST_CASE("a sky whose environment is pending is drawn with the fallback")
+    {
+        const Environment fallback;
+        const aegis::Sky sky{ .environment = AssetRef<Environment>{ environmentId, std::make_shared<AssetSlot<Environment>>() } };
+        CHECK(aegis::skyEnvironment(sky, &fallback) == &fallback);
+        CHECK(aegis::skyEnvironment(sky, nullptr) == nullptr);
+    }
+
+    TEST_CASE("a sky whose environment is ready is drawn with it")
+    {
+        const Environment fallback;
+        const auto environment = std::make_shared<Environment>();
+        const aegis::Sky sky{ .environment = AssetRef<Environment>::ready(environmentId, environment) };
+        CHECK(aegis::skyEnvironment(sky, &fallback) == environment.get());
+    }
+
+    TEST_CASE("a sky that names an environment without a slot draws none")
+    {
+        const Environment fallback;
+        const aegis::Sky sky{ .environment = AssetRef<Environment>{ environmentId } };
+        CHECK(aegis::skyEnvironment(sky, &fallback) == nullptr);
     }
 }
 

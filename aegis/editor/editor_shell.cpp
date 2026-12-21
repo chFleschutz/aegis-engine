@@ -1515,11 +1515,12 @@ void EditorShell::buildActions()
         .icon = theme::icons::newScene,
         .chord = chord(Key::N),
         .deferred = true,
+        .whileTyping = true,
         .run = [this](FrameContext&) { m_document.request({ .kind = SceneAction::Kind::New }); } });
     // The command palette's scenes
-    m_actions.add({ .id = "file.open", .label = "Open...", .icon = theme::icons::openScene, .chord = chord(Key::O), .run = [this](FrameContext& frame) { openPalette(frame, ":"); } });
-    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .run = [this](FrameContext& frame) { save(frame); } });
-    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .run = [this](FrameContext&) { m_document.requestSaveAs(); } });
+    m_actions.add({ .id = "file.open", .label = "Open...", .icon = theme::icons::openScene, .chord = chord(Key::O), .whileTyping = true, .run = [this](FrameContext& frame) { openPalette(frame, ":"); } });
+    m_actions.add({ .id = "file.save", .label = "Save", .icon = theme::icons::save, .chord = chord(Key::S), .whileTyping = true, .run = [this](FrameContext& frame) { save(frame); } });
+    m_actions.add({ .id = "file.saveAs", .label = "Save As...", .icon = theme::icons::saveAs, .chord = chord(Key::S, true, true), .whileTyping = true, .run = [this](FrameContext&) { m_document.requestSaveAs(); } });
 
     m_actions.add({ .id = "edit.undo",
         .label = "Undo",
@@ -1606,11 +1607,12 @@ void EditorShell::buildActions()
             .label = std::string{ panel->name() },
             .icon = panel->icon(),
             .chord = bound != drawerChords.end() ? std::optional{ bound->second } : std::nullopt,
+            .whileTyping = true,
             .run = [this, name = std::string{ panel->name() }](FrameContext&) { m_workspace.toggleDrawer(name); } });
     }
-    m_actions.add({ .id = "view.palette", .label = "Command Palette...", .icon = theme::icons::palette, .chord = chord(Key::K), .run = [this](FrameContext& frame) { openPalette(frame); } });
-    m_actions.add({ .id = "view.foldColumn", .label = "Fold Side Column", .icon = theme::icons::foldColumn, .chord = chord(Key::B), .run = [this](FrameContext&) { m_workspace.toggleFold(); } });
-    m_actions.add({ .id = "view.fullViewport", .label = "Full Viewport", .icon = theme::icons::fullViewport, .chord = chord(Key::F11, false), .run = [this](FrameContext&) { m_workspace.toggleFullViewport(); } });
+    m_actions.add({ .id = "view.palette", .label = "Command Palette...", .icon = theme::icons::palette, .chord = chord(Key::K), .whileTyping = true, .run = [this](FrameContext& frame) { openPalette(frame); } });
+    m_actions.add({ .id = "view.foldColumn", .label = "Fold Side Column", .icon = theme::icons::foldColumn, .chord = chord(Key::B), .whileTyping = true, .run = [this](FrameContext&) { m_workspace.toggleFold(); } });
+    m_actions.add({ .id = "view.fullViewport", .label = "Full Viewport", .icon = theme::icons::fullViewport, .chord = chord(Key::F11, false), .whileTyping = true, .run = [this](FrameContext&) { m_workspace.toggleFullViewport(); } });
 
     m_actions.add({ .id = "help.shortcuts", .label = "Keyboard Shortcuts", .icon = theme::icons::shortcuts, .run = [this](FrameContext&) { m_workspace.open(panels::shortcuts); } });
     m_actions.add({ .id = "help.about", .label = "About", .icon = theme::icons::about, .run = [this](FrameContext&) { m_workspace.open(panels::about); } });
@@ -1620,11 +1622,13 @@ void EditorShell::buildActions()
         .icon = theme::icons::play,
         .chord = chord(Key::P),
         .deferred = true,
+        .whileTyping = true,
         .run = [this](FrameContext& frame) { m_play.active() ? stopPlay(frame) : startPlay(frame); } });
     m_actions.add({ .id = "play.pause",
         .label = "Pause",
         .icon = theme::icons::pause,
         .chord = chord(Key::P, true, true),
+        .whileTyping = true,
         .enabled = [this] { return m_play.active(); },
         .run = [this](FrameContext&) { m_play.state() == PlaySession::State::Paused ? m_play.play() : m_play.pause(); } });
     m_actions.add({ .id = "play.step",
@@ -1637,6 +1641,7 @@ void EditorShell::buildActions()
         .label = "Release Input",
         .icon = theme::icons::releaseInput,
         .chord = chord(Key::F1, false, true),
+        .whileTyping = true,
         .enabled = [this] { return m_play.active(); },
         .run = [this](FrameContext& frame) {
             m_viewport.releaseInput();
