@@ -590,16 +590,16 @@ private:
     std::vector<std::string>& m_errors;
     std::vector<StepFunction> m_steps;
     platform::InputState* m_input{ nullptr };
-    std::size_t m_next{ 0 };          // The step to run
-    std::uint32_t m_repeats{ 0 };     // The frames the step ran without finishing
+    std::size_t m_next{ 0 };      // The step to run
+    std::uint32_t m_repeats{ 0 }; // The frames the step ran without finishing
     std::uint32_t m_frame{ 0 };
     bool m_failed{ false };
     world::Entity m_canvas;
-    float m_wheelStep{ 0.0f };        // The settings' offset after one wheel step
-    std::size_t m_belowFold{ 0 };     // The first row below the fold at the offset 0
+    float m_wheelStep{ 0.0f };    // The settings' offset after one wheel step
+    std::size_t m_belowFold{ 0 }; // The first row below the fold at the offset 0
     bool m_tabHeld{ false };
-    std::int32_t m_paged{ -1 };       // The item PageDown selected
-    Pixels m_lastFrame;               // The last step's frame, the list open
+    std::int32_t m_paged{ -1 };                    // The item PageDown selected
+    Pixels m_lastFrame;                            // The last step's frame, the list open
     std::vector<ControlTextSubmitted> m_submitted; // Every one the world's scripts could read so far
     std::vector<ControlItemActivated> m_activated;
     std::vector<ControlValueChanged> m_valueChanges;
