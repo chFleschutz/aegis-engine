@@ -28,7 +28,7 @@ struct ControlId
 enum class ControlEventKind : std::uint8_t
 {
     Pressed,       // A Button was pressed
-    ValueChanged,  // A CheckBox was toggled or a Slider moved
+    ValueChanged,  // A CheckBox was toggled, a Slider moved or an ItemList selected an item
     Cancel,        // Escape, for the tree's root, while the tree is modal
     TextChanged,   // A text field's text was edited
     TextSubmitted, // A text field's text was confirmed
@@ -41,8 +41,8 @@ struct ControlEvent
 {
     ControlId control;
     ControlEventKind kind{ ControlEventKind::Pressed };
-    // ValueChanged: the new value, a Slider's, or 1 for a checked CheckBox and 0 for an unchecked one. ItemActivated:
-    // the item's index. 0 otherwise.
+    // ValueChanged: the new value, a Slider's, 1 for a checked CheckBox and 0 for an unchecked one, or the index an
+    // ItemList selected. ItemActivated: the item's index. 0 otherwise.
     float value{ 0.0f };
     // TextChanged and TextSubmitted: the control's text, UTF-8. Empty otherwise.
     std::string text;

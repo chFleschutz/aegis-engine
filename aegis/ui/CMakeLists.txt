@@ -28,6 +28,7 @@ target_sources(
                 geometry.cppm
                 input.cppm
                 interactive.cppm
+                item_list.cppm
                 label.cppm
                 popup.cppm
                 registration.cppm
@@ -45,6 +46,7 @@ target_sources(
         font.cpp
         input.cpp
         interactive.cpp
+        item_list.cpp
         label.cpp
         popup.cpp
         registration.cpp

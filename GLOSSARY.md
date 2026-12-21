@@ -540,12 +540,16 @@ A control that places its children itself (`Row`, `Column`, `Grid`, `Margin`, `C
 _Avoid_: layout group, panel
 
 **Scroll offset**:
-How far a `ScrollContainer`'s content is moved up and left behind its viewport (its rectangle less the scroll bars that show), in UI units: run-time state, which a UI document never saves.
+How far a `ScrollContainer`'s content (or an item list's rows) is moved up and left behind its viewport (its rectangle less the scroll bars that show), in UI units: run-time state, which a UI document never saves.
 _Avoid_: scroll position, scroll value
 
 **Scroll bar**:
 The bar a control that scrolls draws beside its content (`ui::ScrollBar`): a part of that control, not a control of its own, styled by the one theme type `ScrollBar` whichever control it is on.
 _Avoid_: scroller, VScrollBar and HScrollBar (Godot's, which are controls)
+
+**Item list**:
+A control (`ui::ItemList`) that draws a column of one-line text items from data, with no control per row, so it lays out, draws and hits only the rows in view (a virtualized list); one item is selected at most, and activating it (a double click or Enter) is an event of its own.
+_Avoid_: list view, list box, virtual list
 
 **Popup**:
 A control (`ui::Popup`) whose subtree shows above the whole control tree while it is open, outside its parent's rectangle and clip, and takes the pointer and the keyboard as a modal tree does: a dropdown's list. It stays where its owner put it in the tree, so it keeps its control path and its theme lookups; only its layout, drawing and hit testing are the tree's own.

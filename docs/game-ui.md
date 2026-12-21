@@ -59,8 +59,8 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 |---|---|---|
 | `visible` | bool; an invisible control and its subtree take no space and no input | `true` |
 | `disabled` | bool; takes no input and draws in the theme's `disabled` state | `false` |
-| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer, Popup |
-| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, Slider |
+| `mouseFilter` | `"Stop"` (a hit target: takes the pointer from the controls below and the game) or `"Ignore"` | `"Ignore"`; `"Stop"` on Button, CheckBox, Slider, ScrollContainer, ItemList, Popup |
+| `focusMode` | `"None"`, `"Click"` or `"All"` ([Focus and keys](#focus-and-keys)) | `"None"`; `"All"` on Button, CheckBox, Slider, ItemList |
 | `anchorLeft` `anchorTop` `anchorRight` `anchorBottom` | number, a fraction of the parent's rectangle | `0` |
 | `offsetLeft` `offsetTop` `offsetRight` `offsetBottom` | number, UI units added to each anchored edge | `0` |
 | `customMinimumSize` | `[width, height]` in UI units | `[0, 0]` |
@@ -88,6 +88,7 @@ Adapted from the samples' `hud.ui` (shortened, with a theme override added to sh
 | `Button` | a style box and centered text | `text` |
 | `CheckBox` | a check box and text after it | `text`, `checked` |
 | `Slider` | a track and a grabber | `minimum` (0), `maximum` (100), `step` (1; 0 for none; also what the arrow keys move), `value` |
+| `ItemList` | a panel, its rows of text and a scroll bar ([Item lists](#item-lists)) | `items` (one item per line), `selected` (the selected item's index, `-1` for none; default `-1`) |
 | `Popup` | a panel behind its children, above everything while open ([Popups](#popups)) | none |
 
 Button and CheckBox share their input and drawing (`ui::BaseButton`), but a CheckBox is no Button:
@@ -157,6 +158,37 @@ one child that holds the content, usually a `Column`:
   content that shrinks pulls it back.
 - The children are cut to the viewport by `clipChildren`, which a ScrollContainer starts with;
   with it off they draw and take the pointer over the bars and outside the container.
+
+### Item lists
+
+An `ItemList` shows a column of one-line text items from data, with no control per row: it lays
+out, draws and hits only the rows in view, so a list of 100,000 items costs about what one of 100
+does. Its `items` field holds **one item per line**: a line break between two items, an empty line
+for an empty item, and a line break at the very end adds none.
+
+```json
+{
+  "id": "4b5c6d7e8f9a0b1c", "name": "Saves", "type": "ItemList",
+  "fields": { "items": "Autosave\nChapter 2\nBefore the boss", "selected": 0,
+              "customMinimumSize": [240, 160] }
+}
+```
+
+- **Rows:** each is one line of the theme's font at its size plus `itemMargin` above and below;
+  the text is inset by `itemMargin` at the left and ends with "…" where it doesn't fit the row
+  (the panel's content width less the scroll bar).
+- **Selection:** one item at most. A press on a row selects it and sends `ControlValueChanged`
+  with its index (nothing when it was selected already). A second click on the same row, or
+  Enter, sends `ControlItemActivated` with the selected index; two clicks that land on different
+  rows only select. Up and Down move the selection by a row, PageUp and PageDown by the rows that
+  fit, Home and End to the ends, each sending `ControlValueChanged` and scrolling the selection
+  into view. An empty list ignores these keys. A `selected` past the items becomes `-1` at the
+  next layout.
+- **Scrolling:** a vertical scroll bar shows while the rows overflow, styled by the `ScrollBar`
+  theme type as a ScrollContainer's; the wheel scrolls by its `scrollStep` and, at the end of the
+  range, goes on to a container around the list. The scroll offset is run-time state.
+- **Minimum size:** one row high and 4 ems wide, plus the panel's content margins and the bar's
+  width: give a list the height it should show with `customMinimumSize` or its anchors.
 
 ### Popups
 
@@ -303,6 +335,12 @@ is Inter at size 16; a `fontSize` no theme has is 16.
 | `Control`, `Row`, `Column`, `Grid`, `Margin`, `Center` | none | | nothing |
 | `ScrollContainer` | `panel` | style box | behind the viewport (none in the default theme) |
 | `Popup` | `panel` | style box | the whole popup, behind its children |
+| `ItemList` | `panel` | style box | the whole list; its content margins inset the rows |
+| | `hovered` | style box | the row under the pointer |
+| | `selected` | style box | the selected row |
+| | `focus` | style box | over the list while it has the focus |
+| | `itemMargin` | constant | the space above, below and left of a row's text (fallback 4) |
+| | text, `fontSelectedColor` | | each row's text; the selected row's in `fontSelectedColor` (fallback `fontColor`) |
 | `ScrollBar` (every scroll bar; not a control type) | `scroll` | style box | the bar's track |
 | | `grabber`, `grabberHighlight`, `grabberPressed` | style box | the grabber: at rest, with the pointer over it, while dragged |
 | | `scrollBarWidth` | constant | how wide a bar is (fallback 8) |
@@ -356,7 +394,7 @@ a 1-unit border of that color and those content margins on every side.
 
 | Entry | State | Values |
 |---|---|---|
-| `Label`, `ProgressBar`, `Button`, `CheckBox` | normal | `font` Inter, `fontSize` 16, `fontColor` `[0.85, 0.85, 0.85, 1]`, `fontOutlineColor` `[0, 0, 0, 0.75]`, `outlineSize` 1 |
+| `Label`, `ProgressBar`, `Button`, `CheckBox`, `ItemList` | normal | `font` Inter, `fontSize` 16, `fontColor` `[0.85, 0.85, 0.85, 1]`, `fontOutlineColor` `[0, 0, 0, 0.75]`, `outlineSize` 1 |
 | | disabled | `fontColor` `[0.35, 0.35, 0.35, 1]` |
 | `Box` | normal | `panel` flat(panel, 6, edge, 8) |
 | `ProgressBar` | normal | `background` flat(panel, 4, edge, 0); `fill` flat(accent, 4, transparent, 0) |
@@ -366,6 +404,7 @@ a 1-unit border of that color and those content margins on every side.
 | | hover | `grabber` with a white fill |
 | | disabled | `grabber` with a `[0.35, 0.35, 0.35, 1]` fill |
 | `ScrollBar` | normal | `scroll` flat(panel, 4, transparent, 0); `grabber` flat(`[1, 1, 1, 0.25]`, 4, transparent, 0); `grabberHighlight` flat(`[1, 1, 1, 0.4]`, 4, transparent, 0); `grabberPressed` flat(accent, 4, transparent, 0); `scrollBarWidth` 8; `scrollStep` 48 |
+| `ItemList` | normal | `panel` flat(panel, 4, edge, 4); `hovered` flat(`[1, 1, 1, 0.06]`, 3, transparent, 0); `selected` flat(accent, 3, transparent, 0); `focus` as Button's; `fontSelectedColor` `[1, 1, 1, 1]`; `itemMargin` 4; its bar's properties are the `ScrollBar` entry's |
 | `Popup` | normal | `panel` flat(`[0.02, 0.022, 0.03, 0.97]`, 6, edge, 4) |
 
 The default theme has no `ScrollContainer` entry: a ScrollContainer draws no panel until a theme
@@ -376,7 +415,7 @@ gives it one.
 Set the root control's `theme` field to the theme's asset ID: every control of the document then
 uses it. To restyle a whole document, give the theme an entry for each control type the document
 uses that draws something (its header's `types`, less `Control` and the containers; `ScrollBar` for
-a document with a ScrollContainer) and one for each `themeVariation` its controls pick; `pause.ui`, for example, needs `Box`, `Backdrop`, `Label`,
+a document with a ScrollContainer or an ItemList) and one for each `themeVariation` its controls pick; `pause.ui`, for example, needs `Box`, `Backdrop`, `Label`,
 `TitleLabel`, `Button`, `CheckBox` and `Slider`.
 
 ## Scripts
@@ -397,8 +436,8 @@ update after the one they happened in:
 
 - `ControlPressed {canvas, control, path}`: a Button was pressed (a click released over it, or Enter
   or Space while it has the focus).
-- `ControlValueChanged {canvas, control, path, value}`: a Slider's new value, or 1 for a checked and
-  0 for an unchecked CheckBox.
+- `ControlValueChanged {canvas, control, path, value}`: a Slider's new value, 1 for a checked and
+  0 for an unchecked CheckBox, or the index an ItemList selected.
 - `CanvasCancelled {canvas}`: Escape on a **modal** canvas (a pause menu closing).
 - `ControlTextChanged {canvas, control, path, text}`: a text field's text was edited; `text` is its
   whole text, UTF-8.
@@ -419,6 +458,12 @@ may be set right after filling the container), `maxScrollOffset()` (as of the la
 `tree->setFocus(control)` does not scroll: call `ensureVisible` with it. `ensureVisible` reads the
 control's rectangle of the last layout and does nothing for a control added since (its rectangle is
 still empty): call it in a later update.
+
+An `ItemList`'s items are set from a script as a list, `setItems(std::vector<std::string>)`, and read
+with `items()`; `selected()` and `setSelected(index)` (which sends no event and scrolls nowhere) are
+its selection, `ensureVisible(index)` scrolls an item into view, and `scrollOffset()` and
+`setScrollOffset(offset)` are its scroll offset in UI units, kept as given until the next layout as
+a ScrollContainer's. Filtering or sorting is the script's: it sets the items it wants.
 
 A `Popup` is opened from a script with the rectangle it opens from, in the canvas's pixels: usually
 the rectangle of the control that opens it. `close()` closes it and `isOpen()` says whether it is
@@ -468,8 +513,9 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
   drops the focus. Set a HUD's Buttons to `"None"` so clicking them never takes the game's keys.
 - **Keys:** while a control of a non-modal canvas has the focus, the canvas takes only Tab (with
   both Shift keys, for Shift+Tab) and the keys that control reads; every other key reaches the
-  game. A Button or CheckBox reads Enter and Space, which press or toggle it, and a Slider reads
-  Left and Right, which step it by its `step` (a twentieth of its range without one): the arrow
+  game. A Button or CheckBox reads Enter and Space, which press or toggle it, a Slider reads
+  Left and Right, which step it by its `step` (a twentieth of its range without one), and an
+  ItemList reads Up, Down, Home, End, PageUp, PageDown and Enter ([Item lists](#item-lists)): the arrow
   keys still reach the game while a Button has the focus. Escape on such a canvas drops the focus
   and still reaches the game (its pause key, say). A **modal** canvas takes every key, and Escape
   there sends `CanvasCancelled`.
