@@ -13,6 +13,7 @@
 //   :draw_list     DrawList: what a control tree draws, in pixels: style boxes, textures, glyphs and clip rectangles.
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
 //   :label         Label: a control that shows text.
+//   :line_edit     LineEdit: a one-line text field.
 //   :interactive   ActionMode, BaseButton, Button, CheckBox and Slider: controls that take input.
 //   :item_list     ItemList: a virtualized list of one-line text items, drawn from data with no control per row.
 //   :option_button OptionButton: a dropdown choosing one of a few named options.
@@ -38,6 +39,7 @@ export import :input;
 export import :interactive;
 export import :item_list;
 export import :label;
+export import :line_edit;
 export import :option_button;
 export import :popup;
 export import :registration;

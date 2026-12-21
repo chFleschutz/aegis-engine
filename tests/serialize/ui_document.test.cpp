@@ -394,6 +394,47 @@ TEST_SUITE("serialize::ui_document")
         CHECK_FALSE(loadedQuality->popup().isOpen());
     }
 
+    TEST_CASE("round-trips a LineEdit's fields, writing no caret or selection")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& name = tree.root().emplaceChild<aegis::ui::LineEdit>();
+        name.setName("Name");
+        name.setId(ControlId{ 2 });
+        name.setText("Ad\xC3\xA1");
+        name.setPlaceholder("Your name");
+        name.setMaxLength(12);
+        name.setEditable(false);
+        name.selectAll();
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xef);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("type": "LineEdit")"));
+        CHECK(text.contains(R"("placeholder": "Your name")"));
+        CHECK(text.contains(R"("maxLength": 12)"));
+        CHECK(text.contains(R"("editable": false)"));
+        CHECK_FALSE(text.contains("caret"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedName = loaded->find<aegis::ui::LineEdit>("Name");
+        REQUIRE(loadedName != nullptr);
+        CHECK(loadedName->text() == "Ad\xC3\xA1");
+        CHECK(loadedName->placeholder() == "Your name");
+        CHECK(loadedName->maxLength() == 12);
+        CHECK_FALSE(loadedName->editable());
+        CHECK(loadedName->caret() == 4);
+        CHECK(loadedName->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        CHECK(loadedName->focusMode() == aegis::ui::FocusMode::All);
+    }
+
     TEST_CASE("a button whose document leaves its action mode out activates on release")
     {
         TypeRegistry types;

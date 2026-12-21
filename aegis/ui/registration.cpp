@@ -160,6 +160,18 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     if (auto done = finished(itemList); !done)
         return done;
 
+    // Its caret, selection and scroll offset are run-time state: no fields
+    auto lineEdit = registerControl<LineEdit>(types, "LineEdit");
+    if (lineEdit)
+    {
+        lineEdit->property("text", [](const LineEdit& l) -> const std::string& { return l.text(); }, [](LineEdit& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it holds, one line" });
+        lineEdit->property("placeholder", [](const LineEdit& l) -> const std::string& { return l.placeholder(); }, [](LineEdit& l, std::string value) { l.setPlaceholder(std::move(value)); }, { .tooltip = "Shown dimmed while the text is empty" });
+        lineEdit->property("maxLength", [](const LineEdit& l) { return l.maxLength(); }, [](LineEdit& l, std::int32_t value) { l.setMaxLength(value); }, { .min = 0.0, .step = 1.0, .tooltip = "The most codepoints typing and pasting leave in the text, 0 for no limit" });
+        lineEdit->property("editable", [](const LineEdit& l) { return l.editable(); }, [](LineEdit& l, bool value) { l.setEditable(value); }, { .tooltip = "Whether typing and pasting edit the text; a field that isn't still selects and copies" });
+    }
+    if (auto done = finished(lineEdit); !done)
+        return done;
+
     // Whether it is open is run-time state: no field
     if (auto done = finished(registerControl<Popup>(types, "Popup")); !done)
         return done;

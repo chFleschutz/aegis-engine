@@ -31,6 +31,7 @@ target_sources(
                 interactive.cppm
                 item_list.cppm
                 label.cppm
+                line_edit.cppm
                 option_button.cppm
                 popup.cppm
                 registration.cppm
@@ -51,6 +52,7 @@ target_sources(
         interactive.cpp
         item_list.cpp
         label.cpp
+        line_edit.cpp
         option_button.cpp
         popup.cpp
         registration.cpp
