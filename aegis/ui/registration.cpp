@@ -133,7 +133,11 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
         scroll->property("verticalScrollMode", [](const ScrollContainer& s) { return s.verticalScrollMode(); }, [](ScrollContainer& s, ScrollMode value) { s.setVerticalScrollMode(value); }, { .tooltip = modeTooltip });
         scroll->property("followFocus", [](const ScrollContainer& s) { return s.followFocus(); }, [](ScrollContainer& s, bool value) { s.setFollowFocus(value); }, { .tooltip = "Scrolls to a control below it that takes the focus" });
     }
-    return finished(scroll);
+    if (auto done = finished(scroll); !done)
+        return done;
+
+    // Whether it is open is run-time state: no field
+    return finished(registerControl<Popup>(types, "Popup"));
 }
 
 auto createControl(const reflect::TypeRegistry& types, std::string_view name) -> std::expected<std::unique_ptr<Control>, Error>

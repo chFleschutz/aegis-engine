@@ -304,6 +304,71 @@ TEST_SUITE("serialize::ui_document")
         CHECK(loaded->find<Column>("List/Items") == loadedScroll->children()[0].get());
     }
 
+    TEST_CASE("round-trips a document holding a Popup, closed")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& popup = tree.root().emplaceChild<aegis::ui::Popup>();
+        popup.setName("Choices");
+        popup.setId(ControlId{ 2 });
+        popup.setCustomMinimumSize({ 120.0f, 80.0f });
+        auto& items = popup.emplaceChild<Column>();
+        items.setName("Items");
+        items.setId(ControlId{ 3 });
+        // Whether it is open is run-time state: an open one saves as a closed one
+        popup.open(aegis::ui::Rect{ .position = { 10.0f, 10.0f }, .size = { 100.0f, 20.0f } });
+        tree.layout({ 800.0f, 600.0f });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xcc);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("type": "Popup")"));
+        CHECK_FALSE(text.contains("open"));
+
+        auto document = parse(text, types);
+        REQUIRE(document.has_value());
+        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        auto loaded = aegis::serialize::instantiate(*document, types);
+        REQUIRE(loaded.has_value());
+        auto* loadedPopup = loaded->find<aegis::ui::Popup>("Choices");
+        REQUIRE(loadedPopup != nullptr);
+        CHECK_FALSE(loadedPopup->isOpen());
+        CHECK(loadedPopup->customMinimumSize() == aegis::math::Float2{ 120.0f, 80.0f });
+        CHECK(loadedPopup->mouseFilter() == aegis::ui::MouseFilter::Stop);
+        CHECK(loaded->find<Column>("Choices/Items") != nullptr);
+    }
+
+    TEST_CASE("writes no internal child of a control")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        ControlTree tree;
+        tree.root().setName("Root");
+        tree.root().setId(ControlId{ 1 });
+        auto& owner = tree.root().emplaceChild<Row>();
+        owner.setName("Owner");
+        owner.setId(ControlId{ 2 });
+        auto& child = owner.emplaceChild<Control>();
+        child.setName("Child");
+        child.setId(ControlId{ 3 });
+        // An internal child of an unregistered type, with an ID used above: saving would fail if it were walked
+        auto& internal = owner.addInternalChild(std::make_unique<Unregistered>());
+        internal.setName("Part");
+        internal.setId(ControlId{ 3 });
+
+        auto saved = aegis::serialize::saveUiDocument(tree, types, 0xdd);
+        REQUIRE(saved.has_value());
+        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        CHECK(text.contains(R"("name": "Child")"));
+        CHECK_FALSE(text.contains("Part"));
+        auto subtree = aegis::serialize::saveControl(owner, types);
+        REQUIRE(subtree.has_value());
+        CHECK(subtree->children.size() == 1);
+    }
+
     TEST_CASE("reads a document that leaves out fields and children")
     {
         TypeRegistry types;

@@ -246,8 +246,45 @@ public:
     // and the content's (for a container, what its children need).
     [[nodiscard]] auto minimumSize() const -> math::Float2 { return m_minimumSize; }
 
+    // The control's parent: the control whose child or internal child it is; null for a root.
     [[nodiscard]] auto parent() const -> Control* { return m_parent; }
+    // The control's children: what its UI document saves, control paths and ControlTree::find walk, and the editor
+    // lists. Its internal children are not among them.
     [[nodiscard]] auto children() const -> std::span<const std::unique_ptr<Control>> { return m_children; }
+
+    // The children the control owns as a part of itself (the glossary's Internal child): layout, drawing, input and
+    // focus treat them as its children, drawn after the others, but children() does not list them, so a UI document
+    // never saves them and they have no control path. A control that is one, or below one, emits its control events to
+    // the internal child's owner (internalEvent), never to InputResult.
+    [[nodiscard]] auto internalChildren() const -> std::span<const std::unique_ptr<Control>> { return m_internalChildren; }
+    // Whether the control is an internal child of its parent.
+    [[nodiscard]] auto isInternal() const -> bool { return m_internal; }
+
+    // Calls `visit` with each child and then each internal child, in draw order: the walk of the tree's own passes.
+    template<class Visit>
+    void forEachChild(Visit&& visit) const
+    {
+        for (const auto& child : m_children)
+            visit(*child);
+        for (const auto& child : m_internalChildren)
+            visit(*child);
+    }
+
+    // The children the control places (placeChildren) and sizes itself by (contentMinimumSize): the visible children
+    // and then the visible internal children, without popups, which the tree lays out itself.
+    [[nodiscard]] auto placedChildren() const -> std::vector<Control*>;
+
+    // Appends `child` as an internal child, which the control then owns, and returns it.
+    template<std::derived_from<Control> T>
+    auto addInternalChild(std::unique_ptr<T> child) -> T&
+    {
+        T& added = *child;
+        Control& control = added;
+        control.m_parent = this;
+        control.m_internal = true;
+        m_internalChildren.push_back(std::move(child));
+        return added;
+    }
 
     // Appends `child`, which the control then owns, and returns it.
     template<std::derived_from<Control> T>
@@ -263,6 +300,7 @@ public:
     {
         T& inserted = *child;
         static_cast<Control&>(inserted).m_parent = this;
+        static_cast<Control&>(inserted).m_internal = false;
         m_children.insert(m_children.begin() + static_cast<std::ptrdiff_t>(std::min(index, m_children.size())), std::move(child));
         return inserted;
     }
@@ -283,7 +321,7 @@ protected:
     // visible children need, from their minimumSize() (computed before their parent's).
     [[nodiscard]] virtual auto contentMinimumSize() const -> math::Float2 { return {}; }
 
-    // Gives each visible child its rectangle in pixels, within rect(); `scale` is pixels per UI unit. The default
+    // Gives each of placedChildren() its rectangle in pixels, within rect(); `scale` is pixels per UI unit. The default
     // places each by its anchors and offsets, grown to its minimum size towards the right and the bottom. A container
     // overrides it to place its children itself, and overrides placesChildren() to say so; a control that only adds to
     // the default (a hook that calls it) does not.
@@ -320,8 +358,13 @@ protected:
     // the nearest outwards, disabled ones too (a ScrollContainer then scrolls it into view). ControlTree::setFocus
     // tells no one.
     virtual void descendantFocused(const Control& control);
+    // `event`, which an internal child of this control or a control below one emitted, for this control alone: it
+    // never reaches InputResult, so the control answers it, by emitting an event of its own say (an OptionButton picks
+    // the item its list activated). Nothing by default, which drops it.
+    virtual void internalEvent(const ControlEvent& event, InputResponse& response);
 
-    // Adds an event of `kind` from this control to `response`, with `value` or, for the text kinds, `text`.
+    // Adds an event of `kind` from this control to `response`, with `value` or, for the text kinds, `text`. From an
+    // internal child or a control below one, the event goes to the internal child's owner (internalEvent) instead.
     void emit(InputResponse& response, ControlEventKind kind, float value = 0.0f) const;
     void emit(InputResponse& response, ControlEventKind kind, std::string text) const;
 
@@ -334,6 +377,14 @@ protected:
 private:
     friend class ControlTree;
     friend class InputWalk;
+    friend class Popup;
+
+    // Whether the tree's passes walk the control: it is visible, and no closed popup
+    [[nodiscard]] auto shown() const -> bool;
+    // Whether the control is an open popup, which the tree lays out, draws and hit-tests on its own
+    [[nodiscard]] auto isOpenPopup() const -> bool;
+    // Adds `event` to `response`, or hands it to the owner of the internal child it comes from
+    void deliver(ControlEvent event, InputResponse& response) const;
 
     // Takes `child` out, keeping its input state; null when it is not a child of this one
     auto detachChild(const Control& child) -> std::unique_ptr<Control>;
@@ -370,5 +421,8 @@ private:
 
     Control* m_parent{ nullptr };
     std::vector<std::unique_ptr<Control>> m_children;
+    std::vector<std::unique_ptr<Control>> m_internalChildren;
+    bool m_internal{ false }; // An internal child of its parent
+    bool m_popup{ false };    // A Popup, which sets it
 };
 }
