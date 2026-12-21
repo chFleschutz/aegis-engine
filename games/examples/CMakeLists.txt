@@ -26,4 +26,7 @@ aegis_add_game(
         scenes/gameplay.scene
         ui/hud.ui
         ui/pause.ui # The HUD's and the pause menu's controls in UI mode
+    EDITOR_SKELETON
+        scenes/animation.scene
+        35e129819b99264f # The Fox's skeleton (models/fox/Fox.gltf, Skeleton/#0) and its Hat socket
 )

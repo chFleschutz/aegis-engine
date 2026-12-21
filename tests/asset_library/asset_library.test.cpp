@@ -218,15 +218,23 @@ public:
         write("models/cube.obj.meta", assets::writeSidecar(sidecar));
     }
 
-    // models/skinned.gltf (tests/assets/skinned_gltf.h), whose sidecar records the IDs of its skeleton and its mesh.
-    void writeSkinned(std::string_view gltf = skinnedGltf) const
+    // models/skinned.gltf (tests/assets/skinned_gltf.h), whose sidecar records the IDs of its skeleton and its mesh,
+    // and gives the skeleton 'sockets'.
+    void writeSkinned(std::string_view gltf = skinnedGltf, const std::vector<assets::Socket>& sockets = {}) const
     {
         write("models/skinned.gltf", gltf);
+        writeSkinnedSidecar(sockets);
+    }
+
+    void writeSkinnedSidecar(const std::vector<assets::Socket>& sockets) const
+    {
         assets::Sidecar sidecar;
         sidecar.id = skinnedId;
         sidecar.importer = "model";
         sidecar.subAssets.emplace("Skeleton/rig", rigId);
         sidecar.subAssets.emplace("StaticMesh/body/0", bodyMeshId);
+        if (!sockets.empty())
+            sidecar.partSockets.emplace("Skeleton/rig", sockets);
         write("models/skinned.gltf.meta", assets::writeSidecar(sidecar));
     }
 
@@ -666,6 +674,79 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(skeleton->joints[1].radius == doctest::Approx(std::sqrt(2.0f)));
         CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get());
         CHECK(library.store().find(rigId)->type == assets::Skeleton::assetType);
+    }
+
+    TEST_CASE("a loaded skeleton carries its sidecar's sockets")
+    {
+        TempProject project;
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root", .translation = { 0.0f, 1.0f, 0.0f } }, { .name = "Hat", .joint = "root" } };
+        project.writeSkinned(skinnedGltf, sockets);
+        auto library = project.library();
+
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE_MESSAGE(skeleton.state() == AssetState::Ready, skeleton.slot()->message);
+        CHECK(skeleton->sockets == sockets);
+    }
+
+    TEST_CASE("a skeleton's sockets are set in place, and the sidecar on disk is left as it is")
+    {
+        TempProject project;
+        project.writeSkinned(skinnedGltf, { { .name = "Hat", .joint = "root" } });
+        const auto sidecarFile = project.content() / "models/skinned.gltf.meta";
+        const auto before = readBytes(sidecarFile);
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE_MESSAGE(skeleton.state() == AssetState::Ready, skeleton.slot()->message);
+
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "bone", .translation = { 0.0f, 2.0f, 0.0f } } };
+        REQUIRE(library.setSkeletonSockets(rigId, sockets));
+        CHECK(skeleton->sockets == sockets);
+        CHECK(library.load<assets::Skeleton>(rigId).get() == skeleton.get()); // The same object: no Pose rebuilds
+        CHECK(readBytes(sidecarFile) == before);
+    }
+
+    TEST_CASE("setting a skeleton's sockets fails for another part, an empty name and a repeated one, changing nothing")
+    {
+        TempProject project;
+        project.writeSkinned(skinnedGltf, { { .name = "Hat", .joint = "root" } });
+        auto library = project.library();
+
+        const auto mesh = library.setSkeletonSockets(bodyMeshId, {});
+        REQUIRE_FALSE(mesh);
+        CHECK(mesh.error().code == AssetLibraryErrorCode::WrongType);
+        const auto unknown = library.setSkeletonSockets(AssetId{ 0x0123456789abcdefULL }, {});
+        REQUIRE_FALSE(unknown);
+        CHECK(unknown.error().code == AssetLibraryErrorCode::NotFound);
+
+        const auto unnamed = library.setSkeletonSockets(rigId, { { .name = "", .joint = "root" } });
+        REQUIRE_FALSE(unnamed);
+        CHECK(unnamed.error().code == AssetLibraryErrorCode::InvalidValue);
+        const auto repeated = library.setSkeletonSockets(rigId, { { .name = "Grip", .joint = "root" }, { .name = "Grip", .joint = "bone" } });
+        REQUIRE_FALSE(repeated);
+        CHECK(repeated.error().message.contains("two sockets are called 'Grip'"));
+        CHECK(library.load<assets::Skeleton>(rigId)->sockets.front().name == "Hat");
+    }
+
+    TEST_CASE("a model's sidecar comes with why it must not be written: nothing in the written form, a reason for a hand edit")
+    {
+        TempProject project;
+        project.writeSkinned(skinnedGltf, { { .name = "Hat", .joint = "root" } });
+        auto library = project.library();
+
+        const auto written = library.modelSidecar(skinnedId);
+        REQUIRE(written);
+        CHECK(written->keepReason.empty());
+        CHECK(written->sidecar.partSockets.at("Skeleton/rig").front().name == "Hat");
+
+        const auto part = library.modelSidecar(rigId);
+        REQUIRE_FALSE(part);
+        CHECK(part.error().code == AssetLibraryErrorCode::WrongType);
+
+        // The library keeps a comment, so the sidecar must not be written over
+        project.write("models/skinned.gltf.meta", "// Tidied by hand\n" + readBytes(project.content() / "models/skinned.gltf.meta"));
+        const auto edited = library.modelSidecar(skinnedId);
+        REQUIRE(edited);
+        CHECK(edited->keepReason.contains("differs from the written form"));
     }
 
     TEST_CASE("a skeleton is read from the import cache's entry")
@@ -1464,6 +1545,46 @@ TEST_SUITE("AssetLibrary::reload")
         CHECK(std::ranges::contains(reloaded.reloaded, rigId));
         REQUIRE(skeleton.state() == AssetState::Ready);
         CHECK(skeleton->joints[0].name == "hips");
+    }
+
+    TEST_CASE("a reimport keeps a skeleton's sockets")
+    {
+        TempProject project;
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root", .scale = math::Float3{ 2.0f } } };
+        project.writeSkinned(skinnedGltf, sockets);
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(skeleton->sockets == sockets);
+
+        // The model file changes and its sidecar stays: the new skeleton carries the sockets again
+        project.write("models/skinned.gltf", replaced(skinnedGltf, R"("name": "root")", R"("name": "hips")"));
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, rigId));
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->joints[0].name == "hips");
+        CHECK(skeleton->sockets == sockets);
+    }
+
+    TEST_CASE("a loaded skeleton gets the sockets of its changed sidecar")
+    {
+        TempProject project;
+        project.writeSkinned();
+        auto library = project.library();
+        const auto skeleton = library.load<assets::Skeleton>(rigId);
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        REQUIRE(skeleton->sockets.empty());
+
+        const std::vector<assets::Socket> sockets{ { .name = "Grip", .joint = "root" } };
+        project.writeSkinnedSidecar(sockets);
+        const auto changes = library.rescan();
+        REQUIRE(changes);
+        const auto reloaded = library.reload(*changes);
+        CHECK(std::ranges::contains(reloaded.reloaded, rigId));
+        REQUIRE(skeleton.state() == AssetState::Ready);
+        CHECK(skeleton->sockets == sockets);
     }
 
     TEST_CASE("a loaded animation clip gets the new keys of its model file")

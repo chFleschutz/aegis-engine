@@ -40,7 +40,8 @@ struct SkinnedRenderInstance
 ///        instances whatever their DynamicTag: every sync() reads each one's Pose entity (SkinnedMeshRenderer::pose),
 ///        whose global transform is the instance's model matrix and whose joint matrices make its palette
 ///        (render_passes::detail::jointPalette). One is drawn while it has a mesh and a material and its Pose entity has
-///        a global transform and a pose built for a skeleton.
+///        a global transform and a pose built for a skeleton. A pose whose palette mirrors a joint (a negative
+///        determinant, which turns the triangles it skins over) is warned about once per skeleton, drawn or not.
 class InstanceBridge
 {
 public:
@@ -96,6 +97,8 @@ private:
     std::vector<entt::entity> m_dirty;            // New static renderers and entities that became static, since the last sync
     std::size_t m_staticReads{ 0 };               // The static entities the last sync() read
     bool m_warned{ false };                       // A renderer could not be stored as it is; logged once
+    // The skeletons whose pose mirrored a joint, warned about once each; weak, so a warned skeleton can still unload
+    std::set<std::weak_ptr<assets::Skeleton>, std::owner_less<>> m_mirrorWarned;
 };
 
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):

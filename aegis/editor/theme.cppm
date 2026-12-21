@@ -117,6 +117,7 @@ inline constexpr const char* genericControl = lucide::puzzle;
 
 // The kinds of assets in the asset list (the mesh above is the static mesh).
 inline constexpr const char* material = lucide::palette;
+inline constexpr const char* skeleton = lucide::bone; // A skeleton part, the Skeleton panel and its joints
 inline constexpr const char* texture = lucide::image;
 inline constexpr const char* scene = lucide::clapperboard;
 inline constexpr const char* environment = lucide::cloudSun;

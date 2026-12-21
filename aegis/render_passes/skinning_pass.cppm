@@ -69,7 +69,7 @@ export namespace aegis::render_passes::detail
 {
 /// @brief 'vertex' skinned by 'weights' with 'palette' (Instance::palette): its position moved by the weighted sum of
 ///        its joints' matrices, and its normal and tangent by that sum's upper 3x3, normalized; the tangent's
-///        bitangent sign, uv and color stay. A weight naming a joint past the palette is left out. The C++ twin of skinning.slang's skinVertex: change them together.
+///        bitangent sign is negated where that 3x3 mirrors (a negative determinant), and uv and color stay. A weight naming a joint past the palette is left out. The C++ twin of skinning.slang's skinVertex: change them together.
 [[nodiscard]] auto skinVertex(const assets::Vertex& vertex, const assets::SkinWeights& weights, std::span<const math::Float3x4> palette)
     -> assets::Vertex;
 
