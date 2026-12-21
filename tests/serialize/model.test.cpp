@@ -76,6 +76,36 @@ auto character() -> Model
     return model;
 }
 
+// Two copies of the character's body that share its mesh, as an import of a file with one mesh skinned by two nodes
+// makes it: the Armature with hip and head and the body skinned with 'rig', and Armature2 with hip2 and head2 and Body2
+// skinned with 'rig2'
+auto twoCopies() -> Model
+{
+    Model model{ .name = "Crowd" };
+    model.meshes = { meshOf("Body", { { 0x10, 0x20 } }) };
+    model.nodes = {
+        ModelNode{ .name = "Armature" },
+        ModelNode{ .name = "hip", .parent = 0, .joint = 0 },
+        ModelNode{ .name = "head", .translation = { 0.0f, 0.0f, 0.5f }, .parent = 1, .joint = 0 },
+        ModelNode{ .name = "Armature2", .translation = { 2.0f, 0.0f, 0.0f } },
+        ModelNode{ .name = "hip2", .parent = 3, .joint = 1 },
+        ModelNode{ .name = "head2", .translation = { 0.0f, 0.0f, 0.5f }, .parent = 4, .joint = 1 },
+        ModelNode{ .name = "Body", .mesh = 0, .parent = 0, .skeleton = 0 },
+        ModelNode{ .name = "Body2", .mesh = 0, .parent = 3, .skeleton = 1 },
+    };
+    model.skeletons = { skeletonOf("rig", 0x50, { 1, 2 }), skeletonOf("rig2", 0x51, { 4, 5 }) };
+    return model;
+}
+
+// A ready skeleton with the ID 'id' and the joints 'hip<suffix>' and 'head<suffix>' 0.5 above it
+auto readySkeleton(std::uint64_t id, std::string_view suffix) -> AssetRef<aegis::assets::Skeleton>
+{
+    auto skeleton = std::make_shared<aegis::assets::Skeleton>();
+    skeleton->joints.push_back(aegis::assets::Joint{ .name = std::format("hip{}", suffix), .parent = std::nullopt });
+    skeleton->joints.push_back(aegis::assets::Joint{ .name = std::format("head{}", suffix), .parent = 0u, .translation = { 0.0f, 0.0f, 0.5f } });
+    return AssetRef<aegis::assets::Skeleton>::ready(AssetId{ id }, std::move(skeleton));
+}
+
 // The local IDs of the entities of 'scene' that have a component of the type 'type'
 auto idsWith(const Scene& scene, std::string_view type) -> std::vector<std::uint64_t>
 {
@@ -406,6 +436,68 @@ TEST_SUITE("serialize::modelScene")
         CHECK(registry.find(registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Clothes"))).pose) == cloth);
         // The hat follows the head of the first skeleton it is a joint of
         CHECK(registry.get<aegis::Parent>(entity(registry, ids.at("Entity/Hat"))).entity == rig);
+    }
+
+    TEST_CASE("draws each copy of a shared mesh with its own skin's Pose")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        EntityIds ids;
+        auto scene = modelScene(twoCopies(), types, ids);
+        REQUIRE(scene.has_value());
+        CHECK(idsWith(*scene, "Pose") == std::vector{ ids.at("Entity/Armature"), ids.at("Entity/Armature2") });
+
+        Registry registry;
+        instantiated(registry, types, *scene);
+        const Entity armature = entity(registry, ids.at("Entity/Armature"));
+        const Entity armature2 = entity(registry, ids.at("Entity/Armature2"));
+        CHECK(registry.get<aegis::animation::Pose>(armature2).skeleton.id() == AssetId{ 0x51 });
+        const auto& body = registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Body")));
+        const auto& body2 = registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at("Entity/Body2")));
+        CHECK(body2.mesh.id() == body.mesh.id());
+        CHECK(registry.find(body.pose) == armature);
+        CHECK(registry.find(body2.pose) == armature2);
+    }
+
+    TEST_CASE("an Animator that moves one copy of a shared mesh's joints leaves the other copy's Pose at its own values")
+    {
+        TypeRegistry types;
+        registerSkinnedTypes(types);
+        EntityIds ids;
+        auto scene = modelScene(twoCopies(), types, ids);
+        REQUIRE(scene.has_value());
+
+        aegis::world::World world;
+        world.addSystem<aegis::animation::AnimationSystem>();
+        auto& registry = world.registry();
+        instantiated(registry, types, *scene);
+        const Entity armature = entity(registry, ids.at("Entity/Armature"));
+        const Entity armature2 = entity(registry, ids.at("Entity/Armature2"));
+        // The asset library's part: the scene names the skeletons by ID
+        registry.get<aegis::animation::Pose>(armature).skeleton = readySkeleton(0x50, "");
+        registry.get<aegis::animation::Pose>(armature2).skeleton = readySkeleton(0x51, "2");
+
+        // hip walks from x = 0 to x = 2 over a second
+        auto clip = std::make_shared<aegis::assets::AnimationClip>();
+        clip->duration = 1.0f;
+        clip->channels.push_back(aegis::assets::AnimationChannel{ .target = "hip", .property = aegis::assets::AnimationProperty::Translation, .interpolation = aegis::assets::AnimationInterpolation::Linear, .times = { 0.0f, 1.0f }, .vectors = { math::Float3{}, math::Float3{ 2.0f, 0.0f, 0.0f } }, .rotations = {} });
+        registry.get<aegis::animation::Animator>(entity(registry, ids.at(std::string{ SubAssetKeys::rootEntity }))).clip = AssetRef<aegis::assets::AnimationClip>::ready(AssetId{ 0x60 }, std::move(clip));
+        world.begin();
+        world.update(0.5f, aegis::world::UpdateMode::Play);
+
+        // The Poses each copy draws with
+        const auto poseOf = [&](const std::string& key) -> const aegis::animation::Pose& {
+            const Entity pose = registry.find(registry.get<aegis::animation::SkinnedMeshRenderer>(entity(registry, ids.at(key))).pose);
+            REQUIRE(pose);
+            return registry.get<aegis::animation::Pose>(pose);
+        };
+        const auto& pose = poseOf("Entity/Body");
+        const auto& pose2 = poseOf("Entity/Body2");
+        REQUIRE(pose.joints.size() == 2);
+        REQUIRE(pose2.joints.size() == 2);
+        CHECK(math::length(pose.joints[0].translation - math::Float3{ 1.0f, 0.0f, 0.0f }) < 1e-4f);
+        CHECK(same(pose2.joints[0].translation, math::Float3{}));
+        CHECK(same(pose2.joints[1].translation, math::Float3{ 0.0f, 0.0f, 0.5f }));
     }
 
     TEST_CASE("draws a joint's mesh from an entity attached to the joint")
