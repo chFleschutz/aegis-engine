@@ -388,7 +388,7 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
-            setUp(frame.world);
+            setUp(frame.world, frame.assets);
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -577,7 +577,7 @@ private:
     }
 
     // The first frame: the edits the options ask for on the scene as the file left it.
-    void setUp(world::World& world)
+    void setUp(world::World& world, AssetLibrary& library)
     {
         m_world = &world;
         auto& registry = world.registry();
@@ -613,9 +613,23 @@ private:
                 registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
             }
             else
-                registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
-                                                  : m_options.colorGrading ? colorGradingSettings
-                                                                           : postProcessSettings);
+            {
+                auto& settings = registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
+                                                                   : m_options.colorGrading ? colorGradingSettings
+                                                                                            : postProcessSettings);
+                if (!m_options.colorLut.empty())
+                {
+                    // By its path in the project's content, else in the engine's
+                    const auto& store = library.store();
+                    auto id = store.find(assets::AssetStore::projectRoot, m_options.colorLut);
+                    if (!id)
+                        id = store.find(assets::AssetStore::engineRoot, m_options.colorLut);
+                    if (!id)
+                        m_result.errors.push_back(std::format("--color-lut: no asset at {} in the project's or the engine's content", m_options.colorLut));
+                    else
+                        settings.colorLut = library.load<assets::Texture>(*id);
+                }
+            }
         }
         if (m_options.fog)
         {

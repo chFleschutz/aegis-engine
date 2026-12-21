@@ -84,7 +84,10 @@ function(aegis_add_golden_test name)
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         return()
     endif()
-    cmake_parse_arguments(T "" "REFERENCE" "ARGS;LABELS" ${ARGN})
+    cmake_parse_arguments(T "" "REFERENCE;TOLERANCE" "ARGS;LABELS" ${ARGN})
+    if(NOT T_TOLERANCE)
+        set(T_TOLERANCE 0)
+    endif()
     if(NOT T_REFERENCE OR T_UNPARSED_ARGUMENTS)
         message(
             FATAL_ERROR
@@ -98,7 +101,7 @@ function(aegis_add_golden_test name)
             --compare
             ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/golden/${T_REFERENCE}
             --tolerance
-            0
+            ${T_TOLERANCE}
         LABELS golden ${T_LABELS}
     )
 endfunction()
@@ -424,6 +427,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-color-grading
         ARGS --headless --scene --post-process --color-grading --frames 120
     )
+    # The same settings through the samples' warm color lookup table (#990), after tone mapping.
+    aegis_add_device_test(
+        aegis-test-scene-color-lut
+        ARGS
+            --headless
+            --scene
+            --post-process
+            --color-lut
+            materials/textures/warm_lut.png
+            --frames
+            120
+    )
 
     # A height fog below the camera (#988), scattering the sun, on both paths.
     aegis_add_device_test(
@@ -570,6 +585,27 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-color-grading
         REFERENCE scene-color-grading.png
         ARGS --headless --scene --post-process --color-grading --frames 120 --no-overlay
+    )
+    # --post-process's frame through the engine's neutral color lookup table: unchanged but for rounding.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-color-lut-neutral
+        REFERENCE scene-post-process.png
+        TOLERANCE 1
+        ARGS --headless --scene --post-process --color-lut neutral_lut.png --frames 120 --no-overlay
+    )
+    # --post-process's frame through the samples' warm_lut.png: warmer, with crushed blacks.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-color-lut
+        REFERENCE scene-color-lut.png
+        ARGS
+            --headless
+            --scene
+            --post-process
+            --color-lut
+            materials/textures/warm_lut.png
+            --frames
+            120
+            --no-overlay
     )
     # The helmet tinted by the height fog, the horizon fogged and the sky glowing towards the sun, low on the frame's right.
     aegis_add_golden_test(
