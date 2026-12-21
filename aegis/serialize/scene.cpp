@@ -832,6 +832,12 @@ private:
                 m_registry.add<PendingInstance>(entity);
                 continue;
             }
+            if (!instance.id().valid() && !instance.slot())
+            {
+                // Nothing is lost by opening it, and failing would lock the user out of the whole scene
+                log::warn("The scene instance of entity {} names no scene; it stays empty", formatId(m_registry.get<StableId>(entity).value));
+                continue;
+            }
             if (!instance)
             {
                 const auto& slot = instance.slot();

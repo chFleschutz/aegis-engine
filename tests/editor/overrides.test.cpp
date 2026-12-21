@@ -461,6 +461,19 @@ TEST_SUITE("editor::unpackInstance")
         CHECK(f.picture() == before);
     }
 
+    TEST_CASE("makes a holder that names no scene a plain entity")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto empty = registry.create("Empty");
+        registry.add<SceneInstance>(empty);
+        CHECK(aegis::editor::canUnpack(registry, empty));
+        REQUIRE(aegis::editor::unpackInstance(f.edits(), f.history, empty).has_value());
+        CHECK_FALSE(registry.has<SceneInstance>(empty));
+        CHECK(f.undo());
+        CHECK(registry.has<SceneInstance>(empty));
+    }
+
     TEST_CASE("refuses an entity that holds no instance and a nested instance")
     {
         Fixture f;
