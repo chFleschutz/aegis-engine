@@ -659,6 +659,30 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 120 --no-overlay
         LABELS mesh-shaders
     )
+    # A scene that sets its look by area (#991): Sponza seen from its courtyard through a warm scene-wide volume (white
+    # balance, the warm lookup table, a vignette, auto exposure), with the cool arcade volume beside the camera but out
+    # of its reach, and height fog that thins with height and glows towards the low sun down the courtyard. The plain runs
+    # are lavapipe's: validation of the volumes, the fog and the table on Sponza, 30 frames to keep its shard short.
+    aegis_add_golden_test(
+        aegis-test-golden-look
+        REFERENCE look.png
+        ARGS --headless --scene-file scenes/look.scene --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-look-gpu-driven
+        REFERENCE look-gpu-driven.png
+        ARGS --headless --gpu-driven --scene-file scenes/look.scene --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    aegis_add_device_test(
+        aegis-test-scene-look
+        ARGS --headless --scene-file scenes/look.scene --frames 30 --no-overlay
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-look
+        ARGS --headless --gpu-driven --scene-file scenes/look.scene --frames 30 --no-overlay
+        LABELS mesh-shaders
+    )
     # Point light shadows (#520): a shadowed point light inside a room, with a caster for each cube face of its shadow
     # and a pillar whose shadow crosses a face edge, plus a second shadowed point light and a third past the budget.
     foreach(path IN ITEMS cpu gpu-driven)
