@@ -225,6 +225,11 @@ private:
     void returnFocus(const OpenPopup& closed, const Popup* popup);
     // Lays the open popups out at their places, in open order
     void placePopups();
+    // Lays `popup` out at its place, from the scale and the root's rectangle of the last layout
+    void placePopup(Popup& popup);
+    // The topmost open popup, after taking in the popups closed or removed since updatePopups (by a control's hook in
+    // this frame's handleInput); null for none
+    [[nodiscard]] auto topmostPopup() -> const Popup*;
     // Adds `control` and its shown subtree to `list`, open popups below it left out
     static void drawSubtree(const Control& control, DrawList& list);
     // Moves the focus to `control` (null for none) by clearing every other control's

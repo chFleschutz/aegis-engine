@@ -229,13 +229,27 @@ void ControlTree::layout(math::Float2 targetSize, float contentScale)
 void ControlTree::placePopups()
 {
     for (const OpenPopup& open : m_popups)
-    {
-        Popup& popup = *open.popup;
-        const math::Float2 minimum = popup.m_minimumSize * m_scale;
-        const math::Float2 size{ std::max(minimum.x, popup.m_anchor.size.x), minimum.y };
-        popup.m_rect = popupRect(popup.m_anchor, size, m_root->m_rect);
-        popup.layoutChildren(m_scale);
-    }
+        placePopup(*open.popup);
+}
+
+void ControlTree::placePopup(Popup& popup)
+{
+    const math::Float2 minimum = popup.m_minimumSize * m_scale;
+    const math::Float2 size{ std::max(minimum.x, popup.m_anchor.size.x), minimum.y };
+    popup.m_rect = popupRect(popup.m_anchor, size, m_root->m_rect);
+    popup.layoutChildren(m_scale);
+}
+
+auto ControlTree::topmostPopup() -> const Popup*
+{
+    if (m_popups.empty())
+        return nullptr;
+    const OpenPopup& top = m_popups.back();
+    // Compared before it is read: a hook may have removed and freed it
+    const bool held = findControl(*m_root, [&top](const Control& control) { return &control == top.popup; }) != nullptr;
+    if (!held || !top.popup->isOpen() || top.popup->m_order != top.order)
+        updatePopups();
+    return m_popups.empty() ? nullptr : m_popups.back().popup;
 }
 
 void ControlTree::draw(DrawList& list) const
@@ -331,6 +345,12 @@ void ControlTree::updatePopups()
         popup.m_order = ++m_openOrder;
         const Control* before = focused();
         m_popups.push_back(OpenPopup{ .popup = &popup, .order = popup.m_order, .focusBefore = before, .focusBeforeId = before ? before->id() : ControlId{} });
+        // Placed now, at the last layout's scale, so input before the next layout hits it where it shows
+        if (m_root->m_rect.size.x > 0.0f && m_root->m_rect.size.y > 0.0f)
+        {
+            popup.updateMinimumSizes();
+            placePopup(popup);
+        }
         Control* first = findControl(popup, [this](const Control& control) { return control.focusMode() == FocusMode::All && canFocus(control); });
         if (first)
             focusOnly(first);

@@ -313,7 +313,7 @@ public:
     }
 
     // Takes `child` out of the control and hands it over; null when it is not a child of this one. The child and its
-    // subtree lose their hover, press and focus.
+    // subtree lose their hover, press and focus, and the popups among them close.
     auto removeChild(const Control& child) -> std::unique_ptr<Control>;
 
 protected:

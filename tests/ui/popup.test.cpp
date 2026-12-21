@@ -551,12 +551,44 @@ TEST_SUITE("ui::Popup")
             fixture.open();
             CHECK(fixture.first.hasFocus());
             std::unique_ptr<Control> removed = fixture.tree.root().removeChild(fixture.popup);
+            CHECK_FALSE(fixture.popup.isOpen());
             layout(fixture.tree);
             // The focus was in it: it goes back
             CHECK(fixture.below.hasFocus());
             // And a press now presses the Button below
             CHECK(click(fixture.tree, 60.0f, 50.0f) == std::vector{ pressedEvent(2) });
         }
+    }
+
+    TEST_CASE("a popup opened since the last layout is hit where it shows")
+    {
+        Fixture fixture;
+        fixture.popup.open(Fixture::anchor());
+        static_cast<void>(click(fixture.tree, 30.0f, 50.0f));
+        CHECK(fixture.popup.isOpen());
+        CHECK(fixture.first.presses == 1);
+        checkRect(fixture.popup.rect(), 10.0f, 30.0f, 100.0f, 60.0f);
+    }
+
+    TEST_CASE("Escape after a hook removed the topmost popup closes the one below")
+    {
+        Fixture fixture;
+        auto& top = fixture.tree.root().emplaceChild<Popup>();
+        auto& remover = top.emplaceChild<Probe>();
+        remover.setCustomMinimumSize({ 100.0f, 100.0f });
+        std::unique_ptr<Control> removed;
+        remover.onPress = [&] { removed = fixture.tree.root().removeChild(top); };
+        fixture.open();
+        top.open(rect(400.0f, 10.0f, 100.0f, 20.0f));
+        layout(fixture.tree);
+
+        InputFrame frame = press(450.0f, 50.0f);
+        frame.keysPressed = InputKey::Escape;
+        static_cast<void>(fixture.tree.handleInput(frame));
+        REQUIRE(removed != nullptr);
+        CHECK(remover.presses == 1);
+        CHECK_FALSE(top.isOpen());
+        CHECK_FALSE(fixture.popup.isOpen());
     }
 
     TEST_CASE("open popups draw in the order the tree saw them open")

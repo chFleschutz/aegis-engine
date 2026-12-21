@@ -61,7 +61,16 @@ auto Control::removeChild(const Control& child) -> std::unique_ptr<Control>
 {
     std::unique_ptr<Control> removed = detachChild(child);
     if (removed)
+    {
         removed->clearInputState();
+        // A popup removed from its tree closes
+        const auto closePopups = [](this const auto& self, Control& control) -> void {
+            if (control.m_popup)
+                static_cast<Popup&>(control).close();
+            control.forEachChild(self);
+        };
+        closePopups(*removed);
+    }
     return removed;
 }
 

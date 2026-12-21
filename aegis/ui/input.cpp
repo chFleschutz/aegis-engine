@@ -286,7 +286,9 @@ auto ControlTree::handleInput(const InputFrame& frame) -> InputResult
     }
 
     // The keyboard
-    const Popup* topmost = m_popups.empty() ? nullptr : m_popups.back().popup;
+    // A hook may have closed or removed a popup since the frame began
+    const Popup* topmost = topmostPopup();
+    focused = this->focused();
     if (core::hasFlag(frame.keysPressed, InputKey::Tab))
     {
         // The tab stops, and the focused control where it sits among them when it is none (focus mode Click), so
