@@ -638,11 +638,15 @@ TEST_SUITE("ui::Control internal children")
 
         // Laid out by its anchors and offsets in its owner
         checkRect(internal.rect(), 110.0f, 110.0f, 50.0f, 50.0f);
-        // Drawn after its owner's children, so on top: the Box only draws here
+        // Drawn after its owner's children, so on top: an internal Box beside the Probe draws after the child Box
+        auto& drawn = placed(owner.addInternalChild(std::make_unique<Box>()), 5, 150.0f, 0.0f, 40.0f, 40.0f);
+        static_cast<void>(drawn);
+        layout(tree);
         DrawList list;
         tree.draw(list);
-        REQUIRE(list.commands().size() == 1);
+        REQUIRE(list.commands().size() == 2);
         checkRect(as<DrawStyleBox>(list.commands()[0]).rect, 100.0f, 100.0f, 50.0f, 50.0f);
+        checkRect(as<DrawStyleBox>(list.commands()[1]).rect, 250.0f, 100.0f, 40.0f, 40.0f);
         // Hit over the Box, as it is drawn last, and focused by the press
         static_cast<void>(tree.handleInput(press(120.0f, 120.0f)));
         CHECK(internal.presses == 1);
