@@ -322,6 +322,7 @@ private:
         Scene,
         Material,
         UiDocument,
+        Skeleton,
     };
 
     // What the right-clicked line's menu acts on, copied from the line: the tree it points into can be rebuilt while the
@@ -702,8 +703,10 @@ private:
 
     [[nodiscard]] static auto opens(const LineView& view) -> Opens
     {
-        if (view.folder || view.part || !view.item)
+        if (view.folder || !view.item)
             return Opens::Nothing;
+        if (view.part)
+            return view.item->type == assets::Skeleton::assetType ? Opens::Skeleton : Opens::Nothing;
         if (view.item->type == serialize::Scene::assetType && view.file->path.ends_with(".scene"))
             return Opens::Scene;
         if (view.item->type == assets::Material::assetType && view.item->key.empty())
@@ -721,10 +724,12 @@ private:
             editor.requestOpenMaterial(asset);
         else if (what == Opens::UiDocument)
             editor.requestOpenUiDocument(asset);
+        else if (what == Opens::Skeleton)
+            editor.requestOpenSkeleton(asset);
     }
 
     // A double click on a line: a folder opens, a scene file opens in the editor, a material file in the Material panel, a
-    // UI document in the UI Document panel, a model shows or hides its parts.
+    // UI document in the UI Document panel, a skeleton part in the Skeleton panel, a model shows or hides its parts.
     void activate(EditorContext& editor, const LineView& view, std::optional<std::size_t>& entered)
     {
         if (view.folder)
@@ -732,7 +737,7 @@ private:
             entered = view.folder;
             return;
         }
-        if (view.part || !view.item)
+        if (!view.item)
             return;
         if (const auto what = opens(view); what != Opens::Nothing)
             open(editor, what, view.item->id);

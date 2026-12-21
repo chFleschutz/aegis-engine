@@ -1,5 +1,6 @@
 module aegis.editor;
 import std;
+import aegis.assets.data;
 import aegis.engine;
 
 namespace aegis::editor
@@ -19,7 +20,7 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
     {
         const auto& name = option.name;
         if (name == "--editor-panels" || name == "--editor-select" || name == "--editor-stop" || name == "--editor-edit-ui" ||
-            name == "--editor-inspect")
+            name == "--editor-edit-skeleton" || name == "--editor-inspect")
         {
             if (!option.value)
                 return invalid(std::format("{} needs a value", name));
@@ -27,6 +28,13 @@ auto parseOptions(std::span<const ShellOption> options) -> std::expected<EditorO
                 parsed.select = *option.value;
             else if (name == "--editor-edit-ui")
                 parsed.editUi = *option.value;
+            else if (name == "--editor-edit-skeleton")
+            {
+                const auto id = assets::AssetId::parse(*option.value);
+                if (!id)
+                    return invalid(std::format("--editor-edit-skeleton takes a skeleton's asset ID (16 hex digits), got '{}'", *option.value));
+                parsed.editSkeleton = id->value;
+            }
             else if (name == "--editor-inspect")
             {
                 if (option.value->empty())

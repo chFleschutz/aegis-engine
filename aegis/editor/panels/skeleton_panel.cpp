@@ -1,0 +1,394 @@
+module;
+
+#include <cfloat>
+
+#include <imgui.h>
+#include <imgui_stdlib.h>
+
+#include "aegis/editor/theme.h"
+
+module aegis.editor;
+import std;
+import aegis.asset_library;
+import aegis.assets;
+import aegis.core;
+import aegis.math;
+import aegis.reflect;
+import :edits;
+import :panels;
+import :theme;
+import :widgets;
+
+namespace aegis::editor
+{
+namespace
+{
+using assets::AssetId;
+
+// Whether 'text' holds 'filter', case ignored; an empty filter matches everything.
+auto matches(std::string_view text, std::string_view filter) -> bool
+{
+    const auto lower = [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
+    return filter.empty() || !std::ranges::search(text, filter, {}, lower, lower).empty();
+}
+
+// The label column's share of the width, as the inspector's and the Material panel's.
+constexpr float labelShare{ 0.3f };
+// The indent of a joint below its parent in the joint tree.
+constexpr float jointIndent{ 12.0f };
+
+// One skeleton at a time (a Skeleton part of a model file), opened by a double click in Content or its Open: its sockets
+// as rows (name, joint, translation, rotation, scale), each with Remove, and Add; below them its joints as an indented
+// tree with a filter, read-only (a click picks the joint Add puts a new socket on). Edits change the loaded skeleton at
+// once, so every attachment shows them on the next frame, are undone with the scene's edits and are written by Save to
+// the model's sidecar. The engine content's skeletons, and those whose sidecar is not in the written form, are
+// read-only, with a note.
+class SkeletonPanel final : public Panel
+{
+public:
+    [[nodiscard]] auto name() const -> std::string_view override { return panels::skeleton; }
+    [[nodiscard]] auto icon() const -> const char* override { return theme::icons::skeleton; }
+    [[nodiscard]] auto placement() const -> Placement override { return Placement::Float; }
+
+    void draw(EditorContext& editor, FrameContext& frame) override
+    {
+        if (const auto request = editor.takeSkeletonRequest())
+            open(frame, *request);
+        if (!m_error.empty())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
+            ImGui::TextWrapped("%s", m_error.c_str());
+            ImGui::PopStyleColor();
+        }
+        if (!m_skeleton)
+        {
+            if (m_error.empty())
+                drawCenteredHint("Double-click a skeleton among a model's parts in Content to edit its sockets here");
+            return;
+        }
+
+        drawHeader(editor);
+        // Requested, not loaded: a model still loading in the background is waited for, not loaded on this frame
+        const auto& skeleton = m_ref;
+        if (skeleton.state() == assets::AssetState::Pending)
+        {
+            ImGui::TextDisabled("Loading the skeleton...");
+            return;
+        }
+        auto* document = editor.skeletons().find(m_skeleton->id);
+        if (skeleton.state() != assets::AssetState::Ready)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
+            ImGui::TextWrapped("The skeleton did not load: %s", skeleton.slot() ? skeleton.slot()->message.c_str() : "it has no slot");
+            ImGui::PopStyleColor();
+            return;
+        }
+        if (!document)
+        {
+            document = &editor.skeletons().open(m_skeleton->id, m_skeleton->model, m_skeleton->path, m_skeleton->key, skeleton->sockets);
+            document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
+        }
+        editor.showSkeleton(m_skeleton->id);
+
+        if (document->removed())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
+            ImGui::TextWrapped("'%s' no longer has this skeleton (a reimport removed it): its sockets are read-only", m_skeleton->path.c_str());
+            ImGui::PopStyleColor();
+        }
+        else if (!document->readOnlyReason().empty())
+        {
+            ImGui::TextDisabled("%s", theme::icons::locked);
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("%s", document->readOnlyReason().c_str());
+            ImGui::PopStyleColor();
+        }
+        ImGui::Separator();
+
+        drawSockets(editor, frame, *document, *skeleton.get());
+        drawJoints(*skeleton.get());
+    }
+
+private:
+    // The skeleton shown: its part's ID, its model file and the model's other skeletons (one per skin).
+    struct Shown
+    {
+        std::uint64_t id{ 0 };
+        std::uint64_t model{ 0 };
+        std::string path;                                             // The model file's
+        std::string key;                                              // The part's sub-asset key ("Skeleton/#0")
+        std::vector<std::pair<std::uint64_t, std::string>> skeletons; // The model's skeletons by ID and key, this one too
+    };
+
+    // Shows the skeleton 'id', requesting it (its model may still load); its document opens once it is ready, or is the
+    // one opened before, which keeps its edits.
+    void open(FrameContext& frame, std::uint64_t id)
+    {
+        m_error.clear();
+        const auto& database = projectDatabase(frame.assets);
+        const auto* entry = database.find(AssetId{ id });
+        if (!entry || entry->type != assets::Skeleton::assetType || entry->key.empty())
+        {
+            m_error = std::format("{} is not a skeleton", AssetId{ id });
+            return;
+        }
+        const auto model = database.find(entry->root, entry->path);
+        if (!model)
+        {
+            m_error = std::format("'{}' has no model of its skeleton {}", entry->path, entry->key);
+            return;
+        }
+        Shown shown{ .id = id, .model = model->value, .path = entry->path, .key = entry->key, .skeletons = {} };
+        for (const auto& part : database.entries())
+        {
+            if (part.root == entry->root && part.path == entry->path && part.type == assets::Skeleton::assetType && !part.key.empty())
+                shown.skeletons.emplace_back(part.id.value, part.key);
+        }
+        std::ranges::sort(shown.skeletons, {}, &std::pair<std::uint64_t, std::string>::second);
+        m_skeleton = std::move(shown);
+        m_ref = frame.assets.request<assets::Skeleton>(AssetId{ id });
+        m_selectedJoint.clear();
+        m_renaming.reset();
+    }
+
+    // The model file and the skeleton, with a combo of the model's skeletons when it has several (one per skin).
+    void drawHeader(EditorContext& editor)
+    {
+        const auto* document = editor.skeletons().find(m_skeleton->id);
+        const bool dirty = document && document->dirty();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(assetIconColor(AssetKind::Model)), "%s", theme::icons::skeleton);
+        ImGui::SameLine();
+        const auto slash = m_skeleton->path.rfind('/');
+        const std::string_view file = slash == std::string::npos ? std::string_view{ m_skeleton->path } : std::string_view{ m_skeleton->path }.substr(slash + 1);
+        ImGui::Text("%.*s%s", static_cast<int>(file.size()), file.data(), dirty ? "*" : "");
+        ImGui::SetItemTooltip("%s%s", m_skeleton->path.c_str(), dirty ? "\nUnsaved changes: File > Save writes them to its sidecar" : "");
+        ImGui::SameLine();
+        if (m_skeleton->skeletons.size() < 2)
+        {
+            ImGui::TextDisabled("%s", m_skeleton->key.c_str());
+            return;
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##skeleton", m_skeleton->key.c_str()))
+        {
+            std::optional<std::uint64_t> picked;
+            for (const auto& [id, key] : m_skeleton->skeletons)
+            {
+                if (ImGui::Selectable(key.c_str(), id == m_skeleton->id) && id != m_skeleton->id)
+                    picked = id;
+            }
+            ImGui::EndCombo();
+            if (picked)
+                editor.requestOpenSkeleton(*picked); // Taken at the next draw
+        }
+        ImGui::SetItemTooltip("This model has %zu skeletons, one per skin", m_skeleton->skeletons.size());
+    }
+
+    void drawSockets(EditorContext& editor, FrameContext& frame, SkeletonDocument& document, const assets::Skeleton& skeleton)
+    {
+        if (!ImGui::CollapsingHeader(std::format("Sockets ({})###sockets", document.sockets().size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+            return;
+        const bool editable = document.editable();
+        if (!m_offsetType)
+        {
+            m_offsetType = socketOffsetType();
+            m_offsetRows = propertyRows(*m_offsetType);
+        }
+        if (document.sockets().empty())
+            ImGui::TextDisabled("No sockets: Add puts one on the joint picked below");
+
+        // A copy: an edit replaces the document's sockets while the rows draw
+        const auto sockets = document.sockets();
+        for (std::size_t i = 0; i < sockets.size(); ++i)
+        {
+            ImGui::PushID(static_cast<int>(i));
+            drawSocket(editor, frame, document, skeleton, sockets[i], i, editable);
+            ImGui::PopID();
+        }
+
+        ImGui::BeginDisabled(!editable || skeleton.joints.empty());
+        if (ImGui::Button(std::format("{} Add Socket", theme::icons::create).c_str()))
+        {
+            // On the joint picked in the tree, else the root
+            const auto joint = m_selectedJoint.empty() && !skeleton.joints.empty() ? skeleton.joints.front().name : m_selectedJoint;
+            if (auto added = addSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), joint); !added)
+                log::warn("Cannot add a socket to '{}': {}", document.fileName(), describe(added.error()));
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("A socket on %s", m_selectedJoint.empty() ? "the root joint (pick another joint below)" : m_selectedJoint.c_str());
+        ImGui::Spacing();
+    }
+
+    // One socket: its name (renamed once the field is left or Enter is pressed), its joint and its offset, and Remove.
+    void drawSocket(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const assets::Skeleton& skeleton,
+        const assets::Socket& socket, std::size_t index, bool editable)
+    {
+        ImGui::SeparatorText(socket.name.c_str());
+        if (!ImGui::BeginTable("##socket", 2, ImGuiTableFlags_SizingStretchProp))
+            return;
+        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelShare * ImGui::GetContentRegionAvail().x);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::BeginDisabled(!editable);
+
+        label("Name");
+        // The text typed is kept while the field has the keyboard, and renames the socket once it is left: with Enter or a
+        // click elsewhere (Escape gives the field its old name back first, so nothing changes)
+        std::string name = m_renaming == index ? m_renameText : socket.name;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::InputText("##name", &name, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
+            rename(editor, frame, document, socket.name, name);
+        else if (ImGui::IsItemActive())
+        {
+            m_renaming = index;
+            m_renameText = std::move(name);
+        }
+        else if (m_renaming == index)
+            rename(editor, frame, document, socket.name, name);
+
+        label("Joint");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool known = std::ranges::contains(skeleton.joints, socket.joint, &assets::Joint::name);
+        if (!known)
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
+        const bool comboOpen = ImGui::BeginCombo("##joint", socket.joint.c_str(), ImGuiComboFlags_HeightLarge);
+        if (!known)
+            ImGui::PopStyleColor();
+        if (!known)
+            ImGui::SetItemTooltip("The skeleton has no joint called '%s': the socket's props stay where they are", socket.joint.c_str());
+        if (comboOpen)
+        {
+            if (ImGui::IsWindowAppearing())
+            {
+                m_jointPickFilter.clear();
+                ImGui::SetKeyboardFocusHere();
+            }
+            searchField("##filter", "Filter joints", m_jointPickFilter);
+            for (const auto& joint : skeleton.joints)
+            {
+                if (!matches(joint.name, m_jointPickFilter))
+                    continue;
+                const bool current = joint.name == socket.joint;
+                if (ImGui::Selectable(joint.name.c_str(), current) && !current)
+                {
+                    if (auto set = setSocketJoint(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name, joint.name); !set)
+                        log::warn("Cannot move the socket '{}' to '{}': {}", socket.name, joint.name, describe(set.error()));
+                }
+                if (current && ImGui::IsWindowAppearing())
+                    ImGui::SetScrollHereY();
+            }
+            ImGui::EndCombo();
+        }
+
+        const auto& database = projectDatabase(frame.assets);
+        for (const auto& row : m_offsetRows)
+        {
+            label(row.label.c_str());
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            const auto edited = drawPropertyValue(*m_offsetType, row, row.field->getter(&socket), database, editable);
+            const bool active = ImGui::IsItemActive();
+            const bool deactivated = ImGui::IsItemDeactivated();
+            if (edited)
+                editOffset(editor, frame, document, socket, row.field->name, *edited, active);
+            if (deactivated)
+                editor.undoStack().seal(); // The drag is one undo entry
+        }
+        ImGui::EndDisabled();
+        ImGui::EndTable();
+
+        ImGui::BeginDisabled(!editable);
+        if (ImGui::SmallButton(std::format("{} Remove", theme::icons::destroy).c_str()))
+        {
+            if (auto removed = removeSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name); !removed)
+                log::warn("Cannot remove the socket '{}': {}", socket.name, describe(removed.error()));
+        }
+        ImGui::EndDisabled();
+    }
+
+    static void label(const char* text)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(text);
+        ImGui::TableNextColumn();
+    }
+
+    void rename(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const std::string& socket, const std::string& newName)
+    {
+        m_renaming.reset();
+        if (newName == socket)
+            return;
+        if (auto renamed = renameSocket(editWorld(editor, frame), editor.undoStack(), document.asset(), socket, newName); !renamed)
+            log::warn("Cannot rename the socket '{}' to '{}': {}", socket, newName, describe(renamed.error()));
+    }
+
+    // Gives the socket's offset field 'field' (translation, rotation or scale) 'value'; a drag ('continuous') is one edit.
+    static void editOffset(EditorContext& editor, FrameContext& frame, const SkeletonDocument& document, const assets::Socket& socket,
+        std::string_view field, const reflect::Value& value, bool continuous)
+    {
+        auto translation = socket.translation;
+        auto rotation = socket.rotation;
+        auto scale = socket.scale;
+        if (field == "translation" && std::holds_alternative<math::Float3>(value))
+            translation = std::get<math::Float3>(value);
+        else if (field == "rotation" && std::holds_alternative<math::Quat>(value))
+            rotation = std::get<math::Quat>(value);
+        else if (field == "scale" && std::holds_alternative<math::Float3>(value))
+            scale = std::get<math::Float3>(value);
+        else
+            return;
+        if (auto set = setSocketOffset(editWorld(editor, frame), editor.undoStack(), document.asset(), socket.name, translation, rotation, scale, continuous); !set)
+            log::warn("Cannot move the socket '{}': {}", socket.name, describe(set.error()));
+    }
+
+    // The joints as an indented tree (a child below its parent), filtered by name; a click picks the joint Add uses.
+    void drawJoints(const assets::Skeleton& skeleton)
+    {
+        if (!ImGui::CollapsingHeader(std::format("Joints ({})###joints", skeleton.joints.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+            return;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        searchField("##jointFilter", "Filter joints", m_jointFilter);
+        // A parent comes before its children (palette order), so one pass gives every joint's depth
+        std::vector<int> depth(skeleton.joints.size(), 0);
+        for (std::size_t i = 0; i < skeleton.joints.size(); ++i)
+        {
+            if (const auto parent = skeleton.joints[i].parent; parent && *parent < i)
+                depth[i] = depth[*parent] + 1;
+        }
+        for (std::size_t i = 0; i < skeleton.joints.size(); ++i)
+        {
+            const auto& joint = skeleton.joints[i];
+            if (!matches(joint.name, m_jointFilter))
+                continue;
+            const float indent = m_jointFilter.empty() ? static_cast<float>(depth[i]) * jointIndent : 0.0f;
+            ImGui::PushID(static_cast<int>(i));
+            if (indent > 0.0f)
+                ImGui::Indent(indent);
+            const bool picked = joint.name == m_selectedJoint;
+            if (ImGui::Selectable(std::format("{} {}", theme::icons::skeleton, joint.name).c_str(), picked))
+                m_selectedJoint = picked ? std::string{} : joint.name;
+            if (indent > 0.0f)
+                ImGui::Unindent(indent);
+            ImGui::PopID();
+        }
+    }
+
+    std::optional<Shown> m_skeleton;
+    assets::AssetRef<assets::Skeleton> m_ref; // Holds it while shown
+    std::string m_error;                      // Why the last one asked for could not be shown
+    std::string m_selectedJoint;              // The joint picked in the tree, which Add puts a new socket on
+    std::string m_jointFilter;
+    std::string m_jointPickFilter;         // The joint combo's
+    std::optional<std::size_t> m_renaming; // The socket whose name field has the keyboard
+    std::string m_renameText;              // What it holds
+    std::optional<reflect::TypeInfo> m_offsetType;
+    std::vector<PropertyRow> m_offsetRows; // Of m_offsetType, which they point into
+};
+}
+
+auto makeSkeletonPanel() -> std::unique_ptr<Panel>
+{
+    return std::make_unique<SkeletonPanel>();
+}
+}
