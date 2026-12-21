@@ -9,6 +9,7 @@ import aegis.world;
 import :error;
 import :inspector;
 import :material_document;
+import :skeleton_document;
 import :ui_document;
 
 export namespace aegis::editor
@@ -127,6 +128,35 @@ struct MaterialModeEdit
     assets::AlphaMode newAlphaMode{ assets::AlphaMode::Opaque };
     rhi::CullMode oldCullMode{ rhi::CullMode::Back };
     rhi::CullMode newCullMode{ rhi::CullMode::Back };
+};
+
+/// @brief What a SocketEdit changes, for titles.
+enum class SocketChange
+{
+    Add,
+    Remove,
+    Rename,
+    Joint,  ///< The joint the socket sits on
+    Offset, ///< Its translation, rotation or scale
+};
+
+/// @brief A socket of a skeleton added, removed, renamed, moved to another joint or given another offset (the Skeleton
+///        panel), each side all of the skeleton's sockets. It changes the editor's copy of them (SkeletonDocuments) and
+///        the loaded skeleton, not the world; Save writes them to the model's sidecar.
+struct SocketEdit
+{
+    std::uint64_t skeleton{ 0 }; ///< The skeleton's asset ID
+    std::string file;            ///< The model file's name, for titles ("Fox.gltf")
+    SocketChange change{ SocketChange::Offset };
+    std::string socket; ///< The socket's name, for titles (before a rename)
+    std::vector<assets::Socket> oldSockets;
+    std::vector<assets::Socket> newSockets;
+    bool open{ false }; ///< A continuous edit (a drag) that the next edit of the same socket extends
+
+    [[nodiscard]] auto sameTarget(const SocketEdit& other) const -> bool
+    {
+        return skeleton == other.skeleton && change == other.change && socket == other.socket;
+    }
 };
 
 /// @brief Fields of a component of a scene instance's entity set as overrides (an edit of the entity records one), or
@@ -250,7 +280,7 @@ struct ControlThemeEdit
 
 /// @brief One entry of the undo history: any edit the editor makes.
 using Edit = std::variant<FieldEdit, ComponentEdit, AddComponentEdit, AttachScriptEdit, RenameEdit, MoveEdit, SubtreeEdit, MaterialEdit, MaterialModeEdit, OverrideEdit,
-    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit>;
+    UnpackEdit, ControlFieldEdit, ControlRenameEdit, ControlSubtreeEdit, ControlMoveEdit, ControlThemeEdit, SocketEdit>;
 
 /// @brief Which side of an edit to write.
 enum class EditSide
@@ -262,8 +292,11 @@ enum class EditSide
 /// @brief Gives a loaded material the parameters of its edited file (the asset library's applyMaterialFile).
 using ApplyMaterial = std::function<std::expected<void, Error>(const MaterialDocument& document)>;
 
-/// @brief The world edits apply to, with the type registry they are recorded through, and the material files and UI
-///        documents they edit.
+/// @brief Gives a loaded skeleton the sockets of its edited document (the asset library's setSkeletonSockets).
+using ApplySockets = std::function<std::expected<void, Error>(const SkeletonDocument& document)>;
+
+/// @brief The world edits apply to, with the type registry they are recorded through, and the material files, skeletons
+///        and UI documents they edit.
 struct EditWorld
 {
     const reflect::TypeRegistry& types;
@@ -272,6 +305,8 @@ struct EditWorld
     MaterialDocuments* materials{ nullptr };   ///< The material files a MaterialEdit or MaterialModeEdit changes; none refuses them
     ApplyMaterial applyMaterial{};             ///< Shows a changed material file in its loaded material; none changes only the file
     EditedUiDocuments* uiDocuments{ nullptr }; ///< The UI documents the control edits change; none refuses them
+    SkeletonDocuments* skeletons{ nullptr };   ///< The skeletons a SocketEdit changes; none refuses them
+    ApplySockets applySockets{};               ///< Shows a skeleton's changed sockets in the loaded skeleton; none changes only the document
     std::uint64_t scene{ 0 };                  ///< The scene asset the world is saved as, which no instance may hold; 0 for none yet
 };
 
