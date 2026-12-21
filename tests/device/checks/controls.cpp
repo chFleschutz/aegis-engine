@@ -503,9 +503,9 @@ private:
         then([this](Step& current) -> std::expected<void, std::string> {
             const auto& items = *current.gallery.items;
             m_paged = items.selected();
-            const auto [first, last] = items.visibleRows();
-            if (m_paged <= 0 || m_paged < first || m_paged > last)
-                return std::unexpected{ std::format("PageDown selected {}, which is not a later row in view ({} to {})", m_paged, first, last) };
+            const auto [first, end] = items.visibleRows(); // [first, end)
+            if (m_paged <= 0 || m_paged < first || m_paged >= end)
+                return std::unexpected{ std::format("PageDown selected {}, which is not a later row in view ({} to {})", m_paged, first, end - 1) };
             current.input.apply(press(platform::Key::Enter));
             return {};
         });
