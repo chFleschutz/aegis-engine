@@ -423,7 +423,9 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   The editor rescans the asset folders about twice a second and reloads what changed ([#143]); the Rescan button
   does it at once.
 - **Material panel** ([#141]): a floating panel with one material file (`.material`) at a time: a row per parameter of
-  its template in block order, showing the file's value or the template's default; a parameter the file sets has its
+  its template in block order, showing the file's value or the template's default. A number drags only inside its
+  template's `min` and `max` ([#897]; `pbr.template` keeps metallic, roughness, ambient occlusion, alpha and alpha cutoff
+  in 0 to 1); a file's value outside them is shown as it is and clamped at its next edit. A parameter the file sets has its
   label in the accent color and a reset button, which removes it from the file (as a texture slot set to None does).
   Above them, an Alpha Mode and a Cull Mode row pick the material's variant ([#419]), as a `MaterialModeEdit`.
   `MaterialDocuments` (editor core) keeps every material file opened in the session with its edits; a `MaterialEdit`
@@ -938,6 +940,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#836]: https://github.com/chFleschutz/aegis-engine/issues/836
 [#893]: https://github.com/chFleschutz/aegis-engine/issues/893
 [#896]: https://github.com/chFleschutz/aegis-engine/issues/896
+[#897]: https://github.com/chFleschutz/aegis-engine/issues/897
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940

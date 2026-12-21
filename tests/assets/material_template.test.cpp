@@ -78,6 +78,19 @@ TEST_SUITE("assets::MaterialTemplate::create")
         CHECK(created->parameterSize() == 20);
     }
 
+    TEST_CASE("keeps each parameter's range")
+    {
+        auto desc = unlitDesc();
+        desc.parameters[0].min = 0.0;
+        desc.parameters[0].max = 1.0;
+        auto created = MaterialTemplate::create(desc, unlitBlock(), textures());
+        REQUIRE(created.has_value());
+        CHECK(created->parameter("color")->min == 0.0);
+        CHECK(created->parameter("color")->max == 1.0);
+        CHECK_FALSE(created->parameter("colorMap")->min.has_value());
+        CHECK_FALSE(created->parameter("colorMap")->max.has_value());
+    }
+
     TEST_CASE("resolves texture defaults to the default textures they name")
     {
         MaterialTemplateDesc desc{
@@ -213,5 +226,19 @@ TEST_SUITE("engine material templates")
         REQUIRE(file.has_value());
         const auto names = file->desc.parameters | std::views::transform(&TemplateParameter::name) | std::ranges::to<std::vector>();
         CHECK(names == std::vector<std::string>{ std::from_range, pbr::parameterNames });
+    }
+
+    TEST_CASE("the PBR template limits its unit-range numbers to 0 and 1")
+    {
+        auto file = parseTemplate(readFile(std::filesystem::path{ AEGIS_TEST_CONTENT_DIR } / "pbr.template"));
+        REQUIRE(file.has_value());
+        constexpr std::array unitRange{ pbr::metallic, pbr::roughness, pbr::ambientOcclusion, pbr::alpha, pbr::alphaCutoff };
+        for (const auto& parameter : file->desc.parameters)
+        {
+            CAPTURE(parameter.name);
+            const bool limited = std::ranges::contains(unitRange, std::string_view{ parameter.name });
+            CHECK(parameter.min == (limited ? std::optional{ 0.0 } : std::nullopt));
+            CHECK(parameter.max == (limited ? std::optional{ 1.0 } : std::nullopt));
+        }
     }
 }

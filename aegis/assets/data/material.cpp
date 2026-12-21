@@ -77,9 +77,9 @@ auto MaterialTemplate::create(const MaterialTemplateDesc& desc, const SurfaceBlo
     -> std::expected<MaterialTemplate, Error>
 {
     MaterialTemplate materialTemplate{ desc.surface };
-    for (const auto& [name, defaultValue] : desc.parameters)
+    for (const auto& parameter : desc.parameters)
     {
-        if (auto added = materialTemplate.addParameter(name, resolve(defaultValue, textures)); !added)
+        if (auto added = materialTemplate.addParameter(parameter.name, resolve(parameter.defaultValue, textures), parameter.min, parameter.max); !added)
             return makeError(ErrorCode::InvalidData, added.error().message);
     }
     if (auto checked = materialTemplate.checkBlock(block); !checked)
@@ -87,7 +87,8 @@ auto MaterialTemplate::create(const MaterialTemplateDesc& desc, const SurfaceBlo
     return materialTemplate;
 }
 
-auto MaterialTemplate::addParameter(const std::string& name, MaterialValue defaultValue) -> std::expected<void, Error>
+auto MaterialTemplate::addParameter(const std::string& name, MaterialValue defaultValue, std::optional<double> min, std::optional<double> max)
+    -> std::expected<void, Error>
 {
     if (m_parameters.contains(name))
         return makeError(ErrorCode::InvalidArgument, std::format("Material parameter '{}' already exists", name));
@@ -97,7 +98,7 @@ auto MaterialTemplate::addParameter(const std::string& name, MaterialValue defau
     const auto offset = core::alignTo(m_parameterSize, detail::scalarAlignment(defaultValue));
     const auto size = detail::scalarSize(defaultValue);
     m_parameterSize = offset + size;
-    m_parameters.emplace(name, MaterialParameter{ .offset = offset, .size = size, .defaultValue = std::move(defaultValue) });
+    m_parameters.emplace(name, MaterialParameter{ .offset = offset, .size = size, .defaultValue = std::move(defaultValue), .min = min, .max = max });
     return {};
 }
 
