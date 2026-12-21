@@ -180,6 +180,23 @@ auto makeDefaultTheme() -> Theme
     buttonBoxes["disabled"] = buttonBox(math::Float4{ 0.008f, 0.009f, 0.012f, 0.5f });
     buttonBoxes["focus"] = focus;
 
+    // A text field's boxes are built as Button's, with less space at the sides
+    ThemeEntry& lineEdit = theme.entries["LineEdit"] = textEntry();
+    auto lineEditBox = [&](math::Float4 fill) {
+        StyleBox box = flat(fill, 4.0f, edge, 0.0f);
+        std::get<FlatStyleBox>(box).contentMargins = { 8.0f, 6.0f, 8.0f, 6.0f };
+        return box;
+    };
+    ThemeProperties& field = lineEdit.properties[ControlState::Normal];
+    field.styleBoxes["normal"] = lineEditBox(panel);
+    field.styleBoxes["readOnly"] = lineEditBox(math::Float4{ 0.008f, 0.009f, 0.012f, 0.5f });
+    field.styleBoxes["disabled"] = field.styleBoxes["readOnly"];
+    field.styleBoxes["focus"] = focus;
+    field.colors["placeholderColor"] = math::Float4{ 0.85f, 0.85f, 0.85f, 0.4f };
+    field.colors["caretColor"] = text;
+    field.colors["selectionColor"] = math::Float4{ accent.x, accent.y, accent.z, 0.5f };
+    field.constants["caretWidth"] = 1.0f;
+
     ThemeEntry& checkBox = theme.entries["CheckBox"] = textEntry();
     ThemeProperties& check = checkBox.properties[ControlState::Normal];
     check.styleBoxes["unchecked"] = flat(panel, 3.0f, math::Float4{ 1.0f, 1.0f, 1.0f, 0.35f }, 0.0f);

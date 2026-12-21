@@ -2,39 +2,16 @@ module aegis.ui;
 import std;
 import aegis.assets.data;
 import aegis.math;
+import :drawing;
 
 namespace aegis::ui
 {
 namespace
 {
-// `rect` (pixels) less `margins` (UI units) on each edge, never below a size of zero
-auto inset(const Rect& rect, const Sides& margins, float scale) -> Rect
-{
-    const math::Float2 start{ rect.left() + margins.left * scale, rect.top() + margins.top * scale };
-    const math::Float2 size{ rect.size.x - (margins.left + margins.right) * scale, rect.size.y - (margins.top + margins.bottom) * scale };
-    return Rect{ .position = start, .size = math::max(size, math::Float2{}) };
-}
-
-auto marginsSize(const StyleBox* box) -> math::Float2
-{
-    if (!box)
-        return {};
-    const Sides& margins = contentMargins(*box);
-    return { margins.left + margins.right, margins.top + margins.bottom };
-}
-
 // A square of `side` pixels, its left edge at `left` and its center at `centerY`
 auto square(float left, float centerY, float side) -> Rect
 {
     return Rect{ .position = { left, centerY - side * 0.5f }, .size = { side, side } };
-}
-
-void drawFocus(const Control& control, DrawList& list)
-{
-    if (!control.hasFocus())
-        return;
-    if (const StyleBox* focus = control.themeStyleBox("focus"))
-        list.addStyleBox(control.rect(), *focus);
 }
 }
 

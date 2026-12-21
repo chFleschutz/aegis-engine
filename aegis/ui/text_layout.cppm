@@ -87,4 +87,10 @@ private:
 // The codepoints of UTF-8 `text`, with U+FFFD for each byte that does not start a valid sequence (an overlong form, a
 // surrogate, a value past U+10FFFF or a sequence cut short).
 [[nodiscard]] auto decodeUtf8(std::string_view text) -> std::u32string;
+
+// The x of each codepoint boundary of one line of UTF-8 `text` at the em size `fontSize`, in UI units from the line's
+// start: from 0 to the text's width, one entry more than the text has codepoints (those decodeUtf8 gives, U+FFFD for
+// each invalid byte). Boundary k is where TextLayout::create puts the pen for the k-th glyph, by the same advances and
+// kerning, so a caret drawn there sits between two glyphs as laid out. A line break counts as any other codepoint.
+[[nodiscard]] auto caretOffsets(Font& font, std::string_view text, float fontSize) -> std::vector<float>;
 }

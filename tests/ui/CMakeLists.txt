@@ -6,6 +6,7 @@ aegis_add_test(
         draw.test.cpp
         input.test.cpp
         item_list.test.cpp
+        line_edit.test.cpp
         option_button.test.cpp
         popup.test.cpp
         registration.test.cpp

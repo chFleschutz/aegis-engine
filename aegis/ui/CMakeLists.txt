@@ -23,6 +23,7 @@ target_sources(
                 control_tree.cppm
                 display.cppm
                 draw_list.cppm
+                drawing.cppm
                 error.cppm
                 font.cppm
                 geometry.cppm
@@ -30,6 +31,7 @@ target_sources(
                 interactive.cppm
                 item_list.cppm
                 label.cppm
+                line_edit.cppm
                 option_button.cppm
                 popup.cppm
                 registration.cppm
@@ -37,6 +39,7 @@ target_sources(
                 scroll_container.cppm
                 text_layout.cppm
                 theme.cppm
+                utf8.cppm
     PRIVATE
         containers.cpp
         control.cpp
@@ -49,6 +52,7 @@ target_sources(
         interactive.cpp
         item_list.cpp
         label.cpp
+        line_edit.cpp
         option_button.cpp
         popup.cpp
         registration.cpp
