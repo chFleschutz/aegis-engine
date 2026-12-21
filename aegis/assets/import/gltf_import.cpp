@@ -275,7 +275,7 @@ public:
                     return std::unexpected{ mesh.error() };
                 out.mesh = *mesh;
                 if (node.skinIndex)
-                    out.skeleton = m_skins[*m_meshSkins[*node.meshIndex]]->skeleton; // The one its weights index
+                    out.skeleton = drawnSkeleton(*node.meshIndex, *node.skinIndex);
             }
             m_model.nodes.push_back(std::move(out));
         }
@@ -526,7 +526,7 @@ private:
 
     /// @brief Imports the skins the walked nodes' meshes use, in file order, as skeletons without their radii (see
     ///        measureJointRadii), and picks the skin each glTF mesh's weights are read for: that of the first node that
-    ///        skins it.
+    ///        skins it. Warns about a node that skins the mesh with a skin those weights can't index (see drawnSkeleton).
     auto importSkins(const std::vector<SceneNode>& walk) -> std::expected<void, Error>
     {
         std::vector<std::optional<std::size_t>> positions(m_gltf.nodes.size()); // Per glTF node, its position in the walk
@@ -549,8 +549,6 @@ private:
             auto& meshSkin = m_meshSkins[*node.meshIndex];
             if (!meshSkin)
                 meshSkin = skin;
-            else if (*meshSkin != skin)
-                log::warn("glTF mesh {} is skinned with skins {} and {}; its weights are read for skin {}, whose skeleton both nodes name: '{}'", *node.meshIndex, *meshSkin, skin, *meshSkin, m_name);
         }
 
         m_skins.assign(m_gltf.skins.size(), std::nullopt);
@@ -562,7 +560,36 @@ private:
             if (auto imported = importSkin(skin, walk, positions); !imported)
                 return std::unexpected{ std::move(imported.error()) };
         }
+
+        for (const auto& sceneNode : walk)
+        {
+            const auto& node = m_gltf.nodes[sceneNode.node];
+            if (!node.skinIndex || !node.meshIndex || *node.meshIndex >= m_gltf.meshes.size())
+                continue;
+            const auto meshSkin = *m_meshSkins[*node.meshIndex];
+            if (!sharesWeights(meshSkin, *node.skinIndex))
+            {
+                log::warn("glTF mesh {} is skinned with skins {} and {}, which order their joints differently; its weights are read for skin {}, whose skeleton both nodes name: '{}'",
+                    *node.meshIndex, meshSkin, *node.skinIndex, meshSkin, m_name);
+            }
+        }
         return {};
+    }
+
+    /// @brief Whether the weights read for glTF skin 'read' index the skeleton of glTF skin 'other' alike: both remap
+    ///        the file's joint indices to the same skeleton indices. Both are imported.
+    auto sharesWeights(std::size_t read, std::size_t other) const -> bool
+    {
+        return m_skins[read]->palette == m_skins[other]->palette;
+    }
+
+    /// @brief The skeleton a node that skins glTF mesh 'mesh' with glTF skin 'skin' draws with: its own skin's when the
+    ///        mesh's weights index it alike (see sharesWeights), so each copy of a shared mesh has its own Pose; else the
+    ///        skeleton of the skin the weights are read for.
+    auto drawnSkeleton(std::size_t mesh, std::size_t skin) const -> std::uint32_t
+    {
+        const auto read = *m_meshSkins[mesh];
+        return m_skins[sharesWeights(read, skin) ? skin : read]->skeleton;
     }
 
     /// @brief Adds the skeleton of glTF skin 'skinIndex' to the model: its joints in the order of the walk, so a parent
@@ -691,7 +718,6 @@ private:
                     for (std::size_t k = 0; k < 4; ++k)
                     {
                         const auto joint = weights.joints[k];
-                        // A mesh skinned with two skins has the first one's joints (see importSkins)
                         if (weights.weights[k] == 0 || joint >= joints.size())
                             continue;
                         joints[joint].radius = std::max(joints[joint].radius, math::length(mesh.vertices[v].position - positions[joint]));
