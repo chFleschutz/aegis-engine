@@ -7,18 +7,19 @@ namespace math = aegis::math;
 
 namespace examples
 {
-auto registerSpawner(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // spawner.cpp
-auto registerCharacterInput(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>; // character_input.cpp
-auto registerActionSpawner(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;  // action_spawner.cpp
-auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // oscillator.cpp
-auto registerContactSound(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // contact_sound.cpp
-auto registerContactMover(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // contact_mover.cpp
-auto registerLauncher(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;       // launcher.cpp
-auto registerPressCounter(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // press_counter.cpp
-auto registerHud(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;            // hud.cpp
-auto registerPauseMenu(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // pause_menu.cpp
-auto registerQuickSave(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // quick_save.cpp
-auto registerClipToggle(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // clip_toggle.cpp
+auto registerSpawner(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;         // spawner.cpp
+auto registerCharacterInput(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;  // character_input.cpp
+auto registerActionSpawner(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;   // action_spawner.cpp
+auto registerOscillator(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // oscillator.cpp
+auto registerContactSound(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;    // contact_sound.cpp
+auto registerContactMover(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;    // contact_mover.cpp
+auto registerLauncher(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // launcher.cpp
+auto registerPressCounter(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;    // press_counter.cpp
+auto registerHud(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;             // hud.cpp
+auto registerPauseMenu(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;       // pause_menu.cpp
+auto registerQuickSave(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;       // quick_save.cpp
+auto registerClipToggle(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // clip_toggle.cpp
+auto registerControlsGallery(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>; // controls_gallery.cpp
 }
 
 namespace
@@ -103,7 +104,8 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerHud(types); })
         .and_then([&types] { return examples::registerPauseMenu(types); })
         .and_then([&types] { return examples::registerQuickSave(types); })
-        .and_then([&types] { return examples::registerClipToggle(types); });
+        .and_then([&types] { return examples::registerClipToggle(types); })
+        .and_then([&types] { return examples::registerControlsGallery(types); });
 }
 }
 
