@@ -647,7 +647,9 @@ shows a hidden modal canvas on an input action, sets the time scale to 0, and on
 - **Text focus:** while a control that takes text (a text field) has the focus, the canvas takes
   the whole keyboard, typed text included, but not the gamepad. Escape then drops the focus and
   does not reach the game; on a modal canvas the next Escape sends `CanvasCancelled`. Typed text
-  arrives as the layout makes it (dead keys and an input method's committed text included).
+  arrives as the layout makes it (dead keys and an input method's committed text included). In the
+  editor's play mode the field gets the editor's Ctrl shortcuts too (Ctrl+C, Ctrl+V, Ctrl+Z, Ctrl+S);
+  only the play chords stay the editor's ([`docs/editor.md`](editor.md), "Shortcuts").
 - **Several canvases:** the canvas on top (by `sortOrder`) comes first. Once one takes the pointer,
   those below get no cursor, buttons or wheel; once one is modal or has the text focus, those below
   get no keys, typed text or paste; one with another focus keeps only the keys its control reads

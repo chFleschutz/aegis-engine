@@ -300,7 +300,8 @@ unless the shell renders another.
   the input" meanwhile. Shift+F1 drops the viewport's focus and shows the cursor again, and a click on the
   viewport gives the input back. The shell sets the capture flags: ImGui's, plus everything while the
   viewport is hovered or the camera is being dragged. While the game has the input, only chords with a
-  modifier run in the editor (plain keys are the game's), and the key of one is kept from the game from
+  modifier run in the editor (plain keys are the game's; only the play chords while a game's text field has the
+  focus, see Shortcuts), and the key of one is kept from the game from
   the frame it is pressed (the engine asks for the capture again after the shell's frame) until it is
   released. Holding Ctrl alone still reaches the game, which may use it (the movement controller's slow
   walk). In play mode without the input the shell keeps all of it, so neither the scripts nor the canvases get
@@ -801,6 +802,11 @@ tokens, not this structure.
   menus, the tooltips, the command palette and the shortcut handler. While a text box has the keyboard only the file,
   view, drawer and play chords run (`Action::whileTyping`, all but Step's Ctrl+Alt+P): typing, Del, Ctrl+Z/Y and
   Ctrl+X/C/V stay the box's own (`isTextFieldChord`), and the edit actions never act on entities from a text box.
+  In play, while the game has the input and one of its text fields (a `LineEdit`) has the focus, only the play
+  chords run in the editor: Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P and Shift+F1, so play can always be stopped and the
+  input released. Every other chord, Ctrl+C/X/V, Ctrl+Z and Ctrl+S included, goes to the field
+  (`editorTakesChord`, by the `play.` id prefix). The shell reads the last frame's text focus
+  (`FrameContext::canvasTextFocus`), so the frame the field takes the focus in still runs the editor's chords.
 
   | Action | Shortcut |
   |---|---|
