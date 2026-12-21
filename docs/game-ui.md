@@ -294,7 +294,7 @@ typed into a tool. It takes the [text focus](#focus-and-keys) while it has the f
   `normal` box's content rectangle, and is cut to it.
 - **Read-only:** with `editable` false it takes no typing or pasting and draws no caret, but the
   keys that move the caret, Ctrl+A and Ctrl+C still work, and it draws its `readOnly` box.
-- **Minimum size:** one line high and 4 ems wide, inside the `normal` box's content margins.
+- **Minimum size:** one line high and 4 ems wide, plus the `normal` box's content margins.
 
 ## Canvases and scale modes
 

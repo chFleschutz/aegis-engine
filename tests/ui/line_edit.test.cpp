@@ -97,7 +97,7 @@ struct Fixture
 };
 }
 
-TEST_SUITE("ui")
+TEST_SUITE("ui::LineEdit")
 {
     TEST_CASE("starts as a field that takes the pointer, the focus and text")
     {

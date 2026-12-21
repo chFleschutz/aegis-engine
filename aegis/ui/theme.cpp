@@ -194,7 +194,7 @@ auto makeDefaultTheme() -> Theme
     field.styleBoxes["focus"] = focus;
     field.colors["placeholderColor"] = math::Float4{ 0.85f, 0.85f, 0.85f, 0.4f };
     field.colors["caretColor"] = text;
-    field.colors["selectionColor"] = math::Float4{ 0.05f, 0.30f, 0.80f, 0.5f };
+    field.colors["selectionColor"] = math::Float4{ accent.x, accent.y, accent.z, 0.5f };
     field.constants["caretWidth"] = 1.0f;
 
     ThemeEntry& checkBox = theme.entries["CheckBox"] = textEntry();
