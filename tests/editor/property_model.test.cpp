@@ -174,6 +174,24 @@ TEST_SUITE("editor::propertyRow")
         CHECK(rowOf(type, "samples").widget == PropertyWidget::Slider);
     }
 
+    TEST_CASE("maps a MultilineText String field to a multi-line text")
+    {
+        struct Note
+        {
+            std::string title;
+            std::string body;
+        };
+        TypeRegistry types;
+        auto builder = types.component<Note>("Note");
+        REQUIRE(builder.has_value());
+        builder->field("title", &Note::title).field("body", &Note::body, { .widget = FieldWidget::MultilineText });
+        REQUIRE(builder->status().has_value());
+        const auto& type = builder->info();
+
+        CHECK(rowOf(type, "title").widget == PropertyWidget::Text);
+        CHECK(rowOf(type, "body").widget == PropertyWidget::MultilineText);
+    }
+
     TEST_CASE("shows an angle's limits and step in degrees")
     {
         struct Cone

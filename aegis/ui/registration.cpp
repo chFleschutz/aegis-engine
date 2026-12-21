@@ -76,7 +76,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     auto label = registerControl<Label>(types, "Label");
     if (label)
     {
-        label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .tooltip = "The text it shows; a line break starts a new line" });
+        label->property("text", [](const Label& l) -> const std::string& { return l.text(); }, [](Label& l, std::string value) { l.setText(std::move(value)); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The text it shows; a line break starts a new line" });
         label->property("fontSize", [](const Label& l) { return l.fontSize(); }, [](Label& l, float value) { l.setFontSize(value); }, { .min = 0.0, .step = 1.0, .tooltip = "The em size, in UI units; 0 takes the theme's" });
         label->property("horizontalTextAlign", [](const Label& l) { return l.horizontalTextAlign(); }, [](Label& l, HorizontalAlign value) { l.setHorizontalTextAlign(value); }, { .tooltip = "Where each line sits across the label", .group = "Text" });
         label->property("verticalTextAlign", [](const Label& l) { return l.verticalTextAlign(); }, [](Label& l, VerticalAlign value) { l.setVerticalTextAlign(value); }, { .tooltip = "Where the lines sit down the label", .group = "Text" });
@@ -154,7 +154,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     auto itemList = registerControl<ItemList>(types, "ItemList");
     if (itemList)
     {
-        itemList->property("items", [](const ItemList& l) { return l.itemsText(); }, [](ItemList& l, std::string value) { l.setItemsText(value); }, { .tooltip = "The items it lists, one per line" });
+        itemList->property("items", [](const ItemList& l) { return l.itemsText(); }, [](ItemList& l, std::string value) { l.setItemsText(value); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The items it lists, one per line" });
         itemList->property("selected", [](const ItemList& l) { return l.selected(); }, [](ItemList& l, std::int32_t value) { l.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected item's index, -1 for none" });
     }
     if (auto done = finished(itemList); !done)
@@ -180,7 +180,7 @@ auto registerControls(reflect::TypeRegistry& types) -> std::expected<void, refle
     auto optionButton = registerControl<OptionButton>(types, "OptionButton");
     if (optionButton)
     {
-        optionButton->property("items", [](const OptionButton& o) { return o.itemsText(); }, [](OptionButton& o, std::string value) { o.setItemsText(value); }, { .tooltip = "The options it offers, one per line" });
+        optionButton->property("items", [](const OptionButton& o) { return o.itemsText(); }, [](OptionButton& o, std::string value) { o.setItemsText(value); }, { .widget = reflect::FieldWidget::MultilineText, .tooltip = "The options it offers, one per line" });
         optionButton->property("selected", [](const OptionButton& o) { return o.selected(); }, [](OptionButton& o, std::int32_t value) { o.setSelected(value); }, { .min = -1.0, .step = 1.0, .tooltip = "The selected option's index, -1 for none" });
         addActionMode(*optionButton);
     }
