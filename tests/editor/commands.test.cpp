@@ -1346,6 +1346,7 @@ TEST_SUITE("editor::editField")
         CHECK(f.registry().get<Shaped>(member).side == 4.0f);
         CHECK_FALSE(shapedOverride(f, member, "shape").has_value());
         CHECK_FALSE(shapedOverride(f, member, "side").has_value());
+        CHECK_FALSE(shapedOverride(f, member, "radius").has_value());
     }
 
     TEST_CASE("undo of a field that decides about others on an instance member brings back their overrides")

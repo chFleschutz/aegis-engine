@@ -144,7 +144,8 @@ auto findObject(const EditWorld& world, world::Entity entity, const reflect::Typ
 }
 
 // Whether another field of 'type' is active only for some values of 'field' (a Collider's shape, which decides about its
-// radius): an edit of it is recorded with every field, so undo brings back the values the fields had with the old one.
+// radius): an edit of it goes through changeFields, whose undo writes back every field (of an instance member, every
+// field active before the edit), so undo brings back the values the fields had with the old one.
 auto controlsFields(const reflect::TypeInfo& type, const reflect::FieldInfo& field) -> bool
 {
     return std::ranges::any_of(type.fields, [&](const reflect::FieldInfo& other) { return other.activeWhen && other.activeWhen->field == field.name; });

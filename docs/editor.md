@@ -357,11 +357,11 @@ Ctrl+Z  ─────────────────> undo: SetField appl
 - **Instance members are edited through overrides** ([#142]). Entities created by a scene instance
   carry `InstanceMember`, and `saveScene` leaves them out: the holder recreates them. Their component
   fields stay editable (the inspector, Reset, Paste, the gizmo), and each edit records an override on
-  the holder's `SceneInstance` (`OverrideEdit`), which the scene file saves. An edit of a field that decides
-  about others (a Collider's shape) overrides only the fields it changes, and its undo writes back every field
-  active before it with the overrides they had ([#900]); an accent bar marks the
+  the holder's `SceneInstance` (`OverrideEdit`), which the scene file saves; an accent bar marks the
   overridden rows and "Revert Overrides" in a section's menu drops them, writing back the values a fresh
-  instance has (an entity reference with the world ID placing gives it, [#899]). Names, scripts, components and
+  instance has (an entity reference with the world ID placing gives it, [#899]). An edit of a field that
+  decides about others (a Collider's shape) overrides only the fields it changes, and its undo writes back
+  every field active before it, with the overrides they had ([#900]). Names, scripts, components and
   the hierarchy stay the scene's. Entities of an instance nested in another are read-only (a note says
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
   instance's entities plain entities of the scene. Instancing a scene that holds the scene being
