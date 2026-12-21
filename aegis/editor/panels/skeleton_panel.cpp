@@ -76,7 +76,9 @@ public:
             return;
         }
         auto* document = editor.skeletons().find(m_skeleton->id);
-        if (skeleton.state() != assets::AssetState::Ready)
+        // Null for a skeleton that failed to load: one a reimport removed still shows its document, read-only
+        const auto* loaded = skeleton.state() == assets::AssetState::Ready ? skeleton.get() : nullptr;
+        if (!loaded && (!document || !document->removed()))
         {
             ImGui::PushStyleColor(ImGuiCol_Text, theme::warning);
             ImGui::TextWrapped("The skeleton did not load: %s", skeleton.slot() ? skeleton.slot()->message.c_str() : "it has no slot");
@@ -85,10 +87,11 @@ public:
         }
         if (!document)
         {
-            document = &editor.skeletons().open(m_skeleton->id, m_skeleton->model, m_skeleton->path, m_skeleton->key, skeleton->sockets);
+            document = &editor.skeletons().open(m_skeleton->id, m_skeleton->model, m_skeleton->path, m_skeleton->key, loaded->sockets);
             document->setReadOnlyReason(skeletonReadOnlyReason(frame, *document));
         }
-        editor.showSkeleton(m_skeleton->id);
+        if (loaded)
+            editor.showSkeleton(m_skeleton->id);
 
         if (document->removed())
         {
@@ -106,8 +109,9 @@ public:
         }
         ImGui::Separator();
 
-        drawSockets(editor, frame, *document, *skeleton.get());
-        drawJoints(*skeleton.get());
+        drawSockets(editor, frame, *document, loaded ? *loaded : m_noJoints);
+        if (loaded)
+            drawJoints(*loaded);
     }
 
 private:
@@ -384,6 +388,7 @@ private:
     std::string m_renameText;              // What it holds
     std::optional<reflect::TypeInfo> m_offsetType;
     std::vector<PropertyRow> m_offsetRows; // Of m_offsetType, which they point into
+    assets::Skeleton m_noJoints;           // What the sockets of a removed skeleton are drawn against
 };
 }
 
