@@ -22,8 +22,8 @@ struct Sky
     assets::AssetRef<assets::Environment> environment;
 };
 
-/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma, bloom, color grading and a
-///        vignette. Read from the main camera's entity, the base (a main camera without one renders with these
+/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma, bloom, color grading, a color
+///        lookup table and a vignette. Read from the main camera's entity, the base (a main camera without one renders with these
 ///        defaults), and from each PostProcessVolume's entity, which blends over it in the volume's area; ignored on
 ///        any other entity.
 /// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
@@ -47,6 +47,10 @@ struct PostProcess
     math::Float3 colorFilter = math::Float3{ 1.0f }; // A linear multiplier of each channel
     float contrast = 1.0f;                           // 0 to 2, in log2 around middle grey
     float saturation = 1.0f;                         // 0 to 2, around the luminance
+    // Color lookup table, in display space after tone mapping: an N×N×N table in an N²×N image (N from 2 to 64), N
+    // slices side by side, red across a slice, green down it and blue picking the slice; imported with "srgb": false
+    assets::AssetRef<assets::Texture> colorLut;
+    float colorLutIntensity = 1.0f; // 0 to 1: how much of the table's color replaces the frame's
     // Vignette: darkens towards the image's corners
     float vignetteIntensity = 0.0f;  // 0 to 1: how dark the corners get
     float vignetteSmoothness = 0.5f; // 0.01 to 1: how gradually it darkens

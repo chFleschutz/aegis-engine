@@ -7,6 +7,7 @@ aegis_add_test(
         aegis-asset-library # Reserves a mesh slot and fills it later
         aegis-serialize # worlds.test.cpp copies a scene into two worlds
         aegis-assets
+        aegis-assets-data # AssetRef, for a color lookup table
         aegis-math
         aegis-reflect
         aegis-render-passes-scene

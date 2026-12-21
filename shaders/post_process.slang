@@ -1,7 +1,8 @@
 import modules.bindless;
 
-// HDR color ("TemporalColor", + bloom) -> exposed, color graded, tone mapped, gamma corrected final image. A lighting
-// view mode's channel (viewChannel) skips bloom, exposure, grading and tone mapping: only gamma.
+// HDR color ("TemporalColor", + bloom) -> exposed, color graded, tone mapped, looked up in the color lookup table,
+// gamma corrected final image. A lighting view mode's channel (viewChannel) skips bloom, exposure, grading, tone mapping
+// and the lookup table: only gamma.
 
 // The color grading steps (render_passes::ColorGradingSteps): each runs only while its settings differ from neutral,
 // so a frame without grading stays as it was
@@ -9,6 +10,7 @@ static const uint GRADE_WHITE_BALANCE = 1 << 0;
 static const uint GRADE_CONTRAST = 1 << 1;
 static const uint GRADE_SATURATION = 1 << 2;
 static const uint GRADE_VIGNETTE = 1 << 3;
+static const uint GRADE_COLOR_LUT = 1 << 4; // After tone mapping, unlike the others
 
 static const float MIDDLE_GREY = 0.18; // render_passes::middleGrey: the contrast's pivot
 
@@ -31,6 +33,11 @@ struct PushConstants
     float vignetteIntensity;
     float vignetteSmoothness;
     uint grading;
+    // The color lookup table, after tone mapping (GRADE_COLOR_LUT): an N×N×N table in an N²×N image, N slices side by
+    // side, red across a slice, green down it and blue picking the slice; its values as stored (UNORM), sRGB encoded
+    bindless::TextureDescriptor colorLut;
+    uint colorLutSize; // N
+    float colorLutIntensity;
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -94,6 +101,36 @@ func applyToneMapping(float3 color) -> float3
     }
 }
 
+func encodeSrgb(float3 value) -> float3
+{
+    let c = saturate(value);
+    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
+}
+
+func decodeSrgb(float3 value) -> float3
+{
+    let c = saturate(value);
+    return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
+}
+
+// 'color', tone mapped (0 to 1, linear), through the color lookup table: looked up and lerped by its intensity sRGB
+// encoded, as the table was graded in an image editor, then decoded back to linear
+func applyColorLut(float3 color) -> float3
+{
+    let encoded = encodeSrgb(color);
+    let n = float(push.colorLutSize);
+    // Red and green in the slice at texel centers, filtered linearly between them, so the neutral table maps each
+    // color to itself; the two nearest slices along blue lerped
+    let slice = encoded.b * (n - 1.0);
+    let first = min(floor(slice), n - 2.0);
+    let along = slice - first;
+    let u = (encoded.r * (n - 1.0) + 0.5) / (n * n);
+    let v = (encoded.g * (n - 1.0) + 0.5) / n;
+    let lower = push.colorLut.sampleLevel(float2(u + first / n, v), 0.0).rgb;
+    let upper = push.colorLut.sampleLevel(float2(u + (first + 1.0) / n, v), 0.0).rgb;
+    return decodeSrgb(lerp(encoded, lerp(lower, upper, along), push.colorLutIntensity));
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 func main(uint3 dispatchID: SV_DispatchThreadID)
@@ -113,6 +150,8 @@ func main(uint3 dispatchID: SV_DispatchThreadID)
         color += push.bloomIntensity * bloomColor;
         let exposure = push.autoExposure != 0 ? bindless::storage2D(push.exposureImage)[uint2(0, 0)].r : push.exposure;
         color = applyToneMapping(grade(color * exposure, dispatchID.xy, size));
+        if ((push.grading & GRADE_COLOR_LUT) != 0)
+            color = applyColorLut(color);
     }
     // Only what displays it right on the target: gamma, unless the target encodes by itself
     color = pow(color, float3(1.0 / push.gamma));

@@ -84,6 +84,8 @@ auto colorGradingSteps(const FrameScene::PostProcess& settings) -> ColorGradingS
         steps |= ColorGradingSteps::Saturation;
     if (settings.vignetteIntensity != neutral.vignetteIntensity)
         steps |= ColorGradingSteps::Vignette;
+    if (settings.colorLut && settings.colorLutSize != 0 && settings.colorLutIntensity > 0.0f)
+        steps |= ColorGradingSteps::ColorLut;
     return steps;
 }
 
@@ -158,6 +160,9 @@ auto PostProcessingPass::execute(render_graph::ResourcePool& pool, const render_
         .vignetteIntensity = settings.vignetteIntensity,
         .vignetteSmoothness = settings.vignetteSmoothness,
         .grading = grading,
+        .colorLut = settings.colorLut.value_or(rhi::TextureDescriptor{}),
+        .colorLutSize = settings.colorLutSize,
+        .colorLutIntensity = settings.colorLutIntensity,
     });
     const auto extent = pool.extent(m_final);
     cmd.dispatch(groupCount(extent.x, computeGroupSize), groupCount(extent.y, computeGroupSize));

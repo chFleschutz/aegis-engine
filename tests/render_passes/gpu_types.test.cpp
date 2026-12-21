@@ -433,7 +433,10 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(PostProcessConstants, vignetteIntensity) == 84);
         CHECK(offsetof(PostProcessConstants, vignetteSmoothness) == 88);
         CHECK(offsetof(PostProcessConstants, grading) == 92);
-        CHECK(sizeof(PostProcessConstants) == 96);
+        CHECK(offsetof(PostProcessConstants, colorLut) == 96);
+        CHECK(offsetof(PostProcessConstants, colorLutSize) == 104);
+        CHECK(offsetof(PostProcessConstants, colorLutIntensity) == 108);
+        CHECK(sizeof(PostProcessConstants) == 112);
     }
 
     TEST_CASE("the auto exposure constants match auto_exposure/*.slang")

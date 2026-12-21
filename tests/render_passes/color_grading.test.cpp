@@ -4,6 +4,8 @@ import std;
 import aegis.core;
 import aegis.math;
 import aegis.render_passes;
+import aegis.render_passes.scene;
+import aegis.rhi;
 
 namespace math = aegis::math;
 
@@ -11,6 +13,7 @@ namespace
 {
 using aegis::render_passes::ColorGradingSteps;
 using aegis::render_passes::colorGradingSteps;
+using aegis::render_passes::colorLutSize;
 using aegis::render_passes::FrameScene;
 using aegis::render_passes::whiteBalance;
 
@@ -92,6 +95,17 @@ TEST_SUITE("render_passes::colorGradingSteps")
         CHECK(steps({ .vignetteSmoothness = 0.2f }) == ColorGradingSteps::None);
     }
 
+    TEST_CASE("a color lookup table runs its step unless its intensity is 0")
+    {
+        const auto steps = [](FrameScene::PostProcess settings) { return colorGradingSteps(settings); };
+        const aegis::rhi::TextureDescriptor table{};
+        CHECK(steps({ .colorLut = table, .colorLutSize = 32 }) == ColorGradingSteps::ColorLut);
+        CHECK(steps({ .colorLut = table, .colorLutSize = 32, .colorLutIntensity = 0.0f }) == ColorGradingSteps::None);
+        // A size or an intensity alone names no table
+        CHECK(steps({ .colorLutSize = 32 }) == ColorGradingSteps::None);
+        CHECK(steps({ .colorLutIntensity = 0.5f }) == ColorGradingSteps::None);
+    }
+
     TEST_CASE("runs every step whose setting is off neutral")
     {
         const auto steps = colorGradingSteps({ .temperature = 4000.0f, .saturation = 0.8f, .vignetteIntensity = 0.5f });
@@ -99,5 +113,27 @@ TEST_SUITE("render_passes::colorGradingSteps")
         CHECK_FALSE(aegis::core::hasFlag(steps, ColorGradingSteps::Contrast));
         CHECK(aegis::core::hasFlag(steps, ColorGradingSteps::Saturation));
         CHECK(aegis::core::hasFlag(steps, ColorGradingSteps::Vignette));
+    }
+}
+
+TEST_SUITE("render_passes::colorLutSize")
+{
+    TEST_CASE("is N for an N squared by N image")
+    {
+        CHECK(colorLutSize({ 1024, 32 }) == 32u);
+        CHECK(colorLutSize({ 256, 16 }) == 16u);
+        CHECK(colorLutSize({ 4, 2 }) == 2u);
+        CHECK(colorLutSize({ 4096, 64 }) == 64u);
+    }
+
+    TEST_CASE("is none for any other extent")
+    {
+        CHECK_FALSE(colorLutSize({ 1024, 1024 }).has_value());
+        CHECK_FALSE(colorLutSize({ 100, 12 }).has_value());
+        CHECK_FALSE(colorLutSize({ 32, 1024 }).has_value());
+        CHECK_FALSE(colorLutSize({ 1, 1 }).has_value());
+        CHECK_FALSE(colorLutSize({ 0, 0 }).has_value());
+        CHECK_FALSE(colorLutSize({ 16641, 129 }).has_value()); // Past 64
+        CHECK_FALSE(colorLutSize({ 9025, 95 }).has_value());
     }
 }

@@ -143,6 +143,10 @@ struct FrameScene
         math::Float3 colorFilter{ 1.0f }; // A linear multiplier of each channel
         float contrast{ 1.0f };           // In log2 around middleGrey
         float saturation{ 1.0f };         // Around the Rec. 709 luminance
+        // The color lookup table (PostProcessingPass), in display space after tone mapping: none leaves the frame as it is
+        std::optional<rhi::TextureDescriptor> colorLut;
+        std::uint32_t colorLutSize{ 0 };  // Its N (render_passes::colorLutSize)
+        float colorLutIntensity{ 1.0f };  // 0 to 1: how much of the table's color replaces the frame's
         float vignetteIntensity{ 0.0f };  // How dark the corners get
         float vignetteSmoothness{ 0.5f }; // How gradually it darkens
     };
@@ -190,6 +194,15 @@ struct FrameScene
         return view < views.size() ? views[view].camera : std::nullopt;
     }
 };
+
+/// @brief The sizes N a color lookup table may have (colorLutSize).
+inline constexpr std::uint32_t colorLutMinSize{ 2 };
+inline constexpr std::uint32_t colorLutMaxSize{ 64 };
+
+/// @brief The size of the color lookup table in an image of 'extent' (FrameScene::PostProcess::colorLut): N for an N²×N
+///        image of an N×N×N table (N slices side by side, red across a slice, green down it, blue picking the slice)
+///        with N from colorLutMinSize to colorLutMaxSize; none otherwise.
+[[nodiscard]] auto colorLutSize(rhi::Extent2D extent) -> std::optional<std::uint32_t>;
 
 /// @brief Where the passes that read the frame scene find it. Whoever builds the graph owns one, hands it to those
 ///        passes (DefaultPassesDesc::scene) and points it at each frame's scene (bind) around FrameGraph::prepare

@@ -85,6 +85,7 @@ enum class ColorGradingSteps : std::uint32_t
     Contrast = 1 << 1,
     Saturation = 1 << 2,
     Vignette = 1 << 3,
+    ColorLut = 1 << 4, // After tone mapping: PostProcessConstants::colorLut
 };
 AEGIS_FLAGS(ColorGradingSteps)
 
@@ -483,6 +484,10 @@ struct PostProcessConstants
     float vignetteIntensity;
     float vignetteSmoothness;
     ColorGradingSteps grading;
+    // The color lookup table, after tone mapping (ColorGradingSteps::ColorLut)
+    rhi::TextureDescriptor colorLut;
+    std::uint32_t colorLutSize; // Its N: an N×N×N table in an N²×N image
+    float colorLutIntensity;
 };
 
 /// @brief auto_exposure/clear.slang

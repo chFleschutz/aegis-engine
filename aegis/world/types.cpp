@@ -82,6 +82,8 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
                 .field("colorFilter", &PostProcess::colorFilter, { .widget = FieldWidget::Color, .tooltip = "Multiplies each channel of the frame's colors", .group = "Color Grading" })
                 .field("contrast", &PostProcess::contrast, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "Spreads the colors from middle grey (1: unchanged)", .group = "Color Grading" })
                 .field("saturation", &PostProcess::saturation, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "0: grey, 1: unchanged, 2: twice as colorful", .group = "Color Grading" })
+                .field("colorLut", &PostProcess::colorLut, { .tooltip = "A color lookup table, applied after tone mapping: a graded copy of the engine's neutral_lut.png (an N²×N image), imported with sRGB off", .group = "Color Grading" })
+                .field("colorLutIntensity", &PostProcess::colorLutIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How much of the lookup table's color replaces the frame's (0: none)", .group = "Color Grading" })
                 .field("vignetteIntensity", &PostProcess::vignetteIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How dark the image's corners get (0: no vignette)", .group = "Vignette" })
                 .field("vignetteSmoothness", &PostProcess::vignetteSmoothness, { .widget = FieldWidget::Slider, .min = 0.01, .max = 1.0, .tooltip = "How gradually the vignette darkens towards the corners", .group = "Vignette" });
         }

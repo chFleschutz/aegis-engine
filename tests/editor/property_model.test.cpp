@@ -309,11 +309,12 @@ TEST_SUITE("editor::drawOrder")
         const auto names = rows | std::views::transform([](const PropertyRow& row) { return row.field->name; }) | std::ranges::to<std::vector>();
         CHECK(names == std::vector<std::string>{ "toneMapping", "gamma", "exposureMode", "exposure", "exposureCompensation", "minExposure",
                            "maxExposure", "adaptationSpeedUp", "adaptationSpeedDown", "bloomIntensity", "bloomThreshold", "bloomSoftThreshold",
-                           "temperature", "tint", "colorFilter", "contrast", "saturation", "vignetteIntensity", "vignetteSmoothness" });
+                           "temperature", "tint", "colorFilter", "contrast", "saturation", "colorLut", "colorLutIntensity", "vignetteIntensity",
+                           "vignetteSmoothness" });
         const auto groups = rows | std::views::transform(&PropertyRow::group) | std::ranges::to<std::vector>();
         CHECK(groups == std::vector<std::string>{ "Tone Mapping", "Tone Mapping", "Exposure", "Exposure", "Exposure", "Exposure", "Exposure",
                             "Exposure", "Exposure", "Bloom", "Bloom", "Bloom", "Color Grading", "Color Grading", "Color Grading",
-                            "Color Grading", "Color Grading", "Vignette", "Vignette" });
+                            "Color Grading", "Color Grading", "Color Grading", "Color Grading", "Vignette", "Vignette" });
         const auto advanced = rows | std::views::filter(&PropertyRow::advanced) | std::views::transform([](const PropertyRow& row) { return row.field->name; }) | std::ranges::to<std::vector>();
         CHECK(advanced == std::vector<std::string>{ "minExposure", "maxExposure", "adaptationSpeedUp", "adaptationSpeedDown", "bloomSoftThreshold" });
     }
