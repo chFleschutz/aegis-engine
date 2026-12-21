@@ -2,6 +2,7 @@ module aegis.ui;
 import std;
 import aegis.assets.data;
 import aegis.math;
+import :drawing;
 
 namespace aegis::ui
 {
@@ -9,14 +10,6 @@ namespace
 {
 // Content that is larger than the viewport by less than this many pixels fits, as in a ScrollContainer
 constexpr float fitTolerance = 0.5f;
-
-// `rect` (pixels) less `margins` (UI units) on each edge, never below a size of zero
-auto inset(const Rect& rect, const Sides& margins, float scale) -> Rect
-{
-    const math::Float2 start{ rect.left() + margins.left * scale, rect.top() + margins.top * scale };
-    const math::Float2 size{ rect.size.x - (margins.left + margins.right) * scale, rect.size.y - (margins.top + margins.bottom) * scale };
-    return Rect{ .position = start, .size = math::max(size, math::Float2{}) };
-}
 
 auto inside(const Rect& rect, math::Float2 point) -> bool
 {
@@ -329,10 +322,6 @@ void ItemList::draw(DrawList& list) const
     }
 
     m_bar.draw(*this, list);
-    if (hasFocus())
-    {
-        if (const StyleBox* focus = themeStyleBox("focus"))
-            list.addStyleBox(rect(), *focus);
-    }
+    drawFocus(*this, list);
 }
 }

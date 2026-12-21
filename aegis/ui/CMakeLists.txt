@@ -23,6 +23,7 @@ target_sources(
                 control_tree.cppm
                 display.cppm
                 draw_list.cppm
+                drawing.cppm
                 error.cppm
                 font.cppm
                 geometry.cppm

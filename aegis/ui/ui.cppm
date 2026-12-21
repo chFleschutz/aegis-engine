@@ -20,6 +20,9 @@
 //   :scroll_bar    ScrollBar: one scroll bar of a control that scrolls, a value type its owner holds.
 //   :scroll_container  ScrollContainer: a container that scrolls content larger than itself.
 //   :registration  registerControl, registerControls and createControl: controls in the type registry.
+//
+// Implementation partitions, aegis.ui's own and not exported:
+//   :drawing       inset, marginsSize and drawFocus: drawing helpers the controls share.
 export module aegis.ui;
 
 export import :containers;
