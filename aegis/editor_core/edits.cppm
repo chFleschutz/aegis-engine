@@ -138,8 +138,9 @@ struct OverrideEdit
     std::uint64_t localId{ 0 }; ///< The entity's ID in the instance's scene (serialize::InstanceMember::localId)
     StableId entity;
     std::string type;                       ///< The registered component type
-    FieldValues oldValues;                  ///< The fields the edit changes, before it
-    FieldValues newValues;                  ///< The same fields after it
+    FieldValues oldValues;                  ///< The fields the edit changes, before it; for a field that decides about
+                                            ///< others (a Collider's shape) also those active before it, in the type's order
+    FieldValues newValues;                  ///< The fields the edit changes, after it: a subset of the old side's
     std::vector<std::string> oldOverridden; ///< Which of those fields had an override before
     std::vector<std::string> newOverridden; ///< Which have one after: all of them for an edit, none for a revert
     bool open{ false };                     ///< A continuous edit (a drag) that the next edit of the same fields extends
