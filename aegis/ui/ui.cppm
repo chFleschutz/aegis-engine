@@ -8,7 +8,7 @@
 //   :containers    Row, Column, Grid, Margin and Center: controls that place their children.
 //   :control_tree  ControlTree: owns the root control, lays the tree out in pixels by a scale mode and handles input.
 //   :font          Font and GlyphAtlas: a TrueType font's metrics and its signed-distance glyphs.
-//   :text_layout   TextLayout: UTF-8 text laid out into glyph quads, wrapped, aligned and cut.
+//   :text_layout   TextLayout and caretOffsets: UTF-8 text laid out into glyph quads, wrapped, aligned and cut.
 //   :theme         Theme, StyleBox and ControlState: how controls look, per control type and state.
 //   :draw_list     DrawList: what a control tree draws, in pixels: style boxes, textures, glyphs and clip rectangles.
 //   :display       Box, TextureRect and ProgressBar: controls that show a panel, a texture or a bar.
@@ -23,6 +23,7 @@
 //
 // Implementation partitions, aegis.ui's own and not exported:
 //   :drawing       inset, marginsSize and drawFocus: drawing helpers the controls share.
+//   :utf8          decodeUtf8At and appendUtf8: UTF-8 one codepoint at a time.
 export module aegis.ui;
 
 export import :containers;

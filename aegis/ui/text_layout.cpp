@@ -1,13 +1,12 @@
 module aegis.ui;
 import std;
 import aegis.math;
+import :utf8;
 
 namespace aegis::ui
 {
 namespace
 {
-constexpr char32_t replacementCharacter = 0xFFFD;
-
 // A codepoint and its glyph, looked up once for the whole layout
 struct ShapedGlyph
 {
@@ -150,56 +149,31 @@ auto decodeUtf8(std::string_view text) -> std::u32string
 {
     std::u32string codepoints;
     codepoints.reserve(text.size());
-    std::size_t i = 0;
-    while (i < text.size())
+    for (std::size_t i = 0; i < text.size();)
     {
-        const auto lead = static_cast<std::uint8_t>(text[i]);
-        std::size_t length = 0;
-        char32_t codepoint = 0;
-        char32_t smallest = 0;
-        if (lead < 0x80)
-        {
-            codepoints.push_back(lead);
-            ++i;
-            continue;
-        }
-        if ((lead & 0xE0) == 0xC0)
-        {
-            length = 2;
-            codepoint = lead & 0x1Fu;
-            smallest = 0x80;
-        }
-        else if ((lead & 0xF0) == 0xE0)
-        {
-            length = 3;
-            codepoint = lead & 0x0Fu;
-            smallest = 0x800;
-        }
-        else if ((lead & 0xF8) == 0xF0)
-        {
-            length = 4;
-            codepoint = lead & 0x07u;
-            smallest = 0x10000;
-        }
-
-        bool valid = length > 0 && i + length <= text.size();
-        for (std::size_t k = 1; valid && k < length; ++k)
-        {
-            const auto next = static_cast<std::uint8_t>(text[i + k]);
-            valid = (next & 0xC0) == 0x80;
-            codepoint = (codepoint << 6) | (next & 0x3Fu);
-        }
-        valid = valid && codepoint >= smallest && codepoint <= 0x10FFFF && (codepoint < 0xD800 || codepoint > 0xDFFF);
-        if (!valid)
-        {
-            codepoints.push_back(replacementCharacter);
-            ++i;
-            continue;
-        }
-        codepoints.push_back(codepoint);
-        i += length;
+        const Utf8Unit unit = decodeUtf8At(text, i);
+        codepoints.push_back(unit.codepoint);
+        i += unit.length;
     }
     return codepoints;
+}
+
+auto caretOffsets(Font& font, std::string_view text, float fontSize) -> std::vector<float>
+{
+    const ShapedLine line = shape(font, decodeUtf8(text));
+    std::vector<float> offsets;
+    offsets.reserve(line.size() + 1);
+    // The pen as TextLayout::create moves it, in the same order of sums, so a boundary is where its glyph's pen is
+    float pen = 0.0f;
+    offsets.push_back(pen);
+    for (std::size_t k = 0; k < line.size(); ++k)
+    {
+        pen += line[k].glyph->advance * fontSize;
+        if (k + 1 < line.size())
+            pen += kerning(font, line[k], line[k + 1]) * fontSize;
+        offsets.push_back(pen);
+    }
+    return offsets;
 }
 
 auto TextLayoutCache::get(Font& font, const TextLayoutDesc& desc) -> const TextLayout&

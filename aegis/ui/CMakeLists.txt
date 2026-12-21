@@ -38,6 +38,7 @@ target_sources(
                 scroll_container.cppm
                 text_layout.cppm
                 theme.cppm
+                utf8.cppm
     PRIVATE
         containers.cpp
         control.cpp
