@@ -105,8 +105,9 @@ struct ControlPressed
     std::string path;      ///< The control's control path ("Panel/Press")
 };
 
-/// @brief A control of a canvas changed its value (ui::ControlEventKind::ValueChanged): a Slider's new value, or 1 for
-///        a checked CheckBox and 0 for an unchecked one. A world event, as ControlPressed is.
+/// @brief A control of a canvas changed its value (ui::ControlEventKind::ValueChanged): a Slider's new value, 1 for a
+///        checked CheckBox and 0 for an unchecked one, or the index an ItemList or an OptionButton selected. A world
+///        event, as ControlPressed is.
 struct ControlValueChanged
 {
     world::Entity canvas;

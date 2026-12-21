@@ -11,8 +11,6 @@ namespace
 constexpr std::string_view arrowGlyph{ "\xE2\x96\xBC" };
 constexpr float arrowScale = 0.6f;
 
-constexpr std::array<std::string_view, 2> optionButtonTypes{ "OptionButton", "Button" };
-
 // `rect` (pixels) less `margins` (UI units) on each edge, never below a size of zero
 auto inset(const Rect& rect, const Sides& margins, float scale) -> Rect
 {
@@ -79,7 +77,9 @@ void OptionButton::setSelected(std::int32_t index)
 
 auto OptionButton::themeTypes() const -> std::span<const std::string_view>
 {
-    return optionButtonTypes;
+    // Its own type first: a game's class derived from it, styled as its own type, falls back to Button too
+    m_themeTypes = { themeType(), "Button" };
+    return m_themeTypes;
 }
 
 auto OptionButton::keysRead() const -> InputKey

@@ -54,7 +54,7 @@ public:
     [[nodiscard]] auto list() const -> const ItemList& { return *m_list; }
 
     [[nodiscard]] auto themeType() const -> std::string_view override { return "OptionButton"; }
-    // {OptionButton, Button}
+    // {themeType(), Button}: {OptionButton, Button}, or a derived class's own type then Button
     [[nodiscard]] auto themeTypes() const -> std::span<const std::string_view> override;
     // Up, Down, Enter and Space
     [[nodiscard]] auto keysRead() const -> InputKey override;
@@ -95,5 +95,7 @@ private:
     bool m_draggedIntoList{ false };
 
     mutable TextLayoutCache m_arrowText;
+    // What themeTypes() points at
+    mutable std::array<std::string_view, 2> m_themeTypes;
 };
 }

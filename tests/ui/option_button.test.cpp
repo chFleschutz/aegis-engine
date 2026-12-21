@@ -351,6 +351,23 @@ TEST_SUITE("ui::OptionButton")
         CHECK(f.button.popup().rect().size.y == doctest::Approx(4.0f * f.button.list().rowHeight() + 8.0f));
     }
 
+    TEST_CASE("a game's class derived from it is styled as its own type, then as Button")
+    {
+        class QualityPicker : public OptionButton
+        {
+        public:
+            [[nodiscard]] auto themeType() const -> std::string_view override { return "QualityPicker"; }
+        };
+        ControlTree tree;
+        auto& picker = tree.root().emplaceChild<QualityPicker>();
+        CHECK(std::ranges::equal(picker.themeTypes(), std::array<std::string_view, 2>{ "QualityPicker", "Button" }));
+        Theme game;
+        game.entries["QualityPicker"].properties[ControlState::Normal].colors["fontColor"] = red;
+        tree.root().setTheme(ready(std::move(game)));
+        CHECK(picker.themeColor("fontColor") == red);
+        CHECK(picker.themeStyleBox("normal", ControlState::Normal) != nullptr);
+    }
+
     TEST_CASE("draws its text cut with an ellipsis before the arrow at its end")
     {
         Fixture f;
