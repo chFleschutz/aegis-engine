@@ -522,9 +522,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   unsaved, with an empty history; Discard deletes it; an edit hides the bar. Headless runs neither
   write nor read autosaves.
 - **Console:** a log sink (R13) feeds a ring buffer with level filters and counts, search, clear, copy and a
-  Collapse toggle that merges repeated messages, while stderr output continues. A line's context menu offers Copy (the
-  line), Copy All (the lines shown, as the Copy button) and Go to Subject (as a double click on a linked line). The status bar's Console button
-  carries the warning and error counts in the same button while there are any, with the last problem in its tooltip
+  Collapse toggle that merges repeated messages, while stderr output continues. A message with line breaks takes one
+  row: its first line and a muted "+N lines", with the whole message in its tooltip; search, Collapse and the copies
+  use the whole message ([#898]). A line's context menu offers Copy (the line), Copy All (the lines shown, as the Copy
+  button) and Go to Subject (as a double click on a linked line). The status bar's Console button carries the warning and error counts in the same button while there are any, with the last problem in its tooltip
   ([#279], [#322]).
 
 ### Persistence
@@ -941,6 +942,7 @@ Decided in [#83]: the name `Shell` (in `aegis.engine`, next to `Engine`), and ed
 [#893]: https://github.com/chFleschutz/aegis-engine/issues/893
 [#896]: https://github.com/chFleschutz/aegis-engine/issues/896
 [#897]: https://github.com/chFleschutz/aegis-engine/issues/897
+[#898]: https://github.com/chFleschutz/aegis-engine/issues/898
 [#935]: https://github.com/chFleschutz/aegis-engine/issues/935
 [#937]: https://github.com/chFleschutz/aegis-engine/issues/937
 [#940]: https://github.com/chFleschutz/aegis-engine/issues/940
