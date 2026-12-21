@@ -159,9 +159,9 @@ void drawRepeats(std::size_t repeats)
 
 // The log lines of the editor (EditorContext::console) with level toggles and their counts, Collapse, a search, Clear
 // and Copy. A message with line breaks takes one row: its first line and how many follow, the whole message in its
-// tooltip (Copy keeps it whole). A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes to it on a double
-// click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content panel. A right click
-// on a line opens its menu: Copy, Copy All (the lines shown, as the Copy button) and Go to Subject.
+// tooltip (Copy keeps it whole). A line about a subject (log::SubjectScope) is marked, names it in its tooltip and goes
+// to it on a double click: an entity is selected and framed, an asset (or the asset of a file) shown in the Content
+// panel. A right click on a line opens its menu: Copy, Copy All (the lines shown, as the Copy button) and Go to Subject.
 class ConsolePanel final : public Panel
 {
 public:
@@ -249,7 +249,9 @@ public:
                     if (hovered && (shown.more > 0 || entry.subject))
                     {
                         std::string tooltip = shown.more > 0 ? entry.message : std::string{};
-                        while (tooltip.ends_with('\n') || tooltip.ends_with('\r')) // A break that ends the message
+                        if (tooltip.ends_with('\n')) // The one break that ends the message, as firstLine counts it
+                            tooltip.pop_back();
+                        if (tooltip.ends_with('\r'))
                             tooltip.pop_back();
                         if (entry.subject)
                         {
