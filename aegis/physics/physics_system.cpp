@@ -1328,6 +1328,15 @@ struct PhysicsSystem::Impl
         }
     }
 
+    // Has the character find the ground where it is, without a step.
+    void refreshGround(Character& character, CharacterController& controller)
+    {
+        const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+        const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
+        character.character->RefreshContacts(broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp);
+        recordGround(character, controller);
+    }
+
     // Has each restored character find the ground it stood on, which its first step reads to choose between walking and
     // falling, once the bodies made with it exist.
     void findGround(world::Registry& registry)
@@ -1338,12 +1347,74 @@ struct PhysicsSystem::Impl
             if (found == characters.end())
                 continue;
             auto& character = found->second;
-            const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
-            const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
-            character.character->RefreshContacts(broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp);
+            refreshGround(character, registry.get<CharacterController>(world::Entity{ entity }));
             character.velocity = fromJolt(JPH::RVec3{ slidVelocity(*character.character) });
-            recordGround(character, registry.get<CharacterController>(world::Entity{ entity }));
         }
+    }
+
+    // Wakes the bodies that may rest on the body: Jolt leaves them asleep when it is suddenly elsewhere.
+    void wakeAround(JPH::BodyID id)
+    {
+        const auto boundsOf = [this](JPH::BodyID body) {
+            const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), body };
+            return lock.Succeeded() && !lock.GetBody().IsSensor() ? lock.GetBody().GetWorldSpaceBounds() : JPH::AABox{};
+        };
+        auto bounds = boundsOf(id);
+        if (!bounds.IsValid())
+            return;
+        bounds.ExpandBy(JPH::Vec3::sReplicate(physics.GetPhysicsSettings().mSpeculativeContactDistance)); // Contacts reach this far
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
+        physics.GetBroadPhaseQuery().CollideAABox(bounds, found);
+        // The broad phase of a restored world holds other bounds in another order than the saved one's: by their own
+        // bounds and sorted, both wake the same bodies alike
+        std::vector<JPH::BodyID> resting;
+        std::ranges::copy_if(found.mHits, std::back_inserter(resting), [&](JPH::BodyID body) { return boundsOf(body).Overlaps(bounds); });
+        std::ranges::sort(resting, {}, &JPH::BodyID::GetIndexAndSequenceNumber);
+        physics.GetBodyInterface().ActivateBodies(resting.data(), static_cast<int>(resting.size()));
+    }
+
+    auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+    {
+        if (const auto found = characters.find(entity.id()); found != characters.end())
+        {
+            auto& character = found->second;
+            auto& virtualCharacter = *character.character;
+            wakeAround(virtualCharacter.GetInnerBodyID());
+            virtualCharacter.SetPosition(toJoltPosition(location));
+            // The velocity it reports, but along the up axis no more than Jolt's, which the last step asked for: the
+            // slope it climbed lifts it no longer. The other way round, Jolt's still falls after a landing.
+            const auto up = toJolt(math::world::up<float>);
+            const auto reported = toJolt(character.velocity);
+            const float rise = reported.Dot(up);
+            const float asked = virtualCharacter.GetLinearVelocity().Dot(up);
+            const auto velocity = std::abs(asked) < std::abs(rise) ? reported + (asked - rise) * up : reported;
+            virtualCharacter.SetLinearVelocity(velocity);
+            character.velocity = fromJolt(JPH::RVec3{ velocity });
+            character.previousLocation = location;
+            character.location = location;
+            character.contacts.clear();
+            // Its next step reads the ground to choose between walking and falling
+            refreshGround(character, registry.get<CharacterController>(entity));
+            writePose(registry, entity, location, rotation);
+            return true;
+        }
+
+        const auto found = bodies.find(entity.id());
+        if (found == bodies.end() || found->second.motionType == MotionType::Static)
+            return false;
+        auto& body = found->second;
+        wakeAround(body.id);
+        // A kinematic body's rotation is its Transform's, which a script may have turned since the last step
+        const auto turned = rotation                                 ? *rotation
+                            : body.motionType == MotionType::Dynamic ? body.rotation
+                                                                     : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).rotation;
+        physics.GetBodyInterface().SetPositionAndRotation(body.id, toJoltPosition(location), toJolt(turned), JPH::EActivation::Activate);
+        body.previousLocation = location;
+        body.previousRotation = turned;
+        body.location = location;
+        body.rotation = turned;
+        writePose(registry, entity, location, turned);
+        return true;
     }
 
     // Gives Jolt back the saved states of the bodies and characters just made with their saved IDs, one part each, now
@@ -1764,6 +1835,12 @@ auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::F
     if (id)
         impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
     return id.has_value();
+}
+
+auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+{
+    auto* impl = SystemAccess::impl(registry);
+    return impl && impl->teleport(registry, entity, location, rotation);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
