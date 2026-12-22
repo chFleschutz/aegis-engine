@@ -68,6 +68,10 @@ public:
     /// @brief Whether the state differs from the saved one: false right after markSaved, and again after undoing or
     ///        redoing back to it; always true once the saved state was dropped from the history.
     [[nodiscard]] auto dirty() const -> bool { return m_saved != m_applied; }
+    /// @brief Whether the world differs from the saved one: as dirty(), but false while only edits of material files,
+    ///        skeletons and UI documents, which have files of their own, lie between the two states, also once such
+    ///        entries left the history.
+    [[nodiscard]] auto worldDirty() const -> bool;
 
     /// @brief Forgets the history (another world); the current state counts as saved.
     void clear();
@@ -80,17 +84,22 @@ private:
         std::string title;       ///< The group's; empty for an edit recorded outside a group
     };
 
+    /// @brief Whether an entry from 'first' up to 'last' edits the world
+    [[nodiscard]] auto editsWorld(std::size_t first, std::size_t last) const -> bool;
+    /// @brief The saved markers before the entries that can be redone leave the history
+    void unmarkRedoSide();
     void push(Entry entry);
     void sealAll();
 
     std::vector<Entry> m_entries;
-    std::size_t m_applied{ 0 };              ///< The entries in effect; the rest can be redone
-    std::optional<std::size_t> m_saved{ 0 }; ///< m_applied when the scene was saved, or none once it left the history
-    std::size_t m_groupDepth{ 0 };           ///< The groups open
-    std::string m_groupTitle;                ///< The outermost open group's
-    bool m_groupRecorded{ false };           ///< The open group has its entry, the last one
-    bool m_groupContinuous{ false };         ///< The open group is continuous
-    bool m_groupContinues{ false };          ///< The last entry is a continuous group's, which the next one of its title extends
+    std::size_t m_applied{ 0 };                   ///< The entries in effect; the rest can be redone
+    std::optional<std::size_t> m_saved{ 0 };      ///< m_applied when the scene was saved, or none once it left the history
+    std::optional<std::size_t> m_worldSaved{ 0 }; ///< An m_applied the world was, or would be, as saved at; none once it left the history
+    std::size_t m_groupDepth{ 0 };                ///< The groups open
+    std::string m_groupTitle;                     ///< The outermost open group's
+    bool m_groupRecorded{ false };                ///< The open group has its entry, the last one
+    bool m_groupContinuous{ false };              ///< The open group is continuous
+    bool m_groupContinues{ false };               ///< The last entry is a continuous group's, which the next one of its title extends
 };
 
 /// @brief Keeps a group of the stack open for its lifetime (UndoStack::beginGroup): what it records is one entry, or

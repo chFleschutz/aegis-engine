@@ -1103,7 +1103,7 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
     if (files.empty())
         ImGui::TextUnformatted("The scene has unsaved changes. Save them first?");
     else
-        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_context.historyUnsaved() ? "the scene, " : "", files.c_str());
+        ImGui::Text("Unsaved changes in %s%s. Save them first?", m_context.sceneUnsaved() ? "the scene, " : "", files.c_str());
     ImGui::Spacing();
     if (ImGui::Button("Save"))
     {
@@ -1145,9 +1145,8 @@ void EditorShell::startPlay(FrameContext& frame)
     assert(!m_drawing && "Play creates a world while the panels draw: make its action deferred");
     if (m_playWorld)
         return;
-    // The game's code runs in this process from here on: a crash must not take the unsaved changes with it
-    if (m_document.unsaved())
-        autosave(frame);
+    // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
+    autosave(frame);
     auto& play = frame.engine.createWorld();
     if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame)); !copied)
     {

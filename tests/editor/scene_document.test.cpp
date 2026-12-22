@@ -56,6 +56,14 @@ struct Editor
 
     // An edit: the scene has unsaved changes from here on.
     void edit() { context.undoStack().markUnsaved(); }
+    // An edit of a material file only, on the history as the Material panel records it: Save has something to write, but
+    // the scene has no unsaved changes.
+    void editMaterial()
+    {
+        const auto value = aegis::reflect::Node::makeNumber(0.5);
+        context.materials().open(1, "brick.material", {}).setParameter("roughness", value);
+        context.undoStack().record(aegis::editor::MaterialEdit{ .material = 1, .parameter = "roughness", .newValue = value });
+    }
 
     TempFolder folder;
     World world;
@@ -323,6 +331,84 @@ TEST_SUITE("editor::SceneDocument")
             editor.document.opened(7);
             CHECK_FALSE(editor.document.recovery());
         }
+    }
+
+    // The world is the scene as its file has it, so nothing saved or discarded holds what the autosave has
+    TEST_CASE("an autosave not restored yet outlives a save of the scene without unsaved changes")
+    {
+        Editor editor;
+        const auto sceneFile = editor.folder.path() / "content" / "scene.scene";
+        touch(sceneFile);
+        std::filesystem::last_write_time(sceneFile, std::filesystem::file_time_type::clock::now() - 1h);
+        const auto autosave = editor.document.autosaveFile();
+        touch(autosave);
+        editor.document.offerRecovery(sceneFile);
+        REQUIRE(editor.document.recovery());
+
+        SUBCASE("Save writes no scene, which would be newer than the autosave, and keeps the offer")
+        {
+            CHECK_FALSE(editor.document.save(true));
+            CHECK(editor.document.waiting() == Wait::None);
+            CHECK_FALSE(editor.document.takeAction());
+            CHECK(editor.document.recovery());
+        }
+        SUBCASE("Save with only a material edited writes no scene, and the open it was asked for runs")
+        {
+            editor.editMaterial();
+            editor.document.request(open7);
+            REQUIRE(editor.document.waiting() == Wait::Prompt);
+            editor.context.materials().find(1)->markSaved(); // The shell wrote it
+            CHECK_FALSE(editor.document.save(true));
+            CHECK_FALSE(editor.document.unsaved());
+            CHECK(editor.document.waiting() == Wait::None);
+            CHECK(editor.document.takeAction() == open7);
+        }
+        SUBCASE("Don't Save with only a material edited discards no change of the scene")
+        {
+            editor.editMaterial();
+            editor.document.request(open7);
+            editor.document.discard();
+            CHECK(editor.document.takeAction() == open7);
+        }
+        SUBCASE("a material edit autosaves no scene over it")
+        {
+            const auto before = std::filesystem::last_write_time(sceneFile) + 1min;
+            std::filesystem::last_write_time(autosave, before);
+            TypeRegistry types;
+            REQUIRE(aegis::world::registerComponents(types).has_value());
+            editor.editMaterial();
+            const auto now = std::chrono::steady_clock::now();
+            CHECK_FALSE(editor.document.update(now));
+            CHECK_FALSE(editor.document.update(now + 24h));
+            CHECK(editor.document.recovery());
+            CHECK(editor.document.autosave(types, now).has_value()); // Play asks for one
+            CHECK(std::filesystem::last_write_time(autosave) == before);
+        }
+        SUBCASE("Save As leaves it to the old scene, and the bar with it")
+        {
+            editor.document.requestSaveAs();
+            editor.document.savedAs(9);
+            CHECK_FALSE(editor.document.recovery());
+            editor.document.opened(42);
+            editor.document.offerRecovery(sceneFile);
+            CHECK(editor.document.recovery());
+        }
+        CHECK(std::filesystem::exists(autosave));
+    }
+
+    TEST_CASE("a restored autosave is deleted once the scene is saved")
+    {
+        Editor editor;
+        const auto autosave = editor.document.autosaveFile();
+        touch(autosave);
+        editor.document.offerRecovery({});
+        editor.document.restoreRecovery();
+        REQUIRE(editor.document.takeAction());
+        editor.document.restored();
+
+        REQUIRE(editor.document.save(true));
+        editor.document.saved();
+        CHECK_FALSE(std::filesystem::exists(autosave));
     }
 
     TEST_CASE("offers no autosave older than the scene file")

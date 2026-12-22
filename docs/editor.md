@@ -537,10 +537,13 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   decides what waits for the prompt; the shell draws the popups, performs the engine calls it asks for
   once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
   `EditorShell::onStartup`) ([#393]).
-- **Autosave and recovery** ([#307]): while the edit world is dirty, every few minutes (a preference,
+- **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
+  skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never
-  to the scene's file. Save, Save As and Don't Save delete it. At startup and when a scene opens, an
+  to the scene's file. Save, Save As and Don't Save delete it once such changes are saved or discarded. Without
+  them it holds changes from before a crash that the world lacks: Save then writes the other edited files but not the
+  scene, which would become newer than the autosave, and the autosave stays. At startup and when a scene opens, an
   autosave newer than the scene's file shows a bar above the viewport: Restore opens it as the scene,
   unsaved, with an empty history; Discard deletes it; an edit hides the bar. Headless runs neither
   write nor read autosaves.

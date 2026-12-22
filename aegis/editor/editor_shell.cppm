@@ -29,7 +29,7 @@ export namespace aegis::editor
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
 ///        closing the window, New or Open ask about them first. A save replaces the file atomically. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
-///        `<project>/.aegis/editor/autosave/` (never the scene's file); Save, Save As and Don't Save delete the autosave.
+///        `<project>/.aegis/editor/autosave/` (never the scene's file); saving or discarding them deletes the autosave.
 ///        At startup and when a scene opens, a bar above the viewport offers an autosave newer than the scene's file:
 ///        Restore opens it as the scene, unsaved; Discard deletes it; an edit hides the bar. The window layout is kept in
 ///        `<project>/.aegis/editor/imgui.ini` (none, like the autosaves, when headless or without a project). Log messages fill the

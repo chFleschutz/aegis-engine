@@ -87,31 +87,38 @@ public:
     /// @brief The action to perform now, once; none if nothing is ready.
     [[nodiscard]] auto takeAction() -> std::optional<SceneAction> { return std::exchange(m_ready, std::nullopt); }
 
-    /// @brief Save (File > Save, the prompt's Save): whether to write the scene to its file now, then saved() or
-    ///        saveFailed(). A scene without a file ('hasFile', none in the asset database) waits for Save As instead,
-    ///        keeping the pending action.
+    /// @brief Save (File > Save, the prompt's Save), once the other edited files are written: whether to write the scene
+    ///        to its file now, then saved() or saveFailed(). A scene without a file ('hasFile', none in the asset
+    ///        database) waits for Save As instead, keeping the pending action. A scene without changes of its own
+    ///        (EditorContext::sceneUnsaved) is not written, which would make its file newer than an autosave not
+    ///        restored yet, and keeps its autosave; the pending action runs.
     [[nodiscard]] auto save(bool hasFile) -> bool;
     /// @brief Save As (File > Save As): waits for a name.
     void requestSaveAs() { m_wait = Wait::SaveAs; }
-    /// @brief The scene was written to its file: it is saved, its autosave is deleted, and the pending action runs.
+    /// @brief The scene was written to its file: it is saved, its autosave is deleted if the scene had unsaved changes,
+    ///        and the pending action runs.
     void saved();
     /// @brief The scene was written to the new file 'scene' (its asset ID), which is the current scene from now on:
-    ///        it is saved, the old scene's autosave is deleted, and the pending action runs.
+    ///        it is saved, the old scene's autosave is deleted if the scene had unsaved changes, the recovery offer is
+    ///        hidden (it is the old scene's), and the pending action runs.
     void savedAs(std::uint64_t scene);
     /// @brief The write failed (the shell reports why): nothing is discarded, so the pending action is dropped.
     void saveFailed();
-    /// @brief The prompt's Don't Save: deletes the scene's autosave, and the pending action runs.
+    /// @brief The prompt's Don't Save: deletes the scene's autosave if the scene had unsaved changes, and the pending
+    ///        action runs.
     void discard();
     /// @brief The prompt's or Save As's Cancel: the pending action is dropped.
     void cancel();
 
     /// @brief The current scene's autosave (autosavePath); empty without an autosave folder.
     [[nodiscard]] auto autosaveFile() const -> std::filesystem::path;
-    /// @brief Once per frame: hides the recovery offer once the scene has unsaved changes (the autosave stays until the
-    ///        next one replaces it), and tells whether an autosave is due: the scene has had unsaved changes for the
-    ///        preference's minutes since they began or since the last autosave.
+    /// @brief Once per frame: hides the recovery offer once the scene has unsaved changes of its own
+    ///        (EditorContext::sceneUnsaved; the autosave stays until the next one replaces it), and tells whether an
+    ///        autosave is due: the scene has had them for the preference's minutes since they began or since the last
+    ///        autosave.
     [[nodiscard]] auto update(std::chrono::steady_clock::time_point now) -> bool;
-    /// @brief Writes the edit world to the scene's autosave (unless autosaving is off or there is no folder); the next
+    /// @brief Writes the edit world to the scene's autosave, unless autosaving is off, there is no folder or the scene
+    ///        has no unsaved changes of its own (it would replace an autosave not restored yet with nothing); the next
     ///        one is due the preference's minutes after 'now', also after a failure.
     [[nodiscard]] auto autosave(const reflect::TypeRegistry& types, std::chrono::steady_clock::time_point now)
         -> std::expected<void, Error>;

@@ -54,25 +54,34 @@ auto SceneDocument::takesShortcut(std::string_view action) const -> bool
 
 auto SceneDocument::save(bool hasFile) -> bool
 {
-    if (hasFile)
+    if (!hasFile)
+    {
+        m_wait = Wait::SaveAs;
+        return false;
+    }
+    if (m_context.sceneUnsaved())
         return true;
-    m_wait = Wait::SaveAs;
+    m_context.markSaved(); // The edits of the other files are on the history too
+    runPending();
     return false;
 }
 
 void SceneDocument::saved()
 {
+    if (m_context.sceneUnsaved()) // Otherwise it holds changes this world never had
+        deleteAutosave(m_scene);
     m_context.markSaved();
-    deleteAutosave(m_scene);
     runPending();
 }
 
 void SceneDocument::savedAs(std::uint64_t scene)
 {
-    const auto before = std::exchange(m_scene, scene); // Its autosave holds the changes this saved
+    if (m_context.sceneUnsaved()) // The old scene's autosave holds the changes this saved
+        deleteAutosave(m_scene);
+    m_recovery.reset(); // Restore and Discard would act on the new scene
+    m_scene = scene;
     m_context.setScene(scene);
     m_context.markSaved();
-    deleteAutosave(before);
     runPending();
 }
 
@@ -83,7 +92,8 @@ void SceneDocument::saveFailed()
 
 void SceneDocument::discard()
 {
-    deleteAutosave(m_scene);
+    if (m_context.sceneUnsaved())
+        deleteAutosave(m_scene);
     runPending();
 }
 
@@ -103,9 +113,10 @@ auto SceneDocument::autosaveFile() const -> std::filesystem::path
 auto SceneDocument::update(std::chrono::steady_clock::time_point now) -> bool
 {
     // An edit instead of Restore: the autosave stays until the next one replaces it
-    if (m_recovery && unsaved())
+    const bool edited = m_context.sceneUnsaved();
+    if (m_recovery && edited)
         m_recovery.reset();
-    if (m_autosaveFolder.empty() || !unsaved())
+    if (m_autosaveFolder.empty() || !edited)
     {
         m_autosaveFrom.reset();
         return false;
@@ -120,7 +131,7 @@ auto SceneDocument::autosave(const reflect::TypeRegistry& types, std::chrono::st
 {
     m_autosaveFrom = now; // Also after a failure: it is retried at the next interval
     auto* world = m_context.editWorld();
-    if (m_autosaveFolder.empty() || m_context.preferences().autosaveMinutes == 0 || !world)
+    if (m_autosaveFolder.empty() || m_context.preferences().autosaveMinutes == 0 || !world || !m_context.sceneUnsaved())
         return {};
     return writeAutosave(world->registry(), types, m_scene.value_or(0), autosaveFile());
 }
