@@ -249,6 +249,10 @@ _Avoid_: message, signal (entt's signals are component observers)
 Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
+**Scene change**:
+Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
+_Avoid_: level load, scene switch, reload (assets are reloaded)
+
 **Inactive field**:
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
