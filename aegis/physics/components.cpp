@@ -152,6 +152,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("maxSlope", &CharacterController::maxSlope, { .min = 0.0, .max = 90.0, .step = 1.0, .unit = "deg", .tooltip = "The steepest slope it walks up" })
         .field("stepHeight", &CharacterController::stepHeight, { .min = 0.0, .step = 0.05, .unit = "m", .tooltip = "The highest step it climbs" })
         .field("pushStrength", &CharacterController::pushStrength, { .min = 0.0, .step = 10.0, .unit = "N", .tooltip = "The most force it pushes a dynamic body with" })
+        .field("gravityFactor", &CharacterController::gravityFactor, { .step = 0.05, .tooltip = "0 floats, 1 falls with the world's gravity" })
         .field("layer", &CharacterController::layer, { .tooltip = "The collision layer's name from the project file; empty is Default" })
         .field("velocity", &CharacterController::velocity, { .unit = "m/s" })
         .state()
