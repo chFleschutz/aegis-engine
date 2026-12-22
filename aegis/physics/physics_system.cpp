@@ -866,16 +866,48 @@ struct PhysicsSystem::Impl
 
     ~Impl() { removeAll(); }
 
-    // Removes the entity's body (not its character).
+    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes.
+    void wakeBodiesIn(const JPH::AABox& bounds)
+    {
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
+        physics.GetBroadPhaseQuery().CollideAABox(bounds, found);
+        // A restored world must step like the saved one, whose broad phase holds other (wider) bounds in another order:
+        // take the bodies by their own bounds, sorted.
+        std::vector<JPH::BodyID> inBounds;
+        for (const auto id : found.mHits)
+        {
+            const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), id };
+            if (lock.Succeeded() && lock.GetBody().GetWorldSpaceBounds().Overlaps(bounds))
+                inBounds.push_back(id);
+        }
+        std::sort(inBounds.begin(), inBounds.end()); // Jolt's BodyID has no operator>, which std::ranges::sort asks for
+        physics.GetBodyInterface().ActivateBodies(inBounds.data(), static_cast<int>(inBounds.size()));
+    }
+
+    // Where bodies may rest on the body, nothing for a sensor.
+    [[nodiscard]] auto restingBounds(JPH::BodyID id) const -> std::optional<JPH::AABox>
+    {
+        const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), id };
+        if (!lock.Succeeded() || lock.GetBody().IsSensor())
+            return std::nullopt;
+        auto bounds = lock.GetBody().GetWorldSpaceBounds();
+        bounds.ExpandBy(JPH::Vec3::sReplicate(physics.GetPhysicsSettings().mSpeculativeContactDistance)); // Contacts reach this far
+        return bounds;
+    }
+
+    // Removes the entity's body (not its character) and wakes the bodies around it.
     void removeBody(entt::entity entity)
     {
         const auto found = bodies.find(entity);
         if (found == bodies.end())
             return;
+        const auto bounds = restingBounds(found->second.id);
         auto& bodyInterface = physics.GetBodyInterface();
         bodyInterface.RemoveBody(found->second.id);
         bodyInterface.DestroyBody(found->second.id);
         bodies.erase(found);
+        if (bounds)
+            wakeBodiesIn(*bounds);
         endContacts(keyOf(entity));
     }
 
