@@ -27,15 +27,6 @@ struct MaterialTemplates
 
 class AssetLoaderContext;
 
-/// @brief The sidecar of a model file as the library reads it, and why writing it back would lose something (empty if
-///        it would not): the engine content's sidecars and those not in the exact form assets::writeSidecar gives (line
-///        endings aside: comments, unknown keys, hand edits) are never written.
-struct ModelSidecar
-{
-    assets::Sidecar sidecar;
-    std::string keepReason;
-};
-
 /// @brief What AssetLibrary::reload changed at once, what AssetLibrary::takeReloaded found published, or what
 ///        AssetLibrary::takeReadied found ready.
 struct ReloadResult
