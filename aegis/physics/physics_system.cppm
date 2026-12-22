@@ -52,7 +52,7 @@ export namespace aegis::physics
 /// - Bodies collide by their collision layers (Collider::layer, CharacterController::layer) and the CollisionLayers it
 ///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions find it:
-///       raycast, overlapSphere, overlapBox, characterGround and characterContacts (queries), the velocity and force
+///       the ray casts, sweeps, overlaps, characterGround and characterContacts (queries), the velocity and force
 ///       functions, teleport, resizeCharacter, gravity and setGravity.
 class PhysicsSystem : public world::System
 {
