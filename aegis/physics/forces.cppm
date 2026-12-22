@@ -16,7 +16,7 @@ import aegis.world;
 // the others it is an entity without a dynamic body.
 //
 // teleport puts an entity somewhere else, where writing its Transform doesn't: it takes characters and kinematic bodies
-// too.
+// too. resizeCharacter takes only characters.
 export namespace aegis::physics
 {
 /// @brief The body's or character's velocity in m/s
@@ -60,4 +60,19 @@ auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::F
 ///       (characterGround), and its contacts are empty until its next step. It wakes a sleeping body, and those resting
 ///       on it. It works while the world's time scale is 0.
 auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation = {}) -> bool;
+
+/// @brief Gives the entity's character a capsule of another size at once (a crouch, a slide, standing up again), its feet
+///        staying where they are, and writes the size into its CharacterController
+/// @param radius In meters, above zero
+/// @param height Its whole height in meters, feet to top: more than twice the radius
+/// @return False, changing nothing, when the capsule doesn't fit among the bodies the character collides with (a low
+///         ceiling, a box on its head, the slope a wider one stands on; like every character it keeps a gap of about 2 cm
+///         to them, and needs a ceiling about 4 cm above its height), for sizes that make no capsule, for an entity
+///         without a character (one whose CharacterController came this frame is still made at its fields' size), before
+///         the world begins or without a PhysicsSystem
+/// @note A script that is refused tries again in a later step. Ray casts and overlaps meet the new size at once,
+///       characterGround is the ground under it, and characterContacts stay the last step's. It wakes the bodies resting
+///       on the character. The size it has already always fits and wakes nothing, so a script can ask for its stance's
+///       every step.
+auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool;
 }

@@ -78,7 +78,8 @@ struct CharacterGround
 /// @return None without a character of that entity, before the world begins, or without a PhysicsSystem in the
 ///         registry's context
 /// @note CharacterController::grounded is whether its state is OnGround. One made since the last step is in the air until
-///       its first, unless a save game restored it: its ground is known at once, as it is after a teleport.
+///       its first, unless a save game restored it: its ground is known at once, as it is after a teleport or a
+///       resize (resizeCharacter).
 [[nodiscard]] auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>;
 
 /// @brief Where a character touched a body

@@ -538,22 +538,26 @@ auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& 
 }
 
 // A character's capsule standing on its origin (the feet) along math::world::up, or why it can't be made.
-auto characterShape(const CharacterController& controller) -> std::expected<JPH::ShapeRefC, std::string>
+auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC, std::string>
 {
-    const float halfCylinder = 0.5f * controller.height - controller.radius;
-    if (!(controller.radius > 0.0f && halfCylinder > 0.0f))
-        return std::unexpected{
-            std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", controller.radius, controller.height)
-        };
+    const float halfCylinder = 0.5f * height - radius;
+    if (!(radius > 0.0f && halfCylinder > 0.0f))
+        return std::unexpected{ std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", radius, height) };
     // The cylinder of Jolt's capsule runs along its Y axis; ours stands along math::world::up (Z).
-    const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, controller.radius };
+    const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, radius };
     const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{
-        toJolt(math::world::up<float> * (0.5f * controller.height)), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI), capsule
+        toJolt(math::world::up<float> * (0.5f * height)), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI), capsule
     };
     const auto result = placed->Create();
     if (result.HasError())
         return std::unexpected{ std::string{ result.GetError().c_str() } };
     return result.Get();
+}
+
+// The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
+auto supportingVolume(float radius) -> JPH::Plane
+{
+    return JPH::Plane{ toJolt(math::world::up<float>), -radius };
 }
 
 auto nameOf(world::Registry& registry, world::Entity entity) -> std::string
@@ -912,12 +916,15 @@ struct PhysicsSystem::Impl
     {
         JPH::Ref<JPH::CharacterVirtual> character;
         JPH::ObjectLayer layer; // Its inner body's, which its movement collides by
+        // Its capsule's size, whatever a script wrote into its controller
+        float radius;
+        float height;
         // Its feet before and after the last step, for the frame's blend
         math::Float3 previousLocation;
         math::Float3 location;
         // What linearVelocity reports: slidVelocity after the last step, or the velocity set since
         math::Float3 velocity{ 0.0f };
-        CharacterGround ground;                 // After the last step (or a restore)
+        CharacterGround ground;                 // After the last step (or a restore, teleport or resize)
         std::vector<CharacterContact> contacts; // In the last step
     };
 
@@ -926,6 +933,7 @@ struct PhysicsSystem::Impl
     static constexpr JPH::uint MAX_CONTACT_CONSTRAINTS{ 10240 };
     static constexpr std::size_t TEMP_ALLOCATOR_BYTES{ 10 * 1024 * 1024 };
     static constexpr float PENETRATION_SLOP{ 0.002f };
+    static constexpr float MAX_RESIZE_PENETRATION{ 1.5f * PENETRATION_SLOP }; // Into the capsule with its padding, as in Jolt's own character sample
 
     JoltUser jolt; // First, so Jolt's process-wide state outlives the rest
     CollisionLayers collisionLayers;
@@ -967,7 +975,8 @@ struct PhysicsSystem::Impl
 
     ~Impl() { removeAll(); }
 
-    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes or is suddenly elsewhere.
+    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes, or is suddenly elsewhere
+    // or smaller.
     void wakeBodiesIn(const JPH::AABox& bounds)
     {
         JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
@@ -1223,18 +1232,17 @@ struct PhysicsSystem::Impl
             log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
 
         auto& controller = registry.get<CharacterController>(entity);
-        auto shape = characterShape(controller);
+        auto shape = characterShape(controller.radius, controller.height);
         if (!shape)
         {
             log::warn("The entity '{}' is no character: {}", nameOf(registry, entity), shape.error());
             return;
         }
 
-        const auto up = toJolt(math::world::up<float>);
         const JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings{};
         settings->mShape = *shape;
-        settings->mUp = up;
-        settings->mSupportingVolume = JPH::Plane{ up, -controller.radius }; // Contacts in the bottom half-sphere support it
+        settings->mUp = toJolt(math::world::up<float>);
+        settings->mSupportingVolume = supportingVolume(controller.radius);
         settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
         settings->mMaxStrength = controller.pushStrength;
         settings->mInnerBodyShape = *shape;
@@ -1261,6 +1269,8 @@ struct PhysicsSystem::Impl
         Character character{
             .character = std::move(made),
             .layer = settings->mInnerBodyLayer,
+            .radius = controller.radius,
+            .height = controller.height,
             .previousLocation = feet,
             .location = feet,
         };
@@ -1427,6 +1437,48 @@ struct PhysicsSystem::Impl
         body.location = location;
         body.rotation = turned;
         writePose(registry, entity, location, turned);
+        return true;
+    }
+
+    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+    {
+        const auto found = characters.find(entity.id());
+        if (found == characters.end())
+            return false;
+        auto& character = found->second;
+        auto& controller = registry.get<CharacterController>(entity);
+        // A script may ask for its stance's size every step: that wakes nothing
+        if (radius == character.radius && height == character.height)
+        {
+            controller.radius = radius;
+            controller.height = height;
+            return true;
+        }
+        const auto shape = characterShape(radius, height);
+        if (!shape)
+            return false;
+
+        auto& virtualCharacter = *character.character;
+        const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+        const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
+        // SetShape also finds the ground under the new capsule, by the supporting volume
+        const auto oldVolume = virtualCharacter.GetSupportingVolume();
+        virtualCharacter.SetSupportingVolume(supportingVolume(radius));
+        if (!virtualCharacter.SetShape(*shape, MAX_RESIZE_PENETRATION, broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp))
+        {
+            virtualCharacter.SetSupportingVolume(oldVolume);
+            return false;
+        }
+        // While it has its old shape, which bodies may rest on
+        if (const auto bounds = restingBounds(virtualCharacter.GetInnerBodyID()))
+            wakeBodiesIn(*bounds);
+        virtualCharacter.SetInnerBodyShape(*shape);
+
+        character.radius = radius;
+        character.height = height;
+        controller.radius = radius;
+        controller.height = height;
+        recordGround(character, controller);
         return true;
     }
 
@@ -1854,6 +1906,12 @@ auto teleport(world::Registry& registry, world::Entity entity, const math::Float
 {
     auto* impl = SystemAccess::impl(registry);
     return impl && impl->teleport(registry, entity, location, rotation);
+}
+
+auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+{
+    auto* impl = SystemAccess::impl(registry);
+    return impl && impl->resizeCharacter(registry, entity, radius, height);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>
