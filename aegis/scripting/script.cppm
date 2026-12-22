@@ -117,7 +117,8 @@ public:
     ///        never during an update: every entity and script goes, this one included. The world then gets a
     ///        SceneChangeFinished, after a change in the new scene. An ID the project has no scene under leaves the
     ///        world as it is, and a file that doesn't load leaves it empty, both with a SceneChangeFinished that
-    ///        failed. The time scale goes back to 1; the cursor mode stays.
+    ///        failed. The time scale goes back to 1; the cursor mode stays, and the world's elapsed time and steps run
+    ///        on, so a script that waits counts from its own start.
     ///
     ///        To start the scene again: `if (const auto scene = context.scene()) context.loadScene(*scene);`
     /// @note A later loadScene for the same world before the safe point replaces this one. The old scene's queued saves

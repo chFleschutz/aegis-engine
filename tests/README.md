@@ -151,7 +151,8 @@ share the `gpu` lock and run one at a time, so they are split over four jobs tha
 - `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
   cooks its pak in the fixture `game-template-pak` needs, which renders from it),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
-  scene of 1024 lights on both paths, the gameplay scene) and the game flow check (`--flow`) (`-L long -LE "golden|game"`),
+  scene of 1024 lights on both paths, the gameplay scene) and the game flow check (`--flow`)
+  (`-L long -LE "golden|game"`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
   draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),
 - `scenes-gpu-driven`: aegis-test's other GPU-driven runs, which carry `mesh-shaders`
