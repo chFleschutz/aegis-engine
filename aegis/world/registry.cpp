@@ -60,6 +60,7 @@ auto Registry::createWithId(std::uint64_t id, const std::string& name, const mat
     add<Parent>(entity);
     add<Siblings>(entity);
     add<Children>(entity);
+    markStaticDirty(entity); // Its global transform is the identity until the TransformSystem computes it
     return entity;
 }
 

@@ -16,3 +16,6 @@ static edits no longer bump the version. The instance bridge keeps a dirty list 
 `TransformSystem` tags each entity it recomputes with `RenderDirtyTag`, so a sync reads only the static entities
 that changed. The version now means "read the whole static set again": connect, a cleared registry, `begin`, an
 asset reload.
+
+**Update 2026-12-22:** the registry marks a new entity static-dirty itself, so the next update computes its global
+transform. Before, only a new `MeshRenderer` did, and a light, camera or empty created after `begin` stayed at the origin.

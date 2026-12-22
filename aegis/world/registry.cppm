@@ -103,6 +103,8 @@ public:
     [[nodiscard]] auto entityCount() const -> std::size_t { return m_registry.storage<entt::entity>()->free_list(); }
 
     /// @brief Creates an entity with a StableId (random, unique in this registry), a Name and a Transform
+    /// @note It is marked static-dirty (markStaticDirty): its global transform is the identity until the TransformSystem's
+    ///       next begin or update.
     /// @note world::Entity can be passed by value
     auto create(const std::string& name = std::string{}, const math::Float3& location = math::Float3{ 0.0f },
         const math::Quat& rotation = math::Quat::identity(), const math::Float3& scale = math::Float3{ 1.0f }) -> Entity
