@@ -1,6 +1,7 @@
 aegis_add_test(
     world
     SOURCES
+        camera_system.test.cpp
         events.test.cpp
         fixed_step.test.cpp
         frame_phases.test.cpp

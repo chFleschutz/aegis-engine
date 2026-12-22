@@ -183,10 +183,12 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.connect(scene);
 
         const auto fixed = scene.create();
+        scene.remove<aegis::StaticDirtyTag>(fixed); // A new entity is marked
         scene.add<aegis::MeshRenderer>(fixed);
         CHECK(scene.has<aegis::StaticDirtyTag>(fixed));
 
         const auto moving = scene.create();
+        scene.remove<aegis::StaticDirtyTag>(moving);
         scene.add<aegis::DynamicTag>(moving);
         scene.add<aegis::MeshRenderer>(moving);
         CHECK(!scene.has<aegis::StaticDirtyTag>(moving));
@@ -325,6 +327,7 @@ TEST_SUITE("render_bridge::InstanceBridge")
         bridge.disconnect();
 
         const auto entity = scene.create();
+        scene.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         scene.add<aegis::MeshRenderer>(entity);
         CHECK(!scene.has<aegis::RenderInstance>(entity));
         CHECK(!scene.has<aegis::StaticDirtyTag>(entity));

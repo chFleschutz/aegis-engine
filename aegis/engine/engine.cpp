@@ -134,6 +134,8 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources
         sources.indexFile = desc.project / ".aegis" / "index";
         sources.importCache = paths::cacheOverride().value_or(desc.project / ".aegis" / "cache") / "imported";
     }
+    if (!desc.engineContent.empty())
+        sources.engineContent = desc.engineContent;
     return sources;
 }
 

@@ -396,6 +396,7 @@ TEST_SUITE("world::Registry")
     {
         Registry registry;
         const auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto before = registry.staticVersion();
 
         registry.markStaticDirty(entity);

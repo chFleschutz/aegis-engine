@@ -96,16 +96,38 @@ template<std::floating_point T>
     return { location, normalize(Quaternion<T>::fromMatrix(rotation)), scale };
 }
 
-/// @brief Builds a right handed view matrix for a camera at `location` looking along `forward`, with world::up as up
-/// @note `forward` must not be parallel to world::up (asserted): there is no sideways axis then, and every element
-///       would be NaN.
+namespace detail
+{
+/// @brief The axes of a camera looking along `forward` with its up side towards `up`: sideways, up and forward, each
+///        of length 1 and perpendicular to the others
 template<std::floating_point T>
-[[nodiscard]] auto viewMatrix(Vector<T, 3> location, Vector<T, 3> forward) noexcept -> Matrix<T, 4, 4>
+struct ViewAxes
+{
+    Vector<T, 3> side;
+    Vector<T, 3> up;
+    Vector<T, 3> forward;
+};
+
+template<std::floating_point T>
+[[nodiscard]] auto viewAxes(Vector<T, 3> forward, Vector<T, 3> up) noexcept -> ViewAxes<T>
 {
     const Vector<T, 3> f = normalize(forward);
-    assert(length(cross(f, world::up<T>)) > T{ 1e-6 } && "viewMatrix: forward is parallel to world::up (z); look along y");
-    const Vector<T, 3> s = normalize(cross(f, world::up<T>)); // Sideways
-    const Vector<T, 3> u = cross(s, f);
+    Vector<T, 3> side = cross(f, up);
+    if (!(length(side) > T{ 1e-6 })) // `up` gives no sideways axis: take a world axis that does
+        side = cross(f, abs(dot(f, world::up<T>)) < T{ 0.9 } ? world::up<T> : world::forward<T>);
+    const Vector<T, 3> s = normalize(side);
+    return { .side = s, .up = cross(s, f), .forward = f };
+}
+}
+
+/// @brief Builds a right handed view matrix for a camera at `location` looking along `forward`, with its up side
+///        towards `up`
+/// @param up Of about unit length; it need not be perpendicular to `forward`. Along `forward`, where it gives no
+///           sideways axis, a world axis takes its place.
+template<std::floating_point T>
+[[nodiscard]] auto viewMatrix(Vector<T, 3> location, Vector<T, 3> forward, Vector<T, 3> up) noexcept -> Matrix<T, 4, 4>
+{
+    const auto [s, u, f] = detail::viewAxes(forward, up);
     return Matrix<T, 4, 4>::fromRows(
         Vector<T, 4>{ s, -dot(s, location) },
         Vector<T, 4>{ u, -dot(u, location) },
@@ -113,20 +135,35 @@ template<std::floating_point T>
         Vector<T, 4>{ T{ 0 }, T{ 0 }, T{ 0 }, T{ 1 } });
 }
 
-/// @brief Builds the inverse of viewMatrix(location, forward): the camera's own transform
-/// @note `forward` must not be parallel to world::up (asserted), as for viewMatrix.
+/// @brief Builds the inverse of viewMatrix(location, forward, up): the camera's own transform
 template<std::floating_point T>
-[[nodiscard]] auto inverseViewMatrix(Vector<T, 3> location, Vector<T, 3> forward) noexcept -> Matrix<T, 4, 4>
+[[nodiscard]] auto inverseViewMatrix(Vector<T, 3> location, Vector<T, 3> forward, Vector<T, 3> up) noexcept -> Matrix<T, 4, 4>
 {
-    const Vector<T, 3> f = normalize(forward);
-    assert(length(cross(f, world::up<T>)) > T{ 1e-6 } && "inverseViewMatrix: forward is parallel to world::up (z); look along y");
-    const Vector<T, 3> s = normalize(cross(f, world::up<T>));
-    const Vector<T, 3> u = cross(s, f);
+    const auto [s, u, f] = detail::viewAxes(forward, up);
     return Matrix<T, 4, 4>::fromColumns(
         Vector<T, 4>{ s, T{ 0 } },
         Vector<T, 4>{ u, T{ 0 } },
         Vector<T, 4>{ -f, T{ 0 } },
         Vector<T, 4>{ location, T{ 1 } });
+}
+
+/// @brief viewMatrix of a level camera: with world::up as up
+/// @note `forward` must not be parallel to world::up (asserted): a level camera has no sideways axis then. Pass the
+///       camera's own up where it may look straight up or down.
+template<std::floating_point T>
+[[nodiscard]] auto viewMatrix(Vector<T, 3> location, Vector<T, 3> forward) noexcept -> Matrix<T, 4, 4>
+{
+    assert(length(cross(normalize(forward), world::up<T>)) > T{ 1e-6 } && "viewMatrix: forward is parallel to world::up (z); pass the camera's up");
+    return viewMatrix(location, forward, world::up<T>);
+}
+
+/// @brief Builds the inverse of viewMatrix(location, forward): the level camera's own transform
+/// @note `forward` must not be parallel to world::up (asserted), as for viewMatrix.
+template<std::floating_point T>
+[[nodiscard]] auto inverseViewMatrix(Vector<T, 3> location, Vector<T, 3> forward) noexcept -> Matrix<T, 4, 4>
+{
+    assert(length(cross(normalize(forward), world::up<T>)) > T{ 1e-6 } && "inverseViewMatrix: forward is parallel to world::up (z); pass the camera's up");
+    return inverseViewMatrix(location, forward, world::up<T>);
 }
 
 /// @brief A right handed perspective projection into Vulkan clip space: depth 0 at `near` to 1 at `far`, y down

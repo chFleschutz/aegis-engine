@@ -840,12 +840,17 @@ private:
             return std::unexpected{ model.slot()->message };
 
         const auto entry = *m_store->find(id);
-        auto [sidecar, keepReason] = readModelSidecar(entry);
+        auto modelSidecar = readModelSidecar(entry);
+        auto& sidecar = modelSidecar.sidecar;
         const auto known = sidecar.subAssets.size();
         auto scene = serialize::modelScene(*model, id.value, types, [&sidecar](const std::string& key) { return sidecar.subAssetId(key).value; }, sidecar.settings.strictNames);
         if (!scene)
             return std::unexpected{ std::format("'{}': {}", entry.path, serialize::describe(scene.error())) };
-        saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
+        if (const auto added = sidecar.subAssets.size() - known; added > 0)
+        {
+            if (const auto saved = detail::saveModelSidecar(m_project, entry, modelSidecar); !saved)
+                warnNotRecorded(entry, added, saved.error());
+        }
         return sharedScene(std::move(*scene));
     }
 
@@ -920,48 +925,16 @@ private:
         return m_fallbackMaterial;
     }
 
-    // Reads the sidecar registerParts adds new parts to. It is rewritten only when it is in the exact form
-    // writeSidecar gives (line endings aside): comments, keys this version does not know and hand edits are
-    // never lost, and an unreadable sidecar is never replaced by a fresh one.
     auto readModelSidecar(const assets::AssetEntry& entry) const -> ModelSidecar
     {
-        ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
-        if (!m_project)
-            result.keepReason = "its asset store is read-only";
-        else if (m_project->readOnly(entry))
-            result.keepReason = "its folder is read-only";
-
-        auto text = m_store->sidecar(entry);
-        if (!text)
-            return result;
-        auto sidecar = assets::parseSidecar(*text);
-        if (!sidecar)
-        {
-            result.keepReason = std::format("it does not parse: {}", assets::describe(sidecar.error()));
-            return result;
-        }
-        std::erase(*text, '\r');
-        if (result.keepReason.empty() && assets::writeSidecar(*sidecar) != *text)
-            result.keepReason = "it differs from the written form (comments, unknown keys or hand edits) that rewriting would lose";
-        result.sidecar = std::move(*sidecar);
-        return result;
+        return detail::readModelSidecar(*m_store, m_project, entry);
     }
 
-    // Writes back the sidecar of a model file that got 'added' new IDs (of parts or entities), unless 'keepReason'
-    // says why it must stay as it is. The database then reads it again, so a rescan does not take the library's own
-    // write for a change of the source (which moves the database's entries: 'entry' must not be one of them).
-    auto saveModelSidecar(const assets::AssetEntry& entry, const assets::Sidecar& sidecar, std::size_t added, const std::string& keepReason) -> void
+    // A load goes on without the 'added' new IDs (of parts or entities) its model's sidecar could not record.
+    static auto warnNotRecorded(const assets::AssetEntry& entry, std::size_t added, const assets::Error& error) -> void
     {
-        if (added == 0)
-            return;
-        const auto path = assets::sidecarPath(entry.path).generic_string();
-        if (!keepReason.empty() || !m_project)
-        {
-            log::warn("'{}' lacks {} ID(s) and is not rewritten ({}); they are new every run", path, added, keepReason);
-            return;
-        }
-        if (auto written = m_project->writeSidecar(entry, sidecar); !written)
-            log::warn("The sidecar '{}' is not rewritten ({}); the parts and entities of this model may get new IDs next run", path, assets::describe(written.error()));
+        log::warn("The sidecar '{}' lacks {} ID(s) and is not rewritten ({}); every run derives them again",
+            assets::sidecarPath(entry.path).generic_string(), added, assets::describe(error));
     }
 
     // Gives the parts of a freshly loaded model their IDs from the file's sidecar (new parts get new IDs,
@@ -971,9 +944,6 @@ private:
     auto registerParts(const assets::AssetEntry& entry, AssetLoaderContext::ModelSidecar modelSidecar, assets::SubAssetKeys& keys,
         std::span<const std::string> imageKeys, const detail::ModelShape& shape, assets::Model& model) -> std::expected<void, assets::Error>
     {
-        auto& [sidecar, keepReason] = modelSidecar;
-        const auto known = sidecar.subAssets.size();
-
         std::unordered_map<const assets::Material*, AssetRef<assets::Material>> materialRefs;
         for (const auto& material : model.materials)
             materialRefs.emplace(material.material.get(), AssetRef<assets::Material>{});
@@ -981,59 +951,41 @@ private:
         if (!partKeys)
             return std::unexpected{ std::move(partKeys.error()) };
 
-        std::vector<std::pair<std::string, AssetId>> parts;
-        const auto addPart = [&](const std::string& key) {
-            const auto id = sidecar.subAssetId(key);
-            parts.emplace_back(key, id);
-            return id;
-        };
-        std::vector<AssetId> textureIds, materialIds;
-        for (const auto& key : partKeys->textures)
-            textureIds.push_back(addPart(key));
-        for (const auto& key : partKeys->materials)
-            materialIds.push_back(addPart(key));
-        std::vector<std::vector<AssetId>> meshIds;
-        for (const auto& primitives : partKeys->meshes)
-        {
-            auto& ids = meshIds.emplace_back();
-            for (const auto& key : primitives)
-                ids.push_back(addPart(key));
-        }
-        // Of the load's default material, if a primitive has no material of the file
-        const AssetId defaultMaterialId = partKeys->defaultMaterial ? addPart(*partKeys->defaultMaterial) : AssetId{};
-        // The parts the load fills; the skeletons and clips get their IDs here but load from the import on their own (no device)
-        const auto filledCount = parts.size();
-        for (std::size_t i = 0; i < partKeys->skeletons.size(); ++i) // In the order of model.skeletons
-            model.skeletons[i].skeleton = AssetRef<assets::Skeleton>{ addPart(partKeys->skeletons[i]) };
-        for (const auto& key : partKeys->clips)
-            addPart(key);
+        const auto recorded = detail::recordModelParts(m_project, entry, std::move(modelSidecar), *partKeys);
+        if (!recorded)
+            return std::unexpected{ recorded.error() };
+        if (!recorded->saved)
+            warnNotRecorded(entry, recorded->added.size(), recorded->saved.error());
 
-        saveModelSidecar(entry, sidecar, sidecar.subAssets.size() - known, keepReason);
-        // Another store has every part already
-        if (m_project)
-        {
-            if (auto added = m_project->database().addSubAssets(entry.root, entry.path, parts); !added)
-                return std::unexpected{ std::move(added.error()) };
-        }
+        const auto idOf = [&](const std::string& key) { return recorded->ids.at(key); };
+        // Of the load's default material, if a primitive has no material of the file
+        const auto defaultMaterialId = partKeys->defaultMaterial ? idOf(*partKeys->defaultMaterial) : AssetId{};
+        // The skeletons and clips have their IDs now but load from the import on their own (no device)
+        for (std::size_t i = 0; i < partKeys->skeletons.size(); ++i) // In the order of model.skeletons
+            model.skeletons[i].skeleton = AssetRef<assets::Skeleton>{ idOf(partKeys->skeletons[i]) };
 
         // While a reload of the file runs, it learns which parts the new load has; the skeletons and clips reload on their own
         if (const auto reload = m_modelReloads.find(entry.id); reload != m_modelReloads.end())
         {
-            reload->second.filled.clear();
-            for (std::size_t i = 0; i < filledCount; ++i)
-                reload->second.filled.insert(parts[i].second);
+            auto& filled = reload->second.filled;
+            filled.clear();
+            for (const auto& [key, id] : recorded->ids)
+            {
+                if (!std::ranges::contains(partKeys->skeletons, key) && !std::ranges::contains(partKeys->clips, key))
+                    filled.insert(id);
+            }
         }
         for (std::size_t i = 0; i < model.textures.size(); ++i)
-            m_cache.fill<assets::Texture>(textureIds[i], model.textures[i].texture);
+            m_cache.fill<assets::Texture>(idOf(partKeys->textures[i]), model.textures[i].texture);
         for (std::size_t i = 0; i < model.materials.size(); ++i)
-            materialRefs[model.materials[i].material.get()] = m_cache.fill<assets::Material>(materialIds[i], model.materials[i].material);
+            materialRefs[model.materials[i].material.get()] = m_cache.fill<assets::Material>(idOf(partKeys->materials[i]), model.materials[i].material);
 
         for (std::size_t i = 0; i < model.meshes.size(); ++i)
         {
             for (std::size_t j = 0; j < model.meshes[i].primitives.size(); ++j)
             {
                 auto& primitive = model.meshes[i].primitives[j];
-                primitive.mesh = m_cache.fill<assets::StaticMesh>(meshIds[i][j], primitive.mesh.shared());
+                primitive.mesh = m_cache.fill<assets::StaticMesh>(idOf(partKeys->meshes[i][j]), primitive.mesh.shared());
 
                 // Primitives without a material share the load's one default material (see Loader).
                 auto [it, inserted] = materialRefs.try_emplace(primitive.material.get());
@@ -1143,6 +1095,11 @@ auto AssetLibrary::create(std::unique_ptr<assets::AssetStore> store, core::JobSy
 auto AssetLibrary::templates() const -> const MaterialTemplates&
 {
     return m_impl->templates();
+}
+
+auto AssetLibrary::jobs() const -> core::JobSystem*
+{
+    return m_impl->jobs();
 }
 
 auto AssetLibrary::loaders() -> AssetLoaderContext

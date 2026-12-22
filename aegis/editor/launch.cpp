@@ -16,8 +16,6 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
             .checkShellOptions = [](std::span<const ShellOption> options) { return parseOptions(options).transform([](const EditorOptions&) {}); },
             // Its scene document opens the startup scene (Engine::startupScene)
             .createShell = []() -> std::unique_ptr<Shell> { return std::make_unique<EditorShell>(); },
-            // The editor flavor always links the importers, which a cook needs for what the import cache lacks
-            .cook = true,
         });
 }
 }

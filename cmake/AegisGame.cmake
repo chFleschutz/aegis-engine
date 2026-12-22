@@ -14,20 +14,27 @@
 # - <Name>: the runtime executable, the launcher (aegis/launch/main.cpp, the only main()) plus the game.
 #   It doesn't link aegis-editor.
 # - <Name>-Editor: the same with the editor's shell (editor::EditorShell) installed.
-# On Windows both also carry the project's metadata (project.aegis, aegis.project_file): its 'icon' as the executable's
-# icon, converted at build time by aegis-make-icon (tools/make_icon), and its 'name' and 'version' as the file's version
+# - <Name>-Cook: the launcher that writes the game's pak and exits (`<Name>-Cook <pak>`, docs/asset-system.md, "Import
+#   cache and cooking"). It links the importers but not aegis-editor, and is a console executable in every build.
+# On Windows <Name> and <Name>-Editor also carry the project's metadata (project.aegis, aegis.project_file): its 'icon'
+# as the executable's icon, converted at build time by aegis-make-icon (tools/make_icon), and its 'name' and 'version' as the file's version
 # resource where 'version' is "a.b.c" or "a.b.c.d". Configure reads project.aegis and runs again when it changes.
-# Both look up the project as paths::locate does: --project, then project/ next to the executable, then PROJECT
+# All three look up the project as paths::locate does: --project, then project/ next to the executable, then PROJECT
 # (compiled in as AEGIS_GAME_PROJECT_DIR, except into a Shipping <Name>). The shaders and the engine content are
 # looked up the same way (paths::shaders, paths::content). Nothing is copied: a development build has nothing
 # next to its executables and uses the build and source trees, so it never sees stale data; laying out a
 # copied game is the install's job (Shipping only, below).
 # In a Shipping build (cmake/AegisBuildTypes.cmake) <Name> is the game as it ships: it runs on <Name>.pak beside it,
-# which the target <Name>-cook writes (<Name>-Editor --cook) before every build of <Name>, links no importer, has no
-# AEGIS_GAME_PROJECT_DIR and opens no console on Windows; the configure fails if it links a decoder. Its shaders come
-# from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Editor still links the importers and finds the project, for the
-# cook, but like every Shipping target it has no configured engine content, so a run by hand needs
-# AEGIS_CONTENT_DIR. `cmake --install` of a Shipping build gives <prefix>/<Name>/, a folder that runs as it is: <Name>,
+# which the target <Name>-pak brings up to date before every build of <Name>, links no importer, has no
+# AEGIS_GAME_PROJECT_DIR and opens no console on Windows; the configure fails if it links a decoder. <Name>-pak runs
+# <Name>-Cook only when what the cook depends on changed: the game's code, project.aegis, or a file or folder of the
+# project's content or the engine content, added and deleted ones included. To cook regardless, run `<Name>-Cook <pak>`.
+# The pak goes to the folder <Name> builds into when aegis_add_game returns: a RUNTIME_OUTPUT_DIRECTORY set on <Name>
+# later moves the executable but not the pak, so set CMAKE_RUNTIME_OUTPUT_DIRECTORY before the call instead. Its shaders come
+# from shaders/ beside it or AEGIS_SHADER_DIR. <Name>-Cook and <Name>-Editor still link the importers and find the
+# project, but like every Shipping target they have no configured engine content: a run by hand names it, <Name>-Cook's
+# with --content and <Name>-Editor's with AEGIS_CONTENT_DIR. Building <Name> builds no editor source.
+# `cmake --install` of a Shipping build gives <prefix>/<Name>/, a folder that runs as it is: <Name>,
 # its runtime DLLs, <Name>.pak and the engine's compiled shaders in shaders/; `--component <Name>` installs that game
 # alone. Nothing else installs, and installing any other build type installs nothing and says so, with or without
 # --component. With tests on, <Name> renders headless as a `device` test: once per scene of SCENES
@@ -161,23 +168,56 @@ function(_aegis_game_resources name project out_rc)
     set(${out_rc} "${dir}/${name}.rc" PARENT_SCOPE)
 endfunction()
 
-# The Shipping build of the runtime flavor <name>: it runs on <name>.pak beside it, which <name>-cook writes on every
-# build with <name>-Editor --cook (a cook that changes nothing leaves the pak as it was). It links no importer and
+# Sets 'out' to the path of the Shipping game <name>'s pak, beside its executable. A plain path, where
+# $<TARGET_FILE_DIR:<name>> would do, because add_custom_command(OUTPUT) takes no target's generator expression.
+function(_aegis_pak_path name out)
+    set(folder "")
+    # What $<TARGET_FILE_DIR> reads, in its order; CMAKE_RUNTIME_OUTPUT_DIRECTORY[_SHIPPING] sets them on a new target
+    foreach(property IN ITEMS RUNTIME_OUTPUT_DIRECTORY_SHIPPING RUNTIME_OUTPUT_DIRECTORY)
+        get_target_property(value ${name} ${property})
+        if(value)
+            set(folder "${value}")
+            break()
+        endif()
+    endforeach()
+    cmake_path(ABSOLUTE_PATH folder BASE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" NORMALIZE)
+    cmake_path(APPEND folder "${name}.pak" OUTPUT_VARIABLE pak)
+    set(${out} "${pak}" PARENT_SCOPE)
+endfunction()
+
+# The Shipping build of the runtime flavor <name> of the game with the project folder 'project': it runs on <name>.pak
+# beside it, which the target <name>-pak writes with <name>-Cook when it is out of date. It links no importer and
 # opens no console on Windows; the configure fails if anything pulls a decoder into it.
-function(_aegis_ship_game name)
-    # The editor finds the game's project through AEGIS_GAME_PROJECT_DIR; a Shipping aegis.paths has no configured
+function(_aegis_ship_game name project)
+    # <name>-Cook finds the game's project through AEGIS_GAME_PROJECT_DIR; a Shipping aegis.paths has no configured
     # engine content, so the cook names it.
     cmake_path(SET engine_content NORMALIZE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../content")
+    _aegis_pak_path(${name} pak)
+    # The cook lists what it depends on in <pak>.d. A listing made on every build adds the changes Ninja doesn't see in
+    # those paths' write times (AegisListFiles.cmake says which). The cook leaves an unchanged pak's write time alone,
+    # which is no reason to cook again: Ninja compares its inputs with the last cook's start (CMake sets `restat`).
+    set(listing "${CMAKE_CURRENT_BINARY_DIR}/${name}-content.txt")
     add_custom_target(
-        ${name}-cook
+        ${name}-content
         COMMAND
-            ${CMAKE_COMMAND} -E env "AEGIS_CONTENT_DIR=${engine_content}"
-            $<TARGET_FILE:${name}-Editor> --cook $<TARGET_FILE_DIR:${name}>/${name}.pak
+            ${CMAKE_COMMAND} "-DAEGIS_LISTING=${listing}" -P
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/AegisListFiles.cmake" -- "${project}/project.aegis"
+            "${project}/content" "${engine_content}"
+        BYPRODUCTS "${listing}"
+        COMMENT "Listing the content of ${name}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${pak}"
+        COMMAND ${name}-Cook "${pak}" --content "${engine_content}"
+        DEPENDS ${name}-Cook "${listing}"
+        DEPFILE "${pak}.d"
         COMMENT "Cooking ${name}.pak"
         VERBATIM
     )
-    add_dependencies(${name}-cook ${name}-Editor)
-    add_dependencies(${name} ${name}-cook)
+    add_custom_target(${name}-pak DEPENDS "${pak}")
+    add_dependencies(${name}-pak ${name}-content)
+    add_dependencies(${name} ${name}-pak)
 
     # GUI subsystem, with main() still the entry point
     if(WIN32)
@@ -296,12 +336,9 @@ function(_aegis_install_game name)
         )
     endif()
     get_target_property(shaders compile_shaders AEGIS_SHADER_OUTPUT_DIR)
+    _aegis_pak_path(${name} pak)
     install(TARGETS ${name} RUNTIME DESTINATION ${name} COMPONENT ${name})
-    install(
-        FILES $<TARGET_RUNTIME_DLLS:${name}> "$<TARGET_FILE_DIR:${name}>/${name}.pak"
-        DESTINATION ${name}
-        COMPONENT ${name}
-    )
+    install(FILES $<TARGET_RUNTIME_DLLS:${name}> "${pak}" DESTINATION ${name} COMPONENT ${name})
     install(
         DIRECTORY "${shaders}/"
         DESTINATION ${name}/shaders
@@ -343,14 +380,14 @@ function(aegis_add_game name)
     add_library(${name}-module OBJECT ${G_SOURCES})
     target_link_libraries(${name}-module PUBLIC Aegis::Engine)
 
-    foreach(target IN ITEMS ${name} ${name}-Editor)
+    foreach(target IN ITEMS ${name} ${name}-Editor ${name}-Cook)
         add_executable(${target} "${launcher}")
         target_link_libraries(${target} PRIVATE ${name}-module Aegis::Engine)
     endforeach()
     # The engine sets these in its own folders only; a project that add_subdirectory()s the engine calls this from its
     # own. The two warnings are the std module's own (the root CMakeLists.txt says why).
     get_property(utf8_options GLOBAL PROPERTY AEGIS_UTF8_LINK_OPTIONS)
-    foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
+    foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor ${name}-Cook)
         target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
         target_link_options(${target} PRIVATE ${utf8_options})
         set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES ON)
@@ -363,9 +400,9 @@ function(aegis_add_game name)
         endif()
     endforeach()
     # The launcher passes the importers to the development store, which a shipped game doesn't open
-    set(developed ${name}-Editor)
+    set(developed ${name}-Editor ${name}-Cook)
     if(CMAKE_BUILD_TYPE STREQUAL "Shipping")
-        _aegis_ship_game(${name})
+        _aegis_ship_game(${name} "${G_PROJECT}")
         _aegis_install_game(${name})
     else()
         list(APPEND developed ${name})
@@ -386,6 +423,7 @@ function(aegis_add_game name)
     endforeach()
     target_link_libraries(${name}-Editor PRIVATE aegis-editor)
     target_compile_definitions(${name}-Editor PRIVATE AEGIS_LAUNCH_EDITOR)
+    target_compile_definitions(${name}-Cook PRIVATE AEGIS_LAUNCH_COOK)
 
     if(WIN32)
         _aegis_game_resources(${name} "${G_PROJECT}" rc)
@@ -469,7 +507,7 @@ function(aegis_add_game name)
                 list(APPEND pak_args --scene ${first})
                 list(APPEND pak_labels slow)
             endif()
-            add_test(NAME ${cook_test} COMMAND ${name}-Editor --cook "${pak}")
+            add_test(NAME ${cook_test} COMMAND ${name}-Cook "${pak}")
             add_test(NAME ${pak_test} COMMAND ${name} ${pak_args})
             set_tests_properties(
                 ${cook_test}

@@ -114,9 +114,14 @@ auto helpText(std::string_view program, std::string_view overview, std::span<con
     std::vector<OptionHelp> options{ std::from_range, ENGINE_OPTIONS };
     options.append_range(shellOptions);
     std::ranges::sort(options, {}, &OptionHelp::name);
+    return formatHelp(overview, std::format("{} [options]", program), options);
+}
+
+auto formatHelp(std::string_view overview, std::string_view usage, std::span<const OptionHelp> options) -> std::string
+{
     const auto width = std::ranges::max(options | std::views::transform([](const OptionHelp& option) { return option.name.size(); }));
 
-    auto text = std::format("OVERVIEW: {}\n\nUSAGE: {} [options]\n\nOPTIONS:\n", overview, program);
+    auto text = std::format("OVERVIEW: {}\n\nUSAGE: {}\n\nOPTIONS:\n", overview, usage);
     for (const auto& option : options)
     {
         // "  --name   - first line", the description's further lines under its first

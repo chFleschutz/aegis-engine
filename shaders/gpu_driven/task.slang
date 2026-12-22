@@ -44,16 +44,17 @@ func taskMain(
                 let camera = push.camera;
                 let meshlet = mesh->meshlets[dispatchThreadID.x];
                 let worldBounds = meshlet.bounds.transform(instance.modelMatrix);
-                let worldConeAxis = normalize(mul((float3x3)instance.modelMatrix, meshlet.cone.axis));
 
                 // A batch that culls no back faces (a double-sided material) draws the meshlets facing away too. An
-                // orthographic camera (a shadow view's) sees along one direction, not from a point.
+                // orthographic camera (a shadow view's) sees along one direction, not from a point. The cone is tested
+                // in mesh space: a non-uniform scale changes both its axis and its spread in world space.
                 var facing = true;
                 if (push.cullsBackFacing)
                 {
+                    let worldToMesh = transpose(instance.normalMatrix); // The inverse of the model matrix's 3x3
                     facing = camera->isOrthographic
-                        ? visibility::coneVisibleAlong(worldConeAxis, meshlet.cone, camera->forward)
-                        : visibility::coneVisible(worldBounds, worldConeAxis, meshlet.cone, camera->position);
+                        ? visibility::coneVisibleAlong(meshlet.cone, mul(worldToMesh, camera->forward))
+                        : visibility::coneVisible(meshlet.bounds, meshlet.cone, mul(worldToMesh, camera->position - instance.modelMatrix._m03_m13_m23));
                 }
                 meshletVisible = visibility::frustumVisible(worldBounds, camera->frustum) && facing;
                 if (meshletVisible && push.testsOcclusion)

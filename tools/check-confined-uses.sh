@@ -5,7 +5,7 @@
 #     only in tests/math/ and tools/bench_math/, and linked (glm::glm) only by their targets.
 #   - std::print / std::println in the engine library: library code reports through aegis::log, so
 #     under aegis/ only the log's own stderr sink (aegis/core/log.cpp) and the launcher's --help and
-#     --dump-asset output (aegis/launch/, and launchGame in aegis/engine/launch.cpp) print.
+#     --dump-asset output (aegis/launch/, and launchGame and cookMain in aegis/engine/launch.cpp) print.
 #   - the decoding libraries (fastgltf, tinyobjloader, stb-image, meshoptimizer, mikktspace), the importers'
 #     (docs/asset-system.md, "Code structure"): named in a CMake file, or their headers included, only in
 #     aegis/assets/import/ (aegis-assets-import), tests/, tools/make_icon/ and external/, so a shipped game
