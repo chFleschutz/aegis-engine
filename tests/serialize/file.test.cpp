@@ -86,6 +86,24 @@ TEST_SUITE("serialize::writeFileAtomically")
         CHECK(entries(folder.path()) == std::vector<std::string>{ "level.scene" });
     }
 
+    TEST_CASE("a writer's error is returned and leaves the old file unchanged")
+    {
+        TempFolder folder;
+        const auto file = folder.path() / "level.scene";
+        std::ofstream{ file, std::ios::binary } << "old";
+
+        std::expected<std::string, aegis::serialize::Error> text = aegis::serialize::makeError(ErrorCode::InvalidValue, "not UTF-8");
+        const auto failed = writeFileAtomically(file, text);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().code == ErrorCode::InvalidValue);
+        CHECK(read(file) == "old");
+
+        text = "new text";
+        REQUIRE(writeFileAtomically(file, text).has_value());
+        CHECK(read(file) == "new text");
+        CHECK(entries(folder.path()) == std::vector<std::string>{ "level.scene" });
+    }
+
     TEST_CASE("fails with FileFailed for a folder that does not exist")
     {
         TempFolder folder;

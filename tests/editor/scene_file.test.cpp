@@ -69,6 +69,26 @@ TEST_SUITE("editor::writeSceneFile")
         CHECK(*saved == text);
     }
 
+    TEST_CASE("a scene with a name that is not UTF-8 is not saved, and the old file stays")
+    {
+        TypeRegistry types;
+        REQUIRE(aegis::world::registerComponents(types).has_value());
+        World edited;
+        const auto entity = edited.registry().create("Chair");
+        TempFile file;
+        REQUIRE(writeSceneFile(edited.registry(), types, 7, file.path()).has_value());
+        const auto text = file.read();
+
+        edited.registry().get<aegis::Name>(entity).name = "M\xf6"
+                                                          "bel";
+        const auto written = writeSceneFile(edited.registry(), types, 7, file.path());
+        REQUIRE_FALSE(written.has_value());
+        CHECK(written.error().code == aegis::editor::ErrorCode::SerializeFailed);
+        REQUIRE(written.error().serialize.has_value());
+        CHECK(written.error().serialize->code == aegis::serialize::ErrorCode::InvalidValue);
+        CHECK(file.read() == text);
+    }
+
     TEST_CASE("fails for a folder that does not exist")
     {
         TypeRegistry types;

@@ -11,7 +11,7 @@ enum class ErrorCode
     WrongType,          // A file of another type than the one asked for (its header's "type")
     UnknownType,        // A component or script type that is not registered
     UnknownField,       // A field its type does not have
-    InvalidValue,       // A field value of the wrong kind, or one that does not fit the field
+    InvalidValue,       // A field value of the wrong kind, one that does not fit the field, or text to write that is not UTF-8 (writeJson)
     UnsupportedVersion, // A version newer than the engine knows, or one no migration upgrades
     DuplicateEntity,    // An entity listed twice (in the entity list, or as a child)
     MissingEntity,      // A child ID that no entity has
