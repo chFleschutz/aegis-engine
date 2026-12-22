@@ -421,16 +421,17 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 [[nodiscard]] auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
     -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
 
-/// @brief A pak (assets::PakWriter) of what collectCookSet takes from 'roots', as the development store holds it: a model
-///        file's import cache entry with its embedded images' texture blobs, a texture's or an environment's texture
-///        blob, an audio file's or a native file's bytes, each foreign file with its sidecar, and a model's parts
-///        without blobs. It packs each asset as the walk visits it, so a model file loads once, and its load goes
+/// @brief The pak 'pak' of what collectCookSet takes from 'roots', in a writer that has yet to write it
+///        (assets::PakWriter::write), as the development store holds it: a model file's import cache entry with its
+///        embedded images' texture blobs, a texture's or an environment's texture blob, an audio file's or a native
+///        file's bytes, each foreign file with its sidecar, and a model's parts without blobs. It packs each asset as the walk visits it, so a model file loads once, and its load goes
 ///        before the next asset's. Imports what the import cache lacks. The same store and roots give the same pak.
 /// @return Unsupported without the development store (AssetLibrary::projectStore); else every failure of the walk
-///         (collectCookSet's) and of the packing (ReadFailed: an asset that cannot be imported or read), one per line,
-///         naming the asset.
-[[nodiscard]] auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
-    -> std::expected<assets::PakWriter, AssetLibraryError>;
+///         (collectCookSet's) and of the packing (ReadFailed: an asset that cannot be imported, read or written), one
+///         per line, naming the asset. The walk stops at an asset that cannot be written: the disk is full. ReadFailed
+///         too if the pak's temporary file cannot be created.
+[[nodiscard]] auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
+    const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>;
 
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
 ///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of

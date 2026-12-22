@@ -942,8 +942,8 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 ///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
 ///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
 ///        engine content and the project file's cook.include (cookPak); and writes them, with the project file
-///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. It writes through `<pak>.tmp`,
-///        and writes nothing when the pak already holds these bytes.
+///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. The blobs go to
+///        `<pak>.blobs.tmp` as they are cooked, and the pak is replaced only when its bytes change (assets::PakWriter).
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read, TypesFailed if the types do not
 ///         register, AssetsFailed listing every asset that failed, or if the pak cannot be written.
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)

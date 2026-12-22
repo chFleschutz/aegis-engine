@@ -274,18 +274,32 @@ auto walk(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> 
     return collectCookSet(library, cookTypes(), list);
 }
 
-auto pack(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> std::expected<assets::PakWriter, AssetLibraryError>
+auto pack(const AssetLibrary& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>
 {
     const std::vector<AssetId> list{ roots };
-    return cookPak(library, cookTypes(), list);
+    return cookPak(library, cookTypes(), list, pak);
 }
 
-// Writes 'pak' to the file 'path' and reads the file back.
-auto writtenBytes(const assets::PakWriter& pak, const std::filesystem::path& path) -> std::string
+// Cooks 'roots' to the pak 'pak' and reads the file back.
+auto cookedBytes(const AssetLibrary& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::string
 {
-    const auto written = pak.write(path);
+    auto writer = pack(library, roots, pak);
+    REQUIRE_MESSAGE(writer, (writer ? std::string{} : describe(writer.error())));
+    const auto written = writer->write();
     REQUIRE_MESSAGE(written, (written ? std::string{} : assets::describe(written.error())));
-    return readBytes(path);
+    return readBytes(pak);
+}
+
+// The temporary files a cook of 'pak' has beside it.
+auto temporaryFiles(const std::filesystem::path& pak) -> std::vector<std::string>
+{
+    std::vector<std::string> names;
+    for (const auto& file : std::filesystem::directory_iterator{ pak.parent_path() })
+    {
+        if (file.path().extension() == ".tmp")
+            names.push_back(file.path().filename().string());
+    }
+    return names;
 }
 
 auto has(const std::vector<AssetId>& ids, AssetId id) -> bool
@@ -449,13 +463,9 @@ TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them
     const auto cooked = walk(library, { levelId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
 
-    const auto pak = pack(library, { levelId });
-    REQUIRE_MESSAGE(pak, (pak ? std::string{} : describe(pak.error())));
     const auto path = project.pak("Game.pak");
-    const auto bytes = writtenBytes(*pak, path);
-    const auto again = pack(library, { levelId });
-    REQUIRE(again);
-    CHECK(writtenBytes(*again, project.pak("Again.pak")) == bytes);
+    const auto bytes = cookedBytes(library, { levelId }, path);
+    CHECK(cookedBytes(library, { levelId }, project.pak("Again.pak")) == bytes);
 
     {
         auto opened = assets::PakStore::open(path);
@@ -485,15 +495,55 @@ TEST_CASE("cookPak packs a model from the load that imported it, with the bytes 
 
     core::JobSystem jobs{ { .threads = 2 } };
     const auto decodes = assets::detail::decodedImageCount();
-    const auto imported = pack(project.library(&jobs), { triId });
-    REQUIRE_MESSAGE(imported, (imported ? std::string{} : describe(imported.error())));
+    const auto imported = cookedBytes(project.library(&jobs), { triId }, project.pak("Imported.pak"));
     // The pixels the import decoded made the texture too
     CHECK(assets::detail::decodedImageCount() - decodes == 1);
 
-    const auto cached = pack(project.library(), { triId });
-    REQUIRE_MESSAGE(cached, (cached ? std::string{} : describe(cached.error())));
+    const auto cached = cookedBytes(project.library(), { triId }, project.pak("Cached.pak"));
     CHECK(assets::detail::decodedImageCount() - decodes == 1);
-    CHECK(writtenBytes(*imported, project.pak("Imported.pak")) == writtenBytes(*cached, project.pak("Cached.pak")));
+    CHECK(imported == cached);
+}
+
+TEST_CASE("A cook that changes nothing leaves the pak's write time alone, and one that does replaces the pak")
+{
+    CookProject project;
+    project.writeProject();
+    const auto path = project.pak("Game.pak");
+    const auto bytes = cookedBytes(project.library(), { levelId }, path);
+    const auto old = std::filesystem::last_write_time(path) - std::chrono::hours{ 1 };
+    std::filesystem::last_write_time(path, old);
+
+    CHECK(cookedBytes(project.library(), { levelId }, path) == bytes);
+    CHECK(std::filesystem::last_write_time(path) == old);
+    CHECK(temporaryFiles(path).empty());
+
+    project.write("materials/painted.material", materialText(paintedId, frameId));
+    CHECK(cookedBytes(project.library(), { levelId }, path) != bytes);
+    CHECK(std::filesystem::last_write_time(path) != old);
+    CHECK(temporaryFiles(path).empty());
+}
+
+TEST_CASE("A cook that fails leaves the old pak and no temporary file")
+{
+    CookProject project;
+    project.writeProject();
+    const auto path = project.pak("Game.pak");
+    const auto bytes = cookedBytes(project.library(), { levelId }, path);
+    project.write("materials/painted.material", materialText(paintedId, missingId));
+
+    CHECK_FALSE(pack(project.library(), { levelId }, path));
+    CHECK(temporaryFiles(path).empty());
+    CHECK(readBytes(path) == bytes);
+}
+
+TEST_CASE("cookPak names the pak's file it cannot write")
+{
+    CookProject project;
+    project.writeProject();
+    const auto pak = pack(project.library(), { levelId }, project.pak("missing") / "Game.pak");
+    REQUIRE_FALSE(pak);
+    CHECK(pak.error().code == AssetLibraryErrorCode::ReadFailed);
+    CHECK(describe(pak.error()).contains("missing/Game.pak.blobs.tmp"));
 }
 
 TEST_CASE("cookPak reports the walk's failures and the packing's in one error, each asset's once")
@@ -507,7 +557,7 @@ TEST_CASE("cookPak reports the walk's failures and the packing's in one error, e
     project.remove("sounds/tone.wav"); // The packing fails: nothing to read
     project.remove("ui/hud.ui");       // The walk cannot read it, so there is nothing to pack
 
-    const auto pak = pack(library, { levelId, hudId });
+    const auto pak = pack(library, { levelId, hudId }, project.pak("Game.pak"));
     REQUIRE_FALSE(pak);
     const auto& message = pak.error().message;
     CAPTURE(message);

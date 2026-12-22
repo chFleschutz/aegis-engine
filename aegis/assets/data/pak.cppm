@@ -16,7 +16,7 @@ import aegis.core;
 //                 the named blobs (project.aegis) sit in it under root `meta`, with a blob and no ID
 //   blob table    {offset, size}
 //   string block  each string its length (32 bits), then its bytes; the tables name strings by their offset
-//   blobs         each starting at a multiple of 16 bytes
+//   blobs         each starting at a multiple of 16 bytes, in the order they were added
 //
 // A blob is what an import cache entry holds (see :import_cache): a texture's KTX2 texture blob, an audio clip's
 // bytes, a native file's bytes, and a model file's model entry (`model.json`) followed by the files it names in
@@ -28,48 +28,80 @@ export namespace aegis::assets
 /// @brief The version of the pak's format: bump it when the layout changes, so an old pak is rejected.
 inline constexpr std::uint32_t pakVersion{ 1 };
 
-/// @brief Collects cooked assets and named blobs and writes them as a pak. Refuses a second asset with an ID or a
-///        `{root, path, key}` it has, and a second named blob with a name it has.
+/// @brief Writes cooked assets and named blobs as a pak. Each blob goes to a temporary file, `<pak>.blobs.tmp`, as it is
+///        added, so only the tables stay in memory. Refuses a second asset with an ID or a `{root, path, key}` it has,
+///        and a second named blob with a name it has.
 class PakWriter
 {
 public:
+    /// @brief A writer of the pak 'pak', which stays as it is until write. Clears the temporary files a killed writer
+    ///        left; one writer at a time per pak.
+    /// @return ErrorCode::FileNotFound if the temporary file cannot be written.
+    [[nodiscard]] static auto create(const std::filesystem::path& pak) -> std::expected<PakWriter, Error>;
+
+    /// @brief Deletes the temporary file, if write has not.
+    ~PakWriter();
+    PakWriter(PakWriter&&) noexcept;
+    auto operator=(PakWriter&&) noexcept -> PakWriter&;
+
     /// @brief Adds the asset 'entry' (its settings are not kept: a pak reads them from the sidecar) with its blobs:
     ///        one for a texture or environment file (its texture blob), an audio file (its bytes) or a native file
     ///        (its bytes); a model file's, see addModel; none for a part of a model file. 'sidecar' is the text of
     ///        a foreign file's sidecar, kept with its main entry ("" for none).
     /// @return ErrorCode::InvalidArgument for an invalid ID, a root other than the project's or the engine's, a
-    ///         duplicate ID or path, or a sidecar on a part; the errors of parseSidecar for a sidecar it cannot read.
-    auto add(const AssetEntry& entry, std::vector<std::vector<std::byte>> blobs = {}, std::string sidecar = {}) -> std::expected<void, Error>;
+    ///         duplicate ID or path, a sidecar on a part, or a pak already written; the errors of parseSidecar for a
+    ///         sidecar it cannot read; ErrorCode::FileNotFound if a blob cannot be written (a full disk), after which
+    ///         the pak cannot be written either (failed).
+    auto add(const AssetEntry& entry, const std::vector<std::vector<std::byte>>& blobs = {}, std::string sidecar = {}) -> std::expected<void, Error>;
 
     /// @brief Adds the model file 'entry' with its model entry 'modelEntry' (a `model.json`) and the files it names
     ///        ('files', by name: the mesh blobs and the embedded images' texture blobs), kept in modelEntryFiles'
     ///        order.
     /// @return The errors of add and of modelEntryFiles; ErrorCode::InvalidArgument for a file the entry names that
     ///         'files' lacks.
-    auto addModel(const AssetEntry& entry, std::vector<std::byte> modelEntry, const std::map<std::string, std::vector<std::byte>, std::less<>>& files,
+    auto addModel(const AssetEntry& entry, std::span<const std::byte> modelEntry, const std::map<std::string, std::vector<std::byte>, std::less<>>& files,
         std::string sidecar) -> std::expected<void, Error>;
 
     /// @brief Adds the blob 'name' outside any root (`project.aegis`).
-    /// @return ErrorCode::InvalidArgument for an empty or duplicate name.
-    auto addNamed(std::string name, std::vector<std::byte> bytes) -> std::expected<void, Error>;
+    /// @return ErrorCode::InvalidArgument for an empty or duplicate name or a pak already written;
+    ///         ErrorCode::FileNotFound if the blob cannot be written, as add.
+    auto addNamed(std::string name, std::span<const std::byte> bytes) -> std::expected<void, Error>;
 
-    /// @brief The pak's bytes.
-    [[nodiscard]] auto bytes() const -> std::vector<std::byte>;
+    /// @brief Whether a blob could not be written: every later add and write fails too.
+    [[nodiscard]] auto failed() const -> bool;
 
-    /// @brief Writes the pak's bytes to 'path'.
-    /// @return ErrorCode::FileNotFound if 'path' cannot be written.
-    auto write(const std::filesystem::path& path) const -> std::expected<void, Error>;
+    /// @brief Writes the pak, once: to `<pak>.tmp`, which then replaces the pak. A pak that holds these bytes already
+    ///        stays untouched, its write time too. The temporary files are gone after it, failed or not.
+    /// @return ErrorCode::FileNotFound if a temporary file cannot be written or the pak cannot be replaced;
+    ///         ErrorCode::InvalidArgument for a pak already written.
+    auto write() -> std::expected<void, Error>;
 
 private:
+    struct Output; // The pak's path and the open temporary file of its blobs
+
+    // Where a blob lies in the temporary file
+    struct Blob
+    {
+        std::uint64_t offset{ 0 };
+        std::uint64_t size{ 0 };
+    };
+
     struct Asset
     {
         AssetEntry entry;
         std::string sidecar;
-        std::vector<std::vector<std::byte>> blobs;
+        std::vector<Blob> blobs;
     };
 
+    explicit PakWriter(std::unique_ptr<Output> output);
+
+    [[nodiscard]] auto addBlobs(const AssetEntry& entry, std::span<const std::span<const std::byte>> blobs, std::string sidecar) -> std::expected<void, Error>;
+    // Writes 'blobs' to the temporary file
+    [[nodiscard]] auto append(std::span<const std::span<const std::byte>> blobs) -> std::expected<std::vector<Blob>, Error>;
+
+    std::unique_ptr<Output> m_output; // None once the pak is written
     std::vector<Asset> m_assets;
-    std::map<std::string, std::vector<std::byte>, std::less<>> m_named;
+    std::map<std::string, Blob, std::less<>> m_named;
     std::set<AssetId> m_ids;
     std::set<std::tuple<std::size_t, std::string, std::string>> m_paths;
 };

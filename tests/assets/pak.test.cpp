@@ -94,17 +94,51 @@ auto readFile(const std::filesystem::path& path) -> std::vector<std::byte>
     return bytesOf(text);
 }
 
-// Writes 'writer''s pak to a file of its own and reads the file back.
-auto writtenBytes(const PakWriter& writer) -> std::vector<std::byte>
+// A folder of its own for a test's paks, which removes itself.
+class PakFolder
 {
-    static std::atomic<int> counter{ 0 };
-    const auto path = std::filesystem::temp_directory_path() / std::format("aegis-pak-test-written-{}-{}.pak", AssetId::generate().toString(), counter++);
-    const auto written = writer.write(path);
+public:
+    PakFolder()
+    {
+        static std::atomic<int> counter{ 0 };
+        m_path = std::filesystem::temp_directory_path() / std::format("aegis-pak-folder-{}-{}", AssetId::generate().toString(), counter++);
+        std::filesystem::create_directories(m_path);
+    }
+    ~PakFolder()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(m_path, ec);
+    }
+    PakFolder(const PakFolder&) = delete;
+    auto operator=(const PakFolder&) -> PakFolder& = delete;
+
+    [[nodiscard]] auto pak() const -> std::filesystem::path { return m_path / "Game.pak"; }
+
+    // The names of the files in the folder, sorted.
+    [[nodiscard]] auto files() const -> std::vector<std::string>
+    {
+        std::vector<std::string> names;
+        for (const auto& file : std::filesystem::directory_iterator{ m_path })
+            names.push_back(file.path().filename().string());
+        std::ranges::sort(names);
+        return names;
+    }
+
+private:
+    std::filesystem::path m_path;
+};
+
+auto createWriter(const std::filesystem::path& path) -> PakWriter
+{
+    auto writer = PakWriter::create(path);
+    REQUIRE_MESSAGE(writer, (writer ? std::string{} : assets::describe(writer.error())));
+    return std::move(*writer);
+}
+
+auto writePak(PakWriter& writer) -> void
+{
+    const auto written = writer.write();
     REQUIRE_MESSAGE(written, (written ? std::string{} : assets::describe(written.error())));
-    auto bytes = readFile(path);
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
-    return bytes;
 }
 
 auto sameMesh(const assets::MeshData& a, const assets::MeshData& b) -> bool
@@ -137,7 +171,8 @@ struct Fixture
         REQUIRE(opened);
         project = std::move(*opened);
         pakPath = root / "Paked.pak";
-        REQUIRE(cook().write(pakPath));
+        auto pak = cook();
+        writePak(pak);
     }
     ~Fixture()
     {
@@ -164,7 +199,7 @@ struct Fixture
     // replaced by its texture blob.
     [[nodiscard]] auto cook() const -> PakWriter
     {
-        PakWriter pak;
+        auto pak = createWriter(pakPath);
         for (const auto& entry : project->entries())
         {
             auto sidecar = project->sidecar(entry).value_or("");
@@ -175,7 +210,7 @@ struct Fixture
                 REQUIRE(model);
                 const auto directory = project->importCache().entryDirectory(project->absolutePath(entry), entry.settings);
                 REQUIRE(directory);
-                auto json = readFile(*directory / "model.json");
+                const auto json = readFile(*directory / "model.json");
                 const auto names = assets::modelEntryFiles(json, entry.path);
                 REQUIRE(names);
                 std::map<std::string, std::vector<std::byte>, std::less<>> files;
@@ -193,7 +228,7 @@ struct Fixture
                     REQUIRE(blob);
                     files[*embedded++] = std::move(*blob);
                 }
-                REQUIRE(pak.addModel(entry, std::move(json), files, std::move(sidecar)));
+                REQUIRE(pak.addModel(entry, json, files, std::move(sidecar)));
                 REQUIRE(pak.add({ .id = meshPart, .root = entry.root, .path = entry.path, .key = "StaticMesh/tri/0", .type = "StaticMesh", .settings = {} }));
             }
             else if (importer == "texture")
@@ -232,12 +267,19 @@ struct Fixture
 // A pak of two scenes (IDs 1 and 2, 'a.scene' and 'b.scene'), small enough to damage by offset. Its layout:
 // the 64-byte header, two 40-byte entry rows (at 64), two 24-byte path rows (at 144), two 16-byte blob rows (at
 // 192), then the strings (at 224).
+auto writeTwoScenes(const std::filesystem::path& path, std::string_view first = "first") -> void
+{
+    auto pak = createWriter(path);
+    REQUIRE(pak.add({ .id = AssetId{ 1 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf(first) }));
+    REQUIRE(pak.add({ .id = AssetId{ 2 }, .root = 0, .path = "b.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("second") }));
+    writePak(pak);
+}
+
 auto twoScenes() -> std::vector<std::byte>
 {
-    PakWriter pak;
-    REQUIRE(pak.add({ .id = AssetId{ 1 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("first") }));
-    REQUIRE(pak.add({ .id = AssetId{ 2 }, .root = 0, .path = "b.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("second") }));
-    return writtenBytes(pak);
+    const PakFolder folder;
+    writeTwoScenes(folder.pak());
+    return readFile(folder.pak());
 }
 
 constexpr std::size_t entryRows{ 64 };
@@ -432,16 +474,16 @@ TEST_SUITE("assets::PakStore")
         const auto& entry = fixture.entry("tri.gltf");
         const auto directory = fixture.project->importCache().entryDirectory(fixture.project->absolutePath(entry), entry.settings);
         REQUIRE(directory);
-        auto json = readFile(*directory / "model.json");
+        const auto json = readFile(*directory / "model.json");
         const auto names = assets::modelEntryFiles(json, entry.path);
         REQUIRE(names);
         std::map<std::string, std::vector<std::byte>, std::less<>> files;
         for (const auto& name : *names)
             files.emplace(name, bytesOf("not a blob"));
-        PakWriter writer;
-        REQUIRE(writer.addModel(entry, std::move(json), files, ""));
         const auto path = fixture.root / "Damaged.pak";
-        REQUIRE(writer.write(path));
+        auto writer = createWriter(path);
+        REQUIRE(writer.addModel(entry, json, files, ""));
+        writePak(writer);
 
         const auto pak = PakStore::open(path);
         REQUIRE(pak);
@@ -545,7 +587,8 @@ TEST_SUITE("assets::PakWriter")
 {
     TEST_CASE("the writer refuses duplicates")
     {
-        PakWriter pak;
+        const PakFolder folder;
+        auto pak = createWriter(folder.pak());
         const AssetEntry scene{ .id = AssetId{ 1 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} };
         REQUIRE(pak.add(scene, { bytesOf("a") }));
 
@@ -571,7 +614,8 @@ TEST_SUITE("assets::PakWriter")
 
     TEST_CASE("the writer refuses an asset without an ID, in another root or with a part's sidecar")
     {
-        PakWriter pak;
+        const PakFolder folder;
+        auto pak = createWriter(folder.pak());
         CHECK_FALSE(pak.add({ .id = {}, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }));
         CHECK_FALSE(pak.add({ .id = AssetId{ 1 }, .root = 2, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }));
         CHECK_FALSE(pak.add({ .id = AssetId{ 1 }, .root = 0, .path = "a.gltf", .key = "StaticMesh/a/0", .type = "StaticMesh", .settings = {} }, {}, "{}"));
@@ -583,7 +627,8 @@ TEST_SUITE("assets::PakWriter")
         const auto& entry = fixture.entry("tri.gltf");
         const auto directory = fixture.project->importCache().entryDirectory(fixture.project->absolutePath(entry), entry.settings);
         REQUIRE(directory);
-        PakWriter pak;
+        const PakFolder folder;
+        auto pak = createWriter(folder.pak());
         const auto added = pak.addModel(entry, readFile(*directory / "model.json"), {}, "");
         REQUIRE_FALSE(added);
         CHECK(added.error().code == ErrorCode::InvalidArgument);
@@ -596,5 +641,144 @@ TEST_SUITE("assets::PakWriter")
         CHECK(get<std::uint64_t>(bytes, blobRows) % 16 == 0);
         CHECK(get<std::uint64_t>(bytes, blobRows + 16) % 16 == 0);
         CHECK(get<std::uint64_t>(bytes, blobRows + 24) == 6);
+    }
+
+    TEST_CASE("the tables are sorted by ID and the blobs lie in the order they were added")
+    {
+        const PakFolder folder;
+        auto writer = createWriter(folder.pak());
+        REQUIRE(writer.addNamed("project.aegis", bytesOf(projectText)));
+        REQUIRE(writer.add({ .id = AssetId{ 2 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("added first") }));
+        REQUIRE(writer.add({ .id = AssetId{ 3 }, .root = 0, .path = "empty.scene", .key = "", .type = "Scene", .settings = {} }, { {} }));
+        REQUIRE(writer.add({ .id = AssetId{ 1 }, .root = 0, .path = "b.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("added last"), bytesOf("its second") }));
+        writePak(writer);
+
+        const auto bytes = readFile(folder.pak());
+        const auto rows = get<std::uint64_t>(bytes, 40); // The blob table's offset, in the header
+        const auto offset = [&](std::size_t blob) { return get<std::uint64_t>(bytes, rows + blob * 16); };
+        // Rows: the entries' by ID (1's two, 2's, 3's), then the named blob's; offsets: as added
+        CHECK(offset(4) < offset(2));
+        CHECK(offset(2) < offset(3));
+        CHECK(offset(3) <= offset(0));
+        CHECK(offset(0) < offset(1));
+
+        const auto pak = PakStore::open(folder.pak());
+        REQUIRE_MESSAGE(pak, (pak ? std::string{} : assets::describe(pak.error())));
+        CHECK((*pak)->read(*(*pak)->find(AssetId{ 1 })) == "added last");
+        CHECK((*pak)->read(*(*pak)->find(AssetId{ 2 })) == "added first");
+        CHECK((*pak)->read(*(*pak)->find(AssetId{ 3 })) == "");
+        CHECK((*pak)->readNamed("project.aegis") == bytesOf(projectText));
+    }
+
+    TEST_CASE("a pak whose last blob is empty and one without blobs open")
+    {
+        const PakFolder folder;
+        const AssetEntry scene{ .id = AssetId{ 1 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} };
+        auto empty = createWriter(folder.pak());
+        REQUIRE(empty.add(scene, { {} }));
+        writePak(empty);
+        CHECK(PakStore::open(folder.pak()));
+
+        auto none = createWriter(folder.pak());
+        REQUIRE(none.add(scene));
+        writePak(none);
+        CHECK(PakStore::open(folder.pak()));
+    }
+
+    TEST_CASE("a pak larger than a chunk of the copy is written whole, and rewritten only when its bytes change")
+    {
+        const PakFolder folder;
+        std::vector<std::byte> large(9 * 1024 * 1024 + 5);
+        for (std::size_t i = 0; i < large.size(); ++i)
+            large[i] = static_cast<std::byte>((i * 2654435761u) >> 24);
+        const auto write = [&] {
+            auto writer = createWriter(folder.pak());
+            REQUIRE(writer.addNamed("large", large));
+            writePak(writer);
+        };
+        const auto stored = [&] {
+            const auto pak = PakStore::open(folder.pak());
+            REQUIRE(pak);
+            return (*pak)->readNamed("large");
+        };
+        write();
+        CHECK(stored() == large);
+        const auto old = std::filesystem::last_write_time(folder.pak()) - std::chrono::hours{ 1 };
+        std::filesystem::last_write_time(folder.pak(), old);
+
+        write();
+        CHECK(std::filesystem::last_write_time(folder.pak()) == old);
+        CHECK(folder.files() == std::vector<std::string>{ "Game.pak" });
+
+        // The same size, one byte of the last chunk changed
+        large.back() ^= std::byte{ 1 };
+        write();
+        CHECK(std::filesystem::last_write_time(folder.pak()) != old);
+        CHECK(stored() == large);
+        CHECK(folder.files() == std::vector<std::string>{ "Game.pak" });
+    }
+
+    TEST_CASE("a writer keeps its blobs in a temporary file, which goes with it, and leaves the pak alone until write")
+    {
+        const PakFolder folder;
+        writeTwoScenes(folder.pak());
+        const auto before = readFile(folder.pak());
+        // What a killed cook left goes
+        std::ofstream{ folder.pak().string() + ".blobs.tmp", std::ios::binary } << "left by a killed cook";
+        std::ofstream{ folder.pak().string() + ".tmp", std::ios::binary } << "left by a killed cook";
+        {
+            auto first = createWriter(folder.pak());
+            REQUIRE(first.addNamed("project.aegis", bytesOf(projectText)));
+            const auto writer = std::move(first);
+            CHECK_FALSE(writer.failed());
+            CHECK(folder.files() == std::vector<std::string>{ "Game.pak", "Game.pak.blobs.tmp" });
+            CHECK(readFile(folder.pak().string() + ".blobs.tmp") == bytesOf(projectText));
+        }
+        CHECK(folder.files() == std::vector<std::string>{ "Game.pak" });
+        CHECK(readFile(folder.pak()) == before);
+    }
+
+    TEST_CASE("a pak is written once")
+    {
+        const PakFolder folder;
+        auto writer = createWriter(folder.pak());
+        writePak(writer);
+        const auto again = writer.write();
+        REQUIRE_FALSE(again);
+        CHECK(again.error().code == ErrorCode::InvalidArgument);
+        const auto added = writer.addNamed("project.aegis", bytesOf(projectText));
+        REQUIRE_FALSE(added);
+        CHECK(added.error().code == ErrorCode::InvalidArgument);
+    }
+
+    TEST_CASE("a pak that cannot be written is an error naming the file, and leaves no temporary file")
+    {
+        const PakFolder folder;
+        const auto missing = PakWriter::create(folder.pak().parent_path() / "missing" / "Game.pak");
+        REQUIRE_FALSE(missing);
+        CHECK(missing.error().code == ErrorCode::FileNotFound);
+        CHECK(missing.error().message.contains("Cannot write"));
+        CHECK(missing.error().message.contains("missing/Game.pak.blobs.tmp"));
+
+        // A folder where the temporary pak goes
+        const std::filesystem::path temporary{ folder.pak().string() + ".tmp" };
+        std::filesystem::create_directory(temporary);
+        auto blocked = createWriter(folder.pak());
+        const auto written = blocked.write();
+        REQUIRE_FALSE(written);
+        CHECK(written.error().code == ErrorCode::FileNotFound);
+        CHECK(written.error().message.contains("Cannot write"));
+        CHECK(written.error().message.contains("Game.pak.tmp"));
+        CHECK(folder.files() == std::vector<std::string>{ "Game.pak.tmp" }); // The folder, not the writer's to delete
+        std::filesystem::remove(temporary);
+
+        // A folder with a file where the pak goes
+        std::filesystem::create_directories(folder.pak() / "inside");
+        auto irreplaceable = createWriter(folder.pak());
+        const auto replaced = irreplaceable.write();
+        REQUIRE_FALSE(replaced);
+        CHECK(replaced.error().code == ErrorCode::FileNotFound);
+        CHECK(replaced.error().message.contains("Cannot replace"));
+        CHECK(folder.files() == std::vector<std::string>{ "Game.pak" });
     }
 }
