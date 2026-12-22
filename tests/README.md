@@ -52,7 +52,9 @@ instead of the test triangle. CTest runs the headless form (label `device`); the
 form is the only check of surface, swapchain and present, so run it when those change. The commands
 above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
 `build/linux-clang-debug/tests/device/aegis-test`. The windowed run also checks `platform::Input`
-with synthetic key, character and mouse messages, on Windows only (other platforms skip that check).
+with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With `--frames <n>`
+it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails unless the window has the
+monitor's size there and its first size at the end.
 
 **Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
