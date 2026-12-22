@@ -31,6 +31,31 @@ auto moveTo(double x, double y) -> InputEvent
 {
     return CursorEvent{ x, y };
 }
+auto gamepadWith(std::initializer_list<GamepadButton> buttons, float rightTrigger = 0.0f) -> InputEvent
+{
+    GamepadEvent gamepad{ .connected = true };
+    for (const auto button : buttons)
+        gamepad.buttons[static_cast<std::size_t>(button)] = true;
+    gamepad.axes[static_cast<std::size_t>(GamepadAxis::RightTrigger)] = rightTrigger;
+    return gamepad;
+}
+
+// A frame's input and the step input that gathers it, as the ScriptSystem keeps them
+struct StepInput
+{
+    // One frame in which the events happen, with 'captured' keys
+    void play(std::initializer_list<InputEvent> events, std::span<const Key> captured = {})
+    {
+        frame.beginFrame();
+        for (const auto& event : events)
+            frame.apply(event);
+        frame.setCaptured(false, false, captured);
+        step.accumulate(frame);
+    }
+
+    InputState frame;
+    InputState step;
+};
 }
 
 TEST_SUITE("platform::InputState")
@@ -410,5 +435,181 @@ TEST_SUITE("platform::InputState")
         CHECK(state.scroll().y == 0.0);
         CHECK(state.cursor().x == 8.0);
         CHECK(state.keyDown(Key::W)); // The keyboard is not captured
+    }
+
+    TEST_CASE("a step input gathers the edges of the frames since the last step")
+    {
+        StepInput input;
+        input.play({ down(Key::W), click(MouseButton::Left) });
+        input.play({ down(Key::S), repeat(Key::W) });
+
+        CHECK(input.step.keyDown(Key::W));
+        CHECK(input.step.keyPressed(Key::W));
+        CHECK(input.step.keyRepeated(Key::W));
+        CHECK(input.step.keyPressed(Key::S));
+        CHECK(input.step.mouseDown(MouseButton::Left));
+        CHECK(input.step.mousePressed(MouseButton::Left));
+        CHECK_FALSE(input.step.keyReleased(Key::W));
+
+        input.step.endStep();
+        CHECK(input.step.keyDown(Key::W));
+        CHECK(input.step.mouseDown(MouseButton::Left));
+        CHECK_FALSE(input.step.keyPressed(Key::W));
+        CHECK_FALSE(input.step.keyRepeated(Key::W));
+        CHECK_FALSE(input.step.mousePressed(MouseButton::Left));
+
+        input.play({ up(Key::W), unclick(MouseButton::Left) });
+        input.play({});
+        CHECK_FALSE(input.step.keyDown(Key::W));
+        CHECK(input.step.keyReleased(Key::W));
+        CHECK(input.step.mouseReleased(MouseButton::Left));
+    }
+
+    TEST_CASE("a step input sees a key tapped between two steps as pressed and released")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Jump", { Key::Space }));
+        StepInput input;
+        input.frame.setMap(std::move(map));
+        input.play({ down(Key::Space) });
+        input.play({ up(Key::Space) });
+        input.play({});
+
+        CHECK_FALSE(input.step.keyDown(Key::Space));
+        CHECK(input.step.keyPressed(Key::Space));
+        CHECK(input.step.keyReleased(Key::Space));
+        CHECK_FALSE(input.step.action("Jump").down());
+        CHECK(input.step.action("Jump").pressed());
+        CHECK(input.step.action("Jump").released());
+
+        input.step.endStep();
+        CHECK_FALSE(input.step.action("Jump").pressed());
+        CHECK_FALSE(input.step.action("Jump").released());
+    }
+
+    TEST_CASE("a step input's action is no new press while one of its inputs was down at the last step")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
+        StepInput input;
+        input.frame.setMap(std::move(map));
+        input.play({ down(Key::Space) });
+        CHECK(input.step.action("Jump").pressed());
+        input.step.endStep();
+
+        input.play({ gamepadWith({ GamepadButton::A }) });
+        input.play({ up(Key::Space) });
+        CHECK(input.step.gamepadPressed(GamepadButton::A));
+        CHECK(input.step.action("Jump").down());
+        CHECK_FALSE(input.step.action("Jump").pressed());
+        CHECK_FALSE(input.step.action("Jump").released());
+    }
+
+    TEST_CASE("a step input leaves out a captured key's press, also once the capture ends")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Pause", { Key::Escape }));
+        StepInput input;
+        input.frame.setMap(std::move(map));
+        const std::array captured{ Key::Escape };
+        input.play({ down(Key::Escape), down(Key::W) }, captured);
+        input.play({}); // Before the step, and the key is still held
+
+        CHECK(input.step.keyDown(Key::Escape));
+        CHECK_FALSE(input.step.keyPressed(Key::Escape));
+        CHECK_FALSE(input.step.action("Pause").pressed());
+        CHECK(input.step.keyPressed(Key::W));
+    }
+
+    TEST_CASE("a step input leaves out what a captured keyboard, gamepad and mouse did")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Pause", { GamepadButton::Start, GamepadAxis::RightTrigger }));
+        StepInput input;
+        input.frame.setMap(std::move(map));
+        input.frame.placeCursor({ 1.0, 1.0 });
+        input.frame.beginFrame();
+        input.frame.apply(down(Key::S));
+        input.frame.apply(gamepadWith({ GamepadButton::Start }, 1.0f));
+        input.frame.apply(click(MouseButton::Left));
+        input.frame.apply(moveTo(5.0, 5.0));
+        input.frame.apply(ScrollEvent{ 0.0, 1.0 });
+        input.frame.apply(CharEvent{ U's' });
+        input.frame.setCaptured(true, true);
+        input.step.accumulate(input.frame);
+        CHECK_FALSE(input.step.keyDown(Key::S)); // The step has the capture too
+        CHECK_FALSE(input.step.mouseDown(MouseButton::Left));
+
+        input.play({}); // The capture ends, with everything still held
+        CHECK(input.step.keyDown(Key::S));
+        CHECK(input.step.gamepadDown(GamepadButton::Start));
+        CHECK(input.step.mouseDown(MouseButton::Left));
+        CHECK(input.step.action("Pause").down());
+        CHECK_FALSE(input.step.keyPressed(Key::S));
+        CHECK_FALSE(input.step.gamepadPressed(GamepadButton::Start));
+        CHECK_FALSE(input.step.mousePressed(MouseButton::Left));
+        CHECK_FALSE(input.step.action("Pause").pressed());
+        CHECK(input.step.cursorDelta().x == 0.0);
+        CHECK(input.step.scroll().y == 0.0);
+        CHECK(input.step.text().empty());
+    }
+
+    TEST_CASE("a step input sees a gamepad button and trigger tapped between two steps")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Jump", { GamepadButton::A }));
+        REQUIRE(map.addAction("Fire", { GamepadAxis::RightTrigger }));
+        StepInput input;
+        input.frame.setMap(std::move(map));
+        input.play({ gamepadWith({}) });
+        input.step.endStep();
+        input.play({ gamepadWith({ GamepadButton::A }, 1.0f) });
+        input.play({ gamepadWith({}) });
+
+        CHECK_FALSE(input.step.gamepadDown(GamepadButton::A));
+        CHECK(input.step.gamepadPressed(GamepadButton::A));
+        CHECK(input.step.gamepadReleased(GamepadButton::A));
+        for (const std::string_view action : { "Jump", "Fire" })
+        {
+            CAPTURE(action);
+            CHECK_FALSE(input.step.action(action).down());
+            CHECK(input.step.action(action).pressed());
+            CHECK(input.step.action(action).released());
+        }
+
+        input.step.endStep();
+        CHECK_FALSE(input.step.gamepadPressed(GamepadButton::A));
+        CHECK_FALSE(input.step.action("Fire").pressed());
+
+        // Held over a step: pressed in it alone
+        input.play({ gamepadWith({ GamepadButton::A }, 1.0f) });
+        CHECK(input.step.gamepadPressed(GamepadButton::A));
+        input.step.endStep();
+        input.play({ gamepadWith({ GamepadButton::A }, 1.0f) });
+        CHECK(input.step.gamepadDown(GamepadButton::A));
+        CHECK(input.step.action("Fire").down());
+        CHECK_FALSE(input.step.gamepadPressed(GamepadButton::A));
+        CHECK_FALSE(input.step.action("Fire").pressed());
+    }
+
+    TEST_CASE("a step input sums the cursor movement, the scroll and the text since the last step")
+    {
+        StepInput input;
+        input.frame.placeCursor({ 10.0, 10.0 });
+        input.play({ moveTo(12.0, 11.0), ScrollEvent{ 0.0, 1.0 }, CharEvent{ U'a' } });
+        input.play({ moveTo(15.0, 15.0), ScrollEvent{ 0.5, 2.0 }, CharEvent{ U'b' } });
+
+        CHECK(input.step.cursor().x == 15.0);
+        CHECK(input.step.cursorDelta().x == 5.0);
+        CHECK(input.step.cursorDelta().y == 5.0);
+        CHECK(input.step.scroll().x == 0.5);
+        CHECK(input.step.scroll().y == 3.0);
+        CHECK(input.step.text() == "ab");
+
+        input.step.endStep();
+        CHECK(input.step.cursor().x == 15.0);
+        CHECK(input.step.cursorDelta().x == 0.0);
+        CHECK(input.step.scroll().y == 0.0);
+        CHECK(input.step.text().empty());
     }
 }

@@ -67,7 +67,7 @@ using InputEvent = std::variant<KeyEvent, MouseButtonEvent, CursorEvent, ScrollE
 
 /// @brief An input action this frame: down while any of its inputs is; pressed in the frame it went down, released in
 ///        the frame it went up (both for an input tapped within one frame). Another input going down while the
-///        action is already down is no new press.
+///        action is already down is no new press. A step input's action reads the same from fixed step to fixed step.
 class ActionState
 {
 public:
@@ -102,6 +102,9 @@ private:
 ///
 /// The input actions and axes of its InputMap are read by name (action, axis), computed from the same state and
 /// capture: an input of a captured device, or a captured key, counts as up.
+///
+/// A second InputState can gather the frames between two fixed steps into the step input: accumulate takes each frame
+/// and endStep ends the step, in place of apply and beginFrame. Its "this frame" is then "since the last step".
 class InputState
 {
 public:
@@ -111,6 +114,10 @@ public:
         m_keysDownBefore = m_keysDown;
         m_buttonsDownBefore = m_buttonsDown;
         m_gamepadBefore = m_gamepad;
+        m_gamepadPressed.reset();
+        m_gamepadReleased.reset();
+        m_axesPressed.reset();
+        m_axesReleased.reset();
         m_keysPressed.reset();
         m_keysRepeated.reset();
         m_keysReleased.reset();
@@ -125,6 +132,15 @@ public:
     {
         std::visit([this](const auto& e) { applyEvent(e); }, event);
     }
+
+    /// @brief Adds a frame to this step input: takes what is down in 'frame', its gamepad, cursor, map and capture, and
+    ///        adds what happened in it (the edges, the repeats, the cursor delta, the scroll and the typed text) to what
+    ///        happened since the last endStep. What the frame's capture hides did not happen.
+    auto accumulate(const InputState& frame) -> void;
+
+    /// @brief Ends the step of this step input: forgets what happened since the last one, so the next step sees a press
+    ///        only of what goes down after this.
+    auto endStep() -> void { beginFrame(); }
 
     /// @brief Puts the cursor at 'position' without a delta (a start position, not a movement)
     auto placeCursor(CursorPosition position) -> void
@@ -149,8 +165,8 @@ public:
     }
 
     /// @brief The input actions and axes that action and axis read.
-    auto setMap(InputMap map) -> void { m_map = std::move(map); }
-    [[nodiscard]] auto map() const -> const InputMap& { return m_map; }
+    auto setMap(InputMap map) -> void { m_map = std::make_shared<const InputMap>(std::move(map)); }
+    [[nodiscard]] auto map() const -> const InputMap& { return *m_map; }
 
     [[nodiscard]] auto keyboardCaptured() const -> bool { return m_keyboardCaptured; }
     [[nodiscard]] auto mouseCaptured() const -> bool { return m_mouseCaptured; }
@@ -182,11 +198,13 @@ public:
     [[nodiscard]] auto gamepadDown(GamepadButton button) const -> bool { return !m_keyboardCaptured && gamepadBit(m_gamepad, button); }
     [[nodiscard]] auto gamepadPressed(GamepadButton button) const -> bool
     {
-        return !m_keyboardCaptured && gamepadBit(m_gamepad, button) && !gamepadBit(m_gamepadBefore, button);
+        const auto i = index<GAMEPAD_BUTTON_COUNT>(static_cast<int>(button));
+        return !m_keyboardCaptured && i && m_gamepadPressed[*i];
     }
     [[nodiscard]] auto gamepadReleased(GamepadButton button) const -> bool
     {
-        return !m_keyboardCaptured && !gamepadBit(m_gamepad, button) && gamepadBit(m_gamepadBefore, button);
+        const auto i = index<GAMEPAD_BUTTON_COUNT>(static_cast<int>(button));
+        return !m_keyboardCaptured && i && m_gamepadReleased[*i];
     }
     /// @brief The axis's value, without the map's dead zone (0 while the keyboard is captured)
     [[nodiscard]] auto gamepadAxis(GamepadAxis axis) const -> float { return m_keyboardCaptured ? 0.0f : gamepadValue(m_gamepad, axis); }
@@ -319,10 +337,7 @@ private:
         m_scroll.y += e.y;
     }
 
-    auto applyEvent(const GamepadEvent& e) -> void
-    {
-        m_gamepad = e.connected ? e : GamepadEvent{};
-    }
+    auto applyEvent(const GamepadEvent& e) -> void;
 
     // Appends the code point's UTF-8; one that is no Unicode scalar value (a lone surrogate, past U+10FFFF) types nothing
     auto applyEvent(const CharEvent& e) -> void;
@@ -339,8 +354,12 @@ private:
     std::bitset<BUTTON_COUNT> m_buttonsReleased;
     GamepadEvent m_gamepad;
     GamepadEvent m_gamepadBefore;
-    InputMap m_map;
-    mutable std::set<std::string, std::less<>> m_warnedNames; // Unknown names already warned about, as "kind:name"
+    std::bitset<GAMEPAD_BUTTON_COUNT> m_gamepadPressed;
+    std::bitset<GAMEPAD_BUTTON_COUNT> m_gamepadReleased;
+    std::bitset<GAMEPAD_AXIS_COUNT> m_axesPressed; // The axes read as buttons
+    std::bitset<GAMEPAD_AXIS_COUNT> m_axesReleased;
+    std::shared_ptr<const InputMap> m_map{ std::make_shared<const InputMap>() }; // Shared, so accumulate copies no map
+    mutable std::set<std::string, std::less<>> m_warnedNames;                    // Unknown names already warned about, as "kind:name"
     CursorPosition m_cursor;
     CursorPosition m_cursorDelta;
     CursorPosition m_scroll;
