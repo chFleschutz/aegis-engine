@@ -7,6 +7,7 @@ import aegis.audio;
 namespace
 {
 using aegis::audio::AudioEngine;
+using aegis::audio::Bus;
 
 // A mono clip of 'seconds' at 48 kHz holding a constant.
 auto makeClip(float seconds) -> std::shared_ptr<aegis::assets::AudioClip>
@@ -40,15 +41,21 @@ auto framePeaks(AudioEngine& engine, int count) -> std::vector<float>
     return peaks;
 }
 
-// The peak of a constant clip played as 'desc', after the frames the mixer's start may smooth.
+// The peak of what 'engine' plays, after the frames the mixer's start may smooth.
+auto settledPeak(AudioEngine& engine) -> float
+{
+    const auto peaks = framePeaks(engine, 10);
+    CAPTURE(peaks);
+    CHECK(peaks[8] == doctest::Approx(peaks[9])); // Settled
+    return peaks.back();
+}
+
+// The settled peak of a constant clip played as 'desc'.
 auto settledPeak(const aegis::audio::SoundDesc& desc) -> float
 {
     const auto engine = makeEngine();
     REQUIRE(engine->play(makeClip(1.0f), desc));
-    const auto peaks = framePeaks(*engine, 10);
-    CAPTURE(peaks);
-    CHECK(peaks[8] == doctest::Approx(peaks[9])); // Settled
-    return peaks.back();
+    return settledPeak(*engine);
 }
 }
 
@@ -167,6 +174,71 @@ TEST_SUITE("audio::AudioEngine")
         CHECK(engine->stats().playing == 0);
         engine->advance(0.1f);
         CHECK(engine->stats().peak == 0.0f);
+    }
+
+    TEST_CASE("a bus starts at volume 1 and keeps the volume it is given, never below 0")
+    {
+        const auto engine = makeEngine();
+        for (const auto bus : { Bus::Master, Bus::Effects, Bus::Music, Bus::Ambience, Bus::Voice, Bus::Ui })
+        {
+            CAPTURE(std::to_underlying(bus));
+            CHECK(engine->busVolume(bus) == 1.0f);
+            engine->setBusVolume(bus, 1.5f);
+            CHECK(engine->busVolume(bus) == 1.5f);
+            engine->setBusVolume(bus, -1.0f);
+            CHECK(engine->busVolume(bus) == 0.0f);
+            engine->setBusVolume(bus, 1.0f);
+        }
+    }
+
+    TEST_CASE("a sound is heard at its volume times its bus's times Master's")
+    {
+        const auto engine = makeEngine();
+        REQUIRE(engine->play(makeClip(5.0f), { .bus = Bus::Effects }));
+        const auto full = settledPeak(*engine);
+        CHECK(full == doctest::Approx(0.25f));
+        engine->setBusVolume(Bus::Effects, 0.5f);
+        CHECK(settledPeak(*engine) == doctest::Approx(full / 2.0f));
+        engine->setBusVolume(Bus::Master, 0.5f);
+        CHECK(settledPeak(*engine) == doctest::Approx(full / 4.0f));
+        engine->setBusVolume(Bus::Master, 1.0f);
+        engine->setBusVolume(Bus::Effects, 2.0f); // Amplifies
+        CHECK(settledPeak(*engine) == doctest::Approx(full * 2.0f));
+    }
+
+    TEST_CASE("each bus scales its own sounds alone")
+    {
+        for (const auto bus : { Bus::Effects, Bus::Music, Bus::Ambience, Bus::Voice, Bus::Ui })
+        {
+            CAPTURE(std::to_underlying(bus));
+            const auto engine = makeEngine();
+            engine->setBusVolume(bus, 0.0f);
+            REQUIRE(engine->play(makeClip(5.0f), { .bus = bus }));
+            CHECK(settledPeak(*engine) == 0.0f);
+            const auto other = bus == Bus::Effects ? Bus::Music : Bus::Effects;
+            REQUIRE(engine->play(makeClip(5.0f), { .bus = other }));
+            CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        }
+    }
+
+    TEST_CASE("a sound on Master ignores the other buses")
+    {
+        const auto engine = makeEngine();
+        REQUIRE(engine->play(makeClip(5.0f), { .bus = Bus::Master }));
+        engine->setBusVolume(Bus::Effects, 0.0f);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        engine->setBusVolume(Bus::Master, 0.5f);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.125f));
+    }
+
+    TEST_CASE("set leaves a playing sound on its bus")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), { .bus = Bus::Music });
+        REQUIRE(sound);
+        engine->setBusVolume(Bus::Music, 0.0f);
+        engine->set(*sound, { .bus = Bus::Effects });
+        CHECK(settledPeak(*engine) == 0.0f);
     }
 
     TEST_CASE("an empty clip is not played")

@@ -339,6 +339,10 @@ A clip played once at a position with no entity behind it (`audio::playOneShot`)
 The engine's one mixer, `audio::AudioEngine`, that every world's `AudioSystem` plays through. Headless it has no device and advances by frame time.
 _Avoid_: sound manager, audio device
 
+**Bus**:
+One of the six groups a sound plays on, `audio::Bus` (`Master`, `Effects`, `Music`, `Ambience`, `Voice`, `Ui`), each with a volume. Every other bus feeds `Master`.
+_Avoid_: mixer group, channel, sound group
+
 ### Physics
 
 **Body**:

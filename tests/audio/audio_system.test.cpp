@@ -5,6 +5,7 @@ import aegis.asset_library;
 import aegis.assets.data;
 import aegis.audio;
 import aegis.core;
+import aegis.reflect;
 import aegis.world;
 
 namespace
@@ -132,6 +133,63 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(fixture.engine->stats().playing == 1);
         fixture.run(0.5f);
         CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("a source is heard at the volume of its bus, a changed bus from its next play")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f), .bus = audio::Bus::Music, .spatial = false });
+        fixture.world.begin();
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+        fixture.engine->setBusVolume(audio::Bus::Music, 0.5f);
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f));
+
+        fixture.registry().get<AudioSource>(entity).bus = audio::Bus::Effects;
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f));
+        REQUIRE(audio::play(fixture.registry(), entity));
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a one-shot plays on Effects")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        fixture.engine->setBusVolume(audio::Bus::Effects, 0.0f);
+        REQUIRE(audio::playOneShot(fixture.registry(), makeClip(5.0f), {}));
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(fixture.engine->stats().peak == 0.0f);
+        fixture.engine->setBusVolume(audio::Bus::Effects, 1.0f);
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak > 0.0f);
+    }
+
+    TEST_CASE("a bus's volume stays when the world is reset")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        fixture.engine->setBusVolume(audio::Bus::Music, 0.5f);
+        fixture.world.reset();
+        CHECK(fixture.engine->busVolume(audio::Bus::Music) == 0.5f);
+    }
+
+    TEST_CASE("the bus is a registered field that lists the six buses")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(audio::registerComponents(types));
+        const auto* type = types.find<AudioSource>();
+        REQUIRE(type);
+        CHECK(std::ranges::any_of(type->fields, [](const auto& field) { return field.name == "bus"; }));
+        CHECK(AudioSource{}.bus == audio::Bus::Effects);
+
+        std::vector<std::string_view> names;
+        for (const auto& [name, bus] : reflect::EnumNames<audio::Bus>::values)
+            names.push_back(name);
+        CHECK(names == std::vector<std::string_view>{ "Master", "Effects", "Music", "Ambience", "Voice", "Ui" });
     }
 
     TEST_CASE("a clip that is not loaded does not play")
