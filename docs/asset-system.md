@@ -848,7 +848,11 @@ slot; a **request** returns at once and the asset is **published** into its slot
   content (`AppDesc::engineContent`), which a Shipping build has none configured for. One walk collects and packs
   (`cookPak`), so each model loads once, its load dropped before the next asset's. The pak is written as it is
   cooked: each blob goes to a temporary file beside the pak (`<pak>.blobs.tmp`), so memory holds one asset and
-  the tables, not the pak. The same project and cache give the same bytes, and a cook that changes nothing
+  the tables, not the pak. A part a model's import gives that its sidecar lacks is recorded in the sidecar as a load
+  records it (`detail::recordModelParts`, which both call), before the walk takes the model's parts and packs its file, so a model
+  cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
+  sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
+  (hand edits, the engine content). The same project and cache give the same bytes, and a cook that changes nothing
   leaves the pak as it was. Importers then leave the shipped executable.
   Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
   the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).

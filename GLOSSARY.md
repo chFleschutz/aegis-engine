@@ -475,7 +475,7 @@ What turns a foreign source file (a model or an image) into imported data when t
 _Avoid_: decoder, asset loader (makes an asset from imported data)
 
 **Cook**:
-Writing a game's pak: every asset its scenes reach and its listed extras, imported and copied out of the import cache. The cook flavor runs it (`<Name>-Cook`).
+Writing a game's pak: every asset its scenes reach and its listed extras, imported and copied out of the import cache. It records a model's new parts in the model's sidecar, as a load does. The cook flavor runs it (`<Name>-Cook`).
 _Avoid_: bake, package, export (the whole shipped folder)
 
 **Request**:

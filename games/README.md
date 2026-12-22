@@ -43,9 +43,10 @@ console on Windows: it keeps its save games, log and pipeline cache in the user'
 (`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
 `AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Cook` links the
 importers and finds the project, but has no configured engine content, so the target passes
-`--content`. Building `<Name>` builds no editor source; `<Name>-Editor` and `aegis-test` still build as
-targets of their own and link the importers, and keep no pipeline cache and save no games. Release
-still runs on loose content, so release builds are tested without a cook.
+`--content`. It writes a model's new parts into its `.meta` sidecar, as the editor does, and logs a line
+per sidecar it wrote: commit them. Building `<Name>` builds no editor source; `<Name>-Editor` and
+`aegis-test` still build as targets of their own and link the importers, and keep no pipeline cache and
+save no games. Release still runs on loose content, so release builds are tested without a cook.
 
 ```
 cmake --preset windows-clang-shipping

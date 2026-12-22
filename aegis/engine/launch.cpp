@@ -369,11 +369,16 @@ auto cookMain(const GameModule& game, int argc, char** argv, const std::filesyst
     }
     desc.engineContent = std::move(args->content);
 
-    if (auto cooked = cookGame(game, std::move(desc), importer, args->pak); !cooked)
+    const auto report = cookGame(game, std::move(desc), importer, args->pak);
+    if (!report)
     {
-        log::error("{}", describe(cooked.error()));
+        log::error("{}", describe(report.error()));
         return exitFailure;
     }
+    for (const auto& sidecar : report->sidecars)
+        log::info("{}", describe(sidecar));
+    for (const auto& warning : report->warnings)
+        log::warn("{}", warning);
     log::info("Cooked the assets of {} into '{}'", game.name, args->pak.string());
     return exitSuccess;
 }

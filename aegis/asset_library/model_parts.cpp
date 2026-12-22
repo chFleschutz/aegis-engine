@@ -70,4 +70,64 @@ auto modelPartKeys(std::span<const std::string> imageKeys, const ModelShape& sha
     }
     return result;
 }
+
+auto readModelSidecar(const assets::AssetStore& store, const assets::ProjectStore* project, const assets::AssetEntry& entry) -> ModelSidecar
+{
+    ModelSidecar result{ .sidecar = { .id = entry.id, .importer = "model" }, .keepReason = {} };
+    if (!project)
+        result.keepReason = "its asset store is read-only";
+    else if (project->readOnly(entry))
+        result.keepReason = "its folder is read-only";
+
+    auto text = store.sidecar(entry);
+    if (!text)
+        return result;
+    auto sidecar = assets::parseSidecar(*text);
+    if (!sidecar)
+    {
+        result.keepReason = std::format("it does not parse: {}", assets::describe(sidecar.error()));
+        return result;
+    }
+    std::erase(*text, '\r');
+    if (result.keepReason.empty() && assets::writeSidecar(*sidecar) != *text)
+        result.keepReason = "it differs from the written form (comments, unknown keys or hand edits) that rewriting would lose";
+    result.sidecar = std::move(*sidecar);
+    return result;
+}
+
+auto saveModelSidecar(assets::ProjectStore* project, const assets::AssetEntry& entry, const ModelSidecar& sidecar) -> std::expected<void, assets::Error>
+{
+    if (!sidecar.keepReason.empty() || !project)
+        return assets::makeError(assets::ErrorCode::InvalidData, sidecar.keepReason);
+    return project->writeSidecar(entry, sidecar.sidecar);
+}
+
+auto recordModelParts(assets::ProjectStore* project, const assets::AssetEntry& entry, ModelSidecar sidecar, const ModelPartKeys& keys)
+    -> std::expected<RecordedParts, assets::Error>
+{
+    RecordedParts recorded;
+    const auto record = [&](const std::string& key) {
+        if (!sidecar.sidecar.subAssets.contains(key))
+            recorded.added.push_back(key);
+        recorded.ids.emplace(key, sidecar.sidecar.subAssetId(key));
+    };
+    std::ranges::for_each(keys.textures, record);
+    std::ranges::for_each(keys.materials, record);
+    for (const auto& primitives : keys.meshes)
+        std::ranges::for_each(primitives, record);
+    if (keys.defaultMaterial)
+        record(*keys.defaultMaterial);
+    std::ranges::for_each(keys.skeletons, record);
+    std::ranges::for_each(keys.clips, record);
+
+    if (!recorded.added.empty())
+        recorded.saved = saveModelSidecar(project, entry, sidecar);
+    if (project)
+    {
+        const std::vector<std::pair<std::string, assets::AssetId>> parts{ recorded.ids.begin(), recorded.ids.end() };
+        if (auto added = project->database().addSubAssets(entry.root, entry.path, parts); !added)
+            return std::unexpected{ std::move(added.error()) };
+    }
+    return recorded;
+}
 }
