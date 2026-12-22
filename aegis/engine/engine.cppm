@@ -941,7 +941,7 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 /// @brief The cook (`<Name>-Editor --cook <pak>`, docs/asset-system.md "Import cache and cooking"): opens the project of
 ///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
 ///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
-///        engine content and the project file's cook.include (collectCookSet); and writes them, with the project file
+///        engine content and the project file's cook.include (cookPak); and writes them, with the project file
 ///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. It writes through `<pak>.tmp`,
 ///        and writes nothing when the pak already holds these bytes.
 /// @return EngineErrorCode::ProjectFailed for a project file that cannot be read, TypesFailed if the types do not

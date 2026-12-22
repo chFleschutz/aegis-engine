@@ -66,28 +66,26 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     auto store = desc.assetStore(assetSources(desc));
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
-    auto library = AssetLibrary::create(std::move(*store));
+    // At normal priority: a cook runs inside a parallel build, where lower-priority jobs would wait for its compilers
+    core::JobSystem jobs;
+    auto library = AssetLibrary::create(std::move(*store), &jobs);
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 
     // A wrong path in cook.include or the icon still lets the walk report what the scenes reach, so one run lists both
     const auto roots = cookRoots(*library, cookIncludes(desc.projectFile));
-    const auto walked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
-        return collectCookSet(*library, types, roots ? *roots : known);
+    auto cooked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
+        return cookPak(*library, types, roots ? *roots : known);
     });
-    if (!roots || !walked)
+    if (!roots || !cooked)
     {
         std::string message;
-        for (const auto* failed : { &roots, &walked })
-        {
-            if (!*failed)
-                message += std::format("{}{}", message.empty() ? "" : "\n", describe(failed->error()));
-        }
+        if (!roots)
+            message = describe(roots.error());
+        if (!cooked)
+            message += std::format("{}{}", message.empty() ? "" : "\n", describe(cooked.error()));
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(message)) };
     }
-    auto cooked = cookPak(*library, *walked);
-    if (!cooked)
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(cooked.error())) };
 
     // The project file, which a shipped game reads from the pak; a project without one ships the defaults
     const auto projectFile = (desc.project.empty() ? paths::project() : desc.project) / PROJECT_FILE_NAME;

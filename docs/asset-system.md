@@ -817,7 +817,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
-  (the `jobs` `AssetLibrary::create` takes): its embedded images decode in jobs and its primitives' meshes are
+  (the `jobs` `AssetLibrary::create` takes; a cook has one of its own): its embedded images decode in jobs and its primitives' meshes are
   preprocessed with `parallelFor`. The results are put together in import order and the entry is
   written on the calling thread, byte for byte what a sequential import writes; without a job system
   the import runs on the calling thread.
@@ -842,7 +842,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
   them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
-  types come from `registerEngineTypes` and the game's `registerTypes`. The same project and cache
+  types come from `registerEngineTypes` and the game's `registerTypes`. One walk collects and packs
+  (`cookPak`), so each model loads once, its load dropped before the next asset's. The same project and cache
   give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable.
   Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
   the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).
