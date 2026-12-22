@@ -57,6 +57,13 @@ struct Fixture
 
     auto controller(world::Entity entity) -> CharacterController& { return registry().get<CharacterController>(entity); }
     auto location(world::Entity entity) -> math::Float3 { return registry().get<Transform>(entity).location; }
+    // Its live velocity, which every character has once it is made.
+    auto velocity(world::Entity entity) -> math::Float3
+    {
+        const auto velocity = physics::linearVelocity(registry(), entity);
+        REQUIRE(velocity.has_value());
+        return *velocity;
+    }
 
     // Updates the world 'frames' times by one fixed step each and keeps the events it can read.
     void run(int frames)
@@ -154,6 +161,263 @@ TEST_SUITE("physics::CharacterController")
         CHECK(std::abs(fixture.location(character).z) < 0.05f);
     }
 
+    TEST_CASE("rises again in the air once its velocity is set upward, while another falls on")
+    {
+        Fixture fixture;
+        const auto jumper = fixture.addCharacter({ 0.0f, 0.0f, 20.0f });
+        const auto faller = fixture.addCharacter({ 5.0f, 0.0f, 20.0f });
+        fixture.world.begin();
+        CHECK(fixture.velocity(jumper) == math::Float3{ 0.0f });
+        fixture.run(30);
+        const float before = fixture.location(jumper).z;
+        CHECK(fixture.velocity(jumper).z == doctest::Approx(-9.81f * 30.0f * STEP).epsilon(0.01));
+
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), jumper, { 0.0f, 0.0f, 5.0f }));
+        CHECK(fixture.velocity(jumper) == math::Float3{ 0.0f, 0.0f, 5.0f });
+        fixture.run(20);
+        CHECK(fixture.location(jumper).z > before + 0.5f);
+        CHECK(fixture.velocity(jumper).z == doctest::Approx(5.0f - 9.81f * 20.0f * STEP).epsilon(0.01));
+        CHECK(fixture.location(faller).z < before - 1.0f);
+    }
+
+    TEST_CASE("leaves the ground when its velocity is set upward, without a jump in its desired velocity")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        REQUIRE(fixture.controller(character).grounded);
+
+        // Too slow to leave the ground: the step replaces all of it, the part across the up axis too
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, { 3.0f, 0.0f, 0.05f }));
+        fixture.run(10);
+        CHECK(fixture.controller(character).grounded);
+        CHECK(math::length(fixture.location(character)) < 0.05f);
+
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, { 3.0f, 0.0f, 5.0f }));
+        fixture.run(20);
+        CHECK_FALSE(fixture.controller(character).grounded);
+        CHECK(fixture.location(character).z > 0.8f);
+        CHECK(std::abs(fixture.location(character).x) < 1.0e-3f);
+    }
+
+    TEST_CASE("holds its height in the air with a gravity factor of 0 and falls again with 1")
+    {
+        Fixture fixture;
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.0f });
+        fixture.controller(character).gravityFactor = 0.0f;
+        fixture.world.begin();
+        fixture.run(60);
+        CHECK(fixture.location(character).z == doctest::Approx(10.0f).epsilon(1.0e-5));
+
+        fixture.controller(character).gravityFactor = 1.0f;
+        fixture.run(60);
+        CHECK(fixture.location(character).z < 6.0f);
+    }
+
+    TEST_CASE("has the velocity of its walk, without the part a wall or a steep slope stops")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        fixture.addBox({ 3.0f, 0.0f, 2.0f }, { 1.0f, 10.0f, 2.0f }); // A wall whose near face is at x = 2
+        // A slope of 60 degrees up along -x, steeper than the character climbs
+        const auto slope = fixture.addBox({ -4.0f, 0.0f, 0.0f }, { 3.0f, 10.0f, 1.0f });
+        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(60.0f));
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        CHECK(math::length(fixture.velocity(character)) < 0.01f);
+
+        fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        fixture.run(30);
+        CHECK(math::length(fixture.velocity(character) - math::Float3{ 2.0f, 0.0f, 0.0f }) < 0.01f);
+        fixture.run(60);
+        REQUIRE(fixture.location(character).x < 2.0f);
+        CHECK(math::length(fixture.velocity(character)) < 0.01f);
+
+        // At an angle it slides along the wall
+        fixture.controller(character).desiredVelocity = { 2.0f, 1.0f, 0.0f };
+        fixture.run(30);
+        CHECK(math::length(fixture.velocity(character) - math::Float3{ 0.0f, 1.0f, 0.0f }) < 0.01f);
+
+        fixture.controller(character).desiredVelocity = { -2.0f, 0.0f, 0.0f };
+        fixture.run(30);
+        CHECK(math::length(fixture.velocity(character) - math::Float3{ -2.0f, 0.0f, 0.0f }) < 0.01f);
+        fixture.run(120);
+        const auto stopped = fixture.location(character);
+        fixture.run(10);
+        REQUIRE(math::length(fixture.location(character) - stopped) < 0.01f);
+        CHECK(math::length(fixture.velocity(character)) < 0.01f);
+    }
+
+    TEST_CASE("keeps its speed up a slope while its velocity is its next desired velocity, also through a save game")
+    {
+        Fixture original;
+        // Ground that rises along x by 30 degrees through the origin
+        const auto slope = original.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
+        const float angle = math::radians(30.0f);
+        original.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, -angle);
+        const auto character = original.addCharacter({ 0.0f, 0.0f, 0.7f });
+        original.world.begin();
+        original.run(30);
+        REQUIRE(original.controller(character).grounded);
+
+        original.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        for (int step = 0; step < 60; ++step)
+        {
+            original.run(1);
+            const auto velocity = original.velocity(character);
+            original.controller(character).desiredVelocity = { velocity.x, velocity.y, 0.0f };
+        }
+        REQUIRE(original.controller(character).grounded);
+        CHECK(original.velocity(character).x == doctest::Approx(2.0f).epsilon(0.01));
+        CHECK(original.velocity(character).z == doctest::Approx(2.0f * std::tan(angle)).epsilon(0.01));
+
+        // Without its saved Jolt state it starts from the saved velocity, whose climb is no jump
+        for (const bool withState : { true, false })
+        {
+            CAPTURE(withState);
+            Fixture restored;
+            saveAndRestore(original.world, restored.world);
+            const auto copy = restored.registry().find(original.registry().get<StableId>(character));
+            REQUIRE(copy);
+            if (!withState)
+                restored.controller(copy).physicsState.clear();
+            restored.world.begin();
+            CHECK(math::length(restored.velocity(copy) - original.velocity(character)) < 0.01f);
+            // Its desired velocity isn't saved: it stands
+            for (int step = 0; step < 10; ++step)
+            {
+                restored.run(1);
+                CHECK(restored.controller(copy).grounded);
+            }
+        }
+    }
+
+    TEST_CASE("keeps the speed of its walk up a step, head-on and at an angle")
+    {
+        for (const float height : { 0.1f, 0.2f, 0.28f })
+        {
+            for (const auto& [speed, degrees] : { std::pair{ 4.0f, 0.0f }, { 4.0f, 10.0f }, { 4.0f, 45.0f }, { 4.0f, 70.0f }, { 2.0f, 0.0f }, { 2.0f, 45.0f }, { 9.0f, 0.0f }, { 9.0f, 45.0f } })
+            {
+                CAPTURE(height);
+                CAPTURE(speed);
+                CAPTURE(degrees);
+                Fixture fixture;
+                fixture.addFloor();
+                fixture.addBox({ 11.0f, 0.0f, 0.5f * height }, { 10.0f, 19.0f, 0.5f * height }); // Its near face at x = 1
+                const auto character = fixture.addCharacter({ 0.6f, 0.0f, 0.0f });
+                fixture.world.begin();
+                fixture.run(30);
+
+                const float angle = math::radians(degrees);
+                const auto walk = math::Float3{ std::cos(angle), std::sin(angle), 0.0f } * speed;
+                fixture.controller(character).desiredVelocity = walk;
+                float largestLoss = 0.0f;
+                for (int frame = 0; frame < 100; ++frame)
+                {
+                    fixture.run(1);
+                    const auto velocity = fixture.velocity(character);
+                    largestLoss = std::max(largestLoss, math::length(math::Float3{ velocity.x, velocity.y, 0.0f } - walk));
+                }
+                CHECK(largestLoss < 0.01f);
+                CHECK(fixture.location(character).z == doctest::Approx(height).epsilon(0.05));
+            }
+        }
+    }
+
+    TEST_CASE("loses the speed into a steep bank beside the ramp it walks up")
+    {
+        Fixture fixture;
+        const auto rampRotation = math::Quat::fromAxisAngle(math::world::forward<float>, -math::radians(30.0f)); // Rises along x
+        const auto bankRotation = rampRotation * math::Quat::fromAxisAngle(math::world::right<float>, math::radians(60.0f));
+        const auto ramp = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
+        fixture.registry().get<Transform>(ramp).rotation = rampRotation;
+        const auto bank = fixture.addBox({ 0.0f, 2.0f, 0.0f }, { 20.0f, 5.0f, 0.5f }); // Its top faces -y and up
+        fixture.registry().get<Transform>(bank).rotation = bankRotation;
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 0.7f });
+        fixture.world.begin();
+        fixture.run(30);
+
+        fixture.controller(character).desiredVelocity = { 2.0f, 2.0f, 0.0f };
+        fixture.run(60);
+        const auto top = bankRotation * math::world::up<float>;
+        const auto away = math::normalize(math::Float3{ top.x, top.y, 0.0f });
+        const auto before = fixture.location(character);
+        float fastestInto = 0.0f;
+        for (int frame = 0; frame < 120; ++frame)
+        {
+            fixture.run(1);
+            fastestInto = std::max(fastestInto, -math::dot(fixture.velocity(character), away));
+        }
+        REQUIRE(fixture.location(character).z > before.z + 0.5f);
+        REQUIRE(std::abs(math::dot(fixture.location(character) - before, top)) < 0.01f); // It slid along the bank
+        CHECK(fastestInto < 0.01f);
+    }
+
+    TEST_CASE("has no velocity where a slope it can walk up runs under a ceiling")
+    {
+        Fixture fixture;
+        const auto slope = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
+        fixture.registry().get<Transform>(slope).rotation = math::Quat::fromAxisAngle(math::world::forward<float>, -math::radians(30.0f));
+        fixture.addBox({ 0.0f, 0.0f, 4.0f }, { 20.0f, 5.0f, 0.5f }); // Its underside at z = 3.5
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 0.7f });
+        fixture.world.begin();
+        fixture.run(30);
+        fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        fixture.run(150);
+        const auto stopped = fixture.location(character);
+        fixture.run(10);
+        REQUIRE(math::length(fixture.location(character) - stopped) < 0.01f);
+        CHECK(math::length(fixture.velocity(character)) < 0.05f);
+    }
+
+    TEST_CASE("has the velocity of the lift that carries it")
+    {
+        Fixture fixture;
+        const auto lift = fixture.addBox({ 0.0f, 0.0f, -0.5f }, { 2.0f, 2.0f, 0.5f }, RigidBody{ .motionType = physics::MotionType::Kinematic });
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        for (int step = 0; step < 60; ++step)
+        {
+            fixture.registry().get<Transform>(lift).location.z += STEP; // 1 m/s
+            fixture.run(1);
+        }
+        CHECK(fixture.controller(character).grounded);
+        CHECK(math::length(fixture.velocity(character) - math::world::up<float>) < 0.05f);
+    }
+
+    TEST_CASE("takes only a linear velocity, and only once its character is made")
+    {
+        Fixture fixture;
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.0f });
+        const auto neither = fixture.registry().create("Neither");
+        const math::Float3 v{ 1.0f, 2.0f, 3.0f };
+        CHECK_FALSE(physics::linearVelocity(fixture.registry(), character).has_value());
+        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), character, v));
+
+        fixture.world.begin();
+        CHECK(physics::setLinearVelocity(fixture.registry(), character, v));
+        CHECK_FALSE(physics::linearVelocity(fixture.registry(), neither).has_value());
+        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), neither, v));
+        CHECK_FALSE(physics::angularVelocity(fixture.registry(), character).has_value());
+        CHECK_FALSE(physics::setAngularVelocity(fixture.registry(), character, v));
+        CHECK_FALSE(physics::addForce(fixture.registry(), character, v));
+        CHECK_FALSE(physics::addTorque(fixture.registry(), character, v));
+        CHECK_FALSE(physics::addImpulse(fixture.registry(), character, v));
+        CHECK_FALSE(physics::addImpulseAt(fixture.registry(), character, v, v));
+
+        // One that comes while the world plays is made at the next fixed step
+        const auto late = fixture.addCharacter({ 5.0f, 0.0f, 10.0f });
+        CHECK_FALSE(physics::linearVelocity(fixture.registry(), late).has_value());
+        CHECK_FALSE(physics::setLinearVelocity(fixture.registry(), late, v));
+        fixture.run(1);
+        CHECK(physics::linearVelocity(fixture.registry(), late).has_value());
+        CHECK(physics::setLinearVelocity(fixture.registry(), late, v));
+    }
+
     TEST_CASE("pushes a dynamic box it walks into")
     {
         Fixture fixture;
@@ -173,7 +437,7 @@ TEST_SUITE("physics::CharacterController")
 
     TEST_CASE("climbs a step lower than its step height and stops at a higher one")
     {
-        for (const float step : { 0.2f, 0.5f })
+        for (const float step : { 0.2f, 0.28f, 0.5f })
         {
             CAPTURE(step);
             Fixture fixture;
@@ -185,7 +449,13 @@ TEST_SUITE("physics::CharacterController")
             fixture.run(30);
 
             fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
-            fixture.run(90);
+            float fastestClimb = 0.0f;
+            for (int frame = 0; frame < 90; ++frame)
+            {
+                fixture.run(1);
+                fastestClimb = std::max(fastestClimb, fixture.velocity(character).z);
+            }
+            CHECK(fastestClimb < 2.5f); // The step's edge makes no jump of it: at most as steep as maxSlope
 
             const auto feet = fixture.location(character);
             if (step < fixture.controller(character).stepHeight)
@@ -215,7 +485,18 @@ TEST_SUITE("physics::CharacterController")
 
         // 6 m along X at 2 m/s: into the sensor (x = -0.5) after about 1.1 s, out of it (x = 0.5) after about 1.9 s.
         fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
-        fixture.run(180);
+        fixture.run(80);
+        REQUIRE(std::abs(fixture.location(character).x) < 0.5f);
+        CHECK(fixture.velocity(character).x == doctest::Approx(2.0f).epsilon(0.01)); // Nor slowed in it
+        // Nor when it looks for its contacts anew, as after a save game without its Jolt state
+        Fixture restored;
+        saveAndRestore(fixture.world, restored.world);
+        const auto copy = restored.registry().find(fixture.registry().get<StableId>(character));
+        REQUIRE(copy);
+        restored.controller(copy).physicsState.clear();
+        restored.world.begin();
+        CHECK(restored.velocity(copy).x == doctest::Approx(2.0f).epsilon(0.01));
+        fixture.run(100);
 
         CHECK(fixture.touches(character, sensor) == 1);
         CHECK(std::ranges::count_if(fixture.ends, [&](const ContactEnd& c) { return (c.a == character && c.b == sensor) || (c.a == sensor && c.b == character); }) == 1);
@@ -229,7 +510,11 @@ TEST_SUITE("physics::CharacterController")
         const auto character = fixture.addCharacter(math::Float3{ 0.0f });
         const auto box = fixture.addBox({ 0.0f, 0.0f, 3.0f }, math::Float3{ 0.25f }, RigidBody{});
         fixture.world.begin();
-        fixture.run(120);
+        for (int step = 0; step < 120; ++step)
+        {
+            fixture.run(1);
+            CHECK(math::length(fixture.velocity(character)) < 0.05f); // The floor holds it, whatever lands on it
+        }
 
         // The box rests on top of the 1.8 m capsule instead of falling through it
         CHECK(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
@@ -301,6 +586,7 @@ TEST_SUITE("physics::CharacterController")
         restored.world.begin();
         CHECK(restored.system().hasCharacter(copy));
         CHECK_FALSE(restored.controller(copy).stepPoseSet);
+        CHECK(restored.velocity(copy) == original.velocity(character));
         original.run(60);
         restored.run(60);
 
@@ -324,6 +610,7 @@ TEST_SUITE("physics::CharacterController")
         REQUIRE(copy);
         restored.world.begin();
         CHECK(restored.controller(copy).grounded); // Found its ground before its first step
+        CHECK(restored.velocity(copy) == original.velocity(character));
         for (int step = 0; step < 60; ++step)
         {
             restored.run(1);

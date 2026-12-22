@@ -10,14 +10,25 @@ import aegis.world;
 // without a dynamic body (none, or a static or kinematic one, or one whose Collider came this frame and gets its body at
 // the next fixed step) the setters do nothing and return false, and the getters return none. A change wakes a sleeping
 // body. All vectors are in world space.
+//
+// Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
+// its entity too, once its character is made (at begin, or at the next fixed step for one that came this frame). For
+// the others it is an entity without a dynamic body.
 export namespace aegis::physics
 {
-/// @brief The body's velocity in m/s
+/// @brief The body's or character's velocity in m/s
+/// @note A character's is the one the last fixed step left it with after sliding along what it hit, the velocity of the
+///       ground it stands on included: about zero for one that walks into a wall. A slope or step it can walk up
+///       takes none of the walk's speed across the up axis; the slope adds the climb. Before its first step it is zero,
+///       or the saved one after a save game.
 [[nodiscard]] auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
 /// @brief The body's spin: its axis times its rate in radians per second
 [[nodiscard]] auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
 
-/// @brief Sets the body's velocity in m/s, replacing the one it had
+/// @brief Sets the body's or character's velocity in m/s, replacing the one it had
+/// @note The next fixed step moves a character as every step does, so only the part along the up axis lasts: in the air
+///       always (a second jump), on the ground when it leaves the ground by 0.1 m/s or more (a jump pad). The part
+///       across it gives way to the walk of CharacterController::desiredVelocity.
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
 /// @brief Sets the body's spin (its axis times its rate in radians per second), replacing the one it had
 auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
