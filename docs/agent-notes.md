@@ -161,11 +161,15 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   (`Examples-Editor.exe`).
 - **Frame timings: `--frame-times <csv>`, `tools/fly-camera.ps1`, `tools/frame-times.py`.** Any
   engine run, windowed or headless, writes one row per frame with the time of each phase of
-  `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`). The fly script starts or attaches to an editor,
+  `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`; `assets_us` holds the
+  uploads) and four counters: `wait_us` (the part of `render_us` that waited for the GPU or the
+  display), `upload_bytes`, `job_us` (the time in jobs, over all threads) and `loading` (the assets
+  still loading). The fly script starts or attaches to an editor,
   flies its camera with posted messages and closes it. Posted mouse moves don't turn the camera, since
   GLFW follows each with a mouse-leave while the real cursor is off the window, so `-TakeMouse` keeps
   the window on top and rests the cursor over it. The Python script prints the median, the maximum,
-  the frames over 4× the median and each slow frame's phase.
+  the frames over 4× the median and each slow frame's phase, and the loading and the settled frames
+  apart.
 - **Frame timings need a control run.** Windowed runs on the owner's desktop pick up spikes from
   other apps: in #560 a fly-through had 67 frames over 4× the median, only 2 of them on the cost being
   measured; a control run with that cost switched off had 70, and a rerun had none. Log the suspected
