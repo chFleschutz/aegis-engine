@@ -1821,8 +1821,9 @@ TEST_SUITE("AssetCache::requestReload")
         CHECK(cache.find<Dialogue>(thirdLine)->state() == assets::AssetState::Ready);
         const auto reloaded = cache.takeReloaded();
         REQUIRE(reloaded.size() == 2);
-        CHECK(reloaded[0].id == otherLine);
-        CHECK(reloaded[1].id == thirdLine);
+        // In either order: a job that finishes first may publish in an earlier update
+        CHECK(std::ranges::contains(reloaded, otherLine, &ReadiedAsset::id));
+        CHECK(std::ranges::contains(reloaded, thirdLine, &ReadiedAsset::id));
     }
 
     TEST_CASE("The hook before a reload runs once until the end of an update")
