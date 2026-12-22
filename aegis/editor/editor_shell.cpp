@@ -463,7 +463,7 @@ void EditorShell::drawUi(FrameContext& frame)
     if (std::exchange(m_foldOnFirstFrame, false))
         m_workspace.foldInto(panels::inspector);
     m_workspace.drawDragTooltip(frame); // First, so a drop target's own tooltip replaces it
-    m_actions.handleShortcuts(frame, m_viewport.givesInputToGame());
+    m_actions.handleShortcuts(frame, m_document, m_viewport.givesInputToGame());
     if (m_context.renameRequested())
         m_workspace.reveal(panels::inspector); // The name field is there
     if (m_context.controlRenameRequested())

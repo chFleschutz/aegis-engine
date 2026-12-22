@@ -47,6 +47,11 @@ auto SceneDocument::canClose() -> bool
     return false;
 }
 
+auto SceneDocument::takesShortcut(std::string_view action) const -> bool
+{
+    return m_wait == Wait::None || action == "play.release";
+}
+
 auto SceneDocument::save(bool hasFile) -> bool
 {
     if (hasFile)

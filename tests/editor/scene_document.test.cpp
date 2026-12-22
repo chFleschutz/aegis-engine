@@ -150,6 +150,31 @@ TEST_SUITE("editor::SceneDocument")
         }
     }
 
+    TEST_CASE("no shortcut reaches the scene while the document waits for an answer")
+    {
+        constexpr std::array<std::string_view, 7> actions{ "file.new", "file.open", "file.save", "file.saveAs", "edit.undo", "edit.delete", "play.toggle" };
+        Editor editor;
+        editor.edit();
+        for (const auto action : actions)
+            CHECK(editor.document.takesShortcut(action));
+
+        SUBCASE("in the unsaved-changes prompt")
+        {
+            editor.document.request(open7);
+        }
+        SUBCASE("in Save As")
+        {
+            editor.document.requestSaveAs();
+        }
+        for (const auto action : actions)
+            CHECK_FALSE(editor.document.takesShortcut(action));
+        CHECK(editor.document.takesShortcut("play.release")); // The game may hold the cursor the dialog needs
+
+        editor.document.cancel();
+        for (const auto action : actions)
+            CHECK(editor.document.takesShortcut(action));
+    }
+
     TEST_CASE("Save As makes the new file the current scene")
     {
         Editor editor;

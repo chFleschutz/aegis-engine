@@ -146,7 +146,7 @@ void ActionRegistry::menuItem(std::string_view id, FrameContext& frame, std::str
         trigger(*action, frame);
 }
 
-void ActionRegistry::handleShortcuts(FrameContext& frame, bool gameHasKeyboard)
+void ActionRegistry::handleShortcuts(FrameContext& frame, const SceneDocument& document, bool gameHasKeyboard)
 {
     if (m_heldKey && !ImGui::IsKeyDown(toImGui(*m_heldKey)))
         m_heldKey.reset();
@@ -163,7 +163,7 @@ void ActionRegistry::handleShortcuts(FrameContext& frame, bool gameHasKeyboard)
         if (!hit(action, chord))
             continue;
         m_heldKey = chord->key;
-        if (canRun(action))
+        if (canRun(action) && document.takesShortcut(action.id))
             trigger(action, frame);
         return;
     }

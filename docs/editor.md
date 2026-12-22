@@ -807,6 +807,8 @@ tokens, not this structure.
   input released. Every other chord, Ctrl+C/X/V, Ctrl+Z and Ctrl+S included, goes to the field
   (`editorTakesChord`, by the `play.` id prefix). The shell reads the last frame's text focus
   (`FrameContext::canvasTextFocus`), so the frame the field takes the focus in still runs the editor's chords.
+  While a dialog about the scene is up (Unsaved Changes, Save As), no shortcut acts on the scene behind it but
+  Shift+F1, since the game may hold the cursor the dialog needs (`SceneDocument::takesShortcut`).
 
   | Action | Shortcut |
   |---|---|

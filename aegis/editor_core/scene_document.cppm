@@ -78,6 +78,10 @@ public:
     ///        document waits already (the prompt, or Save As with or without an action).
     [[nodiscard]] auto canClose() -> bool;
     [[nodiscard]] auto waiting() const -> Wait { return m_wait; }
+    /// @brief Whether the shortcut of the action 'action' (its id) may run now. While the document waits, its dialog is
+    ///        up, and an edit, a save or another request would act on the scene behind it: only releasing the game's
+    ///        input ("play.release") runs then, since the game may hold the cursor the dialog needs.
+    [[nodiscard]] auto takesShortcut(std::string_view action) const -> bool;
     /// @brief The action waiting for the unsaved changes to be saved or discarded; none if nothing waits.
     [[nodiscard]] auto pending() const -> const std::optional<SceneAction>& { return m_pending; }
     /// @brief The action to perform now, once; none if nothing is ready.
