@@ -6,6 +6,7 @@ module;
 module aegis.platform;
 
 import std;
+import aegis.core;
 
 namespace aegis::platform
 {
@@ -35,6 +36,11 @@ auto Window::create(const Desc& desc) -> std::expected<Window, Error>
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE); // A fullscreen window stays up while another monitor has the focus
+    // On Windows a window that opens in fullscreen is hidden until it covers the monitor, so it doesn't flash up
+    // windowed. X11 places a window only when it shows, and Wayland shows none before its first frame.
+    const bool startsHidden = desc.mode == WindowMode::Fullscreen && glfwGetPlatform() == GLFW_PLATFORM_WIN32;
+    glfwWindowHint(GLFW_VISIBLE, startsHidden ? GLFW_FALSE : GLFW_TRUE);
 
     const std::string title{ desc.title }; // GLFW reads a null-terminated string
     GLFWwindow* handle = glfwCreateWindow(static_cast<int>(desc.width),
@@ -48,7 +54,18 @@ auto Window::create(const Desc& desc) -> std::expected<Window, Error>
         return std::unexpected{ detail::windowError(s_glfwErrors.take()) };
     }
 
-    return Window{ handle, desc };
+    Window window{ handle, desc };
+    if (desc.mode == WindowMode::Fullscreen)
+    {
+        window.setMode(WindowMode::Fullscreen);
+        window.resetResized(); // Nobody has used the first size yet
+    }
+    if (startsHidden)
+    {
+        glfwShowWindow(handle); // For a window that stayed windowed: covering a monitor shows it, but without the focus
+        glfwFocusWindow(handle);
+    }
+    return window;
 }
 
 Window::Window(GLFWwindow* window, const Desc& desc) :
@@ -80,6 +97,7 @@ Window::Window(Window&& other) noexcept :
     m_height{ other.m_height },
     m_screenWidth{ other.m_screenWidth },
     m_screenHeight{ other.m_screenHeight },
+    m_windowed{ other.m_windowed },
     m_wasResized{ other.m_wasResized },
     m_contentScale{ other.m_contentScale },
     m_title{ std::move(other.m_title) },
@@ -120,6 +138,52 @@ auto Window::setIcon(std::uint32_t width, std::uint32_t height, std::span<const 
     // GLFW copies the pixels before it returns and never writes them
     const GLFWimage image{ .width = static_cast<int>(width), .height = static_cast<int>(height), .pixels = reinterpret_cast<unsigned char*>(const_cast<std::byte*>(rgba.data())) };
     glfwSetWindowIcon(m_window, 1, &image);
+}
+
+auto Window::setMode(WindowMode mode) -> void
+{
+    if (mode == this->mode())
+        return;
+    if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED))
+        glfwRestoreWindow(m_window); // A minimized window has no place to remember or to cover a monitor from
+
+    if (mode == WindowMode::Windowed)
+    {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowed.x, m_windowed.y, m_windowed.width, m_windowed.height, GLFW_DONT_CARE);
+        return;
+    }
+
+    std::vector<GLFWmonitor*> monitors;
+    std::vector<detail::ScreenRect> rects;
+    int count{ 0 };
+    GLFWmonitor** const connected = glfwGetMonitors(&count);
+    for (int i = 0; i < count; ++i)
+    {
+        const GLFWvidmode* const video = glfwGetVideoMode(connected[i]);
+        if (!video)
+            continue;
+        detail::ScreenRect rect{ .width = video->width, .height = video->height };
+        glfwGetMonitorPos(connected[i], &rect.x, &rect.y);
+        monitors.push_back(connected[i]);
+        rects.push_back(rect);
+    }
+    if (monitors.empty())
+    {
+        log::warn("The window stays windowed: no monitor to cover");
+        return;
+    }
+
+    glfwGetWindowPos(m_window, &m_windowed.x, &m_windowed.y); // (0, 0) on Wayland
+    glfwGetWindowSize(m_window, &m_windowed.width, &m_windowed.height);
+    const auto index = detail::monitorOf(m_windowed, rects);
+    // The mode the monitor is in, so GLFW switches none. Its refresh rate too: for any rate, GLFW takes the highest.
+    const GLFWvidmode* const video = glfwGetVideoMode(monitors[index]);
+    glfwSetWindowMonitor(m_window, monitors[index], 0, 0, video->width, video->height, video->refreshRate);
+}
+
+auto Window::mode() const -> WindowMode
+{
+    return glfwGetWindowMonitor(m_window) ? WindowMode::Fullscreen : WindowMode::Windowed;
 }
 
 auto Window::clipboardText() const -> std::string
