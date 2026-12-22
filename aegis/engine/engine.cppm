@@ -557,6 +557,11 @@ struct LaunchFlavor
 [[nodiscard]] auto cookMain(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
     const assets::Importer* importer) -> int;
 
+/// @brief The text of a Make-style depfile, which tells a build what the cook of 'target' depends on (cookGame writes it
+///        as `<pak>.d`): `<target>:`, then one line per input, in the order given. The paths are written as given, with
+///        `/` separators and in UTF-8, escaped as GCC escapes them (a space, `#` and `$`).
+[[nodiscard]] auto depfileText(const std::filesystem::path& target, std::span<const std::filesystem::path> inputs) -> std::string;
+
 /// @brief What Engine::start starts: the game, the shell around it and the scene.
 struct EngineStart
 {
@@ -958,9 +963,12 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 ///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. The blobs go to
 ///        `<pak>.blobs.tmp` as they are cooked, and the pak is replaced only when its bytes change (assets::PakWriter).
 ///        A model's part its sidecar lacks is recorded there (collectCookSet), so it may write into the project's sources.
+///        After the pak, written or unchanged, it writes `<pak>.d` (depfileText): the project file, then every folder and
+///        file under the project's content and the engine content, which a build cooks again for (aegis_add_game). A failed
+///        cook writes none.
 /// @return The sidecars it wrote and its warnings, for the caller to log. EngineErrorCode::ProjectFailed for a project
 ///         file that cannot be read, TypesFailed if the types do not register, AssetsFailed listing every asset that
-///         failed, or if the pak cannot be written; after a failure the message ends with the sidecars it wrote.
+///         failed, or if the pak or its depfile cannot be written; after a failure the message ends with the sidecars it wrote.
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
     -> std::expected<CookReport, EngineError>;
 }

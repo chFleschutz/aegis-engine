@@ -36,7 +36,7 @@ reports stderr's `[error]` lines.
 The presets `windows-clang-shipping` and `linux-clang-shipping` build the `Shipping` type
 (`cmake/AegisBuildTypes.cmake`): Release's flags, so no validation layers, plus `AEGIS_SHIPPING`. In
 it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside it, which the target
-`<Name>-pak` writes with `<Name>-Cook` before every build of `<Name>`, and links no importer
+`<Name>-pak` brings up to date with `<Name>-Cook` before every build of `<Name>`, and links no importer
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
 `--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
 console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
@@ -85,6 +85,16 @@ build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gamepla
 That lays out `Examples/` and nothing else. A plain `cmake --install` lays out every game, so build
 them all first (`cmake --build --preset windows-clang-shipping`): a game left unbuilt has no
 executable or pak, and the install fails on it rather than leave its folder half laid out.
+
+Building `<Name>` cooks only when something the cook depends on changed: the game's code,
+`project.aegis`, or a file or folder under the project's `content/` or the engine's, added and
+deleted ones included, whether or not a scene reaches it. The cook lists them in `<Name>.pak.d`,
+which the build reads. The build also lists them itself each time ("Listing the content of
+`<Name>`"), for changes Ninja misses: a file added on Windows, or one replaced by an older one. A
+cook that writes into `content/` (a new file's sidecar, a model's new parts) makes the next build
+cook once more. A file name with `;`, `^` or a backtick makes every build cook, since Ninja can't
+read it from the list. Building `<Name>-pak` alone brings the pak up to date, and doesn't force a
+cook: run `<Name>-Cook <pak> --content content` for that, or delete the pak.
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled

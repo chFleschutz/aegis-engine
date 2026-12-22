@@ -63,6 +63,21 @@ auto cookedPaths(const std::filesystem::path& pak) -> std::vector<std::string>
     REQUIRE_MESSAGE(store, (store ? std::string{} : assets::describe(store.error())));
     return { std::from_range, (*store)->entries() | std::views::transform(&assets::AssetEntry::path) };
 }
+
+// The depfile of the pak 'pak'
+auto depfileOf(const std::filesystem::path& pak) -> std::filesystem::path
+{
+    auto file = pak;
+    file += ".d";
+    return file;
+}
+
+auto textOf(const std::filesystem::path& file) -> std::string
+{
+    std::ifstream stream{ file, std::ios::binary };
+    REQUIRE(stream);
+    return { std::istreambuf_iterator<char>{ stream }, {} };
+}
 }
 
 TEST_SUITE("engine::cookMain")
@@ -120,4 +135,116 @@ TEST_SUITE("engine::cookMain")
         CHECK(folder.messages().contains(missing));
         CHECK_FALSE(std::filesystem::exists(folder.pak()));
     }
+
+    TEST_CASE("writes a depfile with the project file and every file and folder of both content folders")
+    {
+        CookFolder folder;
+        const auto projectContent = paths::projectContent(folder.project());
+        std::ofstream{ folder.project() / PROJECT_FILE_NAME } << "{}";
+        std::filesystem::create_directories(folder.project() / ".aegis");
+        std::filesystem::create_directories(projectContent / "empty");
+        std::filesystem::create_directories(projectContent / "a folder");
+        std::ofstream{ projectContent / "a folder" / "no asset.txt" } << "text";
+
+        REQUIRE_MESSAGE(folder.run({ folder.pak().string(), "--content", folder.content().string() }) == exitSuccess, folder.messages());
+        const std::vector<std::filesystem::path> inputs{
+            folder.project() / PROJECT_FILE_NAME,
+            projectContent,
+            projectContent / "a folder",
+            projectContent / "a folder" / "no asset.txt",
+            projectContent / "empty",
+            folder.content(),
+            folder.content() / "only.template",
+        };
+        CHECK(textOf(depfileOf(folder.pak())) == depfileText(folder.pak(), inputs));
+    }
+
+    TEST_CASE("writes the depfile again when the pak is unchanged, without a project file the project lacks")
+    {
+        CookFolder folder;
+        const std::vector<std::string> args{ folder.pak().string(), "--content", folder.content().string() };
+        REQUIRE_MESSAGE(folder.run(args) == exitSuccess, folder.messages());
+        const auto written = std::filesystem::last_write_time(folder.pak());
+        const auto first = textOf(depfileOf(folder.pak()));
+        CHECK_FALSE(first.contains(PROJECT_FILE_NAME));
+
+        std::ofstream{ folder.content() / "notes.txt" } << "no asset";
+        REQUIRE_MESSAGE(folder.run(args) == exitSuccess, folder.messages());
+        CHECK(std::filesystem::last_write_time(folder.pak()) == written);
+        const auto second = textOf(depfileOf(folder.pak()));
+        CHECK_FALSE(first.contains("notes.txt"));
+        CHECK(second.contains("notes.txt"));
+    }
+
+    TEST_CASE("writes absolute paths into the depfile for relative ones")
+    {
+        // The current folder, which goes back to what it was before the scratch folder is removed
+        struct CurrentFolder
+        {
+            std::filesystem::path before{ std::filesystem::current_path() };
+            ~CurrentFolder() { std::filesystem::current_path(before); }
+        };
+        CookFolder folder;
+        const CurrentFolder current;
+        const auto root = folder.pak().parent_path();
+        std::filesystem::current_path(root);
+        const auto relative = [&](const std::filesystem::path& path) { return path.lexically_relative(root).string(); };
+        REQUIRE_MESSAGE(folder.run({ relative(folder.pak()), "--project", relative(folder.project()), "--content", relative(folder.content()) }) == exitSuccess,
+            folder.messages());
+        const std::vector<std::filesystem::path> inputs{
+            paths::projectContent(folder.project()),
+            folder.content(),
+            folder.content() / "only.template",
+        };
+        CHECK(textOf(depfileOf(folder.pak())) == depfileText(folder.pak(), inputs));
+    }
+
+    TEST_CASE("writes no depfile when the cook fails, and fails when it cannot write the depfile")
+    {
+        CookFolder folder;
+        const std::vector<std::string> args{ folder.pak().string(), "--content", folder.content().string() };
+        std::ofstream{ folder.project() / PROJECT_FILE_NAME } << R"({ "cook": { "include": ["missing.template"] } })";
+        CHECK(folder.run(args) == exitFailure);
+        CHECK_FALSE(std::filesystem::exists(depfileOf(folder.pak())));
+
+        std::filesystem::remove(folder.project() / PROJECT_FILE_NAME);
+        std::filesystem::create_directories(depfileOf(folder.pak())); // A folder in the way
+        CHECK(folder.run(args) == exitFailure);
+        CHECK(folder.messages().contains("Failed to write the pak's depfile"));
+    }
+}
+
+TEST_SUITE("engine::depfileText")
+{
+    TEST_CASE("lists the inputs after the target, one per line, in their order")
+    {
+        const std::vector<std::filesystem::path> inputs{ "C:/game/project.aegis", "C:/game/content", "C:/game/content/a.scene" };
+        CHECK(depfileText("C:/build/Game.pak", inputs) == "C:/build/Game.pak: \\\n"
+                                                          "  C:/game/project.aegis \\\n"
+                                                          "  C:/game/content \\\n"
+                                                          "  C:/game/content/a.scene\n");
+        CHECK(depfileText("Game.pak", {}) == "Game.pak:\n");
+    }
+
+    TEST_CASE("escapes a space, # and $ in the target and the inputs, and keeps UTF-8 as it is")
+    {
+        const std::vector<std::filesystem::path> inputs{ u8"/My Game/Größe #1/漢字 $5.scene", "/plain-(1)_[x].meta" };
+        CHECK(depfileText("/out dir/Game.pak", inputs) == "/out\\ dir/Game.pak: \\\n"
+                                                          "  /My\\ Game/Größe\\ \\#1/漢字\\ $$5.scene \\\n"
+                                                          "  /plain-(1)_[x].meta\n");
+    }
+
+    TEST_CASE("writes / for the platform's separator")
+    {
+        const std::vector<std::filesystem::path> inputs{ (std::filesystem::path{ "content" } / "models" / "box.obj").make_preferred() };
+        CHECK(depfileText(std::filesystem::path{ "out/Game.pak" }.make_preferred(), inputs) == "out/Game.pak: \\\n  content/models/box.obj\n");
+    }
+
+#ifndef _WIN32
+    TEST_CASE("doubles the backslashes before a space, which are part of a name on Linux")
+    {
+        const std::vector<std::filesystem::path> inputs{ "/a\\b", "/a\\ b" };
+        CHECK(depfileText("p", inputs) == "p: \\\n  /a\\b \\\n  /a\\\\\\ b\n");
+    }
+#endif
 }

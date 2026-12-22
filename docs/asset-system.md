@@ -853,7 +853,11 @@ slot; a **request** returns at once and the asset is **published** into its slot
   cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
   sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
   (hand edits, the engine content). The same project and cache give the same bytes, and a cook that changes nothing
-  leaves the pak as it was. Importers then leave the shipped executable.
+  leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,
+  `<pak>.d` (`depfileText`): `project.aegis` and every folder and file under both content folders, not only what the
+  walk read, so none is missed (a glTF's `.bin`, say). A Shipping build cooks again only when one of them or the cook's
+  executable changed (#923, `cmake/AegisGame.cmake`); it also lists them itself on every build, for the changes
+  Ninja misses in their write times (`cmake/AegisListFiles.cmake`).
   Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
   the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).
 
