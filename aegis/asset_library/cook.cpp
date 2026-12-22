@@ -64,14 +64,15 @@ struct Packing
 class CookWalk
 {
 public:
-    // 'jobs' (null: the calling thread) imports the parts of a model file the import cache lacks.
-    CookWalk(const AssetStore& store, const reflect::TypeRegistry& types, core::JobSystem* jobs, std::optional<Packing> packing = {}) :
-        m_store{ store },
+    // The library's job system (none: the calling thread) imports the parts of a model file the import cache lacks.
+    CookWalk(AssetLibrary& library, const reflect::TypeRegistry& types, std::optional<Packing> packing = {}) :
+        m_store{ library.store() },
+        m_project{ library.projectStore() },
         m_types{ types },
-        m_jobs{ jobs },
+        m_jobs{ library.jobs() },
         m_packing{ packing }
     {
-        for (const auto& entry : store.entries())
+        for (const auto& entry : m_store.entries())
             m_files[{ entry.root, entry.path }].push_back(entry.id);
     }
 
@@ -81,37 +82,69 @@ public:
         for (const auto id : roots)
             take(id, nullptr);
         // Once the pak cannot be written (a full disk), every other asset would fail the same way
-        while (!m_pending.empty() && !(m_packing && m_packing->pak.failed()))
+        const auto stopped = [this] { return m_packing && m_packing->pak.failed(); };
+        while (!(m_pending.empty() && m_models.empty()) && !stopped())
         {
-            const auto id = m_pending.back();
-            m_pending.pop_back();
+            const auto id = next();
             visit(*m_store.find(id));
         }
+        // A model visited after the reference may have recorded the part it names
+        for (auto& [id, message] : m_missing)
+        {
+            if (!stopped() && !m_store.find(id))
+                m_failures.add(AssetLibraryErrorCode::NotFound, std::move(message));
+        }
         if (!m_failures.empty())
-            return m_failures.error(what);
+        {
+            auto failed = m_failures.error(what);
+            for (const auto& sidecar : m_report.sidecars)
+                failed.error().message += std::format("\n{}", describe(sidecar));
+            return failed;
+        }
         return std::vector<AssetId>{ m_taken.begin(), m_taken.end() };
     }
 
+    // The sidecars it wrote.
+    [[nodiscard]] auto takeReport() -> CookReport { return std::move(m_report); }
+
 private:
+    // The next asset to visit: the model files last, by their IDs. A model leads to no other model, so the order, which
+    // is that of the pak's blobs, does not depend on whether a reference to a model's part was known before the walk.
+    // Nor does a part wait here while its model is visited, which replaces the store's entries of the file.
+    auto next() -> AssetId
+    {
+        if (m_pending.empty())
+            return m_models.extract(m_models.begin()).value();
+        const auto id = m_pending.back();
+        m_pending.pop_back();
+        return id;
+    }
+
+    static auto isModelFile(const AssetEntry& entry) -> bool { return entry.key.empty() && assets::importerFor(entry.path) == "model"; }
+
     // Takes 'id', which 'referrer' references (null for a root).
     void take(AssetId id, const AssetEntry* referrer)
     {
         if (!id.valid() || m_taken.contains(id))
             return;
-        if (!m_store.find(id))
+        const auto* entry = m_store.find(id);
+        if (!entry)
         {
-            m_failures.add(AssetLibraryErrorCode::NotFound,
+            m_missing.emplace_back(id,
                 referrer ? std::format("{} references the asset {}, which does not exist", nameOf(*referrer), id)
                          : std::format("the asset {} does not exist", id));
             return;
         }
         m_taken.insert(id);
-        m_pending.push_back(id);
+        if (isModelFile(*entry))
+            m_models.insert(id);
+        else
+            m_pending.push_back(id);
     }
 
     void visit(const AssetEntry& entry)
     {
-        if (entry.key.empty() && assets::importerFor(entry.path) == "model")
+        if (isModelFile(entry))
             return visitModel(entry);
         const auto failures = m_failures.size();
         visitReferences(entry);
@@ -262,13 +295,11 @@ private:
             takeTheme(each.properties, entry);
     }
 
-    // Every part of the model file 'entry' (a pak holds them with their file), and the external images it names. Its
-    // import must give no part the sidecar lacks: a shipped game could not record its ID.
-    void visitModel(const AssetEntry& entry)
+    // Every part of the model file 'file' (a pak holds them with their file), and the external images it names. A part
+    // its import gives that the sidecar lacks is recorded there first, before the file is packed with its sidecar.
+    void visitModel(const AssetEntry& file)
     {
-        for (const auto id : m_files.at({ entry.root, entry.path }))
-            take(id, &entry);
-
+        const auto entry = file; // Recording parts moves the store's entries
         auto imported = m_store.loadModel(entry, m_jobs);
         if (!imported)
         {
@@ -297,37 +328,53 @@ private:
             m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} has parts without keys: {}", nameOf(entry), assets::describe(partKeys.error())));
             return;
         }
-        std::vector<std::string_view> wanted;
-        wanted.append_range(partKeys->textures);
-        wanted.append_range(partKeys->materials);
-        for (const auto& primitives : partKeys->meshes)
-            wanted.append_range(primitives);
-        if (partKeys->defaultMaterial)
-            wanted.push_back(*partKeys->defaultMaterial);
-        wanted.append_range(partKeys->skeletons);
-        wanted.append_range(partKeys->clips);
-        std::string missing;
-        for (const auto key : wanted)
-        {
-            if (!m_store.find(entry.root, entry.path, key))
-                missing += std::format("{}{}", missing.empty() ? "" : ", ", key);
-        }
-        if (!missing.empty())
-            m_failures.add(AssetLibraryErrorCode::ReadFailed,
-                std::format("{}: its sidecar names no ID for the parts {} yet ({})", nameOf(entry), missing,
-                    entry.root == AssetStore::engineRoot ? "the engine content's sidecars are never written: add them to it"
-                                                         : "loading the model once in the editor records them"));
+        recordParts(entry, *partKeys);
+        // Those of the sidecar that the import no longer gives too
+        for (const auto id : m_files.at({ entry.root, entry.path }))
+            take(id, &entry);
         pack(entry, &*imported);
     }
 
+    // Records the parts 'keys' of the model file 'entry' (a copy) as a load does, and takes them. A part its sidecar
+    // lacks and cannot get is a failure: a shipped game could not record it either.
+    void recordParts(const AssetEntry& entry, const detail::ModelPartKeys& keys)
+    {
+        const auto recorded = detail::recordModelParts(m_project, entry, detail::readModelSidecar(m_store, m_project, entry), keys);
+        if (!recorded)
+        {
+            m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{}: its parts cannot be recorded: {}", nameOf(entry), assets::describe(recorded.error())));
+            return;
+        }
+        const auto sidecar = assets::sidecarPath(entry.path).generic_string();
+        if (!recorded->saved)
+        {
+            // As the lines to add by hand: the editor would not write them either
+            std::string lines;
+            for (const auto& key : recorded->added)
+                lines += std::format("{}\"{}\": \"{}\"", lines.empty() ? "" : ", ", key, recorded->ids.at(key));
+            m_failures.add(AssetLibraryErrorCode::ReadFailed,
+                std::format("{}: its sidecar '{}' lacks the parts {} and is not rewritten ({}); add them to it by hand", nameOf(entry), sidecar, lines,
+                    assets::describe(recorded->saved.error())));
+            return;
+        }
+        if (!recorded->added.empty())
+            m_report.sidecars.push_back({ .file = sidecar, .parts = recorded->added });
+        for (const auto id : recorded->ids | std::views::values)
+            take(id, &entry);
+    }
+
     const AssetStore& m_store;
+    assets::ProjectStore* m_project; // m_store if it is the development store, else null
     const reflect::TypeRegistry& m_types;
     core::JobSystem* m_jobs;
     std::optional<Packing> m_packing;                                            // None for a walk that only collects
     std::map<std::pair<std::size_t, std::string>, std::vector<AssetId>> m_files; // The IDs of each file's assets
     std::set<AssetId> m_taken;
-    std::vector<AssetId> m_pending;
+    std::vector<AssetId> m_pending;                         // Taken but not visited yet, without the model files
+    std::set<AssetId> m_models;                             // The model files taken but not visited yet
+    std::vector<std::pair<AssetId, std::string>> m_missing; // References no asset had when they were found, and their failures
     Failures m_failures;
+    CookReport m_report;
 };
 
 auto bytesOf(std::string_view text) -> std::vector<std::byte>
@@ -494,14 +541,22 @@ auto cookRoots(const AssetLibrary& library, std::span<const std::string> include
     return std::vector<AssetId>{ roots.begin(), roots.end() };
 }
 
-auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
-    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
+auto describe(const RecordedSidecar& sidecar) -> std::string
 {
-    return CookWalk{ library.store(), types, library.jobs() }.run(roots, "The cook cannot collect the game's assets");
+    auto text = std::format("Recorded new parts in the sidecar '{}': ", sidecar.file);
+    for (std::size_t i = 0; i < sidecar.parts.size(); ++i)
+        text += std::format("{}{}", i == 0 ? "" : ", ", sidecar.parts[i]);
+    return text;
 }
 
-auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
-    const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>
+auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
+    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
+{
+    return CookWalk{ library, types }.run(roots, "The cook cannot collect the game's assets");
+}
+
+auto cookPak(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
+    const std::filesystem::path& pak) -> std::expected<CookedPak, AssetLibraryError>
 {
     const auto* store = library.projectStore();
     if (!store)
@@ -509,9 +564,9 @@ auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, st
     auto writer = assets::PakWriter::create(pak);
     if (!writer)
         return makeError(AssetLibraryErrorCode::ReadFailed, writer.error(), "The cook cannot start the pak");
-    CookWalk walk{ *store, types, library.jobs(), Packing{ .store = *store, .pak = *writer } };
+    CookWalk walk{ library, types, Packing{ .store = *store, .pak = *writer } };
     if (const auto packed = walk.run(roots, "The cook cannot pack the game's assets"); !packed)
         return std::unexpected{ packed.error() };
-    return std::move(*writer);
+    return CookedPak{ .pak = std::move(*writer), .report = walk.takeReport() };
 }
 }

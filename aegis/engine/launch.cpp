@@ -159,11 +159,16 @@ auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesy
     }
     if (cook)
     {
-        if (auto cooked = cookGame(game, desc, importer, *cook); !cooked)
+        const auto report = cookGame(game, desc, importer, *cook);
+        if (!report)
         {
-            log::error("{}", describe(cooked.error()));
+            log::error("{}", describe(report.error()));
             return exitFailure;
         }
+        for (const auto& sidecar : report->sidecars)
+            log::info("{}", describe(sidecar));
+        for (const auto& warning : report->warnings)
+            log::warn("{}", warning);
         log::info("Cooked the assets of {} into '{}'", game.name, cook->string());
         return exitSuccess;
     }

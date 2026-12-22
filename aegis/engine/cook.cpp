@@ -24,7 +24,7 @@ auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<st
 }
 
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
-    -> std::expected<void, EngineError>
+    -> std::expected<CookReport, EngineError>
 {
     if (auto used = useDevelopmentProject(desc, importer); !used)
         return std::unexpected{ std::move(used.error()) };
@@ -34,7 +34,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (auto registered = registerEngineTypes(types); !registered)
         return std::unexpected{ makeError(EngineErrorCode::TypesFailed, std::format("Failed to register the built-in types: {}", reflect::describe(registered.error()))) };
     if (auto registered = registerGameTypes(types, game); !registered)
-        return registered;
+        return std::unexpected{ std::move(registered.error()) };
 
     auto store = desc.assetStore(assetSources(desc));
     if (!store)
@@ -50,6 +50,15 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     auto cooked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
         return cookPak(*library, types, roots ? *roots : known, pak);
     });
+    // The sidecars a cook wrote stay written when it fails later; cookPak's own failure lists them itself
+    const auto failed = [&](EngineErrorCode code, std::string message) {
+        if (cooked)
+        {
+            for (const auto& sidecar : cooked->report.sidecars)
+                message += std::format("\n{}", describe(sidecar));
+        }
+        return std::unexpected{ makeError(code, std::move(message)) };
+    };
     if (!roots || !cooked)
     {
         std::string message;
@@ -57,7 +66,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
             message = describe(roots.error());
         if (!cooked)
             message += std::format("{}{}", message.empty() ? "" : "\n", describe(cooked.error()));
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::move(message)) };
+        return failed(EngineErrorCode::AssetsFailed, std::move(message));
     }
 
     // The project file, which a shipped game reads from the pak; a project without one ships the defaults
@@ -67,13 +76,13 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     {
         auto bytes = readFile(projectFile);
         if (!bytes)
-            return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file: {}", bytes.error())) };
-        if (auto added = cooked->addNamed(std::string{ PROJECT_FILE_NAME }, *bytes); !added)
-            return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, assets::describe(added.error())) };
+            return failed(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file: {}", bytes.error()));
+        if (auto added = cooked->pak.addNamed(std::string{ PROJECT_FILE_NAME }, *bytes); !added)
+            return failed(EngineErrorCode::AssetsFailed, assets::describe(added.error()));
     }
 
-    if (auto written = cooked->write(); !written)
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak: {}", assets::describe(written.error()))) };
-    return {};
+    if (auto written = cooked->pak.write(); !written)
+        return failed(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak: {}", assets::describe(written.error())));
+    return std::move(cooked->report);
 }
 }
