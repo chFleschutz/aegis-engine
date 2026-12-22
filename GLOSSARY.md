@@ -322,6 +322,10 @@ A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair o
 A project's input actions and axes, `platform::InputMap`, from its project file. `InputState` reads them by name.
 _Avoid_: action map, input settings
 
+**Step input**:
+What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.
+_Avoid_: buffered input, latched input
+
 ### Audio
 
 **AudioClip**:

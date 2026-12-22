@@ -30,20 +30,9 @@ public:
 
         auto& controller = context.get<aegis::physics::CharacterController>();
         controller.desiredVelocity = walk * speed;
-        if (m_jump && controller.grounded)
+        if (input.action("Jump").pressed() && controller.grounded)
             controller.desiredVelocity += math::world::up<float> * jumpSpeed;
-        m_jump = false;
     }
-
-    void onUpdate(aegis::scripting::ScriptContext& context, float) override
-    {
-        // A press lasts one frame, which may run no fixed step: keep it for the next one
-        if (context.input().action("Jump").pressed())
-            m_jump = true;
-    }
-
-private:
-    bool m_jump{ false };
 };
 }
 

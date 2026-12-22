@@ -106,6 +106,26 @@ struct SubjectCapture
     std::vector<std::pair<std::string, log::Subject>> messages;
 };
 
+// Counts the presses of the action Jump that its hooks see, and the steps it is down in
+struct PressCounter : Script
+{
+    int fixedPresses{ 0 };
+    int fixedReleases{ 0 };
+    int fixedDown{ 0 };
+    int fixedSteps{ 0 };
+    int updatePresses{ 0 };
+
+    void onFixedUpdate(ScriptContext& context, float) override
+    {
+        const auto jump = context.input().action("Jump");
+        fixedPresses += jump.pressed() ? 1 : 0;
+        fixedReleases += jump.released() ? 1 : 0;
+        fixedDown += jump.down() ? 1 : 0;
+        ++fixedSteps;
+    }
+    void onUpdate(ScriptContext& context, float) override { updatePresses += context.input().action("Jump").pressed() ? 1 : 0; }
+};
+
 struct Orphan : Script
 {
 };
@@ -163,6 +183,42 @@ struct Fixture
 
     TypeRegistry types;
     World scene;
+};
+}
+
+namespace
+{
+// A PressCounter in a world with steps of 0.25 s, driven by an InputState with Space as the action Jump
+struct StepInputFixture
+{
+    StepInputFixture()
+    {
+        platform::InputMap map;
+        REQUIRE(map.addAction("Jump", { platform::Key::Space }));
+        input.setMap(std::move(map));
+        REQUIRE(registerScript<PressCounter>(types, "PressCounter"));
+        scene.addSystem<ScriptSystem>(input);
+        scene.fixedStep().setStep(0.25f);
+        auto script = attachScript(scene.registry(), types, scene.registry().create("Counter"), "PressCounter");
+        REQUIRE(script);
+        counter = static_cast<PressCounter*>(*script);
+        scene.begin();
+    }
+
+    // One frame in which Space goes through 'actions', with 'captured' keys
+    void frame(float deltaSeconds, std::initializer_list<platform::KeyAction> actions = {}, std::span<const platform::Key> captured = {})
+    {
+        input.beginFrame();
+        for (const auto action : actions)
+            input.apply(platform::KeyEvent{ platform::Key::Space, action, platform::Modifiers::None });
+        input.setCaptured(false, false, captured);
+        scene.update(deltaSeconds);
+    }
+
+    platform::InputState input;
+    TypeRegistry types;
+    World scene;
+    PressCounter* counter{ nullptr };
 };
 }
 
@@ -290,6 +346,100 @@ TEST_SUITE("scripting::ScriptSystem")
         g_log.clear();
         f.scene.update(0.125f);
         CHECK(g_log == std::vector<std::string>{ "step.update" });
+    }
+
+    TEST_CASE("a press in a frame without a fixed step reaches the next frame's first step alone")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        f.frame(0.125f, { Press });
+        CHECK(f.counter->fixedSteps == 0);
+        CHECK(f.counter->updatePresses == 1); // In its frame
+
+        f.frame(0.625f);
+        CHECK(f.counter->fixedSteps == 3);
+        CHECK(f.counter->fixedPresses == 1);
+        CHECK(f.counter->updatePresses == 1);
+
+        f.frame(0.25f);
+        CHECK(f.counter->fixedPresses == 1);
+    }
+
+    TEST_CASE("a press in a frame with two fixed steps reaches one of them, and a held key is down in each")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        f.frame(0.5f, { Press });
+        CHECK(f.counter->fixedSteps == 2);
+        CHECK(f.counter->fixedPresses == 1);
+        CHECK(f.counter->fixedDown == 2);
+        CHECK(f.counter->updatePresses == 1);
+
+        f.frame(0.5f);
+        CHECK(f.counter->fixedPresses == 1);
+        CHECK(f.counter->fixedDown == 4);
+        CHECK(f.counter->fixedReleases == 0);
+
+        f.frame(0.5f, { Release });
+        CHECK(f.counter->fixedDown == 4);
+        CHECK(f.counter->fixedReleases == 1);
+    }
+
+    TEST_CASE("a key tapped between two fixed steps reaches the next step as pressed and released")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        f.frame(0.0625f, { Press });
+        f.frame(0.0625f, { Release });
+        f.frame(0.125f);
+        CHECK(f.counter->fixedSteps == 1);
+        CHECK(f.counter->fixedPresses == 1);
+        CHECK(f.counter->fixedReleases == 1);
+        CHECK(f.counter->fixedDown == 0);
+    }
+
+    TEST_CASE("a press while the time scale is 0 reaches no fixed step")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        f.frame(0.25f);
+        f.scene.setTimeScale(0.0f);
+        f.frame(0.25f, { Press });
+        f.frame(0.25f);
+        CHECK(f.counter->updatePresses == 1); // The frame's input still shows it, for a menu
+        f.scene.setTimeScale(1.0f);
+        f.frame(0.25f);
+        CHECK(f.counter->fixedSteps == 2);
+        CHECK(f.counter->fixedPresses == 0);
+        CHECK(f.counter->fixedDown == 1); // Still held
+
+        f.frame(0.25f, { Release });
+        f.frame(0.25f, { Press });
+        CHECK(f.counter->fixedPresses == 1);
+    }
+
+    TEST_CASE("a press in the first frame after a pause counts, when the key was held into it and released")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        f.frame(0.25f, { Press });
+        f.scene.setTimeScale(0.0f);
+        f.frame(0.25f, { Release });
+        f.scene.setTimeScale(1.0f);
+        f.frame(0.25f, { Press });
+        CHECK(f.counter->fixedPresses == 2);
+    }
+
+    TEST_CASE("a captured key's press reaches no fixed step, also once the capture ends")
+    {
+        using enum platform::KeyAction;
+        StepInputFixture f;
+        const std::array captured{ platform::Key::Space };
+        f.frame(0.125f, { Press }, captured);
+        f.frame(0.125f);
+        CHECK(f.counter->fixedSteps == 1);
+        CHECK(f.counter->fixedPresses == 0);
+        CHECK(f.counter->fixedDown == 1);
     }
 
     TEST_CASE("what a script logs in any hook is about its entity")
