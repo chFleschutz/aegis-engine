@@ -24,6 +24,15 @@ auto nameOf(const AssetEntry& entry) -> std::string
     return entry.key.empty() ? std::format("'{}'", entry.path) : std::format("'{}' ({})", entry.path, entry.key);
 }
 
+// The folder 'path' names as the start of the paths under it, with or without its '/'.
+auto folderPrefix(std::string_view path) -> std::string
+{
+    std::string folder{ path };
+    while (folder.ends_with('/'))
+        folder.pop_back();
+    return folder + '/';
+}
+
 // The failures of a cook, each its own line of one error.
 class Failures
 {
@@ -65,12 +74,14 @@ class CookWalk
 {
 public:
     // The library's job system (none: the calling thread) imports the parts of a model file the import cache lacks.
-    CookWalk(AssetLibrary& library, const reflect::TypeRegistry& types, std::optional<Packing> packing = {}) :
+    // 'exclude' is what the roots leave out (cookPak).
+    CookWalk(AssetLibrary& library, const reflect::TypeRegistry& types, std::optional<Packing> packing = {}, std::span<const std::string> exclude = {}) :
         m_store{ library.store() },
         m_project{ library.projectStore() },
         m_types{ types },
         m_jobs{ library.jobs() },
-        m_packing{ packing }
+        m_packing{ packing },
+        m_exclude{ exclude }
     {
         for (const auto& entry : m_store.entries())
             m_files[{ entry.root, entry.path }].push_back(entry.id);
@@ -104,7 +115,7 @@ public:
         return std::vector<AssetId>{ m_taken.begin(), m_taken.end() };
     }
 
-    // The sidecars it wrote.
+    // The sidecars it wrote and its warnings.
     [[nodiscard]] auto takeReport() -> CookReport { return std::move(m_report); }
 
 private:
@@ -136,10 +147,21 @@ private:
             return;
         }
         m_taken.insert(id);
+        noteExcluded(*entry, referrer);
         if (isModelFile(*entry))
             m_models.insert(id);
         else
             m_pending.push_back(id);
+    }
+
+    // Warns that 'entry', which it takes for 'referrer' (null for a root), is cooked though cook.exclude names it. Once
+    // per file, as a model's parts come with it, and never for a root's file: cook.include names that one itself.
+    void noteExcluded(const AssetEntry& entry, const AssetEntry* referrer)
+    {
+        if (entry.root != AssetStore::projectRoot || !cookExcludes(m_exclude, entry.path))
+            return;
+        if (m_noted.insert(entry.path).second && referrer)
+            m_report.warnings.push_back(std::format("'{}' is in cook.exclude but cooked all the same: {} references it", entry.path, nameOf(*referrer)));
     }
 
     void visit(const AssetEntry& entry)
@@ -369,6 +391,8 @@ private:
     core::JobSystem* m_jobs;
     std::optional<Packing> m_packing;                                            // None for a walk that only collects
     std::map<std::pair<std::size_t, std::string>, std::vector<AssetId>> m_files; // The IDs of each file's assets
+    std::span<const std::string> m_exclude;
+    std::set<std::string> m_noted; // The excluded files it took (noteExcluded)
     std::set<AssetId> m_taken;
     std::vector<AssetId> m_pending;                         // Taken but not visited yet, without the model files
     std::set<AssetId> m_models;                             // The model files taken but not visited yet
@@ -501,14 +525,20 @@ void CookWalk::pack(const AssetEntry& entry, assets::ModelLoad* model)
 }
 }
 
-auto cookRoots(const AssetLibrary& library, std::span<const std::string> include) -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
+auto cookExcludes(std::span<const std::string> exclude, std::string_view path) -> bool
+{
+    return std::ranges::any_of(exclude, [&](const std::string& each) { return path == each || path.starts_with(folderPrefix(each)); });
+}
+
+auto cookRoots(const AssetLibrary& library, std::span<const std::string> include, std::span<const std::string> exclude)
+    -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>
 {
     const auto& store = library.store();
     std::set<AssetId> roots;
     for (const auto& entry : store.entries())
     {
         const auto scene = entry.root == AssetStore::projectRoot && entry.key.empty() && entry.path.ends_with(".scene");
-        if (scene || entry.root == AssetStore::engineRoot)
+        if ((scene && !cookExcludes(exclude, entry.path)) || entry.root == AssetStore::engineRoot)
             roots.insert(entry.id);
     }
     Failures failures;
@@ -520,24 +550,27 @@ auto cookRoots(const AssetLibrary& library, std::span<const std::string> include
             continue;
         }
         // A folder: every asset under it
-        std::string folder{ path };
-        while (folder.ends_with('/'))
-            folder.pop_back();
-        folder += '/';
+        const auto folder = folderPrefix(path);
         auto found = false;
         for (const auto& entry : store.entries())
         {
-            if (entry.root == AssetStore::projectRoot && entry.path.starts_with(folder))
-            {
+            if (entry.root != AssetStore::projectRoot || !entry.path.starts_with(folder))
+                continue;
+            found = true;
+            if (!cookExcludes(exclude, entry.path))
                 roots.insert(entry.id);
-                found = true;
-            }
         }
         if (!found)
             failures.add(AssetLibraryErrorCode::NotFound, std::format("the project file names '{}' to cook (in cook.include or as its icon), which is neither an asset of the project nor a folder of assets", path));
     }
+    for (const auto& path : exclude)
+    {
+        const auto named = [&](const AssetEntry& entry) { return entry.root == AssetStore::projectRoot && cookExcludes({ &path, 1 }, entry.path); };
+        if (std::ranges::none_of(store.entries(), named))
+            failures.add(AssetLibraryErrorCode::NotFound, std::format("cook.exclude of the project file names '{}', which is neither an asset of the project nor a folder of assets", path));
+    }
     if (!failures.empty())
-        return failures.error("The cook cannot find what the project file includes");
+        return failures.error("The cook cannot find what the project file names");
     return std::vector<AssetId>{ roots.begin(), roots.end() };
 }
 
@@ -556,7 +589,7 @@ auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, s
 }
 
 auto cookPak(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
-    const std::filesystem::path& pak) -> std::expected<CookedPak, AssetLibraryError>
+    const std::filesystem::path& pak, std::span<const std::string> exclude) -> std::expected<CookedPak, AssetLibraryError>
 {
     const auto* store = library.projectStore();
     if (!store)
@@ -564,7 +597,7 @@ auto cookPak(AssetLibrary& library, const reflect::TypeRegistry& types, std::spa
     auto writer = assets::PakWriter::create(pak);
     if (!writer)
         return makeError(AssetLibraryErrorCode::ReadFailed, writer.error(), "The cook cannot start the pak");
-    CookWalk walk{ library, types, Packing{ .store = *store, .pak = *writer } };
+    CookWalk walk{ library, types, Packing{ .store = *store, .pak = *writer }, exclude };
     if (const auto packed = walk.run(roots, "The cook cannot pack the game's assets"); !packed)
         return std::unexpected{ packed.error() };
     return CookedPak{ .pak = std::move(*writer), .report = walk.takeReport() };

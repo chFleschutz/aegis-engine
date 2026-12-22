@@ -394,10 +394,17 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 /// @brief Where the cook (`<Name>-Cook`, docs/asset-system.md "Import cache and cooking") starts: every scene file
 ///        (`.scene`) of the project, the whole engine content (code loads it by constant, assets::engine), and the
 ///        project's assets that 'include' names by their paths in its content/ folder (the project file's cook.include:
-///        assets only code loads by path), a folder meaning every asset under it. Sorted by ID, each once.
-/// @return NotFound, naming every path of 'include' that is neither an asset nor a folder of assets.
-[[nodiscard]] auto cookRoots(const AssetLibrary& library, std::span<const std::string> include)
+///        assets only code loads by path), a folder meaning every asset under it. What 'exclude' names (cook.exclude,
+///        cookExcludes) is left out, be it a scene or from a folder of 'include'; a file 'include' names itself stays.
+///        Sorted by ID, each once.
+/// @return NotFound, naming every path of 'include' and 'exclude' that is neither an asset of the project nor a folder of
+///         assets.
+[[nodiscard]] auto cookRoots(const AssetLibrary& library, std::span<const std::string> include, std::span<const std::string> exclude)
     -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
+
+/// @brief Whether 'exclude', a list of files and folders of the project's content (a '/' at a folder's end is optional),
+///        names the file 'path' or a folder it is in.
+[[nodiscard]] auto cookExcludes(std::span<const std::string> exclude, std::string_view path) -> bool;
 
 /// @brief The assets a cook puts into the pak: 'roots' and every asset reachable from them, sorted by ID. It follows the
 ///        AssetRef fields of the components and scripts of a scene file (its instances' overrides too), as 'types' (the
@@ -444,12 +451,14 @@ struct CookedPak
 ///        file's bytes, each foreign file with its sidecar, and a model's parts without blobs. It packs each asset as the walk visits it, so a model file loads once, and its load goes
 ///        before the next asset's. Imports what the import cache lacks. The same store and roots give the same pak,
 ///        a cook that recorded parts and the next one too: the pak holds the sidecars as the cook wrote them.
+///        'exclude' is what cookRoots left out: a file it names that an asset still references is packed all the same, with
+///        a warning in the report that names both, once per file; none for a file that a root is in.
 /// @return Unsupported without the development store (AssetLibrary::projectStore); else every failure of the walk
 ///         (collectCookSet's) and of the packing (ReadFailed: an asset that cannot be imported, read or written), one
 ///         per line, naming the asset. The walk stops at an asset that cannot be written: the disk is full. ReadFailed
 ///         too if the pak's temporary file cannot be created.
 [[nodiscard]] auto cookPak(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
-    const std::filesystem::path& pak) -> std::expected<CookedPak, AssetLibraryError>;
+    const std::filesystem::path& pak, std::span<const std::string> exclude = {}) -> std::expected<CookedPak, AssetLibraryError>;
 
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
 ///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of

@@ -209,30 +209,93 @@ auto readPhysics(const Node& physicsNode) -> Result<physics::CollisionLayers>
     return layers;
 }
 
-auto readCook(const Node& cook) -> Result<std::vector<std::string>>
+// A path in the project's content (contentPath).
+auto readContentPath(const Node& node, std::string_view what) -> Result<std::string>
+{
+    const auto text = readString(node, what);
+    if (!text)
+        return std::unexpected{ text.error() };
+    if (text->empty())
+        return makeError(ErrorCode::InvalidData, std::format("{} needs a path in the content", what), node.line);
+    auto path = contentPath(*text);
+    if (!path)
+        return makeError(ErrorCode::InvalidData, std::format("{}: '{}' is no path inside the project's content", what, *text), node.line);
+    return std::move(*path);
+}
+
+struct CookPaths
+{
+    std::vector<std::string> include;
+    std::vector<std::string> exclude;
+};
+
+// 'path' without its last '/', which only marks a folder.
+auto withoutSlash(std::string_view path) -> std::string_view
+{
+    return path.ends_with('/') ? path.substr(0, path.size() - 1) : path;
+}
+
+// The section 'cook' of a project whose icon is 'icon' (empty for none), which the cook takes as if 'include' named it.
+auto readCook(const Node& cook, std::string_view icon) -> Result<CookPaths>
 {
     if (auto kind = expectKind(cook, Node::Kind::Object, "'cook'"); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(cook, "'cook'", { "include" }); !keys)
+    if (auto keys = checkKeys(cook, "'cook'", { "include", "exclude" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
 
-    std::vector<std::string> include;
-    if (const auto* paths = cook.find("include"))
+    CookPaths read;
+    for (auto [key, list] : { std::pair{ "include", &read.include }, std::pair{ "exclude", &read.exclude } })
     {
-        if (auto kind = expectKind(*paths, Node::Kind::Array, "'include'"); !kind)
+        const auto* paths = cook.find(key);
+        if (!paths)
+            continue;
+        if (auto kind = expectKind(*paths, Node::Kind::Array, std::format("'{}'", key)); !kind)
             return std::unexpected{ std::move(kind.error()) };
         for (const auto& item : paths->items)
         {
-            auto path = readString(item, "a path in 'include'");
+            auto path = readContentPath(item, std::format("a path in '{}'", key));
             if (!path)
                 return std::unexpected{ std::move(path.error()) };
-            if (path->empty())
-                return makeError(ErrorCode::InvalidData, "a path in 'include' needs a path in the content", item.line);
-            include.push_back(std::move(*path));
+            list->push_back(std::move(*path));
         }
     }
-    return include;
+    for (std::size_t i = 0; i < read.exclude.size(); ++i)
+    {
+        const auto path = withoutSlash(read.exclude[i]);
+        const auto line = cook.find("exclude")->items[i].line;
+        if (std::ranges::contains(read.include, path, withoutSlash))
+            return makeError(ErrorCode::InvalidData, std::format("'{}' is in both 'include' and 'exclude'", path), line);
+        if (path == icon)
+            return makeError(ErrorCode::InvalidData, std::format("'exclude' names the icon '{}', which the cook takes", path), line);
+    }
+    return read;
 }
+}
+
+auto contentPath(std::string_view path) -> std::optional<std::string>
+{
+    std::string text{ path };
+    std::ranges::replace(text, '\\', '/');
+    // A drive letter on any platform: the project must open on Windows too, where ':' names no file
+    if (text.starts_with('/') || text.contains(':'))
+        return std::nullopt;
+    std::string normalised;
+    for (const auto part : std::views::split(text, '/'))
+    {
+        const std::string_view name{ part.begin(), part.end() };
+        if (name == "..")
+            return std::nullopt;
+        if (name.empty() || name == ".")
+            continue;
+        if (!normalised.empty())
+            normalised += '/';
+        normalised += name;
+    }
+    if (normalised.empty())
+        return std::nullopt;
+    if (text.ends_with('/'))
+        normalised += '/';
+    return normalised;
 }
 
 auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>
@@ -246,7 +309,7 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         return std::unexpected{ std::move(keys.error()) };
 
     ProjectFile file;
-    for (auto [key, value] : { std::pair{ "name", &file.name }, std::pair{ "version", &file.version }, std::pair{ "icon", &file.icon } })
+    for (auto [key, value] : { std::pair{ "name", &file.name }, std::pair{ "version", &file.version } })
     {
         const auto* node = root->find(key);
         if (!node)
@@ -256,8 +319,13 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
             return std::unexpected{ std::move(text.error()) };
         *value = std::move(*text);
     }
-    if (const auto* icon = root->find("icon"); icon && file.icon.empty())
-        return makeError(ErrorCode::InvalidData, "'icon' needs a path in the content", icon->line);
+    if (const auto* icon = root->find("icon"))
+    {
+        auto path = readContentPath(*icon, "'icon'");
+        if (!path)
+            return std::unexpected{ std::move(path.error()) };
+        file.icon = std::move(*path);
+    }
     if (const auto* input = root->find("input"))
     {
         auto map = readInput(*input);
@@ -274,10 +342,11 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
     }
     if (const auto* cook = root->find("cook"))
     {
-        auto include = readCook(*cook);
-        if (!include)
-            return std::unexpected{ std::move(include.error()) };
-        file.cookInclude = std::move(*include);
+        auto paths = readCook(*cook, file.icon);
+        if (!paths)
+            return std::unexpected{ std::move(paths.error()) };
+        file.cookInclude = std::move(paths->include);
+        file.cookExclude = std::move(paths->exclude);
     }
     return file;
 }

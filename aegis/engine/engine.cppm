@@ -959,7 +959,8 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 /// @brief The cook (`<Name>-Cook <pak>`, cookMain, docs/asset-system.md "Import cache and cooking"): opens the project of
 ///        'desc' on the development store with 'importer', as the editor does, but with no window, device or GPU asset
 ///        types; registers the engine's and 'game''s types; collects every scene of the project, what they reach, the
-///        engine content and the project file's cook.include (cookPak); and writes them, with the project file
+///        engine content and the project file's cook.include, without the scenes and files its cook.exclude names (cookRoots,
+///        cookPak); and writes them, with the project file
 ///        as the named blob `project.aegis` when the project has one, to the pak 'pak'. The blobs go to
 ///        `<pak>.blobs.tmp` as they are cooked, and the pak is replaced only when its bytes change (assets::PakWriter).
 ///        A model's part its sidecar lacks is recorded there (collectCookSet), so it may write into the project's sources.
@@ -967,8 +968,9 @@ auto assetSources(const AppDesc& desc) -> AssetLibrary::Sources;
 ///        file under the project's content and the engine content, which a build cooks again for (aegis_add_game). A failed
 ///        cook writes none.
 /// @return The sidecars it wrote and its warnings, for the caller to log. EngineErrorCode::ProjectFailed for a project
-///         file that cannot be read, TypesFailed if the types do not register, AssetsFailed listing every asset that
-///         failed, or if the pak or its depfile cannot be written; after a failure the message ends with the sidecars it wrote.
+///         file that cannot be read or whose cook.exclude leaves out the game's startup scene, TypesFailed if the types do
+///         not register, AssetsFailed listing every asset that failed, or if the pak or its depfile cannot be written; after
+///         a failure the message ends with the sidecars it wrote.
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
     -> std::expected<CookReport, EngineError>;
 }

@@ -42,13 +42,26 @@ public:
     [[nodiscard]] auto pak() const -> std::filesystem::path { return m_root / "Game.pak"; }
     [[nodiscard]] auto messages() const -> const std::string& { return m_messages; }
 
-    // Runs `Game-Cook <args>`, with this folder's project as the one compiled in and no importer
-    auto run(std::vector<std::string> args) -> int
+    // Writes the project file and the empty scenes 'scenes' of the project
+    void writeProject(std::string_view projectFile, std::initializer_list<std::string_view> scenes) const
+    {
+        std::ofstream{ project() / PROJECT_FILE_NAME } << projectFile;
+        for (const auto scene : scenes)
+        {
+            const auto file = paths::projectContent(project()) / scene;
+            std::filesystem::create_directories(file.parent_path());
+            std::ofstream{ file } << std::format(R"({{ "type": "Scene", "id": "{}", "version": 1, "types": {{}}, "entities": [] }})", assets::AssetId::generate().toString());
+        }
+    }
+
+    // Runs `Game-Cook <args>` of a game that starts with 'startupScene', with this folder's project as the one compiled in
+    // and no importer
+    auto run(std::vector<std::string> args, std::string_view startupScene = {}) -> int
     {
         m_messages.clear();
         args.insert(args.begin(), "Game-Cook");
         std::vector<char*> argv{ std::from_range, args | std::views::transform([](std::string& arg) { return arg.data(); }) };
-        return cookMain(GameModule{ .name = "Game", .startupScene = {} }, static_cast<int>(argv.size()), argv.data(), project(), nullptr);
+        return cookMain(GameModule{ .name = "Game", .startupScene = startupScene }, static_cast<int>(argv.size()), argv.data(), project(), nullptr);
     }
 
 private:
@@ -211,6 +224,60 @@ TEST_SUITE("engine::cookMain")
         std::filesystem::create_directories(depfileOf(folder.pak())); // A folder in the way
         CHECK(folder.run(args) == exitFailure);
         CHECK(folder.messages().contains("Failed to write the pak's depfile"));
+    }
+
+    TEST_CASE("fails when cook.exclude leaves out the startup scene and names both")
+    {
+        CookFolder folder;
+        const std::vector<std::string> args{ folder.pak().string(), "--content", folder.content().string() };
+        folder.writeProject(R"({ "cook": { "exclude": ["levels/"] } })", { "levels/first.scene", "menu.scene" });
+        for (const auto scene : { "levels/first.scene", ".\\levels\\first.scene" })
+        {
+            CAPTURE(scene);
+            CHECK(folder.run(args, scene) == exitFailure);
+            CHECK(folder.messages().contains("cook.exclude"));
+            CHECK(folder.messages().contains("'levels/first.scene'"));
+        }
+        CHECK_FALSE(std::filesystem::exists(folder.pak()));
+        CHECK_FALSE(std::filesystem::exists(depfileOf(folder.pak())));
+
+        REQUIRE_MESSAGE(folder.run(args, "menu.scene") == exitSuccess, folder.messages());
+        CHECK_FALSE(std::ranges::contains(cookedPaths(folder.pak()), "levels/first.scene"));
+
+        // Named in cook.include, it ships from the excluded folder
+        folder.writeProject(R"({ "cook": { "include": ["levels/first.scene"], "exclude": ["levels/"] } })", {});
+        REQUIRE_MESSAGE(folder.run(args, "levels/first.scene") == exitSuccess, folder.messages());
+        CHECK(std::ranges::contains(cookedPaths(folder.pak()), "levels/first.scene"));
+    }
+
+    TEST_CASE("logs a warning for an excluded scene that another scene instances, and ships the icon from an excluded folder")
+    {
+        CookFolder folder;
+        folder.writeProject(R"({ "icon": "ui/icon.template", "cook": { "exclude": ["parts/", "ui/"] } })", { "ui/debug.scene" });
+        const auto content = paths::projectContent(folder.project());
+        std::filesystem::copy_file(paths::content() / "pbr.template", content / "ui" / "icon.template");
+        std::filesystem::create_directories(content / "parts");
+        std::ofstream{ content / "parts" / "prop.scene" } << R"({ "type": "Scene", "id": "00000000000000a1", "version": 1, "types": {}, "entities": [] })";
+        std::ofstream{ content / "level.scene" } << R"({ "type": "Scene", "id": "00000000000000a2", "version": 1, "types": { "SceneInstance": 1 },
+            "entities": [ { "id": "0000000000000001", "name": "Prop", "components": { "SceneInstance": { "scene": "00000000000000a1" } } } ] })";
+
+        REQUIRE_MESSAGE(folder.run({ folder.pak().string(), "--content", folder.content().string() }) == exitSuccess, folder.messages());
+        CHECK(folder.messages().contains("'parts/prop.scene' is in cook.exclude but cooked all the same: 'level.scene' references it"));
+        auto paths = cookedPaths(folder.pak());
+        std::ranges::sort(paths);
+        CHECK(paths == std::vector<std::string>{ "level.scene", "only.template", "parts/prop.scene", "ui/icon.template" });
+    }
+
+    TEST_CASE("names a wrong path of cook.exclude once, beside those of cook.include")
+    {
+        CookFolder folder;
+        folder.writeProject(R"({ "cook": { "include": ["gone.scene"], "exclude": ["missing/"] } })", { "level.scene" });
+        CHECK(folder.run({ folder.pak().string(), "--content", folder.content().string() }) == exitFailure);
+        const auto& messages = folder.messages();
+        CAPTURE(messages);
+        CHECK(messages.contains("'gone.scene'"));
+        REQUIRE(messages.contains("'missing/'"));
+        CHECK(messages.find("'missing/'") == messages.rfind("'missing/'"));
     }
 }
 

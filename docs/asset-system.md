@@ -95,8 +95,8 @@ my_game/
   without a search, a folder can't hold two, and renaming a game doesn't rename the file. It holds
   the committed settings in sections; `config/` takes sections over only when they outgrow one file
   (per-platform overrides, files tools rewrite often), a versioned migration like any format change.
-  Today it holds the game's `name`, `version` and `icon` (a PNG in `content/`), and the `input` and
-  `physics` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
+  Today it holds the game's `name`, `version` and `icon` (a PNG in `content/`), and the `input`,
+  `physics` and `cook` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
   own yet; a project without one has the defaults. The name is the window title and the icon the
   window's icon; on Windows `aegis_add_game` also reads the file at configure time and compiles the
   icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into `<Name>` and
@@ -841,7 +841,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
   take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
-  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
+  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), leave out the scenes and
+  folders under its `cook.exclude` (`cookRoots`, #929: test and debug scenes), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
   them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
   types come from `registerEngineTypes` and the game's `registerTypes`. `--content <dir>` names the engine
@@ -852,8 +853,10 @@ slot; a **request** returns at once and the asset is **published** into its slot
   records it (`detail::recordModelParts`, which both call), before the walk takes the model's parts and packs its file, so a model
   cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
   sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
-  (hand edits, the engine content). The same project and cache give the same bytes, and a cook that changes nothing
-  leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,
+  (hand edits, the engine content). `cook.exclude` only takes away starting points: an asset it names that the game
+  still reaches is cooked, with a warning in the `CookReport`, and a file that `cook.include` names ships from an
+  excluded folder. Excluding the game's startup scene, or a path no asset of the project has, fails the cook.
+  The same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,
   `<pak>.d` (`depfileText`): `project.aegis` and every folder and file under both content folders, not only what the
   walk read, so none is missed (a glTF's `.bin`, say). A Shipping build cooks again only when one of them or the cook's
   executable changed (#923, `cmake/AegisGame.cmake`); it also lists them itself on every build, for the changes
