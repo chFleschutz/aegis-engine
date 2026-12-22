@@ -138,8 +138,8 @@ auto InputState::sourceState(const InputSource& source) const -> SourceState
 
 auto InputState::bindingValue(const AxisBinding& binding) const -> float
 {
-    return core::match(
-        binding,
+    const float value = core::match(
+        binding.source,
         [&](const AxisPair& pair) -> float {
             const float negative = sourceState(pair.negative).down ? 1.0f : 0.0f;
             const float positive = sourceState(pair.positive).down ? 1.0f : 0.0f;
@@ -153,6 +153,7 @@ auto InputState::bindingValue(const AxisBinding& binding) const -> float
                 return 0.0f;
             return std::copysign((magnitude - deadZone) / (1.0f - deadZone), value);
         });
+    return std::clamp(value * binding.scale, -1.0f, 1.0f);
 }
 
 auto InputState::applyEvent(const GamepadEvent& e) -> void

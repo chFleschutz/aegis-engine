@@ -38,7 +38,7 @@ auto makeState() -> InputState
     InputMap map;
     REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
     REQUIRE(map.addAction("Fire", { MouseButton::Left, GamepadAxis::RightTrigger }));
-    REQUIRE(map.addAxis("MoveX", { AxisPair{ Key::A, Key::D }, GamepadAxis::LeftX }));
+    REQUIRE(map.addAxis("MoveX", { { .source = AxisPair{ Key::A, Key::D } }, { .source = GamepadAxis::LeftX } }));
     InputState state;
     state.setMap(std::move(map));
     return state;
@@ -98,7 +98,7 @@ TEST_SUITE("platform::InputMap")
         CHECK(map.empty());
         CHECK(map.addAction("Jump", { Key::Space }));
         CHECK_FALSE(map.addAction("Jump", { Key::Enter }));
-        CHECK_FALSE(map.addAxis("Jump", { GamepadAxis::LeftX }));
+        CHECK_FALSE(map.addAxis("Jump", { { .source = GamepadAxis::LeftX } }));
         CHECK(map.action("Jump")->front() == InputSource{ Key::Space });
         CHECK(map.axis("Jump") == nullptr);
         CHECK(map.action("Fire") == nullptr);

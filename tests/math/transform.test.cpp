@@ -155,6 +155,41 @@ TEST_SUITE("math::viewMatrix")
         }
     }
 
+    TEST_CASE_TEMPLATE("with an up of its own matches glm's lookAtRH and its inverse", T, float, double)
+    {
+        using V3 = math::Vector<T, 3>;
+        const double tolerance = oracle::tolerance<T> * 100.0; // glm's inverse on top
+        std::mt19937 rng{ 1050 };
+        for (int sample = 0; sample < 50; ++sample)
+        {
+            CAPTURE(sample);
+            const V3 location = oracle::randomVector<V3>(rng);
+            const V3 forward = sample == 0 ? -math::world::up<T> : oracle::randomVector<V3>(rng); // Straight down once
+            V3 up = math::normalize(oracle::randomVector<V3>(rng));
+            if (math::length(math::cross(math::normalize(forward), up)) < T{ 0.1 })
+                up = math::normalize(math::cross(forward, V3{ T{ 1 }, T{ 2 }, T{ 3 } }));
+
+            const auto g = glm::lookAtRH(oracle::toGlmVec(location), oracle::toGlmVec(location + forward), oracle::toGlmVec(up));
+            oracle::checkMat(math::viewMatrix(location, forward, up), g, tolerance);
+            oracle::checkMat(math::inverseViewMatrix(location, forward, up), glm::inverse(g), tolerance);
+        }
+    }
+
+    TEST_CASE_TEMPLATE("an up along the view gives a view without NaN", T, float, double)
+    {
+        using V3 = math::Vector<T, 3>;
+        const V3 location{ T{ 3 }, T{ -4 }, T{ 2.5 } };
+        const T tolerance = T(oracle::tolerance<T> * 10.0);
+        for (const V3 forward : { math::world::up<T>, -math::world::up<T>, math::world::forward<T>, V3{ T{ 1 }, T{ 1 }, T{ 1 } } })
+        {
+            CAPTURE(forward.x);
+            CAPTURE(forward.z);
+            const auto view = math::viewMatrix(location, forward, math::normalize(forward));
+            CHECK(math::nearlyEqual(view * math::inverseViewMatrix(location, forward, math::normalize(forward)), math::Matrix<T, 4, 4>::identity(), tolerance));
+            CHECK(math::nearlyEqual(-V3{ view.row(2) }, math::normalize(forward), tolerance));
+        }
+    }
+
     TEST_CASE_TEMPLATE("the inverse view times the view is the identity", T, float, double)
     {
         using V3 = math::Vector<T, 3>;

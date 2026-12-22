@@ -975,16 +975,49 @@ struct PhysicsSystem::Impl
 
     ~Impl() { removeAll(); }
 
-    // Removes the entity's body (not its character).
+    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes, or is suddenly elsewhere
+    // or smaller.
+    void wakeBodiesIn(const JPH::AABox& bounds)
+    {
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
+        physics.GetBroadPhaseQuery().CollideAABox(bounds, found);
+        // A restored world must step like the saved one, whose broad phase holds other (wider) bounds in another order:
+        // take the bodies by their own bounds, sorted.
+        std::vector<JPH::BodyID> inBounds;
+        for (const auto id : found.mHits)
+        {
+            const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), id };
+            if (lock.Succeeded() && lock.GetBody().GetWorldSpaceBounds().Overlaps(bounds))
+                inBounds.push_back(id);
+        }
+        std::sort(inBounds.begin(), inBounds.end()); // Jolt's BodyID has no operator>, which std::ranges::sort asks for
+        physics.GetBodyInterface().ActivateBodies(inBounds.data(), static_cast<int>(inBounds.size()));
+    }
+
+    // Where bodies may rest on the body, nothing for a sensor.
+    [[nodiscard]] auto restingBounds(JPH::BodyID id) const -> std::optional<JPH::AABox>
+    {
+        const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), id };
+        if (!lock.Succeeded() || lock.GetBody().IsSensor())
+            return std::nullopt;
+        auto bounds = lock.GetBody().GetWorldSpaceBounds();
+        bounds.ExpandBy(JPH::Vec3::sReplicate(physics.GetPhysicsSettings().mSpeculativeContactDistance)); // Contacts reach this far
+        return bounds;
+    }
+
+    // Removes the entity's body (not its character) and wakes the bodies around it.
     void removeBody(entt::entity entity)
     {
         const auto found = bodies.find(entity);
         if (found == bodies.end())
             return;
+        const auto bounds = restingBounds(found->second.id);
         auto& bodyInterface = physics.GetBodyInterface();
         bodyInterface.RemoveBody(found->second.id);
         bodyInterface.DestroyBody(found->second.id);
         bodies.erase(found);
+        if (bounds)
+            wakeBodiesIn(*bounds);
         endContacts(keyOf(entity));
     }
 
@@ -1361,34 +1394,14 @@ struct PhysicsSystem::Impl
         }
     }
 
-    // Wakes the bodies that may rest on the body: Jolt leaves them asleep when it is suddenly elsewhere or smaller.
-    void wakeAround(JPH::BodyID id)
-    {
-        const auto boundsOf = [this](JPH::BodyID body) {
-            const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), body };
-            return lock.Succeeded() && !lock.GetBody().IsSensor() ? lock.GetBody().GetWorldSpaceBounds() : JPH::AABox{};
-        };
-        auto bounds = boundsOf(id);
-        if (!bounds.IsValid())
-            return;
-        bounds.ExpandBy(JPH::Vec3::sReplicate(physics.GetPhysicsSettings().mSpeculativeContactDistance)); // Contacts reach this far
-        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
-        physics.GetBroadPhaseQuery().CollideAABox(bounds, found);
-        // The broad phase of a restored world holds other bounds in another order than the saved one's: by their own
-        // bounds and sorted, both wake the same bodies alike
-        std::vector<JPH::BodyID> resting;
-        std::ranges::copy_if(found.mHits, std::back_inserter(resting), [&](JPH::BodyID body) { return boundsOf(body).Overlaps(bounds); });
-        std::ranges::sort(resting, {}, &JPH::BodyID::GetIndexAndSequenceNumber);
-        physics.GetBodyInterface().ActivateBodies(resting.data(), static_cast<int>(resting.size()));
-    }
-
     auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
     {
         if (const auto found = characters.find(entity.id()); found != characters.end())
         {
             auto& character = found->second;
             auto& virtualCharacter = *character.character;
-            wakeAround(virtualCharacter.GetInnerBodyID());
+            if (const auto bounds = restingBounds(virtualCharacter.GetInnerBodyID()))
+                wakeBodiesIn(*bounds);
             virtualCharacter.SetPosition(toJoltPosition(location));
             // The velocity it reports, but along the up axis no more than Jolt's, which the last step asked for: the
             // slope it climbed lifts it no longer. The other way round, Jolt's still falls after a landing.
@@ -1412,7 +1425,8 @@ struct PhysicsSystem::Impl
         if (found == bodies.end() || found->second.motionType == MotionType::Static)
             return false;
         auto& body = found->second;
-        wakeAround(body.id);
+        if (const auto bounds = restingBounds(body.id))
+            wakeBodiesIn(*bounds);
         // A kinematic body's rotation is its Transform's, which a script may have turned since the last step
         const auto turned = rotation                                 ? *rotation
                             : body.motionType == MotionType::Dynamic ? body.rotation
@@ -1455,7 +1469,9 @@ struct PhysicsSystem::Impl
             virtualCharacter.SetSupportingVolume(oldVolume);
             return false;
         }
-        wakeAround(virtualCharacter.GetInnerBodyID()); // While it has its old shape, which bodies may rest on
+        // While it has its old shape, which bodies may rest on
+        if (const auto bounds = restingBounds(virtualCharacter.GetInnerBodyID()))
+            wakeBodiesIn(*bounds);
         virtualCharacter.SetInnerBodyShape(*shape);
 
         character.radius = radius;

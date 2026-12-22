@@ -65,8 +65,8 @@ the UI's default font, which the engine gives at startup: a test executable with
 `aegis-test-default-font` (`tests/default_font.cpp`), which gives the content's Inter before `main`. A graph texture reads back through a pass that references it with
 `access::transferSrc` and copies it out (`ExportPass` in `checks/graph.cpp`). Compare floats with a
 helper that fails on non-finite values: NaN compares false against any tolerance, so a check of NaNs
-passes. The world is z-up, so a camera looking along z has no view matrix (`math::viewMatrix`
-asserts); look along y.
+passes. The world is z-up, so a camera looking along z needs an up of its own
+(`math::viewMatrix(location, forward, up)`; the overload without one asserts).
 
 ### Reference images
 

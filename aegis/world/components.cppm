@@ -106,9 +106,9 @@ struct Children
 ///    from the next update, and one that loses the tag gets its global transform (and its descendants') once
 ///    more from where its Transform puts it, then freezes there.
 ///  - A one-off edit of a static entity (the editor's gizmo and inspector) calls
-///    Registry::markStaticDirty(entity) after changing its Transform.
-///  - Creating or destroying entities and adding or removing MeshRenderer need nothing: the instance
-///    bridge follows them through the registry's signals.
+///    Registry::markStaticDirty(entity) after changing its Transform or its parent.
+///  - Creating or destroying entities and adding or removing MeshRenderer need nothing: the registry marks a new
+///    entity, so the next update places it, and the instance bridge follows the rest through the registry's signals.
 /// The tag does not pass down the hierarchy: tag each entity that moves on its own (descendants
 /// of a moving entity follow it only if they are tagged too).
 struct DynamicTag
@@ -123,7 +123,7 @@ struct PendingInstance
 {
 };
 
-/// @brief Marks a static entity whose global transform must be recomputed (Registry::markStaticDirty).
+/// @brief Marks an entity whose global transform must be recomputed (Registry::markStaticDirty), a new one too.
 ///        The TransformSystem recomputes it with its descendants and removes the tag.
 struct StaticDirtyTag
 {

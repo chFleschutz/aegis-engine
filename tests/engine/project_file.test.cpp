@@ -59,6 +59,37 @@ public:
 };
 }
 
+TEST_SUITE("engine::contentPath")
+{
+    TEST_CASE("spells a path as the asset database does and keeps a folder's slash")
+    {
+        const auto cases = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "levels/bonus.scene", "levels/bonus.scene" },
+            { "levels\\bonus.scene", "levels/bonus.scene" },
+            { "./levels/", "levels/" },
+            { ".\\levels\\", "levels/" },
+            { "././levels//bonus///a.scene", "levels/bonus/a.scene" },
+            { "levels/./a.scene", "levels/a.scene" },
+            { "levels//", "levels/" },
+            { "levels/..a/b..", "levels/..a/b.." },
+        });
+        for (const auto& [path, expected] : cases)
+        {
+            CAPTURE(path);
+            CHECK(contentPath(path) == std::string{ expected });
+        }
+    }
+
+    TEST_CASE("is none for a path that names nothing inside the content")
+    {
+        for (const auto path : { "", ".", "./", "/", "/levels/a.scene", "\\levels", "//server/a", "C:/levels/a.scene", "C:a.scene", "..", "../a.scene", "levels/../../a.scene", "levels\\..\\a.scene" })
+        {
+            CAPTURE(path);
+            CHECK_FALSE(contentPath(path).has_value());
+        }
+    }
+}
+
 TEST_SUITE("engine::parseProjectFile")
 {
     TEST_CASE("reads the input actions, axes and dead zone")
@@ -74,11 +105,26 @@ TEST_SUITE("engine::parseProjectFile")
         const auto* axis = map.axis("MoveX");
         REQUIRE(axis != nullptr);
         REQUIRE(axis->size() == 2);
-        const auto& pair = std::get<AxisPair>((*axis)[0]);
+        const auto& pair = std::get<AxisPair>((*axis)[0].source);
         CHECK(pair.negative == InputSource{ Key::A });
         CHECK(pair.positive == InputSource{ Key::D });
-        CHECK(std::get<GamepadAxis>((*axis)[1]) == GamepadAxis::LeftX);
+        CHECK((*axis)[0].scale == 1.0f);
+        CHECK(std::get<GamepadAxis>((*axis)[1].source) == GamepadAxis::LeftX);
+        CHECK((*axis)[1].scale == 1.0f);
         CHECK(map.deadZone() == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("reads the scale of an axis binding, of a gamepad axis and of a pair")
+    {
+        const auto file = parseProjectFile(R"({ "input": { "axes": { "MoveY": [ { "axis": "GamepadLeftY", "scale": -1 }, { "negative": "S", "positive": "W", "scale": 0.5 } ] } } })");
+        REQUIRE(file.has_value());
+        const auto* axis = file->input.axis("MoveY");
+        REQUIRE(axis != nullptr);
+        REQUIRE(axis->size() == 2);
+        CHECK(std::get<GamepadAxis>((*axis)[0].source) == GamepadAxis::LeftY);
+        CHECK((*axis)[0].scale == -1.0f);
+        CHECK(std::holds_alternative<AxisPair>((*axis)[1].source));
+        CHECK((*axis)[1].scale == 0.5f);
     }
 
     TEST_CASE("every key is optional")
@@ -94,6 +140,7 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(file->version.empty());
             CHECK(file->icon.empty());
             CHECK(file->cookInclude.empty());
+            CHECK(file->cookExclude.empty());
         }
     }
 
@@ -114,6 +161,28 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(error.code == serialize::ErrorCode::InvalidData);
             CHECK(error.message.contains(std::format("'{}'", key)));
             CHECK(error.message.contains("a string"));
+            CHECK(error.line == 2);
+        }
+    }
+
+    TEST_CASE("normalises the paths of the icon, cook.include and cook.exclude")
+    {
+        const auto file = parseProjectFile(R"({ "icon": ".\\ui\\icon.png",
+            "cook": { "include": ["./dialogue//", "levels\\bonus.scene"], "exclude": [".\\levels\\test\\", "levels//draft.scene"] } })");
+        REQUIRE(file.has_value());
+        CHECK(file->icon == "ui/icon.png");
+        CHECK(file->cookInclude == std::vector<std::string>{ "dialogue/", "levels/bonus.scene" });
+        CHECK(file->cookExclude == std::vector<std::string>{ "levels/test/", "levels/draft.scene" });
+    }
+
+    TEST_CASE("rejects an icon outside the content with its line")
+    {
+        for (const std::string_view path : { "../icon.png", "/ui/icon.png", "C:/icon.png", "./" })
+        {
+            CAPTURE(path);
+            const auto error = parseError(std::format("{{\n  \"icon\": \"{}\" }}", path));
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(std::format("'icon': '{}'", path)));
             CHECK(error.line == 2);
         }
     }
@@ -144,7 +213,7 @@ TEST_SUITE("engine::parseProjectFile")
     {
         CHECK(parseError(R"({ "inptu": {} })").message.contains("'inptu'"));
         CHECK(parseError(R"({ "input": { "action": {} } })").message.contains("'action'"));
-        CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "scale": 2 } ] } } })").message.contains("'scale'"));
+        CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "invert": true } ] } } })").message.contains("'invert'"));
     }
 
     TEST_CASE("rejects a name taken twice")
@@ -163,6 +232,19 @@ TEST_SUITE("engine::parseProjectFile")
         CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "negative": "A" } ] } } })").message.contains("not both"));
         CHECK(parseError(R"({ "input": { "axes": { "X": [ "GamepadLeftX" ] } } })").message.contains("an object"));
         CHECK(parseError(R"({ "input": { "axes": { "X": [ { "negative": "GamepadLeftX", "positive": "D" } ] } } })").message.contains("not in a pair"));
+    }
+
+    TEST_CASE("rejects an axis scale that is 0, not finite or not a number, with its line")
+    {
+        // The last two are numbers a float can't hold: one is infinite in it, the other 0
+        for (const std::string_view scale : { "0", "-0.0", "\"2\"", "true", "null", "1e39", "1e-60" })
+        {
+            CAPTURE(scale);
+            const auto error = parseError(std::format("{{ \"input\": {{ \"axes\": {{ \"X\": [\n  {{ \"axis\": \"GamepadLeftX\",\n    \"scale\": {} }} ] }} }} }}", scale));
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains("'scale'"));
+            CHECK(error.line == 3);
+        }
     }
 
     TEST_CASE("rejects values of the wrong kind")
@@ -249,6 +331,13 @@ TEST_SUITE("engine::parseProjectFile")
             { "{ \"cook\": {\n  \"include\": \"ui/\" } }", "an array" },
             { "{ \"cook\": { \"include\": [\n  3] } }", "a string" },
             { "{ \"cook\": { \"include\": [\n  \"\"] } }", "needs a path" },
+            { "{ \"cook\": { \"include\": [\n  \"../a.scene\"] } }", "'../a.scene' is no path inside" },
+            { "{ \"cook\": { \"include\": [\n  \"C:/a.scene\"] } }", "'C:/a.scene' is no path inside" },
+            { "{ \"cook\": {\n  \"exclude\": \"ui/\" } }", "an array" },
+            { "{ \"cook\": { \"exclude\": [\n  3] } }", "a string" },
+            { "{ \"cook\": { \"exclude\": [\n  \"\"] } }", "needs a path" },
+            { "{ \"cook\": { \"exclude\": [\n  \"levels/../../a.scene\"] } }", "a path in 'exclude': 'levels/../../a.scene' is no path inside" },
+            { "{ \"cook\": { \"exclude\": [\n  \"/a.scene\"] } }", "'/a.scene' is no path inside" },
         });
         for (const auto& [text, message] : cases)
         {
@@ -258,6 +347,26 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(error.message.contains(message));
             CHECK(error.line == 2);
         }
+    }
+
+    TEST_CASE("rejects a path the cook is to take and to leave out with its line in cook.exclude")
+    {
+        // Each case's fault is on its second line, however the two spell the path.
+        const auto cases = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "{ \"cook\": { \"include\": [\"a.scene\", \"b.scene\"], \"exclude\": [\"c.scene\",\n  \"b.scene\"] } }", "'b.scene' is in both" },
+            { "{ \"cook\": { \"exclude\": [\n  \".\\\\levels\"], \"include\": [\"levels/\"] } }", "'levels' is in both" },
+            { "{ \"icon\": \"ui/icon.png\", \"cook\": { \"exclude\": [\n  \"./ui/icon.png\"] } }", "the icon 'ui/icon.png'" },
+        });
+        for (const auto& [text, message] : cases)
+        {
+            CAPTURE(text);
+            const auto error = parseError(text);
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(message));
+            CHECK(error.line == 2);
+        }
+        // A file in an excluded folder is no such path
+        CHECK(parseProjectFile(R"({ "icon": "ui/icon.png", "cook": { "include": ["levels/bonus.scene"], "exclude": ["levels/", "ui/"] } })").has_value());
     }
 
     TEST_CASE("rejects a malformed physics section with its line")

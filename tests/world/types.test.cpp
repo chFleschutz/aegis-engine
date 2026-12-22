@@ -257,6 +257,7 @@ TEST_SUITE("world::ComponentStorage")
         REQUIRE(aegis::world::registerComponents(types).has_value());
         Registry registry;
         auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto& storage = storageOf(types, "Transform");
 
         const auto before = registry.staticVersion();
@@ -272,6 +273,7 @@ TEST_SUITE("world::ComponentStorage")
         REQUIRE(aegis::world::registerComponents(types).has_value());
         Registry registry;
         auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         registry.add<aegis::DynamicTag>(entity);
 
         const auto before = registry.staticVersion();
@@ -286,6 +288,7 @@ TEST_SUITE("world::ComponentStorage")
         REQUIRE(aegis::world::registerComponents(types).has_value());
         Registry registry;
         auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         registry.add<aegis::MeshRenderer>(entity);
 
         const auto before = registry.staticVersion();
@@ -303,6 +306,7 @@ TEST_SUITE("world::ComponentStorage")
         REQUIRE(aegis::world::registerComponents(types).has_value());
         Registry registry;
         auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         registry.add<aegis::PointLight>(entity);
 
         const auto before = registry.staticVersion();

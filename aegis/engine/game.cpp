@@ -20,4 +20,10 @@ auto runGame(const GameModule& game, int argc, char** argv, const std::filesyste
 #endif
     return launchGame(game, argc, argv, configuredProject, importer, { .overview = std::format("Runs {}.", game.name), .pak = !shipped, .shipped = shipped });
 }
+
+auto runCook(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int
+{
+    return cookMain(game, argc, argv, configuredProject, importer);
+}
 }

@@ -1,12 +1,13 @@
 // The engine's launcher: the only main(), compiled into each game's executables by aegis_add_game. The
 // runtime flavor (<Game>) runs the game in the engine's GameShell (runGame); the editor flavor (<Game>-Editor,
-// AEGIS_LAUNCH_EDITOR) installs the editor's shell instead, which edits the game's scenes (editor::runGame). Both pass
-// the importers (aegis.assets.importers) to the development store, except the runtime flavor of a Shipping build
+// AEGIS_LAUNCH_EDITOR) installs the editor's shell instead, which edits the game's scenes (editor::runGame); the cook
+// flavor (<Game>-Cook, AEGIS_LAUNCH_COOK) writes the game's pak and exits (runCook). All pass the importers
+// (aegis.assets.importers) to the development store, except the runtime flavor of a Shipping build
 // (AEGIS_SHIPPING), which runs on its pak and links no importer. It imports only aegis.game (and aegis.editor.launch)
 // besides, which name neither the device nor the frame graph, so an edit to the render modules doesn't rebuild it.
 // AEGIS_GAME_PROJECT_DIR is the game's project folder at configure time, defined in every build but the runtime flavor of a Shipping build.
 
-#if defined(AEGIS_LAUNCH_EDITOR) || !defined(AEGIS_SHIPPING)
+#if defined(AEGIS_LAUNCH_EDITOR) || defined(AEGIS_LAUNCH_COOK) || !defined(AEGIS_SHIPPING)
 #define AEGIS_LAUNCH_IMPORTS
 #endif
 
@@ -50,6 +51,8 @@ auto main(int argc, char** argv) -> int
 {
 #ifdef AEGIS_LAUNCH_EDITOR
     return aegis::editor::runGame(aegis::launch::gameModule(), argc, argv, configuredProject(), importer());
+#elifdef AEGIS_LAUNCH_COOK
+    return aegis::runCook(aegis::launch::gameModule(), argc, argv, configuredProject(), importer());
 #else
     return aegis::runGame(aegis::launch::gameModule(), argc, argv, configuredProject(), importer());
 #endif

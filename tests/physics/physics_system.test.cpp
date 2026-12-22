@@ -238,6 +238,55 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK(fixture.system().bodyCount() == 1);
     }
 
+    TEST_CASE("a body asleep on one that goes falls")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto shelf = fixture.addBox({ 0.0f, 0.0f, 2.0f }, { 1.0f, 1.0f, 0.1f }, std::nullopt);
+        const auto lower = fixture.addBox({ 0.0f, 0.0f, 2.6f }, math::Float3{ 0.5f }, RigidBody{});
+        const auto upper = fixture.addBox({ 0.0f, 0.0f, 3.6f }, math::Float3{ 0.5f }, RigidBody{});
+        const auto elsewhere = fixture.addBox({ 5.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(300); // Five seconds: all of them sleep
+        const auto rested = fixture.location(elsewhere);
+        REQUIRE(fixture.location(lower).z > 2.5f);
+        REQUIRE(fixture.location(upper).z > 3.5f);
+
+        SUBCASE("when the entity below is destroyed")
+        {
+            fixture.registry().destroy(shelf);
+        }
+        SUBCASE("when the entity below loses its Collider")
+        {
+            fixture.registry().remove<Collider>(shelf);
+        }
+        SUBCASE("when the entity below gets a smaller Collider")
+        {
+            fixture.registry().remove<Collider>(shelf);
+            fixture.registry().add<Collider>(shelf, Collider{ .shape = BoxShape{ .halfExtents = math::Float3{ 0.01f } } });
+            fixture.registry().get<Transform>(shelf).location.y = 9.0f;
+        }
+        fixture.run(120);
+        CHECK(fixture.location(lower).z < 1.0f);
+        CHECK(fixture.location(upper).z < 2.0f);
+        CHECK(fixture.location(elsewhere) == rested);
+    }
+
+    TEST_CASE("a body asleep on a dynamic one that goes falls onto what is below")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto lower = fixture.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        const auto upper = fixture.addBox({ 0.0f, 0.0f, 1.5f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(300);
+        REQUIRE(fixture.location(upper).z > 1.4f);
+
+        fixture.registry().destroy(lower);
+        fixture.run(120);
+        CHECK(fixture.location(upper).z == doctest::Approx(0.5f).epsilon(0.01f));
+    }
+
     TEST_CASE("scales the shape by the entity's global scale")
     {
         Fixture fixture;
