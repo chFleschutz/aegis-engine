@@ -231,7 +231,7 @@ void saveAndRestore(world::World& from, world::World& to, std::span<const assets
     REQUIRE(animation::registerComponents(types).has_value());
     auto saveGame = serialize::snapshot(from, types);
     REQUIRE(saveGame.has_value());
-    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame), types);
+    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame).value(), types);
     REQUIRE(parsed.has_value());
 
     const auto resolve = [](auto& ref, const auto& loaded) {

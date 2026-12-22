@@ -91,3 +91,18 @@ if(WIN32 AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 endif()
 set(CMAKE_MAP_IMPORTED_CONFIG_SHIPPING Release)
 add_compile_definitions($<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+
+# UTF-8 is the code page of every Windows executable, through a manifest the linker embeds. Without it
+# std::filesystem::path::string() gives text in the system's ANSI code page and throws for a character it lacks, and
+# std::getenv and main's arguments lose such characters. Windows before 10 1903 ignores the manifest.
+# aegis_add_game reads the property, for a project that adds the engine without this include. Clang's GNU-style driver
+# only: with cl, CMake's own manifest step rejects these options in an incremental link, so windows-msvc-*, which
+# doesn't build yet, needs the manifest as a source of each executable (tests/paths/path_text.test.cpp fails until then).
+if(WIN32 AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(aegis_utf8_link_options
+        "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_LIST_DIR}/AegisUtf8.manifest>"
+    )
+    set_property(GLOBAL PROPERTY AEGIS_UTF8_LINK_OPTIONS "${aegis_utf8_link_options}")
+    add_link_options("${aegis_utf8_link_options}")
+    unset(aegis_utf8_link_options)
+endif()

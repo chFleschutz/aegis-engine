@@ -1085,7 +1085,7 @@ auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> st
     return readScene(*root, types, false);
 }
 
-auto writeScene(const Scene& scene) -> std::string
+auto writeScene(const Scene& scene) -> std::expected<std::string, Error>
 {
     return writeJson(sceneNode(scene));
 }
@@ -1138,7 +1138,7 @@ auto writeSubtrees(std::span<const Scene> subtrees) -> std::string
     Node& list = root.add("subtrees", Node::makeArray());
     for (const Scene& subtree : subtrees)
         list.push(sceneNode(subtree));
-    return writeJson(root);
+    return detail::uncheckedJson(root);
 }
 
 auto saveScene(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id) -> std::expected<Scene, Error>

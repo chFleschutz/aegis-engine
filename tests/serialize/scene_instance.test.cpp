@@ -158,7 +158,7 @@ auto roundTrip(Registry& registry, const TypeRegistry& types, std::uint64_t id) 
 {
     auto saved = aegis::serialize::saveScene(registry, types, id);
     REQUIRE(saved.has_value());
-    auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved), types);
+    auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved).value(), types);
     REQUIRE(read.has_value());
     return std::move(*read);
 }
@@ -596,7 +596,7 @@ TEST_SUITE("serialize::pending scene instances")
 
         auto saved = aegis::serialize::saveScene(registry, types, levelId);
         REQUIRE(saved.has_value());
-        CHECK(aegis::serialize::writeScene(*saved).contains(R"("scene": null)"));
+        CHECK(aegis::serialize::writeScene(*saved).value().contains(R"("scene": null)"));
     }
 
     TEST_CASE("entities that cannot be created leave their holder empty, with a warning")

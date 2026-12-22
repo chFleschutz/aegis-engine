@@ -51,5 +51,5 @@ struct MaterialFile
 [[nodiscard]] auto parseMaterial(std::string_view text) -> std::expected<MaterialFile, Error>;
 
 // The material file of `material`, parameters sorted by name: the same input gives the same bytes.
-[[nodiscard]] auto writeMaterial(const MaterialFile& material) -> std::string;
+[[nodiscard]] auto writeMaterial(const MaterialFile& material) -> std::expected<std::string, Error>;
 }

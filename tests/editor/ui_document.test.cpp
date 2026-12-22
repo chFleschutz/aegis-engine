@@ -175,7 +175,7 @@ TEST_SUITE("editor::EditedUiDocument")
         REQUIRE(tree.has_value());
         const auto saved = aegis::serialize::saveUiDocument(*tree, types, hud);
         REQUIRE(saved.has_value());
-        const std::string written = aegis::serialize::writeUiDocument(*saved);
+        const std::string written = aegis::serialize::writeUiDocument(*saved).value();
 
         auto document = EditedUiDocument::create(hud, "hud.ui", parse(written, types), types);
         REQUIRE(document.has_value());
@@ -534,7 +534,7 @@ TEST_SUITE("editor::EditedUiDocument publishing")
         f.perform(textEdit("0", "10"));
         const auto captured = f.document().capture(f.types);
         REQUIRE(captured.has_value());
-        CHECK(f.document().text(f.types) == aegis::serialize::writeUiDocument(**captured));
+        CHECK(f.document().text(f.types) == aegis::serialize::writeUiDocument(**captured).value());
         CHECK((*captured)->id == hud);
     }
 

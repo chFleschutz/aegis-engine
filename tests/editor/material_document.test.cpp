@@ -121,7 +121,7 @@ TEST_SUITE("editor::MaterialDocument")
     {
         MaterialDocument document{ brick, "brick.material", brickFile() };
         document.setParameter("albedoMap", Node::makeString("08e3f5b6a1c47d29"));
-        const auto written = aegis::serialize::parseMaterial(aegis::serialize::writeMaterial(document.file()));
+        const auto written = aegis::serialize::parseMaterial(aegis::serialize::writeMaterial(document.file()).value());
         REQUIRE(written.has_value());
         CHECK(written->id == brick);
         CHECK(written->templateId == templateId);
@@ -158,7 +158,7 @@ TEST_SUITE("editor::MaterialDocument modes")
     {
         MaterialDocument document{ brick, "brick.material", brickFile() };
         document.setModes(AlphaMode::Mask, CullMode::None);
-        const std::string text = aegis::serialize::writeMaterial(document.file());
+        const std::string text = aegis::serialize::writeMaterial(document.file()).value();
         CHECK(text.find(R"("alphaMode": "mask")") != std::string::npos);
         CHECK(text.find(R"("cullMode": "none")") != std::string::npos);
         const auto written = aegis::serialize::parseMaterial(text);

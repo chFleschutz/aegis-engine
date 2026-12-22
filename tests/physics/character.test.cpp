@@ -83,7 +83,7 @@ void saveAndRestore(world::World& from, world::World& to)
     REQUIRE(physics::registerComponents(types).has_value());
     auto saveGame = serialize::snapshot(from, types);
     REQUIRE(saveGame.has_value());
-    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame), types);
+    auto parsed = serialize::parseSaveGame(serialize::writeSaveGame(*saveGame).value(), types);
     REQUIRE(parsed.has_value());
     REQUIRE(serialize::restore(to, types, *parsed).has_value());
 }

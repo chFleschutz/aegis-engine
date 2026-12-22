@@ -60,7 +60,7 @@ struct ThemeFile
 [[nodiscard]] auto parseTheme(std::string_view text) -> std::expected<ThemeFile, Error>;
 
 // The file of `theme`: the same input gives the same bytes.
-[[nodiscard]] auto writeTheme(const ThemeFile& theme) -> std::string;
+[[nodiscard]] auto writeTheme(const ThemeFile& theme) -> std::expected<std::string, Error>;
 }
 
 // The states of one theme entry, as other formats hold them too (a control's theme overrides in a UI document).

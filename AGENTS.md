@@ -152,6 +152,9 @@ missing transitive link that Windows hides. `tools/check-imports-linked.py` chec
 Windows (Clang + MSVC STL) and Linux (Clang + **libstdc++ 15**; Ubuntu 24.04's 14.2 fails on the
 modules) must both build; CI proves the Linux build on every PR.
 - **Paths are case-sensitive on Linux**: asset paths must match the file names exactly.
+- **Text is UTF-8, paths included**: `path::string()` and `path(std::string)` convert through the
+  process's code page, which `cmake/AegisUtf8.manifest`, linked into every Windows executable
+  (`cmake/AegisBuildTypes.cmake`), makes UTF-8.
 - **Platform headers stay behind a guard.** Windowing and input go through `aegis.platform` (GLFW);
   the only Win32 code is `aegis-test`'s synthetic-input check and the job workers' thread priority
   (`aegis/core/job_system.cpp` and its test, with a POSIX `#else`), behind `#ifdef _WIN32`.

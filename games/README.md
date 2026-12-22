@@ -142,7 +142,8 @@ aegis_add_game(MyGame SOURCES game.cpp PROJECT project)
 ```
 
 The include gives the project's own targets the engine's four build types (Debug, Development,
-Release and Shipping, and no other; a multi-config generator offers no Shipping), their flags and its C++ runtime; without it a Windows Shipping
+Release and Shipping, and no other; a multi-config generator offers no Shipping), their flags, its C++ runtime and, on
+Windows, the manifest that makes UTF-8 the code page of its executables; without it a Windows Shipping
 link fails with LNK2038 ("mismatch detected for 'RuntimeLibrary'"), since Shipping links the runtime
 statically and CMake's default is the DLL. What the game's targets need beyond that comes with
 `aegis_add_game` and `Aegis::Engine` (C++23, module scanning, the std module's warning options), so

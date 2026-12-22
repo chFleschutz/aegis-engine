@@ -107,7 +107,7 @@ TEST_SUITE("serialize::theme")
     {
         auto file = parse(fullTheme);
         REQUIRE(file.has_value());
-        CHECK(writeTheme(*file) == fullTheme);
+        CHECK(writeTheme(*file).value() == fullTheme);
     }
 
     TEST_CASE("reads every kind of property")
@@ -149,10 +149,10 @@ TEST_SUITE("serialize::theme")
         // The default theme's font is the engine's, with no asset ID: written as null and read back as none
         for (auto& [name, entry] : file.theme.entries)
             entry.properties[ui::ControlState::Normal].font.reset();
-        auto read = parse(writeTheme(file));
+        auto read = parse(writeTheme(file).value());
         REQUIRE(read.has_value());
         CHECK(read->theme == file.theme);
-        CHECK(writeTheme(*read) == writeTheme(file));
+        CHECK(writeTheme(*read).value() == writeTheme(file).value());
     }
 
     TEST_CASE("fills members a style box leaves out with their defaults")

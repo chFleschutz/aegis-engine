@@ -163,7 +163,7 @@ TEST_SUITE("serialize::ui_document")
         const std::string text = golden();
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
     }
 
     TEST_CASE("instantiates a document into a control tree")
@@ -215,7 +215,7 @@ TEST_SUITE("serialize::ui_document")
         REQUIRE(tree.has_value());
         auto saved = aegis::serialize::saveUiDocument(*tree, types, document->id);
         REQUIRE(saved.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*saved) == text);
+        CHECK(aegis::serialize::writeUiDocument(*saved).value() == text);
     }
 
     TEST_CASE("saves a tree built in code and reads it back")
@@ -236,7 +236,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("types": {
     "Button": 1,
     "HealthBar": 1,
@@ -279,7 +279,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xbb);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("horizontalScrollMode": "Disabled")"));
         CHECK(text.contains(R"("verticalScrollMode": "ShowAlways")"));
         CHECK(text.contains(R"("followFocus": false)"));
@@ -288,7 +288,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
         auto loaded = aegis::serialize::instantiate(*document, types);
         REQUIRE(loaded.has_value());
         auto* loadedScroll = loaded->find<aegis::ui::ScrollContainer>("List");
@@ -324,13 +324,13 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xcc);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("type": "Popup")"));
         CHECK_FALSE(text.contains("open"));
 
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
         auto loaded = aegis::serialize::instantiate(*document, types);
         REQUIRE(loaded.has_value());
         auto* loadedPopup = loaded->find<aegis::ui::Popup>("Choices");
@@ -367,7 +367,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xee);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("actionMode": "Press")"));
         CHECK(text.contains(R"("actionMode": "Release")"));
         CHECK(text.contains(R"("items": "Low\nMedium\nHigh")"));
@@ -379,7 +379,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
         auto loaded = aegis::serialize::instantiate(*document, types);
         REQUIRE(loaded.has_value());
         auto* loadedPlay = loaded->find<aegis::ui::Button>("Play");
@@ -412,7 +412,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xef);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("type": "LineEdit")"));
         CHECK(text.contains(R"("placeholder": "Your name")"));
         CHECK(text.contains(R"("maxLength": 12)"));
@@ -421,7 +421,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
         auto loaded = aegis::serialize::instantiate(*document, types);
         REQUIRE(loaded.has_value());
         auto* loadedName = loaded->find<aegis::ui::LineEdit>("Name");
@@ -468,7 +468,7 @@ TEST_SUITE("serialize::ui_document")
 
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xdd);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK(text.contains(R"("name": "Child")"));
         CHECK_FALSE(text.contains("Part"));
         auto subtree = aegis::serialize::saveControl(owner, types);
@@ -497,7 +497,7 @@ TEST_SUITE("serialize::ui_document subtrees")
     auto subtreeText(const aegis::serialize::UiControl& control) -> std::string
     {
         aegis::serialize::UiControl root = control;
-        return aegis::serialize::writeUiDocument(UiDocument{ .id = 0xaa, .root = std::move(root) });
+        return aegis::serialize::writeUiDocument(UiDocument{ .id = 0xaa, .root = std::move(root) }).value();
     }
 
     // saveControl, then instantiateControl, then saveControl again: both saves give the same file
@@ -598,7 +598,7 @@ TEST_SUITE("serialize::ui_document theme overrides")
         const std::string text = golden("themed.ui");
         auto document = parse(text, types);
         REQUIRE(document.has_value());
-        CHECK(aegis::serialize::writeUiDocument(*document) == text);
+        CHECK(aegis::serialize::writeUiDocument(*document).value() == text);
 
         auto tree = aegis::serialize::instantiate(*document, types);
         REQUIRE(tree.has_value());
@@ -617,7 +617,7 @@ TEST_SUITE("serialize::ui_document theme overrides")
         auto saved = aegis::serialize::saveUiDocument(themedTree(), types, 0xaa);
         REQUIRE(saved.has_value());
         CHECK(saved->root.children.at(0).children.at(0).themeOverrides == titleOverrides());
-        CHECK(aegis::serialize::writeUiDocument(*saved) == golden("themed.ui"));
+        CHECK(aegis::serialize::writeUiDocument(*saved).value() == golden("themed.ui"));
     }
 
     TEST_CASE("writes no theme overrides for a tree without them")
@@ -628,7 +628,7 @@ TEST_SUITE("serialize::ui_document theme overrides")
         tree.find("Bar/Title")->themeOverrides() = {};
         auto saved = aegis::serialize::saveUiDocument(tree, types, 0xaa);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeUiDocument(*saved);
+        const std::string text = aegis::serialize::writeUiDocument(*saved).value();
         CHECK_FALSE(text.contains("themeOverrides"));
 
         // The same bytes as the file with the overrides taken out
@@ -670,7 +670,7 @@ TEST_SUITE("serialize::ui_document versions")
         REQUIRE(loaded != nullptr);
         CHECK(loaded->fraction == 0.25f);
 
-        const std::string saved = aegis::serialize::writeUiDocument(*document);
+        const std::string saved = aegis::serialize::writeUiDocument(*document).value();
         CHECK(saved.contains(R"("HealthBar": 2)"));
         CHECK(saved.contains(R"("fraction": 0.25)"));
         CHECK_FALSE(saved.contains("percent"));
@@ -692,7 +692,7 @@ TEST_SUITE("serialize::ui_document versions")
         REQUIRE(loaded != nullptr);
         CHECK(loaded->fraction == 0.5f);
 
-        const std::string saved = aegis::serialize::writeUiDocument(*document);
+        const std::string saved = aegis::serialize::writeUiDocument(*document).value();
         CHECK(saved.contains(R"("type": "HealthBar")"));
         CHECK(saved.contains(R"("fraction": 0.5)"));
         CHECK_FALSE(saved.contains("LifeBar"));

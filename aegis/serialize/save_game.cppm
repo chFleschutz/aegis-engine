@@ -77,7 +77,7 @@ struct SaveGame
 [[nodiscard]] auto parseSaveGame(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<SaveGame, Error>;
 
 // The save game file of `saveGame`: the same input gives the same bytes.
-[[nodiscard]] auto writeSaveGame(const SaveGame& saveGame) -> std::string;
+[[nodiscard]] auto writeSaveGame(const SaveGame& saveGame) -> std::expected<std::string, Error>;
 
 // Captures the whole world: has its systems write their live state into state fields (World::snapshotSystems), then
 // takes every entity (the members of scene instances included) with its registered components and scripts, state

@@ -15,7 +15,16 @@ export namespace aegis::serialize
 //  - two-space indentation, one object member per line, members in node order;
 //  - an array of numbers, strings, booleans and nulls on one line ("[1, 2, 3]"), any other array one element
 //    per line; empty objects and arrays as {} and [];
-//  - numbers as their node text, strings escaped by the JSON rules;
+//  - numbers as their node text, strings escaped by the JSON rules, control characters included;
 //  - a final newline. No comments, no trailing commas.
-[[nodiscard]] auto writeJson(const reflect::Node& node) -> std::string;
+// Fails with ErrorCode::InvalidValue for a key or string that is not UTF-8, which parseJson would refuse. So do the
+// writers of the file formats (writeScene, writeMaterial, ...).
+[[nodiscard]] auto writeJson(const reflect::Node& node) -> std::expected<std::string, Error>;
+}
+
+// Module-internal.
+namespace aegis::serialize::detail
+{
+// The text writeJson gives, without its UTF-8 check: for text that replaces no file (writeSubtrees).
+[[nodiscard]] auto uncheckedJson(const reflect::Node& node) -> std::string;
 }

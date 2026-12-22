@@ -16,12 +16,20 @@ struct Instantiated
     std::string text;
 };
 
+auto documentText(const serialize::UiDocument& document) -> std::expected<std::string, Error>
+{
+    auto text = serialize::writeUiDocument(document);
+    if (!text)
+        return makeError(text.error(), "cannot write the UI document");
+    return std::move(*text);
+}
+
 auto canonicalText(const ui::ControlTree& tree, const reflect::TypeRegistry& types, std::uint64_t asset) -> std::expected<std::string, Error>
 {
     auto saved = serialize::saveUiDocument(tree, types, asset);
     if (!saved)
         return makeError(saved.error(), "cannot capture the UI document");
-    return serialize::writeUiDocument(*saved);
+    return documentText(*saved);
 }
 
 auto instantiateDocument(const serialize::UiDocument& document, const reflect::TypeRegistry& types, std::uint64_t asset) -> std::expected<Instantiated, Error>
@@ -85,7 +93,10 @@ auto EditedUiDocument::text(const reflect::TypeRegistry& types) const -> std::ex
         const auto captured = capture(types);
         if (!captured)
             return std::unexpected{ captured.error() };
-        m_text = serialize::writeUiDocument(**captured);
+        auto written = documentText(**captured);
+        if (!written)
+            return std::unexpected{ written.error() };
+        m_text = std::move(*written);
     }
     return *m_text;
 }
