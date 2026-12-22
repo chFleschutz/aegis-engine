@@ -105,6 +105,19 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
+// Why 'scene' can't replace a world's entities: an ID 'store' has no scene file or model file under. What
+// AssetLibrary::instantiateScene finds too, but only once the world is empty.
+auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> std::expected<void, std::string>
+{
+    const auto* entry = store.find(scene);
+    if (!entry)
+        return std::unexpected{ std::format("no asset has the ID {}", scene) };
+    const bool model = entry->key.empty() && assets::importerFor(entry->path) == "model";
+    if (!model && entry->type != serialize::Scene::assetType)
+        return std::unexpected{ std::format("{} ('{}') is not a scene or model file", scene, entry->path) };
+    return {};
+}
+
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
 auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
@@ -163,6 +176,11 @@ auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> 
 auto GameShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
 {
     return rejectShellOptions(engine.desc().shellOptions);
+}
+
+void Shell::onQuitRequested(FrameContext& frame, world::World& /*world*/)
+{
+    frame.engine.quit();
 }
 
 void GameShell::onFrame(FrameContext& frame)
@@ -389,12 +407,19 @@ auto FrameContext::instances(const world::World& world) const -> const render_pa
 
 auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError>
 {
-    resetWorld();
-    auto created = m_assets->instantiateScene(world(), m_types, scene);
+    return loadScene(world(), scene);
+}
+
+auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>
+{
+    assert(m_worlds.contains(world) && "Engine::loadScene: not one of the engine's worlds");
+    resetWorld(world);
+    auto created = m_assets->instantiateScene(world, m_types, scene);
     // After the new scene's requests: the assets it shares with the old one stay loaded
     m_assets->collect();
     if (!created)
         return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
+    m_sceneChanges.setScene(world, scene);
     return {};
 }
 
@@ -457,6 +482,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
         return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
 
     m_worlds.reset(world);
+    m_sceneChanges.forget(world); // After the scripts' onDestroy: a scene asked for there must not replace the restored world
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
@@ -466,6 +492,42 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!restored)
         return failed(serialize::describe(restored.error()));
     return {};
+}
+
+auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
+{
+    auto quitting = m_sceneChanges.takeQuits();
+    for (auto* asked : quitting)
+    {
+        // An earlier world's quit may have destroyed this one
+        if (m_worlds.contains(*asked))
+            m_shell->onQuitRequested(frame, *asked);
+    }
+    return quitting;
+}
+
+void Engine::runSceneRequests(std::span<world::World* const> quitting)
+{
+    for (const auto& [world, scene] : m_sceneChanges.takeSceneRequests())
+    {
+        // Both refusals come before the world is touched
+        auto changed = std::ranges::contains(quitting, world) ? std::unexpected{ std::string{ "the world asked to quit" } } : checkSceneFile(m_assets->store(), scene);
+        if (changed)
+        {
+            if (auto loaded = loadScene(*world, scene); !loaded)
+            {
+                changed = std::unexpected{ describe(loaded.error()) };
+                log::error("Failed to change the scene: {}", changed.error());
+            }
+            else if (m_desc.waitForStartupAssets)
+                waitForAssets();
+        }
+        world->registry().events().emit(scripting::SceneChangeFinished{
+            .scene = scene,
+            .ok = changed.has_value(),
+            .message = changed ? std::string{} : std::move(changed.error()),
+        });
+    }
 }
 
 void Engine::runLoadRequests()
@@ -509,7 +571,7 @@ void Engine::takePublishedAssets()
 
 void Engine::buildScene(const std::function<void(SceneContext& context)>& initialize)
 {
-    resetWorld();
+    resetWorld(world());
     SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
     initialize(context);
     m_assets->collect(); // After its requests: the assets it shares with the old scene stay loaded
@@ -517,7 +579,7 @@ void Engine::buildScene(const std::function<void(SceneContext& context)>& initia
 
 void Engine::newScene()
 {
-    resetWorld();
+    resetWorld(world());
     // The old scene's assets that nothing holds any more (an editor's undo history and other worlds may)
     m_assets->collect();
 }
@@ -576,8 +638,11 @@ void Engine::destroyWorld(world::World& world)
     }
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
+    // Emptied first, so what its scripts ask for in their onDestroy is forgotten with the rest, without an answer
+    world.reset();
     if (m_saveGames)
-        m_saveGames->forget(world); // Its requests are dropped without an answer
+        m_saveGames->forget(world);
+    m_sceneChanges.forget(world);
     m_worlds.destroy(world);
 }
 
@@ -607,16 +672,20 @@ void Engine::setUpWorld(world::World& world)
         world.registry().setContext<scripting::Spawner>(*m_spawner);
     if (m_saveGames)
         world.registry().setContext<scripting::SaveGames>(*m_saveGames);
+    world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
     if (m_worldSetup)
         m_worldSetup(world);
 }
 
-void Engine::resetWorld()
+void Engine::resetWorld(world::World& world)
 {
+    m_worlds.reset(world);
+    // A new scene: the requests of the old one's scripts go with it, those their onDestroy just made too, so a change
+    // can't chain into the next frame
     if (m_saveGames)
-        m_saveGames->forget(world()); // A new scene: the requests of the old one's scripts go with it
-    m_worlds.reset(world());
+        m_saveGames->forget(world);
+    m_sceneChanges.forget(world);
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
@@ -902,11 +971,10 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     if (auto followed = m_presentation->followViews(m_lastReply.renderViews, m_lastReply.graphRevision); !followed)
         return std::unexpected{ followed.error() };
     mark(timer, FrameTimer::Mark::Events);
-    // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
-    // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
-    // shell also replies: the worlds that update and the one that renders, the input, the cursor, the canvases and
-    // the views; the rest of the frame reads this reply.
-    runLoadRequests();
+    // The safe point: the quits, scene changes and loads scripts asked for last frame run first, so the shell's UI
+    // shows the new scenes and the restored worlds. The shell's UI and edits come before the update, so an edit shows
+    // this frame. The shell also replies: the worlds that update and the one that renders, the input, the cursor, the
+    // canvases and the views; the rest of the frame reads this reply.
     runShell(frameTimeSec);
     mark(timer, FrameTimer::Mark::Shell);
     // A shortcut the shell ran this frame keeps its key from the game's update too.
@@ -1219,6 +1287,10 @@ void Engine::runShell(float deltaSeconds)
         .canvasTextFocus = m_canvasInput.consumed.textFocus,
         .reply = m_reply,
     };
+    // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
+    const auto quitting = runQuitRequests(frame);
+    runSceneRequests(quitting);
+    runLoadRequests();
     m_shell->onFrame(frame);
     m_presentation->endFrame();
 }

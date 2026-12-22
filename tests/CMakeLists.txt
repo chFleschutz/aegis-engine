@@ -484,6 +484,10 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS long
     )
 
+    # A game's flow (#1052), asked for as its scripts ask: a scene change, a restart from the scene's file, scenes that
+    # are refused or don't load, a created world's own scene change, and a quit that ends the run.
+    aegis_add_device_test(aegis-test-flow ARGS --headless --flow LABELS long)
+
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
     # ui/test_alt.ui shows that document instead.

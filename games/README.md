@@ -25,7 +25,7 @@ graph, so an edit to the render modules rebuilds no game. A game that wants its 
 
 A headless run (`--headless`) waits for its startup scene's assets before its first frame
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
-from run to run; a windowed run draws while they arrive.
+from run to run, and for those of each scene a script changes to; a windowed run draws while they arrive.
 
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and
