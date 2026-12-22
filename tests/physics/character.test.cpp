@@ -11,10 +11,13 @@ namespace
 {
 using namespace aegis;
 using physics::BoxShape;
+using physics::CharacterContact;
 using physics::CharacterController;
+using physics::CharacterGround;
 using physics::Collider;
 using physics::ContactBegin;
 using physics::ContactEnd;
+using physics::GroundState;
 using physics::RigidBody;
 
 constexpr float STEP{ world::FixedStep::DEFAULT_STEP_SEC };
@@ -63,6 +66,19 @@ struct Fixture
         const auto velocity = physics::linearVelocity(registry(), entity);
         REQUIRE(velocity.has_value());
         return *velocity;
+    }
+    // What it stands on, which every character has once it is made.
+    auto ground(world::Entity entity) -> CharacterGround
+    {
+        const auto ground = physics::characterGround(registry(), entity);
+        REQUIRE(ground.has_value());
+        CHECK(controller(entity).grounded == (ground->state == GroundState::OnGround));
+        return *ground;
+    }
+    // Its contacts with 'other' in the last step.
+    auto contactsWith(world::Entity entity, world::Entity other) -> std::vector<CharacterContact>
+    {
+        return physics::characterContacts(registry(), entity) | std::views::filter([other](const CharacterContact& c) { return c.entity == other; }) | std::ranges::to<std::vector>();
     }
 
     // Updates the world 'frames' times by one fixed step each and keeps the events it can read.
@@ -657,6 +673,247 @@ TEST_SUITE("physics::CharacterController")
         CHECK(restoredFeet.x == expectedFeet.x);
         CHECK(restoredFeet.y == expectedFeet.y);
         CHECK(restoredFeet.z == expectedFeet.z);
+    }
+
+    TEST_CASE("falls touching nothing, then stands on the floor it lands on")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto character = fixture.addCharacter({ 1.0f, 2.0f, 2.0f });
+        fixture.world.begin();
+        CHECK(fixture.ground(character).state == GroundState::InAir); // Before its first step
+
+        fixture.run(10);
+        const auto air = fixture.ground(character);
+        CHECK(air.state == GroundState::InAir);
+        CHECK(air.normal == math::Float3{ 0.0f });
+        CHECK(air.velocity == math::Float3{ 0.0f });
+        CHECK_FALSE(air.entity);
+        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+
+        fixture.run(120);
+        const auto ground = fixture.ground(character);
+        CHECK(ground.state == GroundState::OnGround);
+        CHECK(math::length(ground.normal - math::world::up<float>) < 1.0e-3f);
+        CHECK(ground.velocity == math::Float3{ 0.0f });
+        CHECK(ground.entity == floor);
+        const auto contacts = physics::characterContacts(fixture.registry(), character);
+        REQUIRE(contacts.size() == 1);
+        CHECK(contacts[0].entity == floor);
+        CHECK(math::length(contacts[0].normal - math::world::up<float>) < 1.0e-3f);
+        CHECK(math::length(contacts[0].point - math::Float3{ 1.0f, 2.0f, 0.0f }) < 0.05f);
+    }
+
+    TEST_CASE("slides down a slope past its limit, on steep ground with the slope's normal")
+    {
+        Fixture fixture;
+        const auto slope = fixture.addBox(math::Float3{ 0.0f }, { 20.0f, 5.0f, 0.5f });
+        const auto rotation = math::Quat::fromAxisAngle(math::world::forward<float>, math::radians(60.0f));
+        fixture.registry().get<Transform>(slope).rotation = rotation;
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 1.5f });
+        fixture.world.begin();
+        fixture.run(45);
+
+        const auto ground = fixture.ground(character);
+        CHECK(ground.state == GroundState::OnSteepGround);
+        CHECK_FALSE(fixture.controller(character).grounded);
+        CHECK(math::length(ground.normal - rotation * math::world::up<float>) < 1.0e-3f);
+        CHECK(ground.entity == slope);
+    }
+
+    TEST_CASE("knows the velocity of the platform that carries it sideways")
+    {
+        Fixture fixture;
+        const auto platform = fixture.addBox({ 0.0f, 0.0f, -0.5f }, { 2.0f, 2.0f, 0.5f }, RigidBody{ .motionType = physics::MotionType::Kinematic });
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        CHECK(math::length(fixture.ground(character).velocity) < 1.0e-3f);
+
+        const math::Float3 velocity{ 1.5f, 0.5f, 0.0f };
+        for (int step = 0; step < 60; ++step)
+        {
+            fixture.registry().get<Transform>(platform).location += velocity * STEP;
+            // It walks on by its last velocity over the ground, which is none: the platform must not speed it up
+            const auto over = fixture.velocity(character) - fixture.ground(character).velocity;
+            fixture.controller(character).desiredVelocity = { over.x, over.y, 0.0f };
+            fixture.run(1);
+        }
+        const auto ground = fixture.ground(character);
+        CHECK(ground.state == GroundState::OnGround);
+        CHECK(ground.entity == platform);
+        CHECK(math::length(ground.velocity - velocity) < 0.01f);
+        CHECK(math::length(fixture.velocity(character) - velocity) < 0.01f);
+    }
+
+    TEST_CASE("touches the wall it walks into beside the floor, until it walks away")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto wall = fixture.addBox({ 3.0f, 0.0f, 2.0f }, { 1.0f, 10.0f, 2.0f }); // Its near face at x = 2
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        CHECK(fixture.contactsWith(character, wall).empty());
+
+        fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        fixture.run(90);
+        const auto contacts = fixture.contactsWith(character, wall);
+        REQUIRE_FALSE(contacts.empty());
+        for (const auto& contact : contacts)
+        {
+            CHECK(math::length(contact.normal + math::world::right<float>) < 1.0e-3f);
+            CHECK(contact.point.x == doctest::Approx(2.0f).epsilon(0.01));
+        }
+        CHECK_FALSE(fixture.contactsWith(character, floor).empty());
+        CHECK(fixture.ground(character).entity == floor);
+
+        fixture.controller(character).desiredVelocity = { -2.0f, 0.0f, 0.0f };
+        fixture.run(10);
+        CHECK(fixture.contactsWith(character, wall).empty());
+        CHECK_FALSE(fixture.contactsWith(character, floor).empty());
+    }
+
+    TEST_CASE("touches the wall it is pressed against in the air")
+    {
+        Fixture fixture;
+        const auto wall = fixture.addBox({ 3.0f, 0.0f, 0.0f }, { 1.0f, 10.0f, 20.0f }); // Its near face at x = 2
+        const auto character = fixture.addCharacter({ 1.5f, 0.0f, 0.0f });
+        fixture.controller(character).gravityFactor = 0.0f;
+        fixture.controller(character).desiredVelocity = { 2.0f, 3.0f, 0.0f };
+        fixture.world.begin();
+        fixture.run(20);
+        for (int step = 0; step < 60; ++step)
+        {
+            fixture.run(1);
+            const auto contacts = fixture.contactsWith(character, wall);
+            REQUIRE_FALSE(contacts.empty());
+            CHECK(math::length(contacts[0].normal + math::world::right<float>) < 1.0e-3f);
+            const auto ground = fixture.ground(character);
+            CHECK(ground.state == GroundState::Unsupported);
+            CHECK(ground.entity == wall);
+        }
+    }
+
+    TEST_CASE("walks through a sensor that is neither a contact nor its ground, also down and up a step")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto block = fixture.addBox({ 0.0f, 0.0f, 0.1f }, { 1.0f, 5.0f, 0.1f }); // A step up at x = -1, down at x = 1
+        // Flat, so the shortest way out of it is up, as out of ground
+        const auto sensor = fixture.addBox({ 0.0f, 0.0f, 0.15f }, { 2.5f, 5.0f, 0.15f });
+        fixture.registry().get<Collider>(sensor).sensor = true;
+        const auto character = fixture.addCharacter({ -3.0f, 0.0f, 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        fixture.controller(character).desiredVelocity = { 2.0f, 0.0f, 0.0f };
+        for (int step = 0; step < 180; ++step)
+        {
+            fixture.run(1);
+            CHECK(fixture.contactsWith(character, sensor).empty());
+            const auto ground = fixture.ground(character);
+            CHECK((ground.entity == floor || ground.entity == block));
+        }
+        CHECK(fixture.touches(character, sensor) == 1);
+        CHECK(fixture.location(character).x > 2.5f);
+    }
+
+    TEST_CASE("stands on another character, which is its ground but no contact")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto below = fixture.addCharacter(math::Float3{ 0.0f });
+        const auto above = fixture.addCharacter({ 0.0f, 0.0f, 1.9f });
+        fixture.world.begin();
+        fixture.run(30);
+
+        REQUIRE(fixture.location(above).z > 1.7f);
+        CHECK(fixture.ground(above).entity == below);
+        CHECK(physics::characterContacts(fixture.registry(), above).empty());
+        CHECK(fixture.ground(below).entity == floor);
+        CHECK(fixture.contactsWith(below, above).empty());
+        CHECK(fixture.touches(above, below) == 1);
+    }
+
+    TEST_CASE("falls through a sensor after a save game restored in it, on no ground")
+    {
+        Fixture original;
+        const auto sensor = original.addBox(math::Float3{ 0.0f }, { 5.0f, 5.0f, 0.5f });
+        original.registry().get<Collider>(sensor).sensor = true;
+        const auto character = original.addCharacter({ 0.0f, 0.0f, 0.6f });
+        original.world.begin();
+        original.run(20);
+        REQUIRE(original.location(character).z > 0.0f);
+        REQUIRE(original.location(character).z < 0.5f);
+
+        Fixture restored;
+        saveAndRestore(original.world, restored.world);
+        const auto copy = restored.registry().find(original.registry().get<StableId>(character));
+        REQUIRE(copy);
+        restored.controller(copy).physicsState.clear(); // So it looks for its ground anew
+        restored.world.begin();
+        CHECK(restored.ground(copy).state == GroundState::InAir);
+        CHECK_FALSE(restored.ground(copy).entity);
+    }
+
+    TEST_CASE("knows its ground at once after a save game, and its contacts after a step")
+    {
+        Fixture original;
+        original.addFloor();
+        const auto platform = original.addBox({ 0.0f, 0.0f, 0.5f }, { 2.0f, 2.0f, 0.5f }, RigidBody{ .motionType = physics::MotionType::Kinematic });
+        const auto character = original.addCharacter({ 0.0f, 0.0f, 1.0f });
+        original.world.begin();
+        original.run(30);
+        const auto saved = original.ground(character);
+        REQUIRE(saved.entity == platform);
+
+        for (const bool withState : { true, false })
+        {
+            CAPTURE(withState);
+            Fixture restored;
+            saveAndRestore(original.world, restored.world);
+            const auto copy = restored.registry().find(original.registry().get<StableId>(character));
+            const auto platformCopy = restored.registry().find(original.registry().get<StableId>(platform));
+            REQUIRE(copy);
+            if (!withState)
+                restored.controller(copy).physicsState.clear();
+            restored.world.begin();
+            const auto ground = restored.ground(copy);
+            CHECK(ground.state == GroundState::OnGround);
+            CHECK(math::length(ground.normal - saved.normal) < 1.0e-3f);
+            CHECK(ground.entity == platformCopy);
+            CHECK(physics::characterContacts(restored.registry(), copy).empty());
+
+            restored.run(1);
+            CHECK(restored.contactsWith(copy, platformCopy).size() == 1);
+        }
+    }
+
+    TEST_CASE("has a ground and contacts only while its character exists")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        const auto has = [&](world::Entity entity) {
+            const bool ground = physics::characterGround(fixture.registry(), entity).has_value();
+            const bool contacts = !physics::characterContacts(fixture.registry(), entity).empty();
+            CHECK(ground == contacts);
+            return ground;
+        };
+        CHECK_FALSE(has(character)); // Before the world begins
+        fixture.world.begin();
+        fixture.run(30);
+        CHECK(has(character));
+        CHECK_FALSE(has(floor));
+        CHECK_FALSE(has(world::Entity{}));
+
+        fixture.registry().remove<CharacterController>(character);
+        CHECK_FALSE(has(character));
+
+        world::World without; // Without a PhysicsSystem
+        const auto entity = without.registry().create("Character");
+        CHECK_FALSE(physics::characterGround(without.registry(), entity).has_value());
+        CHECK(physics::characterContacts(without.registry(), entity).empty());
     }
 
     TEST_CASE("is no character with a height not above twice its radius")

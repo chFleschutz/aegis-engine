@@ -383,7 +383,7 @@ One of up to 16 named groups of bodies, `Default` first, listed in the project f
 _Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
 
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume. Each can be limited to some collision layers.
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
 _Avoid_: trace, physics test
 
 **Force** / **Impulse**:

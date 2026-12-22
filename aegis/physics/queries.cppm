@@ -44,4 +44,57 @@ struct RayHit
 /// @return None before the world begins, or without a PhysicsSystem in the registry's context
 [[nodiscard]] auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation,
     world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::vector<world::Entity>;
+
+/// @brief How the ground holds a character
+enum class GroundState
+{
+    /// @brief It touches nothing
+    InAir,
+    /// @brief It stands on ground no steeper than CharacterController::maxSlope, or between steeper slopes that hold it
+    OnGround,
+    /// @brief What is under it is steeper than that: it slides down
+    OnSteepGround,
+    /// @brief It touches something that doesn't hold it, like a ledge's edge or a wall beside it in the air
+    Unsupported,
+};
+
+/// @brief What a character stands on
+struct CharacterGround
+{
+    GroundState state{ GroundState::InAir };
+    /// @brief The surface's normal, unit length and pointing away from the ground; zero in the air
+    /// @note The average where it stands on more than one surface. On the edge of a step it climbs, the edge's, which can
+    ///       be steeper than maxSlope while the state is OnGround.
+    math::Float3 normal{ 0.0f };
+    /// @brief The ground's velocity under the character in m/s, like that of a kinematic platform; zero in the air
+    /// @note On the ground, physics::linearVelocity includes it and CharacterController::desiredVelocity comes on top of
+    ///       it: a script that walks on by its last velocity subtracts it first, or a platform speeds it up every step.
+    math::Float3 velocity{ 0.0f };
+    /// @brief The entity of the body (or other character) it stands on, or touches while Unsupported; null in the air
+    world::Entity entity;
+};
+
+/// @brief What the character stands on, as of the last fixed step
+/// @return None without a character of that entity, before the world begins, or without a PhysicsSystem in the
+///         registry's context
+/// @note CharacterController::grounded is whether its state is OnGround. One made since the last step is in the air until
+///       its first, unless a save game restored it: its ground is known at once.
+[[nodiscard]] auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>;
+
+/// @brief Where a character touched a body
+struct CharacterContact
+{
+    /// @brief The body's entity
+    world::Entity entity;
+    /// @brief Where they touched, in world space
+    math::Float3 point;
+    /// @brief The contact's normal, unit length and pointing from the body toward the character
+    math::Float3 normal;
+};
+
+/// @brief The solid bodies the character touched in the last fixed step, its ground included, in Jolt's order
+/// @return Valid until the world's next fixed step or until the character goes; empty without a character of that entity
+/// @note One body can give several contacts, with different normals. Sensors and other characters are left out. Empty
+///       until its first step, after a restored save game too.
+[[nodiscard]] auto characterContacts(const world::Registry& registry, world::Entity entity) -> std::span<const CharacterContact>;
 }

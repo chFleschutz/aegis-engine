@@ -330,6 +330,14 @@ private:
     world::Entity m_ignore;
 };
 
+// Skips sensors, which a character walks through. Jolt lists them among a character's contacts, and once it moved the
+// character down to the floor or up a step it takes them for ground.
+class SolidBodyFilter final : public JPH::BodyFilter
+{
+public:
+    [[nodiscard]] auto ShouldCollideLocked(const JPH::Body& body) const -> bool override { return !body.IsSensor(); }
+};
+
 // The entities of the bodies a shape overlaps, ordered by entity, each once.
 auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg transform, world::Entity ignore, LayerMask layers)
     -> std::vector<world::Entity>
@@ -360,6 +368,18 @@ auto toJolt(MotionType type) -> JPH::EMotionType
     case MotionType::Dynamic: return JPH::EMotionType::Dynamic;
     }
     return JPH::EMotionType::Static;
+}
+
+auto fromJolt(JPH::CharacterVirtual::EGroundState state) -> GroundState
+{
+    switch (state)
+    {
+    case JPH::CharacterVirtual::EGroundState::OnGround: return GroundState::OnGround;
+    case JPH::CharacterVirtual::EGroundState::OnSteepGround: return GroundState::OnSteepGround;
+    case JPH::CharacterVirtual::EGroundState::NotSupported: return GroundState::Unsupported;
+    case JPH::CharacterVirtual::EGroundState::InAir: return GroundState::InAir;
+    }
+    return GroundState::InAir;
 }
 
 // The shape Jolt made, or its error.
@@ -897,6 +917,8 @@ struct PhysicsSystem::Impl
         math::Float3 location;
         // What linearVelocity reports: slidVelocity after the last step, or the velocity set since
         math::Float3 velocity{ 0.0f };
+        CharacterGround ground;                 // After the last step (or a restore)
+        std::vector<CharacterContact> contacts; // In the last step
     };
 
     static constexpr JPH::uint MAX_BODIES{ 65536 };
@@ -1226,12 +1248,28 @@ struct PhysicsSystem::Impl
             registry.add<DynamicTag>(entity);
     }
 
-    // Moves each character by its desired velocity and gravity for a step, and reports what it touches.
+    // Keeps what Jolt found the character standing on, for characterGround and its controller.
+    void recordGround(Character& character, CharacterController& controller) const
+    {
+        const auto& virtualCharacter = *character.character;
+        character.ground = {
+            .state = fromJolt(virtualCharacter.GetGroundState()),
+            .normal = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundNormal() }),
+            .velocity = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundVelocity() }),
+        };
+        // From the body: Jolt restores the ground without its user data
+        const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), virtualCharacter.GetGroundBodyID() };
+        if (lock.Succeeded())
+            character.ground.entity = entityOf(lock.GetBody().GetUserData());
+        controller.grounded = character.ground.state == GroundState::OnGround;
+    }
+
+    // Moves each character by its desired velocity and gravity for a step, and keeps and reports what it touches.
     void moveCharacters(world::Registry& registry, float stepSeconds)
     {
         const auto up = toJolt(math::world::up<float>);
         const auto worldGravity = physics.GetGravity();
-        const JPH::BodyFilter bodyFilter;
+        const SolidBodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
         auto& bodyInterface = physics.GetBodyInterface();
 
@@ -1266,19 +1304,25 @@ struct PhysicsSystem::Impl
             const auto start = virtualCharacter.GetPosition();
             virtualCharacter.ExtendedUpdate(stepSeconds, gravity, update, broadPhaseFilter, layerFilter, bodyFilter, shapeFilter, temp);
 
-            controller.grounded = virtualCharacter.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+            recordGround(character, controller);
             character.previousLocation = character.location;
             character.location = fromJolt(virtualCharacter.GetPosition());
             const auto moved = JPH::Vec3{ virtualCharacter.GetPosition() - start } - groundVelocity * stepSeconds;
             character.velocity = fromJolt(JPH::RVec3{ slidVelocity(virtualCharacter, moved) });
 
+            character.contacts.clear();
             for (const auto& contact : virtualCharacter.GetActiveContacts())
             {
                 if (!contact.mHadCollision || contact.mWasDiscarded || contact.mCharacterB != nullptr)
                     continue;
                 // The contact's normal points toward the character
                 const auto other = static_cast<EntityKey>(bodyInterface.GetUserData(contact.mBodyB));
-                if (auto report = makeReport(keyOf(entity), other, fromJolt(contact.mPosition), -fromJolt(JPH::RVec3{ contact.mContactNormal })))
+                const auto point = fromJolt(contact.mPosition);
+                const auto normal = fromJolt(JPH::RVec3{ contact.mContactNormal });
+                // Another character is met as its inner body: an event, but none of the bodies characterContacts lists
+                if (!characters.contains(static_cast<entt::entity>(other)))
+                    character.contacts.push_back({ .entity = entityOf(other), .point = point, .normal = normal });
+                if (auto report = makeReport(keyOf(entity), other, point, -normal))
                     contacts.add(*report);
             }
         }
@@ -1296,10 +1340,9 @@ struct PhysicsSystem::Impl
             auto& character = found->second;
             const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
-            character.character->RefreshContacts(broadPhaseFilter, layerFilter, JPH::BodyFilter{}, JPH::ShapeFilter{}, temp);
+            character.character->RefreshContacts(broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp);
             character.velocity = fromJolt(JPH::RVec3{ slidVelocity(*character.character) });
-            registry.get<CharacterController>(world::Entity{ entity }).grounded =
-                character.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+            recordGround(character, registry.get<CharacterController>(world::Entity{ entity }));
         }
     }
 
@@ -1322,7 +1365,7 @@ struct PhysicsSystem::Impl
                 auto& character = *found->second.character;
                 character.RestoreState(recorder);
                 found->second.velocity = fromJolt(JPH::RVec3{ slidVelocity(character) });
-                registry.get<CharacterController>(entity).grounded = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+                recordGround(found->second, registry.get<CharacterController>(entity));
             }
             if (!restoredBodies || !recorder.readAll())
                 log::warn("The entity '{}' did not get all of its saved physics state back: it plays on from its saved motion", nameOf(registry, entity));
@@ -1615,6 +1658,28 @@ auto overlapBox(const world::Registry& registry, const math::Float3& center, con
     JPH::BoxShape box{ toJolt(halfExtents), convexRadius };
     box.SetEmbedded();
     return overlappingEntities(impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
+}
+
+auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return std::nullopt;
+    const auto found = impl->characters.find(entity.id());
+    if (found == impl->characters.end())
+        return std::nullopt;
+    return found->second.ground;
+}
+
+auto characterContacts(const world::Registry& registry, world::Entity entity) -> std::span<const CharacterContact>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return {};
+    const auto found = impl->characters.find(entity.id());
+    if (found == impl->characters.end())
+        return {};
+    return found->second.contacts;
 }
 
 auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
