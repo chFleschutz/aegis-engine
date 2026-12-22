@@ -316,7 +316,7 @@ A named button a game reads instead of a key ("Jump"): down while any of its inp
 _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
 
 **Input axis**:
-A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis.
+A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis, times its binding's scale.
 
 **Input map**:
 A project's input actions and axes, `platform::InputMap`, from its project file. `InputState` reads them by name.

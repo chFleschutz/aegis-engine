@@ -355,7 +355,7 @@ TEST_SUITE("platform::InputState")
     {
         InputMap map;
         REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
-        REQUIRE(map.addAxis("Move", { AxisPair{ Key::A, Key::D }, GamepadAxis::LeftX }));
+        REQUIRE(map.addAxis("Move", { { .source = AxisPair{ Key::A, Key::D } }, { .source = GamepadAxis::LeftX } }));
         InputState state;
         state.setMap(std::move(map));
         state.beginFrame();
@@ -399,6 +399,61 @@ TEST_SUITE("platform::InputState")
         state.setCaptured(false, false);
         CHECK(state.keyDown(Key::Space)); // Still held underneath
         CHECK(state.keyDown(Key::D));
+    }
+
+    TEST_CASE("a binding's scale multiplies a gamepad axis after its dead zone, and a pair")
+    {
+        const AxisPair keys{ Key::A, Key::D };
+        InputMap map; // With the default dead zone of 0.15, where 0.575 reads 0.5
+        REQUIRE(map.addAxis("StickInverted", { { .source = GamepadAxis::LeftX, .scale = -1.0f } }));
+        REQUIRE(map.addAxis("StickHalved", { { .source = GamepadAxis::LeftX, .scale = 0.5f } }));
+        REQUIRE(map.addAxis("StickTripled", { { .source = GamepadAxis::LeftX, .scale = 3.0f } }));
+        REQUIRE(map.addAxis("KeysInverted", { { .source = keys, .scale = -1.0f } }));
+        REQUIRE(map.addAxis("KeysHalved", { { .source = keys, .scale = 0.5f } }));
+        REQUIRE(map.addAxis("KeysTripled", { { .source = keys, .scale = 3.0f } }));
+        InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        GamepadEvent gamepad{ .connected = true };
+        auto& stick = gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)];
+
+        stick = 0.575f;
+        state.apply(gamepad);
+        state.apply(down(Key::D));
+        CHECK(state.axis("StickInverted") == doctest::Approx(-0.5f));
+        CHECK(state.axis("StickHalved") == doctest::Approx(0.25f));
+        CHECK(state.axis("StickTripled") == 1.0f); // Clamped
+        CHECK(state.axis("KeysInverted") == -1.0f);
+        CHECK(state.axis("KeysHalved") == 0.5f);
+        CHECK(state.axis("KeysTripled") == 1.0f);
+
+        stick = -0.575f;
+        state.apply(gamepad);
+        CHECK(state.axis("StickInverted") == doctest::Approx(0.5f));
+        CHECK(state.axis("StickTripled") == -1.0f);
+
+        stick = 0.1f; // Inside the dead zone, which a scale doesn't lift it out of
+        state.apply(gamepad);
+        CHECK(state.axis("StickTripled") == 0.0f);
+    }
+
+    TEST_CASE("the binding with the largest magnitude wins after scaling")
+    {
+        InputMap map;
+        REQUIRE(map.addAxis("Move", { { .source = AxisPair{ Key::A, Key::D }, .scale = 0.25f }, { .source = GamepadAxis::LeftX, .scale = -1.0f } }));
+        InputState state;
+        state.setMap(std::move(map));
+        state.beginFrame();
+        GamepadEvent gamepad{ .connected = true };
+        gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = 0.575f;
+        state.apply(gamepad);
+        state.apply(down(Key::D));
+        // The keys' 1 is the larger one unscaled, and reads 0.25 against the stick's -0.5
+        CHECK(state.axis("Move") == doctest::Approx(-0.5f));
+
+        gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = 0.2f;
+        state.apply(gamepad);
+        CHECK(state.axis("Move") == 0.25f);
     }
 
     TEST_CASE("the cursor has no position until one is placed or moved to")
