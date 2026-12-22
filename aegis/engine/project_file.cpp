@@ -209,6 +209,20 @@ auto readPhysics(const Node& physicsNode) -> Result<physics::CollisionLayers>
     return layers;
 }
 
+// A path in the project's content (contentPath).
+auto readContentPath(const Node& node, std::string_view what) -> Result<std::string>
+{
+    const auto text = readString(node, what);
+    if (!text)
+        return std::unexpected{ text.error() };
+    if (text->empty())
+        return makeError(ErrorCode::InvalidData, std::format("{} needs a path in the content", what), node.line);
+    auto path = contentPath(*text);
+    if (!path)
+        return makeError(ErrorCode::InvalidData, std::format("{}: '{}' is no path inside the project's content", what, *text), node.line);
+    return std::move(*path);
+}
+
 auto readCook(const Node& cook) -> Result<std::vector<std::string>>
 {
     if (auto kind = expectKind(cook, Node::Kind::Object, "'cook'"); !kind)
@@ -223,16 +237,40 @@ auto readCook(const Node& cook) -> Result<std::vector<std::string>>
             return std::unexpected{ std::move(kind.error()) };
         for (const auto& item : paths->items)
         {
-            auto path = readString(item, "a path in 'include'");
+            auto path = readContentPath(item, "a path in 'include'");
             if (!path)
                 return std::unexpected{ std::move(path.error()) };
-            if (path->empty())
-                return makeError(ErrorCode::InvalidData, "a path in 'include' needs a path in the content", item.line);
             include.push_back(std::move(*path));
         }
     }
     return include;
 }
+}
+
+auto contentPath(std::string_view path) -> std::optional<std::string>
+{
+    std::string text{ path };
+    std::ranges::replace(text, '\\', '/');
+    // A drive letter on any platform: the project must open on Windows too, where ':' names no file
+    if (text.starts_with('/') || text.contains(':'))
+        return std::nullopt;
+    std::string normalised;
+    for (const auto part : std::views::split(text, '/'))
+    {
+        const std::string_view name{ part.begin(), part.end() };
+        if (name == "..")
+            return std::nullopt;
+        if (name.empty() || name == ".")
+            continue;
+        if (!normalised.empty())
+            normalised += '/';
+        normalised += name;
+    }
+    if (normalised.empty())
+        return std::nullopt;
+    if (text.ends_with('/'))
+        normalised += '/';
+    return normalised;
 }
 
 auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>
@@ -246,7 +284,7 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
         return std::unexpected{ std::move(keys.error()) };
 
     ProjectFile file;
-    for (auto [key, value] : { std::pair{ "name", &file.name }, std::pair{ "version", &file.version }, std::pair{ "icon", &file.icon } })
+    for (auto [key, value] : { std::pair{ "name", &file.name }, std::pair{ "version", &file.version } })
     {
         const auto* node = root->find(key);
         if (!node)
@@ -256,8 +294,13 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
             return std::unexpected{ std::move(text.error()) };
         *value = std::move(*text);
     }
-    if (const auto* icon = root->find("icon"); icon && file.icon.empty())
-        return makeError(ErrorCode::InvalidData, "'icon' needs a path in the content", icon->line);
+    if (const auto* icon = root->find("icon"))
+    {
+        auto path = readContentPath(*icon, "'icon'");
+        if (!path)
+            return std::unexpected{ std::move(path.error()) };
+        file.icon = std::move(*path);
+    }
     if (const auto* input = root->find("input"))
     {
         auto map = readInput(*input);

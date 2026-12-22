@@ -38,7 +38,7 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 /// pair in 'ignore' names two layers (Default too, or one twice) whose bodies don't collide.
 /// 'include' names assets the cook (`<Name>-Cook`) puts into the pak though no scene reaches them, those code loads by path,
 /// by their paths in the project's content; a folder means every asset under it. The cook takes the icon too
-/// (cookIncludes).
+/// (cookIncludes). The paths of 'include' and 'icon' are kept as contentPath gives them.
 struct ProjectFile
 {
     /// @brief Empty when not set, as are 'version' and 'icon'.
@@ -48,14 +48,20 @@ struct ProjectFile
     std::string icon;
     platform::InputMap input;
     physics::CollisionLayers physics;
-    /// @brief The paths of cook.include, as the file lists them.
+    /// @brief The paths of cook.include, in the file's order.
     std::vector<std::string> cookInclude;
 };
 
+/// @brief 'path', a path in the project's content as someone wrote it, as the asset database spells it: '/' for '\', and
+///        no "." or empty part ("./levels//a.scene" is "levels/a.scene"). A '/' at the end, which marks a folder, stays.
+/// @return None for a path that names nothing inside the content: an empty or absolute one (a drive letter or any ':'
+///         too, on every platform), the content folder itself, or one with a "..".
+[[nodiscard]] auto contentPath(std::string_view path) -> std::optional<std::string>;
+
 /// @brief Reads a project file's text. serialize::ErrorCode::Syntax for text that is not JSON, InvalidData for JSON of
 ///        the wrong shape (an unknown key, input name or layer name, a name taken twice, a dead zone outside [0, 1),
-///        more than 16 layers, a name, version or icon that is not a string, an empty icon path, a cook.include entry
-///        that is not a path), with its line.
+///        more than 16 layers, a name, version or icon that is not a string, an icon or a cook.include entry that is
+///        no path inside the content, contentPath), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
 
 /// @brief What the cook puts into the pak though no scene reaches it: cook.include's paths, then the icon when it is set
