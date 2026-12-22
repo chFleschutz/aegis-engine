@@ -13,8 +13,8 @@ shell's UI (`runShell`), `assets` the worlds' input and the asset library's upda
 In a log from before `assets_us`, `worlds` holds that phase too.
 
 A log with the counters `wait_us`, `upload_bytes`, `job_us` and `loading` also gets its frames after
-frame 1 in two groups: the loading frames, up to the last that ended with assets still loading, and
-the settled frames after it. Each group lists the phases, the whole `frame`, `main` (the main
+frame 1 in two groups: the loading frames, up to the one that published the last asset (the one after
+the last that ended with assets still loading), and the settled frames after it. Each group lists the phases, the whole `frame`, `main` (the main
 thread's own time, `interval_us - wait_us`) and `wait` (the part of `render` that waited for the GPU
 or the display), then the megabytes (2^20 bytes) uploaded per frame and the average number of threads
 busy with jobs (`job_us / interval_us`; a job counts in the frame it ends in).
@@ -60,7 +60,8 @@ def skip_start(rows: list[dict[str, int]], seconds: float) -> list[dict[str, int
 
 def split_loading(rows: list[dict[str, int]]) -> tuple[list[dict[str, int]], list[dict[str, int]]]:
     grouped = [row for row in rows if row["frame"] >= FIRST_GROUPED_FRAME]
-    settled = max((index + 1 for index, row in enumerate(grouped) if row["loading"] > 0), default=0)
+    # Assets publish before the frame's end, so the frame that uploads the last one ends with none loading
+    settled = max((index + 2 for index, row in enumerate(grouped) if row["loading"] > 0), default=0)
     return grouped[:settled], grouped[settled:]
 
 
