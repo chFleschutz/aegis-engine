@@ -55,8 +55,8 @@ struct ProjectFile
 
 /// @brief Reads a project file's text. serialize::ErrorCode::Syntax for text that is not JSON, InvalidData for JSON of
 ///        the wrong shape (an unknown key, input name or layer name, a name taken twice, a dead zone outside [0, 1),
-///        an axis scale that is 0 or not finite, more than 16 layers, a name, version or icon that is not a string, an empty icon path, a cook.include entry
-///        that is not a path), with its line.
+///        an axis scale that is 0 or not finite, more than 16 layers, a name, version or icon that is not a string, an
+///        empty icon path, a cook.include entry that is not a path), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
 
 /// @brief What the cook puts into the pak though no scene reaches it: cook.include's paths, then the icon when it is set
