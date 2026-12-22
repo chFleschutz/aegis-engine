@@ -14,6 +14,9 @@ import aegis.world;
 // Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
 // its entity too, once its character is made (at begin, or at the next fixed step for one that came this frame). For
 // the others it is an entity without a dynamic body.
+//
+// teleport puts an entity somewhere else, where writing its Transform doesn't: it takes characters and kinematic bodies
+// too.
 export namespace aegis::physics
 {
 /// @brief The body's or character's velocity in m/s
@@ -44,4 +47,17 @@ auto addTorque(world::Registry& registry, world::Entity entity, const math::Floa
 auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool;
 /// @brief Adds an impulse in newton seconds at a point in world space: off the center of mass it spins the body too
 auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
+
+/// @brief Puts the entity's dynamic or kinematic body, or its character, at a world-space location at once, meeting
+///        nothing on the way and with no blended frame, and writes its Transform
+/// @param location Where its origin goes, a character's feet. It should be free: what overlaps there is pushed apart.
+/// @param rotation Kept when none is given. A character's turns only its Transform: its capsule stays upright.
+/// @return False, changing nothing, for a static body, an entity without a body or character (one whose Collider or
+///         CharacterController came this frame is still placed by its Transform), before the world begins or without a
+///         PhysicsSystem
+/// @note It keeps its velocity (a character's without the climb of a slope it walked up): a respawn that should stand
+///       still sets it to zero (setLinearVelocity). A character's ground is the one at its new place at once
+///       (characterGround), and its contacts are empty until its next step. It wakes a sleeping body, and those resting
+///       on it. It works while the world's time scale is 0.
+auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation = {}) -> bool;
 }

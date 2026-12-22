@@ -916,6 +916,147 @@ TEST_SUITE("physics::CharacterController")
         CHECK(physics::characterContacts(without.registry(), entity).empty());
     }
 
+    TEST_CASE("teleported into the air, it is there at once and falls from there")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        REQUIRE(fixture.ground(character).entity == floor);
+        REQUIRE_FALSE(fixture.contactsWith(character, floor).empty());
+
+        const math::Float3 destination{ 2.0f, 1.0f, 10.0f };
+        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
+        const auto rotation = [&] { return fixture.registry().get<Transform>(character).rotation; };
+        // Its ground is the new place's at once, so a jump asked for doesn't push off the floor it left
+        fixture.controller(character).desiredVelocity = { 0.0f, 0.0f, 5.0f };
+        REQUIRE(physics::teleport(fixture.registry(), character, destination, turn));
+        CHECK(fixture.location(character) == destination);
+        CHECK(rotation() == turn);
+        CHECK(fixture.ground(character).state == GroundState::InAir);
+        CHECK_FALSE(fixture.ground(character).entity);
+        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+        const auto feet = physics::overlapSphere(fixture.registry(), destination + 0.5f * math::world::up<float>, 0.1f);
+        CHECK(feet == std::vector{ character }); // Its inner body is there too
+
+        // No frame between the two places, halfway through a step or after it
+        fixture.world.update(0.5f * STEP);
+        CHECK(fixture.location(character) == destination);
+        fixture.world.update(0.5f * STEP);
+        CHECK(fixture.location(character) == destination);
+        CHECK(fixture.velocity(character).z == doctest::Approx(-9.81f * STEP).epsilon(0.01));
+        CHECK(rotation() == turn);
+
+        fixture.run(30);
+        CHECK(fixture.location(character).z < 9.0f);
+        CHECK(fixture.location(character).z > 8.0f);
+        // It left the floor once
+        CHECK(fixture.ends.size() == 1);
+    }
+
+    TEST_CASE("teleported onto a platform while it falls, it stands there and keeps its velocity until then")
+    {
+        Fixture fixture;
+        const auto platform = fixture.addBox({ 10.0f, 0.0f, 4.5f }, { 2.0f, 2.0f, 0.5f });
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 30.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        const auto falling = fixture.velocity(character);
+        REQUIRE(falling.z < -4.0f);
+
+        REQUIRE(physics::teleport(fixture.registry(), character, { 10.0f, 0.0f, 5.0f }));
+        CHECK(fixture.velocity(character) == falling);
+        CHECK(fixture.ground(character).entity == platform);
+        CHECK(fixture.controller(character).grounded);
+        CHECK(physics::characterContacts(fixture.registry(), character).empty());
+
+        fixture.run(2);
+        CHECK(fixture.controller(character).grounded);
+        CHECK(math::length(fixture.velocity(character)) < 0.05f);
+        CHECK(math::length(fixture.location(character) - math::Float3{ 10.0f, 0.0f, 5.0f }) < 0.05f);
+        CHECK_FALSE(fixture.contactsWith(character, platform).empty());
+    }
+
+    TEST_CASE("teleported in the step it lands, it falls from a standstill, not at the speed it landed with")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 5.0f });
+        fixture.world.begin();
+        int frames = 0;
+        while (!fixture.controller(character).grounded && ++frames < 120)
+            fixture.run(1);
+        REQUIRE(fixture.controller(character).grounded);
+        REQUIRE(std::abs(fixture.velocity(character).z) < 0.05f);
+
+        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 10.0f }));
+        fixture.run(1);
+        CHECK(fixture.velocity(character).z > -0.5f);
+    }
+
+    TEST_CASE("teleported from a slope it walks up onto a floor, it walks on without a hop")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto ramp = fixture.addBox({ 0.0f, 0.0f, 10.0f }, { 10.0f, 10.0f, 0.5f });
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, 0.5f);
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 10.7f });
+        fixture.world.begin();
+        fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
+        fixture.run(60);
+        REQUIRE(fixture.controller(character).grounded);
+        REQUIRE(fixture.velocity(character).z > 1.0f);
+
+        REQUIRE(physics::teleport(fixture.registry(), character, math::Float3{ 0.0f }));
+        CHECK(fixture.velocity(character).y == doctest::Approx(3.0f).epsilon(0.02));
+        CHECK(fixture.velocity(character).z < 0.1f);
+        for (int step = 0; step < 10; ++step)
+        {
+            fixture.run(1);
+            CHECK(fixture.controller(character).grounded);
+        }
+    }
+
+    TEST_CASE("respawns standing still once its velocity is zeroed")
+    {
+        Fixture fixture;
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 30.0f });
+        fixture.world.begin();
+        fixture.run(60);
+        REQUIRE(fixture.velocity(character).z < -9.0f);
+
+        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 30.0f }));
+        REQUIRE(physics::setLinearVelocity(fixture.registry(), character, math::Float3{ 0.0f }));
+        fixture.run(1);
+        CHECK(fixture.velocity(character).z == doctest::Approx(-9.81f * STEP).epsilon(0.01));
+    }
+
+    TEST_CASE("teleports a child entity's character to a place in the world, once the character is made")
+    {
+        Fixture fixture;
+        const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, std::numbers::pi_v<float> / 2.0f));
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
+        REQUIRE(fixture.registry().setParent(character, parent).has_value());
+        CHECK_FALSE(physics::teleport(fixture.registry(), character, math::Float3{ 0.0f }));
+        CHECK(fixture.location(character) == math::Float3{ 0.0f, 0.0f, 3.0f });
+        fixture.world.begin();
+        fixture.controller(character).gravityFactor = 0.0f;
+        fixture.run(2);
+
+        // The parent's local X points along the world's Y, its local Y along the world's -X
+        const math::Float3 destination{ 7.0f, 2.0f, 5.0f };
+        REQUIRE(physics::teleport(fixture.registry(), character, destination));
+        CHECK(math::length(fixture.location(character) - math::Float3{ 2.0f, 3.0f, 5.0f }) < 1.0e-4f);
+        fixture.run(2);
+        CHECK(math::length(fixture.registry().get<GlobalTransform>(character).location() - destination) < 1.0e-4f);
+
+        // One that comes while the world plays is made at the next fixed step
+        const auto late = fixture.addCharacter({ 0.0f, 0.0f, 3.0f });
+        CHECK_FALSE(physics::teleport(fixture.registry(), late, destination));
+        CHECK(fixture.location(late) == math::Float3{ 0.0f, 0.0f, 3.0f });
+    }
+
     TEST_CASE("is no character with a height not above twice its radius")
     {
         Fixture fixture;
