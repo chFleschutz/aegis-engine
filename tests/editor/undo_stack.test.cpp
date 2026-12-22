@@ -3,6 +3,8 @@
 import std;
 import aegis.editor.core;
 import aegis.reflect;
+import aegis.rhi.types;
+import aegis.ui;
 import aegis.world;
 
 namespace
@@ -57,6 +59,122 @@ auto registerHealth(TypeRegistry& types) -> void
 
 TEST_SUITE("editor::UndoStack")
 {
+    TEST_CASE("edits of other files than the scene's leave the world as it was saved")
+    {
+        UndoStack stack;
+        CHECK_FALSE(stack.worldDirty());
+
+        aegis::ui::ThemeStates overrides;
+        overrides[aegis::ui::ControlState::Normal].fontSize = 20.0f;
+        const std::array<Edit, 8> documentEdits{
+            aegis::editor::MaterialEdit{ .material = 1, .parameter = "roughness", .newValue = aegis::reflect::Node::makeNumber(0.5) },
+            aegis::editor::MaterialModeEdit{ .material = 1, .newCullMode = aegis::rhi::CullMode::None },
+            aegis::editor::SocketEdit{ .skeleton = 1, .newSockets = { { .name = "hand" } } },
+            aegis::editor::ControlFieldEdit{ .document = 1, .field = "value", .oldValue = Value{ 1.0f }, .newValue = Value{ 2.0f } },
+            aegis::editor::ControlRenameEdit{ .document = 1, .oldName = "Score", .newName = "Points" },
+            aegis::editor::ControlSubtreeEdit{ .document = 1 },
+            aegis::editor::ControlMoveEdit{ .document = 1 },
+            aegis::editor::ControlThemeEdit{ .document = 1, .newOverrides = overrides },
+        };
+        for (const auto& documentEdit : documentEdits)
+        {
+            stack.record(documentEdit);
+            CHECK(stack.dirty());
+            CHECK_FALSE(stack.worldDirty());
+            stack.markSaved();
+        }
+        stack.record(documentEdits[0]);
+        stack.record(edit(entityA, "value", 1.0f, 2.0f));
+        CHECK(stack.worldDirty());
+
+        SUBCASE("undone, the world is the saved one again")
+        {
+            (void)stack.undo();
+            CHECK(stack.dirty());
+            CHECK_FALSE(stack.worldDirty());
+        }
+        SUBCASE("undone from the saved state, it is not")
+        {
+            stack.markSaved();
+            CHECK_FALSE(stack.worldDirty());
+            (void)stack.undo();
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("a group with one edit of the world changes it")
+        {
+            stack.markSaved();
+            {
+                const UndoGroup group{ stack, "Both" };
+                stack.record(documentEdits[1]);
+                stack.record(edit(entityA, "value", 2.0f, 3.0f));
+            }
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("a document edit that replaces an undone one of a document keeps it saved")
+        {
+            stack.markSaved();
+            stack.record(documentEdits[0]);
+            stack.markSaved();
+            (void)stack.undo();
+            stack.record(documentEdits[1]);
+            CHECK(stack.dirty());
+            CHECK_FALSE(stack.worldDirty());
+            (void)stack.undo();
+            (void)stack.undo(); // The edit of the world, which the save has
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("a document edit that replaces an undone one of the world does not")
+        {
+            stack.markSaved();
+            (void)stack.undo();
+            stack.record(documentEdits[1]);
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("entries dropped after a failed undo or redo count as undone or kept")
+        {
+            stack.markSaved();
+            stack.record(documentEdits[0]);
+            SUBCASE("documents' only")
+            {
+                stack.dropUndoSide();
+                CHECK(stack.dirty());
+                CHECK_FALSE(stack.worldDirty());
+                stack.record(documentEdits[0]);
+                stack.markSaved();
+                (void)stack.undo();
+                stack.dropRedoSide();
+                CHECK(stack.dirty());
+                CHECK_FALSE(stack.worldDirty());
+            }
+            SUBCASE("the world's too")
+            {
+                stack.record(edit(entityA, "value", 2.0f, 3.0f));
+                stack.dropUndoSide();
+                CHECK(stack.worldDirty());
+            }
+        }
+        SUBCASE("past maxDepth, only an edit of the world makes it unsaved")
+        {
+            stack.markSaved();
+            const auto fill = [&stack, &documentEdits] {
+                for (std::size_t i = 0; i < UndoStack::maxDepth; ++i)
+                    stack.record(documentEdits[1]);
+            };
+            fill();
+            fill();
+            CHECK(stack.dirty());
+            CHECK_FALSE(stack.worldDirty());
+            stack.record(edit(entityA, "value", 2.0f, 3.0f));
+            fill();
+            CHECK(stack.worldDirty());
+        }
+        SUBCASE("with the saved state out of the history, it is unsaved")
+        {
+            stack.markUnsaved();
+            CHECK(stack.worldDirty());
+        }
+    }
+
     TEST_CASE("starts empty and clean")
     {
         UndoStack stack;

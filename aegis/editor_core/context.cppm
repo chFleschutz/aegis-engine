@@ -102,6 +102,9 @@ public:
     /// @brief Whether the edit history is away from its saved marker (also while playing): the world's edits, and the
     ///        material edits recorded there.
     [[nodiscard]] auto historyUnsaved() const -> bool { return playing() ? m_editUndo.dirty() : m_undo.dirty(); }
+    /// @brief Whether the edit world itself differs from the saved scene (UndoStack::worldDirty, also while playing),
+    ///        so Save has a scene to write: the edits of the other files are on the same history.
+    [[nodiscard]] auto sceneUnsaved() const -> bool { return (playing() ? m_editUndo : m_undo).worldDirty(); }
     /// @brief Marks the edit world as saved (its history's saved marker), also while playing.
     void markSaved() { (playing() ? m_editUndo : m_undo).markSaved(); }
     /// @brief Forgets the selection and the edit history, for another scene in the same world. Not while playing.
