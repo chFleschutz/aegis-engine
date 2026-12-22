@@ -50,7 +50,7 @@ CMake ≥4.5 (for `import std`) + Ninja via presets (`build/<preset>/`): `window
 > found another SDK needs `--fresh` (`docs/agent-notes.md`).
 
 **Examples and games:** `Template` (an empty project, the safest smoke test) and `Examples` (the
-samples' scenes, picked with `--scene <path>`), each with an `-Editor` flavor; how to run them:
+samples' scenes, picked with `--scene <path>`), each with an `-Editor` and a `-Cook` flavor; how to run them:
 `games/README.md`. Report whether it built clean and the window rendered; on a build failure,
 surface the first real error, not the downstream cascade. A windowed run has no pass/fail signal, so
 verify RHI work with `aegis-test` first ("Verifying device code").

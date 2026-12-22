@@ -24,7 +24,7 @@ constexpr OptionHelp PAK_HELP{ "--pak <file>", "Run on this cooked pak (<game>-C
 // All the options of <Name>-Cook, in the order its --help lists them
 constexpr std::array COOK_OPTIONS{
     OptionHelp{ "<pak>", "The pak to write. It is replaced only when its bytes change." },
-    OptionHelp{ "--content <dir>", "The engine content folder. Defaults to AEGIS_CONTENT_DIR, then content/\nnext to the executable, then the engine's folder in the source tree." },
+    OptionHelp{ "--content <dir>", "The engine content folder. Defaults to AEGIS_CONTENT_DIR, then content/\nnext to the executable, then the engine's folder in the source tree\n(a Shipping build knows none)." },
     OptionHelp{ "--help", "Print this help and exit." },
     PROJECT_OPTION,
 };
