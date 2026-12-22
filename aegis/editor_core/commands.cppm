@@ -40,11 +40,16 @@ enum class EntityAccess
 ///        whose scene is not still loading (serialize::PendingInstance).
 [[nodiscard]] auto canUnpack(world::Registry& registry, world::Entity entity) -> bool;
 
+/// @brief Whether 'type' is serialize::SceneInstance, a holder's link to its scene: it comes with the instance's entities
+///        (instantiateEntity) and goes with them (destroyEntity) or as they become plain (unpackInstance), so the editor
+///        neither adds nor removes it by itself.
+[[nodiscard]] auto isInstanceLink(const reflect::TypeInfo& type) -> bool;
+
 /// @brief Creates an entity named 'name', the last child of 'parent' (a root entity for a null one), with a default
 ///        instance of each of 'components' (registered component types with storage). One undo entry: undo removes the entity with
 ///        its components, redo restores it.
-/// @return The entity, or an error (and nothing changed) for a parent of a scene instance or a type that is not a
-///         component with storage
+/// @return The entity, or an error (and nothing changed) for a parent of a scene instance, or a type that is not a
+///         component with storage or is a holder's link (isInstanceLink)
 [[nodiscard]] auto createEntity(const EditWorld& world, UndoStack& history, std::string name, world::Entity parent = {},
     std::span<const reflect::TypeInfo* const> components = {}) -> std::expected<world::Entity, Error>;
 
@@ -205,11 +210,13 @@ auto moveEntity(const EditWorld& world, UndoStack& history, world::Entity entity
 auto moveEntityBeside(const EditWorld& world, UndoStack& history, world::Entity entity, world::Entity sibling, bool after)
     -> std::expected<void, Error>;
 
-/// @brief Gives 'entity' a default instance of the component 'type' (see addComponent).
+/// @brief Gives 'entity' a default instance of the component 'type' (see addComponent). Refuses a holder's link
+///        (isInstanceLink).
 auto addComponent(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type)
     -> std::expected<void, Error>;
 
-/// @brief Removes the entity's component 'type'; undo adds it back with its field values.
+/// @brief Removes the entity's component 'type'; undo adds it back with its field values. Refuses a required one and a
+///        holder's link (isInstanceLink), whose members would stay behind, unsaved.
 auto removeComponent(const EditWorld& world, UndoStack& history, world::Entity entity, const reflect::TypeInfo& type)
     -> std::expected<void, Error>;
 

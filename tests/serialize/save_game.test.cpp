@@ -168,7 +168,7 @@ auto saveText(World& world, const TypeRegistry& types) -> std::string
 {
     auto saveGame = aegis::serialize::snapshot(world, types);
     REQUIRE(saveGame.has_value());
-    return aegis::serialize::writeSaveGame(*saveGame);
+    return aegis::serialize::writeSaveGame(*saveGame).value();
 }
 
 // The IDs of the world built by buildWorld
@@ -295,7 +295,7 @@ TEST_SUITE("serialize::save games")
         world.registry().add<Ball>(ball);
         auto saveGame = aegis::serialize::snapshot(world, types);
         REQUIRE(saveGame.has_value());
-        CHECK(aegis::serialize::writeSaveGame(*saveGame).contains(R"("velocity": [7, 0, 0])"));
+        CHECK(aegis::serialize::writeSaveGame(*saveGame).value().contains(R"("velocity": [7, 0, 0])"));
     }
 
     TEST_CASE("a restore leaves a world with entities untouched and nothing behind when it fails")

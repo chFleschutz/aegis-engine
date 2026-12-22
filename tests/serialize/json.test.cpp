@@ -121,7 +121,7 @@ TEST_SUITE("serialize::writeJson")
         list.push(Node::makeObject()).add("x", Node::makeNumber(std::string{ "1" }));
         list.push(Node::makeArray());
 
-        CHECK(writeJson(root) == R"({
+        CHECK(writeJson(root).value() == R"({
   "name": "a \"quoted\" name",
   "flag": false,
   "none": null,
@@ -150,6 +150,57 @@ TEST_SUITE("serialize::writeJson")
 )";
         auto node = parseJson(text);
         REQUIRE(node.has_value());
-        CHECK(writeJson(*node) == text);
+        CHECK(writeJson(*node).value() == text);
+    }
+
+    TEST_CASE("text and keys with control characters read back unchanged")
+    {
+        std::string text;
+        for (char c = 0; c < 0x20; ++c)
+            text += c;
+        text += "\x7f end";
+        Node root = Node::makeObject();
+        root.add("text", Node::makeString(text));
+        root.add("tab\tbell\a", Node::makeString("\x1b"));
+
+        auto written = writeJson(root);
+        REQUIRE(written.has_value());
+        CHECK(written->contains(R"(\u0001)"));
+        auto node = parseJson(*written);
+        REQUIRE_MESSAGE(node.has_value(), (node ? std::string{} : aegis::serialize::describe(node.error())));
+        CHECK(node->find("text")->text == text);
+        REQUIRE(node->find("tab\tbell\a"));
+        CHECK(node->find("tab\tbell\a")->text == "\x1b");
+    }
+
+    TEST_CASE("refuses text that is not UTF-8, naming where it is")
+    {
+        // "Moebel" with an o-umlaut in Windows-1252, a cut-off sequence, an overlong one and a surrogate
+        for (const std::string text : { "M\xf6"
+                                        "bel",
+                 "\xe6\x9c", "\xc0\xaf", "\xed\xa0\x80" })
+        {
+            CAPTURE(text.size());
+            Node root = Node::makeObject();
+            Node& entities = root.add("entities", Node::makeArray());
+            entities.push(Node::makeObject()).add("name", Node::makeString(text));
+            auto written = writeJson(root);
+            REQUIRE_FALSE(written.has_value());
+            CHECK(written.error().code == ErrorCode::InvalidValue);
+            CHECK(written.error().message.contains("\"name\""));
+            // The message is UTF-8 itself: it goes to the log and the editor's console
+            CHECK(std::ranges::all_of(written.error().message, [](char c) { return static_cast<unsigned char>(c) < 0x80; }));
+        }
+    }
+
+    TEST_CASE("refuses a key that is not UTF-8")
+    {
+        Node root = Node::makeObject();
+        root.add("M\xf6"
+                 "bel",
+            Node::makeBool(true));
+        auto written = writeJson(root);
+        REQUIRE_FALSE(written.has_value());
+        CHECK(written.error().code == ErrorCode::InvalidValue);
     }
 }

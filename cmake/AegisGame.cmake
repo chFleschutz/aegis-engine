@@ -349,8 +349,10 @@ function(aegis_add_game name)
     endforeach()
     # The engine sets these in its own folders only; a project that add_subdirectory()s the engine calls this from its
     # own. The two warnings are the std module's own (the root CMakeLists.txt says why).
+    get_property(utf8_options GLOBAL PROPERTY AEGIS_UTF8_LINK_OPTIONS)
     foreach(target IN ITEMS ${name}-module ${name} ${name}-Editor)
         target_compile_definitions(${target} PRIVATE $<$<CONFIG:Shipping>:AEGIS_SHIPPING>)
+        target_link_options(${target} PRIVATE ${utf8_options})
         set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES ON)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             target_compile_options(

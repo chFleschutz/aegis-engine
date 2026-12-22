@@ -72,6 +72,25 @@ TEST_SUITE("assets::AssetDatabase")
         CHECK(database->absolutePath(*entry) == root.path / "models/Helmet.gltf");
     }
 
+    TEST_CASE("a file whose name no ANSI code page has is found by its UTF-8 path")
+    {
+        TempRoot root;
+        const AssetId id{ 1 };
+        const auto folder = root.path / std::filesystem::path{ u8"models/\u00e4\u6728" };
+        const auto file = folder / std::filesystem::path{ u8"\u6728\U0001f332.gltf" };
+        std::filesystem::create_directories(folder);
+        std::ofstream{ file, std::ios::binary } << "source";
+        std::ofstream{ folder / std::filesystem::path{ u8"\u6728\U0001f332.gltf.meta" }, std::ios::binary } << writeSidecar(sidecarOf(id));
+
+        const auto database = AssetDatabase::scan({ .roots = { { root.path } } });
+        REQUIRE(database);
+        const auto* entry = database->find(id);
+        REQUIRE(entry);
+        CHECK(entry->path == "models/\u00e4\u6728/\u6728\U0001f332.gltf");
+        CHECK(database->find(0, "models/\u00e4\u6728/\u6728\U0001f332.gltf") == id);
+        CHECK(database->absolutePath(*entry) == file);
+    }
+
     TEST_CASE("a model's entity IDs in its sidecar are no assets")
     {
         TempRoot root;

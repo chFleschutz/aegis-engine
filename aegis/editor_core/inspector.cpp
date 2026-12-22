@@ -20,8 +20,9 @@ auto byCategoryThenName(const reflect::TypeInfo* a, const reflect::TypeInfo* b) 
     return std::tuple{ std::string_view{ a->meta.category }, a->displayName() } < std::tuple{ std::string_view{ b->meta.category }, b->displayName() };
 }
 
-// The components a menu offers, sorted by category, then name: not the required ones, the types without a constructor,
-// the singletons another entity has, and (with 'entities') the ones all of them have and the singletons for several.
+// The components a menu offers, sorted by category, then name: not the required ones, a holder's link to its scene, the
+// types without a constructor, the singletons another entity has, and (with 'entities') the ones all of them have and the
+// singletons for several.
 auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std::span<const world::Entity> entities)
     -> std::vector<const reflect::TypeInfo*>
 {
@@ -29,7 +30,7 @@ auto addable(const reflect::TypeRegistry& types, world::Registry& registry, std:
     for (const auto* type : types.types())
     {
         const auto* storage = type->attachment<world::ComponentStorage>();
-        if (type->category != reflect::TypeCategory::Component || !storage || type->meta.required || !type->construct)
+        if (type->category != reflect::TypeCategory::Component || !storage || type->meta.required || isInstanceLink(*type) || !type->construct)
             continue;
         if (!entities.empty() && std::ranges::all_of(entities, [&](world::Entity entity) { return storage->find(registry, entity) != nullptr; }))
             continue;

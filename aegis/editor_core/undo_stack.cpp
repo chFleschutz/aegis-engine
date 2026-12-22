@@ -116,6 +116,15 @@ auto changesNothing(const Edit& edit) -> bool
         return move->oldPlace.parent == move->newPlace.parent && (!move->newPlace.parent || move->oldPlace.index == move->newPlace.index);
     return false;
 }
+
+// Whether an edit of type T changes a document with a file of its own, not the world the scene file saves.
+template<class T>
+constexpr bool editsDocument = std::same_as<T, MaterialEdit> || std::same_as<T, MaterialModeEdit> || std::same_as<T, SocketEdit> || std::same_as<T, ControlFieldEdit> || std::same_as<T, ControlRenameEdit> || std::same_as<T, ControlSubtreeEdit> || std::same_as<T, ControlMoveEdit> || std::same_as<T, ControlThemeEdit>;
+
+auto changesWorld(const Edit& edit) -> bool
+{
+    return std::visit([]<class T>(const T&) { return !editsDocument<T>; }, edit);
+}
 }
 
 void UndoStack::record(Edit edit, bool continuous)
@@ -154,17 +163,20 @@ void UndoStack::record(Edit edit, bool continuous)
 
 void UndoStack::push(Entry entry)
 {
+    unmarkRedoSide();
     m_entries.resize(m_applied);
-    if (m_saved && *m_saved > m_applied)
-        m_saved.reset();
     m_entries.push_back(std::move(entry));
     ++m_applied;
     if (m_entries.size() > maxDepth)
     {
+        if (m_worldSaved == 0u && !editsWorld(0, 1))
+            m_worldSaved = 1; // The same world
         m_entries.erase(m_entries.begin());
         --m_applied;
         if (m_saved)
             m_saved = *m_saved > 0 ? std::optional{ *m_saved - 1 } : std::nullopt;
+        if (m_worldSaved)
+            m_worldSaved = *m_worldSaved > 0 ? std::optional{ *m_worldSaved - 1 } : std::nullopt;
     }
 }
 
@@ -233,20 +245,36 @@ void UndoStack::sealAll()
     m_groupContinues = false;
 }
 
+auto UndoStack::editsWorld(std::size_t first, std::size_t last) const -> bool
+{
+    return std::ranges::any_of(std::span{ m_entries }.subspan(first, last - first), [](const Entry& entry) { return std::ranges::any_of(entry.edits, changesWorld); });
+}
+
+void UndoStack::unmarkRedoSide()
+{
+    if (m_saved && *m_saved > m_applied)
+        m_saved.reset();
+    if (m_worldSaved && *m_worldSaved > m_applied)
+        m_worldSaved = editsWorld(m_applied, *m_worldSaved) ? std::nullopt : std::optional{ m_applied };
+}
+
 void UndoStack::dropUndoSide()
 {
+    if (m_worldSaved && *m_worldSaved < m_applied && !editsWorld(*m_worldSaved, m_applied))
+        m_worldSaved = m_applied; // The same world
     m_entries.erase(m_entries.begin(), m_entries.begin() + static_cast<std::ptrdiff_t>(m_applied));
     if (m_saved)
         m_saved = *m_saved >= m_applied ? std::optional{ *m_saved - m_applied } : std::nullopt;
+    if (m_worldSaved)
+        m_worldSaved = *m_worldSaved >= m_applied ? std::optional{ *m_worldSaved - m_applied } : std::nullopt;
     m_applied = 0;
     sealAll();
 }
 
 void UndoStack::dropRedoSide()
 {
+    unmarkRedoSide();
     m_entries.resize(m_applied);
-    if (m_saved && *m_saved > m_applied)
-        m_saved.reset();
     sealAll();
 }
 
@@ -254,12 +282,20 @@ void UndoStack::markSaved()
 {
     seal();
     m_saved = m_applied;
+    m_worldSaved = m_applied;
 }
 
 void UndoStack::markUnsaved()
 {
     seal();
     m_saved.reset();
+    m_worldSaved.reset();
+}
+
+auto UndoStack::worldDirty() const -> bool
+{
+    // The entries undone or redone to get from one state to the other
+    return !m_worldSaved || editsWorld(std::min(*m_worldSaved, m_applied), std::max(*m_worldSaved, m_applied));
 }
 
 void UndoStack::clear()
@@ -267,6 +303,7 @@ void UndoStack::clear()
     m_entries.clear();
     m_applied = 0;
     m_saved = 0;
+    m_worldSaved = 0;
     m_groupRecorded = false;
     m_groupContinues = false;
 }

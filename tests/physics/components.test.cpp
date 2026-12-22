@@ -31,7 +31,7 @@ auto saveText(world::Registry& registry, const reflect::TypeRegistry& types) -> 
 {
     auto scene = serialize::saveScene(registry, types, 0x5e3a91c4d07b2f68);
     REQUIRE(scene.has_value());
-    return serialize::writeScene(*scene);
+    return serialize::writeScene(*scene).value();
 }
 
 auto load(const std::string& text, const reflect::TypeRegistry& types, world::Registry& registry) -> void

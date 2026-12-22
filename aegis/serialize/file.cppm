@@ -9,4 +9,14 @@ export namespace aegis::serialize
 ///        it was.
 /// @return ErrorCode::FileFailed when the temp file cannot be written or cannot replace 'file'.
 [[nodiscard]] auto writeFileAtomically(const std::filesystem::path& file, std::string_view text) -> std::expected<void, Error>;
+
+/// @brief Writes the text a file writer gave (writeMaterial, say), or returns the writer's error and leaves 'file' as
+///        it was. A template, so that plain text doesn't match both overloads.
+[[nodiscard]] auto writeFileAtomically(const std::filesystem::path& file, const std::same_as<std::expected<std::string, Error>> auto& text)
+    -> std::expected<void, Error>
+{
+    if (!text)
+        return std::unexpected{ text.error() };
+    return writeFileAtomically(file, std::string_view{ *text });
+}
 }

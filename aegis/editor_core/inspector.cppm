@@ -68,7 +68,8 @@ struct MixedField
 [[nodiscard]] auto inactiveFields(const reflect::TypeInfo& type, std::span<const void* const> objects) -> std::vector<std::string>;
 
 /// @brief The components the Add menu offers for 'entity': the registered ones it does not have that can be
-///        created, except required ones and singletons another entity already has. Sorted by category, then name.
+///        created, except required ones, a holder's link to its scene (isInstanceLink) and singletons another entity
+///        already has. Sorted by category, then name.
 [[nodiscard]] auto addableComponents(const reflect::TypeRegistry& types, world::Registry& registry, world::Entity entity)
     -> std::vector<const reflect::TypeInfo*>;
 

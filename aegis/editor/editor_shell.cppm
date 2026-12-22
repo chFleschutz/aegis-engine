@@ -27,9 +27,9 @@ export namespace aegis::editor
 ///        (Ctrl+K) finds the actions, panels, entities, assets and scenes (its recent picks kept in
 ///        `<project>/.aegis/editor/recent_picks.json`). The File menu creates, opens (through the palette) and saves scene files (Save also writes the material files edited in the Material panel and the UI documents edited in the UI Document panel and the inspector), and reopens the project's recent ones (kept in
 ///        `<project>/.aegis/editor/recent_scenes.json`); the window title and the menu bar name the scene and mark unsaved changes, and
-///        closing the window, New or Open ask about them first. A save replaces the file atomically. While the scene has
+///        closing the window, New or Open ask about them first. A save replaces the file atomically, and asks first if it changed on disk since it was opened or saved. While the scene has
 ///        unsaved changes, the edit world is autosaved every few minutes (a preference) and on entering Play, to
-///        `<project>/.aegis/editor/autosave/` (never the scene's file); Save, Save As and Don't Save delete the autosave.
+///        `<project>/.aegis/editor/autosave/` (never the scene's file); saving or discarding them deletes the autosave.
 ///        At startup and when a scene opens, a bar above the viewport offers an autosave newer than the scene's file:
 ///        Restore opens it as the scene, unsaved; Discard deletes it; an edit hides the bar. The window layout is kept in
 ///        `<project>/.aegis/editor/imgui.ini` (none, like the autosaves, when headless or without a project). Log messages fill the
@@ -153,6 +153,9 @@ private:
     void revertUiDocuments(FrameContext& frame);
     /// @brief Drops the selected controls that are no longer in their document.
     void pruneControlSelection();
+    /// @brief Writes the edit world to the scene's file, which must be in the asset database (SceneDocument::save,
+    ///        SceneDocument::overwrite); a failure is logged.
+    void writeScene(FrameContext& frame);
     /// @brief Writes the edit world to a new file at 'typed' in the project's content folder and opens that.
     auto saveAs(FrameContext& frame, std::string_view typed) -> std::expected<void, Error>;
     void drawFileMenu(FrameContext& frame);
@@ -165,6 +168,7 @@ private:
     void openPalette(FrameContext& frame, std::string_view query = {});
     void drawSaveAsPopup(FrameContext& frame);
     void drawUnsavedPrompt(FrameContext& frame);
+    void drawFileChangedPrompt(FrameContext& frame);
     /// @brief The open scene's file name ("Untitled" for a new scene).
     [[nodiscard]] auto sceneFileName() const -> std::string;
     /// @brief sceneFileName, with a '*' while the scene has unsaved changes.
@@ -266,7 +270,7 @@ private:
                                  m_document.request({ .kind = SceneAction::Kind::Open, .scene = scene });
                              } };
     std::string m_saveAsPath; // What Save As shows
-    std::string m_fileError;  // Why the last Save As failed, in its popup
+    std::string m_fileError;  // Why the last Save As or Reload failed, in its popup
     std::string m_title;      // The window's, as last set
     PlaySession m_play;
     world::World* m_playWorld{ nullptr };                  // While a play session runs; the engine owns it
@@ -289,6 +293,7 @@ private:
     bool m_showTimings{ true };                            // Off with --editor-no-timings
     std::vector<PassTime> m_passTimes;                     // recordFrameTimes's, kept for its capacity
     std::chrono::steady_clock::time_point m_nextAssetPoll; // pollAssets's next rescan
+    bool m_assetsPolled{ false };                          // Whether a rescan finished since the start
     std::string m_clipboardText;                           // As clipboardHoldsSubtrees last read it
     bool m_clipboardSubtrees{ false };                     // Whether it holds subtrees
     std::string m_assetPollError;                          // Why the last rescan failed, logged once while it fails

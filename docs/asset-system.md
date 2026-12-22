@@ -395,7 +395,9 @@ for renamed types and fields exist before the first file is saved.
 
 **Scenes are prefabs.** There is no prefab type (Godot's model). An imported glTF is a scene too, so
 levels, prefabs and models share one call, `instantiate(world, scene, parent = none)`. The entity
-holding an instance carries `SceneInstance { AssetRef<Scene> scene; }`.
+holding an instance carries `SceneInstance { AssetRef<Scene> scene; }`. A holder whose scene has failed to
+load fails the load; one that names no scene (which older editors could save), or whose scene fails later in the
+background, stays empty, with a warning.
 1. A level is instantiated into an empty world; switching levels clears the world (or makes a new
    one). The project file names the startup scene; which scenes are levels is down to folders or tags.
 2. **Nothing world-level outside entities.** No scene settings section: sky, gravity and the active
@@ -726,7 +728,8 @@ slot; a **request** returns at once and the asset is **published** into its slot
   source reloads nothing, since its slots are named by ID (unless it changed too). A source moved without its sidecar
   gets a new one with new IDs and its old IDs fall back.
   A source nothing loaded only updates the index; a scene file and a model's node tree are not read again
-  (placed scenes are not updated entity by entity).
+  (placed scenes are not updated entity by entity; the editor's Save asks before it overwrites a change of the open
+  scene's file, `docs/editor.md`).
   - *In the background (#813):* a reload of a type whose loader has `prepare` is a request of its slot
     (`AssetCache::requestReload`): its prepare step runs at once, its job on a worker, and `update()` publishes it at
     the safe point through the same upload budget, so saving a large glTF or a texture no longer stalls the frame. Its

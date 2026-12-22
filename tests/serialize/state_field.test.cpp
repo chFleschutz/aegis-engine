@@ -76,7 +76,7 @@ TEST_SUITE("serialize::scene state fields")
 
         auto saved = aegis::serialize::saveScene(original, types, 0x00000000000000aa);
         REQUIRE(saved.has_value());
-        const std::string text = aegis::serialize::writeScene(*saved);
+        const std::string text = aegis::serialize::writeScene(*saved).value();
         CHECK(text.contains("\"mass\""));
         CHECK(text.contains("\"force\""));
         CHECK_FALSE(text.contains("velocity"));

@@ -369,7 +369,10 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   every field active before it, with the overrides they had ([#900]). Names, scripts, components and
   the hierarchy stay the scene's. Entities of an instance nested in another are read-only (a note says
   so, the hierarchy locks them, the gizmo leaves them out). Edit > Unpack (also in a row's menu) makes an
-  instance's entities plain entities of the scene. Instancing a scene that holds the scene being
+  instance's entities plain entities of the scene. The holder's `SceneInstance` comes and goes only with those
+  entities (placing the scene, Unpack, Delete): the Create menu and "Add..." leave it out, its Remove is greyed
+  out, and the commands behind them refuse it (`isInstanceLink` in `editor_core/commands`), since a holder without a
+  scene shows nothing and members without their holder's link are not saved. Instancing a scene that holds the scene being
   edited is refused, and so is pasting an instance that holds it ([#896]).
 - **Multi-edit** ([#582]): with several entities selected, the inspector reads "N entities" and shows the components
   all of them have (editor core's `sharedComponents`), in the active entity's order, without scripts. A field whose
@@ -536,14 +539,20 @@ Ctrl+Z  ─────────────────> undo: SetField appl
   it to the database). The title bar and the scene tab show `*` while dirty. Open, New and closing the
   window ask about unsaved changes (`Shell::canClose`, R12). There are no native file dialogs. A save
   writes `.<name>.tmp` next to the scene and renames it over the scene, so a failed save leaves the
-  last good file ([#307]). `SceneDocument` (editor core) is the one owner of the current scene and
-  decides what waits for the prompt; the shell draws the popups, performs the engine calls it asks for
-  once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
+  last good file ([#307]). A scene file changed on disk (a git pull, a text editor) is not reloaded: the console warns,
+  and Save, which compares the file with what the editor last read or wrote (`SceneDocument::fileChanged`), writes
+  nothing until the user chooses Overwrite, Reload (the scene's unsaved changes are lost, which the prompt says) or
+  Cancel. Reload keeps the scene as it is when the file is no longer a scene file. `SceneDocument` (editor core) is
+  the one owner of the current scene and decides what waits for the prompt; the shell draws the popups, performs the
+  engine calls it asks for once the panels are drawn, and opens the scene `Engine::start` loaded (`Engine::startupScene`, read in
   `EditorShell::onStartup`) ([#393]).
-- **Autosave and recovery** ([#307]): while the edit world is dirty, every few minutes (a preference,
+- **Autosave and recovery** ([#307]): while the edit world has unsaved changes of its own (edits of material files,
+  skeletons and UI documents don't count, `EditorContext::sceneUnsaved`), every few minutes (a preference,
   0 turns it off) and on entering Play, the editor writes it to
   `<project>/.aegis/editor/autosave/<scene ID>.scene` (`untitled.scene` for a scene never saved), never
-  to the scene's file. Save, Save As and Don't Save delete it. At startup and when a scene opens, an
+  to the scene's file. Save, Save As and Don't Save delete it once such changes are saved or discarded. Without
+  them it holds changes from before a crash that the world lacks: Save then writes the other edited files but not the
+  scene, which would become newer than the autosave, and the autosave stays. At startup and when a scene opens, an
   autosave newer than the scene's file shows a bar above the viewport: Restore opens it as the scene,
   unsaved, with an empty history; Discard deletes it; an edit hides the bar. Headless runs neither
   write nor read autosaves.
@@ -810,6 +819,8 @@ tokens, not this structure.
   input released. Every other chord, Ctrl+C/X/V, Ctrl+Z and Ctrl+S included, goes to the field
   (`editorTakesChord`, by the `play.` id prefix). The shell reads the last frame's text focus
   (`FrameContext::canvasTextFocus`), so the frame the field takes the focus in still runs the editor's chords.
+  While a dialog about the scene is up (Unsaved Changes, Scene Changed on Disk, Save As), no shortcut acts on the
+  scene behind it but Shift+F1, since the game may hold the cursor the dialog needs (`SceneDocument::takesShortcut`).
 
   | Action | Shortcut |
   |---|---|

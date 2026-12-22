@@ -149,7 +149,7 @@ auto saveText(Registry& registry, const TypeRegistry& types) -> std::string
 {
     auto scene = aegis::serialize::saveScene(registry, types, 0x9d41c7e0a25b6f18);
     REQUIRE(scene.has_value());
-    return aegis::serialize::writeScene(*scene);
+    return aegis::serialize::writeScene(*scene).value();
 }
 }
 
@@ -375,7 +375,7 @@ TEST_SUITE("serialize::scene")
         const std::string text = golden();
         auto scene = parse(text, types);
         REQUIRE(scene.has_value());
-        CHECK(aegis::serialize::writeScene(*scene) == text);
+        CHECK(aegis::serialize::writeScene(*scene).value() == text);
 
         Registry registry;
         REQUIRE(aegis::serialize::instantiate(registry, types, *scene).has_value());
@@ -592,7 +592,7 @@ TEST_SUITE("serialize::scene versions")
         REQUIRE(aegis::serialize::instantiate(registry, types, *scene).has_value());
         CHECK(registry.get<Health>(registry.find(aegis::StableId{ 1 })).value == 50.0f);
 
-        const std::string saved = aegis::serialize::writeScene(*scene);
+        const std::string saved = aegis::serialize::writeScene(*scene).value();
         CHECK(saved.contains(R"("Health": 3)"));
         CHECK(saved.contains(R"("value": 50)"));
     }
@@ -629,7 +629,7 @@ TEST_SUITE("serialize::scene versions")
 
         auto scene = parse(sceneText(entityText("0000000000000001", R"(, "components": { "Hitpoints": { "amount": 5 } })"), R"("Hitpoints": 1)"), types);
         REQUIRE(scene.has_value());
-        const std::string saved = aegis::serialize::writeScene(*scene);
+        const std::string saved = aegis::serialize::writeScene(*scene).value();
         CHECK(saved.contains(R"("Health": {)"));
         CHECK(saved.contains(R"("value": 5)"));
         CHECK_FALSE(saved.contains("Hitpoints"));

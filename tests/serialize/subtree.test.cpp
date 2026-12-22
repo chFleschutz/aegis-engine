@@ -207,7 +207,7 @@ TEST_SUITE("serialize::scene subtrees")
         Registry registry;
         buildWorld(registry, types);
         const Scene scene = capture(registry, types, entity(registry, lampId));
-        const std::string before = aegis::serialize::writeScene(scene);
+        const std::string before = aegis::serialize::writeScene(scene).value();
 
         registry.destroySubtree(entity(registry, lampId));
         CHECK(ids(registry) == std::set<std::uint64_t>{ rootId, floorId });
@@ -228,7 +228,7 @@ TEST_SUITE("serialize::scene subtrees")
         REQUIRE(entries.size() == 1);
         CHECK(static_cast<Spinner*>(entries[0].script.get())->speed == 2.5f);
 
-        CHECK(aegis::serialize::writeScene(capture(registry, types, *lamp)) == before);
+        CHECK(aegis::serialize::writeScene(capture(registry, types, *lamp)).value() == before);
     }
 
     TEST_CASE("gives every copy new IDs and its own entities")
@@ -383,7 +383,7 @@ TEST_SUITE("serialize::scene subtrees")
         auto world = aegis::serialize::saveScene(registry, types, snapshotId);
         REQUIRE(world.has_value());
 
-        auto scene = aegis::serialize::parseSubtrees(aegis::serialize::writeScene(*world), types);
+        auto scene = aegis::serialize::parseSubtrees(aegis::serialize::writeScene(*world).value(), types);
         REQUIRE_FALSE(scene.has_value());
         CHECK(scene.error().code == ErrorCode::WrongType);
 
@@ -514,8 +514,8 @@ TEST_SUITE("serialize::renameSubtrees")
 
         const auto renamed = aegis::serialize::renameSubtrees(subtrees, registry, EntityIds::Keep);
         REQUIRE(renamed.size() == 2);
-        CHECK(aegis::serialize::writeScene(renamed[0]) == aegis::serialize::writeScene(subtrees[0]));
-        CHECK(aegis::serialize::writeScene(renamed[1]) == aegis::serialize::writeScene(subtrees[1]));
+        CHECK(aegis::serialize::writeScene(renamed[0]).value() == aegis::serialize::writeScene(subtrees[0]).value());
+        CHECK(aegis::serialize::writeScene(renamed[1]).value() == aegis::serialize::writeScene(subtrees[1]).value());
     }
 
     TEST_CASE("a copied holder whose override names one of its members names its own member")

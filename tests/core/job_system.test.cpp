@@ -294,6 +294,31 @@ TEST_SUITE("core::JobSystem")
         CHECK(inner.load() == 11);
     }
 
+    TEST_CASE("jobs that several threads submit at once each run exactly once")
+    {
+        // Three jobs and the calling thread submit at the same time. Each waits for its job at once and drops the
+        // handle, often before enkiTS is done with the job: only the system's own list keeps it alive then.
+        constexpr std::size_t submitters = 4;
+        constexpr std::size_t jobsPerSubmitter = 5000;
+        std::vector<std::atomic<int>> runs(submitters * jobsPerSubmitter);
+        {
+            JobSystem jobs{ { .threads = submitters } }; // One worker more than submits, to run jobs meanwhile
+            std::latch start{ static_cast<std::ptrdiff_t>(submitters) };
+            const auto submitAll = [&](std::size_t submitter) {
+                start.arrive_and_wait();
+                for (std::size_t i = 0; i < jobsPerSubmitter; ++i)
+                    jobs.wait(jobs.submit([&run = runs[submitter * jobsPerSubmitter + i]] { ++run; }));
+            };
+            std::vector<JobHandle> handles;
+            for (std::size_t submitter = 1; submitter < submitters; ++submitter)
+                handles.push_back(jobs.submit([&submitAll, submitter] { submitAll(submitter); }));
+            submitAll(0);
+            for (const auto& handle : handles)
+                jobs.wait(handle);
+        } // Destroying the system waits until the workers had every job, so a second run would show
+        CHECK(std::ranges::all_of(runs, [](const auto& run) { return run.load() == 1; }));
+    }
+
     TEST_CASE("repeated submits, waits and parallelFors stay consistent")
     {
         JobSystem jobs{ { .threads = 4 } };

@@ -13,6 +13,12 @@ namespace
 using reflect::Node;
 
 constexpr glz::opts readOptions{ .comments = true };
+// By default glaze writes a control character without a short escape in a form its own reader refuses.
+struct WriteOptions : glz::opts
+{
+    bool escape_control_characters = true;
+};
+constexpr WriteOptions writeOptions{};
 
 using RawObject = std::vector<std::pair<std::string, glz::raw_json_view>>;
 using RawArray = std::vector<glz::raw_json_view>;
@@ -242,8 +248,26 @@ auto isScalar(const Node& node) -> bool
 auto quote(const std::string& text) -> std::string
 {
     std::string quoted;
-    [[maybe_unused]] auto ec = glz::write_json(text, quoted);
+    [[maybe_unused]] auto ec = glz::write<writeOptions>(text, quoted);
     return quoted;
+}
+
+// Whether every key and string of 'node' is UTF-8, by the check the reader makes; 'name' is the nearest key above it.
+auto checkText(const Node& node, std::string_view name) -> std::expected<void, Error>
+{
+    // {:?} escapes the invalid bytes, so the message is UTF-8
+    if (!glz::validate_utf8(node.key.data(), node.key.size()))
+        return makeError(ErrorCode::InvalidValue, std::format("the key {:?} is not UTF-8", node.key));
+    if (!node.key.empty())
+        name = node.key;
+    if (node.kind == Node::Kind::String && !glz::validate_utf8(node.text.data(), node.text.size()))
+        return makeError(ErrorCode::InvalidValue, std::format("the text {:?} of {:?} is not UTF-8", node.text, name));
+    for (const Node& item : node.items)
+    {
+        if (auto checked = checkText(item, name); !checked)
+            return checked;
+    }
+    return {};
 }
 
 auto write(std::string& out, const Node& node, std::size_t indent) -> void
@@ -312,7 +336,14 @@ auto parseJson(std::string_view text) -> std::expected<reflect::Node, Error>
     return Reader{ buffer }.readDocument();
 }
 
-auto writeJson(const reflect::Node& node) -> std::string
+auto writeJson(const reflect::Node& node) -> std::expected<std::string, Error>
+{
+    if (auto checked = checkText(node, {}); !checked)
+        return std::unexpected{ std::move(checked.error()) };
+    return detail::uncheckedJson(node);
+}
+
+auto detail::uncheckedJson(const reflect::Node& node) -> std::string
 {
     std::string out;
     write(out, node, 0);

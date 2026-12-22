@@ -17,6 +17,7 @@ enum class ErrorCode
     MissingComponent,   // The entity lacks the component or script to change, remove or detach
     DuplicateComponent, // The entity already has the component an edit adds
     RequiredComponent,  // The component is required, so it cannot be removed
+    InstanceLink,       // A holder's SceneInstance, which cannot be added or removed by itself (isInstanceLink)
     WrongComponent,     // Pasted fields of another component than the one pasted onto
     InvalidPath,        // A typed scene file name that is no path in the content folder
     FileExists,         // Save As's file exists already

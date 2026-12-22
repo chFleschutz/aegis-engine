@@ -307,12 +307,12 @@ TEST_SUITE("serialize::modelScene")
         auto b = modelScene(model, types, second);
         REQUIRE(a.has_value());
         REQUIRE(b.has_value());
-        CHECK(aegis::serialize::writeScene(*a) == aegis::serialize::writeScene(*b));
+        CHECK(aegis::serialize::writeScene(*a).value() == aegis::serialize::writeScene(*b).value());
 
         // Its scene file reads back as the same scene
-        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*a), types);
+        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*a).value(), types);
         REQUIRE(read.has_value());
-        CHECK(aegis::serialize::writeScene(*read) == aegis::serialize::writeScene(*a));
+        CHECK(aegis::serialize::writeScene(*read).value() == aegis::serialize::writeScene(*a).value());
     }
 
     TEST_CASE("fails on an unnamed node with strictNames")

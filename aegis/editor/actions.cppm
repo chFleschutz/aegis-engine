@@ -62,8 +62,9 @@ public:
     ///        marked whileTyping run: the rest leave their keys to the field (it has its own undo). While
     ///        'gameHasKeyboard' only chords with a modifier run (hasModifier): plain keys are the game's; while a canvas of
     ///        the game also had the text focus (FrameContext::canvasTextFocus) only the play chords run, so its text field
-    ///        gets Ctrl+C, Ctrl+V and the rest (editorTakesChord). A deferred action is queued (run).
-    void handleShortcuts(FrameContext& frame, bool gameHasKeyboard = false);
+    ///        gets Ctrl+C, Ctrl+V and the rest (editorTakesChord). While 'document' waits for an answer in its dialog, the
+    ///        scene behind it gets none (SceneDocument::takesShortcut). A deferred action is queued (run).
+    void handleShortcuts(FrameContext& frame, const SceneDocument& document, bool gameHasKeyboard = false);
     /// @brief Whether the key of the last chord pressed for an action, enabled or not, is still held: the game
     ///        doesn't see it until it is released.
     [[nodiscard]] auto chordHeld() const -> bool;

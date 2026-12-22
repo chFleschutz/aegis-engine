@@ -50,18 +50,14 @@ auto writeAutosave(world::Registry& registry, const reflect::TypeRegistry& types
     std::filesystem::create_directories(file.parent_path(), error);
     if (error)
         return makeError(ErrorCode::FileFailed, std::format("cannot create '{}': {}", file.parent_path().string(), error.message()));
-    return writeSceneFile(registry, types, id, file);
+    if (auto written = writeSceneFile(registry, types, id, file); !written)
+        return std::unexpected{ std::move(written.error()) };
+    return {};
 }
 
 auto readAutosave(const std::filesystem::path& file) -> std::expected<std::string, Error>
 {
-    std::ifstream stream{ file, std::ios::binary };
-    if (!stream)
-        return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
-    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    if (stream.bad())
-        return makeError(ErrorCode::FileFailed, std::format("cannot read '{}'", file.string()));
-    return text;
+    return readSceneText(file);
 }
 
 auto recoveryLabel(std::string_view scene, std::chrono::local_seconds written, std::chrono::local_days today) -> std::string

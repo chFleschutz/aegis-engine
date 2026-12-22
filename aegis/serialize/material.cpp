@@ -129,7 +129,7 @@ auto parseMaterial(std::string_view text) -> std::expected<MaterialFile, Error>
     return material;
 }
 
-auto writeMaterial(const MaterialFile& material) -> std::string
+auto writeMaterial(const MaterialFile& material) -> std::expected<std::string, Error>
 {
     Node root = writeHeader(materialType, material.id, materialVersion);
     root.add("template", Node::makeString(formatId(material.templateId)));

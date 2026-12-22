@@ -390,7 +390,7 @@ auto parseTheme(std::string_view text) -> std::expected<ThemeFile, Error>
     return file;
 }
 
-auto writeTheme(const ThemeFile& file) -> std::string
+auto writeTheme(const ThemeFile& file) -> std::expected<std::string, Error>
 {
     Node root = writeHeader(themeType, file.id, themeVersion);
     Node& types = root.add("types", Node::makeObject());
