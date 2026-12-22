@@ -70,7 +70,7 @@ struct UiDocument
 [[nodiscard]] auto parseUiDocument(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<UiDocument, Error>;
 
 // The file of `document`: the same input gives the same bytes.
-[[nodiscard]] auto writeUiDocument(const UiDocument& document) -> std::string;
+[[nodiscard]] auto writeUiDocument(const UiDocument& document) -> std::expected<std::string, Error>;
 
 // Creates `control` and its subtree: each control by its registered type (the ui::ControlFactory of UiControl::type),
 // with its control ID and name, its fields set through reflection in registration order, its theme overrides (their

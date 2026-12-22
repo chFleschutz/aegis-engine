@@ -54,7 +54,7 @@ TEST_SUITE("serialize::material")
         REQUIRE(material->parameters.find("albedoMap") != nullptr);
         CHECK(material->parameters.find("albedoMap")->text == "08e3f5b6a1c47d29");
         CHECK(material->parameters.find("roughness")->text == "0.4");
-        CHECK(writeMaterial(*material) == text);
+        CHECK(writeMaterial(*material).value() == text);
     }
 
     TEST_CASE("writes the parameters sorted by name")
@@ -62,12 +62,12 @@ TEST_SUITE("serialize::material")
         MaterialFile material{ .id = 0xbb, .templateId = 0xcc };
         material.parameters.add("roughness", Node::makeNumber(std::string{ "0.5" }));
         material.parameters.add("albedo", Node::makeNumber(std::string{ "1" }));
-        const std::string text = writeMaterial(material);
+        const std::string text = writeMaterial(material).value();
         CHECK(text.find("albedo") < text.find("roughness"));
 
         auto read = parseMaterial(text);
         REQUIRE(read.has_value());
-        CHECK(writeMaterial(*read) == text);
+        CHECK(writeMaterial(*read).value() == text);
     }
 
     TEST_CASE("reads a material without parameters")
@@ -95,7 +95,7 @@ TEST_SUITE("serialize::material")
         REQUIRE(material.has_value());
         CHECK(material->alphaMode == AlphaMode::Mask);
         CHECK(material->cullMode == CullMode::None);
-        CHECK(writeMaterial(*material) == text);
+        CHECK(writeMaterial(*material).value() == text);
     }
 
     TEST_CASE("round-trips every alpha and cull mode")
@@ -107,7 +107,7 @@ TEST_SUITE("serialize::material")
                 CAPTURE(static_cast<int>(alphaMode));
                 CAPTURE(static_cast<int>(cullMode));
                 const MaterialFile material{ .id = 0xbb, .templateId = 0xcc, .alphaMode = alphaMode, .cullMode = cullMode };
-                const std::string text = writeMaterial(material);
+                const std::string text = writeMaterial(material).value();
                 CHECK((text.find("alphaMode") != std::string::npos) == (alphaMode != AlphaMode::Opaque));
                 CHECK((text.find("cullMode") != std::string::npos) == (cullMode != CullMode::Back));
                 auto read = parseMaterial(text);

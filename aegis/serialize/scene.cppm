@@ -151,7 +151,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
 [[nodiscard]] auto parseScene(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<Scene, Error>;
 
 // The scene file of `scene`: the same input gives the same bytes.
-[[nodiscard]] auto writeScene(const Scene& scene) -> std::string;
+[[nodiscard]] auto writeScene(const Scene& scene) -> std::expected<std::string, Error>;
 
 // The version of the subtrees document's layout.
 inline constexpr std::uint32_t subtreesVersion = 1;

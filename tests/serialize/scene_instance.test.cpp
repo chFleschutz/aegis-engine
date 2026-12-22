@@ -158,7 +158,7 @@ auto roundTrip(Registry& registry, const TypeRegistry& types, std::uint64_t id) 
 {
     auto saved = aegis::serialize::saveScene(registry, types, id);
     REQUIRE(saved.has_value());
-    auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved), types);
+    auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved).value(), types);
     REQUIRE(read.has_value());
     return std::move(*read);
 }

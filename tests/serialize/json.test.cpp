@@ -121,7 +121,7 @@ TEST_SUITE("serialize::writeJson")
         list.push(Node::makeObject()).add("x", Node::makeNumber(std::string{ "1" }));
         list.push(Node::makeArray());
 
-        CHECK(writeJson(root) == R"({
+        CHECK(writeJson(root).value() == R"({
   "name": "a \"quoted\" name",
   "flag": false,
   "none": null,
@@ -150,6 +150,6 @@ TEST_SUITE("serialize::writeJson")
 )";
         auto node = parseJson(text);
         REQUIRE(node.has_value());
-        CHECK(writeJson(*node) == text);
+        CHECK(writeJson(*node).value() == text);
     }
 }

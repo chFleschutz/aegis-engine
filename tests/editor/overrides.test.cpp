@@ -237,7 +237,7 @@ TEST_SUITE("editor::editField overrides")
         REQUIRE(aegis::editor::editField(f.edits(), f.history, f.member(1), f.type("PointLight"), std::nullopt, "intensity", 250.0f).has_value());
         auto saved = aegis::serialize::saveScene(f.registry(), f.types, levelId);
         REQUIRE(saved.has_value());
-        CHECK(aegis::serialize::writeScene(*saved).contains(R"("0000000000000001": {)"));
+        CHECK(aegis::serialize::writeScene(*saved).value().contains(R"("0000000000000001": {)"));
 
         REQUIRE(aegis::editor::destroyEntity(f.edits(), f.history, f.holder()).has_value());
         CHECK(f.undo());
@@ -349,7 +349,7 @@ TEST_SUITE("editor::unpackInstance")
         // Saved and loaded again: the same world, now without the prop
         auto saved = aegis::serialize::saveScene(registry, f.types, levelId);
         REQUIRE(saved.has_value());
-        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved), f.types);
+        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved).value(), f.types);
         REQUIRE(read.has_value());
         World loaded;
         REQUIRE(aegis::serialize::instantiate(loaded.registry(), f.types, *read, f.prepare()).has_value());

@@ -1187,7 +1187,7 @@ TEST_SUITE("AssetLibrary::instantiateScene")
 
         const auto saved = serialize::saveScene(world.registry(), componentTypes(), levelId.value);
         REQUIRE(saved);
-        const auto read = serialize::parseScene(serialize::writeScene(*saved), componentTypes());
+        const auto read = serialize::parseScene(serialize::writeScene(*saved).value(), componentTypes());
         REQUIRE_MESSAGE(read, (read ? std::string{} : serialize::describe(read.error())));
         REQUIRE(read->entities.size() == 1);
         CHECK(read->entities[0].name == "M\u00f6bel");

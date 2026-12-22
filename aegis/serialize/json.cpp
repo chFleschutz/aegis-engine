@@ -312,7 +312,12 @@ auto parseJson(std::string_view text) -> std::expected<reflect::Node, Error>
     return Reader{ buffer }.readDocument();
 }
 
-auto writeJson(const reflect::Node& node) -> std::string
+auto writeJson(const reflect::Node& node) -> std::expected<std::string, Error>
+{
+    return detail::uncheckedJson(node);
+}
+
+auto detail::uncheckedJson(const reflect::Node& node) -> std::string
 {
     std::string out;
     write(out, node, 0);

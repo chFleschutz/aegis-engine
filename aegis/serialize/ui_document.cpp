@@ -245,7 +245,7 @@ auto parseUiDocument(std::string_view text, const reflect::TypeRegistry& types) 
     return document;
 }
 
-auto writeUiDocument(const UiDocument& document) -> std::string
+auto writeUiDocument(const UiDocument& document) -> std::expected<std::string, Error>
 {
     std::map<std::string, std::uint32_t> typeVersions;
     collectTypes(document.root, typeVersions);

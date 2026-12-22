@@ -11,7 +11,10 @@ auto sceneText(world::Registry& registry, const reflect::TypeRegistry& types, st
     const auto scene = serialize::saveScene(registry, types, id);
     if (!scene)
         return makeError(scene.error(), "cannot capture the scene");
-    return serialize::writeScene(*scene);
+    auto text = serialize::writeScene(*scene);
+    if (!text)
+        return makeError(text.error(), "cannot write the scene");
+    return std::move(*text);
 }
 
 auto writeSceneFile(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id, const std::filesystem::path& file)

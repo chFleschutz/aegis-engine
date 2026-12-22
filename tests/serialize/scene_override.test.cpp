@@ -200,14 +200,14 @@ TEST_SUITE("serialize::scene overrides")
         CHECK(overrides.front().components.front().type->name == "PointLight");
 
         // Written in the fields' registration order, with the type in the header; the same bytes again
-        const auto written = aegis::serialize::writeScene(*scene);
+        const auto written = aegis::serialize::writeScene(*scene).value();
         CHECK(written.contains(R"("overrides": {)"));
         CHECK(written.contains(R"("0000000000000002": {)"));
         CHECK(written.find(R"("intensity": 300)") < written.find(R"("range": 5)"));
         CHECK(written.contains(R"("PointLight": 1)"));
         auto again = aegis::serialize::parseScene(written, types);
         REQUIRE(again.has_value());
-        CHECK(aegis::serialize::writeScene(*again) == written);
+        CHECK(aegis::serialize::writeScene(*again).value() == written);
     }
 
     // The file format is fixed: this pins the layout of an entity with overrides
@@ -219,7 +219,7 @@ TEST_SUITE("serialize::scene overrides")
             sceneText(levelId, holderText(holderId, propId, R"({ "0000000000000003": { "PointLight": { "range": 5 } }, "0000000000000002": { "Transform": { "scale": [2, 2, 2] }, "PointLight": { "intensity": 300 } } })")),
             types);
         REQUIRE(scene.has_value());
-        const auto written = aegis::serialize::writeScene(*scene);
+        const auto written = aegis::serialize::writeScene(*scene).value();
         const auto start = written.find(R"("overrides")");
         REQUIRE(start != std::string::npos);
         CHECK(written.substr(start) == R"("overrides": {
@@ -249,7 +249,7 @@ TEST_SUITE("serialize::scene overrides")
         registerTypes(types);
         auto scene = aegis::serialize::parseScene(sceneText(levelId, holderText(holderId, propId)), types);
         REQUIRE(scene.has_value());
-        CHECK_FALSE(aegis::serialize::writeScene(*scene).contains("overrides"));
+        CHECK_FALSE(aegis::serialize::writeScene(*scene).value().contains("overrides"));
     }
 
     TEST_CASE("rejects overrides that do not fit")
@@ -331,7 +331,7 @@ TEST_SUITE("serialize::scene overrides")
 
         auto saved = aegis::serialize::saveScene(registry, types, levelId);
         REQUIRE(saved.has_value());
-        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved), types);
+        auto read = aegis::serialize::parseScene(aegis::serialize::writeScene(*saved).value(), types);
         REQUIRE(read.has_value());
         Registry loaded;
         REQUIRE(aegis::serialize::instantiate(loaded, types, *read, scenes.prepare()).has_value());

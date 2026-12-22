@@ -218,7 +218,7 @@ auto parseSaveGame(std::string_view text, const reflect::TypeRegistry& types) ->
     return saveGame;
 }
 
-auto writeSaveGame(const SaveGame& saveGame) -> std::string
+auto writeSaveGame(const SaveGame& saveGame) -> std::expected<std::string, Error>
 {
     std::map<std::string, std::uint32_t> typeVersions;
     for (const SaveGameEntity& entity : saveGame.entities)

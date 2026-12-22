@@ -17,5 +17,12 @@ export namespace aegis::serialize
 //    per line; empty objects and arrays as {} and [];
 //  - numbers as their node text, strings escaped by the JSON rules;
 //  - a final newline. No comments, no trailing commas.
-[[nodiscard]] auto writeJson(const reflect::Node& node) -> std::string;
+[[nodiscard]] auto writeJson(const reflect::Node& node) -> std::expected<std::string, Error>;
+}
+
+// Module-internal.
+namespace aegis::serialize::detail
+{
+// The text writeJson gives, unchecked: for text that goes to no file.
+[[nodiscard]] auto uncheckedJson(const reflect::Node& node) -> std::string;
 }
