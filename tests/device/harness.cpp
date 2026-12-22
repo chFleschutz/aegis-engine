@@ -182,6 +182,8 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
         return std::unexpected{ result.error() };
     if (auto result = harness.verifySkeletonWithoutSkinWeights(false); !result)
         return std::unexpected{ result.error() };
+    if (auto result = harness.verifyScaledMeshlets(false); !result)
+        return std::unexpected{ result.error() };
     if (harness.m_device->capabilities().meshShaders)
     {
         if (auto result = harness.verifyGraphRebuild(true); !result)
@@ -193,6 +195,8 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
         if (auto result = harness.verifySkinning(true); !result)
             return std::unexpected{ result.error() };
         if (auto result = harness.verifySkeletonWithoutSkinWeights(true); !result)
+            return std::unexpected{ result.error() };
+        if (auto result = harness.verifyScaledMeshlets(true); !result)
             return std::unexpected{ result.error() };
         if (auto result = harness.verifyDepthPyramid(); !result)
             return std::unexpected{ result.error() };

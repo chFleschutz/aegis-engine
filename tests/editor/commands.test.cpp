@@ -463,6 +463,33 @@ TEST_SUITE("editor::destroyEntity")
 
 TEST_SUITE("editor::duplicateEntities")
 {
+    TEST_CASE("a copy, and an entity whose delete is undone, are placed in a world that has begun")
+    {
+        Fixture f;
+        auto& registry = f.registry();
+        const auto lamp = registry.create("Lamp", math::Float3{ 5.0f, 0.0f, 2.0f });
+        const auto bulb = registry.create("Bulb", math::Float3{ 1.0f, 0.0f, 0.0f });
+        REQUIRE(registry.addChild(lamp, bulb).has_value());
+        const auto lampId = f.idOf(lamp);
+        const auto bulbId = f.idOf(bulb);
+        aegis::world::TransformSystem transforms;
+        transforms.onBegin(registry);
+        const auto location = [&registry](Entity entity) { return registry.get<aegis::GlobalTransform>(entity).location(); };
+
+        const std::array roots{ lamp };
+        const auto copies = duplicateEntities(f.edits(), f.history, roots);
+        REQUIRE(copies.has_value());
+        transforms.onUpdate(registry, 0.0f);
+        CHECK(location(copies->front()) == math::Float3{ 5.0f, 0.0f, 2.0f });
+        CHECK(location(registry.get<Children>(copies->front()).first) == math::Float3{ 6.0f, 0.0f, 2.0f });
+
+        REQUIRE(destroyEntity(f.edits(), f.history, lamp).has_value());
+        REQUIRE(f.undo());
+        transforms.onUpdate(registry, 0.0f);
+        CHECK(location(f.find(lampId)) == math::Float3{ 5.0f, 0.0f, 2.0f });
+        CHECK(location(f.find(bulbId)) == math::Float3{ 6.0f, 0.0f, 2.0f });
+    }
+
     TEST_CASE("copies the subtree with new StableIds right after the original")
     {
         Fixture f;

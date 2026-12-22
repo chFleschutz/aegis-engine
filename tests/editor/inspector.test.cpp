@@ -362,7 +362,7 @@ TEST_SUITE("editor::setField")
         World world;
         auto& registry = world.registry();
         const auto entity = registry.create();
-        REQUIRE_FALSE(registry.has<aegis::StaticDirtyTag>(entity));
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto& type = *types.find<aegis::Transform>();
 
         auto& transform = registry.get<aegis::Transform>(entity);
@@ -379,6 +379,7 @@ TEST_SUITE("editor::setField")
         World world;
         auto& registry = world.registry();
         const auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto& type = *types.find<aegis::Transform>();
         auto& transform = registry.get<aegis::Transform>(entity);
 
@@ -433,6 +434,7 @@ TEST_SUITE("editor::writeComponent")
         World world;
         auto& registry = world.registry();
         const auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto& type = *types.find<aegis::Transform>();
         auto& transform = registry.get<aegis::Transform>(entity);
 
@@ -454,6 +456,7 @@ TEST_SUITE("editor::writeComponent")
         World world;
         auto& registry = world.registry();
         const auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         registry.add<aegis::DynamicTag>(entity);
         const auto& type = *types.find<aegis::Transform>();
         auto& transform = registry.get<aegis::Transform>(entity);
@@ -471,6 +474,7 @@ TEST_SUITE("editor::writeComponent")
         World world;
         auto& registry = world.registry();
         const auto entity = registry.create();
+        registry.remove<aegis::StaticDirtyTag>(entity); // A new entity is marked
         const auto& type = *types.find<aegis::Transform>();
         auto& transform = registry.get<aegis::Transform>(entity);
 

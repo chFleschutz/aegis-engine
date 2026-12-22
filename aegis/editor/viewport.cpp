@@ -809,7 +809,7 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
                 continue;
             // As CameraSystem builds its matrices, at the aspect the play view would have
             const auto& transform = registry.get<GlobalTransform>(world::Entity{ handle });
-            const auto view = math::viewMatrix(transform.location(), transform.forward());
+            const auto view = math::viewMatrix(transform.location(), transform.forward(), transform.up());
             const auto projection = math::perspective(camera.fov, aspect(), camera.near, cut);
             lines.frustum(math::inverse(projection * view), lineColor(theme::cameraIcon, *alpha));
         }

@@ -20,6 +20,7 @@ target_sources(
         checks/inspect.cpp
         checks/material_file.cpp
         checks/memory.cpp
+        checks/meshlets.cpp
         checks/motion_vectors.cpp
         checks/offscreen.cpp
         checks/rhi.cpp

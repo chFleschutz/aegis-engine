@@ -162,6 +162,64 @@ TEST_SUITE("world::TransformSystem static dirty")
         CHECK(registry.staticVersion() == before);
     }
 
+    TEST_CASE("an entity created after begin gets its global transform in the next update")
+    {
+        Registry registry;
+        const auto parent = registry.create("parent", { 0.0f, 5.0f, 0.0f });
+        TransformSystem system;
+        system.onBegin(registry);
+
+        const auto root = registry.create("root", { 3.0f, 0.0f, 0.0f });
+        const auto child = registry.create("child", { 1.0f, 0.0f, 0.0f });
+        REQUIRE(registry.setParent(child, parent));
+        const auto grandchild = registry.create("grandchild", { 0.0f, 0.0f, 2.0f });
+        REQUIRE(registry.setParent(grandchild, child));
+        system.onUpdate(registry, 0.0f);
+
+        CHECK(near(registry.get<GlobalTransform>(root).location(), { 3.0f, 0.0f, 0.0f }));
+        CHECK(near(registry.get<GlobalTransform>(child).location(), { 1.0f, 5.0f, 0.0f }));
+        CHECK(near(registry.get<GlobalTransform>(grandchild).location(), { 1.0f, 5.0f, 2.0f }));
+    }
+
+    TEST_CASE("recomputes marked entities below each other right, whichever was marked first")
+    {
+        for (const bool rootFirst : { true, false })
+        {
+            CAPTURE(rootFirst);
+            Registry registry;
+            const auto root = registry.create("root");
+            const auto middle = registry.create("middle", { 1.0f, 0.0f, 0.0f });
+            const auto leaf = registry.create("leaf", { 1.0f, 0.0f, 0.0f });
+            REQUIRE(registry.setParent(middle, root));
+            REQUIRE(registry.setParent(leaf, middle));
+            TransformSystem system;
+            system.onBegin(registry);
+
+            registry.get<Transform>(root).location = { 0.0f, 5.0f, 0.0f };
+            registry.get<Transform>(leaf).location = { 2.0f, 0.0f, 0.0f };
+            registry.markStaticDirty(rootFirst ? root : leaf);
+            registry.markStaticDirty(rootFirst ? leaf : root);
+            system.onUpdate(registry, 0.0f);
+
+            CHECK(near(registry.get<GlobalTransform>(middle).location(), { 1.0f, 5.0f, 0.0f }));
+            CHECK(near(registry.get<GlobalTransform>(leaf).location(), { 3.0f, 5.0f, 0.0f }));
+            CHECK(registry.view<aegis::StaticDirtyTag>().size() == 0);
+        }
+    }
+
+    TEST_CASE("begin takes the marks of the entities it computed")
+    {
+        Registry registry;
+        const auto entity = registry.create();
+        REQUIRE(registry.has<aegis::StaticDirtyTag>(entity));
+
+        TransformSystem system;
+        system.onBegin(registry);
+        CHECK(!registry.has<aegis::StaticDirtyTag>(entity));
+        system.onUpdate(registry, 0.0f);
+        CHECK(!registry.has<aegis::RenderDirtyTag>(entity)); // Not computed a second time
+    }
+
     TEST_CASE("begin moves the static version")
     {
         Registry registry;

@@ -45,6 +45,7 @@ void TransformSystem::onBegin(Registry& registry)
     // Calculate initial global transforms for all entities
     for (auto&& [entity, globalTransform] : registry.view<GlobalTransform>().each())
         globalTransform = globalFromTransforms(registry, Entity{ entity });
+    std::ignore = takeStaticDirty(registry);
     registry.invalidateStatic(); // Every global transform may have moved
 }
 
@@ -87,17 +88,32 @@ void TransformSystem::updateDynamic(Registry& registry)
 
 void TransformSystem::updateStaticDirty(Registry& registry)
 {
-    std::vector<Entity> dirty;
-    for (auto&& [entity] : registry.view<StaticDirtyTag>().each())
-        dirty.emplace_back(Entity{ entity });
-    if (dirty.empty())
-        return;
-
-    for (const auto entity : dirty)
-    {
+    for (const auto entity : takeStaticDirty(registry))
         updateSubtree(registry, entity);
-        registry.remove<StaticDirtyTag>(entity);
+}
+
+auto TransformSystem::takeStaticDirty(Registry& registry) -> std::vector<Entity>
+{
+    const auto belowMarked = [&registry](Entity entity) {
+        for (Entity ancestor = registry.parent(entity); ancestor; ancestor = registry.parent(ancestor))
+        {
+            if (registry.has<StaticDirtyTag>(ancestor))
+                return true;
+        }
+        return false;
+    };
+
+    std::vector<Entity> marked;
+    std::vector<Entity> topmost;
+    for (auto&& [entity] : registry.view<StaticDirtyTag>().each())
+    {
+        marked.emplace_back(Entity{ entity });
+        if (!belowMarked(marked.back()))
+            topmost.push_back(marked.back());
     }
+    for (const auto entity : marked)
+        registry.remove<StaticDirtyTag>(entity);
+    return topmost;
 }
 
 void TransformSystem::updateSubtree(Registry& registry, Entity entity)
