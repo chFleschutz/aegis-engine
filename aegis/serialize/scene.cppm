@@ -193,9 +193,10 @@ using PrepareComponent = std::function<void(const reflect::TypeInfo& type, void*
 // instance's scene, or whose value the field's setter refuses, is skipped with a warning and kept on the holder
 // (parseScene already checked its type, field and kind). A singleton
 // component (the sky, the main camera) the world already has is dropped with a warning. A holder whose scene is still
-// pending gets PendingInstance instead of the instance's entities (see placePendingInstances). On failure (an ID the
-// registry already uses, a value that does not fit its field, a type that cannot be created, an instance whose
-// scene failed to load, a scene that holds itself through its instances) nothing is created.
+// pending gets PendingInstance instead of the instance's entities (see placePendingInstances); one that names no
+// scene stays empty, with a warning. On failure (an ID the registry already uses, a value that does not fit its field,
+// a type that cannot be created, an instance whose scene failed to load, a scene that holds itself through its
+// instances) nothing is created.
 [[nodiscard]] auto instantiate(world::Registry& registry, const reflect::TypeRegistry& types, const Scene& scene,
     const PrepareComponent& prepare = {}) -> std::expected<void, Error>;
 

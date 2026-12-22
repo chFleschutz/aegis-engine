@@ -19,6 +19,7 @@ auto errorCodeName(ErrorCode code) noexcept -> std::string_view
     case ErrorCode::MissingComponent: return "MissingComponent";
     case ErrorCode::DuplicateComponent: return "DuplicateComponent";
     case ErrorCode::RequiredComponent: return "RequiredComponent";
+    case ErrorCode::InstanceLink: return "InstanceLink";
     case ErrorCode::WrongComponent: return "WrongComponent";
     case ErrorCode::InvalidPath: return "InvalidPath";
     case ErrorCode::FileExists: return "FileExists";

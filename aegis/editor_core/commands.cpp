@@ -112,6 +112,16 @@ auto checkNoInstanceCycle(const EditWorld& world, world::Entity root) -> Result
     return {};
 }
 
+// An error unless the editor may add 'type' to an entity: a component with storage that is no holder's link.
+auto checkAddable(const reflect::TypeInfo& type) -> Result
+{
+    if (type.category != reflect::TypeCategory::Component || !type.attachment<world::ComponentStorage>())
+        return makeError(ErrorCode::WrongCategory, std::format("'{}' is not a component with storage", type.name));
+    if (isInstanceLink(type))
+        return makeError(ErrorCode::InstanceLink, std::format("'{}' comes with a scene instance; place the scene instead", type.name));
+    return {};
+}
+
 // Applies 'edit' and records it once it applied.
 auto perform(const EditWorld& world, UndoStack& history, Edit edit, bool continuous = false) -> Result
 {
@@ -235,8 +245,8 @@ auto createEntity(const EditWorld& world, UndoStack& history, std::string name, 
     }
     for (const auto* type : components)
     {
-        if (type->category != reflect::TypeCategory::Component || !type->attachment<world::ComponentStorage>())
-            return makeError(ErrorCode::WrongCategory, std::format("'{}' is not a component with storage", type->name));
+        if (auto allowed = checkAddable(*type); !allowed)
+            return std::unexpected{ std::move(allowed.error()) };
     }
 
     const auto entity = registry.create(name);
@@ -763,8 +773,8 @@ auto addComponent(const EditWorld& world, UndoStack& history, world::Entity enti
 {
     if (auto editable = checkEditable(world.registry, entity); !editable)
         return editable;
-    if (type.category != reflect::TypeCategory::Component || !type.attachment<world::ComponentStorage>())
-        return makeError(ErrorCode::WrongCategory, std::format("'{}' is not a component with storage", type.name));
+    if (auto allowed = checkAddable(type); !allowed)
+        return allowed;
     auto values = defaultValues(type);
     if (!values)
         return std::unexpected{ values.error() };
@@ -782,6 +792,8 @@ auto removeComponent(const EditWorld& world, UndoStack& history, world::Entity e
         return makeError(ErrorCode::MissingComponent, std::format("the entity has no '{}'", type.name));
     if (type.meta.required)
         return makeError(ErrorCode::RequiredComponent, std::format("'{}' is required", type.name));
+    if (isInstanceLink(type)) // Its members would stay marked, so no save would hold them
+        return makeError(ErrorCode::InstanceLink, std::format("'{}' links the entity to its instance; unpack or delete it instead", type.name));
     return perform(world, history, AddComponentEdit{ .entity = world.registry.get<StableId>(entity), .type = type.name, .values = fieldValues(type, object), .remove = true });
 }
 
@@ -1013,7 +1025,7 @@ auto editField(const EditWorld& world, UndoStack& history, world::Entity entity,
     const auto* info = type.findField(field);
     if (!info)
         return makeError(ErrorCode::UnknownField, std::format("'{}' has no field '{}'", type.name, field));
-    if (*target && (info->meta.readOnly || type.type == typeid(serialize::SceneInstance)))
+    if (*target && (info->meta.readOnly || isInstanceLink(type)))
         return makeError(ErrorCode::NotEditable, std::format("{}.{} of a scene instance's entity cannot be overridden", type.name, info->name));
     if (controlsFields(type, *info))
         return changeFields(world, history, entity, type, scriptIndex, FieldValues{ { .field = info->name, .value = value } });
@@ -1131,6 +1143,11 @@ auto overriddenFields(world::Registry& registry, world::Entity entity, std::stri
             fields.push_back(entry.field);
     }
     return fields;
+}
+
+auto isInstanceLink(const reflect::TypeInfo& type) -> bool
+{
+    return type.type == typeid(serialize::SceneInstance);
 }
 
 auto canUnpack(world::Registry& registry, world::Entity entity) -> bool

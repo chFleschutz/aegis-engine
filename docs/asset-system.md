@@ -395,7 +395,9 @@ for renamed types and fields exist before the first file is saved.
 
 **Scenes are prefabs.** There is no prefab type (Godot's model). An imported glTF is a scene too, so
 levels, prefabs and models share one call, `instantiate(world, scene, parent = none)`. The entity
-holding an instance carries `SceneInstance { AssetRef<Scene> scene; }`.
+holding an instance carries `SceneInstance { AssetRef<Scene> scene; }`. A holder whose scene has failed to
+load fails the load; one that names no scene (which older editors could save), or whose scene fails later in the
+background, stays empty, with a warning.
 1. A level is instantiated into an empty world; switching levels clears the world (or makes a new
    one). The project file names the startup scene; which scenes are levels is down to folders or tags.
 2. **Nothing world-level outside entities.** No scene settings section: sky, gravity and the active

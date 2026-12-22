@@ -578,6 +578,27 @@ TEST_SUITE("serialize::pending scene instances")
         CHECK(warnings.texts().front().contains("broken"));
     }
 
+    TEST_CASE("a holder that names no scene opens empty and unmarked, with a warning, and saves as it was")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Scenes scenes{ types };
+        const Scene& level = scenes.add(levelId, entityText(0x01) + "\n" + entityText(0x10, R"(, "components": { "SceneInstance": { "scene": null } })"));
+
+        Registry registry;
+        const Warnings warnings;
+        REQUIRE(aegis::serialize::instantiate(registry, types, level, scenes.prepare()).has_value());
+        CHECK(registry.entityCount() == 2);
+        CHECK(registry.has<SceneInstance>(entity(registry, 0x10)));
+        CHECK_FALSE(registry.has<aegis::serialize::PendingInstance>(entity(registry, 0x10)));
+        REQUIRE(warnings.texts().size() == 1);
+        CHECK(warnings.texts().front().contains("0000000000000010 names no scene"));
+
+        auto saved = aegis::serialize::saveScene(registry, types, levelId);
+        REQUIRE(saved.has_value());
+        CHECK(aegis::serialize::writeScene(*saved).contains(R"("scene": null)"));
+    }
+
     TEST_CASE("entities that cannot be created leave their holder empty, with a warning")
     {
         TypeRegistry types;
