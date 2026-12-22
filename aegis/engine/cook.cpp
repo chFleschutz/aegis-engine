@@ -21,6 +21,74 @@ auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<st
     const auto bytes = std::as_bytes(std::span{ text });
     return std::vector<std::byte>{ bytes.begin(), bytes.end() };
 }
+
+// 'path' as a depfile spells it: `/` separators, and GCC's escapes. A backslash is itself, except before a space, where
+// each one is doubled.
+auto depfilePath(const std::filesystem::path& path) -> std::string
+{
+    std::string escaped;
+    std::size_t backslashes = 0; // Directly before the character
+    for (const char c : path.generic_string())
+    {
+        if (c == ' ')
+            escaped.append(backslashes + 1, '\\');
+        else if (c == '#')
+            escaped += '\\';
+        else if (c == '$')
+            escaped += '$';
+        escaped += c;
+        backslashes = c == '\\' ? backslashes + 1 : 0;
+    }
+    return escaped;
+}
+
+// What a cook of 'sources' depends on: 'projectFile' if there is one, then every folder and file under both content
+// folders, not only what the walk read, which no list has in full (a glTF's buffers, say). The folders are there
+// because adding, deleting or renaming a file changes only its folder's write time.
+auto cookInputs(const std::filesystem::path& projectFile, const AssetLibrary::Sources& sources)
+    -> std::expected<std::vector<std::filesystem::path>, std::string>
+{
+    std::error_code error;
+    std::vector<std::filesystem::path> inputs;
+    if (std::filesystem::exists(projectFile, error))
+        inputs.push_back(projectFile);
+    for (const auto& folder : { paths::projectContent(sources.project), sources.engineContent })
+    {
+        inputs.push_back(folder);
+        const auto first = static_cast<std::ptrdiff_t>(inputs.size());
+        for (auto it = std::filesystem::recursive_directory_iterator{ folder, error };
+            !error && it != std::filesystem::recursive_directory_iterator{}; it.increment(error))
+            inputs.push_back(it->path());
+        if (error)
+            return std::unexpected{ std::format("cannot list '{}': {}", folder.string(), error.message()) };
+        std::ranges::sort(inputs.begin() + first, inputs.end());
+    }
+    return inputs;
+}
+
+// Writes `<pak>.d`, the depfile of the cook of 'pak'. Its paths are absolute, as the build may run anywhere.
+auto writeDepfile(const std::filesystem::path& pak, std::span<const std::filesystem::path> inputs) -> std::expected<void, std::string>
+{
+    const auto absolute = [](const std::filesystem::path& path) { return std::filesystem::absolute(path).lexically_normal(); };
+    const std::vector<std::filesystem::path> paths{ std::from_range, inputs | std::views::transform(absolute) };
+    auto file = pak;
+    file += ".d";
+    std::ofstream stream{ file, std::ios::binary };
+    stream << depfileText(absolute(pak), paths);
+    stream.close();
+    if (!stream)
+        return std::unexpected{ std::format("cannot write '{}'", file.string()) };
+    return {};
+}
+}
+
+auto depfileText(const std::filesystem::path& target, std::span<const std::filesystem::path> inputs) -> std::string
+{
+    auto text = depfilePath(target) + ':';
+    for (const auto& input : inputs)
+        text += std::format(" \\\n  {}", depfilePath(input));
+    text += '\n';
+    return text;
 }
 
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
@@ -36,7 +104,8 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (auto registered = registerGameTypes(types, game); !registered)
         return std::unexpected{ std::move(registered.error()) };
 
-    auto store = desc.assetStore(assetSources(desc));
+    const auto sources = assetSources(desc);
+    auto store = desc.assetStore(sources);
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
     // At normal priority: a cook runs inside a parallel build, where lower-priority jobs would wait for its compilers
@@ -83,6 +152,10 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
 
     if (auto written = cooked->pak.write(); !written)
         return failed(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak: {}", assets::describe(written.error())));
+
+    // A build that got no depfile would never cook again for a changed asset, so a cook without one has failed
+    if (auto written = cookInputs(projectFile, sources).and_then([&](const auto& inputs) { return writeDepfile(pak, inputs); }); !written)
+        return failed(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak's depfile: {}", written.error()));
     return std::move(cooked->report);
 }
 }
