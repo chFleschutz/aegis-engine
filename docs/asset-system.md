@@ -95,11 +95,12 @@ my_game/
   without a search, a folder can't hold two, and renaming a game doesn't rename the file. It holds
   the committed settings in sections; `config/` takes sections over only when they outgrow one file
   (per-platform overrides, files tools rewrite often), a versioned migration like any format change.
-  Today it holds the game's `name`, `version` and `icon` (a PNG in `content/`), and the `input` and
-  `physics` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
+  Today it holds the game's `name`, `version` and `icon` (a PNG in `content/`), and the `input`,
+  `physics` and `cook` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
   own yet; a project without one has the defaults. The name is the window title and the icon the
   window's icon; on Windows `aegis_add_game` also reads the file at configure time and compiles the
-  icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into both executables.
+  icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into `<Name>` and
+  `<Name>-Editor`.
 - **`CMakeLists.txt` is at the root,** where presets, `cmake -S .` and IDEs look. The engine does
   the work through `aegis_add_game`, so the file stays a few lines:
 
@@ -545,11 +546,11 @@ from `shaders/`), C++ scripts (attached by registered name).
   (importing on a miss) or, in a shipped game, the pak.
 - **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
   (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
-  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `aegis-test` give it
-  `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
+  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, and `cookMain` for `<Name>-Cook`)
+  and `aegis-test` give it `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
   runtime flavor of a Shipping build: `LaunchFlavor::shipped`). The importer is a
-  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`
-  (null in a shipped game, which links no importer),
+  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` /
+  `editor::runGame` / `runCook` (null in a shipped game, which links no importer),
   which hand it to `openProjectStore` (a `ProjectStore` or `ImportCache` without one fails a miss with
   `FileNotFound`); the game's code never chooses it. The launcher also reads the project file and hands it over
   parsed (`AppDesc::projectFile`), so the engine reads no file of its own; `--dump-asset` opens its own read-only
@@ -817,7 +818,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   on every load, so a changed source, buffer or setting reimports. Identical sources in two folders
   with the same relative buffer paths share the manifest.
 - **Parallel import (#259):** a miss imports a glTF's parts on the engine's `core::JobSystem`
-  (the `jobs` `AssetLibrary::create` takes): its embedded images decode in jobs and its primitives' meshes are
+  (the `jobs` `AssetLibrary::create` takes; a cook has one of its own): its embedded images decode in jobs and its primitives' meshes are
   preprocessed with `parallelFor`. The results are put together in import order and the entry is
   written on the calling thread, byte for byte what a sequential import writes; without a job system
   the import runs on the calling thread.
@@ -836,14 +837,30 @@ slot; a **request** returns at once and the asset is **published** into its slot
   of reimport is a file: its parts are matched by key, matched parts' slots get the new contents,
   removed parts fall back and new parts are added (hot reload, #143). The manifest maps a changed
   `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
-- **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
+- **Cook** (`<Name>-Cook <pak>`, #134, an executable of its own since #921): follow `AssetRef`s from every
+  scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
   take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
-  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
+  loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), leave out the scenes and
+  folders under its `cook.exclude` (`cookRoots`, #929: test and debug scenes), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
   them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
-  types come from `registerEngineTypes` and the game's `registerTypes`. The same project and cache
-  give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable.
+  types come from `registerEngineTypes` and the game's `registerTypes`. `--content <dir>` names the engine
+  content (`AppDesc::engineContent`), which a Shipping build has none configured for. One walk collects and packs
+  (`cookPak`), so each model loads once, its load dropped before the next asset's. The pak is written as it is
+  cooked: each blob goes to a temporary file beside the pak (`<pak>.blobs.tmp`), so memory holds one asset and
+  the tables, not the pak. A part a model's import gives that its sidecar lacks is recorded in the sidecar as a load
+  records it (`detail::recordModelParts`, which both call), before the walk takes the model's parts and packs its file, so a model
+  cooks without the editor having opened it. The cook then changes the project's sources: `cookGame` returns the
+  sidecars it wrote (`CookReport`) and the launcher logs them, to be committed. It fails on a sidecar it must keep
+  (hand edits, the engine content). `cook.exclude` only takes away starting points: an asset it names that the game
+  still reaches is cooked, with a warning in the `CookReport`, and a file that `cook.include` names ships from an
+  excluded folder. Excluding the game's startup scene, or a path no asset of the project has, fails the cook.
+  The same project and cache give the same bytes, and a cook that changes nothing leaves the pak as it was. Importers then leave the shipped executable. Each cook also writes a depfile,
+  `<pak>.d` (`depfileText`): `project.aegis` and every folder and file under both content folders, not only what the
+  walk read, so none is missed (a glTF's `.bin`, say). A Shipping build cooks again only when one of them or the cook's
+  executable changed (#923, `cmake/AegisGame.cmake`); it also lists them itself on every build, for the changes
+  Ninja misses in their write times (`cmake/AegisListFiles.cmake`).
   Outside Shipping, `<Name> --pak <file>` runs the game on a cooked pak (`useCookedPak`) with validation on, and
   the device tests `game-<name>-cook` and `game-<name>-pak` cook each game's pak and render it (#917).
 
@@ -873,7 +890,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   for now; meshoptimizer's vertex/index codecs and zstd come later, under a new version.
 - **Model entries** are JSON (glaze) until models load as scenes (#140).
 - **Cooked scenes and save games** stay JSON at first; glaze's BEVE is the binary option.
-- **Debugging:** `<Name> --dump-asset <id>` (either flavor) prints a cache entry as text (#137), found
+- **Debugging:** `<Name> --dump-asset <id>` (or `<Name>-Editor`) prints a cache entry as text (#137), found
   through the asset's current key: a model, a mesh, or a texture (a texture file, an environment or
   a model's embedded texture).
 

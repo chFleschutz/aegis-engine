@@ -2,7 +2,8 @@
 
 The examples are two games built by `aegis_add_game` (`cmake/AegisGame.cmake`, whose header lists the
 targets and the headless `device`/`editor` tests it adds), each in `games/<lowercased-name>` with a
-runtime and an `-Editor` flavor:
+runtime, an `-Editor` and a `-Cook` flavor (`<Name>-Cook <pak>` writes the game's pak and exits; `--help`
+lists its options):
 
 - `Template`: a project with no content of its own, the safest smoke test. Its scene holds the
   default camera, lights and sky (`addDefaults`) and the engine content's cube at the origin, so a
@@ -35,15 +36,17 @@ reports stderr's `[error]` lines.
 The presets `windows-clang-shipping` and `linux-clang-shipping` build the `Shipping` type
 (`cmake/AegisBuildTypes.cmake`): Release's flags, so no validation layers, plus `AEGIS_SHIPPING`. In
 it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside it, which the target
-`<Name>-cook` writes with `<Name>-Editor --cook` before every build of `<Name>`, and links no importer
+`<Name>-pak` brings up to date with `<Name>-Cook` before every build of `<Name>`, and links no importer
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
 `--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
 console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
 (`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
-`AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Editor` and
-`aegis-test` build too and still link the importers, since the cook runs the editor on the project;
-they keep no pipeline cache and save no games. Release still runs on loose content, so release
-builds are tested without a cook.
+`AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Cook` links the
+importers and finds the project, but has no configured engine content, so the target passes
+`--content`. It writes a model's new parts into its `.meta` sidecar, as the editor does, and logs a line
+per sidecar it wrote: commit them. Building `<Name>` builds no editor source; `<Name>-Editor` and
+`aegis-test` still build as targets of their own and link the importers, and keep no pipeline cache and
+save no games. Release still runs on loose content, so release builds are tested without a cook.
 
 ```
 cmake --preset windows-clang-shipping
@@ -59,7 +62,7 @@ the games it runs write nothing into your account. Shipping
 is single-config only: a multi-config generator offers Debug, Development and Release.
 
 Every other build runs the game as it ships on request, with its asserts and validation:
-`<Name> --pak <file>` runs on a pak `<Name>-Editor --cook <file>` wrote instead of the project
+`<Name> --pak <file>` runs on a pak `<Name>-Cook <file>` wrote instead of the project
 (`--project` and `--dump-asset` are refused beside it), saving games into `saved/` beside the pak and
 keeping the build tree's pipeline cache. With tests on, `ctest -L game` does that for each game:
 `game-<name>-cook` cooks `<build>/paks/<Name>.pak` and `game-<name>-pak` renders from it
@@ -82,6 +85,20 @@ build\export\windows-clang-shipping\Examples\Examples.exe --scene scenes/gamepla
 That lays out `Examples/` and nothing else. A plain `cmake --install` lays out every game, so build
 them all first (`cmake --build --preset windows-clang-shipping`): a game left unbuilt has no
 executable or pak, and the install fails on it rather than leave its folder half laid out.
+
+Every scene under the project's `content/` ships, with what it reaches. To keep test and debug scenes out,
+name them or their folder in `project.aegis`: `"cook": { "exclude": ["scenes/test/"] }`; `"include"`
+beside it adds the assets that only code loads (`ProjectFile`, `aegis/engine/project_file.cppm`).
+
+Building `<Name>` cooks only when something the cook depends on changed: the game's code,
+`project.aegis`, or a file or folder under the project's `content/` or the engine's, added and
+deleted ones included, whether or not a scene reaches it. The cook lists them in `<Name>.pak.d`,
+which the build reads. The build also lists them itself each time ("Listing the content of
+`<Name>`"), for changes Ninja misses: a file added on Windows, or one replaced by an older one. A
+cook that writes into `content/` (a new file's sidecar, a model's new parts) makes the next build
+cook once more. A file name with `;`, `^` or a backtick makes every build cook, since Ninja can't
+read it from the list. Building `<Name>-pak` alone brings the pak up to date, and doesn't force a
+cook: run `<Name>-Cook <pak> --content content` for that, or delete the pak.
 
 Each game's folder, `build/export/<preset>/<Name>/`, holds the executable `<Name>` (with its runtime
 DLLs, if any), its cooked `<Name>.pak` (the project and the engine content) and the engine's compiled
