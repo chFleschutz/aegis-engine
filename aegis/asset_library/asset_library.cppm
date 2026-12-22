@@ -405,24 +405,51 @@ using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::As
 ///        material file's template and textures; a UI document's controls' AssetRef fields and their theme overrides'
 ///        fonts and textures; a theme's fonts and textures. A part of a model file takes the file, and a model file
 ///        takes every part and the external images it names. A model file is imported if the import cache lacks it, its
-///        parts in parallel on the library's job system. Needs no device.
+///        parts in parallel on the library's job system. A part its import gives that its sidecar lacks is recorded there
+///        and in the database, as a load of the model does, so this may write into the project's sources. Needs no device.
 /// @return Every failure, one per line, naming the asset and the file that references it: a reference no asset has
 ///         (NotFound), a file that cannot be read or parsed or a model that fails to import (ReadFailed), a model whose
-///         sidecar doesn't name all its parts yet (ReadFailed: loading it once in the editor records them).
-[[nodiscard]] auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
+///         sidecar lacks parts and must not or cannot be written (ReadFailed: the engine content's, or one with hand
+///         edits, ModelSidecar). Then a line per sidecar it wrote all the same.
+[[nodiscard]] auto collectCookSet(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
     -> std::expected<std::vector<assets::AssetId>, AssetLibraryError>;
+
+/// @brief A model file's sidecar a cook wrote, since it lacked parts the model's import gives.
+struct RecordedSidecar
+{
+    std::string file;               // The sidecar's path in the project's content/ folder
+    std::vector<std::string> parts; // The keys of the parts it got
+};
+
+/// @brief "Recorded new parts in the sidecar '<file>': <parts>".
+[[nodiscard]] auto describe(const RecordedSidecar& sidecar) -> std::string;
+
+/// @brief What a cook has to tell besides its pak.
+struct CookReport
+{
+    std::vector<RecordedSidecar> sidecars; // Changes in the project's sources, to commit
+    std::vector<std::string> warnings;
+};
+
+/// @brief The pak of a cook, yet to be written, and the cook's report.
+struct CookedPak
+{
+    assets::PakWriter pak;
+    CookReport report;
+};
 
 /// @brief The pak 'pak' of what collectCookSet takes from 'roots', in a writer that has yet to write it
 ///        (assets::PakWriter::write), as the development store holds it: a model file's import cache entry with its
 ///        embedded images' texture blobs, a texture's or an environment's texture blob, an audio file's or a native
 ///        file's bytes, each foreign file with its sidecar, and a model's parts without blobs. It packs each asset as the walk visits it, so a model file loads once, and its load goes
-///        before the next asset's. Imports what the import cache lacks. The same store and roots give the same pak.
+///        before the next asset's. Imports what the import cache lacks. The same store and roots give the same pak,
+///        a cook that recorded parts and the next one too: the pak holds the sidecars as the cook wrote them.
 /// @return Unsupported without the development store (AssetLibrary::projectStore); else every failure of the walk
 ///         (collectCookSet's) and of the packing (ReadFailed: an asset that cannot be imported, read or written), one
 ///         per line, naming the asset. The walk stops at an asset that cannot be written: the disk is full. ReadFailed
 ///         too if the pak's temporary file cannot be created.
-[[nodiscard]] auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
-    const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>;
+[[nodiscard]] auto cookPak(AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
+    const std::filesystem::path& pak) -> std::expected<CookedPak, AssetLibraryError>;
 
 /// @brief What the asset loaders of the GPU types (aegis.asset_library.gpu) need of an AssetLibrary besides its public
 ///        calls: its cache and store, the entries a load or an upload step finds, a model file's sidecar and the registration of

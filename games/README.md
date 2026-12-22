@@ -42,7 +42,8 @@ console on Windows: it keeps its save games, log and pipeline cache in the user'
 (`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
 `AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Editor` and
 `aegis-test` build too and still link the importers, since the cook runs the editor on the project;
-they keep no pipeline cache and save no games. Release still runs on loose content, so release
+they keep no pipeline cache and save no games. The cook writes a model's new parts into its `.meta`
+sidecar, as the editor does, and logs a line per sidecar it wrote: commit them. Release still runs on loose content, so release
 builds are tested without a cook.
 
 ```

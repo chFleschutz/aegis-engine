@@ -247,6 +247,8 @@ public:
         writeForeign("sounds/tone.wav", readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav"), "audio", toneId);
     }
 
+    [[nodiscard]] auto read(const std::string& relative) const -> std::string { return readBytes(content() / relative); }
+
     void remove(const std::string& relative) const
     {
         REQUIRE(std::filesystem::remove(paths::projectContent(m_root) / relative));
@@ -255,9 +257,13 @@ public:
     // A pak file 'name' beside the project's content.
     [[nodiscard]] auto pak(std::string_view name) const -> std::filesystem::path { return m_root / name; }
 
-    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
+    // The folder of its assets.
+    [[nodiscard]] auto content() const -> std::filesystem::path { return paths::projectContent(m_root); }
+
+    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary { return library(paths::content(), jobs); }
+    [[nodiscard]] auto library(const std::filesystem::path& engineContent, core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
-        const AssetLibrary::Sources sources{ .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = m_root / "cache" };
+        const AssetLibrary::Sources sources{ .project = m_root, .engineContent = engineContent, .indexFile = {}, .importCache = m_root / "cache" };
         auto library = openProjectStore(sources, &assets::importer()).and_then([&](auto store) { return AssetLibrary::create(std::move(store), jobs); });
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
@@ -268,24 +274,24 @@ private:
     std::vector<std::string> m_messages;
 };
 
-auto walk(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> std::expected<std::vector<AssetId>, AssetLibraryError>
+auto walk(AssetLibrary& library, std::initializer_list<AssetId> roots) -> std::expected<std::vector<AssetId>, AssetLibraryError>
 {
     const std::vector<AssetId> list{ roots };
     return collectCookSet(library, cookTypes(), list);
 }
 
-auto pack(const AssetLibrary& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>
+auto pack(auto&& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::expected<CookedPak, AssetLibraryError>
 {
     const std::vector<AssetId> list{ roots };
     return cookPak(library, cookTypes(), list, pak);
 }
 
 // Cooks 'roots' to the pak 'pak' and reads the file back.
-auto cookedBytes(const AssetLibrary& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::string
+auto cookedBytes(auto&& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::string
 {
-    auto writer = pack(library, roots, pak);
-    REQUIRE_MESSAGE(writer, (writer ? std::string{} : describe(writer.error())));
-    const auto written = writer->write();
+    auto cooked = pack(library, roots, pak);
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    const auto written = cooked->pak.write();
     REQUIRE_MESSAGE(written, (written ? std::string{} : assets::describe(written.error())));
     return readBytes(pak);
 }
@@ -312,7 +318,7 @@ TEST_CASE("collectCookSet follows a scene's components, its instances and the ma
 {
     CookProject project;
     project.writeProject();
-    const auto library = project.library();
+    auto library = project.library();
 
     const auto cooked = walk(library, { levelId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
@@ -349,7 +355,7 @@ TEST_CASE("collectCookSet follows an instance's overrides")
     project.write("scenes/level.scene", sceneText(levelId, std::format(R"({{ "id": "0000000000000003", "name": "Holder", "components": {{ "SceneInstance": {{ "scene": "{:016x}" }} }},
       "overrides": {{ "0000000000000001": {{ "MeshRenderer": {{ "material": "{:016x}" }} }} }} }})",
                                                                propId.value, woodId.value)));
-    const auto library = project.library();
+    auto library = project.library();
 
     const auto cooked = walk(library, { levelId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
@@ -361,7 +367,7 @@ TEST_CASE("collectCookSet follows a UI document's controls and theme overrides, 
 {
     CookProject project;
     project.writeProject();
-    const auto library = project.library();
+    auto library = project.library();
 
     const auto cooked = walk(library, { hudId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
@@ -379,7 +385,7 @@ TEST_CASE("collectCookSet fails on every missing reference, naming it and the fi
     project.writeProject();
     project.write("prefabs/prop.scene", sceneText(propId, entityText(1, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}" }})", missingId.value))));
     project.write("materials/painted.material", materialText(paintedId, AssetId{ missingId.value + 1 }));
-    const auto library = project.library();
+    auto library = project.library();
 
     const auto cooked = walk(library, { levelId });
     REQUIRE_FALSE(cooked);
@@ -390,16 +396,160 @@ TEST_CASE("collectCookSet fails on every missing reference, naming it and the fi
     CHECK(message.contains(std::format("'materials/painted.material' references the asset {}", AssetId{ missingId.value + 1 })));
 }
 
-TEST_CASE("collectCookSet fails on a model whose sidecar doesn't name all its parts")
+TEST_CASE("cookPak records the parts a model's sidecar lacks, reports them, and the next cook gives the same pak")
 {
     CookProject project;
     project.writeProject();
     project.writeCube(false);
-    const auto library = project.library();
+    const std::string key{ assets::SubAssetKeys::defaultMaterial };
+    const auto derived = assets::deriveSubAssetId(cubeId, key);
+    auto library = project.library();
+
+    auto first = pack(library, { levelId }, project.pak("First.pak"));
+    REQUIRE_MESSAGE(first, (first ? std::string{} : describe(first.error())));
+    REQUIRE(first->report.sidecars.size() == 1);
+    CHECK(first->report.sidecars[0].file == "models/cube.obj.meta");
+    CHECK(first->report.sidecars[0].parts == std::vector{ key });
+    CHECK(describe(first->report.sidecars[0]) == "Recorded new parts in the sidecar 'models/cube.obj.meta': Material/#default");
+    CHECK(first->report.warnings.empty());
+    REQUIRE(first->pak.write());
+
+    // The sidecar keeps what it had and has the part with the ID a load gives it; the database has the part too
+    const auto sidecar = assets::parseSidecar(project.read("models/cube.obj.meta"));
+    REQUIRE(sidecar);
+    CHECK(sidecar->id == cubeId);
+    CHECK(sidecar->subAssets == std::map<std::string, AssetId>{ { "StaticMesh/cube/0", cubeMeshId }, { key, derived } });
+    CHECK(library.store().find(assets::AssetStore::projectRoot, "models/cube.obj", key) == derived);
+
+    // The pak has both
+    {
+        const auto opened = assets::PakStore::open(project.pak("First.pak"));
+        REQUIRE(opened);
+        const auto& store = **opened;
+        CHECK(store.find(assets::AssetStore::projectRoot, "models/cube.obj", key) == derived);
+        CHECK(store.sidecar(*store.find(cubeId)) == project.read("models/cube.obj.meta"));
+    }
+
+    // Nothing is left to record, for this library and for one that scans the project again
+    const auto bytes = readBytes(project.pak("First.pak"));
+    const auto again = pack(library, { levelId }, project.pak("Again.pak"));
+    REQUIRE(again);
+    CHECK(again->report.sidecars.empty());
+    CHECK(cookedBytes(library, { levelId }, project.pak("Second.pak")) == bytes);
+    CHECK(cookedBytes(project.library(), { levelId }, project.pak("Third.pak")) == bytes);
+}
+
+TEST_CASE("cookPak takes a reference to a part that a model it visits later records, and the next cook gives the same pak")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    const auto derived = assets::deriveSubAssetId(cubeId, assets::SubAssetKeys::defaultMaterial);
+    // The scene names the new part, which only the next cook knows before it visits the cube, after another asset
+    const auto renderer = [](std::uint64_t entity, AssetId material) {
+        return entityText(entity, std::format(R"("MeshRenderer": {{ "mesh": "{:016x}", "material": "{:016x}" }})", cubeMeshId.value, material.value));
+    };
+    project.write("scenes/level.scene", sceneText(levelId, std::format("{}, {}", renderer(1, woodId), renderer(2, derived))));
+    auto library = project.library();
+    REQUIRE_FALSE(library.store().find(derived));
+
+    const auto first = cookedBytes(library, { levelId }, project.pak("First.pak"));
+    REQUIRE(library.store().find(derived));
+    CHECK(cookedBytes(library, { levelId }, project.pak("Second.pak")) == first);
+}
+
+TEST_CASE("collectCookSet fails on a model with a new part whose sidecar has hand edits, and keeps the sidecar")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    const auto edited = "// Exported by hand\n" + project.read("models/cube.obj.meta");
+    project.write("models/cube.obj.meta", edited);
+    const auto derived = assets::deriveSubAssetId(cubeId, assets::SubAssetKeys::defaultMaterial);
+    auto library = project.library();
+
+    // The second walk too, though the database knows the part by then
+    for (auto i = 0; i < 2; ++i)
+    {
+        const auto cooked = walk(library, { levelId });
+        REQUIRE_FALSE(cooked);
+        const auto& message = cooked.error().message;
+        CAPTURE(message);
+        CHECK(cooked.error().code == AssetLibraryErrorCode::ReadFailed);
+        CHECK(message.contains("(1 failure)"));
+        CHECK(message.contains(std::format("'models/cube.obj': its sidecar 'models/cube.obj.meta' lacks the parts \"Material/#default\": \"{}\"", derived)));
+        CHECK(message.contains("differs from the written form"));
+        CHECK(project.read("models/cube.obj.meta") == edited);
+    }
+}
+
+TEST_CASE("collectCookSet fails on engine content with a new part, whose sidecars are never written")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    const auto before = project.read("models/cube.obj.meta");
+    // The project's folder as the engine content
+    const CookProject other;
+    auto library = other.library(project.content());
+
+    const auto cooked = walk(library, { cubeId });
+    REQUIRE_FALSE(cooked);
+    const auto& message = cooked.error().message;
+    CAPTURE(message);
+    CHECK(message.contains("'models/cube.obj': its sidecar 'models/cube.obj.meta' lacks the parts \"Material/#default\""));
+    CHECK(message.contains("its folder is read-only"));
+    CHECK(project.read("models/cube.obj.meta") == before);
+}
+
+TEST_CASE("collectCookSet fails on a model with a new part whose sidecar cannot be written, naming the file")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    auto library = project.library();
+    const auto file = project.content() / "models" / "cube.obj.meta";
+    constexpr auto writable = std::filesystem::perms::owner_write | std::filesystem::perms::group_write | std::filesystem::perms::others_write;
+    std::filesystem::permissions(file, writable, std::filesystem::perm_options::remove);
+    if (std::ofstream{ file, std::ios::binary | std::ios::app })
+    {
+        MESSAGE("skipped: this user (root) can write a read-only file");
+        return;
+    }
 
     const auto cooked = walk(library, { levelId });
+    std::filesystem::permissions(file, writable, std::filesystem::perm_options::add); // So the project can be removed
     REQUIRE_FALSE(cooked);
-    CHECK(cooked.error().message.contains("'models/cube.obj': its sidecar names no ID for the parts Material/#default"));
+    CAPTURE(cooked.error().message);
+    CHECK(cooked.error().message.contains(std::format("cannot write '{}'", file.generic_string())));
+}
+
+TEST_CASE("collectCookSet visits a referenced part that left its model's sidecar after the scan")
+{
+    CookProject project;
+    project.writeProject();
+    const auto cube = readBytes(paths::content() / "cube.obj");
+    project.writeForeign("models/cube.obj", cube, "model", cubeId, { { "StaticMesh/cube/0", cubeMeshId }, { "StaticMesh/gone/0", missingId } });
+    auto library = project.library();
+    project.writeCube(false); // Without the part 'gone', and still without the default material the walk records
+
+    const auto cooked = walk(library, { missingId, cubeMeshId });
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    CHECK_FALSE(library.store().find(missingId)); // Recording the default material read the sidecar again
+}
+
+TEST_CASE("A cook that fails names the sidecars it wrote all the same")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeCube(false);
+    project.write("materials/painted.material", materialText(paintedId, missingId));
+    auto library = project.library();
+
+    const auto cooked = pack(library, { levelId }, project.pak("Game.pak"));
+    REQUIRE_FALSE(cooked);
+    CHECK(cooked.error().message.contains("(1 failure)"));
+    CHECK(cooked.error().message.ends_with("\nRecorded new parts in the sidecar 'models/cube.obj.meta': Material/#default"));
 }
 
 TEST_CASE("collectCookSet fails on a scene file it cannot parse")
@@ -407,7 +557,7 @@ TEST_CASE("collectCookSet fails on a scene file it cannot parse")
     CookProject project;
     project.writeProject();
     project.write("prefabs/prop.scene", sceneText(propId, entityText(1, R"("Unknown": {})")));
-    const auto library = project.library();
+    auto library = project.library();
 
     const auto cooked = walk(library, { levelId });
     REQUIRE_FALSE(cooked);
@@ -419,7 +569,7 @@ TEST_CASE("cookRoots takes every scene file, the engine content and the paths co
 {
     CookProject project;
     project.writeProject();
-    const auto library = project.library();
+    auto library = project.library();
 
     const std::vector<std::string> include{ "textures/unused.png", "extra/" };
     const auto roots = cookRoots(library, include);
@@ -459,7 +609,7 @@ TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them
 {
     CookProject project;
     project.writeProject();
-    const auto library = project.library();
+    auto library = project.library();
     const auto cooked = walk(library, { levelId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
 
@@ -553,7 +703,7 @@ TEST_CASE("cookPak reports the walk's failures and the packing's in one error, e
     project.write("materials/painted.material", materialText(paintedId, missingId)); // The walk fails: no such texture
     project.write("textures/icon.png", "no image");                                  // The packing fails: it cannot be decoded
     project.write("models/tri.gltf", "no glTF");                                     // Neither can go on without the model
-    const auto library = project.library();
+    auto library = project.library();
     project.remove("sounds/tone.wav"); // The packing fails: nothing to read
     project.remove("ui/hud.ui");       // The walk cannot read it, so there is nothing to pack
 
