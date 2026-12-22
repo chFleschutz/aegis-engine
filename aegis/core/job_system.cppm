@@ -83,6 +83,11 @@ public:
     /// @brief The worker threads, besides the thread that created it.
     [[nodiscard]] auto threads() const noexcept -> std::uint32_t;
 
+    /// @brief The wall time threads have spent in submitted jobs and in parallelFor's calls since the system was
+    ///        created, summed over the workers and the threads that waited. A job or range counts once it returned; one
+    ///        that a thread runs inside another job is part of that job's time. Any thread may call it.
+    [[nodiscard]] auto busyTime() const noexcept -> std::chrono::nanoseconds;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;

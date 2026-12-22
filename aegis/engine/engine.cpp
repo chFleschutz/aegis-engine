@@ -841,7 +841,15 @@ auto Engine::run() -> int
         if (!*rendered)
             continue; // Minimized
         if (timer)
-            timer->rendered(frames);
+        {
+            const FrameTimer::Counters counters{
+                .waitMs = m_gpu->renderer->waitMs(),
+                .uploadBytes = device.queuedUploadBytes(),
+                .jobTime = m_jobs.busyTime(),
+                .loading = m_assets->jobsInFlight(),
+            };
+            timer->rendered(frames, counters);
+        }
         ++frames;
     }
     if (timer)
@@ -921,6 +929,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // static set.
     m_assets->update();
     takePublishedAssets();
+    mark(timer, FrameTimer::Mark::Assets);
     // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
     // derive from them (camera matrices included). In edit mode only the derived ones run.
     updateWorlds(begin);

@@ -294,6 +294,30 @@ TEST_SUITE("core::JobSystem")
         CHECK(inner.load() == 11);
     }
 
+    TEST_CASE("busyTime counts the time a job ran")
+    {
+        JobSystem jobs{ { .threads = 1 } };
+        CHECK(jobs.busyTime() == std::chrono::nanoseconds{ 0 });
+        jobs.wait(jobs.submit([] { std::this_thread::sleep_for(std::chrono::milliseconds{ 50 }); }));
+        CHECK(jobs.busyTime() >= std::chrono::milliseconds{ 50 });
+    }
+
+    TEST_CASE("busyTime counts the parallelFor ranges a job runs itself as part of the job")
+    {
+        // Polled, never waited for: a wait could run the job on this thread while the worker takes its range, and both count
+        JobSystem jobs{ { .threads = 1 } };
+        const auto start = std::chrono::steady_clock::now();
+        const auto handle = jobs.submit([&] {
+            jobs.parallelFor(1, [](std::uint32_t) { std::this_thread::sleep_for(std::chrono::milliseconds{ 50 }); });
+        });
+        while (!handle.done())
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        CHECK(jobs.busyTime() >= std::chrono::milliseconds{ 50 });
+        // Counted twice it would be about double; an upper bound of its own would fail when a busy machine oversleeps
+        CHECK(jobs.busyTime() <= elapsed);
+    }
+
     TEST_CASE("jobs that several threads submit at once each run exactly once")
     {
         // Three jobs and the calling thread submit at the same time. Each waits for its job at once and drops the

@@ -7,9 +7,17 @@ the slow frames, each with the phase that took the most of it. A frame's time is
 from its start to the next frame's start; the phases add up to it.
 
 The phases, as `Engine::frame` marks them: `events` the window's events and input, `shell` the
-shell's UI (`runShell`), `worlds` the asset library's update and `updateWorlds`, `flush`
-`Device::flushUploads`, `prepare` the frame scene and `FrameGraph::prepare`, and `render` the rest:
-recording, submitting and waiting for the next frame.
+shell's UI (`runShell`), `assets` the worlds' input and the asset library's update (the uploads),
+`worlds` `updateWorlds`, `flush` `Device::flushUploads`, `prepare` the frame scene and
+`FrameGraph::prepare`, and `render` the rest: recording, submitting and waiting for the next frame.
+In a log from before `assets_us`, `worlds` holds that phase too.
+
+A log with the counters `wait_us`, `upload_bytes`, `job_us` and `loading` also gets its frames after
+frame 1 in two groups: the loading frames, up to the one that published the last asset (the one after
+the last that ended with assets still loading), and the settled frames after it. Each group lists the phases, the whole `frame`, `main` (the main
+thread's own time, `interval_us - wait_us`) and `wait` (the part of `render` that waited for the GPU
+or the display), then the megabytes (2^20 bytes) uploaded per frame and the average number of threads
+busy with jobs (`job_us / interval_us`; a job counts in the frame it ends in).
 
 A windowed run on a desktop picks up other apps' spikes: compare against a control run and a rerun
 before calling a slow frame a regression (docs/agent-notes.md, "Frame timings need a control run").
@@ -24,14 +32,18 @@ import csv
 import statistics
 import sys
 
-PHASES = ["events", "shell", "worlds", "flush", "prepare", "render"]
+PHASES = ["events", "shell", "assets", "worlds", "flush", "prepare", "render"]
+# The columns older logs lack
+ADDED_PHASES = {"assets"}
+COUNTERS = {"wait_us", "upload_bytes", "job_us", "loading"}
+FIRST_GROUPED_FRAME = 2  # Frames 0 and 1 are the start-up's, whatever loads
 SLOW_FACTOR = 4.0
 
 
 def read_rows(path: str) -> list[dict[str, int]]:
     with open(path, newline="", encoding="utf-8") as file:
         reader = csv.DictReader(file)
-        missing = {"frame", "interval_us", *(f"{phase}_us" for phase in PHASES)} - set(reader.fieldnames or [])
+        missing = {"frame", "interval_us", *(f"{phase}_us" for phase in PHASES if phase not in ADDED_PHASES)} - set(reader.fieldnames or [])
         if missing:
             sys.exit(f"{path}: not a frame-time log, missing columns {', '.join(sorted(missing))}")
         return [{key: int(value) for key, value in row.items()} for row in reader]
@@ -46,8 +58,35 @@ def skip_start(rows: list[dict[str, int]], seconds: float) -> list[dict[str, int
     return []
 
 
+def split_loading(rows: list[dict[str, int]]) -> tuple[list[dict[str, int]], list[dict[str, int]]]:
+    grouped = [row for row in rows if row["frame"] >= FIRST_GROUPED_FRAME]
+    # Assets publish before the frame's end, so the frame that uploads the last one ends with none loading
+    settled = max((index + 2 for index, row in enumerate(grouped) if row["loading"] > 0), default=0)
+    return grouped[:settled], grouped[settled:]
+
+
 def ms(us: float) -> str:
     return f"{us / 1000:.2f} ms"
+
+
+def print_times(name: str, times: list[int]) -> None:
+    print(f"{name:<8} {ms(statistics.median(times)):>9} {ms(max(times)):>11}")
+
+
+def print_group(name: str, rows: list[dict[str, int]], phases: list[str]) -> None:
+    if not rows:
+        print(f"\n{name} frames: none")
+        return
+    span_us = sum(row["interval_us"] for row in rows)
+    print(f"\n{name} frames: {len(rows)} (frame {rows[0]['frame']} to {rows[-1]['frame']}), {span_us / 1e6:.2f} s")
+    print("phase    median      max")
+    for phase in phases:
+        print_times(phase, [row[f"{phase}_us"] for row in rows])
+    print_times("frame", [row["interval_us"] for row in rows])
+    print_times("main", [row["interval_us"] - row["wait_us"] for row in rows])
+    print_times("wait", [row["wait_us"] for row in rows])
+    print(f"uploaded {sum(row['upload_bytes'] for row in rows) / len(rows) / 2**20:.2f} MB per frame")
+    print(f"jobs     {sum(row['job_us'] for row in rows) / max(span_us, 1):.2f} threads busy on average")
 
 
 def main() -> None:
@@ -63,6 +102,7 @@ def main() -> None:
     if not rows:
         sys.exit(f"{args.csv}: no frames after the first {args.skip:g} s ({total} in all)")
 
+    phases = [phase for phase in PHASES if f"{phase}_us" in rows[0]]
     intervals = [row["interval_us"] for row in rows]
     median = statistics.median(intervals)
     slow = [row for row in rows if row["interval_us"] > SLOW_FACTOR * median]
@@ -75,9 +115,13 @@ def main() -> None:
     print(f"slow     {len(slow)} over {SLOW_FACTOR:g}x the median ({ms(SLOW_FACTOR * median)})")
 
     print("\nphase    median      max")
-    for phase in PHASES:
-        times = [row[f"{phase}_us"] for row in rows]
-        print(f"{phase:<8} {ms(statistics.median(times)):>9} {ms(max(times)):>11}")
+    for phase in phases:
+        print_times(phase, [row[f"{phase}_us"] for row in rows])
+
+    if COUNTERS <= rows[0].keys():
+        loading, settled = split_loading(rows)
+        print_group("loading", loading, phases)
+        print_group("settled", settled, phases)
 
     if slow:
         shown = sorted(slow, key=lambda row: row["interval_us"], reverse=True)[: args.slow]
@@ -85,7 +129,7 @@ def main() -> None:
         print(f"\nslow frames{more}:")
         print("frame        time  phase    its time")
         for row in shown:
-            phase = max(PHASES, key=lambda name: row[f"{name}_us"])
+            phase = max(phases, key=lambda name: row[f"{name}_us"])
             print(f"{row['frame']:<7} {ms(row['interval_us']):>10}  {phase:<8} {ms(row[f'{phase}_us']):>9}")
 
 

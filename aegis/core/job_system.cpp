@@ -24,6 +24,39 @@ import std;
 
 namespace aegis::core
 {
+namespace
+{
+// JobSystem::busyTime's running total, in nanoseconds
+using BusyTotal = std::atomic<std::chrono::nanoseconds::rep>;
+
+// How many BusyTimes the calling thread is inside of
+thread_local std::uint32_t busyDepth{ 0 };
+
+// Adds the time from its construction to its end to 'total', unless the thread is inside another one: that one's time
+// holds it already.
+class BusyTime
+{
+public:
+    explicit BusyTime(BusyTotal& total) :
+        m_total{ total }
+    {
+        if (busyDepth++ == 0)
+            m_start = std::chrono::steady_clock::now();
+    }
+    BusyTime(const BusyTime&) = delete;
+    auto operator=(const BusyTime&) -> BusyTime& = delete;
+    ~BusyTime()
+    {
+        if (--busyDepth == 0)
+            m_total.fetch_add(std::chrono::nanoseconds{ std::chrono::steady_clock::now() - m_start }.count(), std::memory_order_relaxed);
+    }
+
+private:
+    BusyTotal& m_total;
+    std::chrono::steady_clock::time_point m_start;
+};
+}
+
 struct JobHandle::Job final : enki::ITaskSet
 {
     // Whichever thread claims the job first runs its closure: the worker enkiTS hands the task set to, or the thread
@@ -36,8 +69,9 @@ struct JobHandle::Job final : enki::ITaskSet
     };
 
     // Low, so a thread that waits for a parallelFor (high) never runs a whole job meanwhile
-    explicit Job(std::function<void()> function) :
-        m_function{ std::move(function) }
+    Job(std::function<void()> function, BusyTotal& busyTotal) :
+        m_function{ std::move(function) },
+        m_busyTotal{ busyTotal }
     {
         m_Priority = enki::TASK_PRIORITY_LOW;
     }
@@ -56,8 +90,9 @@ struct JobHandle::Job final : enki::ITaskSet
             return false;
         // The closure goes once it returned, before the job is done: the system keeps a finished job until a later
         // submit, and a handle keeps it as long as it lives, so what the closure captured (a load's prepared data)
-        // must not live with it.
+        // must not live with it. Its time counts before the job is done, so a thread that waited for it reads it.
         {
+            const BusyTime busy{ m_busyTotal };
             const auto function = std::exchange(m_function, nullptr);
             function();
         }
@@ -79,6 +114,7 @@ struct JobHandle::Job final : enki::ITaskSet
     }
 
     std::function<void()> m_function; // Empty once it ran
+    BusyTotal& m_busyTotal;           // The system's, which runs every job before it goes
     std::atomic<State> m_state{ State::Queued };
 };
 
@@ -88,20 +124,23 @@ namespace
 class ParallelFor final : public enki::ITaskSet
 {
 public:
-    ParallelFor(std::uint32_t count, const std::function<void(std::uint32_t)>& body) :
+    ParallelFor(std::uint32_t count, const std::function<void(std::uint32_t)>& body, BusyTotal& busyTotal) :
         enki::ITaskSet{ count },
-        m_body{ body }
+        m_body{ body },
+        m_busyTotal{ busyTotal }
     {
     }
 
     auto ExecuteRange(enki::TaskSetPartition range, std::uint32_t /*threadNum*/) -> void override
     {
+        const BusyTime busy{ m_busyTotal };
         for (auto i = range.start; i < range.end; ++i)
             m_body(i);
     }
 
 private:
     const std::function<void(std::uint32_t)>& m_body;
+    BusyTotal& m_busyTotal;
 };
 
 #ifndef _WIN32
@@ -133,6 +172,7 @@ struct JobSystem::Impl
 {
     enki::TaskScheduler scheduler;
     std::uint32_t threads{ 0 };
+    BusyTotal busyTotal{ 0 };
     std::mutex mutex;
     // The submitted jobs enkiTS may still run: kept here until enkiTS completed their task sets (also those a waiting
     // thread ran), so a dropped handle frees nothing early.
@@ -175,7 +215,7 @@ JobSystem::~JobSystem()
 auto JobSystem::submit(std::function<void()> job) -> JobHandle
 {
     m_impl->assertMayUse();
-    auto submitted = std::make_shared<JobHandle::Job>(std::move(job));
+    auto submitted = std::make_shared<JobHandle::Job>(std::move(job), m_impl->busyTotal);
     // enkiTS first, the list second: a task set enkiTS doesn't have yet reads as complete, so a submit on another
     // thread would drop the job from the list while enkiTS still has to run it. 'submitted' keeps it alive in between.
     m_impl->scheduler.AddTaskSetToPipe(submitted.get());
@@ -202,7 +242,7 @@ auto JobSystem::parallelFor(std::uint32_t count, const std::function<void(std::u
     m_impl->assertMayUse();
     if (count == 0)
         return;
-    ParallelFor task{ count, body };
+    ParallelFor task{ count, body, m_impl->busyTotal };
     m_impl->scheduler.AddTaskSetToPipe(&task);
     // Helps with parallelFor work only (high), never a submitted job (low)
     m_impl->scheduler.WaitforTask(&task, enki::TASK_PRIORITY_HIGH);
@@ -211,6 +251,11 @@ auto JobSystem::parallelFor(std::uint32_t count, const std::function<void(std::u
 auto JobSystem::threads() const noexcept -> std::uint32_t
 {
     return m_impl->threads;
+}
+
+auto JobSystem::busyTime() const noexcept -> std::chrono::nanoseconds
+{
+    return std::chrono::nanoseconds{ m_impl->busyTotal.load(std::memory_order_relaxed) };
 }
 
 auto submit(JobSystem* jobs, std::function<void()> job) -> JobHandle
