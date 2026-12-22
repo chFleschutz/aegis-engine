@@ -105,8 +105,9 @@ protected:
 };
 
 /// @brief A game as the launcher sees it. AEGIS_GAME_MODULE (`aegis/launch/game_module.h`) defines the one
-///        function that returns it; the launcher (`<Game>` and `<Game>-Editor`, see aegis_add_game) hands it to runGame
-///        (or, in the editor flavor, editor::runGame), which starts it in the engine (Engine::start).
+///        function that returns it; the launcher (`<Game>`, `<Game>-Editor` and `<Game>-Cook`, see aegis_add_game) hands it
+///        to runGame (or, in the editor flavor, editor::runGame), which starts it in the engine (Engine::start), or in the
+///        cook flavor to runCook, which only registers its types.
 struct GameModule
 {
     /// @brief The game's name, also the window title.
@@ -134,5 +135,12 @@ struct GameModule
 ///        'configuredProject' go unused: its launcher passes null and nothing.
 /// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
 [[nodiscard]] auto runGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int;
+
+/// @brief The cook flavor's launcher (`<Game>-Cook <pak>`): writes the game's pak, every asset its scenes reach, and
+///        exits, with no window, device or editor. 'configuredProject' and 'importer' are runGame's, but this flavor has
+///        both in a Shipping build too. `--project <dir>` names another project, `--content <dir>` the engine content.
+/// @return The exit code for main (exitSuccess, exitFailure or exitUsage, see aegis.engine).
+[[nodiscard]] auto runCook(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
     const assets::Importer* importer) -> int;
 }

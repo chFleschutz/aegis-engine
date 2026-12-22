@@ -17,6 +17,8 @@ constexpr std::uint64_t blobAlignment{ 16 };
 // The root of the named blobs, after AssetStore::projectRoot and AssetStore::engineRoot
 constexpr std::size_t metaRoot{ 2 };
 constexpr std::uint32_t none{ 0xffff'ffff };
+// How much of a file is in memory at once as blobs are copied and paks compared
+constexpr std::size_t chunkSize{ 4 * 1024 * 1024 };
 
 auto alignUp(std::uint64_t value, std::uint64_t alignment) -> std::uint64_t
 {
@@ -40,7 +42,6 @@ public:
     }
 
     auto putBytes(std::span<const std::byte> bytes) -> void { m_out.insert(m_out.end(), bytes.begin(), bytes.end()); }
-    auto padTo(std::uint64_t size) -> void { m_out.resize(size); }
 
 private:
     std::vector<std::byte>& m_out;
@@ -97,9 +98,159 @@ auto readString(const PakTables& tables, std::uint32_t offset) -> std::optional<
     const auto* chars = reinterpret_cast<const char*>(tables.bytes.data() + start + 4);
     return std::string{ chars, length };
 }
+
+auto cannotWrite(const std::filesystem::path& path) -> std::unexpected<Error>
+{
+    return makeError(ErrorCode::FileNotFound, std::format("Cannot write '{}'", path.generic_string()));
 }
 
-auto PakWriter::add(const AssetEntry& entry, std::vector<std::vector<std::byte>> blobs, std::string sidecar) -> std::expected<void, Error>
+auto writeBytes(std::ostream& stream, std::span<const std::byte> bytes) -> void
+{
+    stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+// The next bytes of 'stream', as many as 'buffer' holds unless the stream ends.
+auto readChunk(std::istream& stream, std::span<std::byte> buffer) -> std::span<const std::byte>
+{
+    stream.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+    return buffer.first(static_cast<std::size_t>(stream.gcount()));
+}
+
+// Whether both files can be read and hold the same bytes.
+auto sameContents(const std::filesystem::path& a, const std::filesystem::path& b) -> bool
+{
+    std::error_code errorA;
+    std::error_code errorB;
+    const auto size = std::filesystem::file_size(a, errorA);
+    if (size != std::filesystem::file_size(b, errorB) || errorA || errorB)
+        return false;
+    std::ifstream streamA{ a, std::ios::binary };
+    std::ifstream streamB{ b, std::ios::binary };
+    std::vector<std::byte> bufferA(chunkSize);
+    std::vector<std::byte> bufferB(chunkSize);
+    for (std::uintmax_t compared = 0; compared < size;)
+    {
+        const auto chunk = readChunk(streamA, bufferA);
+        if (chunk.empty() || !std::ranges::equal(chunk, readChunk(streamB, bufferB)))
+            return false;
+        compared += chunk.size();
+    }
+    return true;
+}
+}
+
+// A file opened for writing and reading back, truncated, and deleted with this object unless it was moved into place.
+class TemporaryFile
+{
+public:
+    explicit TemporaryFile(std::filesystem::path path) :
+        m_path{ std::move(path) },
+        m_stream{ m_path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc },
+        m_owned{ m_stream.is_open() }
+    {
+    }
+    ~TemporaryFile()
+    {
+        m_stream.close(); // Windows deletes no open file
+        std::error_code error;
+        if (m_owned)
+            std::filesystem::remove(m_path, error);
+    }
+    TemporaryFile(const TemporaryFile&) = delete;
+    auto operator=(const TemporaryFile&) -> TemporaryFile& = delete;
+
+    [[nodiscard]] auto path() const -> const std::filesystem::path& { return m_path; }
+    [[nodiscard]] auto stream() -> std::fstream& { return m_stream; }
+
+    // Renames the closed file to 'target', replacing it.
+    auto moveTo(const std::filesystem::path& target) -> std::error_code
+    {
+        std::error_code error;
+        std::filesystem::rename(m_path, target, error);
+        m_owned = static_cast<bool>(error);
+        return error;
+    }
+
+private:
+    std::filesystem::path m_path;
+    std::fstream m_stream;
+    bool m_owned; // Whether the file is this object's to delete
+};
+
+struct PakWriter::Output
+{
+    Output(std::filesystem::path pakPath, std::filesystem::path blobsPath) :
+        pak{ std::move(pakPath) },
+        blobs{ std::move(blobsPath) }
+    {
+    }
+
+    std::filesystem::path pak;
+    TemporaryFile blobs;
+    std::uint64_t size{ 0 }; // The temporary file's
+};
+
+PakWriter::PakWriter(std::unique_ptr<Output> output) :
+    m_output{ std::move(output) }
+{
+}
+
+PakWriter::~PakWriter() = default;
+PakWriter::PakWriter(PakWriter&&) noexcept = default;
+auto PakWriter::operator=(PakWriter&&) noexcept -> PakWriter& = default;
+
+auto PakWriter::create(const std::filesystem::path& pak) -> std::expected<PakWriter, Error>
+{
+    // What a writer killed in write left; its blob file is truncated below
+    auto left = pak;
+    left += ".tmp";
+    std::error_code error;
+    if (std::filesystem::is_regular_file(left, error))
+        std::filesystem::remove(left, error);
+
+    auto blobs = pak;
+    blobs += ".blobs.tmp";
+    auto output = std::make_unique<Output>(pak, blobs);
+    if (!output->blobs.stream())
+        return cannotWrite(blobs);
+    return PakWriter{ std::move(output) };
+}
+
+auto PakWriter::failed() const -> bool
+{
+    return m_output && !m_output->blobs.stream();
+}
+
+auto PakWriter::append(std::span<const std::span<const std::byte>> blobs) -> std::expected<std::vector<Blob>, Error>
+{
+    if (!m_output)
+        return makeError(ErrorCode::InvalidArgument, "The pak is written already");
+    auto& stream = m_output->blobs.stream();
+    auto& size = m_output->size;
+    std::vector<Blob> written;
+    written.reserve(blobs.size());
+    for (const auto blob : blobs)
+    {
+        constexpr std::array<std::byte, blobAlignment> padding{};
+        const auto offset = alignUp(size, blobAlignment);
+        writeBytes(stream, std::span{ padding }.first(offset - size));
+        writeBytes(stream, blob);
+        size = offset + blob.size();
+        written.push_back({ .offset = offset, .size = blob.size() });
+    }
+    // A full disk is the error of the add that filled it, not of a later one
+    if (!stream.flush())
+        return cannotWrite(m_output->blobs.path());
+    return written;
+}
+
+auto PakWriter::add(const AssetEntry& entry, const std::vector<std::vector<std::byte>>& blobs, std::string sidecar) -> std::expected<void, Error>
+{
+    const std::vector<std::span<const std::byte>> spans{ std::from_range, blobs };
+    return addBlobs(entry, spans, std::move(sidecar));
+}
+
+auto PakWriter::addBlobs(const AssetEntry& entry, std::span<const std::span<const std::byte>> blobs, std::string sidecar) -> std::expected<void, Error>
 {
     if (!entry.id.valid())
         return makeError(ErrorCode::InvalidArgument, std::format("The asset '{}' '{}' has no ID", entry.path, entry.key));
@@ -116,23 +267,26 @@ auto PakWriter::add(const AssetEntry& entry, std::vector<std::vector<std::byte>>
         if (auto parsed = parseSidecar(sidecar); !parsed)
             return makeError(parsed.error().code, std::format("The sidecar of {} ('{}'): {}", entry.id, entry.path, parsed.error().message));
     }
+    auto written = append(blobs);
+    if (!written)
+        return std::unexpected{ std::move(written.error()) };
     m_ids.insert(entry.id);
     m_paths.insert({ entry.root, entry.path, entry.key });
     auto kept = entry;
     kept.settings = {};
-    m_assets.push_back({ .entry = std::move(kept), .sidecar = std::move(sidecar), .blobs = std::move(blobs) });
+    m_assets.push_back({ .entry = std::move(kept), .sidecar = std::move(sidecar), .blobs = std::move(*written) });
     return {};
 }
 
-auto PakWriter::addModel(const AssetEntry& entry, std::vector<std::byte> modelEntry, const std::map<std::string, std::vector<std::byte>, std::less<>>& files,
+auto PakWriter::addModel(const AssetEntry& entry, std::span<const std::byte> modelEntry, const std::map<std::string, std::vector<std::byte>, std::less<>>& files,
     std::string sidecar) -> std::expected<void, Error>
 {
     const auto names = modelEntryFiles(modelEntry, entry.path);
     if (!names)
         return std::unexpected{ names.error() };
-    std::vector<std::vector<std::byte>> blobs;
+    std::vector<std::span<const std::byte>> blobs;
     blobs.reserve(names->size() + 1);
-    blobs.push_back(std::move(modelEntry));
+    blobs.push_back(modelEntry);
     for (const auto& name : *names)
     {
         const auto found = files.find(name);
@@ -140,21 +294,30 @@ auto PakWriter::addModel(const AssetEntry& entry, std::vector<std::byte> modelEn
             return makeError(ErrorCode::InvalidArgument, std::format("The model entry of {} ('{}') names the file '{}', which is not given", entry.id, entry.path, name));
         blobs.push_back(found->second);
     }
-    return add(entry, std::move(blobs), std::move(sidecar));
+    return addBlobs(entry, blobs, std::move(sidecar));
 }
 
-auto PakWriter::addNamed(std::string name, std::vector<std::byte> bytes) -> std::expected<void, Error>
+auto PakWriter::addNamed(std::string name, std::span<const std::byte> bytes) -> std::expected<void, Error>
 {
     if (name.empty())
         return makeError(ErrorCode::InvalidArgument, "A named blob needs a name");
     if (m_named.contains(name))
         return makeError(ErrorCode::InvalidArgument, std::format("The pak has a blob named '{}' already", name));
-    m_named.emplace(std::move(name), std::move(bytes));
+    const auto written = append(std::span{ &bytes, 1 });
+    if (!written)
+        return std::unexpected{ written.error() };
+    m_named.emplace(std::move(name), written->front());
     return {};
 }
 
-auto PakWriter::bytes() const -> std::vector<std::byte>
+auto PakWriter::write() -> std::expected<void, Error>
 {
+    if (!m_output)
+        return makeError(ErrorCode::InvalidArgument, "The pak is written already");
+    const auto output = std::move(m_output); // Its temporary file goes when this returns
+    if (!output->blobs.stream())
+        return cannotWrite(output->blobs.path());
+
     std::vector<const Asset*> assets;
     for (const auto& asset : m_assets)
         assets.push_back(&asset);
@@ -171,7 +334,7 @@ auto PakWriter::bytes() const -> std::vector<std::byte>
 
     StringBlock strings;
     std::vector<std::byte> entryTable;
-    std::vector<const std::vector<std::byte>*> blobs;
+    std::vector<Blob> blobs;
     std::vector<PathRow> paths;
     ByteWriter entryWriter{ entryTable };
     for (const auto* asset : assets)
@@ -186,14 +349,13 @@ auto PakWriter::bytes() const -> std::vector<std::byte>
         entryWriter.put(static_cast<std::uint32_t>(blobs.size()));
         entryWriter.put(static_cast<std::uint32_t>(asset->blobs.size()));
         entryWriter.put(std::uint32_t{ 0 });
-        for (const auto& blob : asset->blobs)
-            blobs.push_back(&blob);
+        blobs.append_range(asset->blobs);
         paths.push_back({ .root = entry.root, .path = entry.path, .key = entry.key, .id = entry.id });
     }
-    for (const auto& [name, bytes] : m_named)
+    for (const auto& [name, blob] : m_named)
     {
         paths.push_back({ .root = metaRoot, .path = name, .key = {}, .id = {}, .blob = static_cast<std::uint32_t>(blobs.size()) });
-        blobs.push_back(&bytes);
+        blobs.push_back(blob);
     }
     std::ranges::sort(paths, {}, [](const PathRow& row) { return std::tie(row.root, row.path, row.key); });
 
@@ -216,12 +378,11 @@ auto PakWriter::bytes() const -> std::vector<std::byte>
 
     std::vector<std::byte> blobTable;
     ByteWriter blobWriter{ blobTable };
-    auto offset = alignUp(stringsOffset + stringsSize, blobAlignment);
-    for (const auto* blob : blobs)
+    const auto blobsOffset = alignUp(stringsOffset + stringsSize, blobAlignment);
+    for (const auto& blob : blobs)
     {
-        blobWriter.put(offset);
-        blobWriter.put(static_cast<std::uint64_t>(blob->size()));
-        offset = alignUp(offset + blob->size(), blobAlignment);
+        blobWriter.put(blobsOffset + blob.offset);
+        blobWriter.put(blob.size);
     }
 
     std::vector<std::byte> out;
@@ -241,20 +402,33 @@ auto PakWriter::bytes() const -> std::vector<std::byte>
     writer.putBytes(pathTable);
     writer.putBytes(blobTable);
     writer.putBytes(strings.bytes());
-    for (const auto* blob : blobs)
-    {
-        writer.padTo(alignUp(out.size(), blobAlignment));
-        writer.putBytes(*blob);
-    }
-    return out;
-}
+    if (!blobs.empty())
+        out.resize(blobsOffset);
 
-auto PakWriter::write(const std::filesystem::path& path) const -> std::expected<void, Error>
-{
-    const auto data = bytes();
-    std::ofstream out{ path, std::ios::binary };
-    if (!out || !out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size())))
-        return makeError(ErrorCode::FileNotFound, std::format("Cannot write the pak '{}'", path.generic_string()));
+    auto path = output->pak;
+    path += ".tmp";
+    TemporaryFile file{ path };
+    writeBytes(file.stream(), out);
+    auto& source = output->blobs.stream();
+    source.seekg(0);
+    std::vector<std::byte> buffer(chunkSize);
+    for (std::uint64_t copied = 0; copied < output->size && file.stream();)
+    {
+        const auto chunk = readChunk(source, buffer);
+        if (chunk.empty())
+            return makeError(ErrorCode::FileNotFound, std::format("Cannot read back '{}'", output->blobs.path().generic_string()));
+        writeBytes(file.stream(), chunk);
+        copied += chunk.size();
+    }
+    file.stream().close();
+    if (!file.stream())
+        return cannotWrite(path);
+
+    // A cook that changes nothing leaves the pak, and its write time, as it was
+    if (sameContents(path, output->pak))
+        return {};
+    if (const auto error = file.moveTo(output->pak))
+        return makeError(ErrorCode::FileNotFound, std::format("Cannot replace '{}': {}", output->pak.generic_string(), error.message()));
     return {};
 }
 
