@@ -128,7 +128,7 @@ jobs:
             [
             {"config": "debug", "lavapipe": true, "shard": "games",
              "ctest_filter": "-L game -LE slow",
-             "targets": "Examples Examples-Editor Template Template-Editor"},
+             "targets": "Examples Examples-Editor Examples-Cook Template Template-Editor Template-Cook"},
             {"config": "debug", "lavapipe": true, "shard": "scenes-long",
              "ctest_filter": "-L long -LE \"golden|game\"",
              "targets": "aegis-test"},

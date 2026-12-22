@@ -99,7 +99,8 @@ my_game/
   `physics` sections (`ProjectFile`, `aegis/engine/project_file.cppm`), and has no version of its
   own yet; a project without one has the defaults. The name is the window title and the icon the
   window's icon; on Windows `aegis_add_game` also reads the file at configure time and compiles the
-  icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into both executables.
+  icon (converted by `tools/make_icon`), the name and an `a.b.c[.d]` version into `<Name>` and
+  `<Name>-Editor`.
 - **`CMakeLists.txt` is at the root,** where presets, `cmake -S .` and IDEs look. The engine does
   the work through `aegis_add_game`, so the file stays a few lines:
 
@@ -545,11 +546,11 @@ from `shaders/`), C++ scripts (attached by registered name).
   (importing on a miss) or, in a shipped game, the pak.
 - **Who creates the store:** the launcher, not the engine. `AppDesc::assetStore` is a factory
   (`AssetStoreFactory`) that `Engine::create` requires and calls with the folders it picks
-  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, both flavors) and `aegis-test` give it
-  `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
+  (`AssetLibrary::Sources`); the game's launcher (`launchGame`, and `cookMain` for `<Name>-Cook`)
+  and `aegis-test` give it `openProjectStore`, the development store's, and a shipped game's gives the pak's (`useCookedPak`, for the
   runtime flavor of a Shipping build: `LaunchFlavor::shipped`). The importer is a
-  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` / `editor::runGame`
-  (null in a shipped game, which links no importer),
+  launcher parameter too: `aegis/launch/main.cpp` passes `&assets::importer()` to `runGame` /
+  `editor::runGame` / `runCook` (null in a shipped game, which links no importer),
   which hand it to `openProjectStore` (a `ProjectStore` or `ImportCache` without one fails a miss with
   `FileNotFound`); the game's code never chooses it. The launcher also reads the project file and hands it over
   parsed (`AppDesc::projectFile`), so the engine reads no file of its own; `--dump-asset` opens its own read-only
@@ -836,13 +837,15 @@ slot; a **request** returns at once and the asset is **published** into its slot
   of reimport is a file: its parts are matched by key, matched parts' slots get the new contents,
   removed parts fall back and new parts are added (hot reload, #143). The manifest maps a changed
   `.bin` to the models that read it (`ImportCache::dependencies`, `assets::modelsReading`, #539).
-- **Cook** (`<Name>-Editor --cook <out>`, #134): follow `AssetRef`s from every scene of the project
+- **Cook** (`<Name>-Cook <pak>`, #134, an executable of its own since #921): follow `AssetRef`s from every
+  scene of the project
   (`collectCookSet`, through the type registry's `AssetRef` fields, so a game's components count),
   take the whole engine content, what `project.aegis` lists under `cook.include` (assets only code
   loads by path) and its `icon` (`cookIncludes`, so a shipped game shows its window icon), import
   what the cache lacks, copy native files as they are (compiling them to binary is #752), and pack
   them with an ID table (`PakWriter`), `project.aegis` as a named blob. No window, device or GPU: the
-  types come from `registerEngineTypes` and the game's `registerTypes`. One walk collects and packs
+  types come from `registerEngineTypes` and the game's `registerTypes`. `--content <dir>` names the engine
+  content (`AppDesc::engineContent`), which a Shipping build has none configured for. One walk collects and packs
   (`cookPak`), so each model loads once, its load dropped before the next asset's. The pak is written as it is
   cooked: each blob goes to a temporary file beside the pak (`<pak>.blobs.tmp`), so memory holds one asset and
   the tables, not the pak. The same project and cache give the same bytes, and a cook that changes nothing
@@ -876,7 +879,7 @@ slot; a **request** returns at once and the asset is **published** into its slot
   for now; meshoptimizer's vertex/index codecs and zstd come later, under a new version.
 - **Model entries** are JSON (glaze) until models load as scenes (#140).
 - **Cooked scenes and save games** stay JSON at first; glaze's BEVE is the binary option.
-- **Debugging:** `<Name> --dump-asset <id>` (either flavor) prints a cache entry as text (#137), found
+- **Debugging:** `<Name> --dump-asset <id>` (or `<Name>-Editor`) prints a cache entry as text (#137), found
   through the asset's current key: a model, a mesh, or a texture (a texture file, an environment or
   a model's embedded texture).
 
