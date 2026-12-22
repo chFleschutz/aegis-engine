@@ -94,6 +94,19 @@ auto readFile(const std::filesystem::path& path) -> std::vector<std::byte>
     return bytesOf(text);
 }
 
+// Writes 'writer''s pak to a file of its own and reads the file back.
+auto writtenBytes(const PakWriter& writer) -> std::vector<std::byte>
+{
+    static std::atomic<int> counter{ 0 };
+    const auto path = std::filesystem::temp_directory_path() / std::format("aegis-pak-test-written-{}-{}.pak", AssetId::generate().toString(), counter++);
+    const auto written = writer.write(path);
+    REQUIRE_MESSAGE(written, (written ? std::string{} : assets::describe(written.error())));
+    auto bytes = readFile(path);
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    return bytes;
+}
+
 auto sameMesh(const assets::MeshData& a, const assets::MeshData& b) -> bool
 {
     return a.vertices.size() == b.vertices.size() && std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(assets::Vertex)) == 0 && a.indices == b.indices && a.meshlets.size() == b.meshlets.size() && std::memcmp(a.meshlets.data(), b.meshlets.data(), a.meshlets.size() * sizeof(assets::Meshlet)) == 0 && a.meshletVertices == b.meshletVertices && a.meshletPrimitives == b.meshletPrimitives;
@@ -224,7 +237,7 @@ auto twoScenes() -> std::vector<std::byte>
     PakWriter pak;
     REQUIRE(pak.add({ .id = AssetId{ 1 }, .root = 0, .path = "a.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("first") }));
     REQUIRE(pak.add({ .id = AssetId{ 2 }, .root = 0, .path = "b.scene", .key = "", .type = "Scene", .settings = {} }, { bytesOf("second") }));
-    return pak.bytes();
+    return writtenBytes(pak);
 }
 
 constexpr std::size_t entryRows{ 64 };

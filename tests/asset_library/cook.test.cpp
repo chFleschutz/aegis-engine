@@ -252,6 +252,9 @@ public:
         REQUIRE(std::filesystem::remove(paths::projectContent(m_root) / relative));
     }
 
+    // A pak file 'name' beside the project's content.
+    [[nodiscard]] auto pak(std::string_view name) const -> std::filesystem::path { return m_root / name; }
+
     [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
         const AssetLibrary::Sources sources{ .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = m_root / "cache" };
@@ -275,6 +278,14 @@ auto pack(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> 
 {
     const std::vector<AssetId> list{ roots };
     return cookPak(library, cookTypes(), list);
+}
+
+// Writes 'pak' to the file 'path' and reads the file back.
+auto writtenBytes(const assets::PakWriter& pak, const std::filesystem::path& path) -> std::string
+{
+    const auto written = pak.write(path);
+    REQUIRE_MESSAGE(written, (written ? std::string{} : assets::describe(written.error())));
+    return readBytes(path);
 }
 
 auto has(const std::vector<AssetId>& ids, AssetId id) -> bool
@@ -440,13 +451,12 @@ TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them
 
     const auto pak = pack(library, { levelId });
     REQUIRE_MESSAGE(pak, (pak ? std::string{} : describe(pak.error())));
-    const auto bytes = pak->bytes();
+    const auto path = project.pak("Game.pak");
+    const auto bytes = writtenBytes(*pak, path);
     const auto again = pack(library, { levelId });
     REQUIRE(again);
-    CHECK(again->bytes() == bytes);
+    CHECK(writtenBytes(*again, project.pak("Again.pak")) == bytes);
 
-    const auto path = std::filesystem::temp_directory_path() / std::format("aegis-cook-test-{}.pak", AssetId::generate().toString());
-    REQUIRE(pak->write(path));
     {
         auto opened = assets::PakStore::open(path);
         REQUIRE_MESSAGE(opened, (opened ? std::string{} : assets::describe(opened.error())));
@@ -464,8 +474,6 @@ TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them
         CHECK(scene->contains("Holder"));
         CHECK(store.sidecar(*store.find(cubeId)).has_value());
     }
-    std::error_code error;
-    std::filesystem::remove(path, error);
 }
 
 TEST_CASE("cookPak packs a model from the load that imported it, with the bytes a cook from the import cache gives")
@@ -485,7 +493,7 @@ TEST_CASE("cookPak packs a model from the load that imported it, with the bytes 
     const auto cached = pack(project.library(), { triId });
     REQUIRE_MESSAGE(cached, (cached ? std::string{} : describe(cached.error())));
     CHECK(assets::detail::decodedImageCount() - decodes == 1);
-    CHECK(imported->bytes() == cached->bytes());
+    CHECK(writtenBytes(*imported, project.pak("Imported.pak")) == writtenBytes(*cached, project.pak("Cached.pak")));
 }
 
 TEST_CASE("cookPak reports the walk's failures and the packing's in one error, each asset's once")
