@@ -80,7 +80,8 @@ public:
     {
         for (const auto id : roots)
             take(id, nullptr);
-        while (!m_pending.empty())
+        // Once the pak cannot be written (a full disk), every other asset would fail the same way
+        while (!m_pending.empty() && !(m_packing && m_packing->pak.failed()))
         {
             const auto id = m_pending.back();
             m_pending.pop_back();
@@ -395,7 +396,7 @@ auto addModel(const Packing& packing, const AssetEntry& entry, assets::ModelData
             return std::unexpected{ std::format("its image '{}': {}", image.name, assets::describe(blob.error())) };
         files[*embedded++] = std::move(*blob);
     }
-    return packing.pak.addModel(entry, std::move(*json), files, std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
+    return packing.pak.addModel(entry, *json, files, std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
 }
 
 using Blobs = std::vector<std::vector<std::byte>>;
@@ -445,8 +446,8 @@ void CookWalk::pack(const AssetEntry& entry, assets::ModelLoad* model)
     if (model)
         added = addModel(*m_packing, entry, model->model, std::move(sidecar));
     else
-        added = blobsOf(m_packing->store, entry).and_then([&](auto blobs) {
-            return m_packing->pak.add(entry, std::move(blobs), std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
+        added = blobsOf(m_packing->store, entry).and_then([&](const Blobs& blobs) {
+            return m_packing->pak.add(entry, blobs, std::move(sidecar)).transform_error([](const assets::Error& error) { return assets::describe(error); });
         });
     if (!added)
         m_failures.add(AssetLibraryErrorCode::ReadFailed, std::format("{} cannot be cooked: {}", nameOf(entry), added.error()));
@@ -499,16 +500,18 @@ auto collectCookSet(const AssetLibrary& library, const reflect::TypeRegistry& ty
     return CookWalk{ library.store(), types, library.jobs() }.run(roots, "The cook cannot collect the game's assets");
 }
 
-auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots)
-    -> std::expected<assets::PakWriter, AssetLibraryError>
+auto cookPak(const AssetLibrary& library, const reflect::TypeRegistry& types, std::span<const assets::AssetId> roots,
+    const std::filesystem::path& pak) -> std::expected<assets::PakWriter, AssetLibraryError>
 {
     const auto* store = library.projectStore();
     if (!store)
         return makeError(AssetLibraryErrorCode::Unsupported, "cannot cook: the asset store is not the development store");
-    assets::PakWriter pak;
-    CookWalk walk{ *store, types, library.jobs(), Packing{ .store = *store, .pak = pak } };
+    auto writer = assets::PakWriter::create(pak);
+    if (!writer)
+        return makeError(AssetLibraryErrorCode::ReadFailed, writer.error(), "The cook cannot start the pak");
+    CookWalk walk{ *store, types, library.jobs(), Packing{ .store = *store, .pak = *writer } };
     if (const auto packed = walk.run(roots, "The cook cannot pack the game's assets"); !packed)
         return std::unexpected{ packed.error() };
-    return pak;
+    return std::move(*writer);
 }
 }

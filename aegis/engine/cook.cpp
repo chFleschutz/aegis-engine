@@ -21,33 +21,6 @@ auto readFile(const std::filesystem::path& path) -> std::expected<std::vector<st
     const auto bytes = std::as_bytes(std::span{ text });
     return std::vector<std::byte>{ bytes.begin(), bytes.end() };
 }
-
-// Writes 'bytes' to 'path' through '<path>.tmp', unless the file holds them already, so a cook that changes nothing
-// leaves the pak (and its modification time) as it was.
-auto writeIfChanged(const std::filesystem::path& path, std::span<const std::byte> bytes) -> std::expected<void, std::string>
-{
-    std::error_code error;
-    if (std::filesystem::exists(path, error))
-    {
-        if (const auto old = readFile(path); old && std::ranges::equal(*old, bytes))
-            return {};
-    }
-    auto temporary = path;
-    temporary += ".tmp";
-    {
-        std::ofstream file{ temporary, std::ios::binary | std::ios::trunc };
-        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!file)
-            return std::unexpected{ std::format("cannot write '{}'", temporary.string()) };
-    }
-    std::filesystem::rename(temporary, path, error);
-    if (error)
-    {
-        std::filesystem::remove(temporary, error);
-        return std::unexpected{ std::format("cannot replace '{}': {}", path.string(), error.message()) };
-    }
-    return {};
-}
 }
 
 auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* importer, const std::filesystem::path& pak)
@@ -75,7 +48,7 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     // A wrong path in cook.include or the icon still lets the walk report what the scenes reach, so one run lists both
     const auto roots = cookRoots(*library, cookIncludes(desc.projectFile));
     auto cooked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
-        return cookPak(*library, types, roots ? *roots : known);
+        return cookPak(*library, types, roots ? *roots : known, pak);
     });
     if (!roots || !cooked)
     {
@@ -95,12 +68,12 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
         auto bytes = readFile(projectFile);
         if (!bytes)
             return std::unexpected{ makeError(EngineErrorCode::ProjectFailed, std::format("Failed to read the project file: {}", bytes.error())) };
-        if (auto added = cooked->addNamed(std::string{ PROJECT_FILE_NAME }, std::move(*bytes)); !added)
+        if (auto added = cooked->addNamed(std::string{ PROJECT_FILE_NAME }, *bytes); !added)
             return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, assets::describe(added.error())) };
     }
 
-    if (auto written = writeIfChanged(pak, cooked->bytes()); !written)
-        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak: {}", written.error())) };
+    if (auto written = cooked->write(); !written)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, std::format("Failed to write the pak: {}", assets::describe(written.error()))) };
     return {};
 }
 }
