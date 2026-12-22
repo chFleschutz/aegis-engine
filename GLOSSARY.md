@@ -364,7 +364,7 @@ A body that follows its entity's `Transform` (a script moves it) each fixed step
 A body moved by gravity and collisions; the `PhysicsSystem` writes its pose, blended by `alpha`, into its entity's `Transform`.
 
 **Character**:
-An entity the `PhysicsSystem` walks through the world for its `CharacterController`: an upright capsule standing on the entity's location, moved each fixed step by the controller's desired velocity and gravity. It slides along walls, climbs steps and pushes dynamic bodies. Not a body, though it has an inner body that bodies and queries meet.
+An entity the `PhysicsSystem` walks through the world for its `CharacterController`: an upright capsule standing on the entity's location, moved each fixed step by the controller's desired velocity and gravity; a script sets its velocity and gravity factor. It slides along walls, climbs steps and pushes dynamic bodies. Not a body, though it has an inner body that bodies and queries meet.
 _Avoid_: player controller, character body
 
 **Contact event**:

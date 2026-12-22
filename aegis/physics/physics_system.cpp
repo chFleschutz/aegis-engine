@@ -624,6 +624,83 @@ private:
     bool m_failed{ false };
 };
 
+// The velocity a character's last update left it with after sliding along what it touches. Jolt moves the character by
+// it but keeps the velocity it was asked for, so this takes the parts that run into its contacts out again, by the planes
+// Jolt's solver uses (CharacterVirtual::DetermineConstraints). Unlike there, ground it can walk on only lifts it: it
+// keeps the speed of its walk uphill, or a script that walks on by its last velocity would slow to a stop there. Only
+// where the ground runs under a ceiling, and lifting it is no way out, does the ground stop it too.
+// 'moved' is how far that update moved it over its ground. When it rose and stands with only steep contacts under it, it
+// climbed a step (CharacterVirtual::WalkStairs then puts it on ground, whatever it touches): they are the step's edge, so
+// floor and no wall.
+auto slidVelocity(const JPH::CharacterVirtual& character, JPH::Vec3Arg moved = JPH::Vec3::sZero()) -> JPH::Vec3
+{
+    struct ContactPlane
+    {
+        JPH::Vec3 normal;
+        JPH::Vec3 lift; // Where it pushes the character while ground only lifts it, by one along the normal
+        float speed;    // The contact's, along the normal
+    };
+    constexpr float climbed{ 1.0e-3f }; // In meters: one wedged between steep slopes stands too, but doesn't rise
+    const auto up = character.GetUp();
+    const auto touches = [](const JPH::CharacterContact& contact) { return contact.mHadCollision && !contact.mWasDiscarded && !contact.mIsSensorB; };
+    const bool onEdge = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround && moved.Dot(up) > climbed &&
+                        std::ranges::none_of(character.GetActiveContacts(), [&](const auto& contact) { return touches(contact) && !character.IsSlopeTooSteep(contact.mSurfaceNormal); });
+    std::vector<ContactPlane> planes;
+    // What gives way first, so the floor has the last word over a box that lands on the character's head
+    for (const bool dynamic : { true, false })
+    {
+        for (const auto& contact : character.GetActiveContacts())
+        {
+            if (!touches(contact) || (contact.mMotionTypeB == JPH::EMotionType::Dynamic) != dynamic)
+                continue;
+            const auto addPlane = [&](JPH::Vec3Arg normal, JPH::Vec3Arg lift) {
+                planes.push_back({ .normal = normal, .lift = lift, .speed = contact.mLinearVelocity.Dot(normal) });
+            };
+            const auto normal = contact.mContactNormal;
+            const float rise = normal.Dot(up);
+            const bool ground = rise > 1.0e-3f;
+            const bool steep = character.IsSlopeTooSteep(contact.mSurfaceNormal);
+            if (ground && steep && onEdge)
+            {
+                addPlane(up, up);
+                continue;
+            }
+            addPlane(normal, ground && !steep && !character.IsSlopeTooSteep(normal) ? up / rise : normal);
+            // A slope too steep to walk up also stops it like a wall
+            if (ground && steep)
+            {
+                const auto wall = (normal - rise * up).Normalized();
+                addPlane(wall, wall);
+            }
+        }
+    }
+
+    constexpr int maxIterations{ 32 }; // Planes at right angles take one, sharp corners more
+    constexpr float settled{ 1.0e-4f };
+    auto velocity = character.GetLinearVelocity();
+    std::vector<float> pushes; // What each plane has added to the velocity, never less than none
+    for (const auto direction : { &ContactPlane::lift, &ContactPlane::normal })
+    {
+        velocity = character.GetLinearVelocity();
+        pushes.assign(planes.size(), 0.0f);
+        for (int iteration = 0; iteration < maxIterations; ++iteration)
+        {
+            float largestChange = 0.0f;
+            for (const auto& [plane, push] : std::views::zip(planes, pushes))
+            {
+                const float needed = std::max(0.0f, push + plane.speed - velocity.Dot(plane.normal));
+                const float change = needed - push;
+                velocity += change * plane.*direction;
+                push = needed;
+                largestChange = std::max(largestChange, std::abs(change));
+            }
+            if (largestChange < settled)
+                return velocity;
+        }
+    }
+    return velocity; // Between contacts that leave it no way out
+}
+
 // Selects one entity's part of the physics state: its body (a character's inner body), and the cached contacts it owns.
 // Jolt keys a contact by its bodies' IDs, the lower first; the first body owns it unless it is static, then the second
 // does (two static bodies never touch). So each contact is in exactly one part, and a static body's part has none.
@@ -818,6 +895,8 @@ struct PhysicsSystem::Impl
         // Its feet before and after the last step, for the frame's blend
         math::Float3 previousLocation;
         math::Float3 location;
+        // What linearVelocity reports: slidVelocity after the last step, or the velocity set since
+        math::Float3 velocity{ 0.0f };
     };
 
     static constexpr JPH::uint MAX_BODIES{ 65536 };
@@ -1134,6 +1213,7 @@ struct PhysicsSystem::Impl
         if (fromSave)
         {
             character.character->SetLinearVelocity(toJolt(controller.velocity));
+            character.velocity = controller.velocity;
             controller.stepPoseSet = false;
         }
         // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
@@ -1150,7 +1230,7 @@ struct PhysicsSystem::Impl
     void moveCharacters(world::Registry& registry, float stepSeconds)
     {
         const auto up = toJolt(math::world::up<float>);
-        const auto gravity = physics.GetGravity();
+        const auto worldGravity = physics.GetGravity();
         const JPH::BodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
         auto& bodyInterface = physics.GetBodyInterface();
@@ -1163,6 +1243,7 @@ struct PhysicsSystem::Impl
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
             virtualCharacter.SetMaxSlopeAngle(math::radians(controller.maxSlope));
             virtualCharacter.SetMaxStrength(controller.pushStrength);
+            const auto gravity = worldGravity * controller.gravityFactor;
 
             // Jolt's recipe: on the ground it moves with the ground, plus a jump; in the air it keeps its vertical
             // speed. Gravity and the walk come on top.
@@ -1182,11 +1263,14 @@ struct PhysicsSystem::Impl
             JPH::CharacterVirtual::ExtendedUpdateSettings update;
             update.mStickToFloorStepDown = -controller.stepHeight * up;
             update.mWalkStairsStepUp = controller.stepHeight * up;
+            const auto start = virtualCharacter.GetPosition();
             virtualCharacter.ExtendedUpdate(stepSeconds, gravity, update, broadPhaseFilter, layerFilter, bodyFilter, shapeFilter, temp);
 
             controller.grounded = virtualCharacter.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
             character.previousLocation = character.location;
             character.location = fromJolt(virtualCharacter.GetPosition());
+            const auto moved = JPH::Vec3{ virtualCharacter.GetPosition() - start } - groundVelocity * stepSeconds;
+            character.velocity = fromJolt(JPH::RVec3{ slidVelocity(virtualCharacter, moved) });
 
             for (const auto& contact : virtualCharacter.GetActiveContacts())
             {
@@ -1213,6 +1297,7 @@ struct PhysicsSystem::Impl
             const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
             character.character->RefreshContacts(broadPhaseFilter, layerFilter, JPH::BodyFilter{}, JPH::ShapeFilter{}, temp);
+            character.velocity = fromJolt(JPH::RVec3{ slidVelocity(*character.character) });
             registry.get<CharacterController>(world::Entity{ entity }).grounded =
                 character.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
         }
@@ -1236,6 +1321,7 @@ struct PhysicsSystem::Impl
             {
                 auto& character = *found->second.character;
                 character.RestoreState(recorder);
+                found->second.velocity = fromJolt(JPH::RVec3{ slidVelocity(character) });
                 registry.get<CharacterController>(entity).grounded = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
             }
             if (!restoredBodies || !recorder.readAll())
@@ -1534,7 +1620,11 @@ auto overlapBox(const world::Registry& registry, const math::Float3& center, con
 auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
 {
     const auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!impl)
+        return std::nullopt;
+    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+        return found->second.velocity;
+    const auto id = impl->dynamicBody(entity);
     if (!id)
         return std::nullopt;
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
@@ -1552,7 +1642,15 @@ auto angularVelocity(const world::Registry& registry, world::Entity entity) -> s
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!impl)
+        return false;
+    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+    {
+        found->second.character->SetLinearVelocity(toJolt(velocity));
+        found->second.velocity = velocity;
+        return true;
+    }
+    const auto id = impl->dynamicBody(entity);
     if (id)
         impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
     return id.has_value();

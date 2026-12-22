@@ -132,14 +132,18 @@ struct CharacterController
     float stepHeight{ 0.3f };
     /// @brief The most force it pushes a dynamic body with, in newtons
     float pushStrength{ 100.0f };
+    /// @brief How much of the world's gravity acts on it, read each fixed step: 0 floats (and presses down on nothing it
+    ///        stands on), 1 falls, a negative one rises
+    float gravityFactor{ 1.0f };
     /// @brief The name of the character's collision layer (CollisionLayers, from the project file), which its inner
     ///        body is on and its movement collides by; empty is Default. An unknown name warns at begin and uses Default.
     std::string layer;
 
     /// @brief The velocity a script asks for in m/s, read each fixed step (not saved). The part across the up axis
     ///        walks. The part along it is a jump: the take-off speed while grounded, ignored in the air, where the
-    ///        character keeps its vertical speed and falls with the world's gravity. Set it every step; it stays
-    ///        until changed, so a jump that should happen once is cleared after the step.
+    ///        character keeps its vertical speed and falls with the world's gravity times gravityFactor (a jump in the
+    ///        air sets that speed with setLinearVelocity). Set it every step; it stays until changed, so a jump that
+    ///        should happen once is cleared after the step.
     math::Float3 desiredVelocity{ 0.0f };
     /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step (the PhysicsSystem fills
     ///        it; not saved)
