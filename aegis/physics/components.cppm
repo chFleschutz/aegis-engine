@@ -124,8 +124,11 @@ struct Collider
 struct CharacterController
 {
     /// @brief The capsule's radius in meters
+    /// @note Read when the character is made, as height is: a playing character changes both with
+    ///       physics::resizeCharacter, which writes them here
     float radius{ 0.3f };
-    /// @brief The capsule's whole height in meters, feet to top: more than twice the radius
+    /// @brief The capsule's whole height in meters, feet to top: more than twice the radius. A playing character changes
+    ///        it with physics::resizeCharacter.
     float height{ 1.8f };
     /// @brief The steepest slope it walks up, in degrees from level; steeper ground counts as a wall
     float maxSlope{ 50.0f };
@@ -146,8 +149,8 @@ struct CharacterController
     ///        air sets that speed with setLinearVelocity). Set it every step; it stays until changed, so a jump that
     ///        should happen once is cleared after the step.
     math::Float3 desiredVelocity{ 0.0f };
-    /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step (the PhysicsSystem fills
-    ///        it; not saved)
+    /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step, or after a teleport or
+    ///        resize since (the PhysicsSystem fills it; not saved)
     bool grounded{ false };
 
     // State fields (saved in save games, not scene files): the PhysicsSystem writes them when a save game captures the

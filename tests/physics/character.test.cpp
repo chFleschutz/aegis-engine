@@ -1057,6 +1057,230 @@ TEST_SUITE("physics::CharacterController")
         CHECK(fixture.location(late) == math::Float3{ 0.0f, 0.0f, 3.0f });
     }
 
+    TEST_CASE("crouches under a beam, can't stand up there, also after a save game, and can once it walked out")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        fixture.addBox({ 0.0f, 3.0f, 1.7f }, { 2.0f, 1.0f, 0.5f }); // A beam from y = 2 to 4 whose underside is at z = 1.2
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+
+        const auto size = [](Fixture& world, world::Entity entity) { return std::pair{ world.controller(entity).radius, world.controller(entity).height }; };
+        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        CHECK(size(fixture, character) == std::pair{ 0.3f, 0.9f });
+        fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
+        fixture.run(60);
+        REQUIRE(fixture.location(character).y == doctest::Approx(3.0f).epsilon(0.05)); // The beam didn't stop it
+        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(size(fixture, character) == std::pair{ 0.3f, 0.9f });
+        CHECK(fixture.controller(character).grounded);
+
+        Fixture restored;
+        saveAndRestore(fixture.world, restored.world);
+        restored.world.begin();
+        const auto same = restored.registry().find(fixture.registry().get<StableId>(character));
+        CHECK(size(restored, same) == std::pair{ 0.3f, 0.9f });
+        CHECK_FALSE(physics::resizeCharacter(restored.registry(), same, 0.3f, 1.8f));
+
+        fixture.controller(character).desiredVelocity = { 0.0f, 3.0f, 0.0f };
+        fixture.run(40);
+        REQUIRE(fixture.location(character).y > 4.5f);
+        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(size(fixture, character) == std::pair{ 0.3f, 1.8f });
+    }
+
+    TEST_CASE("resized, it keeps its feet, its ground and its walk, and a ray meets its new height at once")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto character = fixture.addCharacter({ 1.0f, 0.0f, 0.0f });
+        fixture.world.begin();
+        fixture.controller(character).desiredVelocity = { 0.0f, 2.0f, 0.0f };
+        fixture.run(30);
+        const auto top = [&] {
+            const auto feet = fixture.location(character);
+            const auto hit = physics::raycast(fixture.registry(), { feet.x, feet.y, 5.0f }, -math::world::up<float>, 10.0f);
+            REQUIRE(hit.has_value());
+            CHECK(hit->entity == character);
+            return 5.0f - hit->distance;
+        };
+        // The Transform trails the capsule by a step of the walk, which the top's curve lowers by a millimeter
+        CHECK(top() == doctest::Approx(1.8f).epsilon(0.02));
+
+        for (const float height : { 0.9f, 1.8f })
+        {
+            CAPTURE(height);
+            const auto feet = fixture.location(character);
+            const auto velocity = fixture.velocity(character);
+            REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, height));
+            CHECK(top() == doctest::Approx(height).epsilon(0.03));
+            CHECK(fixture.location(character) == feet);
+            CHECK(fixture.velocity(character) == velocity);
+            CHECK(fixture.ground(character).state == GroundState::OnGround);
+            CHECK(fixture.ground(character).entity == floor);
+            fixture.run(1);
+            CHECK(math::length(fixture.location(character) - feet - 2.0f * STEP * math::world::forward<float>) < 1.0e-3f);
+        }
+    }
+
+    TEST_CASE("stands up under a ceiling about 4 cm above its height, not under a lower one")
+    {
+        for (const auto& [ceiling, fits] : { std::pair{ 1.82f, false }, { 1.86f, true } })
+        {
+            CAPTURE(ceiling);
+            Fixture fixture;
+            fixture.addFloor();
+            fixture.addBox({ 0.0f, 0.0f, ceiling + 0.5f }, { 2.0f, 2.0f, 0.5f });
+            const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+            fixture.controller(character).height = 0.9f;
+            fixture.world.begin();
+            fixture.run(30);
+            CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f) == fits);
+        }
+    }
+
+    TEST_CASE("made thinner over an edge, it knows at once that it stands on nothing, and falls")
+    {
+        Fixture fixture;
+        fixture.addBox({ 0.0f, 0.0f, 4.5f }, { 2.0f, 2.0f, 0.5f }); // A platform whose edge is at x = 2
+        const auto character = fixture.addCharacter({ 2.1f, 0.0f, 5.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        REQUIRE(fixture.ground(character).state == GroundState::OnGround);
+
+        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.08f, 1.8f));
+        CHECK(fixture.ground(character).state == GroundState::InAir);
+        fixture.run(30);
+        CHECK(fixture.location(character).z < 4.5f);
+    }
+
+    TEST_CASE("has its own size whatever sinks into it or is written into its controller, but no other size then")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto block = fixture.addBox({ 5.0f, 0.0f, 1.0f }, math::Float3{ 0.5f }, RigidBody{ .motionType = physics::MotionType::Kinematic });
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        fixture.world.begin();
+        fixture.run(5);
+        REQUIRE(physics::teleport(fixture.registry(), block, { 0.7f, 0.0f, 1.0f })); // 10 cm into the character's side
+        fixture.controller(character).height = 5.0f;
+        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.7f));
+        CHECK(fixture.controller(character).height == 5.0f);
+        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+        CHECK(fixture.controller(character).height == 1.8f);
+    }
+
+    TEST_CASE("fits a size about its own wherever it stands and walks")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        fixture.addBox({ 3.0f, 0.0f, 2.0f }, { 1.0f, 10.0f, 2.0f }); // A wall whose near face is at x = 2
+        const auto ramp = fixture.addBox({ -10.0f, 0.0f, 10.0f }, { 5.0f, 10.0f, 0.5f });
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, 0.5f);
+        const auto standing = fixture.addCharacter({ 0.0f, -5.0f, 0.0f });
+        const auto atWall = fixture.addCharacter({ 1.0f, 0.0f, 0.0f });
+        const auto onRamp = fixture.addCharacter({ -10.0f, 0.0f, 10.7f });
+        fixture.world.begin();
+        fixture.controller(atWall).desiredVelocity = { 3.0f, 1.0f, 0.0f };
+        fixture.controller(onRamp).desiredVelocity = { 0.0f, 1.0f, 0.0f };
+        for (int step = 0; step < 120; ++step)
+        {
+            fixture.run(1);
+            for (const auto character : { standing, atWall, onRamp })
+            {
+                CAPTURE(step);
+                CAPTURE(character == standing);
+                CAPTURE(character == atWall);
+                // Not its own size, which always fits
+                CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, step % 2 == 0 ? 1.79f : 1.8f));
+            }
+        }
+        CHECK(fixture.controller(onRamp).grounded);
+    }
+
+    TEST_CASE("stands up in a sensor, but not into the box on its head, which falls when it crouches")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto sensor = fixture.addBox({ 0.0f, 0.0f, 1.5f }, { 1.0f, 1.0f, 0.4f });
+        fixture.registry().get<Collider>(sensor).sensor = true;
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 2.1f }, math::Float3{ 0.25f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(300); // Resting long enough to sleep
+        REQUIRE(fixture.location(box).z == doctest::Approx(1.8f + 0.25f).epsilon(0.02));
+
+        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 2.0f));
+        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        fixture.run(60);
+        CHECK(fixture.location(box).z == doctest::Approx(0.9f + 0.25f).epsilon(0.03));
+        CHECK_FALSE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+
+        fixture.registry().destroy(box);
+        CHECK(physics::resizeCharacter(fixture.registry(), character, 0.3f, 1.8f));
+
+        // Nor is the sensor its ground, once it floats in it
+        fixture.controller(character).gravityFactor = 0.0f;
+        REQUIRE(physics::teleport(fixture.registry(), character, { 0.0f, 0.0f, 1.0f }));
+        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 0.3f, 0.9f));
+        CHECK(fixture.ground(character).state == GroundState::InAir);
+        CHECK_FALSE(fixture.ground(character).entity);
+    }
+
+    TEST_CASE("grown wider in the air, it stands on the slope it lands on, on the higher part of its rounder bottom")
+    {
+        Fixture fixture;
+        const auto ramp = fixture.addBox({ 0.0f, 0.0f, 0.0f }, { 10.0f, 10.0f, 0.5f });
+        fixture.registry().get<Transform>(ramp).rotation = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(45.0f));
+        const auto character = fixture.addCharacter({ 0.0f, 0.0f, 4.0f });
+        fixture.controller(character).radius = 0.1f;
+        fixture.controller(character).height = 2.5f;
+        fixture.world.begin();
+        fixture.run(1);
+        REQUIRE(physics::resizeCharacter(fixture.registry(), character, 1.0f, 2.5f));
+        fixture.run(120);
+        CHECK(fixture.ground(character).state == GroundState::OnGround);
+        CHECK(fixture.ground(character).entity == ramp);
+    }
+
+    TEST_CASE("resizes only a character that is made, to a size that makes a capsule")
+    {
+        Fixture fixture;
+        const auto floor = fixture.addFloor();
+        const auto character = fixture.addCharacter(math::Float3{ 0.0f });
+        const auto resize = [&](world::Entity entity, float radius, float height) { return physics::resizeCharacter(fixture.registry(), entity, radius, height); };
+        CHECK_FALSE(resize(character, 0.3f, 0.9f)); // Before the world begins
+        CHECK(fixture.controller(character).height == 1.8f);
+        fixture.world.begin();
+        fixture.run(5);
+
+        constexpr float NOT_A_NUMBER{ std::numeric_limits<float>::quiet_NaN() };
+        for (const auto& [radius, height] : { std::pair{ 0.0f, 1.8f }, { -0.3f, 1.8f }, { 0.5f, 1.0f }, { 0.5f, 0.9f }, { NOT_A_NUMBER, 1.8f }, { 0.3f, NOT_A_NUMBER } })
+        {
+            CAPTURE(radius);
+            CAPTURE(height);
+            CHECK_FALSE(resize(character, radius, height));
+        }
+        CHECK(fixture.controller(character).radius == 0.3f);
+        CHECK(fixture.controller(character).height == 1.8f);
+        CHECK_FALSE(resize(floor, 0.3f, 0.9f));
+        CHECK_FALSE(resize(world::Entity{}, 0.3f, 0.9f));
+
+        // One that comes while the world plays is made at the next fixed step, at the size its fields have by then
+        const auto late = fixture.addCharacter({ 5.0f, 0.0f, 0.0f });
+        CHECK_FALSE(resize(late, 0.3f, 0.9f));
+        fixture.run(1);
+        CHECK(resize(late, 0.3f, 0.9f));
+        fixture.registry().remove<CharacterController>(late);
+        CHECK_FALSE(resize(late, 0.3f, 1.8f));
+
+        world::World without; // Without a PhysicsSystem
+        const auto entity = without.registry().create("Character");
+        without.registry().add<CharacterController>(entity);
+        CHECK_FALSE(physics::resizeCharacter(without.registry(), entity, 0.3f, 0.9f));
+    }
+
     TEST_CASE("is no character with a height not above twice its radius")
     {
         Fixture fixture;

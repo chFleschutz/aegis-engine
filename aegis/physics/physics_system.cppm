@@ -53,7 +53,7 @@ export namespace aegis::physics
 ///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions find it:
 ///       raycast, overlapSphere, overlapBox, characterGround and characterContacts (queries), the velocity and force
-///       functions, teleport, gravity and setGravity.
+///       functions, teleport, resizeCharacter, gravity and setGravity.
 class PhysicsSystem : public world::System
 {
 public:
