@@ -51,6 +51,13 @@ auto readTextFile(const std::filesystem::path& file) -> std::optional<std::strin
     return std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
 
+// The file of 'scene'; empty for none, or one that is not in 'database'.
+auto sceneFile(const assets::AssetDatabase& database, std::optional<assets::AssetId> scene) -> std::filesystem::path
+{
+    const auto* entry = scene ? database.find(*scene) : nullptr;
+    return entry ? database.absolutePath(*entry) : std::filesystem::path{};
+}
+
 // A window over the whole display, behind the panels, so mouse events reach the editor everywhere.
 void beginMainWindow()
 {
@@ -244,7 +251,7 @@ auto EditorShell::onStartup(Engine& engine, ShellReply& first) -> std::expected<
     m_context.setWorld(engine.world()); // Now, so the first frame keeps a selection made here
     // The scene file Engine::start loaded is the document's; none starts with a new scene
     const auto scene = engine.startupScene();
-    m_document.opened(scene ? std::optional{ scene->value } : std::nullopt);
+    m_document.opened(scene ? std::optional{ scene->value } : std::nullopt, readFileVersion(sceneFile(projectDatabase(engine.assets()), scene)));
     if (!options->select.empty())
         selectByName(options->select);
     m_playAfterFirstFrame = options->play;
@@ -509,6 +516,7 @@ void EditorShell::drawUi(FrameContext& frame)
     m_palette.draw(frame);
     drawSaveAsPopup(frame);
     drawUnsavedPrompt(frame);
+    drawFileChangedPrompt(frame);
     // Once the panels and the popups are drawn: these create, replace or destroy the world they show
     m_drawing = false;
     m_actions.runDeferred(frame);
@@ -528,6 +536,7 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
 {
     assert(!m_drawing && "A scene action replaces the world while the panels draw: run it from runSceneActions");
     std::optional<std::uint64_t> opened;
+    std::optional<FileVersion> file;
     if (action.kind != SceneAction::Kind::Quit)
         m_viewport.leaveUiMode(m_context); // Its canvas is in the scene being replaced
     switch (action.kind)
@@ -544,6 +553,7 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
         break;
     case SceneAction::Kind::Open:
         stopPlay(frame);
+        file = readFileVersion(sceneFile(projectDatabase(frame.assets), assets::AssetId{ action.scene })); // Before the load reads it
         if (auto loaded = frame.engine.loadScene(assets::AssetId{ action.scene }); loaded)
         {
             opened = action.scene;
@@ -555,7 +565,7 @@ void EditorShell::run(const SceneAction& action, FrameContext& frame)
             log::warn("Cannot open the scene: {}", describe(loaded.error()));
         break;
     }
-    m_document.opened(opened);
+    m_document.opened(opened, opened ? file : std::nullopt);
     rememberScene(projectDatabase(frame.assets));
     m_viewport.resetCamera();
     offerRecovery(projectDatabase(frame.assets));
@@ -593,9 +603,22 @@ void EditorShell::pollAssets(FrameContext& frame)
         return;
     }
     m_assetPollError.clear();
+    const bool firstPoll = !std::exchange(m_assetsPolled, true);
     if (changes->empty())
         return;
     m_context.assetsChanged();
+    // The editor's own saves are no change: the database records them (addFile)
+    const auto& database = projectDatabase(frame.assets);
+    const auto scene = currentScene();
+    const auto* entry = scene ? database.find(*scene) : nullptr;
+    if (entry && std::ranges::contains(changes->changed, assets::SourceFile{ .root = entry->root, .path = entry->path }))
+    {
+        // The first poll compares with the scan before Engine::start loaded the scene; onStartup read the file after it
+        if (firstPoll)
+            m_document.fileUnknown();
+        if (m_document.fileChanged(database.absolutePath(*entry)))
+            log::warn("'{}' changed on disk; the editor keeps the scene as it was opened, and Save asks before it overwrites the change", entry->path);
+    }
     const auto reloaded = frame.assets.reload(*changes);
     applyReloaded(frame, reloaded.resync, reloaded.reloaded);
 }
@@ -918,18 +941,23 @@ void EditorShell::save(FrameContext& frame)
         m_document.saveFailed(); // Nothing is discarded: the pending action is dropped
         return;
     }
+    if (m_document.save(sceneFile(projectDatabase(frame.assets), currentScene())))
+        writeScene(frame);
+}
+
+void EditorShell::writeScene(FrameContext& frame)
+{
     const auto scene = currentScene();
     const auto* entry = scene ? projectDatabase(frame.assets).find(*scene) : nullptr;
-    if (!m_document.save(entry != nullptr))
-        return;
-    const auto file = projectDatabase(frame.assets).absolutePath(*entry);
-    if (auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, scene->value, file); !written)
+    assert(entry && "SceneDocument asks to write only a scene that has a file");
+    const auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, scene->value, projectDatabase(frame.assets).absolutePath(*entry));
+    if (!written)
     {
         log::warn("Cannot save the scene: {}", describe(written.error()));
         m_document.saveFailed();
         return;
     }
-    m_document.saved();
+    m_document.saved(*written);
     // The database records the file as written, so the next poll does not take the save for a change (addFile adds
     // to the project's content, root 0)
     if (entry->root == 0)
@@ -954,12 +982,13 @@ auto EditorShell::saveAs(FrameContext& frame, std::string_view typed) -> std::ex
     if (error)
         return makeError(ErrorCode::FileFailed, std::format("cannot create the folder of '{}': {}", *path, error.message()));
     const auto id = assets::AssetId::generate();
-    if (auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, id.value, file); !written)
+    const auto written = writeSceneFile(m_context.editWorld()->registry(), frame.types, id.value, file);
+    if (!written)
         return std::unexpected{ written.error() };
     auto added = frame.assets.addFile(*path);
     if (!added)
         return makeAssetError(describe(added.error()), "saved, but the asset database does not take it");
-    m_document.savedAs(added->value);
+    m_document.savedAs(added->value, *written);
     rememberScene(database);
     return {};
 }
@@ -1128,6 +1157,43 @@ void EditorShell::drawUnsavedPrompt(FrameContext& frame)
     ImGui::EndPopup();
 }
 
+void EditorShell::drawFileChangedPrompt(FrameContext& frame)
+{
+    if (m_document.waiting() == SceneDocument::Wait::FileChanged && !ImGui::IsPopupOpen("Scene Changed on Disk"))
+    {
+        m_fileError.clear();
+        ImGui::OpenPopup("Scene Changed on Disk");
+    }
+    if (!ImGui::BeginPopupModal("Scene Changed on Disk", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    const auto file = sceneFile(projectDatabase(frame.assets), currentScene());
+    ImGui::TextUnformatted(fileChangedText(sceneFileName(), m_context.sceneUnsaved()).c_str());
+    if (!m_fileError.empty())
+        ImGui::TextColored(theme::error, "%s", m_fileError.c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Overwrite"))
+    {
+        ImGui::CloseCurrentPopup();
+        if (m_document.overwrite(file))
+            writeScene(frame);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reload"))
+    {
+        if (auto reloading = m_document.reload(file, frame.types); reloading)
+            ImGui::CloseCurrentPopup(); // The scene opens once the panels are drawn
+        else
+            m_fileError = describe(reloading.error());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    {
+        ImGui::CloseCurrentPopup();
+        m_document.cancel();
+    }
+    ImGui::EndPopup();
+}
+
 void EditorShell::updateWorlds(FrameContext& frame)
 {
     if (!m_playWorld)
@@ -1252,9 +1318,7 @@ void EditorShell::autosave(FrameContext& frame)
 
 void EditorShell::offerRecovery(const assets::AssetDatabase& database)
 {
-    const auto scene = currentScene();
-    const auto* entry = scene ? database.find(*scene) : nullptr;
-    m_document.offerRecovery(entry ? database.absolutePath(*entry) : std::filesystem::path{});
+    m_document.offerRecovery(sceneFile(database, currentScene()));
 }
 
 void EditorShell::drawRecoveryBar()

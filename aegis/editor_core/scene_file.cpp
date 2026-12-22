@@ -15,14 +15,36 @@ auto sceneText(world::Registry& registry, const reflect::TypeRegistry& types, st
 }
 
 auto writeSceneFile(world::Registry& registry, const reflect::TypeRegistry& types, std::uint64_t id, const std::filesystem::path& file)
-    -> std::expected<void, Error>
+    -> std::expected<FileVersion, Error>
 {
     const auto text = sceneText(registry, types, id);
     if (!text)
         return std::unexpected{ text.error() };
     if (auto written = serialize::writeFileAtomically(file, *text); !written)
         return makeError(written.error(), "cannot save the scene");
-    return {};
+    return fileVersion(*text);
+}
+
+auto readSceneText(const std::filesystem::path& file) -> std::expected<std::string, Error>
+{
+    std::ifstream stream{ file, std::ios::binary };
+    if (!stream)
+        return makeError(ErrorCode::FileFailed, std::format("cannot open '{}'", file.string()));
+    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    if (stream.bad())
+        return makeError(ErrorCode::FileFailed, std::format("cannot read '{}'", file.string()));
+    return text;
+}
+
+auto fileVersion(std::string_view text) -> FileVersion
+{
+    return { .size = text.size(), .hash = std::hash<std::string_view>{}(text) };
+}
+
+auto readFileVersion(const std::filesystem::path& file) -> std::optional<FileVersion>
+{
+    const auto text = readSceneText(file);
+    return text ? std::optional{ fileVersion(*text) } : std::nullopt;
 }
 
 auto sceneFilePath(std::string_view typed) -> std::expected<std::string, Error>
