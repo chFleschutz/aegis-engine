@@ -4,7 +4,7 @@ import std;
 import aegis.paths;
 import aegis.project_file;
 
-// The cook (`<Name>-Editor --cook <pak>`, docs/asset-system.md "Import cache and cooking"): a game's assets into one pak.
+// The cook (`<Name>-Cook <pak>`, docs/asset-system.md "Import cache and cooking"): a game's assets into one pak.
 
 namespace aegis
 {

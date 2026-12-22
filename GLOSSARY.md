@@ -272,11 +272,11 @@ What a game's code sees of the engine: a `GameContext`, which the engine impleme
 _Avoid_: engine handle, game API
 
 **Flavor**:
-One of a game's two executables: the runtime `<Name>`, or the editor `<Name>-Editor`, the only one that links the editor.
+One of a game's three executables: the runtime `<Name>`, the editor `<Name>-Editor`, the only one that links the editor, or the cook `<Name>-Cook`, which writes the game's pak.
 _Avoid_: build type, target
 
 **Launcher**:
-The engine's `main()`, `aegis/launch/main.cpp`, shared by both flavors of every game: it hands the game module to `runGame`, or to `editor::runGame` in the editor flavor.
+The engine's `main()`, `aegis/launch/main.cpp`, shared by every flavor of every game: it hands the game module to `runGame`, to `editor::runGame` in the editor flavor, or to `runCook` in the cook flavor.
 _Avoid_: bootstrap, game main
 
 **Shell**:
@@ -475,7 +475,7 @@ What turns a foreign source file (a model or an image) into imported data when t
 _Avoid_: decoder, asset loader (makes an asset from imported data)
 
 **Cook**:
-Writing a game's pak: every asset its scenes reach and its listed extras, imported and copied out of the import cache. It records a model's new parts in the model's sidecar, as a load does. The editor flavor runs it (`<Name>-Editor --cook`).
+Writing a game's pak: every asset its scenes reach and its listed extras, imported and copied out of the import cache. It records a model's new parts in the model's sidecar, as a load does. The cook flavor runs it (`<Name>-Cook`).
 _Avoid_: bake, package, export (the whole shipped folder)
 
 **Request**:

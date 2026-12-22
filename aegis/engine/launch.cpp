@@ -14,23 +14,36 @@ auto isDirectory(const std::filesystem::path& path) -> bool
 }
 
 // The options parseArgs reads that only a game with a project folder takes: not a shipped one
+constexpr OptionHelp PROJECT_OPTION{ "--project <dir>", "The project folder the assets come from. Defaults to project/ next to\nthe executable, then the game's folder in the source tree." };
 constexpr std::array PROJECT_HELP{
-    OptionHelp{ "--project <dir>", "The project folder the assets come from. Defaults to project/ next to\nthe executable, then the game's folder in the source tree." },
+    PROJECT_OPTION,
     OptionHelp{ "--dump-asset <id>", "Print the import cache entry of the asset with this ID (16 hex digits)\nand exit." },
 };
-constexpr OptionHelp COOK_HELP{ "--cook <pak>", "Cook the game's assets into this pak and exit." };
-constexpr OptionHelp PAK_HELP{ "--pak <file>", "Run on this cooked pak (<game>-Editor --cook) instead of the project, as\nthe game ships. Not with --project or --dump-asset." };
+constexpr OptionHelp PAK_HELP{ "--pak <file>", "Run on this cooked pak (<game>-Cook) instead of the project, as\nthe game ships. Not with --project or --dump-asset." };
 
-// Takes the option 'name' (--cook, --pak) out of the shell's options, for a flavor that takes it: its file, or none
-// without it.
-auto takeFileOption(AppDesc& desc, std::string_view name) -> std::expected<std::optional<std::filesystem::path>, EngineError>
+// All the options of <Name>-Cook, in the order its --help lists them
+constexpr std::array COOK_OPTIONS{
+    OptionHelp{ "<pak>", "The pak to write. It is replaced only when its bytes change." },
+    OptionHelp{ "--content <dir>", "The engine content folder. Defaults to AEGIS_CONTENT_DIR, then content/\nnext to the executable, then the engine's folder in the source tree\n(a Shipping build knows none)." },
+    OptionHelp{ "--help", "Print this help and exit." },
+    PROJECT_OPTION,
+};
+
+// The executable's file name, as it is typed
+auto programName(const GameModule& game, int argc, char** argv) -> std::string
+{
+    return argc > 0 ? std::filesystem::path{ argv[0] }.filename().string() : std::string{ game.name };
+}
+
+// Takes --pak out of the shell's options, for a flavor that takes it: its file, or none without it.
+auto takePakOption(AppDesc& desc) -> std::expected<std::optional<std::filesystem::path>, EngineError>
 {
     auto& options = desc.shellOptions;
-    const auto found = std::ranges::find(options, name, &ShellOption::name);
+    const auto found = std::ranges::find(options, std::string_view{ "--pak" }, &ShellOption::name);
     if (found == options.end())
         return std::nullopt;
     if (!found->value)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a value", name)) };
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, "--pak needs a value") };
     std::filesystem::path file{ *found->value }; // argv is in the native narrow encoding, as path expects
     options.erase(found);
     return file;
@@ -127,12 +140,10 @@ auto usePakGame(const GameModule& game, AppDesc& desc, const std::filesystem::pa
     return std::nullopt;
 }
 
-// The project folder and the development store; or the exit code, after a failure or once --dump-asset or --cook is
-// done.
-auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesystem::path& configuredProject,
-    const assets::Importer* importer, const std::optional<std::filesystem::path>& cook) -> std::optional<int>
+// Sets AppDesc::project to the project folder: --project, then `project/` next to the executable (a copied or installed
+// game), then the source tree. Logs a failure.
+auto useProjectFolder(const GameModule& game, AppDesc& desc, const std::filesystem::path& configuredProject) -> bool
 {
-    // --project, then `project/` next to the executable (a copied or installed game), then the source tree.
     const auto beside = paths::executableDirectory();
     auto project = paths::locate({
                                      .given = desc.project,
@@ -143,9 +154,18 @@ auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesy
     if (!project)
     {
         log::fatal("No project folder for {}: {}", game.name, project.error());
-        return exitFailure;
+        return false;
     }
     desc.project = std::move(*project);
+    return true;
+}
+
+// The project folder and the development store; or the exit code, after a failure or once --dump-asset is done.
+auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> std::optional<int>
+{
+    if (!useProjectFolder(game, desc, configuredProject))
+        return exitFailure;
     if (!desc.dumpAsset.empty())
     {
         auto text = dumpAsset(desc);
@@ -155,21 +175,6 @@ auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesy
             return exitFailure;
         }
         std::print("{}", *text);
-        return exitSuccess;
-    }
-    if (cook)
-    {
-        const auto report = cookGame(game, desc, importer, *cook);
-        if (!report)
-        {
-            log::error("{}", describe(report.error()));
-            return exitFailure;
-        }
-        for (const auto& sidecar : report->sidecars)
-            log::info("{}", describe(sidecar));
-        for (const auto& warning : report->warnings)
-            log::warn("{}", warning);
-        log::info("Cooked the assets of {} into '{}'", game.name, cook->string());
         return exitSuccess;
     }
     desc.title = std::string{ game.name };
@@ -182,6 +187,54 @@ auto useDevelopmentGame(const GameModule& game, AppDesc& desc, const std::filesy
         paths::content().string());
     return std::nullopt;
 }
+
+// The command line of <Name>-Cook
+struct CookArgs
+{
+    std::filesystem::path pak;
+    std::filesystem::path project; // Empty without --project
+    std::filesystem::path content; // Empty without --content
+    bool help{ false };
+};
+
+auto parseCookArgs(std::span<char* const> args) -> std::expected<CookArgs, EngineError>
+{
+    const auto invalid = [](std::string message) {
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::move(message)) };
+    };
+    CookArgs parsed;
+    for (std::size_t i = 1; i < args.size(); ++i)
+    {
+        const std::string_view arg{ args[i] };
+        if (arg == "--help")
+        {
+            parsed.help = true;
+        }
+        else if (arg == "--project" || arg == "--content")
+        {
+            // An empty value (an unset variable in a script) would mean the default folder
+            if (i + 1 >= args.size() || std::string_view{ args[i + 1] }.empty())
+                return invalid(std::format("{} needs a value", arg));
+            auto& folder = arg == "--project" ? parsed.project : parsed.content;
+            folder = args[++i]; // argv is in the native narrow encoding, as path expects
+        }
+        else if (arg.starts_with('-')) // One dash too, so a mistyped -help cooks no pak of that name
+        {
+            return invalid(std::format("Unknown option '{}'", arg));
+        }
+        else if (arg.empty() || !parsed.pak.empty())
+        {
+            return invalid(std::format("Unknown argument '{}'", arg));
+        }
+        else
+        {
+            parsed.pak = args[i];
+        }
+    }
+    if (parsed.pak.empty() && !parsed.help)
+        return invalid("No pak to write");
+    return parsed;
+}
 }
 
 auto launchGame(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
@@ -192,8 +245,7 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
     if (flavor.shipped)
         logFile.emplace(game.name);
 
-    // The executable's file name, as it is typed
-    const auto program = argc > 0 ? std::filesystem::path{ argv[0] }.filename().string() : std::string{ game.name };
+    const auto program = programName(game, argc, argv);
     auto desc = parseArgs(argc, argv);
     if (desc && desc->help)
     {
@@ -201,14 +253,12 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         std::vector<OptionHelp> options{ std::from_range, flavor.shellOptions };
         if (!flavor.shipped)
             options.append_range(PROJECT_HELP);
-        if (flavor.cook)
-            options.push_back(COOK_HELP);
         if (flavor.pak)
             options.push_back(PAK_HELP);
         std::print("{}", helpText(program, flavor.overview, options));
         return exitSuccess;
     }
-    // A shipped game has no project folder or importer, so nothing to look up, dump or cook
+    // A shipped game has no project folder or importer, so nothing to look up or dump
     if (desc && flavor.shipped)
     {
         std::string_view refused;
@@ -216,29 +266,23 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
             refused = "--project";
         else if (!desc->dumpAsset.empty())
             refused = "--dump-asset";
-        else if (std::ranges::contains(desc->shellOptions, std::string_view{ "--cook" }, &ShellOption::name))
-            refused = "--cook";
         if (!refused.empty())
         {
             log::error("{} is not available in a shipped game. {}", refused, tryHelp(program));
             return exitUsage;
         }
     }
-    // Only a flavor that cooks takes --cook, and only one that runs on a pak takes --pak; to any other's shell each is an
-    // unknown option
-    std::optional<std::filesystem::path> cook;
+    // Only a flavor that runs on a pak takes --pak; to any other's shell it is an unknown option
     std::optional<std::filesystem::path> pak;
-    for (auto [takes, name, file] : { std::tuple{ flavor.cook, "--cook", &cook }, std::tuple{ flavor.pak, "--pak", &pak } })
+    if (desc && flavor.pak)
     {
-        if (!desc || !takes)
-            continue;
-        auto taken = takeFileOption(*desc, name);
+        auto taken = takePakOption(*desc);
         if (!taken)
         {
             log::error("{}. {}", describe(taken.error()), tryHelp(program));
             return exitUsage;
         }
-        *file = std::move(*taken);
+        pak = std::move(*taken);
     }
     // A pak run has no project folder, so nothing to look up or dump
     if (desc && pak)
@@ -263,10 +307,10 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         return exitUsage;
     }
 
-    // The store and the project file; or the exit code, after a failure or once --dump-asset or --cook is done
+    // The store and the project file; or the exit code, after a failure or once --dump-asset is done
     const auto stop = flavor.shipped ? useShippedGame(game, *desc)
                       : pak          ? usePakGame(game, *desc, *pak)
-                                     : useDevelopmentGame(game, *desc, configuredProject, importer, cook);
+                                     : useDevelopmentGame(game, *desc, configuredProject, importer);
     if (stop)
         return *stop;
 
@@ -295,5 +339,47 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
         return exitFailure;
     }
     return engine.run();
+}
+
+auto cookMain(const GameModule& game, int argc, char** argv, const std::filesystem::path& configuredProject,
+    const assets::Importer* importer) -> int
+{
+    const auto program = programName(game, argc, argv);
+    auto args = parseCookArgs(std::span<char* const>{ argv, static_cast<std::size_t>(argc) });
+    if (!args)
+    {
+        log::error("{}. {}", describe(args.error()), tryHelp(program));
+        return exitUsage;
+    }
+    if (args->help)
+    {
+        std::print("{}", formatHelp(std::format("Cooks the assets of {} into a pak, which the game runs on.", game.name),
+                             std::format("{} <pak> [options]", program), COOK_OPTIONS));
+        return exitSuccess;
+    }
+
+    AppDesc desc;
+    desc.project = std::move(args->project);
+    if (!useProjectFolder(game, desc, configuredProject))
+        return exitFailure;
+    if (!args->content.empty() && !isDirectory(args->content))
+    {
+        log::fatal("No engine content: '{}' is not a directory", args->content.string());
+        return exitFailure;
+    }
+    desc.engineContent = std::move(args->content);
+
+    const auto report = cookGame(game, std::move(desc), importer, args->pak);
+    if (!report)
+    {
+        log::error("{}", describe(report.error()));
+        return exitFailure;
+    }
+    for (const auto& sidecar : report->sidecars)
+        log::info("{}", describe(sidecar));
+    for (const auto& warning : report->warnings)
+        log::warn("{}", warning);
+    log::info("Cooked the assets of {} into '{}'", game.name, args->pak.string());
+    return exitSuccess;
 }
 }

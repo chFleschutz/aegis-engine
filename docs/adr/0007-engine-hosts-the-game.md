@@ -4,7 +4,8 @@ Formerly D7. Decided 2026-10-19; the design document behind it, since removed, i
 `git show 144e655c:docs/editor-runtime-split.md`.
 
 - **Executables:** Aegis owns `main()`. `aegis_add_game` builds one engine-owned launcher into
-  `<Game>` (runtime) and `<Game>-Editor`, and only the editor executable links `aegis-editor`.
+  `<Game>` (runtime) and `<Game>-Editor`, and only the editor executable links `aegis-editor`. A third,
+  `<Game>-Cook`, writes the game's pak ([#921](https://github.com/chFleschutz/aegis-engine/issues/921)).
 - **A game** is a C++ game module (`AEGIS_GAME_MODULE`, one registration function, statically
   linked) plus a project folder of data. A DLL/hot-reload build can come later through the same
   entry point.

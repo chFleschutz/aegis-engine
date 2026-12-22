@@ -2,6 +2,7 @@ aegis_add_test(
     engine
     SOURCES
         canvas_input.test.cpp
+        cook_main.test.cpp
         engine_create.test.cpp
         graph_build.test.cpp
         parse_args.test.cpp

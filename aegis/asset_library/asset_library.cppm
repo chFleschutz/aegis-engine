@@ -391,7 +391,7 @@ private:
 ///        store that doesn't need them (a shipped game's pak) and ignores them.
 using AssetStoreFactory = std::function<std::expected<std::unique_ptr<assets::AssetStore>, AssetLibraryError>(const AssetLibrary::Sources&)>;
 
-/// @brief Where the cook (`<Name>-Editor --cook`, docs/asset-system.md "Import cache and cooking") starts: every scene file
+/// @brief Where the cook (`<Name>-Cook`, docs/asset-system.md "Import cache and cooking") starts: every scene file
 ///        (`.scene`) of the project, the whole engine content (code loads it by constant, assets::engine), and the
 ///        project's assets that 'include' names by their paths in its content/ folder (the project file's cook.include:
 ///        assets only code loads by path), a folder meaning every asset under it. Sorted by ID, each once.
