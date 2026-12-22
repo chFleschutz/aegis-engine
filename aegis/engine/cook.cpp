@@ -96,6 +96,11 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
 {
     if (auto used = useDevelopmentProject(desc, importer); !used)
         return std::unexpected{ std::move(used.error()) };
+    const auto include = cookIncludes(desc.projectFile);
+    const auto& exclude = desc.projectFile.cookExclude;
+    if (const auto scene = contentPath(game.startupScene); scene && cookExcludes(exclude, *scene) && !std::ranges::contains(include, *scene))
+        return std::unexpected{ makeError(EngineErrorCode::ProjectFailed,
+            std::format("The project file's cook.exclude leaves out '{}', the scene {} starts with", *scene, game.name)) };
 
     // The engine's types and the game's: what its scene files and UI documents may hold
     reflect::TypeRegistry types;
@@ -114,11 +119,13 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     if (!library)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(library.error())) };
 
-    // A wrong path in cook.include or the icon still lets the walk report what the scenes reach, so one run lists both
-    const auto roots = cookRoots(*library, cookIncludes(desc.projectFile));
-    auto cooked = cookRoots(*library, {}).and_then([&](const std::vector<assets::AssetId>& known) {
-        return cookPak(*library, types, roots ? *roots : known, pak);
-    });
+    // A wrong path in cook.include or the icon still lets the walk report what the scenes reach, so one run lists both. A
+    // wrong one in cook.exclude does not: the walk would report scenes the project means to leave out.
+    const auto roots = cookRoots(*library, include, exclude);
+    const auto known = roots ? roots : cookRoots(*library, {}, exclude);
+    if (!known)
+        return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(roots.error())) };
+    auto cooked = cookPak(*library, types, *known, pak, exclude);
     // The sidecars a cook wrote stay written when it fails later; cookPak's own failure lists them itself
     const auto failed = [&](EngineErrorCode code, std::string message) {
         if (cooked)

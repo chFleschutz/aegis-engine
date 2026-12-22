@@ -125,6 +125,7 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(file->version.empty());
             CHECK(file->icon.empty());
             CHECK(file->cookInclude.empty());
+            CHECK(file->cookExclude.empty());
         }
     }
 
@@ -149,12 +150,14 @@ TEST_SUITE("engine::parseProjectFile")
         }
     }
 
-    TEST_CASE("normalises the paths of the icon and cook.include")
+    TEST_CASE("normalises the paths of the icon, cook.include and cook.exclude")
     {
-        const auto file = parseProjectFile(R"({ "icon": ".\\ui\\icon.png", "cook": { "include": ["./dialogue//", "levels\\bonus.scene"] } })");
+        const auto file = parseProjectFile(R"({ "icon": ".\\ui\\icon.png",
+            "cook": { "include": ["./dialogue//", "levels\\bonus.scene"], "exclude": [".\\levels\\test\\", "levels//draft.scene"] } })");
         REQUIRE(file.has_value());
         CHECK(file->icon == "ui/icon.png");
         CHECK(file->cookInclude == std::vector<std::string>{ "dialogue/", "levels/bonus.scene" });
+        CHECK(file->cookExclude == std::vector<std::string>{ "levels/test/", "levels/draft.scene" });
     }
 
     TEST_CASE("rejects an icon outside the content with its line")
@@ -302,6 +305,11 @@ TEST_SUITE("engine::parseProjectFile")
             { "{ \"cook\": { \"include\": [\n  \"\"] } }", "needs a path" },
             { "{ \"cook\": { \"include\": [\n  \"../a.scene\"] } }", "'../a.scene' is no path inside" },
             { "{ \"cook\": { \"include\": [\n  \"C:/a.scene\"] } }", "'C:/a.scene' is no path inside" },
+            { "{ \"cook\": {\n  \"exclude\": \"ui/\" } }", "an array" },
+            { "{ \"cook\": { \"exclude\": [\n  3] } }", "a string" },
+            { "{ \"cook\": { \"exclude\": [\n  \"\"] } }", "needs a path" },
+            { "{ \"cook\": { \"exclude\": [\n  \"levels/../../a.scene\"] } }", "a path in 'exclude': 'levels/../../a.scene' is no path inside" },
+            { "{ \"cook\": { \"exclude\": [\n  \"/a.scene\"] } }", "'/a.scene' is no path inside" },
         });
         for (const auto& [text, message] : cases)
         {
@@ -311,6 +319,26 @@ TEST_SUITE("engine::parseProjectFile")
             CHECK(error.message.contains(message));
             CHECK(error.line == 2);
         }
+    }
+
+    TEST_CASE("rejects a path the cook is to take and to leave out with its line in cook.exclude")
+    {
+        // Each case's fault is on its second line, however the two spell the path.
+        const auto cases = std::to_array<std::pair<std::string_view, std::string_view>>({
+            { "{ \"cook\": { \"include\": [\"a.scene\", \"b.scene\"], \"exclude\": [\"c.scene\",\n  \"b.scene\"] } }", "'b.scene' is in both" },
+            { "{ \"cook\": { \"exclude\": [\n  \".\\\\levels\"], \"include\": [\"levels/\"] } }", "'levels' is in both" },
+            { "{ \"icon\": \"ui/icon.png\", \"cook\": { \"exclude\": [\n  \"./ui/icon.png\"] } }", "the icon 'ui/icon.png'" },
+        });
+        for (const auto& [text, message] : cases)
+        {
+            CAPTURE(text);
+            const auto error = parseError(text);
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains(message));
+            CHECK(error.line == 2);
+        }
+        // A file in an excluded folder is no such path
+        CHECK(parseProjectFile(R"({ "icon": "ui/icon.png", "cook": { "include": ["levels/bonus.scene"], "exclude": ["levels/", "ui/"] } })").has_value());
     }
 
     TEST_CASE("rejects a malformed physics section with its line")

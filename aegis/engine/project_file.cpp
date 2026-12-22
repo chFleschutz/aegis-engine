@@ -223,27 +223,52 @@ auto readContentPath(const Node& node, std::string_view what) -> Result<std::str
     return std::move(*path);
 }
 
-auto readCook(const Node& cook) -> Result<std::vector<std::string>>
+struct CookPaths
+{
+    std::vector<std::string> include;
+    std::vector<std::string> exclude;
+};
+
+// 'path' without its last '/', which only marks a folder.
+auto withoutSlash(std::string_view path) -> std::string_view
+{
+    return path.ends_with('/') ? path.substr(0, path.size() - 1) : path;
+}
+
+// The section 'cook' of a project whose icon is 'icon' (empty for none), which the cook takes as if 'include' named it.
+auto readCook(const Node& cook, std::string_view icon) -> Result<CookPaths>
 {
     if (auto kind = expectKind(cook, Node::Kind::Object, "'cook'"); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(cook, "'cook'", { "include" }); !keys)
+    if (auto keys = checkKeys(cook, "'cook'", { "include", "exclude" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
 
-    std::vector<std::string> include;
-    if (const auto* paths = cook.find("include"))
+    CookPaths read;
+    for (auto [key, list] : { std::pair{ "include", &read.include }, std::pair{ "exclude", &read.exclude } })
     {
-        if (auto kind = expectKind(*paths, Node::Kind::Array, "'include'"); !kind)
+        const auto* paths = cook.find(key);
+        if (!paths)
+            continue;
+        if (auto kind = expectKind(*paths, Node::Kind::Array, std::format("'{}'", key)); !kind)
             return std::unexpected{ std::move(kind.error()) };
         for (const auto& item : paths->items)
         {
-            auto path = readContentPath(item, "a path in 'include'");
+            auto path = readContentPath(item, std::format("a path in '{}'", key));
             if (!path)
                 return std::unexpected{ std::move(path.error()) };
-            include.push_back(std::move(*path));
+            list->push_back(std::move(*path));
         }
     }
-    return include;
+    for (std::size_t i = 0; i < read.exclude.size(); ++i)
+    {
+        const auto path = withoutSlash(read.exclude[i]);
+        const auto line = cook.find("exclude")->items[i].line;
+        if (std::ranges::contains(read.include, path, withoutSlash))
+            return makeError(ErrorCode::InvalidData, std::format("'{}' is in both 'include' and 'exclude'", path), line);
+        if (path == icon)
+            return makeError(ErrorCode::InvalidData, std::format("'exclude' names the icon '{}', which the cook takes", path), line);
+    }
+    return read;
 }
 }
 
@@ -317,10 +342,11 @@ auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, seria
     }
     if (const auto* cook = root->find("cook"))
     {
-        auto include = readCook(*cook);
-        if (!include)
-            return std::unexpected{ std::move(include.error()) };
-        file.cookInclude = std::move(*include);
+        auto paths = readCook(*cook, file.icon);
+        if (!paths)
+            return std::unexpected{ std::move(paths.error()) };
+        file.cookInclude = std::move(paths->include);
+        file.cookExclude = std::move(paths->exclude);
     }
     return file;
 }

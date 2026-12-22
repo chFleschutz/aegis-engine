@@ -86,6 +86,10 @@ That lays out `Examples/` and nothing else. A plain `cmake --install` lays out e
 them all first (`cmake --build --preset windows-clang-shipping`): a game left unbuilt has no
 executable or pak, and the install fails on it rather than leave its folder half laid out.
 
+Every scene under the project's `content/` ships, with what it reaches. To keep test and debug scenes out,
+name them or their folder in `project.aegis`: `"cook": { "exclude": ["scenes/test/"] }`; `"include"`
+beside it adds the assets that only code loads (`ProjectFile`, `aegis/engine/project_file.cppm`).
+
 Building `<Name>` cooks only when something the cook depends on changed: the game's code,
 `project.aegis`, or a file or folder under the project's `content/` or the engine's, added and
 deleted ones included, whether or not a scene reaches it. The cook lists them in `<Name>.pak.d`,

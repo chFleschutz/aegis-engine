@@ -286,6 +286,30 @@ auto pack(auto&& library, std::initializer_list<AssetId> roots, const std::files
     return cookPak(library, cookTypes(), list, pak);
 }
 
+// A cook of the project with the project file's cook.include and cook.exclude: its roots, what it packs and its warnings
+struct ProjectCook
+{
+    std::vector<AssetId> roots;
+    std::vector<AssetId> assets;
+    std::vector<std::string> warnings;
+};
+
+auto cookProject(const CookProject& project, const std::vector<std::string>& include, const std::vector<std::string>& exclude) -> ProjectCook
+{
+    auto library = project.library();
+    auto roots = cookRoots(library, include, exclude);
+    REQUIRE_MESSAGE(roots, (roots ? std::string{} : describe(roots.error())));
+    const auto pak = project.pak("Game.pak");
+    auto cooked = cookPak(library, cookTypes(), *roots, pak, exclude);
+    REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
+    REQUIRE(cooked->pak.write());
+    const auto store = assets::PakStore::open(pak);
+    REQUIRE(store);
+    std::vector<AssetId> packed{ std::from_range, (*store)->entries() | std::views::transform(&assets::AssetEntry::id) };
+    std::ranges::sort(packed);
+    return { .roots = std::move(*roots), .assets = std::move(packed), .warnings = std::move(cooked->report.warnings) };
+}
+
 // Cooks 'roots' to the pak 'pak' and reads the file back.
 auto cookedBytes(auto&& library, std::initializer_list<AssetId> roots, const std::filesystem::path& pak) -> std::string
 {
@@ -572,7 +596,7 @@ TEST_CASE("cookRoots takes every scene file, the engine content and the paths co
     auto library = project.library();
 
     const std::vector<std::string> include{ "textures/unused.png", "extra/" };
-    const auto roots = cookRoots(library, include);
+    const auto roots = cookRoots(library, include, {});
     REQUIRE_MESSAGE(roots, (roots ? std::string{} : describe(roots.error())));
     CHECK(std::ranges::is_sorted(*roots));
     CHECK(has(*roots, levelId));
@@ -598,11 +622,99 @@ TEST_CASE("cookRoots fails on a cook.include path that names no asset")
     const auto library = project.library();
 
     const std::vector<std::string> include{ "textures/icon.png", "nowhere/", "textures/gone.png" };
-    const auto roots = cookRoots(library, include);
+    const auto roots = cookRoots(library, include, {});
     REQUIRE_FALSE(roots);
     CHECK(roots.error().code == AssetLibraryErrorCode::NotFound);
     CHECK(roots.error().message.contains("'nowhere/'"));
     CHECK(roots.error().message.contains("'textures/gone.png'"));
+}
+
+TEST_CASE("cook.exclude keeps a scene out of the pak with what only it reaches")
+{
+    CookProject project;
+    project.writeProject();
+    const auto cook = cookProject(project, {}, { "scenes/level.scene" });
+    CHECK_FALSE(has(cook.roots, levelId));
+    CHECK(has(cook.roots, propId));
+    CHECK(has(cook.roots, assets::engine::checker));
+    CHECK_FALSE(has(cook.assets, levelId));
+    CHECK_FALSE(has(cook.assets, paintedId));
+    CHECK(has(cook.assets, triMeshId));
+    CHECK(cook.warnings.empty());
+}
+
+TEST_CASE("cook.exclude keeps a folder out of the pak, but not a file in it that cook.include names")
+{
+    CookProject project;
+    project.writeProject();
+    project.write("scenes/test/first.scene", sceneText(AssetId{ 0xe1 }, ""));
+    project.write("scenes/test/second.scene", sceneText(AssetId{ 0xe2 }, ""));
+    project.write("scenes/tests.scene", sceneText(AssetId{ 0xe3 }, ""));
+    for (const std::string folder : { "scenes/test", "scenes/test/" })
+    {
+        CAPTURE(folder);
+        const auto cook = cookProject(project, { "scenes/test/second.scene" }, { folder });
+        CHECK_FALSE(has(cook.assets, AssetId{ 0xe1 }));
+        CHECK(has(cook.assets, AssetId{ 0xe2 }));
+        CHECK(has(cook.assets, AssetId{ 0xe3 })); // Its name only starts like the folder's
+        CHECK(cook.warnings.empty());
+    }
+}
+
+TEST_CASE("cook.exclude keeps files out of a folder that cook.include names")
+{
+    CookProject project;
+    project.writeProject();
+    const auto file = cookProject(project, { "textures/" }, { "textures/unused.png" });
+    CHECK_FALSE(has(file.assets, unusedId));
+    CHECK(has(file.roots, frameId));
+    // Also when the included folder is inside the excluded one
+    const auto folder = cookProject(project, { "extra/" }, { "extra" });
+    CHECK_FALSE(has(folder.assets, extraId));
+}
+
+TEST_CASE("An excluded asset that the game still reaches is cooked with a warning that names both files, once per file")
+{
+    CookProject project;
+    project.writeProject();
+    const auto cook = cookProject(project, {}, { "prefabs/", "models/" });
+    CHECK_FALSE(has(cook.roots, propId));
+    CHECK(has(cook.assets, propId));
+    CHECK(has(cook.assets, cubeId));
+    CHECK(has(cook.assets, triImageId));
+    auto warnings = cook.warnings;
+    std::ranges::sort(warnings);
+    CHECK(warnings == std::vector<std::string>{
+                          "'models/cube.obj' is in cook.exclude but cooked all the same: 'scenes/level.scene' references it",
+                          "'models/tri.gltf' is in cook.exclude but cooked all the same: 'prefabs/prop.scene' references it",
+                          "'models/tri.png' is in cook.exclude but cooked all the same: 'models/tri.gltf' references it",
+                          "'prefabs/prop.scene' is in cook.exclude but cooked all the same: 'scenes/level.scene' references it",
+                      });
+
+    // A file that cook.include names is no surprise, however else the game reaches it
+    const auto included = cookProject(project, { "models/cube.obj" }, { "models" });
+    CHECK(std::ranges::none_of(included.warnings, [](const std::string& warning) { return warning.starts_with("'models/cube.obj'"); }));
+}
+
+TEST_CASE("cookRoots fails on a cook.exclude path that names no asset of the project")
+{
+    CookProject project;
+    project.writeProject();
+    const auto library = project.library();
+    REQUIRE(library.store().find(assets::AssetStore::engineRoot, "cube.obj"));
+
+    const std::vector<std::string> include{ "textures/gone.png" };
+    const std::vector<std::string> exclude{ "scenes/", "scenes/old.scene", "nowhere/", "cube.obj" };
+    const auto roots = cookRoots(library, include, exclude);
+    REQUIRE_FALSE(roots);
+    CHECK(roots.error().code == AssetLibraryErrorCode::NotFound);
+    const auto& message = roots.error().message;
+    CAPTURE(message);
+    CHECK(message.contains("(4 failures)"));
+    CHECK(message.contains("'textures/gone.png'"));
+    CHECK(message.contains("'scenes/old.scene'"));
+    CHECK(message.contains("'nowhere/'"));
+    CHECK(message.contains("'cube.obj'"));
 }
 
 TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them back, and the same assets give the same bytes")
