@@ -1145,6 +1145,11 @@ auto AssetLibrary::templates() const -> const MaterialTemplates&
     return m_impl->templates();
 }
 
+auto AssetLibrary::jobs() const -> core::JobSystem*
+{
+    return m_impl->jobs();
+}
+
 auto AssetLibrary::loaders() -> AssetLoaderContext
 {
     return AssetLoaderContext{ *m_impl, *m_cache };

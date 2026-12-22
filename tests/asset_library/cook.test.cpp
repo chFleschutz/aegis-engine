@@ -40,6 +40,7 @@ constexpr AssetId triId{ 0xd0 };
 constexpr AssetId triMeshId{ 0xd1 };
 constexpr AssetId triMaterialId{ 0xd2 };
 constexpr AssetId triImageId{ 0xd3 };
+constexpr AssetId triEmbeddedId{ 0xd4 };
 constexpr AssetId missingId{ 0xdead };
 
 // A component of a game whose asset reference is no engine component's.
@@ -148,6 +149,15 @@ constexpr std::string_view triGltf{ R"({
   "scenes": [ { "nodes": [0] } ]
 })" };
 
+// triGltf with its image embedded (pngBytes, base64) under the name 'paint'.
+auto embeddedTriGltf() -> std::string
+{
+    constexpr std::string_view external{ R"("uri": "tri.png")" };
+    std::string text{ triGltf };
+    return text.replace(text.find(external), external.size(),
+        R"("name": "paint", "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4nGP4z8DwHwgbGID0fy4ROQYAO3wFuEPMpSUAAAAASUVORK5CYII=")");
+}
+
 auto readBytes(const std::filesystem::path& path) -> std::string
 {
     std::ifstream file{ path, std::ios::binary };
@@ -237,10 +247,15 @@ public:
         writeForeign("sounds/tone.wav", readBytes(std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / "tone_mono.wav"), "audio", toneId);
     }
 
-    [[nodiscard]] auto library() const -> AssetLibrary
+    void remove(const std::string& relative) const
+    {
+        REQUIRE(std::filesystem::remove(paths::projectContent(m_root) / relative));
+    }
+
+    [[nodiscard]] auto library(core::JobSystem* jobs = nullptr) const -> AssetLibrary
     {
         const AssetLibrary::Sources sources{ .project = m_root, .engineContent = paths::content(), .indexFile = {}, .importCache = m_root / "cache" };
-        auto library = openProjectStore(sources, &assets::importer()).and_then([](auto store) { return AssetLibrary::create(std::move(store)); });
+        auto library = openProjectStore(sources, &assets::importer()).and_then([&](auto store) { return AssetLibrary::create(std::move(store), jobs); });
         REQUIRE_MESSAGE(library, (library ? std::string{} : describe(library.error())));
         return std::move(*library);
     }
@@ -254,6 +269,12 @@ auto walk(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> 
 {
     const std::vector<AssetId> list{ roots };
     return collectCookSet(library, cookTypes(), list);
+}
+
+auto pack(const AssetLibrary& library, std::initializer_list<AssetId> roots) -> std::expected<assets::PakWriter, AssetLibraryError>
+{
+    const std::vector<AssetId> list{ roots };
+    return cookPak(library, cookTypes(), list);
 }
 
 auto has(const std::vector<AssetId>& ids, AssetId id) -> bool
@@ -409,7 +430,7 @@ TEST_CASE("cookRoots fails on a cook.include path that names no asset")
     CHECK(roots.error().message.contains("'textures/gone.png'"));
 }
 
-TEST_CASE("cookPak writes the cooked assets so that a PakStore reads them back, and the same assets give the same bytes")
+TEST_CASE("cookPak packs what collectCookSet takes so that a PakStore reads them back, and the same assets give the same bytes")
 {
     CookProject project;
     project.writeProject();
@@ -417,10 +438,10 @@ TEST_CASE("cookPak writes the cooked assets so that a PakStore reads them back, 
     const auto cooked = walk(library, { levelId });
     REQUIRE_MESSAGE(cooked, (cooked ? std::string{} : describe(cooked.error())));
 
-    const auto pak = cookPak(library, *cooked);
+    const auto pak = pack(library, { levelId });
     REQUIRE_MESSAGE(pak, (pak ? std::string{} : describe(pak.error())));
     const auto bytes = pak->bytes();
-    const auto again = cookPak(library, *cooked);
+    const auto again = pack(library, { levelId });
     REQUIRE(again);
     CHECK(again->bytes() == bytes);
 
@@ -430,7 +451,7 @@ TEST_CASE("cookPak writes the cooked assets so that a PakStore reads them back, 
         auto opened = assets::PakStore::open(path);
         REQUIRE_MESSAGE(opened, (opened ? std::string{} : assets::describe(opened.error())));
         const auto& store = **opened;
-        CHECK(store.entries().size() == cooked->size());
+        CHECK(std::ranges::equal(store.entries(), *cooked, {}, &assets::AssetEntry::id));
         CHECK(store.find(assets::AssetStore::projectRoot, "scenes/level.scene") == levelId);
         CHECK(store.find(assets::AssetStore::projectRoot, "models/cube.obj", "StaticMesh/cube/0") == cubeMeshId);
         const auto model = store.loadModel(*store.find(triId), nullptr);
@@ -445,4 +466,47 @@ TEST_CASE("cookPak writes the cooked assets so that a PakStore reads them back, 
     }
     std::error_code error;
     std::filesystem::remove(path, error);
+}
+
+TEST_CASE("cookPak packs a model from the load that imported it, with the bytes a cook from the import cache gives")
+{
+    CookProject project;
+    project.writeProject();
+    project.writeForeign("models/tri.gltf", embeddedTriGltf(), "model", triId,
+        { { "StaticMesh/tri/0", triMeshId }, { "Material/m", triMaterialId }, { "Texture/paint", triEmbeddedId } });
+
+    core::JobSystem jobs{ { .threads = 2 } };
+    const auto decodes = assets::detail::decodedImageCount();
+    const auto imported = pack(project.library(&jobs), { triId });
+    REQUIRE_MESSAGE(imported, (imported ? std::string{} : describe(imported.error())));
+    // The pixels the import decoded made the texture too
+    CHECK(assets::detail::decodedImageCount() - decodes == 1);
+
+    const auto cached = pack(project.library(), { triId });
+    REQUIRE_MESSAGE(cached, (cached ? std::string{} : describe(cached.error())));
+    CHECK(assets::detail::decodedImageCount() - decodes == 1);
+    CHECK(imported->bytes() == cached->bytes());
+}
+
+TEST_CASE("cookPak reports the walk's failures and the packing's in one error, each asset's once")
+{
+    CookProject project;
+    project.writeProject();
+    project.write("materials/painted.material", materialText(paintedId, missingId)); // The walk fails: no such texture
+    project.write("textures/icon.png", "no image");                                  // The packing fails: it cannot be decoded
+    project.write("models/tri.gltf", "no glTF");                                     // Neither can go on without the model
+    const auto library = project.library();
+    project.remove("sounds/tone.wav"); // The packing fails: nothing to read
+    project.remove("ui/hud.ui");       // The walk cannot read it, so there is nothing to pack
+
+    const auto pak = pack(library, { levelId, hudId });
+    REQUIRE_FALSE(pak);
+    const auto& message = pak.error().message;
+    CAPTURE(message);
+    CHECK(message.starts_with("The cook cannot pack the game's assets (5 failures):"));
+    CHECK(message.contains(std::format("'materials/painted.material' references the asset {}", missingId)));
+    CHECK(message.contains("'textures/icon.png' cannot be cooked"));
+    CHECK(message.contains("'models/tri.gltf' cannot be imported"));
+    CHECK(message.contains("'sounds/tone.wav' cannot be cooked"));
+    CHECK(message.contains("'ui/hud.ui' cannot be read"));
 }
