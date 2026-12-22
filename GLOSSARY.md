@@ -75,13 +75,21 @@ Said of a persistent texture or history pair that holds nothing of the previous 
 _Avoid_: invalidated, reset
 
 **Pass settings**:
-A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives on the camera's `PostProcess` component.
+A pass's runtime tunables (the lighting view mode, the bloom filter scales): a `Settings` struct registered with the type registry in the Settings category, which the pass reads every frame and tools set by field name. The engine keeps all of them in one `RenderSettings`, which outlives its frame graphs and every view's passes read. Not scene data: post-processing lives in the scene, on the main camera's `PostProcess` and in post-process volumes.
 _Avoid_: pass options, debug UI
 
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views, the lights, the sky's environment and the post-processing settings.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sky's environment and the height fog.
+
+**Height fog**:
+Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane and the point-light billboards, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
+_Avoid_: distance fog, atmospheric fog, volumetric fog
+
+**Post-process volume**:
+An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, and an enum and a color lookup table switch at half weight.
+_Avoid_: post-process zone, post-process area, override volume
 
 **View**:
 One rendering of the world in a frame: a camera, an extent and a kind, main or shadow. Without a shell's views the main camera's view, "Main", renders onto the window; a shell's views each render into a target of their own.
@@ -100,8 +108,16 @@ A frame in which a main view's camera comes from elsewhere than in the last fram
 _Avoid_: camera switch, history reset
 
 **Auto exposure**:
-A main view's exposure metered from its own frame and adapted over time: the average log2 luminance of its pixels (the darkest and brightest few percent left out) sets a target that maps it to middle grey, and the exposure moves towards it by the frame's time, snapping on a camera cut. It lives in the view's persistent texture "Exposure". The camera's `PostProcess` picks it (`ExposureMode::Auto`) or a fixed exposure (`Manual`, the default). EV here is log2 of a luminance, 0 being a luminance of 1.
+A main view's exposure metered from its own frame and adapted over time: the average log2 luminance of its pixels (the darkest and brightest few percent left out) sets a target that maps it to middle grey, and the exposure moves towards it by the frame's time, snapping on a camera cut. It lives in the view's persistent texture "Exposure". The view's post-processing settings (the main camera's `PostProcess` and the post-process volumes) pick it (`ExposureMode::Auto`) or a fixed exposure (`Manual`, the default). EV here is log2 of a luminance, 0 being a luminance of 1.
 _Avoid_: eye adaptation, auto-exposure (hyphenated), tone adaptation
+
+**Color grading**:
+A main view's colors changed to a look in linear HDR, after exposure and before tone mapping: the white balance (a color temperature and a tint, which white light takes on), a color filter, the contrast around middle grey and the saturation, then a vignette darkening the corners. Each step runs only while its settings in the view's post-processing settings differ from neutral, so a view without grading renders exactly as before.
+_Avoid_: color correction, LUT (the lookup table applied after tone mapping)
+
+**Color lookup table**:
+A look made in an image editor, applied to a main view's colors in display space after tone mapping: an N×N×N table of colors (N from 2 to 64) in an N²×N texture, N slices side by side, red across a slice, green down it and blue picking the slice, imported with `"srgb": false`. Each sRGB-encoded color looks up its graded color, lerped by the intensity. The engine's `neutral_lut.png` maps every color to itself, the table a look is graded from. A view has one table, its post-processing settings' (`PostProcess::colorLut`); volumes switch tables at half weight and never mix two.
+_Avoid_: LUT (alone, which may mean the BRDF lookup texture), color cube, 3D LUT (its texture is 2D)
 
 **Motion vector**:
 How far the surface at a pixel moved on screen since the last frame, in uv, from the unjittered camera and the instance's model then and now; the geometry paths write it to the G-buffer's "MotionVectors". Where nothing opaque was drawn it is zero.

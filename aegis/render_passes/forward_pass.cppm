@@ -61,7 +61,8 @@ private:
 };
 
 /// @brief Draws the frame's sky box (FrameScene::environment) wherever "Depth" is still clear, behind everything its
-///        pass draws later. It draws nothing without a camera or a sky box.
+///        pass draws later, seen through the view's fog at its camera's far plane (its pass's lighting block,
+///        RenderContext::lighting). It draws nothing without a camera or a sky box.
 class SkyBoxRenderSystem : public RenderSystem
 {
 public:

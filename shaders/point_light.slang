@@ -1,7 +1,10 @@
 import modules.common;
 import modules.constants;
+import modules.fog;
+import modules.lighting;
 
-// Point lights as glowing billboards, alpha blended into the scene color after lighting.
+// Point lights as glowing billboards, alpha blended into the scene color after lighting, seen through the view's fog at
+// their light's position.
 
 static const float2 OFFSETS[6] = {
     float2(-1.0, -1.0),
@@ -18,6 +21,7 @@ struct PushConstants
     float4 color;
     float radius;
     common::Camera* camera;
+    lighting::Lighting* lighting; // The view's, for its fog
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -45,5 +49,5 @@ func fragmentMain(VSOut input, out float4 color : SV_Target)
         discard;
 
     float cosDistance = (cos(offsetDistance * constants::PI) + 1.0) * 0.5;
-    color = float4(push.color.xyz + cosDistance, cosDistance);
+    color = float4(fog::apply(push.color.xyz + cosDistance, push.worldPosition.xyz, push.lighting), cosDistance);
 }

@@ -105,6 +105,7 @@ auto SkyBoxRenderSystem::render(const RenderContext& context) -> void
     context.cmd.pushConstants(SkyBoxConstants{
         .viewProjection = detail::makeSkyBoxViewProjection(*context.viewCamera),
         .skybox = *skybox,
+        .lighting = context.lighting,
     });
     context.cmd.draw(36);
 }

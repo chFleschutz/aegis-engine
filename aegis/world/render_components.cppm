@@ -2,6 +2,7 @@ export module aegis.world:render_components;
 
 import std;
 import aegis.assets.data;
+import :components;
 
 // The components that bind an entity to the assets it is drawn with. They live with the scene (not in
 // aegis.assets, which knows no scene) so the render graph can read them and the app layer can create them.
@@ -19,5 +20,52 @@ struct MeshRenderer
 struct Sky
 {
     assets::AssetRef<assets::Environment> environment;
+};
+
+/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma, bloom, color grading, a color
+///        lookup table and a vignette. Read from the main camera's entity, the base (a main camera without one renders with these
+///        defaults), and from each PostProcessVolume's entity, which blends over it in the volume's area; ignored on
+///        any other entity.
+/// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
+struct PostProcess
+{
+    ToneMapping toneMapping = ToneMapping::Aces;
+    ExposureMode exposureMode = ExposureMode::Manual;
+    float exposure = 1.0f;             // Manual: the multiplier of the frame's colors
+    float exposureCompensation = 0.0f; // Auto: EV added to the metered exposure (positive: brighter)
+    float minExposure = -10.0f;        // Auto: the darkest scene luminance metered, in EV; darker scenes stay darker
+    float maxExposure = 10.0f;         // Auto: the brightest scene luminance metered, in EV; brighter scenes stay brighter
+    float adaptationSpeedUp = 3.0f;    // Auto: per second, how fast it adapts as the scene gets brighter
+    float adaptationSpeedDown = 1.0f;  // Auto: per second, how fast it adapts as the scene gets darker
+    float gamma = 2.2f;
+    float bloomIntensity = 0.1f;
+    float bloomThreshold = 0.0f;     // The brightness bloom starts at
+    float bloomSoftThreshold = 0.5f; // How gradually it starts (0: a hard cut)
+    // Color grading, in linear HDR after exposure and before tone mapping
+    float temperature = 6500.0f;                     // Kelvin (1500 to 15000): the white light's; lower is warmer
+    float tint = 0.0f;                               // -1 green to 1 magenta
+    math::Float3 colorFilter = math::Float3{ 1.0f }; // A linear multiplier of each channel
+    float contrast = 1.0f;                           // 0 to 2, in log2 around middle grey
+    float saturation = 1.0f;                         // 0 to 2, around the luminance
+    // Color lookup table, in display space after tone mapping: an N×N×N table in an N²×N image (N from 2 to 64), N
+    // slices side by side, red across a slice, green down it and blue picking the slice; imported with "srgb": false
+    assets::AssetRef<assets::Texture> colorLut;
+    float colorLutIntensity = 1.0f; // 0 to 1: how much of the table's color replaces the frame's
+    // Vignette: darkens towards the image's corners
+    float vignetteIntensity = 0.0f;  // 0 to 1: how dark the corners get
+    float vignetteSmoothness = 0.5f; // 0.01 to 1: how gradually it darkens
+};
+
+/// @brief Sets the look of an area: the PostProcess on its entity (the defaults without one) blends over the main
+///        camera's, the base, for a main view whose camera is in it (aegis::resolvePostProcess). Unbounded, it covers
+///        everything; otherwise its shape is the box from -0.5 to 0.5 on each local axis, placed by the entity's
+///        GlobalTransform, so the transform's scale sizes it in meters (by its absolute value).
+/// @note Its weight at a point is 1 inside the box, falling to 0 over 'blendDistance' meters outside it. Volumes blend
+///       in by weight from the lowest priority to the highest, equal priorities by StableId.
+struct PostProcessVolume
+{
+    bool unbounded = false;     // Everywhere, whatever the transform
+    float priority = 0.0f;      // Higher blends in later, over the lower ones
+    float blendDistance = 1.0f; // Meters outside the box over which its weight falls from 1 to 0
 };
 }

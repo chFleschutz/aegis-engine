@@ -187,7 +187,9 @@ struct ShadowMapInput
 ///        environment's maps, with 'brdfLut' (Ibl::brdfLut, the lighting pass's); a map the environment lacks is
 ///        'blackCube' (PipelineLibrary::blackCube), so the scene gets no image-based light. The point and spot lights are shaded
 ///        by cluster through 'clusters' when it is given and there are lights and a camera for the view, with the
-///        slices clusterDepthRange gives its projection; otherwise lighting::shade loops over all of them.
+///        slices clusterDepthRange gives its projection; otherwise lighting::shade loops over all of them. The scene's fog
+///        is on when it has one and the view a camera, the sky fogged at the camera's far plane (viewFarDistance), and
+///        it scatters light from the sun only with a directional light.
 [[nodiscard]] auto packLighting(const FrameScene& scene, std::uint32_t view, rhi::DeviceAddress lights,
     std::uint32_t lightCapacity, float ambientOcclusionFactor, LightingViewMode viewMode,
     std::optional<ShadowMapInput> shadow = std::nullopt, rhi::TextureDescriptor brdfLut = {},
@@ -212,6 +214,13 @@ struct ClusterBounds
 ///        (x) and its far plane (y), as far as lightClusterFar. Both come from the projection, as shadowCascadeSplits
 ///        derives them.
 [[nodiscard]] auto clusterDepthRange(const math::Float4x4& projection) -> math::Float2;
+
+/// @brief The farthest viewFarDistance gives: a projection without a far plane gets it.
+inline constexpr float maxViewFarDistance{ 1.0e6f };
+
+/// @brief The distance of the far plane of a camera with 'projection', in meters along its axis, as clusterDepthRange
+///        derives it: the distance the sky is fogged at (LightingUniforms::fogSkyDistance). At most maxViewFarDistance.
+[[nodiscard]] auto viewFarDistance(const math::Float4x4& projection) -> float;
 
 /// @brief The depth slice of a point 'viewDepth' meters along the camera's axis, with the slices exponential between
 ///        'near' and 'far' (clusterDepthRange): each lightClusterSlices-th of the way in log(depth). Before 'near' it

@@ -31,8 +31,8 @@ enum class ViewKind
             // a main view's lighting samples
 };
 
-/// @brief What the passes draw of the world in one frame: the instances, the views (each a camera), the lights, the
-///        sky's environment and the post-processing settings. Cameras, lights and environment are copied out of the
+/// @brief What the passes draw of the world in one frame: the instances, the views (each a camera with its
+///        post-processing settings), the lights, the sky's environment and the fog. Cameras, lights, environment and fog are copied out of the
 ///        world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
 ///        as it changes (aegis::InstanceBridge). Passes read it instead of the ECS, and tests build one by hand.
 struct FrameScene
@@ -46,25 +46,6 @@ struct FrameScene
         /// @brief The camera jumped since the last frame (another camera, another world): nothing of earlier frames
         ///        carries over (CameraData::previousViewProjection is this frame's).
         bool cut{ false };
-    };
-
-    /// @brief One rendering of the world in the frame: its scene passes run in a frame graph scope of its name, with
-    ///        resources of their own (ViewContext::index picks the view by its index in 'views').
-    struct View
-    {
-        std::string name;
-        /// @brief None: the world has no camera to render through, and the view's passes draw nothing.
-        std::optional<Camera> camera;
-        /// @brief The extent its textures have; none: the output's (the window, or the offscreen target).
-        std::optional<rhi::Extent2D> extent;
-        ViewKind kind{ ViewKind::Main };
-        /// @brief A main view's: the index in 'views' of the first of the directional light's shadow views (its
-        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
-        ///        none: it is lit unshadowed.
-        std::optional<std::uint32_t> shadow;
-        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
-        ///        none: it draws into its own "Depth".
-        std::optional<rhi::Rect2D> tile;
     };
 
     struct AmbientLight
@@ -123,8 +104,23 @@ struct FrameScene
         std::optional<rhi::TextureDescriptor> skybox;
     };
 
-    /// @brief How the frame is finished: tone mapping, exposure, gamma and bloom (BloomPass, PostProcessingPass).
-    ///        The defaults are the settings of a camera without an aegis::PostProcess.
+    /// @brief The world's height fog (aegis::HeightFog), which the lighting applies to everything a main view draws
+    ///        lit, the sky and the point-light billboards (fog::apply in shaders/modules/fog.slang).
+    struct Fog
+    {
+        math::Float3 color{ 0.5f, 0.6f, 0.7f }; // Linear
+        float density{ 0.02f };                 // Per meter, at 'height'
+        float height{ 0.0f };                   // World Z, meters
+        float heightFalloff{ 0.2f };            // Per meter above 'height' (0: uniform)
+        float startDistance{ 0.0f };            // Meters from the camera with no fog
+        float maxOpacity{ 1.0f };
+        math::Float3 sunColor{ 1.0f, 0.9f, 0.7f }; // Scattered from the directional light, when there is one
+        float sunIntensity{ 0.0f };
+        float sunExponent{ 8.0f };
+    };
+
+    /// @brief How the frame is finished: tone mapping, exposure, gamma, bloom, color grading and a vignette (BloomPass,
+    ///        PostProcessingPass). The defaults are the settings of a camera without an aegis::PostProcess.
     struct PostProcess
     {
         ToneMapping toneMapping{ ToneMapping::Aces };
@@ -140,6 +136,42 @@ struct FrameScene
         float bloomIntensity{ 0.1f };
         float bloomThreshold{ 0.0f };
         float bloomSoftThreshold{ 0.5f };
+        // Color grading (PostProcessingPass), in linear HDR after exposure and before tone mapping; each at its
+        // default leaves the frame as it is
+        float temperature{ 6500.0f };     // Kelvin: the white light's (whiteBalance)
+        float tint{ 0.0f };               // -1 green to 1 magenta
+        math::Float3 colorFilter{ 1.0f }; // A linear multiplier of each channel
+        float contrast{ 1.0f };           // In log2 around middleGrey
+        float saturation{ 1.0f };         // Around the Rec. 709 luminance
+        // The color lookup table (PostProcessingPass), in display space after tone mapping: none leaves the frame as it is
+        std::optional<rhi::TextureDescriptor> colorLut;
+        std::uint32_t colorLutSize{ 0 };  // Its N (render_passes::colorLutSize)
+        float colorLutIntensity{ 1.0f };  // 0 to 1: how much of the table's color replaces the frame's
+        float vignetteIntensity{ 0.0f };  // How dark the corners get
+        float vignetteSmoothness{ 0.5f }; // How gradually it darkens
+    };
+
+    /// @brief One rendering of the world in the frame: its scene passes run in a frame graph scope of its name, with
+    ///        resources of their own (ViewContext::index picks the view by its index in 'views').
+    struct View
+    {
+        std::string name;
+        /// @brief None: the world has no camera to render through, and the view's passes draw nothing.
+        std::optional<Camera> camera;
+        /// @brief The extent its textures have; none: the output's (the window, or the offscreen target).
+        std::optional<rhi::Extent2D> extent;
+        ViewKind kind{ ViewKind::Main };
+        /// @brief A main view's: the index in 'views' of the first of the directional light's shadow views (its
+        ///        cascades, maxShadowCascades of them one after another) that its lighting samples (ViewPlan::View::shadow);
+        ///        none: it is lit unshadowed.
+        std::optional<std::uint32_t> shadow;
+        /// @brief A spot or point shadow view's: the tile of "ShadowAtlas" it draws into (shadowAtlasTile), in texels;
+        ///        none: it draws into its own "Depth".
+        std::optional<rhi::Rect2D> tile;
+        /// @brief A main view's post-processing settings (aegis::resolvePostProcess: the main camera's, with the
+        ///        post-process volumes at the view's camera blended over them); a shadow view keeps the defaults, and
+        ///        nothing reads them.
+        PostProcess postProcess;
     };
 
     const InstanceStore& instances;
@@ -150,7 +182,8 @@ struct FrameScene
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;
     Environment environment;
-    PostProcess postProcess;
+    /// @brief None: no fog.
+    std::optional<Fog> fog;
     /// @brief Seconds since the last frame, unscaled by any world's time scale or pause (what the engine's clock
     ///        ticked): what time-based effects such as auto exposure advance by.
     float deltaSeconds{ 0.0f };
@@ -161,6 +194,15 @@ struct FrameScene
         return view < views.size() ? views[view].camera : std::nullopt;
     }
 };
+
+/// @brief The sizes N a color lookup table may have (colorLutSize).
+inline constexpr std::uint32_t colorLutMinSize{ 2 };
+inline constexpr std::uint32_t colorLutMaxSize{ 64 };
+
+/// @brief The size of the color lookup table in an image of 'extent' (FrameScene::PostProcess::colorLut): N for an N²×N
+///        image of an N×N×N table (N slices side by side, red across a slice, green down it, blue picking the slice)
+///        with N from colorLutMinSize to colorLutMaxSize; none otherwise.
+[[nodiscard]] auto colorLutSize(rhi::Extent2D extent) -> std::optional<std::uint32_t>;
 
 /// @brief Where the passes that read the frame scene find it. Whoever builds the graph owns one, hands it to those
 ///        passes (DefaultPassesDesc::scene) and points it at each frame's scene (bind) around FrameGraph::prepare

@@ -248,18 +248,56 @@ constexpr std::size_t timingAverageFrames{ 100 };
 constexpr math::Float3 unlitColor{ 0.0f, 1.0f, 1.0f };
 
 // --post-process: settings far enough from the defaults that a frame rendered with the defaults fails the reference.
-constexpr PostProcess postProcessSettings{
+const PostProcess postProcessSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposure = 1.8f,
     .bloomIntensity = 0.5f,
     .bloomThreshold = 0.5f,
 };
 
+// --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
+const PostProcess colorGradingSettings = [] {
+    auto settings = postProcessSettings;
+    settings.temperature = 4000.0f;
+    settings.tint = 0.15f;
+    settings.contrast = 1.2f;
+    settings.saturation = 0.6f;
+    settings.vignetteIntensity = 0.85f;
+    return settings;
+}();
+
+// --fog: thick enough at the helmet, 3 m away, to tint it, opaque towards the horizon and thinning above it, with a
+// glow towards the sun (fogSunYaw, fogSunPitch).
+constexpr HeightFog fogSettings{
+    .color = { 0.25f, 0.35f, 0.5f },
+    .density = 0.06f,
+    .heightFalloff = 0.5f,
+    .sunIntensity = 3.0f,
+};
+
+// --fog: the fog's height, half a meter below the main camera (at Z 0 in the test scene).
+constexpr float fogHeight{ -0.5f };
+
+// --fog: where the sun is, so its glow is in the frame: low, right of the helmet. Radians the directional light's
+// forward axis (towards the sun) turns from the camera's (+Y) to the right, and up.
+constexpr float fogSunYaw{ math::radians(25.0f) };
+constexpr float fogSunPitch{ math::radians(8.0f) };
+
+// --post-process-volume: the box volume's settings, which the frame must not show: the camera is out of its blend
+// distance (postProcessBoxOffset).
+const PostProcess postProcessBoxSettings{
+    .bloomIntensity = 2.0f,
+};
+
+// --post-process-volume: where the box volume (1 m on each side, blending in over the default 1 m) sits from the main
+// camera: 2.5 m from its face, beyond the blend distance.
+constexpr math::Float3 postProcessBoxOffset{ 0.0f, 0.0f, 3.0f };
+
 // --auto-exposure: the main camera's settings. Reinhard, unlike ACES, inverts exactly (exposedLuminance), and without
 // bloom the frame holds only what the meter read. It adapts at 15 per second, not the defaults' 3 and 1, so a quarter
 // second's hold (autoExposureHoldFrames) leaves e^-3.75 of what the move left: the courtyard ends within 0.02 EV of
 // middle grey, where the default speed up leaves it about 0.9 EV off.
-constexpr PostProcess autoExposureSettings{
+const PostProcess autoExposureSettings{
     .toneMapping = ToneMapping::Reinhard,
     .exposureMode = ExposureMode::Auto,
     .adaptationSpeedUp = 15.0f,
@@ -350,7 +388,7 @@ public:
     {
         auto& registry = frame.world.registry();
         if (m_frame == 0)
-            setUp(frame.world);
+            setUp(frame.world, frame.assets);
         if (m_options.unload)
         {
             if (auto checked = checkUnload(); !checked)
@@ -539,7 +577,7 @@ private:
     }
 
     // The first frame: the edits the options ask for on the scene as the file left it.
-    void setUp(world::World& world)
+    void setUp(world::World& world, AssetLibrary& library)
     {
         m_world = &world;
         auto& registry = world.registry();
@@ -560,10 +598,52 @@ private:
 
         if (m_options.postProcess || m_options.autoExposure)
         {
-            if (const auto camera = world.mainCamera())
-                registry.add<PostProcess>(camera, m_options.autoExposure ? autoExposureSettings : postProcessSettings);
-            else
+            if (const auto camera = world.mainCamera(); !camera)
                 m_result.errors.push_back(std::format("{} has no main camera", m_options.sceneFile));
+            else if (m_options.postProcessVolume)
+            {
+                // The settings everywhere from a volume instead of the camera, and a box of a higher priority the
+                // camera is out of: the frame matches --post-process's
+                const auto everywhere = registry.create("Post Process Volume");
+                registry.add<PostProcessVolume>(everywhere, PostProcessVolume{ .unbounded = true });
+                registry.add<PostProcess>(everywhere, m_options.colorGrading ? colorGradingSettings : postProcessSettings);
+                const auto box = registry.create("Post Process Box", registry.get<Transform>(camera).location + postProcessBoxOffset);
+                registry.add<PostProcessVolume>(box, PostProcessVolume{ .priority = 1.0f });
+                registry.add<PostProcess>(box, postProcessBoxSettings);
+                registry.markStaticDirty(box); // Once the world has begun, a new static entity needs it for its global transform
+            }
+            else
+            {
+                auto& settings = registry.add<PostProcess>(camera, m_options.autoExposure   ? autoExposureSettings
+                                                                   : m_options.colorGrading ? colorGradingSettings
+                                                                                            : postProcessSettings);
+                if (!m_options.colorLut.empty())
+                {
+                    // By its path in the project's content, else in the engine's
+                    const auto& store = library.store();
+                    auto id = store.find(assets::AssetStore::projectRoot, m_options.colorLut);
+                    if (!id)
+                        id = store.find(assets::AssetStore::engineRoot, m_options.colorLut);
+                    if (!id)
+                        m_result.errors.push_back(std::format("--color-lut: no asset at {} in the project's or the engine's content", m_options.colorLut));
+                    else
+                        settings.colorLut = library.load<assets::Texture>(*id);
+                }
+            }
+        }
+        if (m_options.fog)
+        {
+            const auto fog = registry.create("Height Fog", math::Float3{ 0.0f, 0.0f, fogHeight });
+            registry.add<HeightFog>(fog, fogSettings);
+            registry.markStaticDirty(fog); // Once the world has begun, a new static entity needs it for its global transform
+            if (const auto sun = world.directionalLight(); sun && registry.has<DirectionalLight>(sun))
+            {
+                registry.get<Transform>(sun).rotation = math::Quat::fromAxisAngle(math::world::up<float>, -fogSunYaw) *
+                                                        math::Quat::fromAxisAngle(math::world::right<float>, fogSunPitch);
+                registry.markStaticDirty(sun);
+            }
+            else
+                m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
         }
         if (m_options.autoExposure)
         {

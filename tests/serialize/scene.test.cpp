@@ -249,12 +249,22 @@ TEST_SUITE("serialize::scene")
                                                      .bloomIntensity = 0.75f,
                                                      .bloomThreshold = 1.25f,
                                                      .bloomSoftThreshold = 0.25f,
+                                                     .temperature = 4200.0f,
+                                                     .tint = -0.25f,
+                                                     .colorFilter = math::Float3{ 1.0f, 0.75f, 0.5f },
+                                                     .contrast = 1.25f,
+                                                     .saturation = 0.5f,
+                                                     .colorLut = aegis::assets::AssetRef<aegis::assets::Texture>{ aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 } },
+                                                     .colorLutIntensity = 0.6f,
+                                                     .vignetteIntensity = 0.75f,
+                                                     .vignetteSmoothness = 0.25f,
                                                  });
         const std::string text = saveText(original, types);
         CHECK(text.find(R"("toneMapping": "Reinhard")") != std::string::npos);
         CHECK(text.find(R"("exposureMode": "Auto")") != std::string::npos);
         // The manual exposure is inactive in Auto mode: not saved, so it loads as its default
         CHECK(text.find(R"("exposure":)") == std::string::npos);
+        CHECK(text.find(R"("colorLut": "1a2b3c4d5e6f7081")") != std::string::npos);
 
         auto scene = parse(text, types);
         REQUIRE(scene.has_value());
@@ -275,6 +285,86 @@ TEST_SUITE("serialize::scene")
         CHECK(settings.bloomIntensity == 0.75f);
         CHECK(settings.bloomThreshold == 1.25f);
         CHECK(settings.bloomSoftThreshold == 0.25f);
+        CHECK(settings.temperature == 4200.0f);
+        CHECK(settings.tint == -0.25f);
+        CHECK(settings.colorFilter == math::Float3{ 1.0f, 0.75f, 0.5f });
+        CHECK(settings.contrast == 1.25f);
+        CHECK(settings.saturation == 0.5f);
+        CHECK(settings.colorLut.id() == aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 });
+        CHECK(settings.colorLutIntensity == 0.6f);
+        CHECK(settings.vignetteIntensity == 0.75f);
+        CHECK(settings.vignetteSmoothness == 0.25f);
+        CHECK(saveText(loaded, types) == text);
+    }
+
+    TEST_CASE("round-trips a post-process volume")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto box = original.createWithId(0xc0ffee0000000003, "Cave", { 1.0f, 2.0f, 3.0f });
+        original.get<aegis::Transform>(box).scale = math::Float3{ 4.0f, 6.0f, 2.0f };
+        original.add<aegis::PostProcessVolume>(box, aegis::PostProcessVolume{ .unbounded = false, .priority = 2.0f, .blendDistance = 0.5f });
+        original.add<aegis::PostProcess>(box, aegis::PostProcess{ .exposure = 0.5f });
+        const auto everywhere = original.createWithId(0xc0ffee0000000004, "Outdoors");
+        original.add<aegis::PostProcessVolume>(everywhere, aegis::PostProcessVolume{ .unbounded = true });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("PostProcessVolume")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedBox = loaded.find(aegis::StableId{ 0xc0ffee0000000003 });
+        REQUIRE(loaded.has<aegis::PostProcessVolume>(loadedBox));
+        const auto& volume = loaded.get<aegis::PostProcessVolume>(loadedBox);
+        CHECK_FALSE(volume.unbounded);
+        CHECK(volume.priority == 2.0f);
+        CHECK(volume.blendDistance == 0.5f);
+        REQUIRE(loaded.has<aegis::PostProcess>(loadedBox));
+        CHECK(loaded.get<aegis::PostProcess>(loadedBox).exposure == 0.5f);
+        const auto loadedEverywhere = loaded.find(aegis::StableId{ 0xc0ffee0000000004 });
+        REQUIRE(loaded.has<aegis::PostProcessVolume>(loadedEverywhere));
+        CHECK(loaded.get<aegis::PostProcessVolume>(loadedEverywhere).unbounded);
+        CHECK_FALSE(loaded.has<aegis::PostProcess>(loadedEverywhere));
+        CHECK(saveText(loaded, types) == text);
+    }
+
+    TEST_CASE("round-trips a height fog")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto fog = original.createWithId(0xc0ffee0000000005, "Fog", { 0.0f, 0.0f, -3.0f });
+        original.add<aegis::HeightFog>(fog, aegis::HeightFog{
+                                                .color = { 0.25f, 0.5f, 0.75f },
+                                                .density = 0.125f,
+                                                .heightFalloff = 0.5f,
+                                                .startDistance = 4.0f,
+                                                .maxOpacity = 0.75f,
+                                                .sunColor = { 1.0f, 0.75f, 0.5f },
+                                                .sunIntensity = 2.0f,
+                                                .sunExponent = 16.0f,
+                                            });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("HeightFog")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedFog = loaded.find(aegis::StableId{ 0xc0ffee0000000005 });
+        REQUIRE(loaded.has<aegis::HeightFog>(loadedFog));
+        const auto& settings = loaded.get<aegis::HeightFog>(loadedFog);
+        CHECK(settings.color == math::Float3{ 0.25f, 0.5f, 0.75f });
+        CHECK(settings.density == 0.125f);
+        CHECK(settings.heightFalloff == 0.5f);
+        CHECK(settings.startDistance == 4.0f);
+        CHECK(settings.maxOpacity == 0.75f);
+        CHECK(settings.sunColor == math::Float3{ 1.0f, 0.75f, 0.5f });
+        CHECK(settings.sunIntensity == 2.0f);
+        CHECK(settings.sunExponent == 16.0f);
+        CHECK(loaded.get<aegis::Transform>(loadedFog).location.z == -3.0f);
         CHECK(saveText(loaded, types) == text);
     }
 

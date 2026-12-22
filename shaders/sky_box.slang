@@ -1,12 +1,16 @@
 import modules.bindless;
+import modules.fog;
+import modules.lighting;
 
 // Draws the environment cube behind everything: depth is forced to 1 and tested less-or-equal
-// against the G-buffer depth, so only pixels no geometry covered receive the sky.
+// against the G-buffer depth, so only pixels no geometry covered receive the sky. The sky is seen through the view's
+// fog at the far plane's distance along each direction, so the horizon fades into the fog as distant geometry does.
 
 struct PushConstants
 {
     float4x4 viewProjection; // Rotation only: the sky never moves with the camera
     bindless::TextureDescriptor skybox;
+    lighting::Lighting* lighting; // The view's, for its fog
 }
 
 [[vk::push_constant]] ConstantBuffer<PushConstants> push;
@@ -43,5 +47,8 @@ func vertexMain(uint vertexID : SV_VertexID, out VSOut output)
 [shader("fragment")]
 func fragmentMain(VSOut input, out float4 color : SV_Target)
 {
-    color = float4(push.skybox.sampleCube(input.localPos).rgb, 1.0);
+    // The cube's axes are the world's: localPos is the direction from the camera
+    let lighting = push.lighting;
+    let skyPosition = lighting->cameraPosition.xyz + normalize(input.localPos) * lighting->fog.skyDistance;
+    color = float4(fog::apply(push.skybox.sampleCube(input.localPos).rgb, skyPosition, lighting), 1.0);
 }

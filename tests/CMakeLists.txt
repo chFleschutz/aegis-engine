@@ -84,7 +84,10 @@ function(aegis_add_golden_test name)
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
         return()
     endif()
-    cmake_parse_arguments(T "" "REFERENCE" "ARGS;LABELS" ${ARGN})
+    cmake_parse_arguments(T "" "REFERENCE;TOLERANCE" "ARGS;LABELS" ${ARGN})
+    if(NOT T_TOLERANCE)
+        set(T_TOLERANCE 0)
+    endif()
     if(NOT T_REFERENCE OR T_UNPARSED_ARGUMENTS)
         message(
             FATAL_ERROR
@@ -98,7 +101,7 @@ function(aegis_add_golden_test name)
             --compare
             ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/golden/${T_REFERENCE}
             --tolerance
-            0
+            ${T_TOLERANCE}
         LABELS golden ${T_LABELS}
     )
 endfunction()
@@ -414,6 +417,39 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-scene-post-process
         ARGS --headless --scene --post-process --frames 120
     )
+    # The same settings from an unbounded post-process volume instead of the camera, beside a box volume it is out of.
+    aegis_add_device_test(
+        aegis-test-scene-post-process-volume
+        ARGS --headless --scene --post-process-volume --frames 120
+    )
+    # The same settings color graded (#989): a white balance, contrast, saturation and a vignette.
+    aegis_add_device_test(
+        aegis-test-scene-color-grading
+        ARGS --headless --scene --post-process --color-grading --frames 120
+    )
+    # The same settings through the samples' warm color lookup table (#990), after tone mapping.
+    aegis_add_device_test(
+        aegis-test-scene-color-lut
+        ARGS
+            --headless
+            --scene
+            --post-process
+            --color-lut
+            materials/textures/warm_lut.png
+            --frames
+            120
+    )
+
+    # A height fog below the camera (#988), scattering the sun, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-fog
+        ARGS --headless --scene --fog --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-fog
+        ARGS --headless --gpu-driven --scene --fog --frames 120
+        LABELS mesh-shaders
+    )
 
     # A camera moving past the helmet, then cutting to the sky (#498): the frame right after the cut matches the frame 20
     # frames later, so no temporal AA history survives the cut, on both paths.
@@ -549,6 +585,51 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         REFERENCE scene-post-process.png
         ARGS --headless --scene --post-process --frames 120 --no-overlay
     )
+    # The same settings from post-process volumes (#377): exactly the main camera's frame.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-post-process-volume
+        REFERENCE scene-post-process.png
+        ARGS --headless --scene --post-process-volume --frames 120 --no-overlay
+    )
+    # --post-process's frame graded: warmer, flatter in color and darker at the corners than scene-post-process.png.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-color-grading
+        REFERENCE scene-color-grading.png
+        ARGS --headless --scene --post-process --color-grading --frames 120 --no-overlay
+    )
+    # --post-process's frame through the engine's neutral color lookup table: unchanged but for rounding.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-color-lut-neutral
+        REFERENCE scene-post-process.png
+        TOLERANCE 1
+        ARGS --headless --scene --post-process --color-lut neutral_lut.png --frames 120 --no-overlay
+    )
+    # --post-process's frame through the samples' warm_lut.png: warmer, with crushed blacks.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-color-lut
+        REFERENCE scene-color-lut.png
+        ARGS
+            --headless
+            --scene
+            --post-process
+            --color-lut
+            materials/textures/warm_lut.png
+            --frames
+            120
+            --no-overlay
+    )
+    # The helmet tinted by the height fog, the horizon fogged and the sky glowing towards the sun, low on the frame's right.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-fog
+        REFERENCE scene-fog.png
+        ARGS --headless --scene --fog --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-fog-gpu-driven
+        REFERENCE scene-fog-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --fog --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
     # Back on the main world after the second one rendered, the last frame is the plain scene's. 360 frames: the 120 after
     # the switch back (a camera cut) let temporal AA converge to the plain run's frame exactly.
     aegis_add_golden_test(
@@ -587,6 +668,30 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-sponza-gpu-driven
         REFERENCE sponza-gpu-driven.png
         ARGS --headless --gpu-driven --scene-file scenes/sponza.scene --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # A scene that sets its look by area (#991): Sponza seen from its courtyard through a warm scene-wide volume (white
+    # balance, the warm lookup table, a vignette, auto exposure), with the cool arcade volume beside the camera but out
+    # of its reach, and height fog that thins with height and glows towards the low sun down the courtyard. The plain runs
+    # are lavapipe's: validation of the volumes, the fog and the table on Sponza, 30 frames to keep its shard short.
+    aegis_add_golden_test(
+        aegis-test-golden-look
+        REFERENCE look.png
+        ARGS --headless --scene-file scenes/look.scene --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-look-gpu-driven
+        REFERENCE look-gpu-driven.png
+        ARGS --headless --gpu-driven --scene-file scenes/look.scene --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    aegis_add_device_test(
+        aegis-test-scene-look
+        ARGS --headless --scene-file scenes/look.scene --frames 30 --no-overlay
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-look
+        ARGS --headless --gpu-driven --scene-file scenes/look.scene --frames 30 --no-overlay
         LABELS mesh-shaders
     )
     # Point light shadows (#520): a shadowed point light inside a room, with a caster for each cube face of its shadow

@@ -136,7 +136,7 @@ my_game/
   it is ever named by path, paths get a mount prefix (Unreal's `/Game/` and `/Engine/`).
 - **Lowercase snake_case** is the convention for engine folders and files the editor creates; it is
   not enforced on imported files, whose names other files (a glTF's URIs) may depend on.
-- **Engine content** (default textures, the checker texture, the default cube, the PBR and unlit templates) is a
+- **Engine content** (default textures, the checker texture, the default cube, the PBR and unlit templates, the neutral color lookup table) is a
   content folder in the engine repository, with normal sidecars and native files, mounted read-only
   next to the project and cooked like project assets. Code names its assets through constants
   (`assets::engine::white`); there are no reserved or special IDs.

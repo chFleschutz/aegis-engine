@@ -217,23 +217,20 @@ enum class ExposureMode
     Auto,   // Auto exposure: metered from the frame and adapted over time towards middle grey
 };
 
-/// @brief How the frame seen through a camera is finished: tone mapping, exposure, gamma and bloom. Read from the
-///        main camera's entity; a main camera without one renders with these defaults.
-/// @note Auto exposure's values are in EV: log2 of the scene's luminance, 0 being a luminance of 1.
-struct PostProcess
+/// @brief Fog that thins with height: the lighting blends what a view sees towards its color with the distance and
+///        height between the camera and each point (fog::apply in shaders/modules/fog.slang). The fog's height is its
+///        entity's world Z (its GlobalTransform's location). A world uses its first entity with one and a
+///        GlobalTransform; another is ignored.
+struct HeightFog
 {
-    ToneMapping toneMapping = ToneMapping::Aces;
-    ExposureMode exposureMode = ExposureMode::Manual;
-    float exposure = 1.0f;             // Manual: the multiplier of the frame's colors
-    float exposureCompensation = 0.0f; // Auto: EV added to the metered exposure (positive: brighter)
-    float minExposure = -10.0f;        // Auto: the darkest scene luminance metered, in EV; darker scenes stay darker
-    float maxExposure = 10.0f;         // Auto: the brightest scene luminance metered, in EV; brighter scenes stay brighter
-    float adaptationSpeedUp = 3.0f;    // Auto: per second, how fast it adapts as the scene gets brighter
-    float adaptationSpeedDown = 1.0f;  // Auto: per second, how fast it adapts as the scene gets darker
-    float gamma = 2.2f;
-    float bloomIntensity = 0.1f;
-    float bloomThreshold = 0.0f;     // The brightness bloom starts at
-    float bloomSoftThreshold = 0.5f; // How gradually it starts (0: a hard cut)
+    math::Float3 color = { 0.5f, 0.6f, 0.7f };    // Linear
+    float density = 0.02f;                        // Per meter, at the fog's height
+    float heightFalloff = 0.2f;                   // Per meter above it: how fast it thins (0: the same density everywhere)
+    float startDistance = 0.0f;                   // Meters from the camera with no fog
+    float maxOpacity = 1.0f;                      // 0 to 1: how much of a point the fog hides at most
+    math::Float3 sunColor = { 1.0f, 0.9f, 0.7f }; // The light the fog scatters towards the camera from the directional light
+    float sunIntensity = 0.0f;                    // 0: no scattering
+    float sunExponent = 8.0f;                     // How tight the glow around the sun is
 };
 
 /// @brief A component of the entity's own bookkeeping: Registry::create gives every entity one and the registry

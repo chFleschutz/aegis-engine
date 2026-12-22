@@ -123,6 +123,22 @@ namespace lighting
         public bindless::TextureDescriptor brdfLut;
     }
 
+    /// The view's height fog (render_passes::LightingUniforms' fog members), which fog::apply (modules/fog.slang) applies.
+    public struct Fog
+    {
+        public float3 color;
+        public float density;       // Per meter, at 'height'
+        public float height;        // World Z, meters
+        public float heightFalloff; // Per meter above 'height'
+        public float startDistance; // Meters from the camera with no fog
+        public float maxOpacity;
+        public float3 sunColor;
+        public float sunIntensity; // 0 without a directional light
+        public float sunExponent;
+        public float skyDistance;  // Meters from the camera the sky is fogged at: the view's far plane
+        public uint enabled;       // 0: no fog
+    }
+
     /// render_passes::LightingUniforms: a view's lights, one block per view and frame in flight.
     public struct Lighting
     {
@@ -144,6 +160,7 @@ namespace lighting
         public float2 clusterExtent; // The view's size in pixels, which its tiles divide
         public float clusterNear;    // Meters along the camera's axis where the first slice starts
         public float clusterFar;     // Meters along the camera's axis the slices are spread to
+        public Fog fog;
 
         public property Light* lights
         {

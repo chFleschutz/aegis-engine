@@ -68,7 +68,8 @@ private:
 class AutoExposurePass : public render_graph::RenderPass
 {
 public:
-    /// @param view The index of the view in FrameScene::views whose camera cut snaps its exposure.
+    /// @param view The index of the view in FrameScene::views whose settings it reads and whose camera cut snaps its
+    ///        exposure.
     AutoExposurePass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
         std::uint32_t view = 0);
 
@@ -90,8 +91,8 @@ private:
 };
 
 /// @brief Extracts the bright parts of "TemporalColor" and blurs them through a mip chain into
-///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the frame's
-///        (FrameScene::PostProcess).
+///        "Bloom" (mip 0 holds the result), which PostProcessingPass adds back. The threshold is the view's
+///        (FrameScene::View::postProcess).
 class BloomPass : public render_graph::RenderPass
 {
 public:
@@ -106,8 +107,9 @@ public:
     };
 
     /// @param settings Read while recording, never copied; it must outlive the pass.
+    /// @param view The index of the view in FrameScene::views whose post-processing settings it reads.
     BloomPass(render_graph::ResourceDeclarations& declarations, const FrameSceneSource& scene, PipelineLibrary& pipelines,
-        Settings& settings);
+        Settings& settings, std::uint32_t view = 0);
 
     [[nodiscard]] auto name() const -> std::string_view override;
     [[nodiscard]] auto createResources(render_graph::ResourcePool& pool) -> std::expected<void, render_graph::Error> override;
@@ -118,6 +120,7 @@ private:
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     Settings& m_settings;
+    std::uint32_t m_view;
     render_graph::ResourceId m_temporalColor;
     render_graph::ResourceId m_bloom;
     rhi::SamplerDescriptor m_sampler{}; // The library's
@@ -127,7 +130,7 @@ private:
 };
 
 /// @brief Draws each of the frame's point lights as a glowing, alpha-blended billboard, back to front in the view of
-///        its pass.
+///        its pass, seen through the view's fog (its pass's lighting block, RenderContext::lighting).
 class PointLightRenderSystem : public RenderSystem
 {
 public:
@@ -183,7 +186,8 @@ struct ExposureAdaptation
 ///        is the target, whatever 'current' holds.
 [[nodiscard]] auto adaptExposure(float current, float target, ExposureAdaptation adaptation) -> float;
 
-/// @brief The billboard of one point light: its size grows with intensity and scale.
-[[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera)
-    -> PointLightConstants;
+/// @brief The billboard of one point light: its size grows with intensity and scale. It is seen through the fog of
+///        the view's lighting block at 'lighting' (RenderContext::lighting).
+[[nodiscard]] auto makePointLightConstants(const FrameScene::PointLight& light, rhi::DeviceAddress camera,
+    rhi::DeviceAddress lighting) -> PointLightConstants;
 }

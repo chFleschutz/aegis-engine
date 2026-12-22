@@ -76,6 +76,19 @@ enum class LightingViewMode : std::int32_t
     Normal = 8,         // The world-space normal as normal * 0.5 + 0.5
 };
 
+/// @brief post_process.slang's GRADE_* bits: the color grading steps PostProcessConstants::grading runs, each only while
+///        its settings differ from their neutral values (colorGradingSteps), so a frame without grading stays as it was.
+enum class ColorGradingSteps : std::uint32_t
+{
+    None = 0,
+    WhiteBalance = 1 << 0, // The white balance and the color filter: PostProcessConstants::whiteBalance
+    Contrast = 1 << 1,
+    Saturation = 1 << 2,
+    Vignette = 1 << 3,
+    ColorLut = 1 << 4, // After tone mapping: PostProcessConstants::colorLut
+};
+AEGIS_FLAGS(ColorGradingSteps)
+
 /// @brief indirect_draw.slang's GEOMETRY_* bits: GpuDrivenGeometryConstants::flags.
 enum class GeometryFlags : std::uint32_t
 {
@@ -255,6 +268,18 @@ struct LightingUniforms
     math::Float2 clusterExtent{ 0.0f };    // The view's size in pixels, which its tiles divide
     float clusterNear{ 0.0f };             // Meters along the camera's axis where the first slice starts (detail::clusterDepthRange)
     float clusterFar{ 0.0f };              // Meters along the camera's axis the slices are spread to (detail::clusterDepthRange)
+    // lighting::Fog: the view's height fog (FrameScene::fog), which fog::apply (modules/fog.slang) applies
+    math::Float3 fogColor{ 0.0f };
+    float fogDensity{ 0.0f };       // Per meter, at fogHeight
+    float fogHeight{ 0.0f };        // World Z, meters
+    float fogHeightFalloff{ 0.0f }; // Per meter above fogHeight
+    float fogStartDistance{ 0.0f }; // Meters from the camera with no fog
+    float fogMaxOpacity{ 0.0f };
+    math::Float3 fogSunColor{ 0.0f };
+    float fogSunIntensity{ 0.0f }; // 0 without a directional light, whose direction is directionalDirection's
+    float fogSunExponent{ 0.0f };
+    float fogSkyDistance{ 0.0f };  // Meters from the camera the sky is fogged at: the view's far plane (detail::viewFarDistance)
+    std::uint32_t fogEnabled{ 0 }; // 0: no fog
 };
 
 // Push constants --------------------------------------------------------------------------------------
@@ -436,6 +461,7 @@ struct SkyBoxConstants
 {
     math::Float4x4 viewProjection = math::Float4x4::zero();
     rhi::TextureDescriptor skybox;
+    rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
 };
 
 /// @brief post_process.slang
@@ -451,6 +477,17 @@ struct PostProcessConstants
     rhi::StorageImageDescriptor exposureImage; // "Exposure" (texel 0, 0) instead of 'exposure', if autoExposure
     std::uint32_t autoExposure;
     std::uint32_t viewChannel; // 1: 'color' holds a lighting view mode's channel, written without bloom, exposure or tone mapping
+    // Color grading, after exposure and before tone mapping: the steps in 'grading' only
+    math::Float3x3 whiteBalance = math::Float3x3::identity(); // whiteBalance() with the color filter folded in
+    float contrast;
+    float saturation;
+    float vignetteIntensity;
+    float vignetteSmoothness;
+    ColorGradingSteps grading;
+    // The color lookup table, after tone mapping (ColorGradingSteps::ColorLut)
+    rhi::TextureDescriptor colorLut;
+    std::uint32_t colorLutSize; // Its N: an N×N×N table in an N²×N image
+    float colorLutIntensity;
 };
 
 /// @brief auto_exposure/clear.slang
@@ -487,6 +524,7 @@ struct PointLightConstants
     math::Float4 color;
     float radius;
     rhi::DeviceAddress camera;
+    rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
 };
 
 /// @brief bloom/threshold.slang

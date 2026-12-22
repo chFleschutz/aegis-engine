@@ -243,6 +243,58 @@ TEST_SUITE("render_passes::detail::packLighting")
         CHECK(equal(uniforms.directionalDirection, math::Float4{ 0.0f, -1.0f, 0.0f, 0.0f }));
     }
 
+    TEST_CASE("a scene without fog leaves the fog off")
+    {
+        const InstanceStore instances;
+        const FrameScene scene{ .instances = instances, .views = { { .name = "Main", .camera = FrameScene::Camera{} } } };
+        CHECK(packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor).fogEnabled == 0);
+    }
+
+    TEST_CASE("packs the fog with the sky at the camera's far plane, and its sun only with a directional light")
+    {
+        const InstanceStore instances;
+        FrameScene scene{
+            .instances = instances,
+            .views = {
+                { .name = "Main", .camera = FrameScene::Camera{ .projection = math::perspective(math::radians(60.0f), 1.0f, 0.1f, 500.0f) } },
+                { .name = "Empty" },
+            },
+            .directionalLight = FrameScene::DirectionalLight{},
+            .fog = FrameScene::Fog{
+                .color = { 0.1f, 0.2f, 0.3f },
+                .density = 0.05f,
+                .height = -2.0f,
+                .heightFalloff = 0.5f,
+                .startDistance = 10.0f,
+                .maxOpacity = 0.75f,
+                .sunColor = { 1.0f, 0.5f, 0.25f },
+                .sunIntensity = 3.0f,
+                .sunExponent = 16.0f,
+            },
+        };
+
+        auto uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor);
+        CHECK(uniforms.fogEnabled == 1);
+        CHECK(equal(uniforms.fogColor, math::Float3{ 0.1f, 0.2f, 0.3f }));
+        CHECK(uniforms.fogDensity == 0.05f);
+        CHECK(uniforms.fogHeight == -2.0f);
+        CHECK(uniforms.fogHeightFalloff == 0.5f);
+        CHECK(uniforms.fogStartDistance == 10.0f);
+        CHECK(uniforms.fogMaxOpacity == 0.75f);
+        CHECK(equal(uniforms.fogSunColor, math::Float3{ 1.0f, 0.5f, 0.25f }));
+        CHECK(uniforms.fogSunIntensity == 3.0f);
+        CHECK(uniforms.fogSunExponent == 16.0f);
+        CHECK(uniforms.fogSkyDistance == doctest::Approx(500.0f).epsilon(0.001));
+
+        // A view without a camera sees no fog
+        CHECK(packLighting(scene, 1, 0, 16, 1.0f, LightingViewMode::SceneColor).fogEnabled == 0);
+
+        scene.directionalLight.reset();
+        uniforms = packLighting(scene, 0, 0, 16, 1.0f, LightingViewMode::SceneColor);
+        CHECK(uniforms.fogEnabled == 1);
+        CHECK(uniforms.fogSunIntensity == 0.0f);
+    }
+
     TEST_CASE("takes the camera of the view it lights")
     {
         const InstanceStore instances;
@@ -703,11 +755,12 @@ TEST_SUITE("render_passes::detail::makePointLightConstants")
             .position = { 1.0f, 2.0f, 3.0f }, .color = { 0.5f, 0.25f, 1.0f }, .intensity = 100.0f, .scale = 2.0f
         };
 
-        const auto constants = makePointLightConstants(light, 42);
+        const auto constants = makePointLightConstants(light, 42, 7);
         CHECK(equal(constants.worldPosition, math::Float4{ 1.0f, 2.0f, 3.0f, 1.0f }));
         CHECK(equal(constants.color, math::Float4{ 0.5f, 0.25f, 1.0f, 1.0f }));
         CHECK(constants.radius == doctest::Approx(0.4f));
         CHECK(constants.camera == 42);
+        CHECK(constants.lighting == 7);
     }
 }
 

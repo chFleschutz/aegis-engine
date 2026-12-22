@@ -17,13 +17,16 @@ struct EditorPreferences
     /// @brief Whether the viewport shows the light and camera icons (the Show menu's Icons); hidden ones can't be clicked.
     bool showIcons{ true };
     /// @brief The viewport's Show menu: the grid on the ground (Z = 0), the selected meshes' culling spheres, the lights'
-    ///        ranges and the cameras' frusta, the last two for the selected entities only or, with ...ForAll, for every one.
+    ///        ranges, the cameras' frusta and the post-process volumes' boxes, the last three for the selected entities
+    ///        only or, with ...ForAll, for every one.
     bool showGrid{ true };
     bool showBounds{ false };
     bool showLightRanges{ true };
     bool showLightRangesForAll{ false };
     bool showCameraFrusta{ true };
     bool showCameraFrustaForAll{ false };
+    bool showPostProcessVolumes{ true };
+    bool showPostProcessVolumesForAll{ false };
     /// @brief Whether the viewport shows the stats overlay (the toggle in its top right corner).
     bool showStats{ false };
     /// @brief Scales the whole UI (fonts and sizes), 1 is unscaled.

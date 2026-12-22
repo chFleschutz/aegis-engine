@@ -47,6 +47,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
+        CHECK_FALSE(scene.fog.has_value());
     }
 
     TEST_CASE("copies the main camera's matrices and position")
@@ -76,7 +77,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(matrices.aspect == 1.5f); // Read, not written
     }
 
-    TEST_CASE("without a PostProcess on the main camera the frame has the default settings")
+    TEST_CASE("without a PostProcess on the main camera the main view has the default settings")
     {
         aegis::world::World world;
         const InstanceStore instances;
@@ -86,8 +87,8 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.add<aegis::PostProcess>(registry.create("Other"), aegis::PostProcess{ .exposure = 3.0f });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
-        // The component's defaults are the frame's
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).views[0].postProcess;
+        // The component's defaults are the view's
         const aegis::PostProcess component;
         CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Aces);
         CHECK(component.toneMapping == aegis::ToneMapping::Aces);
@@ -128,7 +129,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
                                                  });
         world.setMainCamera(camera);
 
-        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).postProcess;
+        const auto settings = aegis::extractFrameScene(world, instances, 0.0f).views[0].postProcess;
         CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Reinhard);
         CHECK(settings.exposureMode == aegis::render_passes::ExposureMode::Auto);
         CHECK(settings.exposure == 2.0f);
@@ -141,6 +142,42 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(settings.bloomIntensity == 0.5f);
         CHECK(settings.bloomThreshold == 1.0f);
         CHECK(settings.bloomSoftThreshold == 0.25f);
+    }
+
+    TEST_CASE("resolvePostProcess gives every main view the main camera's settings and leaves a shadow view's")
+    {
+        using aegis::render_passes::FrameScene;
+        using aegis::render_passes::ViewKind;
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto camera = registry.create("Camera");
+        registry.add<aegis::Camera>(camera);
+        registry.add<aegis::PostProcess>(camera, aegis::PostProcess{ .toneMapping = aegis::ToneMapping::Reinhard, .exposure = 2.0f, .bloomIntensity = 0.5f });
+        world.setMainCamera(camera);
+
+        FrameScene scene{
+            .instances = instances,
+            .views = {
+                { .name = "Main" },
+                { .name = "Side" },
+                { .name = "Shadow", .kind = ViewKind::Shadow },
+            },
+        };
+        aegis::resolvePostProcess(world, scene);
+        for (const auto index : { 0u, 1u })
+        {
+            CAPTURE(index);
+            const auto& settings = scene.views[index].postProcess;
+            CHECK(settings.toneMapping == aegis::render_passes::ToneMapping::Reinhard);
+            CHECK(settings.exposure == 2.0f);
+            CHECK(settings.bloomIntensity == 0.5f);
+        }
+        const FrameScene::PostProcess defaults;
+        const auto& shadow = scene.views[2].postProcess;
+        CHECK(shadow.toneMapping == defaults.toneMapping);
+        CHECK(shadow.exposure == defaults.exposure);
+        CHECK(shadow.bloomIntensity == defaults.bloomIntensity);
     }
 
     TEST_CASE("carries the frame's delta time")
@@ -228,6 +265,51 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(spot.direction.y == doctest::Approx(expected.y));
         CHECK(spot.direction.z == doctest::Approx(expected.z));
         CHECK(scene.pointLights.empty());
+    }
+
+    TEST_CASE("takes the first height fog with its height from its entity's Z")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto fog = registry.create("Fog");
+        registry.add<aegis::HeightFog>(fog, aegis::HeightFog{
+                                                .color = { 0.1f, 0.2f, 0.3f },
+                                                .density = 0.05f,
+                                                .heightFalloff = 0.5f,
+                                                .startDistance = 10.0f,
+                                                .maxOpacity = 0.75f,
+                                                .sunColor = { 1.0f, 0.5f, 0.25f },
+                                                .sunIntensity = 3.0f,
+                                                .sunExponent = 16.0f,
+                                            });
+        registry.get<aegis::GlobalTransform>(fog).matrix = math::transformMatrix(math::Float3{ 4.0f, 5.0f, -6.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.fog.has_value());
+        CHECK(equal(scene.fog->color, math::Float3{ 0.1f, 0.2f, 0.3f }));
+        CHECK(scene.fog->density == 0.05f);
+        CHECK(scene.fog->height == -6.0f);
+        CHECK(scene.fog->heightFalloff == 0.5f);
+        CHECK(scene.fog->startDistance == 10.0f);
+        CHECK(scene.fog->maxOpacity == 0.75f);
+        CHECK(equal(scene.fog->sunColor, math::Float3{ 1.0f, 0.5f, 0.25f }));
+        CHECK(scene.fog->sunIntensity == 3.0f);
+        CHECK(scene.fog->sunExponent == 16.0f);
+    }
+
+    TEST_CASE("of two height fogs only the registry's first is used")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        registry.add<aegis::HeightFog>(registry.create("Fog"), aegis::HeightFog{ .density = 0.25f });
+        registry.add<aegis::HeightFog>(registry.create("Second fog"), aegis::HeightFog{ .density = 0.5f });
+        const auto first = registry.first<aegis::HeightFog, aegis::GlobalTransform>();
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.fog.has_value());
+        CHECK(scene.fog->density == registry.get<aegis::HeightFog>(first).density);
     }
 
     TEST_CASE("a sky without an environment leaves the environment empty")

@@ -63,7 +63,8 @@ constexpr float bracketOutlineAlpha{ 0.6f };
 // cone arrowHeadShare of that long and arrowHeadAngle wide. A camera's frustum is cut at cameraFrustumLength meters,
 // or its far plane where that is nearer. A light's or camera's shape that is not selected (shown "for all") keeps
 // unselectedShapeAlpha of its color's alpha, a spot light's inner cone innerConeAlpha, and a selected entity's culling
-// sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide.
+// sphere that is not the active one's selectedBoundsAlpha. A spot light's cone is drawn at most maxConeAngle wide. A
+// post-process volume's blend shell keeps blendShellAlpha of its box's alpha.
 constexpr std::uint32_t gridHalfLines{ 100 };
 constexpr std::uint32_t gridMajorEvery{ 10 };
 constexpr float directionalArrowLength{ 2.0f };
@@ -74,6 +75,7 @@ constexpr float unselectedShapeAlpha{ 0.35f };
 constexpr float innerConeAlpha{ 0.5f };
 constexpr float selectedBoundsAlpha{ 0.6f };
 constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
+constexpr float blendShellAlpha{ 0.4f };
 
 // The local bounds of the entity's mesh in world space; none without a loaded mesh.
 auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
@@ -640,10 +642,11 @@ void Viewport::drawToolbar(EditorContext& editor, FrameContext& frame, const Rec
 void Viewport::drawShowMenu(EditorContext& editor)
 {
     auto& preferences = editor.preferences();
-    const bool any = preferences.showIcons || preferences.showGrid || preferences.showBounds || preferences.showLightRanges || preferences.showCameraFrusta;
+    const bool any = preferences.showIcons || preferences.showGrid || preferences.showBounds || preferences.showLightRanges || preferences.showCameraFrusta ||
+                     preferences.showPostProcessVolumes;
     if (theme::iconButton(theme::icons::shown, "show", any))
         ImGui::OpenPopup("##show");
-    ImGui::SetItemTooltip("Show: the icons, the grid, and the culling bounds, light ranges and camera frusta in the scene");
+    ImGui::SetItemTooltip("Show: the icons, the grid, and the culling bounds, light ranges, camera frusta and post-process volumes in the scene");
     if (!ImGui::BeginPopup("##show"))
         return;
     // A click toggles an entry and leaves the menu open, to toggle another
@@ -673,6 +676,8 @@ void Viewport::drawShowMenu(EditorContext& editor)
     scope("lights", preferences.showLightRangesForAll, preferences.showLightRanges);
     entry("Camera frusta", preferences.showCameraFrusta, "A camera's view at the viewport's aspect, from its near plane out to its far plane or 10 m");
     scope("cameras", preferences.showCameraFrustaForAll, preferences.showCameraFrusta);
+    entry("Post-process volumes", preferences.showPostProcessVolumes, "A bounded post-process volume's box, and dimmer the box its blend distance reaches out to");
+    scope("volumes", preferences.showPostProcessVolumesForAll, preferences.showPostProcessVolumes);
     ImGui::PopItemFlag();
     ImGui::EndPopup();
 }
@@ -807,6 +812,29 @@ void Viewport::drawShapes(const EditorContext& editor, render_passes::DebugLines
             const auto view = math::viewMatrix(transform.location(), transform.forward());
             const auto projection = math::perspective(camera.fov, aspect(), camera.near, cut);
             lines.frustum(math::inverse(projection * view), lineColor(theme::cameraIcon, *alpha));
+        }
+    }
+
+    if (preferences.showPostProcessVolumes)
+    {
+        for (const auto handle : registry.view<PostProcessVolume>())
+        {
+            const auto& volume = registry.get<PostProcessVolume>(world::Entity{ handle });
+            const auto alpha = shapeAlpha(handle, preferences.showPostProcessVolumesForAll);
+            if (!alpha || volume.unbounded)
+                continue;
+            // The box resolvePostProcess weighs by: the unit box placed by the transform
+            const auto& matrix = registry.get<GlobalTransform>(world::Entity{ handle }).matrix;
+            const auto color = lineColor(theme::postProcessVolume, *alpha);
+            lines.box(math::Float3{ -0.5f }, math::Float3{ 0.5f }, matrix, color);
+            if (!(volume.blendDistance > 0.0f))
+                continue;
+            // Where the weight reaches 0 along each face: the box grown by the blend distance in meters, whatever the
+            // scale. Its corners reach further than the weight does, which falls off rounded there.
+            const auto parts = math::decomposeTRS(matrix);
+            const auto half = math::abs(parts.scale) * 0.5f + math::Float3{ volume.blendDistance };
+            lines.box(-half, half, math::transformMatrix(parts.location, parts.rotation, math::Float3{ 1.0f }),
+                math::Float4{ color.x, color.y, color.z, color.w * blendShellAlpha });
         }
     }
 }

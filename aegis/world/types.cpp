@@ -76,7 +76,16 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
                 .field("gamma", &PostProcess::gamma, { .widget = FieldWidget::Slider, .min = 1.0, .max = 5.0, .tooltip = "Not applied to a target that encodes sRGB itself", .group = "Tone Mapping" })
                 .field("bloomIntensity", &PostProcess::bloomIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .group = "Bloom" })
                 .field("bloomThreshold", &PostProcess::bloomThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "The brightness bloom starts at", .group = "Bloom" })
-                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)", .group = "Bloom", .advanced = true });
+                .field("bloomSoftThreshold", &PostProcess::bloomSoftThreshold, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "How gradually bloom starts (0: a hard cut)", .group = "Bloom", .advanced = true })
+                .field("temperature", &PostProcess::temperature, { .widget = FieldWidget::Slider, .min = 1500.0, .max = 15000.0, .unit = "K", .tooltip = "The white balance: the color temperature white light takes on (lower: warmer)", .group = "Color Grading" })
+                .field("tint", &PostProcess::tint, { .widget = FieldWidget::Slider, .min = -1.0, .max = 1.0, .tooltip = "The white balance's tint: -1 green, 1 magenta", .group = "Color Grading" })
+                .field("colorFilter", &PostProcess::colorFilter, { .widget = FieldWidget::Color, .tooltip = "Multiplies each channel of the frame's colors", .group = "Color Grading" })
+                .field("contrast", &PostProcess::contrast, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "Spreads the colors from middle grey (1: unchanged)", .group = "Color Grading" })
+                .field("saturation", &PostProcess::saturation, { .widget = FieldWidget::Slider, .min = 0.0, .max = 2.0, .tooltip = "0: grey, 1: unchanged, 2: twice as colorful", .group = "Color Grading" })
+                .field("colorLut", &PostProcess::colorLut, { .tooltip = "A color lookup table, applied after tone mapping: a graded copy of the engine's neutral_lut.png (an N²×N image), imported with sRGB off", .group = "Color Grading" })
+                .field("colorLutIntensity", &PostProcess::colorLutIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How much of the lookup table's color replaces the frame's (0: none)", .group = "Color Grading" })
+                .field("vignetteIntensity", &PostProcess::vignetteIntensity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How dark the image's corners get (0: no vignette)", .group = "Vignette" })
+                .field("vignetteSmoothness", &PostProcess::vignetteSmoothness, { .widget = FieldWidget::Slider, .min = 0.01, .max = 1.0, .tooltip = "How gradually the vignette darkens towards the corners", .group = "Vignette" });
         }
         check(builder);
     }
@@ -151,6 +160,35 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         auto builder = registerSingleton<Sky>(types, "Sky");
         if (builder)
             builder->category("Rendering").field("environment", &Sky::environment);
+        check(builder);
+    }
+    {
+        auto builder = registerSingleton<HeightFog>(types, "HeightFog");
+        if (builder)
+        {
+            builder->displayName("Height Fog")
+                .category("Rendering")
+                .field("color", &HeightFog::color, { .widget = FieldWidget::Color, .tooltip = "The fog's color, which it blends what is behind it towards" })
+                .field("density", &HeightFog::density, { .min = 0.0, .max = 10.0, .step = 0.001, .tooltip = "Per meter at the fog's height (its entity's Z)" })
+                .field("heightFalloff", &HeightFog::heightFalloff, { .min = 0.0, .max = 10.0, .step = 0.01, .tooltip = "Per meter above the fog's height: how fast it thins (0: the same density everywhere)" })
+                .field("startDistance", &HeightFog::startDistance, { .min = 0.0, .step = 1.0, .unit = "m", .tooltip = "Distance from the camera with no fog" })
+                .field("maxOpacity", &HeightFog::maxOpacity, { .widget = FieldWidget::Slider, .min = 0.0, .max = 1.0, .tooltip = "How much of what is behind the fog it hides at most" })
+                .field("sunColor", &HeightFog::sunColor, { .widget = FieldWidget::Color, .tooltip = "The color of the glow towards the directional light", .group = "Sun" })
+                .field("sunIntensity", &HeightFog::sunIntensity, { .min = 0.0, .max = 100.0, .step = 0.1, .tooltip = "How bright the glow towards the directional light is (0: none)", .group = "Sun" })
+                .field("sunExponent", &HeightFog::sunExponent, { .min = 1.0, .max = 256.0, .step = 1.0, .tooltip = "How tight the glow around the directional light is", .group = "Sun" });
+        }
+        check(builder);
+    }
+    {
+        auto builder = registerComponent<PostProcessVolume>(types, "PostProcessVolume");
+        if (builder)
+        {
+            builder->displayName("Post Process Volume")
+                .category("Rendering")
+                .field("unbounded", &PostProcessVolume::unbounded, { .tooltip = "Covers everywhere, whatever the transform; else the unit box the transform's scale sizes" })
+                .field("priority", &PostProcessVolume::priority, { .min = 0.0, .step = 1.0, .tooltip = "Volumes blend in from the lowest priority to the highest, over the main camera's Post Process" })
+                .field("blendDistance", &PostProcessVolume::blendDistance, { .min = 0.0, .step = 0.1, .unit = "m", .tooltip = "Distance outside the box over which the volume's weight falls from 1 to 0" });
+        }
         check(builder);
     }
     return status;

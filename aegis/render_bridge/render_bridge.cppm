@@ -102,11 +102,11 @@ private:
 };
 
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
-///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, the main camera's PostProcess (the defaults
-///        without one), the ambient and directional light, every point light, the environment of the first
-///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending),
-///        'instances' (kept by an InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the
-///        world, never writes it.
+///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, with its settings
+///        resolved (resolvePostProcess), the ambient and directional light, every point light, the environment of the first
+///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending), the
+///        first aegis::HeightFog with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
+///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
 [[nodiscard]] auto extractFrameScene(world::World& world, const render_passes::InstanceStore& instances,
     float deltaSeconds, const assets::Environment* fallbackSky = nullptr) -> render_passes::FrameScene;
 
@@ -114,6 +114,23 @@ private:
 ///        no environment or its slot is pending (a load that finishes later), else the one it names. A reference with an
 ///        ID but without a slot, which no load fills, draws none. Null when there is nothing to draw.
 [[nodiscard]] auto skyEnvironment(const Sky& sky, const assets::Environment* fallbackSky) -> const assets::Environment*;
+
+/// @brief Sets the post-processing settings of each main view of 'scene' from 'world', at the view's camera's position:
+///        the base, the main camera's PostProcess (the defaults without one, or when the main camera's entity has a
+///        PostProcessVolume, which makes it a volume), with each PostProcessVolume of a positive weight there blended over
+///        it (blendPostProcess) by priority from the lowest to the highest, equal priorities by StableId. A main view
+///        without a camera gets the base alone, and a shadow view's settings stay as they are. The color lookup table is
+///        the blended settings' once its texture has loaded and its extent is one render_passes::colorLutSize accepts;
+///        none while it is pending or failed, and none with a warning, once per asset, for another extent. Reads the
+///        world, never writes it; main thread only.
+auto resolvePostProcess(world::World& world, render_passes::FrameScene& scene) -> void;
+
+/// @brief The settings a fraction 't' of the way from 'from' to 'to': every float and vector field lerps (std::lerp and
+///        math::lerp, so 'to' exactly at t == 1), and toneMapping and exposureMode take 'to''s from t >= 0.5. The color
+///        lookup table is one side's, never a mix: with a table on one side only, the result has it and the other side's
+///        colorLutIntensity counts as 0; two different tables switch at t >= 0.5, as the enums do. A field added to
+///        PostProcess blends here too.
+[[nodiscard]] auto blendPostProcess(const PostProcess& from, const PostProcess& to, float t) -> PostProcess;
 
 /// @brief The worlds an app holds, each with the instances drawn of it: an InstanceStore of its own, which an
 ///        InstanceBridge keeps in step with the world. A world is set up (its systems added) when it is created and
