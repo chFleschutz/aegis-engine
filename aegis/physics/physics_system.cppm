@@ -39,7 +39,8 @@ export namespace aegis::physics
 /// - Once per frame, after the fixed steps (Phase::FixedUpdate) and so before the TransformSystem, it writes each
 ///   dynamic body's pose and each character's location, blended by the world's alpha, into its entity's Transform: in
 ///   its parent's space when it has one, keeping the Transform's scale (and a character's rotation). The blend runs from the step before the last (alpha 0) to the last one, so
-///   the Transform trails the simulation by one step.
+///   the Transform trails the simulation by one step. A pose a script writes there is overwritten: it moves such an
+///   entity with physics::teleport.
 /// - An entity's pose (at begin, for a kinematic body, and its parent's for the write) is composed from the Transforms
 ///   of it and its ancestors, as the TransformSystem computes its GlobalTransform: the GlobalTransforms themselves are
 ///   not computed yet at begin and lag a frame behind a script that moved them.
@@ -52,7 +53,7 @@ export namespace aegis::physics
 ///   was made with: two bodies collide when at least one moves and their layers collide.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions find it:
 ///       raycast, overlapSphere, overlapBox, characterGround and characterContacts (queries), the velocity and force
-///       functions, gravity and setGravity.
+///       functions, teleport, gravity and setGravity.
 class PhysicsSystem : public world::System
 {
 public:

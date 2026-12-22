@@ -78,7 +78,7 @@ struct CharacterGround
 /// @return None without a character of that entity, before the world begins, or without a PhysicsSystem in the
 ///         registry's context
 /// @note CharacterController::grounded is whether its state is OnGround. One made since the last step is in the air until
-///       its first, unless a save game restored it: its ground is known at once.
+///       its first, unless a save game restored it: its ground is known at once, as it is after a teleport.
 [[nodiscard]] auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>;
 
 /// @brief Where a character touched a body
@@ -93,8 +93,9 @@ struct CharacterContact
 };
 
 /// @brief The solid bodies the character touched in the last fixed step, its ground included, in Jolt's order
-/// @return Valid until the world's next fixed step or until the character goes; empty without a character of that entity
+/// @return Valid until the world's next fixed step, or until the character is teleported or goes; empty without a
+///         character of that entity
 /// @note One body can give several contacts, with different normals. Sensors and other characters are left out. Empty
-///       until its first step, after a restored save game too.
+///       until its first step, after a restored save game or a teleport too.
 [[nodiscard]] auto characterContacts(const world::Registry& registry, world::Entity entity) -> std::span<const CharacterContact>;
 }

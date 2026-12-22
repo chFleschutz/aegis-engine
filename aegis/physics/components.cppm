@@ -115,7 +115,8 @@ struct Collider
 /// @brief Walks its entity through a playing world as a character: an upright capsule that slides along walls, climbs
 ///        steps and slopes, sticks to the floor and pushes the dynamic bodies it walks into (Jolt's CharacterVirtual).
 ///        Each fixed step the PhysicsSystem moves it by desiredVelocity and gravity and writes its location, blended by
-///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone.
+///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone. A location a script
+///        writes there is overwritten: it puts the character elsewhere with physics::teleport.
 /// @note The entity's location is the capsule's bottom, the character's feet. The capsule stands along the up axis
 ///       (math::world::up) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
 ///       the same entity does nothing (the PhysicsSystem warns). Bodies, ray casts and overlaps meet the character
