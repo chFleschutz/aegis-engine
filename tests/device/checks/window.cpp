@@ -147,6 +147,21 @@ auto Harness::verifyOpensFullscreen() -> std::expected<void, std::string>
     if (window->mode() != platform::WindowMode::Windowed || !reaches(windowed))
         return std::unexpected{ std::format("Window: created in fullscreen, then windowed at {}, expected {}", window->extent(), windowed) };
 
+#ifdef _WIN32
+    // The switch resizes at once: a frame that goes on after it reads one size, not the framebuffer's new one with the
+    // window's old one
+    window->setMode(platform::WindowMode::Fullscreen);
+    if (const auto pixels = window->toPixels({ 100.0, 100.0 }); pixels.x != 100.0 || pixels.y != 100.0)
+        return std::unexpected{ std::format("Window: the cursor (100, 100) is at pixel ({}, {}) after the switch to fullscreen", pixels.x, pixels.y) };
+    window->setMode(platform::WindowMode::Windowed);
+    // Dragged down to its title bar, a window has no height to go back to
+    glfwSetWindowSize(window->glfwWindow(), 320, 0);
+    window->setMode(platform::WindowMode::Fullscreen);
+    window->setMode(platform::WindowMode::Windowed);
+    if (window->mode() != platform::WindowMode::Windowed)
+        return std::unexpected{ "Window: one without a height doesn't come back from fullscreen" };
+#endif
+
     std::println("Fullscreen window verified: opened at {}, windowed at {}", *monitor, windowed);
     return {};
 }

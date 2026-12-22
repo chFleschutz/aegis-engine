@@ -66,7 +66,9 @@ public:
 
     /// @brief Fullscreen covers the monitor that holds the window's centre; Windowed takes back the place and size the
     ///        window had before (on Wayland, which tells no window its place, the size alone). The new size arrives as
-    ///        any resize does (wasResized()), on Linux some frames later. With no monitor the window stays windowed.
+    ///        any resize does (wasResized()): on Windows at once, so switch before the frame resizes the renderer, on
+    ///        Linux some frames later. With no monitor the window stays windowed. Wayland's windows count as placed at
+    ///        the desktop's origin when the monitor is picked.
     auto setMode(WindowMode mode) -> void;
     /// @brief The window's mode now: Windowed again when the monitor a fullscreen window covered is unplugged.
     [[nodiscard]] auto mode() const -> WindowMode;
@@ -97,6 +99,8 @@ public:
 
 private:
     Window(GLFWwindow* window, const Desc& desc);
+
+    auto readSize() -> void; // Both sizes, so toPixels() scales by a matching pair
 
     // Input receives this window's key events through m_keyHandler. GLFW allows one callback per
     // event type and window, so the window owns them all and routes events onward.

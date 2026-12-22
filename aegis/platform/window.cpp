@@ -150,6 +150,7 @@ auto Window::setMode(WindowMode mode) -> void
     if (mode == WindowMode::Windowed)
     {
         glfwSetWindowMonitor(m_window, nullptr, m_windowed.x, m_windowed.y, m_windowed.width, m_windowed.height, GLFW_DONT_CARE);
+        readSize();
         return;
     }
 
@@ -173,12 +174,24 @@ auto Window::setMode(WindowMode mode) -> void
         return;
     }
 
-    glfwGetWindowPos(m_window, &m_windowed.x, &m_windowed.y); // (0, 0) on Wayland
-    glfwGetWindowSize(m_window, &m_windowed.width, &m_windowed.height);
+    detail::ScreenRect current;
+    glfwGetWindowPos(m_window, &current.x, &current.y); // (0, 0) on Wayland
+    glfwGetWindowSize(m_window, &current.width, &current.height);
+    // X11's window manager may not have answered the last switch to Windowed yet: the window still covers its monitor,
+    // and what it goes back to stays as it was
+    const bool stillCovers = std::ranges::any_of(rects, [&current](const detail::ScreenRect& monitor) {
+        return monitor.x == current.x && monitor.y == current.y && monitor.width == current.width && monitor.height == current.height;
+    });
+    if (m_windowed.width == 0 || !stillCovers)
+        m_windowed = current;
+    // GLFW takes no size of 0, which a window dragged down to its title bar has
+    m_windowed.width = std::max(m_windowed.width, 1);
+    m_windowed.height = std::max(m_windowed.height, 1);
     const auto index = detail::monitorOf(m_windowed, rects);
     // The mode the monitor is in, so GLFW switches none. Its refresh rate too: for any rate, GLFW takes the highest.
     const GLFWvidmode* const video = glfwGetVideoMode(monitors[index]);
     glfwSetWindowMonitor(m_window, monitors[index], 0, 0, video->width, video->height, video->refreshRate);
+    readSize();
 }
 
 auto Window::mode() const -> WindowMode
@@ -207,7 +220,11 @@ auto Window::close() -> void
 auto Window::update() -> void
 {
     glfwPollEvents();
+    readSize();
+}
 
+auto Window::readSize() -> void
+{
     int width, height;
     glfwGetFramebufferSize(m_window, &width, &height);
     m_width = static_cast<std::uint32_t>(width);
