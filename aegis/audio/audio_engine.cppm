@@ -32,11 +32,14 @@ struct SoundDesc
     float maxDistance{ 100.0f };
 };
 
-/// @brief What tests read to see that a sound played without hearing it.
+/// @brief What tests read to see that a sound played, and how loud, without hearing it.
 struct AudioStats
 {
     std::uint64_t started{ 0 }; ///< Sounds started since the engine was created
     std::uint32_t playing{ 0 }; ///< Sounds playing now: started, and neither finished nor stopped
+    /// @brief The largest absolute sample, over all channels, of what was mixed between the last two advance calls:
+    ///        without a device, what the last advance itself mixed. 0 when nothing was mixed.
+    float peak{ 0.0f };
 };
 
 /// @brief miniaudio's engine: the device, the mix of every playing sound and the listener. One per Engine, shared

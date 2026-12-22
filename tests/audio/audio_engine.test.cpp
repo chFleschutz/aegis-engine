@@ -27,6 +27,29 @@ auto makeEngine() -> std::unique_ptr<AudioEngine>
     REQUIRE_FALSE((*engine)->hasDevice());
     return std::move(*engine);
 }
+
+// The peak of each of the next 'count' frames.
+auto framePeaks(AudioEngine& engine, int count) -> std::vector<float>
+{
+    std::vector<float> peaks;
+    for (int frame = 0; frame < count; ++frame)
+    {
+        engine.advance(1.0f / 60.0f);
+        peaks.push_back(engine.stats().peak);
+    }
+    return peaks;
+}
+
+// The peak of a constant clip played as 'desc', after the frames the mixer's start may smooth.
+auto settledPeak(const aegis::audio::SoundDesc& desc) -> float
+{
+    const auto engine = makeEngine();
+    REQUIRE(engine->play(makeClip(1.0f), desc));
+    const auto peaks = framePeaks(*engine, 10);
+    CAPTURE(peaks);
+    CHECK(peaks[8] == doctest::Approx(peaks[9])); // Settled
+    return peaks.back();
+}
 }
 
 TEST_SUITE("audio::AudioEngine")
@@ -106,6 +129,44 @@ TEST_SUITE("audio::AudioEngine")
         CHECK(engine->isPlaying(*sound));
         engine->advance(0.2f);
         CHECK_FALSE(engine->isPlaying(*sound));
+    }
+
+    TEST_CASE("the peak is 0 with nothing playing")
+    {
+        const auto engine = makeEngine();
+        CHECK(engine->stats().peak == 0.0f);
+        CHECK(framePeaks(*engine, 3) == std::vector{ 0.0f, 0.0f, 0.0f });
+    }
+
+    TEST_CASE("the peak follows a sound's volume")
+    {
+        CHECK(settledPeak({ .volume = 1.0f }) == doctest::Approx(0.25f));
+        CHECK(settledPeak({ .volume = 0.5f }) == doctest::Approx(0.125f));
+    }
+
+    TEST_CASE("a spatial sound is quieter four times its minimum distance away")
+    {
+        const auto peakAt = [](float distance) {
+            return settledPeak({ .spatial = true, .position = { 0.0f, 0.0f, -distance }, .minDistance = 2.0f });
+        };
+        const auto nearPeak = peakAt(2.0f);
+        CHECK(nearPeak > 0.0f);
+        CHECK(peakAt(8.0f) == doctest::Approx(nearPeak / 4.0f).epsilon(0.01)); // Inverse attenuation, rolloff 1
+    }
+
+    TEST_CASE("the peak returns to 0 when nothing is mixed and after the clip ends")
+    {
+        const auto engine = makeEngine();
+        REQUIRE(engine->play(makeClip(0.1f), {}));
+        engine->advance(0.05f);
+        CHECK(engine->stats().peak > 0.0f);
+        engine->advance(0.0f); // Mixes nothing
+        CHECK(engine->stats().peak == 0.0f);
+        engine->advance(0.1f); // Past the clip's end
+        CHECK(engine->stats().peak > 0.0f);
+        CHECK(engine->stats().playing == 0);
+        engine->advance(0.1f);
+        CHECK(engine->stats().peak == 0.0f);
     }
 
     TEST_CASE("an empty clip is not played")
