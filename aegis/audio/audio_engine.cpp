@@ -62,8 +62,10 @@ struct AudioEngine::Impl
     std::unordered_map<std::uint64_t, std::unique_ptr<Voice>> voices;
     std::uint64_t nextId{ 1 };
     std::uint64_t started{ 0 };
-    double pendingFrames{ 0.0 }; // The part of a frame advance has not mixed yet
-    std::vector<float> scratch;  // What advance mixes into without a device
+    double pendingFrames{ 0.0 };            // The part of a frame advance has not mixed yet
+    std::vector<float> scratch;             // What advance mixes into without a device
+    std::atomic<float> runningPeak{ 0.0f }; // Since the last advance; raised by the thread that mixes
+    float peak{ 0.0f };                     // What the last advance took from runningPeak
 
     Impl() = default;
     Impl(const Impl&) = delete;
@@ -82,6 +84,18 @@ struct AudioEngine::Impl
         const auto it = voices.find(sound.value);
         return it == voices.end() ? nullptr : it->second.get();
     }
+
+    // miniaudio's onProcess, after each chunk it mixes: on the audio thread with a device, so no lock and no
+    // allocation. Only one thread mixes, so between the load and the store runningPeak can only drop to 0.
+    static void measurePeak(void* userData, float* samples, ma_uint64 frames)
+    {
+        auto& impl = *static_cast<Impl*>(userData);
+        auto chunkPeak = 0.0f;
+        for (const auto sample : std::span{ samples, static_cast<std::size_t>(frames * impl.channels) })
+            chunkPeak = std::max(chunkPeak, std::abs(sample));
+        if (chunkPeak > impl.runningPeak.load(std::memory_order_relaxed))
+            impl.runningPeak.store(chunkPeak, std::memory_order_relaxed);
+    }
 };
 
 auto AudioEngine::create(const Desc& desc) -> std::expected<std::unique_ptr<AudioEngine>, Error>
@@ -93,6 +107,8 @@ auto AudioEngine::create(const Desc& desc) -> std::expected<std::unique_ptr<Audi
     auto config = ma_engine_config_init();
     config.channels = desc.channels;
     config.sampleRate = desc.sampleRate;
+    config.onProcess = &Impl::measurePeak;
+    config.pProcessUserData = impl.get();
     if (desc.device)
     {
         if (const auto result = ma_engine_init(&config, &impl->engine); result == MA_SUCCESS)
@@ -194,12 +210,17 @@ void AudioEngine::advance(float deltaSeconds)
             frames -= chunk;
         }
     }
+    m_impl->peak = m_impl->runningPeak.exchange(0.0f, std::memory_order_relaxed);
     std::erase_if(m_impl->voices, [](const auto& entry) { return !playing(*entry.second); });
 }
 
 auto AudioEngine::stats() const -> AudioStats
 {
     const auto playingCount = std::ranges::count_if(m_impl->voices, [](const auto& entry) { return playing(*entry.second); });
-    return AudioStats{ .started = m_impl->started, .playing = static_cast<std::uint32_t>(playingCount) };
+    return AudioStats{
+        .started = m_impl->started,
+        .playing = static_cast<std::uint32_t>(playingCount),
+        .peak = m_impl->peak,
+    };
 }
 }
