@@ -6,7 +6,9 @@ import aegis.rhi;
 TEST_SUITE("rhi::swapchain")
 {
     using aegis::rhi::Extent2D;
+    using aegis::rhi::PresentMode;
     using aegis::rhi::detail::chooseImageCount;
+    using aegis::rhi::detail::choosePresentMode;
     using aegis::rhi::detail::chooseSwapchainExtent;
 
     // What a surface reports when it defers the size choice to the swapchain.
@@ -109,5 +111,23 @@ TEST_SUITE("rhi::swapchain")
         {
             CHECK(chooseImageCount(3, 6, 0) == std::uint32_t{ 6 });
         }
+    }
+
+    TEST_CASE("the present mode asked for is used when the surface has it")
+    {
+        constexpr std::array all{ PresentMode::Immediate, PresentMode::Fifo, PresentMode::Mailbox };
+        for (const auto mode : all)
+            CHECK(choosePresentMode(mode, all) == mode);
+    }
+
+    TEST_CASE("a present mode the surface lacks falls back to Fifo")
+    {
+        constexpr std::array noMailbox{ PresentMode::Immediate, PresentMode::Fifo };
+        CHECK(choosePresentMode(PresentMode::Mailbox, noMailbox) == PresentMode::Fifo);
+        constexpr std::array noImmediate{ PresentMode::Mailbox, PresentMode::Fifo };
+        CHECK(choosePresentMode(PresentMode::Immediate, noImmediate) == PresentMode::Fifo);
+        constexpr std::array onlyFifo{ PresentMode::Fifo };
+        for (const auto mode : { PresentMode::Mailbox, PresentMode::Fifo, PresentMode::Immediate })
+            CHECK(choosePresentMode(mode, onlyFifo) == PresentMode::Fifo);
     }
 }

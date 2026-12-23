@@ -11,7 +11,7 @@ inline constexpr std::size_t frameHistoryLength{ 300 };
 enum class FrameTime
 {
     Frame, ///< The whole frame (the profiler's "Frame Time")
-    Cpu,   ///< The frame less the time the renderer waited for the GPU and the display ("Frame Wait")
+    Cpu,   ///< The frame less the time the renderer waited for the GPU and the display and the frame limit's wait ("Frame Wait")
     Gpu,   ///< The frame graph's passes on the GPU, summed
 };
 

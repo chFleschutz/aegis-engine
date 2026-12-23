@@ -17,6 +17,7 @@ import aegis.ui;
 import aegis.ui.render;
 import :canvas_frames;
 import :device_files;
+import :frame_limiter;
 import :frame_timer;
 
 namespace aegis
@@ -363,6 +364,14 @@ auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame
     return frame;
 }
 
+auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) -> std::chrono::nanoseconds
+{
+    if (frameLimit == 0)
+        return std::chrono::nanoseconds::zero();
+    const auto interval = std::chrono::nanoseconds{ std::chrono::seconds{ 1 } } / frameLimit;
+    return std::max(interval - elapsed, std::chrono::nanoseconds::zero());
+}
+
 auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>
 {
     if (!state.hasCursor())
@@ -705,6 +714,11 @@ void Engine::setTitle(std::string_view title)
         m_platform->window->setTitle(title);
 }
 
+void Engine::setPresentMode(rhi::PresentMode mode)
+{
+    m_gpu->renderer->setPresentMode(mode);
+}
+
 void Engine::restoreCursor()
 {
     if (m_platform->input)
@@ -852,6 +866,8 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
+    m_frameLimiter{ std::make_unique<FrameLimiter>() },
+    m_frameLimit{ desc.frameLimit },
     // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
     m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
 {
@@ -1056,6 +1072,7 @@ auto Engine::run() -> int
         }
         if (!*rendered)
             continue; // Minimized
+        mark(timer, FrameTimer::Mark::Render);
         if (timer)
         {
             const FrameTimer::Counters counters{
@@ -1066,6 +1083,9 @@ auto Engine::run() -> int
             };
             timer->rendered(frames, counters);
         }
+        const double limitMs = limitFrame(currentFrameBegin);
+        // Frame Time less this is the CPU's time (the editor's status bar)
+        Profiler::instance().addTime("Frame Wait", m_gpu->renderer->waitMs() + limitMs);
         ++frames;
     }
     if (timer)
@@ -1089,6 +1109,18 @@ auto Engine::run() -> int
         exitCode = exitFailure;
     }
     return exitCode;
+}
+
+auto Engine::limitFrame(std::chrono::steady_clock::time_point begin) -> double
+{
+    if (headless())
+        return 0.0; // Its clock is fixed: a wait would only make the run longer
+    const auto now = std::chrono::steady_clock::now();
+    const auto wait = frameLimitWait(m_frameLimit, now - begin);
+    if (wait == std::chrono::nanoseconds::zero())
+        return 0.0;
+    m_frameLimiter->waitUntil(now + wait);
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - now).count();
 }
 
 auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>
@@ -1214,8 +1246,6 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed,
             std::format("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()))) };
     }
-    // Frame Time less this is the CPU's time (the editor's status bar)
-    Profiler::instance().addTime("Frame Wait", renderer.waitMs());
     // The next frame reads it before its shell runs
     m_lastReply = std::exchange(m_reply, {});
     return true;
@@ -1308,6 +1338,7 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         .device = *created->device,
         .window = window,
         .offscreen = { .extent = { desc.width, desc.height } },
+        .presentMode = desc.presentMode,
     });
     if (!renderer)
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to create the renderer: {}", renderer::describe(renderer.error()))) };

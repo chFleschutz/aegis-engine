@@ -341,6 +341,7 @@ private:
     // checks/window.cpp
     auto switchesMode() const -> bool; // Whether run() switches the window to fullscreen and back
     auto stepMode(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>;
 
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
@@ -373,7 +374,9 @@ private:
 
     std::pair<std::uint32_t, std::uint32_t> m_windowedExtent; // Before stepMode's switch to fullscreen
     std::pair<int, int> m_windowedPlace;
-    bool m_modeVerified{ false }; // stepMode saw the window back at both
+    bool m_modeVerified{ false };                                     // stepMode saw the window back at both
+    rhi::PresentMode m_askedPresentMode{ rhi::PresentMode::Mailbox }; // The renderer's default, then stepPresentMode's
+    bool m_presentModesVerified{ false };                             // stepPresentMode saw all three
 };
 }
 
