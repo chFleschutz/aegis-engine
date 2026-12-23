@@ -14,6 +14,8 @@ auto soundDesc(const AudioSource& source, const math::Float3& position) -> Sound
         .bus = source.bus,
         .volume = source.volume,
         .pitch = source.pitch,
+        .pitchVariation = source.pitchVariation,
+        .volumeVariation = source.volumeVariation,
         .loop = source.loop,
         .spatial = source.spatial,
         .position = position,

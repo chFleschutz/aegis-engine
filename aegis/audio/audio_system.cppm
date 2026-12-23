@@ -35,8 +35,8 @@ void stop(world::Registry& registry, world::Entity entity);
 /// @note A SoundId names nothing after a save game is loaded: a script that holds a loop starts it again in onCreate.
 auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>;
 
-/// @brief Changes how a 'sound' that playSound started in the world of 'registry' plays, all but its bus: a script moves
-///        a spatial one this way. Nothing for any other ID: an ended sound's, another world's or the default.
+/// @brief Changes how a 'sound' that playSound started in the world of 'registry' plays, as AudioEngine::set does: a script
+///        moves a spatial one this way. Nothing for any other ID: an ended sound's, another world's or the default.
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
 
 /// @brief Stops a 'sound' that playSound started in the world of 'registry'; nothing for any other ID.
@@ -115,7 +115,7 @@ private:
     struct OneShot
     {
         SoundId sound;
-        Bus bus; // The one it started on: set changes all but the bus
+        Bus bus; // The one it started on: set never changes it
     };
 
     // The free functions of the same name, on this world

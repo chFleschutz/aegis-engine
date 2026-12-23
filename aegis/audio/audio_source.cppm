@@ -33,6 +33,10 @@ struct AudioSource
     float volume{ 1.0f };
     /// @brief Playback speed: 2 is an octave up and twice as fast.
     float pitch{ 1.0f };
+    /// @brief Each play's pitch is drawn once, when it starts, up to this fraction above or below 'pitch' (0 to 0.95).
+    float pitchVariation{ 0.0f };
+    /// @brief Each play's volume is drawn once, when it starts, up to this fraction below 'volume' (0 to 0.95).
+    float volumeVariation{ 0.0f };
     bool loop{ false };
     bool playOnBegin{ true };
     /// @brief Heard from the entity's position (panned and attenuated); otherwise heard the same everywhere.

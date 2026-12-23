@@ -21,6 +21,8 @@ struct Voice
     bool bufferReady{ false };
     bool soundReady{ false };
     bool paused{ false };
+    float pitchFactor{ 1.0f }; // Drawn when the sound starts; they scale every pitch and volume it is given
+    float volumeFactor{ 1.0f };
 
     Voice() = default;
     Voice(const Voice&) = delete;
@@ -37,10 +39,13 @@ struct Voice
     }
 };
 
-void apply(ma_sound& sound, const SoundDesc& desc)
+constexpr float maxVariation{ 0.95f }; // Below 1, so that a varied pitch never reaches 0
+
+void apply(Voice& voice, const SoundDesc& desc)
 {
-    ma_sound_set_volume(&sound, desc.volume);
-    ma_sound_set_pitch(&sound, desc.pitch);
+    auto& sound = voice.sound;
+    ma_sound_set_volume(&sound, desc.volume * voice.volumeFactor);
+    ma_sound_set_pitch(&sound, desc.pitch * voice.pitchFactor);
     ma_sound_set_looping(&sound, desc.loop ? MA_TRUE : MA_FALSE);
     ma_sound_set_spatialization_enabled(&sound, desc.spatial ? MA_TRUE : MA_FALSE);
     ma_sound_set_position(&sound, desc.position.x, desc.position.y, desc.position.z);
@@ -56,6 +61,16 @@ auto playing(const Voice& voice) -> bool
 }
 }
 
+auto variedPitch(float pitch, float variation, float unit) -> float
+{
+    return pitch * (1.0f + std::clamp(variation, 0.0f, maxVariation) * (2.0f * unit - 1.0f));
+}
+
+auto variedVolume(float volume, float variation, float unit) -> float
+{
+    return volume * (1.0f - std::clamp(variation, 0.0f, maxVariation) * unit);
+}
+
 struct AudioEngine::Impl
 {
     static constexpr std::size_t groupCount{ std::to_underlying(Bus::Ui) }; // Every bus but Master, the first
@@ -69,6 +84,7 @@ struct AudioEngine::Impl
     std::unordered_map<std::uint64_t, std::unique_ptr<Voice>> voices;
     std::uint64_t nextId{ 1 };
     std::uint64_t started{ 0 };
+    std::mt19937 random;
     double pendingFrames{ 0.0 };            // The part of a frame advance has not mixed yet
     std::vector<float> scratch;             // What advance mixes into without a device
     std::atomic<float> runningPeak{ 0.0f }; // Since the last advance; raised by the thread that mixes
@@ -86,6 +102,13 @@ struct AudioEngine::Impl
         for (auto& group : std::span{ groups }.first(groupsReady))
             ma_sound_group_uninit(&group);
         ma_engine_uninit(&engine);
+    }
+
+    // Uniform in [0, 1), from the top 24 bits, which a float holds exactly: std::uniform_real_distribution's results
+    // differ between the standard libraries.
+    [[nodiscard]] auto drawUnit() -> float
+    {
+        return static_cast<float>(random() >> 8u) * 0x1p-24f;
     }
 
     [[nodiscard]] auto find(SoundId sound) const -> Voice*
@@ -118,6 +141,7 @@ auto AudioEngine::create(const Desc& desc) -> std::expected<std::unique_ptr<Audi
     auto impl = std::make_unique<Impl>();
     impl->sampleRate = desc.sampleRate;
     impl->channels = desc.channels;
+    impl->random.seed(desc.seed);
 
     auto config = ma_engine_config_init();
     config.channels = desc.channels;
@@ -179,7 +203,10 @@ auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const Soun
 
     ma_sound_set_attenuation_model(&voice->sound, ma_attenuation_model_inverse);
     ma_sound_set_rolloff(&voice->sound, 1.0f);
-    apply(voice->sound, desc);
+    // Both are drawn even without a variation, so giving one sound a variation doesn't change what the others draw
+    voice->pitchFactor = variedPitch(1.0f, desc.pitchVariation, m_impl->drawUnit());
+    voice->volumeFactor = variedVolume(1.0f, desc.volumeVariation, m_impl->drawUnit());
+    apply(*voice, desc);
     voice->paused = paused; // miniaudio makes a sound stopped, so a paused one only waits for its start
     if (const auto result = paused ? MA_SUCCESS : ma_sound_start(&voice->sound); result != MA_SUCCESS)
         return makeError(ErrorCode::PlayFailed, std::format("Cannot start a sound ({})", ma_result_description(result)));
@@ -193,7 +220,7 @@ auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const Soun
 void AudioEngine::set(SoundId sound, const SoundDesc& desc)
 {
     if (auto* voice = m_impl->find(sound))
-        apply(voice->sound, desc);
+        apply(*voice, desc);
 }
 
 void AudioEngine::stop(SoundId sound)
