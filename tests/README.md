@@ -50,8 +50,8 @@ but don't fail, and the count is process-wide). A run is verified only if it exi
 `scenes/sponza.scene`) and run it through the app's `aegis::Engine` (CPU- / GPU-driven geometry)
 instead of the test triangle. `--headless --flow` (`checks/game_flow.cpp`) plays a game's flow between two
 sample scenes, asked for as scripts ask (`scripting::SceneChanges`): a case is a function of its shell
-that adds steps, one per frame, and game state is checked across them. Player data is checked in new
-engines too, and so are the player's settings; their files are in a folder of their own,
+that adds steps, one per frame, and game state is checked across them and through a save game. Player
+data is checked in new engines too, and so are the player's settings; all these files are in a folder of their own,
 `.aegis/saved/aegis-test-flow/` in the samples, removed before and after. CTest runs the headless form (label `device`); the windowed
 form is the only check of surface, swapchain and present, so run it when those change. The commands
 above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and

@@ -32,6 +32,8 @@ constexpr std::string_view brokenSceneFile{ uiSceneFile };
 constexpr assets::AssetId unknownScene{ 0xF10F'0000'DEAD'0001 };
 // A slot no save game is in
 constexpr std::string_view missingSlot{ "aegis-test-flow-missing" };
+// The slot the flow saves its game in
+constexpr std::string_view saveSlot{ "aegis-test-flow-slot" };
 // The music that plays on across a scene change
 constexpr std::string_view musicFile{ "sounds/music_a.wav" };
 // The run ends by a quit long before these frames ran out
@@ -87,7 +89,18 @@ auto recordFile(std::string_view name = recordName) -> std::filesystem::path
     return flowSaves() / std::format("{}.json", name);
 }
 
-// Removes the player data's files, before the check and after it
+auto saveSlotFile() -> std::filesystem::path
+{
+    return flowSaves() / std::format("{}.save", saveSlot);
+}
+
+auto readText(const std::filesystem::path& file) -> std::string
+{
+    std::ifstream stream{ file, std::ios::binary };
+    return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+}
+
+// Removes the save game and the player data's files, before the check and after it
 struct SavesGuard
 {
     SavesGuard() { remove(); }
@@ -104,6 +117,7 @@ struct SavesGuard
         std::filesystem::remove(recordFile(), ignored);
         std::filesystem::remove(recordFile(oldRecordName), ignored);
         std::filesystem::remove(recordFile("PlayerSettings"), ignored);
+        std::filesystem::remove(saveSlotFile(), ignored);
         std::filesystem::remove(flowSaves(), ignored); // Only when nothing else is in it
     }
 };
@@ -111,9 +125,7 @@ struct SavesGuard
 // Whether the record's file holds 'best'
 auto recordFileHolds(std::int32_t best) -> bool
 {
-    std::ifstream stream{ recordFile(), std::ios::binary };
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    return text.contains(std::format("\"best\": {},", best));
+    return readText(recordFile()).contains(std::format("\"best\": {},", best));
 }
 
 auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
@@ -182,6 +194,7 @@ public:
         changeCreatedWorld();
         keepGameState();
         keepPlayerData();
+        saveGameState();
         keepPlayerSettings();
         keepMusic();
         failToLoad();
@@ -475,6 +488,55 @@ private:
         });
     }
 
+    // A save game brings back the game state with its asset, not the player data, and one that names a game state type this
+    // game doesn't have changes nothing. Expects the second scene and leaves it, and the player data as it was.
+    void saveGameState()
+    {
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            m_entities = frame.world.registry().entityCount();
+            script.gameState<FlowState>() = { .level = 7, .mesh = frame.assets.load<assets::StaticMesh>(m_mesh) };
+            script.playerData<FlowRecord>().best = 70;
+            script.saveGame(saveSlot);
+        });
+        step([this](FrameContext& frame) {
+            check(std::filesystem::exists(saveSlotFile()), "The save game a script asked for has no file");
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.gameState<FlowState>() = { .level = 8, .mesh = {} };
+            script.playerData<FlowRecord>().best = 50;
+            script.loadGame(saveSlot);
+        });
+        step([this](FrameContext& frame) {
+            checkEntities(frame.world, true, "The loaded save game");
+            const auto script = scriptContext(frame.engine, frame.world);
+            const auto& state = script.gameState<FlowState>();
+            check(state.level == 7, std::format("After loading a save game the game state holds {}, not the saved 7", state.level));
+            check(state.mesh.id() == m_mesh && state.mesh.slot(), "After loading a save game the game state doesn't have its mesh loaded");
+            check(script.playerData<FlowRecord>().best == 50, std::format("Loading a save game changed the player data to {}", script.playerData<FlowRecord>().best));
+        });
+        step([this](FrameContext& frame) {
+            const auto answers = frame.world.registry().events().read<scripting::SaveGameFinished>();
+            check(answers.size() == 1 && answers.front().load && answers.front().ok, "The loaded save game's world didn't get one SaveGameFinished with ok = true");
+
+            // As a build with another game state type wrote it
+            auto text = readText(saveSlotFile());
+            for (auto at = text.find("\"FlowState\""); at != std::string::npos; at = text.find("\"FlowState\"", at + 1))
+                text.replace(at, std::string_view{ "\"FlowState\"" }.size(), "\"FlowOther\"");
+            std::ofstream{ saveSlotFile(), std::ios::binary | std::ios::trunc } << text;
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.gameState<FlowState>().level = 9;
+            const auto loaded = frame.engine.loadGame(frame.world, saveSlot);
+            check(!loaded && describe(loaded.error()).contains("FlowOther"), "A save game with an unknown game state type didn't fail naming it");
+            check(script.gameState<FlowState>().level == 9 && frame.world.registry().entityCount() == m_entities,
+                "A save game with an unknown game state type touched the world or the game state");
+            script.loadScene(m_second); // A loaded world has no scene file
+        });
+        step([this](FrameContext& frame) {
+            checkEntities(frame.world, true, "The scene change after a loaded save game");
+            checkScene(frame.world, m_second, "The scene change after a loaded save game");
+        });
+    }
+
     // The player's settings are saved when asked, and applying them without a window changes nothing but the volumes,
     // which need none
     void keepPlayerSettings()
@@ -653,8 +715,7 @@ void checkNextRuns(std::vector<std::string>& errors)
     if (warnings.size() != 1 || !warnings.front().contains("line 3") || !warnings.front().contains(recordFile().string()))
         errors.push_back(std::format("broken text in the player data's file gave {} warnings, expected one naming the file and line 3{}{}",
             warnings.size(), warnings.empty() ? "" : ": ", warnings.empty() ? "" : warnings.front()));
-    std::ifstream stream{ recordFile(), std::ios::binary };
-    if (std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} } != broken)
+    if (readText(recordFile()) != broken)
         errors.push_back("starting with a file that doesn't read changed the file");
 }
 }
@@ -699,7 +760,7 @@ auto runFlow() -> int
     if (!run.errors.empty())
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
-                 "a created world changed its own, game state outlived scenes and worlds until the next play, player data "
+                 "a created world changed its own, game state outlived scenes and worlds until the next play and came back with a save game, player data "
                  "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
