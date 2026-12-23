@@ -23,6 +23,8 @@ auto registerControlsGallery(aegis::reflect::TypeRegistry& types) -> std::expect
 auto registerFirstPerson(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // first_person.cpp
 auto registerCheckpoint(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // checkpoint.cpp
 auto registerJumpPad(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;         // jump_pad.cpp
+auto registerMusicSwitch(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // music_switch.cpp
+auto registerSoundPad(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // sound_pad.cpp
 }
 
 namespace
@@ -111,7 +113,9 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerControlsGallery(types); })
         .and_then([&types] { return examples::registerFirstPerson(types); })
         .and_then([&types] { return examples::registerCheckpoint(types); })
-        .and_then([&types] { return examples::registerJumpPad(types); });
+        .and_then([&types] { return examples::registerJumpPad(types); })
+        .and_then([&types] { return examples::registerMusicSwitch(types); })
+        .and_then([&types] { return examples::registerSoundPad(types); });
 }
 }
 

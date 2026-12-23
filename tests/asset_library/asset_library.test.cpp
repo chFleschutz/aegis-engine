@@ -546,6 +546,34 @@ TEST_SUITE("AssetLibrary::load")
         CHECK(second.slot() == first.slot());
     }
 
+    TEST_CASE("an audio entry whose settings say streamed loads as its file's bytes")
+    {
+        auto store = std::make_unique<MemoryStore>();
+        const std::string audioType{ assets::typeOfImporter("audio") };
+        constexpr AssetId musicId{ 0x7001 };
+        constexpr AssetId junkId{ 0x7002 };
+        store->add({ .id = musicId, .path = "sounds/music.wav", .type = audioType, .settings = { .streamed = true } }, toneWav());
+        store->add({ .id = toneId, .path = "sounds/tone.wav", .type = audioType }, toneWav());
+        store->add({ .id = junkId, .path = "sounds/junk.wav", .type = audioType, .settings = { .streamed = true } }, "not audio");
+        auto library = AssetLibrary::create(std::move(store));
+        REQUIRE(library);
+
+        const auto music = library->loadAudioClip(musicId);
+        REQUIRE(music.state() == AssetState::Ready);
+        CHECK(music->encoded.size() == toneWav().size());
+        CHECK(music->samples.empty());
+        CHECK(music->frames == 4410);
+
+        const auto tone = library->loadAudioClip(toneId);
+        REQUIRE(tone.state() == AssetState::Ready);
+        CHECK(tone->encoded.empty());
+        CHECK(tone->samples.size() == 4410);
+
+        const auto junk = library->loadAudioClip(junkId);
+        CHECK(junk.state() == AssetState::Failed);
+        CHECK(junk.slot()->message.contains("junk.wav"));
+    }
+
     TEST_CASE("an unknown ID, another type's ID and a file that does not decode fail with no clip")
     {
         TempProject project;

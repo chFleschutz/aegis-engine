@@ -456,7 +456,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!saveGame)
         return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
 
-    m_worlds.reset(world);
+    resetKeepingMusic(world);
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
@@ -616,7 +616,14 @@ void Engine::resetWorld()
 {
     if (m_saveGames)
         m_saveGames->forget(world()); // A new scene: the requests of the old one's scripts go with it
-    m_worlds.reset(world());
+    resetKeepingMusic(world());
+}
+
+void Engine::resetKeepingMusic(world::World& world)
+{
+    auto music = audio::takeMusic(world.registry());
+    m_worlds.reset(world);
+    audio::giveMusic(world.registry(), std::move(music));
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
@@ -643,9 +650,8 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
-    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784); below its
-    // priority, so the frame's recording gets a core first while loads keep the others busy (#814)
-    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1, .lowerPriority = true } }
+    // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
+    m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
 {
 }
 
@@ -843,7 +849,15 @@ auto Engine::run() -> int
         if (!*rendered)
             continue; // Minimized
         if (timer)
-            timer->rendered(frames);
+        {
+            const FrameTimer::Counters counters{
+                .waitMs = m_gpu->renderer->waitMs(),
+                .uploadBytes = device.queuedUploadBytes(),
+                .jobTime = m_jobs.busyTime(),
+                .loading = m_assets->jobsInFlight(),
+            };
+            timer->rendered(frames, counters);
+        }
         ++frames;
     }
     if (timer)
@@ -923,6 +937,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     // static set.
     m_assets->update();
     takePublishedAssets();
+    mark(timer, FrameTimer::Mark::Assets);
     // Update: each world's systems run phase by phase, scripts first: they write the transforms, the others
     // derive from them (camera matrices included). In edit mode only the derived ones run.
     updateWorlds(begin);

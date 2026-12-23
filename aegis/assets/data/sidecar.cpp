@@ -20,6 +20,7 @@ struct SettingsFile
     double scale{ 1.0 };
     bool strictNames{ false };
     std::optional<bool> srgb;
+    std::optional<bool> streamed; // Written only when true
 };
 
 // A part's settings: only the ones that differ from the defaults.
@@ -30,6 +31,7 @@ struct PartSettingsFile
     std::optional<double> scale;
     std::optional<bool> strictNames;
     std::optional<bool> srgb;
+    std::optional<bool> streamed; // Written only when true
 };
 
 // A socket: offsets that are the identity are left out. Each is an array on one line, as in scene files (glaze's pretty
@@ -92,6 +94,7 @@ auto toSettings(const PartSettingsFile& file) -> ImportSettings
     settings.scale = file.scale.value_or(settings.scale);
     settings.strictNames = file.strictNames.value_or(settings.strictNames);
     settings.srgb = file.srgb;
+    settings.streamed = file.streamed.value_or(settings.streamed);
     return settings;
 }
 
@@ -156,6 +159,11 @@ auto toFile(const Socket& socket) -> SocketFile
     return file;
 }
 
+auto writtenStreamed(const ImportSettings& settings) -> std::optional<bool>
+{
+    return settings.streamed ? std::optional{ true } : std::nullopt;
+}
+
 auto toFile(const ImportSettings& settings) -> PartSettingsFile
 {
     const ImportSettings defaults;
@@ -169,6 +177,7 @@ auto toFile(const ImportSettings& settings) -> PartSettingsFile
     if (settings.strictNames != defaults.strictNames)
         file.strictNames = settings.strictNames;
     file.srgb = settings.srgb;
+    file.streamed = writtenStreamed(settings);
     return file;
 }
 }
@@ -178,14 +187,16 @@ template<>
 struct glz::meta<aegis::assets::SettingsFile>
 {
     using T = aegis::assets::SettingsFile;
-    static constexpr auto value = object("upAxis", &T::upAxis, "handedness", &T::handedness, "scale", &T::scale, "strictNames", &T::strictNames, "srgb", &T::srgb);
+    static constexpr auto value = object("upAxis", &T::upAxis, "handedness", &T::handedness, "scale", &T::scale, "strictNames", &T::strictNames, "srgb", &T::srgb,
+        "streamed", &T::streamed);
 };
 
 template<>
 struct glz::meta<aegis::assets::PartSettingsFile>
 {
     using T = aegis::assets::PartSettingsFile;
-    static constexpr auto value = object("upAxis", &T::upAxis, "handedness", &T::handedness, "scale", &T::scale, "strictNames", &T::strictNames, "srgb", &T::srgb);
+    static constexpr auto value = object("upAxis", &T::upAxis, "handedness", &T::handedness, "scale", &T::scale, "strictNames", &T::strictNames, "srgb", &T::srgb,
+        "streamed", &T::streamed);
 };
 
 template<>
@@ -262,7 +273,7 @@ auto parseSidecar(std::string_view json) -> std::expected<Sidecar, Error>
     sidecar.importer = std::move(file.importer);
     sidecar.importerVersion = file.importerVersion;
     sidecar.settings = ImportSettings{ std::move(file.settings.upAxis), std::move(file.settings.handedness), file.settings.scale,
-        file.settings.strictNames, file.settings.srgb };
+        file.settings.strictNames, file.settings.srgb, file.settings.streamed.value_or(false) };
     for (const auto& [key, entry] : file.subAssets)
     {
         const auto* object = std::get_if<PartFile>(&entry);
@@ -300,7 +311,8 @@ auto writeSidecar(const Sidecar& sidecar) -> std::string
         .id = sidecar.id.toString(),
         .importer = sidecar.importer,
         .importerVersion = sidecar.importerVersion,
-        .settings = { sidecar.settings.upAxis, sidecar.settings.handedness, sidecar.settings.scale, sidecar.settings.strictNames, sidecar.settings.srgb },
+        .settings = { sidecar.settings.upAxis, sidecar.settings.handedness, sidecar.settings.scale, sidecar.settings.strictNames, sidecar.settings.srgb,
+            writtenStreamed(sidecar.settings) },
     };
     for (const auto& [key, id] : sidecar.subAssets)
     {

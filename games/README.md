@@ -11,7 +11,10 @@ lists its options):
   variant are compared with reference images (`tests/README.md`, "Reference images").
 - `Examples`: its project is the samples submodule (`games/examples/project/`), and its examples are
   that project's scene files, picked with `--scene <path>` relative to its `content/` (default
-  `scenes/simple.scene`, the simplest).
+  `scenes/simple.scene`, the simplest). `scenes/audio.scene` shows how a game mixes its sounds
+  ([`docs/audio.md`](../docs/audio.md)): a hum that fades in, music that outlasts a quick load, and shots
+  that vary. `M` cross-fades to the other track, `F` fires a shot, `Escape` pauses (the music plays on),
+  `F5` saves and `F9` loads.
 
 ```
 cmake --build --preset windows-clang-debug --target Examples
