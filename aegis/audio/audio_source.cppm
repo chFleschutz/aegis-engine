@@ -27,7 +27,8 @@ export namespace aegis::audio
 struct AudioSource
 {
     assets::AssetRef<assets::AudioClip> clip;
-    /// @brief The bus whose volume scales it. Read when it starts: a change while it plays counts from its next play.
+    /// @brief The bus whose volume scales it, and which says whether a paused game pauses it (AudioSystem). Read when
+    ///        it starts: a change while it plays counts from its next play.
     Bus bus{ Bus::Effects };
     float volume{ 1.0f };
     /// @brief Playback speed: 2 is an octave up and twice as fast.
