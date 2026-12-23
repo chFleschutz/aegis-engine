@@ -109,6 +109,35 @@ TEST_SUITE("assets::Sidecar")
         CHECK(text.contains(std::format(R"("Texture/plain": "{}")", sidecar.subAssets.at("Texture/plain").toString())));
     }
 
+    TEST_CASE("a streamed clip's sidecar keeps the setting, and one that is not streamed writes nothing of it")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId{ 1 };
+        sidecar.importer = "audio";
+        CHECK_FALSE(aegis::assets::writeSidecar(sidecar).contains("streamed"));
+
+        sidecar.settings.streamed = true;
+        const auto text = aegis::assets::writeSidecar(sidecar);
+        CHECK(text.contains(R"("streamed": true)"));
+        const auto parsed = aegis::assets::parseSidecar(text);
+        REQUIRE(parsed);
+        CHECK(*parsed == sidecar);
+    }
+
+    TEST_CASE("a part's streamed setting round-trips and is written only when true")
+    {
+        Sidecar sidecar;
+        sidecar.id = AssetId{ 1 };
+        sidecar.subAssets.emplace("Texture/a", AssetId{ 2 });
+        sidecar.partSettings["Texture/a"].srgb = true;
+        CHECK_FALSE(aegis::assets::writeSidecar(sidecar).contains("streamed"));
+
+        sidecar.partSettings["Texture/a"].streamed = true;
+        const auto parsed = aegis::assets::parseSidecar(aegis::assets::writeSidecar(sidecar));
+        REQUIRE(parsed);
+        CHECK(*parsed == sidecar);
+    }
+
     TEST_CASE("a part entry writes only the settings that differ from the defaults")
     {
         Sidecar sidecar;

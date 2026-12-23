@@ -249,6 +249,14 @@ TEST_SUITE("assets::importCacheKey")
         CHECK(changed([](auto& d) { d.files.emplace_back(std::nullopt); }));
     }
 
+    TEST_CASE("the streamed setting leaves the key as it is")
+    {
+        const std::array bytes{ std::byte{ 1 }, std::byte{ 2 } };
+        auto streamed = keyDesc(bytes);
+        streamed.settings.streamed = true;
+        CHECK(assets::importCacheKey(streamed) == assets::importCacheKey(keyDesc(bytes)));
+    }
+
     TEST_CASE("a missing dependency differs from an empty one")
     {
         const std::array bytes{ std::byte{ 1 } };

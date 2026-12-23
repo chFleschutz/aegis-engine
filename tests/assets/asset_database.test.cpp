@@ -354,13 +354,17 @@ TEST_SUITE("assets::AssetDatabase")
         auto sidecar = sidecarOf(AssetId{ 1 }, { { "Material/Mat", AssetId{ 2 } } });
         sidecar.settings.srgb = false;
         root.writeSidecarFor("normal.png", sidecar);
+        auto music = sidecarOf(AssetId{ 3 }, {}, "audio");
+        music.settings.streamed = true;
+        root.writeSidecarFor("music.ogg", music);
         const auto indexFile = root.path / ".aegis" / "index";
-        for (const auto expectedReads : { 1u, 0u })
+        for (const auto expectedReads : { 2u, 0u })
         {
             const auto database = AssetDatabase::scan({ .roots = { { root.path } }, .indexFile = indexFile });
             REQUIRE(database);
             CHECK(database->filesRead() == expectedReads);
             CHECK(database->find(AssetId{ 1 })->settings.srgb == false);
+            CHECK(database->find(AssetId{ 3 })->settings.streamed);
             CHECK(database->find(AssetId{ 2 })->settings == ImportSettings{});
         }
     }
@@ -378,9 +382,9 @@ TEST_SUITE("assets::AssetDatabase")
             std::ifstream in{ indexFile, std::ios::binary };
             index.assign(std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{});
         }
-        const auto version = index.find("\"version\": 3");
+        const auto version = index.find("\"version\": 4");
         REQUIRE(version != std::string::npos);
-        index.replace(version, 12, "\"version\": 2");
+        index.replace(version, 12, "\"version\": 3");
         root.write(".aegis/index", index);
 
         const auto database = AssetDatabase::scan({ .roots = { { root.path } }, .indexFile = indexFile });
