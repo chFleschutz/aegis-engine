@@ -705,6 +705,11 @@ void Engine::setTitle(std::string_view title)
         m_platform->window->setTitle(title);
 }
 
+void Engine::setPresentMode(rhi::PresentMode mode)
+{
+    m_gpu->renderer->setPresentMode(mode);
+}
+
 void Engine::restoreCursor()
 {
     if (m_platform->input)
@@ -1308,6 +1313,7 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         .device = *created->device,
         .window = window,
         .offscreen = { .extent = { desc.width, desc.height } },
+        .presentMode = desc.presentMode,
     });
     if (!renderer)
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to create the renderer: {}", renderer::describe(renderer.error()))) };

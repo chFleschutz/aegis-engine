@@ -2,6 +2,7 @@
 
 import std;
 import aegis.engine;
+import aegis.rhi;
 
 namespace
 {
@@ -79,8 +80,26 @@ TEST_SUITE("engine::parseArgs")
         CHECK(parse({})->frameTimes.empty());
     }
 
+    TEST_CASE("reads the present mode, mailbox without one")
+    {
+        using aegis::rhi::PresentMode;
+        CHECK(parse({})->presentMode == PresentMode::Mailbox);
+        for (const auto& [name, mode] : { std::pair{ "mailbox", PresentMode::Mailbox }, std::pair{ "fifo", PresentMode::Fifo }, std::pair{ "immediate", PresentMode::Immediate } })
+        {
+            const auto desc = parse({ "--present-mode", name });
+            REQUIRE(desc.has_value());
+            CHECK(desc->presentMode == mode);
+            CHECK(desc->shellOptions.empty());
+        }
+        const auto unknown = parse({ "--present-mode", "vsync" });
+        REQUIRE_FALSE(unknown.has_value());
+        CHECK(unknown.error().code == aegis::EngineErrorCode::InvalidArguments);
+        CHECK(unknown.error().message.contains("'vsync'"));
+    }
+
     TEST_CASE("rejects an engine option without its value")
     {
+        CHECK_FALSE(parse({ "--present-mode" }).has_value());
         CHECK_FALSE(parse({ "--scene" }).has_value());
         CHECK_FALSE(parse({ "--frames" }).has_value());
         const auto frameTimes = parse({ "--frame-times" });

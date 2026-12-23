@@ -52,6 +52,8 @@ struct AppDesc
     std::uint32_t height{ 1080 };
     /// @brief No window, input or UI: frames render to an offscreen target and the run ends by itself.
     bool headless{ false };
+    /// @brief How the window shows the frames; a surface without the mode gets Fifo. Headless, nothing.
+    rhi::PresentMode presentMode{ rhi::PresentMode::Mailbox };
     /// @brief Frames to render before run() returns; 0 runs until the window is closed (headless: 600).
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
@@ -119,7 +121,7 @@ inline constexpr int exitFailure{ 1 };
 inline constexpr int exitUsage{ 2 };
 
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
-///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
+///        --present-mode <mailbox|fifo|immediate>, --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
 ///        without --frames stops after 600 frames, and waits for its startup assets (AppDesc::waitForStartupAssets).
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
@@ -736,6 +738,9 @@ public:
 
     /// @brief Sets the window's title; headless, nothing.
     void setTitle(std::string_view title);
+
+    /// @brief Asks for another present mode (AppDesc::presentMode), from the next frame on; headless, nothing.
+    void setPresentMode(rhi::PresentMode mode);
 
     /// @brief Shows the cursor over the window again (platform::CursorMode::Normal) after a game hid or disabled it;
     ///        headless, nothing.

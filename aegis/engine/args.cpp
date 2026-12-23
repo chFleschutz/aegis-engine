@@ -18,6 +18,7 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
     OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
     OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
+    OptionHelp{ "--present-mode <mode>", "How the window shows the frames: mailbox (the newest at each refresh, the\ndefault), fifo (vsync) or immediate (at once, may tear). A display\nwithout the mode gets fifo." },
     OptionHelp{ "--scene <path>", "The scene file to start with, by its path in the project's content/\nfolder. Defaults to the game's own." },
 };
 
@@ -29,6 +30,17 @@ auto parseCount(std::string_view option, std::string_view value) -> std::expecte
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a positive integer, got '{}'", option, value)) };
     return count;
 }
+
+auto parsePresentMode(std::string_view value) -> std::expected<rhi::PresentMode, EngineError>
+{
+    if (value == "mailbox")
+        return rhi::PresentMode::Mailbox;
+    if (value == "fifo")
+        return rhi::PresentMode::Fifo;
+    if (value == "immediate")
+        return rhi::PresentMode::Immediate;
+    return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--present-mode needs mailbox, fifo or immediate, got '{}'", value)) };
+}
 }
 
 auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>
@@ -39,7 +51,8 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
         const std::string_view arg{ args[i] };
         const auto hasValue = i + 1 < args.size();
         const auto takesValue = arg == "--screenshot" || arg == "--frame-times" || arg == "--project" || arg == "--scene" ||
-                                arg == "--dump-asset" || arg == "--frames" || arg == "--width" || arg == "--height";
+                                arg == "--dump-asset" || arg == "--frames" || arg == "--width" || arg == "--height" ||
+                                arg == "--present-mode";
         if (takesValue && !hasValue)
             return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a value", arg)) };
 
@@ -70,6 +83,13 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
         else if (arg == "--dump-asset")
         {
             desc.dumpAsset = args[++i];
+        }
+        else if (arg == "--present-mode")
+        {
+            const auto mode = parsePresentMode(args[++i]);
+            if (!mode)
+                return std::unexpected{ mode.error() };
+            desc.presentMode = *mode;
         }
         else if (arg == "--frames" || arg == "--width" || arg == "--height")
         {
