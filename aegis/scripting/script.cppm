@@ -31,7 +31,7 @@ public:
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
 ///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state
-///        and player data, changing the scene and ending the game
+///        and player data, applying the player's settings, changing the scene and ending the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -198,6 +198,14 @@ public:
 
     /// @brief savePlayerData() for the type described by 'type'
     auto savePlayerData(const reflect::TypeInfo& type) const -> void;
+
+    /// @brief Applies the player's settings (the engine's player data PlayerSettings, aegis.game), as they are then, at the
+    ///        frame's next safe point: the window's mode, the present mode and the frame limit. An options menu changes
+    ///        `playerData<PlayerSettings>()`, applies, and saves with `savePlayerData<PlayerSettings>()`, which applying
+    ///        doesn't do. A scene change or load asked for in the same frame doesn't drop it.
+    /// @note Does nothing in the editor and in a headless run, whose window and timing are not the player's; and nothing,
+    ///       with a warning, in a world without PlayerSettingsRequests in its registry's context.
+    auto applyPlayerSettings() const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>

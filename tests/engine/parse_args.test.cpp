@@ -80,10 +80,10 @@ TEST_SUITE("engine::parseArgs")
         CHECK(parse({})->frameTimes.empty());
     }
 
-    TEST_CASE("reads the present mode, mailbox without one")
+    TEST_CASE("reads the present mode, and tells that none was given")
     {
         using aegis::rhi::PresentMode;
-        CHECK(parse({})->presentMode == PresentMode::Mailbox);
+        CHECK_FALSE(parse({})->presentMode.has_value());
         for (const auto& [name, mode] : { std::pair{ "mailbox", PresentMode::Mailbox }, std::pair{ "fifo", PresentMode::Fifo }, std::pair{ "immediate", PresentMode::Immediate } })
         {
             const auto desc = parse({ "--present-mode", name });
@@ -97,9 +97,9 @@ TEST_SUITE("engine::parseArgs")
         CHECK(unknown.error().message.contains("'vsync'"));
     }
 
-    TEST_CASE("reads the frame limit, none without one")
+    TEST_CASE("reads the frame limit, and tells 0 from none given")
     {
-        CHECK(parse({})->frameLimit == 0);
+        CHECK_FALSE(parse({})->frameLimit.has_value());
         const auto limited = parse({ "--frame-limit", "30" });
         REQUIRE(limited.has_value());
         CHECK(limited->frameLimit == 30);

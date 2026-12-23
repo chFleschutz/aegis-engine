@@ -491,10 +491,11 @@ save games live and how a game asks for one is the engine's (#719).
 }
 ```
 
-What a game keeps between its runs (a best time, the player's settings): one file per type registered
-with `scripting::registerPlayerData`, `<type>.json` beside the save games. `serialize::writePlayerData`
-and `readPlayerData` turn one object into this file and back; the engine reads the files when a run or
-a play in the editor starts and writes one when a script asks (`ScriptContext::savePlayerData`).
+What a game keeps between its runs (a best time, the player's settings, which the engine registers
+itself as `PlayerSettings`): one file per type registered with `scripting::registerPlayerData`,
+`<type>.json` beside the save games. `serialize::writePlayerData` and `readPlayerData` turn one object
+into this file and back; the engine reads the files when a run or a play in the editor starts and
+writes one when a script asks (`ScriptContext::savePlayerData`).
 - **Written like a component in a save game,** state fields included, with its own type and layout
   version (`playerDataVersion`) and the one type in the types table. The ID is zero.
 - **Lenient, so a player keeps their file across versions of the game:** a field the file lacks keeps

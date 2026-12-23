@@ -18,6 +18,7 @@ target_sources(
                 scripting.cppm
                 game_state.cppm
                 player_data.cppm
+                player_settings.cppm
                 save_games.cppm
                 scene_changes.cppm
                 script.cppm

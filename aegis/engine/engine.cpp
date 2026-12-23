@@ -214,6 +214,7 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
         .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
         .and_then([&types] { return ui::registerControls(types); })
         .and_then([&types] { return registerUiCanvas(types); })
+        .and_then([&types] { return registerPlayerSettings(types); })
         .and_then([&types] { return types.validate(); });
 }
 
@@ -370,6 +371,22 @@ auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) 
         return std::chrono::nanoseconds::zero();
     const auto interval = std::chrono::nanoseconds{ std::chrono::seconds{ 1 } } / frameLimit;
     return std::max(interval - elapsed, std::chrono::nanoseconds::zero());
+}
+
+auto displaySettings(const PlayerSettings& settings) -> DisplaySettings
+{
+    return {
+        .windowMode = settings.fullscreen ? platform::WindowMode::Fullscreen : platform::WindowMode::Windowed,
+        .presentMode = settings.vsync ? rhi::PresentMode::Fifo : rhi::PresentMode::Immediate,
+        .frameLimit = settings.frameLimit,
+    };
+}
+
+auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings
+{
+    display.presentMode = desc.presentMode.value_or(display.presentMode);
+    display.frameLimit = desc.frameLimit.value_or(display.frameLimit);
+    return display;
 }
 
 auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>
@@ -719,6 +736,31 @@ void Engine::setPresentMode(rhi::PresentMode mode)
     m_gpu->renderer->setPresentMode(mode);
 }
 
+auto Engine::windowMode() const -> platform::WindowMode
+{
+    return m_platform->window ? m_platform->window->mode() : platform::WindowMode::Windowed;
+}
+
+void Engine::switchWindowMode()
+{
+    const auto asked = std::exchange(m_askedWindowMode, std::nullopt);
+    if (asked && m_platform->window)
+        m_platform->window->setMode(*asked);
+}
+
+void Engine::applyPlayerSettings()
+{
+    if (appliesPlayerSettings())
+        applyDisplay(displaySettings(*gameState().getPlayerData<PlayerSettings>()));
+}
+
+void Engine::applyDisplay(const DisplaySettings& display)
+{
+    setWindowMode(display.windowMode);
+    setPresentMode(display.presentMode);
+    setFrameLimit(display.frameLimit);
+}
+
 void Engine::restoreCursor()
 {
     if (m_platform->input)
@@ -817,6 +859,7 @@ void Engine::setUpWorld(world::World& world)
         world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
     world.registry().setContext<scripting::PlayerDataSaves>(m_playerDataSaves);
+    world.registry().setContext<scripting::PlayerSettingsRequests>(m_playerSettingsRequests);
     if (m_gameState) // None yet for the main world, which start() gives it
         world.registry().setContext<scripting::GameState>(*m_gameState);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
@@ -867,7 +910,7 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
     m_frameLimiter{ std::make_unique<FrameLimiter>() },
-    m_frameLimit{ desc.frameLimit },
+    m_frameLimit{ desc.frameLimit.value_or(0) },
     // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
     m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
 {
@@ -970,6 +1013,7 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
 {
     assert(!m_started && "Engine::start: runs once, before run()");
     m_started = true;
+    m_appliesPlayerSettings = start.playerSettings;
     const auto* game = start.game;
     // Each step's error keeps its code; what failed goes before its message
     const auto failed = [](std::string_view what, EngineError error) {
@@ -994,6 +1038,12 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     {
         if (auto started = game->onStartup(*this); !started)
             return failed(std::format("{} failed to start", game->name), std::move(started.error()));
+    }
+    // After the game's onStartup, which may set a first run's settings
+    if (appliesPlayerSettings())
+    {
+        applyDisplay(withCommandLine(displaySettings(*gameState().getPlayerData<PlayerSettings>()), m_desc));
+        switchWindowMode(); // Before the scene loads; the first frame resizes the renderer
     }
     if (auto loaded = loadStartupScene(start.scene, game); !loaded)
         return loaded;
@@ -1140,6 +1190,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
             resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
             return false;
         }
+        switchWindowMode();
         if (window->wasResized() || renderer.needsResize())
         {
             if (auto resized = resize(); !resized)
@@ -1338,7 +1389,7 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         .device = *created->device,
         .window = window,
         .offscreen = { .extent = { desc.width, desc.height } },
-        .presentMode = desc.presentMode,
+        .presentMode = desc.presentMode.value_or(rhi::PresentMode::Mailbox),
     });
     if (!renderer)
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to create the renderer: {}", renderer::describe(renderer.error()))) };
@@ -1475,6 +1526,8 @@ void Engine::runShell(float deltaSeconds)
     };
     // First, so the data is in its file whatever the quits, scene changes and loads end
     runPlayerDataSaves();
+    if (m_playerSettingsRequests.take())
+        applyPlayerSettings();
     // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
     const auto quitting = runQuitRequests(frame);
     runSceneRequests(quitting);

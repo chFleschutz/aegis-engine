@@ -22,6 +22,7 @@ export import aegis.scripting;
 export import aegis.ui;
 export import aegis.world;
 
+export import :player_settings;
 export import :ui_canvas;
 
 export namespace aegis
