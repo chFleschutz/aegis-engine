@@ -134,6 +134,17 @@ TEST_SUITE("particles::Simulation")
         }
     }
 
+    TEST_CASE("fills the budget at an infinite rate and recovers from it")
+    {
+        ParticleEmitter emitter{ .rate = std::numeric_limits<float>::infinity(), .maxParticles = 20, .lifetime = 0.5f };
+        Simulation simulation{ 1 };
+        simulation.step(emitter, origin, 0.1f);
+        CHECK(simulation.particles().size() == 20);
+        emitter.rate = 10.0f;
+        steps(simulation, emitter, 20, 0.1f);
+        CHECK(simulation.particles().size() == 5);
+    }
+
     TEST_CASE("lets the live particles live on under a lowered budget")
     {
         ParticleEmitter emitter{ .rate = 100.0f, .maxParticles = 20, .lifetime = 10.0f };

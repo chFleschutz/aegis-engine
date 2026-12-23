@@ -114,7 +114,8 @@ auto Simulation::step(const ParticleEmitter& emitter, const EmitterPose& pose, f
     if (!(emitter.rate > 0.0f))
         return;
 
-    const double rate = emitter.rate;
+    // Finite, or the phase would become NaN and stay it
+    const double rate = math::min(emitter.rate, std::numeric_limits<float>::max());
     const double progress = m_phase + rate * emitSeconds;
     const double due = std::floor(progress);
     m_phase = progress - due;
