@@ -263,6 +263,7 @@ public:
 
     // checks/window.cpp
     auto verifyWindow() -> std::expected<void, std::string>;
+    auto verifyOpensFullscreen() -> std::expected<void, std::string>;
 
     // checks/assets.cpp
     auto verifyAssets() -> std::expected<void, std::string>;
@@ -337,6 +338,10 @@ private:
         return {};
     }
 
+    // checks/window.cpp
+    auto switchesMode() const -> bool; // Whether run() switches the window to fullscreen and back
+    auto stepMode(std::uint32_t frame) -> std::expected<void, std::string>;
+
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
     auto verifyOverflowUpload() -> std::expected<void, std::string>;
@@ -365,6 +370,10 @@ private:
     std::uint32_t m_timedFrames{ 0 };
     std::uint32_t m_frameTimeErrors{ 0 };
     double m_frameTimeTotalMs{ 0.0 };
+
+    std::pair<std::uint32_t, std::uint32_t> m_windowedExtent; // Before stepMode's switch to fullscreen
+    std::pair<int, int> m_windowedPlace;
+    bool m_modeVerified{ false }; // stepMode saw the window back at both
 };
 }
 

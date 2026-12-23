@@ -67,6 +67,30 @@ private:
     std::size_t m_count{ 0 };
 };
 
+/// @brief The rectangle of a window or a monitor on the desktop, in screen coordinates.
+struct ScreenRect
+{
+    int x{ 0 };
+    int y{ 0 };
+    int width{ 0 };
+    int height{ 0 };
+};
+
+/// @brief The index in 'monitors' (not empty) of the monitor that holds the centre of 'window', or of the nearest one
+///        when the centre is off every monitor.
+[[nodiscard]] inline auto monitorOf(const ScreenRect& window, std::span<const ScreenRect> monitors) -> std::size_t
+{
+    // From the centre to the nearest pixel of a span, squared: 0 inside it. The end belongs to the next monitor.
+    const auto distance = [](int center, int begin, int size) {
+        const auto off = static_cast<std::int64_t>(center) - std::clamp(center, begin, begin + std::max(size, 1) - 1);
+        return off * off;
+    };
+    const auto nearest = std::ranges::min_element(monitors, {}, [&](const ScreenRect& monitor) {
+        return distance(window.x + window.width / 2, monitor.x, monitor.width) + distance(window.y + window.height / 2, monitor.y, monitor.height);
+    });
+    return static_cast<std::size_t>(nearest - monitors.begin());
+}
+
 /// @brief The error for a failed glfwInit; 'reason' is GLFW's last error text, possibly empty.
 [[nodiscard]] inline auto initError(std::string_view reason) -> Error
 {
