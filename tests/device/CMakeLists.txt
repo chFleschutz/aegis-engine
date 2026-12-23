@@ -22,6 +22,7 @@ target_sources(
         checks/memory.cpp
         checks/meshlets.cpp
         checks/motion_vectors.cpp
+        checks/movement.cpp
         checks/offscreen.cpp
         checks/rhi.cpp
         checks/scene.cpp
@@ -43,7 +44,7 @@ target_link_libraries(
         aegis-engine # --scene runs through the app
         aegis-math
         aegis-paths
-        aegis-physics # --gameplay reads the scene's rigid bodies
+        aegis-physics # --gameplay and --movement read the scene's bodies and characters
         aegis-platform
         aegis-reflect
         aegis-render-bridge
@@ -62,7 +63,7 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --gameplay and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
+# --gameplay, --movement and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

@@ -9,6 +9,7 @@ import aegis.platform;
 import aegis.project_file;
 import aegis.renderer;
 import aegis.rhi;
+import aegis.world;
 
 auto loadSPIRV(const std::filesystem::path& path) -> std::expected<SpirvBuffer, std::string>
 {
@@ -41,6 +42,16 @@ auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, En
     desc.projectFile = std::move(*file);
     desc.assetStore = [](const AssetLibrary::Sources& sources) { return openProjectStore(sources, &assets::importer()); };
     return Engine::create(desc);
+}
+
+auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
+{
+    for (auto&& [entity, entityName] : registry.view<Name>().each())
+    {
+        if (entityName.name == name)
+            return world::Entity{ entity };
+    }
+    return {};
 }
 
 auto Harness::create(const Options& options) -> std::expected<Harness, std::string>
