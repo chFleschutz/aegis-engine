@@ -325,8 +325,12 @@ _Avoid_: action map, input settings
 ### Audio
 
 **AudioClip**:
-A sound decoded into memory, `assets::AudioClip`: an asset from a `.wav` or `.ogg` file.
+A sound in memory, `assets::AudioClip`: an asset from a `.wav` or `.ogg` file. It holds decoded samples, or the file's bytes if it is a streamed clip.
 _Avoid_: sound file, sample
+
+**Streamed clip**:
+An `AudioClip` that keeps its file's bytes in memory and is decoded as it plays, by each of its sounds for itself: for music and other long tracks. Its file's sidecar says `"streamed": true`. Nothing is read from disk while it plays.
+_Avoid_: streaming audio, music clip
 
 **AudioSource**:
 The component that plays an `AudioClip` from its entity's position, started on begin or by `audio::play`.

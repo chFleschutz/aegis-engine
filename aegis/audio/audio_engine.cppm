@@ -106,9 +106,10 @@ public:
     [[nodiscard]] auto hasDevice() const noexcept -> bool;
 
     /// @brief Starts 'clip' from its beginning, or with 'paused' holds it there until resume. The sound keeps the clip
-    ///        alive while it plays.
-    /// @return ErrorCode::NotLoaded for a null or empty clip, ErrorCode::PlayFailed if miniaudio cannot create the
-    ///         sound.
+    ///        alive while it plays. A streamed clip is decoded where the mix is made (with a device, on its thread), by each
+    ///        of its sounds for itself: that suits a music track or two, not many short effects at once.
+    /// @return ErrorCode::NotLoaded for a null or empty clip, ErrorCode::PlayFailed if miniaudio cannot read a streamed
+    ///         clip's bytes or create the sound.
     [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc, bool paused = false)
         -> std::expected<SoundId, Error>;
 

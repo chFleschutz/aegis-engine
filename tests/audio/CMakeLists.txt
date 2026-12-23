@@ -11,7 +11,7 @@ aegis_add_test(
         aegis-world
 )
 
-# decoder.test.cpp decodes the tones in data/ (made for these tests: a 440 Hz sine, mono WAV and stereo Ogg Vorbis).
+# decoder.test.cpp decodes, and audio_engine.test.cpp plays, the tones in data/ (made for these tests: a 440 Hz sine, mono WAV and stereo Ogg Vorbis).
 target_compile_definitions(
     aegis-tests-audio
     PRIVATE AEGIS_TEST_AUDIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"

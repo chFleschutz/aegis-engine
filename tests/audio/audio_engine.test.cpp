@@ -20,6 +20,45 @@ auto makeClip(float seconds) -> std::shared_ptr<aegis::assets::AudioClip>
     return clip;
 }
 
+// The clip of a test tone, decoded or streamed, without the last 'cut' bytes of its file.
+auto toneClip(std::string_view name, bool streamed, std::size_t cut = 0) -> std::shared_ptr<aegis::assets::AudioClip>
+{
+    std::ifstream file{ std::filesystem::path{ AEGIS_TEST_AUDIO_DIR } / name, std::ios::binary };
+    REQUIRE(file);
+    const std::string text{ std::istreambuf_iterator<char>{ file }, {} };
+    const auto bytes = std::as_bytes(std::span{ text }).first(text.size() - cut);
+    auto clip = streamed ? aegis::audio::openClip({ bytes.begin(), bytes.end() }, name) : aegis::audio::decodeClip(bytes, name);
+    REQUIRE(clip);
+    return std::make_shared<aegis::assets::AudioClip>(std::move(*clip));
+}
+
+// makeClip's clip as a streamed one: a WAV file of the same samples.
+auto makeStreamedClip(float seconds) -> std::shared_ptr<aegis::assets::AudioClip>
+{
+    const auto clip = makeClip(seconds);
+    std::vector<std::byte> bytes;
+    const auto text = [&bytes](std::string_view value) { bytes.append_range(std::as_bytes(std::span{ value })); };
+    const auto number = [&bytes](auto value) { bytes.append_range(std::as_bytes(std::span{ &value, 1 })); };
+    const auto dataSize = static_cast<std::uint32_t>(clip->samples.size() * sizeof(float));
+    text("RIFF");
+    number(std::uint32_t{ 36 } + dataSize);
+    text("WAVEfmt ");
+    number(std::uint32_t{ 16 });
+    number(std::uint16_t{ 3 }); // Float samples
+    number(std::uint16_t{ 1 }); // Mono
+    number(std::uint32_t{ 48000 });
+    number(std::uint32_t{ 48000 * sizeof(float) });
+    number(std::uint16_t{ sizeof(float) });
+    number(std::uint16_t{ 32 });
+    text("data");
+    number(dataSize);
+    bytes.append_range(std::as_bytes(std::span{ clip->samples }));
+    auto streamed = aegis::audio::openClip(std::move(bytes), "constant.wav");
+    REQUIRE(streamed);
+    REQUIRE(streamed->frames == clip->frames);
+    return std::make_shared<aegis::assets::AudioClip>(std::move(*streamed));
+}
+
 // An engine without a device: sounds advance only by AudioEngine::advance.
 auto makeEngine(std::uint32_t seed = 1) -> std::unique_ptr<AudioEngine>
 {
@@ -576,11 +615,118 @@ TEST_SUITE("audio::AudioEngine")
         }
     }
 
+    TEST_CASE("a streamed clip plays for its own length and is kept while it does")
+    {
+        for (const auto& [name, seconds] : { std::pair{ "tone_mono.wav", 0.2f }, std::pair{ "tone_stereo.ogg", 0.5f } })
+        {
+            CAPTURE(name);
+            const auto engine = makeEngine();
+            auto clip = toneClip(name, true);
+            const std::weak_ptr<const aegis::assets::AudioClip> kept{ clip };
+            const auto sound = engine->play(std::move(clip), {});
+            REQUIRE(sound);
+            engine->advance(seconds - 0.02f);
+            CHECK(engine->isPlaying(*sound));
+            CHECK_FALSE(kept.expired());
+            engine->advance(0.04f);
+            CHECK_FALSE(engine->isPlaying(*sound));
+            CHECK(kept.expired());
+        }
+    }
+
+    TEST_CASE("a streamed clip is as loud as the decoded one in every frame, however it plays")
+    {
+        const std::array descs{
+            aegis::audio::SoundDesc{},
+            aegis::audio::SoundDesc{ .volume = 0.5f, .loop = true },
+            aegis::audio::SoundDesc{ .pitch = 1.5f, .loop = true },
+            aegis::audio::SoundDesc{ .pitch = 0.7f, .spatial = true, .position = { 3.0f, 0.0f, 0.0f } },
+            aegis::audio::SoundDesc{ .fadeInSeconds = 0.3f, .loop = true },
+        };
+        for (const std::string_view name : { "tone_mono.wav", "tone_stereo.ogg" })
+        {
+            for (std::size_t i = 0; i < descs.size(); ++i)
+            {
+                CAPTURE(name);
+                CAPTURE(i);
+                // Plays, is set to another volume, pauses, resumes and fades out
+                const auto peaks = [&](bool streamed) {
+                    const auto engine = makeEngine();
+                    const auto sound = engine->play(toneClip(name, streamed), descs[i]);
+                    REQUIRE(sound);
+                    auto all = framePeaks(*engine, 8);
+                    auto louder = descs[i];
+                    louder.volume *= 1.5f;
+                    engine->set(*sound, louder);
+                    all.append_range(framePeaks(*engine, 2));
+                    engine->pause(*sound);
+                    all.append_range(framePeaks(*engine, 5));
+                    engine->resume(*sound);
+                    all.append_range(framePeaks(*engine, 40));
+                    engine->stop(*sound, 0.2f);
+                    all.append_range(framePeaks(*engine, 20));
+                    CHECK_FALSE(engine->isPlaying(*sound));
+                    return all;
+                };
+                const auto streamed = peaks(true);
+                CHECK(std::ranges::max(streamed) > 0.05f);
+                CHECK(streamed == peaks(false));
+            }
+        }
+    }
+
+    TEST_CASE("a streamed clip loops even if its file doesn't tell its length")
+    {
+        const auto peaks = [](bool streamed) {
+            const auto engine = makeEngine();
+            // Cut inside its last page, where a Vorbis file says how long it is
+            const auto sound = engine->play(toneClip("tone_stereo.ogg", streamed, 500), { .loop = true });
+            REQUIRE(sound);
+            auto all = framePeaks(*engine, 120);
+            CHECK(engine->isPlaying(*sound));
+            return all;
+        };
+        const auto streamed = peaks(true);
+        CHECK(streamed.back() > 0.05f);
+        CHECK(streamed == peaks(false));
+    }
+
+    TEST_CASE("two sounds of one streamed clip play independently")
+    {
+        const auto engine = makeEngine();
+        const auto clip = makeStreamedClip(1.0f);
+        const auto first = engine->play(clip, {});
+        REQUIRE(first);
+        CHECK(peakAfter(*engine, 0.5f) == doctest::Approx(0.25f).epsilon(0.005));
+        const auto second = engine->play(clip, {});
+        REQUIRE(second);
+        CHECK(peakAfter(*engine, 0.4f) == doctest::Approx(0.5f).epsilon(0.005));
+        CHECK(peakAfter(*engine, 0.2f) == doctest::Approx(0.25f).epsilon(0.005));
+        CHECK_FALSE(engine->isPlaying(*first));
+        CHECK(engine->isPlaying(*second));
+        CHECK(peakAfter(*engine, 0.5f) == 0.0f);
+        CHECK_FALSE(engine->isPlaying(*second));
+    }
+
+    TEST_CASE("a streamed clip whose bytes are no audio file is an error")
+    {
+        const auto engine = makeEngine();
+        const auto clip = makeStreamedClip(0.1f);
+        clip->encoded.assign(64, std::byte{ 1 });
+        const auto sound = engine->play(clip, {});
+        REQUIRE_FALSE(sound);
+        CHECK(sound.error().code == aegis::audio::ErrorCode::PlayFailed);
+        CHECK(engine->stats().started == 0);
+    }
+
     TEST_CASE("an empty clip is not played")
     {
         const auto engine = makeEngine();
         CHECK(engine->play(nullptr, {}).error().code == aegis::audio::ErrorCode::NotLoaded);
         CHECK(engine->play(std::make_shared<aegis::assets::AudioClip>(), {}).error().code == aegis::audio::ErrorCode::NotLoaded);
+        const auto neither = makeClip(0.1f); // It has a length, but neither samples nor a file's bytes
+        neither->samples.clear();
+        CHECK(engine->play(neither, {}).error().code == aegis::audio::ErrorCode::NotLoaded);
         CHECK(engine->stats().started == 0);
     }
 }

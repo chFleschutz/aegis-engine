@@ -1,10 +1,11 @@
-// aegis.audio: sound through miniaudio. Clips are decoded into memory, an AudioEngine mixes them, and an AudioSystem
-// per world plays the world's AudioSource components and one-shots. miniaudio's header is included only in this
-// module's .cpp files.
+// aegis.audio: sound through miniaudio. Clips are decoded into memory, or as they play if they are streamed, an
+// AudioEngine mixes them, and an AudioSystem per world plays the world's AudioSource components and one-shots.
+// miniaudio's header is included only in this module's .cpp files.
 //
 // Partitions:
 //   :error         Error, ErrorCode, makeError and describe.
-//   :decoder       decodeClip: a `.wav` or `.ogg` file's bytes into an assets::AudioClip.
+//   :decoder       decodeClip and openClip: a `.wav` or `.ogg` file's bytes into a decoded or a streamed
+//                  assets::AudioClip.
 //   :audio_engine  AudioEngine: the device (or none, mixed by frame time), its sounds, buses, listener and stats.
 //   :audio_source  The AudioSource component and registerComponents.
 //   :audio_system  AudioSystem, and for scripts play (an entity's sound), playSound, playOneShot, set and stop.

@@ -166,6 +166,8 @@ struct Fixture
         write("tri.gltf", triangleGltf());
         write("tex.png", std::string{ reinterpret_cast<const char*>(pngBytes.data()), pngBytes.size() });
         write("hit.wav", "RIFF and some samples");
+        write("music.ogg", "OggS and some packets");
+        write("music.ogg.meta", R"({"id":"00000000000000a2","importer":"audio","settings":{"streamed":true}})");
         write("levels/start.scene", sceneText);
         auto opened = ProjectStore::open({ .scan = { .roots = { { root / "content" } }, .createSidecars = true }, .importCache = root / "cache", .importer = &assets::importer() });
         REQUIRE(opened);
@@ -412,6 +414,18 @@ TEST_SUITE("assets::PakStore")
         const auto scene = pak->read(fixture.entry("levels/start.scene"));
         REQUIRE(scene);
         CHECK(*scene == sceneText);
+    }
+
+    TEST_CASE("an audio entry has its sidecar's streamed setting")
+    {
+        const Fixture fixture;
+        const auto pak = fixture.open();
+        const auto* music = pak->find(fixture.entry("music.ogg").id);
+        REQUIRE(music);
+        CHECK(music->settings.streamed);
+        const auto* hit = pak->find(fixture.entry("hit.wav").id);
+        REQUIRE(hit);
+        CHECK_FALSE(hit->settings.streamed);
     }
 
     TEST_CASE("a foreign file's sidecar is kept, also for its parts")
