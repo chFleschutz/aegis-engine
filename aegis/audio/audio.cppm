@@ -1,6 +1,6 @@
-// aegis.audio: sound through miniaudio. Clips are decoded into memory, an AudioEngine mixes them, and an AudioSystem
-// per world plays the world's AudioSource components and one-shots. miniaudio's header is included only in this
-// module's .cpp files.
+// aegis.audio: sound through miniaudio. Clips are decoded into memory, or as they play if they are streamed, an
+// AudioEngine mixes them, and an AudioSystem per world plays the world's AudioSource components and one-shots.
+// miniaudio's header is included only in this module's .cpp files.
 //
 // Partitions:
 //   :error         Error, ErrorCode, makeError and describe.
