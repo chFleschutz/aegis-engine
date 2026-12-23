@@ -1,0 +1,118 @@
+# Audio: how a game plays sound
+
+Which call plays which sound, and what pauses, fades and outlasts what. The comments in
+`aegis/audio/` are the reference; the terms (**sound**, **one-shot**, **bus**, **music**, **streamed
+clip**) are defined in [`GLOSSARY.md`](../GLOSSARY.md#audio). The samples' `scenes/audio.scene` plays
+all of it, with the scripts `games/examples/music_switch.cpp` and `sound_pad.cpp`; its keys are in
+[`games/README.md`](../games/README.md).
+
+A sound file is a `.wav` or `.ogg` (Vorbis) under the project's `content/`, and loads as an
+`AudioClip`. A script names one through a registered field, `assets::AssetRef<assets::AudioClip>`,
+set in the scene file or the editor. Everything below is in `aegis::audio`, which `import
+aegis.game;` brings in.
+
+## Which call plays it
+
+| The sound | Use |
+|---|---|
+| belongs to an entity and follows it: a hum, an engine, a character's voice | an `AudioSource` component |
+| is heard once at a place: a hit, an explosion | `playOneShot(registry, clip, position)` |
+| has no place (a menu click), needs another bus, a variation or a loop, or is moved or stopped later | `playSound(registry, clip, desc)` |
+| is the level's music | `playMusic(registry, clip, desc)` |
+
+- **`AudioSource`** starts when the world begins playing (`playOnBegin`), or when a script calls
+  `play(registry, entity)`. It plays one sound at a time: `play` again starts it over. Clear
+  `spatial` for a sound that is heard the same everywhere.
+- **`playSound`** and **`playOneShot`** start a new sound on every call, so quick calls overlap.
+  `playSound` returns a `SoundId`; pass it to `set`, `stop` and `isPlaying`.
+- **A clip that is still loading:** an `AudioSource` and the music wait for it. `playSound` and
+  `playOneShot` don't, and return `ErrorCode::NotLoaded`: a shot heard seconds late is worse than
+  none.
+- **Repeats that don't sound alike:** set `pitchVariation` and `volumeVariation`, in `SoundDesc` or on
+  the `AudioSource`. Each play draws its own pitch and volume when it starts.
+
+```cpp
+const audio::SoundDesc desc{ .pitchVariation = 0.15f, .volumeVariation = 0.3f };
+if (auto shot = audio::playSound(context.registry(), clip, desc); !shot)
+    log::warn("No shot: {}", audio::describe(shot.error()));
+```
+
+## Buses and the pause
+
+Every sound plays on one of six buses (`Bus`), chosen when it starts. A paused game, one whose world
+has a time scale of 0 (`ScriptContext::setTimeScale`), pauses three of them:
+
+| Bus | For | While the time scale is 0 |
+|---|---|---|
+| `Effects` (the default) | shots, hits, steps | pauses |
+| `Ambience` | hums, wind, machines | pauses |
+| `Voice` | speech | pauses |
+| `Music` | the music | plays on |
+| `Ui` | menu clicks | plays on |
+| `Master` | the whole mix, which the other five feed | plays on |
+
+A paused sound continues where it stopped. Put a pause menu's own sounds on `Ui`, or they stay silent
+until the game resumes. Slow motion (a time scale between 0 and 1) changes neither pitch nor speed.
+
+In the editor only play mode makes sound, and pausing play pauses every bus.
+
+## Volumes
+
+A sound is heard at its own volume times its bus's times `Master`'s. Game code sets a bus's volume
+with `AudioEngine::setBusVolume`, on the engine that `GameContext::audio()` returns:
+
+```cpp
+context.audio().setBusVolume(audio::Bus::Music, 0.25f); // In the game's onStartup
+```
+
+A script's `ScriptContext` doesn't reach the audio engine. The volume scales the samples: 1 leaves them
+as they are, 0 is silent, and 0.5 still sounds more than half as loud. It belongs to the engine, not to a
+world, so it stays through a scene change. Nothing saves it: a game that lets its player choose volumes
+sets them again at each start.
+
+## Fades
+
+- **In:** `fadeInSeconds`, on the `AudioSource` or in `SoundDesc`. A loop fades in once, not at each
+  repeat.
+- **Out:** the last argument of `stop(registry, entity, fadeSeconds)` or `stop(registry, sound,
+  fadeSeconds)`.
+- **From one sound to another:** stop the one with a fade and start the other with a fade-in of the
+  same length. For music, `playMusic` does both.
+
+A sound that fades out finishes its fade even if the game pauses. One stopped while it is paused is
+cut.
+
+## Music
+
+A world has one music track. `playMusic(registry, clip, { .fadeSeconds = 2.0f })` fades it in while the
+track before fades out; it loops unless `MusicDesc::loop` is false. `stopMusic(registry, fadeSeconds)`
+ends it, and `music(registry)` says which clip plays.
+
+**It outlasts the world's reset:** a scene change (`GameContext::loadScene`) and the load of a save
+game (`ScriptContext::loadGame`) end every other sound, but the music plays on without a gap. So:
+
+- A level's script calls `playMusic` in `onCreate` without a check. If that clip plays already,
+  nothing starts over; if another does, the two cross-fade.
+- To keep whatever plays, check first: `MusicSwitch` starts its track only if `music(registry)` is
+  empty, so a loaded save game keeps the track the player switched to.
+- Don't call `stopMusic` in `onDestroy` for a scene change: the engine has taken the music by then.
+  Call it before the change, or let the next level's script decide.
+- A save game doesn't hold the music. Loaded in a new run of the game, the level's script starts it.
+
+## Streamed clips
+
+A clip is decoded into memory when it loads, which suits short sounds. Three minutes of stereo take
+about 69 MB that way, so mark a music track as streamed: `"streamed": true` in the `settings` of its
+sidecar (`<file>.meta`). It then keeps the file's bytes in memory and is decoded as it plays. The code
+that plays it stays the same.
+
+Leave short effects decoded: every sound of a streamed clip decodes for itself, on the audio thread.
+A track or two is what it is made for. What the setting does to the file and its cache is in
+[`asset-system.md`](asset-system.md).
+
+## Headless runs
+
+A headless run opens no audio device, so nothing is heard. Sounds still start, fade, pause and end, but
+the mix advances by frame time instead of in real time, the same on every machine. A test reads
+`AudioEngine::stats()` instead of listening: how many sounds started, play and are paused, and the mix's
+peak. A windowed run whose audio device can't start logs a warning and carries on the same way.
