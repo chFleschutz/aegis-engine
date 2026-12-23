@@ -32,7 +32,8 @@ from run to run, and for those of each scene a script changes to; a windowed run
 
 A windowed run shows the newest frame at each refresh (`mailbox`, where the display has it) and renders as fast as
 it can. `--present-mode fifo` turns vsync on and `immediate` shows each frame at once, with tearing
-(`AppDesc::presentMode`, `Engine::setPresentMode`).
+(`AppDesc::presentMode`, `Engine::setPresentMode`). `--frame-limit <fps>` caps the frame rate in any mode
+(`AppDesc::frameLimit`, `Engine::setFrameLimit`).
 
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and

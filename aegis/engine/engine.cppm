@@ -18,6 +18,7 @@ import aegis.ui.render;
 namespace aegis
 {
 class CanvasFrameBuilder; // The engine's own (:canvas_frames)
+class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
 }
 
@@ -54,6 +55,9 @@ struct AppDesc
     bool headless{ false };
     /// @brief How the window shows the frames; a surface without the mode gets Fifo. Headless, nothing.
     rhi::PresentMode presentMode{ rhi::PresentMode::Mailbox };
+    /// @brief The most frames per second a windowed run renders, 0 for no limit: run() waits at the end of a frame that
+    ///        took less than its share of the second (frameLimitWait). Headless, nothing.
+    std::uint32_t frameLimit{ 0 };
     /// @brief Frames to render before run() returns; 0 runs until the window is closed (headless: 600).
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
@@ -121,7 +125,7 @@ inline constexpr int exitFailure{ 1 };
 inline constexpr int exitUsage{ 2 };
 
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
-///        --present-mode <mailbox|fifo|immediate>, --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
+///        --present-mode <mailbox|fifo|immediate>, --frame-limit <fps>, --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
 ///        without --frames stops after 600 frames, and waits for its startup assets (AppDesc::waitForStartupAssets).
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
@@ -191,6 +195,10 @@ struct InputCapture
 /// @brief A frame given through Engine::feedCanvasInput as the canvases take it: at the engine's 'time', as a frame from
 ///        the platform is, whatever the frame's own.
 [[nodiscard]] auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame;
+
+/// @brief How long a frame that has taken 'elapsed' so far still waits under a limit of 'frameLimit' frames per second
+///        (AppDesc::frameLimit): the rest of its share of the second; zero without a limit (0) and after a longer frame.
+[[nodiscard]] auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) -> std::chrono::nanoseconds;
 
 /// @brief The cursor of a headless run: the headless input's ('state', what checks apply events to), taken as pixels of
 ///        the offscreen target of 'extent' (there is no window to convert screen coordinates); none until a cursor is
@@ -742,6 +750,9 @@ public:
     /// @brief Asks for another present mode (AppDesc::presentMode), from the next frame on; headless, nothing.
     void setPresentMode(rhi::PresentMode mode);
 
+    /// @brief Changes the frame limit (AppDesc::frameLimit; 0 for none), from this frame on; headless, nothing.
+    void setFrameLimit(std::uint32_t framesPerSecond) { m_frameLimit = framesPerSecond; }
+
     /// @brief Shows the cursor over the window again (platform::CursorMode::Normal) after a game hid or disabled it;
     ///        headless, nothing.
     void restoreCursor();
@@ -939,6 +950,9 @@ private:
     ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
     ///        their entities.
     void takePublishedAssets();
+    /// @brief The frame that began at 'begin' is done: waits for the rest of its interval under the frame limit.
+    /// @return How long it waited, in milliseconds.
+    auto limitFrame(std::chrono::steady_clock::time_point begin) -> double;
     auto saveScreenshot() -> std::expected<void, EngineError>;
 
     /// @brief Longest frame time the scene and scripts see.
@@ -947,6 +961,8 @@ private:
     // Members are destroyed bottom up. A failed create() leaves the later services empty.
     AppDesc m_desc;
     std::unique_ptr<FrameTimer> m_frameTimer; // AppDesc::frameTimes; null without it
+    std::unique_ptr<FrameLimiter> m_frameLimiter;
+    std::uint32_t m_frameLimit{ 0 }; // AppDesc::frameLimit, then setFrameLimit's
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes

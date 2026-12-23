@@ -97,8 +97,28 @@ TEST_SUITE("engine::parseArgs")
         CHECK(unknown.error().message.contains("'vsync'"));
     }
 
+    TEST_CASE("reads the frame limit, none without one")
+    {
+        CHECK(parse({})->frameLimit == 0);
+        const auto limited = parse({ "--frame-limit", "30" });
+        REQUIRE(limited.has_value());
+        CHECK(limited->frameLimit == 30);
+        CHECK(limited->shellOptions.empty());
+        const auto none = parse({ "--frame-limit", "0" });
+        REQUIRE(none.has_value());
+        CHECK(none->frameLimit == 0);
+        for (const char* bad : { "-1", "30.5", "fast", "" })
+        {
+            const auto rejected = parse({ "--frame-limit", bad });
+            REQUIRE_FALSE(rejected.has_value());
+            CHECK(rejected.error().code == aegis::EngineErrorCode::InvalidArguments);
+        }
+        CHECK_FALSE(parse({ "--frames", "0" }).has_value()); // Only the limit takes 0
+    }
+
     TEST_CASE("rejects an engine option without its value")
     {
+        CHECK_FALSE(parse({ "--frame-limit" }).has_value());
         CHECK_FALSE(parse({ "--present-mode" }).has_value());
         CHECK_FALSE(parse({ "--scene" }).has_value());
         CHECK_FALSE(parse({ "--frames" }).has_value());

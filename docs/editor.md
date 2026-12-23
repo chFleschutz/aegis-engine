@@ -739,7 +739,7 @@ tokens, not this structure.
   ("Q select W move E rotate R scale"): the gizmo and camera keys over the viewport, the fly keys while the right mouse
   button is held, F2 and drag to reparent over the hierarchy (the chords from the action registry). At the right, a
   slim line apart: the frame rate, the CPU time (the frame less the time the renderer waited for the GPU and the
-  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
+  display, `Renderer::waitMs`, and the frame limit's wait, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
   averaged over the last 50 frames (`FrameTimeHistory`, which the shell feeds every frame); each in a slot as wide as
   its widest usual value, in tabular digits, so nothing moves as they change.
   Left of them, while asset requests are in flight (`AssetLibrary::jobsInFlight`, those held back included), a spinner

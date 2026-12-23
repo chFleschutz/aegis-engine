@@ -15,6 +15,7 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--headless", "Render offscreen, with no window, input or UI. The run stops by itself,\nafter 600 frames unless --frames says otherwise." },
     OptionHelp{ "--frames <n>", "Render <n> frames, then exit." },
     OptionHelp{ "--screenshot <png>", "Save the last frame as PNG. Needs --headless." },
+    OptionHelp{ "--frame-limit <fps>", "Render at most <fps> frames per second; 0 for no limit, the default. A\nheadless run ignores it." },
     OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
     OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
     OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
@@ -22,12 +23,13 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--scene <path>", "The scene file to start with, by its path in the project's content/\nfolder. Defaults to the game's own." },
 };
 
-auto parseCount(std::string_view option, std::string_view value) -> std::expected<std::uint32_t, EngineError>
+// A whole number, which may be 0 only for an option where that means something
+auto parseCount(std::string_view option, std::string_view value, bool allowZero = false) -> std::expected<std::uint32_t, EngineError>
 {
     std::uint32_t count{ 0 };
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
-    if (error != std::errc{} || end != value.data() + value.size() || count == 0)
-        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a positive integer, got '{}'", option, value)) };
+    if (error != std::errc{} || end != value.data() + value.size() || (count == 0 && !allowZero))
+        return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a positive integer{}, got '{}'", option, allowZero ? " or 0" : "", value)) };
     return count;
 }
 
@@ -52,7 +54,7 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
         const auto hasValue = i + 1 < args.size();
         const auto takesValue = arg == "--screenshot" || arg == "--frame-times" || arg == "--project" || arg == "--scene" ||
                                 arg == "--dump-asset" || arg == "--frames" || arg == "--width" || arg == "--height" ||
-                                arg == "--present-mode";
+                                arg == "--present-mode" || arg == "--frame-limit";
         if (takesValue && !hasValue)
             return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("{} needs a value", arg)) };
 
@@ -83,6 +85,13 @@ auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, Engi
         else if (arg == "--dump-asset")
         {
             desc.dumpAsset = args[++i];
+        }
+        else if (arg == "--frame-limit")
+        {
+            const auto limit = parseCount(arg, args[++i], true);
+            if (!limit)
+                return std::unexpected{ limit.error() };
+            desc.frameLimit = *limit;
         }
         else if (arg == "--present-mode")
         {
