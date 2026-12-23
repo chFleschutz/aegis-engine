@@ -139,6 +139,118 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(fixture.engine->stats().playing == 0);
     }
 
+    TEST_CASE("three plays of one clip overlap")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto clip = makeClip(1.0f);
+        std::vector<audio::SoundId> sounds;
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto sound = audio::playSound(fixture.registry(), clip, {});
+            REQUIRE(sound);
+            sounds.push_back(*sound);
+            fixture.run(0.1f);
+        }
+        CHECK(fixture.engine->stats().playing == 3);
+        for (const auto sound : sounds)
+            CHECK(audio::isPlaying(fixture.registry(), sound));
+
+        audio::stop(fixture.registry(), sounds[1]);
+        CHECK(fixture.engine->stats().playing == 2);
+        CHECK(audio::isPlaying(fixture.registry(), sounds[0]));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), sounds[1]));
+        CHECK(audio::isPlaying(fixture.registry(), sounds[2]));
+    }
+
+    TEST_CASE("a non-spatial sound is as loud wherever the listener is, a spatial one is not")
+    {
+        const auto peakFrom = [](float distance, bool spatial) {
+            Fixture fixture;
+            fixture.engine->setListener({ 0.0f, 0.0f, distance }, { 0.0f, 0.0f, -1.0f }, { 0.0f, 1.0f, 0.0f });
+            fixture.world.begin();
+            REQUIRE(audio::playSound(fixture.registry(), makeClip(5.0f), { .spatial = spatial }));
+            fixture.run(0.2f);
+            return fixture.engine->stats().peak;
+        };
+        CHECK(peakFrom(1.0f, false) == doctest::Approx(0.25f));
+        CHECK(peakFrom(50.0f, false) == doctest::Approx(0.25f));
+        CHECK(peakFrom(50.0f, true) < 0.5f * peakFrom(1.0f, true));
+    }
+
+    TEST_CASE("a looping sound plays past its clip's end until it is stopped")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto sound = audio::playSound(fixture.registry(), makeClip(0.1f), { .loop = true });
+        REQUIRE(sound);
+        fixture.run(1.0f);
+        CHECK(audio::isPlaying(fixture.registry(), *sound));
+        CHECK(fixture.engine->stats().peak > 0.0f);
+        CHECK(fixture.engine->stats().started == 1);
+
+        audio::stop(fixture.registry(), *sound);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *sound));
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK(fixture.run(0.1f) == 0.0f);
+    }
+
+    TEST_CASE("at pitch 2 a sound ends in half its clip's length")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto sound = audio::playSound(fixture.registry(), makeClip(1.0f), { .pitch = 2.0f });
+        REQUIRE(sound);
+        fixture.run(0.4f);
+        CHECK(audio::isPlaying(fixture.registry(), *sound));
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *sound));
+    }
+
+    TEST_CASE("set moves a spatial sound")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        audio::SoundDesc desc{ .spatial = true, .position = { 0.0f, 0.0f, -1.0f } };
+        const auto sound = audio::playSound(fixture.registry(), makeClip(5.0f), desc);
+        REQUIRE(sound);
+        fixture.run(0.2f);
+        const auto nearPeak = fixture.engine->stats().peak;
+        REQUIRE(nearPeak > 0.0f);
+
+        desc.position = { 0.0f, 0.0f, -50.0f };
+        audio::set(fixture.registry(), *sound, desc);
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak > 0.0f);
+        CHECK(fixture.engine->stats().peak < 0.5f * nearPeak);
+    }
+
+    TEST_CASE("the ID of another world's sound, of an ended one or the default does nothing")
+    {
+        Fixture fixture;
+        world::World other;
+        other.addSystem<audio::AudioSystem>(*fixture.engine);
+        fixture.world.begin();
+        const auto sound = audio::playSound(fixture.registry(), makeClip(5.0f), {});
+        const auto ended = audio::playSound(fixture.registry(), makeClip(0.1f), {});
+        REQUIRE(sound);
+        REQUIRE(ended);
+        fixture.run(0.2f);
+
+        CHECK_FALSE(audio::isPlaying(other.registry(), *sound));
+        audio::set(other.registry(), *sound, { .volume = 0.0f });
+        audio::stop(other.registry(), *sound);
+        for (const auto nothing : { *ended, audio::SoundId{} })
+        {
+            CHECK_FALSE(audio::isPlaying(fixture.registry(), nothing));
+            audio::set(fixture.registry(), nothing, { .volume = 0.0f });
+            audio::stop(fixture.registry(), nothing);
+        }
+        fixture.run(0.2f);
+        CHECK(audio::isPlaying(fixture.registry(), *sound));
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
     TEST_CASE("a source is heard at the volume of its bus, a changed bus from its next play")
     {
         Fixture fixture;
@@ -203,6 +315,10 @@ TEST_SUITE("audio::AudioSystem")
         const auto entity = fixture.addSource({ .clip = pending, .playOnBegin = false });
         CHECK(audio::play(fixture.registry(), entity).error().code == audio::ErrorCode::NotLoaded);
         CHECK(audio::playOneShot(fixture.registry(), pending, {}).error().code == audio::ErrorCode::NotLoaded);
+        CHECK(audio::playSound(fixture.registry(), pending, {}).error().code == audio::ErrorCode::NotLoaded);
+        AssetCache cache;
+        const auto loading = cache.reserve<assets::AudioClip>(assets::AssetId{ 8 });
+        CHECK(audio::playSound(fixture.registry(), loading, {}).error().code == audio::ErrorCode::NotLoaded);
         CHECK(fixture.engine->stats().started == 0);
     }
 
@@ -239,10 +355,13 @@ TEST_SUITE("audio::AudioSystem")
         fixture.addSource({ .clip = makeClip(1.0f), .loop = true });
         fixture.world.begin();
         REQUIRE(audio::playOneShot(fixture.registry(), makeClip(1.0f), {}));
-        REQUIRE(fixture.engine->stats().playing == 2);
+        const auto loop = audio::playSound(fixture.registry(), makeClip(1.0f), { .loop = true });
+        REQUIRE(loop);
+        REQUIRE(fixture.engine->stats().playing == 3);
 
         fixture.world.reset();
         CHECK(fixture.engine->stats().playing == 0);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *loop));
         CHECK(fixture.registry().context<audio::AudioSystem>() == nullptr);
         CHECK(audio::playOneShot(fixture.registry(), makeClip(1.0f), {}).error().code == audio::ErrorCode::NoAudio);
     }
@@ -356,6 +475,36 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(fixture.engine->stats().playing == 0);
     }
 
+    TEST_CASE("a time scale of 0 pauses a one-shot by the bus it started on, not one on Ui")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto effect = audio::playSound(fixture.registry(), makeClip(1.0f), {});
+        const auto click = audio::playSound(fixture.registry(), makeClip(1.0f), { .bus = audio::Bus::Ui });
+        REQUIRE(effect);
+        REQUIRE(click);
+        fixture.run(0.5f);
+        fixture.world.setTimeScale(0.0f);
+        audio::set(fixture.registry(), *effect, { .bus = audio::Bus::Ui }); // Ignored: a sound keeps its bus
+        CHECK(fixture.run(0.4f) > 0.0f);
+        CHECK(fixture.engine->stats().playing == 2);
+        CHECK(fixture.engine->stats().paused == 1);
+
+        const auto during = audio::playSound(fixture.registry(), makeClip(0.1f), { .bus = audio::Bus::Ui });
+        REQUIRE(during);
+        CHECK(fixture.engine->stats().paused == 1); // Started during the pause, it plays at once
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *during));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *click));
+        CHECK(audio::isPlaying(fixture.registry(), *effect));
+        CHECK(fixture.run(0.1f) == 0.0f);
+
+        fixture.world.setTimeScale(1.0f);
+        CHECK(fixture.run(0.4f) > 0.0f);
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *effect));
+    }
+
     TEST_CASE("an edit update of a playing world pauses every bus until the next play update")
     {
         Fixture fixture;
@@ -410,6 +559,10 @@ TEST_SUITE("audio::AudioSystem")
         audio::stop(world.registry(), entity); // Nothing to stop
         CHECK_FALSE(audio::isPlaying(world.registry(), entity));
         CHECK(audio::playOneShot(world.registry(), makeClip(0.1f), {}).error().code == audio::ErrorCode::NoAudio);
+        CHECK(audio::playSound(world.registry(), makeClip(0.1f), {}).error().code == audio::ErrorCode::NoAudio);
+        audio::set(world.registry(), audio::SoundId{ 1 }, {});
+        audio::stop(world.registry(), audio::SoundId{ 1 });
+        CHECK_FALSE(audio::isPlaying(world.registry(), audio::SoundId{ 1 }));
     }
 
     TEST_CASE("a source whose clip is pending starts on the update after the clip fills")

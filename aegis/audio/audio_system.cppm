@@ -25,10 +25,31 @@ void stop(world::Registry& registry, world::Entity entity);
 ///        paused included; false if the world has no AudioSystem.
 [[nodiscard]] auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
 
-/// @brief Plays 'clip' once at 'position' in the world of 'registry' (spatial, with SoundDesc's distances, on Bus::Effects),
-///        owned by no entity.
+/// @brief Plays 'clip' in the world of 'registry' as 'desc' says, owned by no entity: for a sound that is not placed (a
+///        menu click), loops, plays on another bus or at another pitch, or that the script moves or stops through the
+///        SoundId. For a shot or a hit that is only heard at a place, playOneShot is shorter; for a sound that follows an
+///        entity, use an AudioSource. The sound ends with its clip unless it loops, on stop, and when the world is reset
+///        or destroyed. Several plays of one clip overlap.
 /// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the clip is not loaded, pending
 ///         included (a one-shot doesn't wait), or AudioEngine::play's errors.
+/// @note A SoundId names nothing after a save game is loaded: a script that holds a loop starts it again in onCreate.
+auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>;
+
+/// @brief Changes how a 'sound' that playSound started in the world of 'registry' plays, all but its bus: a script moves
+///        a spatial one this way. Nothing for any other ID: an ended sound's, another world's or the default.
+void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
+
+/// @brief Stops a 'sound' that playSound started in the world of 'registry'; nothing for any other ID.
+void stop(world::Registry& registry, SoundId sound);
+
+/// @brief Whether 'sound' was started by playSound in the world of 'registry' and still plays, paused included; false for
+///        any other ID.
+[[nodiscard]] auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
+
+/// @brief Plays 'clip' once at 'position' in the world of 'registry' (spatial, with SoundDesc's distances, on Bus::Effects),
+///        owned by no entity: for a shot or a hit that a script starts and forgets. playSound plays one any other way, or
+///        one to move or stop.
+/// @return playSound's errors.
 auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume = 1.0f)
     -> std::expected<void, Error>;
 
@@ -46,8 +67,8 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
 ///        Only a playing world makes sound. An update in UpdateMode::Edit of a world that began in UpdateMode::Play (the
 ///        editor's paused play) pauses its sounds on every bus until the next one in Play, and does nothing else; a
 ///        world that began in Edit starts no source by itself.
-/// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions play, stop,
-///       isPlaying and playOneShot find it.
+/// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions above
+///       find it.
 class AudioSystem : public world::System
 {
 public:
@@ -78,8 +99,11 @@ private:
     friend auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
     friend void stop(world::Registry& registry, world::Entity entity);
     friend auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
-    friend auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
-        -> std::expected<void, Error>;
+    friend auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+        -> std::expected<SoundId, Error>;
+    friend void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
+    friend void stop(world::Registry& registry, SoundId sound);
+    friend auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
 
     struct EntitySound
     {
@@ -91,16 +115,21 @@ private:
     struct OneShot
     {
         SoundId sound;
-        Bus bus;
+        Bus bus; // The one it started on: set changes all but the bus
     };
 
     // The free functions of the same name, on this world
     auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
     void stop(world::Entity entity);
     [[nodiscard]] auto isPlaying(world::Entity entity) const -> bool;
-    auto playOneShot(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
-        -> std::expected<void, Error>;
+    auto playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+        -> std::expected<SoundId, Error>;
+    void set(SoundId sound, const SoundDesc& desc);
+    void stop(SoundId sound);
+    [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
 
+    // Whether 'sound' is in m_oneShots.
+    [[nodiscard]] auto isOneShot(SoundId sound) const -> bool;
     void stopAll();
     // Whether the world's current update pauses the sounds on 'bus'.
     [[nodiscard]] auto pauses(const world::Registry& registry, Bus bus) const -> bool;

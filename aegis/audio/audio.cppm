@@ -7,7 +7,7 @@
 //   :decoder       decodeClip: a `.wav` or `.ogg` file's bytes into an assets::AudioClip.
 //   :audio_engine  AudioEngine: the device (or none, mixed by frame time), its sounds, buses, listener and stats.
 //   :audio_source  The AudioSource component and registerComponents.
-//   :audio_system  AudioSystem, and play, stop and playOneShot for scripts.
+//   :audio_system  AudioSystem, and for scripts play (an entity's sound), playSound, playOneShot, set and stop.
 export module aegis.audio;
 
 export import :audio_engine;
