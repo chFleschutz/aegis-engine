@@ -64,8 +64,8 @@ struct SweepHit
 /// @param layers The collision layers (CollisionLayers) whose bodies the sphere can hit; it passes through the others
 /// @return None without a hit, before the world begins, or without a PhysicsSystem in the registry's context
 /// @note It meets what a ray meets, sensors and characters included. One that starts inside a body hits it at distance 0
-///       whichever way it moves. One that starts just touching a body, like the floor it stands on, may hit it too:
-///       start clear of it.
+///       whichever way it moves; a mesh (MeshShape) has no inside, only its triangles. One that starts just touching a
+///       body, like the floor it stands on, may hit it too: start clear of it.
 [[nodiscard]] auto sweepSphere(const world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance,
     world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::optional<SweepHit>;
 

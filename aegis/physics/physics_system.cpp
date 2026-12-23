@@ -357,7 +357,9 @@ auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& sh
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
-    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
+    JPH::CollideShapeSettings settings;
+    settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces; // Or it misses a mesh whose triangles face away from its center
+    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, settings, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
 
     std::vector<world::Entity> entities;
     entities.reserve(collector.mHits.size());
@@ -411,7 +413,7 @@ auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat
     JPH::ShapeCastSettings settings;
     // Meets the back of a mesh's triangles, as a ray does, and a body the shape starts inside even when it moves out of it.
     settings.SetBackFaceMode(JPH::EBackFaceMode::CollideWithBackFaces);
-    // Or Jolt gives the normal of a triangle's side that faces the sweep's start, not the side the shape is on.
+    // Or Jolt gives the normal of the triangle's side that faces against the direction, not of the side the shape is on.
     settings.mActiveEdgeMode = JPH::EActiveEdgeMode::CollideWithAll;
     settings.mReturnDeepestPoint = true;        // Without it, the normal of a hit at distance 0 can be the sweep's direction
     const auto origin = start.GetTranslation(); // Hits are relative to it, for precision far from the world's origin
@@ -420,14 +422,25 @@ auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat
     const IgnoreEntityFilter filter{ ignore };
     physics.GetNarrowPhaseQuery().CastShape(
         JPH::RShapeCast::sFromWorldTransform(&shape, JPH::Vec3::sOne(), start, *path), settings, origin, collector, {}, layerFilter, filter);
+    if (!collector.HadHit())
+        return std::nullopt;
     const auto& hit = collector.mHit;
     const float distance = hit.mFraction * length;
-    if (!collector.HadHit() || distance > maxDistance)
+    if (distance > maxDistance)
         return std::nullopt;
+
+    const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), hit.mBodyID2 };
+    if (!lock.Succeeded())
+        return std::nullopt;
+    const auto& body = lock.GetBody();
+    const auto point = origin + hit.mContactPointOn2;
+    // A sphere that starts with its center on a triangle has no side: Jolt gives a fixed axis there, not the triangle's normal.
+    const bool startsOnSurface = hit.mFraction == 0.0f && hit.mContactPointOn2.IsNearZero();
+    const auto normal = startsOnSurface ? body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : -hit.mPenetrationAxis.Normalized();
     return SweepHit{
-        .entity = entityOf(physics.GetBodyInterface().GetUserData(hit.mBodyID2)),
-        .point = fromJolt(origin + hit.mContactPointOn2),
-        .normal = fromJolt(JPH::RVec3{ -hit.mPenetrationAxis.Normalized() }),
+        .entity = entityOf(body.GetUserData()),
+        .point = fromJolt(point),
+        .normal = fromJolt(JPH::RVec3{ normal }),
         .distance = distance,
     };
 }

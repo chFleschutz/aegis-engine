@@ -208,6 +208,9 @@ TEST_SUITE("physics::raycastAll")
         const auto swept = physics::sweepSphere(fixture.registry(), { 0.0f, 0.0f, 3.0f }, 0.25f, -math::world::up<float>, 100.0f, {}, ~mask);
         REQUIRE(swept.has_value());
         CHECK(swept->entity == bottom);
+        const auto capsule = physics::sweepCapsule(fixture.registry(), { 0.0f, 0.0f, 3.0f }, 0.2f, 0.1f, -math::world::up<float>, 100.0f, {}, ~mask);
+        REQUIRE(capsule.has_value());
+        CHECK(capsule->entity == bottom);
         CHECK(physics::overlapCapsule(fixture.registry(), { 0.0f, 0.0f, 2.0f }, 0.25f, 5.0f, {}, mask) == std::vector{ debris });
     }
 
@@ -347,6 +350,25 @@ TEST_SUITE("physics::sweepSphere and physics::sweepCapsule")
         }
     }
 
+    TEST_CASE("a sweep that starts with its center on a mesh's triangle gives the triangle's normal")
+    {
+        Fixture fixture;
+        fixture.addFloorMesh({ 0.0f });
+        fixture.world.begin();
+
+        for (const auto& direction : { math::world::up<float>, -math::world::up<float>, math::world::right<float> })
+        {
+            const auto sphere = physics::sweepSphere(fixture.registry(), { 1.0f, 2.0f, 0.0f }, 0.5f, direction, 10.0f);
+            REQUIRE(sphere.has_value());
+            CHECK(sphere->distance == 0.0f);
+            CHECK(std::abs(sphere->normal.z) == doctest::Approx(1.0f).epsilon(1.0e-3));
+            const auto capsule = physics::sweepCapsule(fixture.registry(), { 1.0f, 2.0f, 0.0f }, 0.5f, 0.5f, direction, 10.0f);
+            REQUIRE(capsule.has_value());
+            CHECK(capsule->distance == 0.0f);
+            CHECK(math::length(capsule->normal) == doctest::Approx(1.0f).epsilon(1.0e-3));
+        }
+    }
+
     TEST_CASE("very long and very short sweeps hit as others do")
     {
         Fixture fixture;
@@ -460,6 +482,22 @@ TEST_SUITE("physics::overlapCapsule")
 
 TEST_SUITE("physics::overlapSphere and physics::overlapBox")
 {
+    TEST_CASE("every overlap finds a mesh from either side of its triangles, as a sweep does")
+    {
+        Fixture fixture;
+        const auto platform = fixture.addFloorMesh({ 0.0f }); // Faces up
+        fixture.world.begin();
+
+        for (const float side : { 1.0f, -1.0f })
+        {
+            const math::Float3 center{ 1.0f, 2.0f, 0.6f * side };
+            CHECK(physics::overlapCapsule(fixture.registry(), center, 0.3f, 0.6f) == std::vector{ platform });
+            CHECK(physics::overlapSphere(fixture.registry(), center, 0.7f) == std::vector{ platform });
+            CHECK(physics::overlapBox(fixture.registry(), center, math::Float3{ 0.7f }, math::Quat::identity()) == std::vector{ platform });
+            CHECK(physics::overlapCapsule(fixture.registry(), center * 2.0f, 0.3f, 0.6f).empty());
+        }
+    }
+
     TEST_CASE("finds exactly the bodies inside the volume")
     {
         Fixture fixture;
