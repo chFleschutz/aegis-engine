@@ -220,7 +220,8 @@ unless the shell renders another.
 - **Game state:** Play first resets the game's state to its defaults (`Engine::beginPlay`), so each play starts as a
   fresh run does. Player data is read from its files again: what a play saved is in the next one (and in a development
   run of the game, which uses the same files), what it only changed is not. The player's settings are never applied in
-  the editor, whatever a script asks: playing must not resize the editor's window.
+  the editor, whatever a script asks: playing must not resize the editor's window, nor the
+  player's volumes change its buses.
 - **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
   last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
   and the open document stay as they are. A script's `quit()` stops play.

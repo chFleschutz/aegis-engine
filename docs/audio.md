@@ -59,17 +59,26 @@ In the editor only play mode makes sound, and pausing play pauses every bus.
 
 ## Volumes
 
-A sound is heard at its own volume times its bus's times `Master`'s. Game code sets a bus's volume
-with `AudioEngine::setBusVolume`, on the engine that `GameContext::audio()` returns:
+A sound is heard at its own volume times its bus's times `Master`'s. A bus's volume is the player's
+choice: `PlayerSettings` has one for each bus (`masterVolume`, `effectsVolume`, `musicVolume`,
+`ambienceVolume`, `voiceVolume`, `uiVolume`), which an options menu's script changes, applies and saves:
 
 ```cpp
-context.audio().setBusVolume(audio::Bus::Music, 0.25f); // In the game's onStartup
+context.playerData<PlayerSettings>().musicVolume = 0.5f; // The slider's position, from 0 to 1
+context.applyPlayerSettings();                           // Heard from the next safe point on
+context.savePlayerData<PlayerSettings>();                // The next run starts with it
 ```
 
-A script's `ScriptContext` doesn't reach the audio engine. The volume scales the samples: 1 leaves them
-as they are, 0 is silent, and 0.5 still sounds more than half as loud. It belongs to the engine, not to a
-world, so it stays through a scene change. Nothing saves it: a game that lets its player choose volumes
-sets them again at each start.
+The bus gets the square of the slider's position, 0.25 here. A volume scales the samples, so 0.5 still
+sounds more than half as loud, and a slider that set it directly would seem to do nothing for most of its
+travel. The runtime applies the volumes at the start, headless too; the editor never does, so there a
+bus stays at 1 unless game code sets it. For a first run with other volumes, change `PlayerSettings` in
+the game's `onStartup` when `gameState().playerDataRead<PlayerSettings>()` says no file was read.
+
+Game code can also set a bus directly, with `AudioEngine::setBusVolume` on the engine that
+`GameContext::audio()` returns (a script's `ScriptContext` doesn't reach it). Such a volume isn't saved,
+and the player's settings replace it at the start, after `onStartup`, and at every apply. Any bus volume
+belongs to the engine, not to a world, so it stays through a scene change.
 
 ## Fades
 
