@@ -13,8 +13,16 @@ auto vary(detail::Random& random, float value, float variation) -> float
     return value * (1.0f + math::saturate(variation) * random.signedUnit());
 }
 
-// Uniform in the unit ball. By rejection, like the direction below: a cube root or a sine per particle would differ in
-// its last bits between the platforms' math libraries.
+// The sine of an angle from 0 to pi / 2, by its Taylor series. std::sin may differ in the last bit between the platforms'
+// math libraries, and a seed gives the same particles on all of them.
+auto portableSin(float x) -> float
+{
+    const float s = x * x;
+    return x * (1.0f - s / 6.0f * (1.0f - s / 20.0f * (1.0f - s / 42.0f * (1.0f - s / 72.0f * (1.0f - s / 110.0f)))));
+}
+
+// Uniform in the unit ball. By rejection, like the direction's turn about its axis below, which needs no library
+// function but the square root, exact everywhere (see portableSin).
 auto randomInBall(detail::Random& random) -> math::Float3
 {
     while (true)
@@ -32,7 +40,7 @@ auto randomInBall(detail::Random& random) -> math::Float3
 auto randomDirection(detail::Random& random, float coneAngle) -> math::Float3
 {
     // 1 - cos(angle), which keeps its precision in a narrow cone, where the cosine rounds to 1
-    const float halfSine = std::sin(math::clamp(coneAngle, 0.0f, math::pi<float>) * 0.5f);
+    const float halfSine = portableSin(math::clamp(coneAngle, 0.0f, math::pi<float>) * 0.5f);
     const float drop = random.unit() * 2.0f * halfSine * halfSine;
     const float sideways = math::sqrt(math::max(drop * (2.0f - drop), 0.0f));
 

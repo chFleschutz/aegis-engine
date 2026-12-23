@@ -100,7 +100,7 @@ The component that emits particles from its entity (`ParticleEmitter`, in `aegis
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
 
 **Particle**:
-One short-lived point of a particle emitter: a position, a velocity, an age and a lifetime. Its color and size go from the emitter's start values to its end values over its life, and it is drawn as a sprite. Not an entity.
+One short-lived point of a particle emitter: a position, a velocity, an age and a lifetime. Its color and size go from its particle emitter's start values to the end values over its life, and it is drawn as a sprite. Not an entity.
 _Avoid_: sprite (what it is drawn as)
 
 **Post-process volume**:
