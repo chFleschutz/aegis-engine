@@ -368,6 +368,41 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a billboard")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto beam = original.createWithId(0xc0ffee0000000006, "Beam");
+        original.add<aegis::Billboard>(beam, aegis::Billboard{
+                                                 .texture = aegis::assets::AssetRef<aegis::assets::Texture>{ aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 } },
+                                                 .color = { 1.0f, 0.5f, 0.25f, 0.75f },
+                                                 .intensity = 6.0f,
+                                                 .size = { 0.125f, 2.0f },
+                                                 .facing = aegis::BillboardFacing::Axis,
+                                                 .blend = aegis::SpriteBlend::Additive,
+                                             });
+        const std::string text = saveText(original, types);
+        CHECK(text.find(R"("texture": "1a2b3c4d5e6f7081")") != std::string::npos);
+        CHECK(text.find(R"("facing": "Axis")") != std::string::npos);
+        CHECK(text.find(R"("blend": "Additive")") != std::string::npos);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedBeam = loaded.find(aegis::StableId{ 0xc0ffee0000000006 });
+        REQUIRE(loaded.has<aegis::Billboard>(loadedBeam));
+        const auto& billboard = loaded.get<aegis::Billboard>(loadedBeam);
+        CHECK(billboard.texture.id() == aegis::assets::AssetId{ 0x1a2b3c4d5e6f7081 });
+        CHECK(billboard.color == math::Float4{ 1.0f, 0.5f, 0.25f, 0.75f });
+        CHECK(billboard.intensity == 6.0f);
+        CHECK(billboard.size == math::Float2{ 0.125f, 2.0f });
+        CHECK(billboard.facing == aegis::BillboardFacing::Axis);
+        CHECK(billboard.blend == aegis::SpriteBlend::Additive);
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("keeps loading the golden scene file unchanged")
     {
         TypeRegistry types;

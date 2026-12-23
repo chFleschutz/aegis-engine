@@ -66,6 +66,17 @@ auto colorLutOf(const assets::AssetRef<assets::Texture>& lut) -> std::pair<std::
     return { lut->descriptor(), *size };
 }
 
+auto frameSceneBlend(SpriteBlend blend) -> render_passes::SpriteBlend
+{
+    switch (blend)
+    {
+    case SpriteBlend::Alpha: return render_passes::SpriteBlend::Alpha;
+    case SpriteBlend::Additive: return render_passes::SpriteBlend::Additive;
+    case SpriteBlend::Premultiplied: return render_passes::SpriteBlend::Premultiplied;
+    }
+    std::unreachable();
+}
+
 auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameScene::PostProcess
 {
     const auto [colorLut, colorLutSize] = colorLutOf(settings.colorLut);
@@ -441,6 +452,23 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .outerConeAngle = light.outerConeAngle,
             .castsShadows = light.castsShadows,
             .shadowBias = light.shadowBias,
+        });
+    }
+    for (auto&& [entity, transform, billboard] : registry.view<GlobalTransform, Billboard>().each())
+    {
+        // Not drawn until its texture is there
+        if (billboard.texture.id().valid() && !billboard.texture)
+            continue;
+        const bool beam = billboard.facing == BillboardFacing::Axis;
+        const float widthScale = math::length(math::Float3{ transform.matrix.column(0) });
+        const float heightScale = math::length(math::Float3{ transform.matrix.column(beam ? 1 : 2) });
+        scene.sprites.push_back({
+            .position = transform.location(),
+            .axis = beam ? transform.forward() : math::Float3{ 0.0f },
+            .size = { billboard.size.x * widthScale, billboard.size.y * heightScale },
+            .color = math::Float4{ billboard.color.xyz() * std::max(billboard.intensity, 0.0f), billboard.color.w },
+            .texture = descriptorOf(billboard.texture.shared()),
+            .blend = frameSceneBlend(billboard.blend),
         });
     }
     if (const auto sky = registry.first<Sky>())
