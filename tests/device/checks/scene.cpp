@@ -255,6 +255,14 @@ const PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
+// --billboards: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
+const PostProcess billboardSettings{
+    .exposure = 0.3f,
+    .bloomIntensity = 2.0f,
+    .bloomThreshold = 2.0f,
+    .bloomSoftThreshold = 0.0f,
+};
+
 // --color-grading: --post-process's settings graded warmer, slightly magenta, flatter in color and darker at the corners.
 const PostProcess colorGradingSettings = [] {
     auto settings = postProcessSettings;
@@ -458,6 +466,11 @@ public:
             if (auto verified = verifyBlended(frame); !verified)
                 m_result.errors.push_back(std::format("Blended material check failed: {}", verified.error()));
         }
+        if (m_options.billboards && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyBillboards(frame.frameGraph); !verified)
+                m_result.errors.push_back(std::format("Billboard check failed: {}", verified.error()));
+        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -644,6 +657,13 @@ private:
             }
             else
                 m_result.errors.push_back(std::format("{} has no directional light", m_options.sceneFile));
+        }
+        if (m_options.billboards)
+        {
+            if (auto added = addBillboards(registry, library); !added)
+                m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
+            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
+                registry.add<PostProcess>(camera, billboardSettings);
         }
         if (m_options.autoExposure)
         {
@@ -969,6 +989,71 @@ private:
             return std::unexpected{ "the G-buffer pass has a pipeline for the blended cube" };
         std::println("Blended material verified: drawn by the forward pass, not into the G-buffer");
         return {};
+    }
+
+    // --billboards: one billboard of each blend between the main camera (at Y -3, looking along +Y) and the helmet. On the
+    // left a green icon, cut out by its texture's alpha; over the helmet's dark visor an orange square bright enough to
+    // bloom; below them a blue beam, half covering, whose entity's forward axis runs from the lower left, near the camera,
+    // to the right, up and away.
+    static auto addBillboards(world::Registry& registry, AssetLibrary& library) -> std::expected<void, std::string>
+    {
+        constexpr std::string_view iconPath{ "ui/goal_icon.png" };
+        const auto icon = library.store().find(assets::AssetStore::projectRoot, iconPath);
+        if (!icon)
+            return std::unexpected{ std::format("no asset at {} in the project's content", iconPath) };
+
+        const auto add = [&](std::string_view name, const Transform& transform, Billboard billboard) {
+            const auto entity = registry.create(std::string{ name }, transform.location, transform.rotation, transform.scale);
+            registry.add<Billboard>(entity, std::move(billboard));
+            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
+        };
+        add("Icon", { .location = { -0.75f, -1.4f, 0.4f } },
+            {
+                .texture = library.load<assets::Texture>(*icon),
+                .color = { 0.1f, 1.0f, 0.2f, 0.9f },
+                .size = { 0.6f, 0.6f },
+            });
+        add("Glow", { .location = { 0.0f, -1.4f, 0.22f } },
+            {
+                .color = { 1.0f, 0.25f, 0.02f, 1.0f },
+                .intensity = 6.0f,
+                .size = { 0.2f, 0.2f },
+                .blend = SpriteBlend::Additive,
+            });
+        const auto turned = math::Quat::fromAxisAngle(math::world::up<float>, math::radians(-65.0f)) *
+                            math::Quat::fromAxisAngle(math::world::right<float>, math::radians(20.0f));
+        add("Beam", { .location = { 0.0f, -1.5f, -0.45f }, .rotation = turned, .scale = { 1.0f, 1.5f, 1.0f } },
+            {
+                .color = { 0.05f, 0.3f, 1.0f, 0.5f },
+                .size = { 0.06f, 1.0f },
+                .facing = BillboardFacing::Axis,
+                .blend = SpriteBlend::Premultiplied,
+            });
+        return {};
+    }
+
+    // --billboards, in the last frame: the forward pass drew all three, the icon with its texture.
+    static auto verifyBillboards(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        for (const auto* pass : frameGraph.passes())
+        {
+            const auto* forward = dynamic_cast<const render_passes::ForwardPass*>(pass);
+            if (!forward)
+                continue;
+            for (const auto& system : forward->renderSystems())
+            {
+                const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get());
+                if (!sprites)
+                    continue;
+                const auto drawn = sprites->sprites();
+                const auto textured = std::ranges::count_if(drawn, [](const auto& sprite) { return sprite.textured != 0; });
+                if (drawn.size() != 3 || textured != 1)
+                    return std::unexpected{ std::format("{} sprites are drawn, {} of them textured, not 3 and 1", drawn.size(), textured) };
+                std::println("Billboards verified: 3 sprites drawn by the forward pass, 1 textured");
+                return {};
+            }
+        }
+        return std::unexpected{ "no forward pass draws sprites" };
     }
 
     // --unlit, in the second frame (the camera has its global transform): an unlit cube to the right of a PBR one, side

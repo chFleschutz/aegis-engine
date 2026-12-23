@@ -368,6 +368,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # Three billboards, one of each blend (#1095): a textured one, one that blooms and a beam, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-billboards
+        ARGS --headless --scene --billboards --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-billboards
+        ARGS --headless --gpu-driven --scene --billboards --frames 120
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -577,6 +588,19 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-blend-swap-gpu-driven
         REFERENCE scene-blend-swap-gpu-driven.png
         ARGS --headless --gpu-driven --blend-swap --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # Billboards in front of the helmet: a cut-out green icon, an orange square that blooms and a blue beam along its
+    # entity's forward axis, from the lower left up to the right.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-billboards
+        REFERENCE scene-billboards.png
+        ARGS --headless --scene --billboards --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-billboards-gpu-driven
+        REFERENCE scene-billboards-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --billboards --frames 120 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.
