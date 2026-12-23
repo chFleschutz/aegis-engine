@@ -1220,6 +1220,7 @@ void EditorShell::startPlay(FrameContext& frame)
         return;
     // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
     autosave(frame);
+    frame.engine.beginPlay(); // Before the world is set up: the game's setup may read the game state
     auto& play = frame.engine.createWorld();
     if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame)); !copied)
     {

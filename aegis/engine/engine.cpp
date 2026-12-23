@@ -619,6 +619,17 @@ auto Engine::windowCursor() const -> std::optional<math::Float2>
     return math::Float2{ static_cast<float>(pixels.x), static_cast<float>(pixels.y) };
 }
 
+auto Engine::gameState() -> scripting::GameState&
+{
+    assert(m_gameState && "Engine::gameState: start() creates it");
+    return *m_gameState;
+}
+
+void Engine::beginPlay()
+{
+    gameState().reset();
+}
+
 auto Engine::createWorld() -> world::World&
 {
     auto& created = m_worlds.create();
@@ -673,6 +684,8 @@ void Engine::setUpWorld(world::World& world)
     if (m_saveGames)
         world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
+    if (m_gameState) // None yet for the main world, which start() gives it
+        world.registry().setContext<scripting::GameState>(*m_gameState);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
     if (m_worldSetup)
         m_worldSetup(world);
@@ -826,9 +839,13 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     {
         if (auto registered = registerGameTypes(types(), *game); !registered)
             return std::unexpected{ std::move(registered.error()) };
-        if (game->setupWorld)
-            setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
     }
+    // Of the types registered by now, and before the game's world setup, which may read it
+    m_gameState.emplace(m_types);
+    for (auto* existing : m_worlds.all())
+        existing->registry().setContext<scripting::GameState>(*m_gameState);
+    if (game && game->setupWorld)
+        setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
     setShell(start.createShell ? start.createShell(*this) : nullptr);
     if (game && game->onStartup)
     {
