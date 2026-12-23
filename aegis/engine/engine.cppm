@@ -612,8 +612,9 @@ struct EngineStart
     ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
     std::string_view scene;
     /// @brief Whether the player's settings (PlayerSettings) apply: at the start, once the game's onStartup ran, and
-    ///        whenever a script asks (ScriptContext::applyPlayerSettings). Off, the run's window and timing stay its
-    ///        host's, whatever the player's file says (the editor, aegis-test).
+    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode or
+    ///        frame limit the onStartup set: a game changes PlayerSettings there instead. Off, the run's window and timing
+    ///        stay its host's, whatever the player's file says (the editor, and aegis-test but for the headless --flow).
     bool playerSettings{ false };
 };
 
