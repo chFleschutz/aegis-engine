@@ -61,6 +61,23 @@ TEST_SUITE("particles::Simulation")
         CHECK_FALSE(same(first, other));
     }
 
+    TEST_CASE("gives a seed's particle the same values on every platform")
+    {
+        ParticleEmitter emitter = quiet();
+        emitter.lifetimeVariation = 0.5f;
+        emitter.speedVariation = 0.5f;
+        emitter.coneAngle = math::radians(60.0f);
+        emitter.radius = 1.0f;
+        emitter.flipbookColumns = 1000;
+        Simulation simulation{ 1 };
+        simulation.burst(emitter, origin, 2);
+        const Particle& particle = simulation.particles()[1]; // The second: the first's draws count too
+        CHECK(math::nearlyEqual(particle.lifetime, 1.0158205f));
+        CHECK(math::nearlyEqual(particle.position, math::Float3{ -0.0993257f, 0.5522519f, 0.8025883f }));
+        CHECK(math::nearlyEqual(particle.velocity, math::Float3{ -1.0960361f, 0.7868948f, -0.5606179f }));
+        CHECK(particle.frame == 391);
+    }
+
     TEST_CASE("emits its rate whatever the step")
     {
         const ParticleEmitter emitter{ .rate = 10.0f, .lifetime = 100.0f };

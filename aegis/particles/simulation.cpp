@@ -153,7 +153,10 @@ auto Simulation::spawn(const ParticleEmitter& emitter, const EmitterPose& pose, 
     Particle particle;
     particle.lifetime = vary(m_random, emitter.lifetime, emitter.lifetimeVariation);
     particle.position = randomInBall(m_random) * emitter.radius;
-    particle.velocity = randomDirection(m_random, emitter.coneAngle) * vary(m_random, emitter.speed, emitter.speedVariation);
+    // Drawn one after the other: in one expression the compiler picks which comes first
+    const math::Float3 direction = randomDirection(m_random, emitter.coneAngle);
+    const float speed = vary(m_random, emitter.speed, emitter.speedVariation);
+    particle.velocity = direction * speed;
     particle.frame = m_random.below(frameCount(emitter));
     particle.age = age;
     if (!(age < particle.lifetime))
