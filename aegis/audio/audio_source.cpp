@@ -14,6 +14,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
     builder->displayName("Audio Source")
         .category("Audio")
         .field("clip", &AudioSource::clip)
+        .field("bus", &AudioSource::bus, { .tooltip = "The bus whose volume scales it; a change while it plays counts from its next play" })
         .field("volume", &AudioSource::volume, { .min = 0.0, .step = 0.05 })
         .field("pitch", &AudioSource::pitch, { .min = 0.01, .step = 0.05, .tooltip = "Playback speed: 2 is an octave up" })
         .field("loop", &AudioSource::loop)

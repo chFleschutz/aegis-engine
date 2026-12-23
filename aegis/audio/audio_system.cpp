@@ -11,6 +11,7 @@ namespace
 auto soundDesc(const AudioSource& source, const math::Float3& position) -> SoundDesc
 {
     return SoundDesc{
+        .bus = source.bus,
         .volume = source.volume,
         .pitch = source.pitch,
         .loop = source.loop,

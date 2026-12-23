@@ -25,8 +25,8 @@ void stop(world::Registry& registry, world::Entity entity);
 ///        false if the world has no AudioSystem.
 [[nodiscard]] auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
 
-/// @brief Plays 'clip' once at 'position' in the world of 'registry' (spatial, with SoundDesc's distances), owned by no
-///        entity.
+/// @brief Plays 'clip' once at 'position' in the world of 'registry' (spatial, with SoundDesc's distances, on Bus::Effects),
+///        owned by no entity.
 /// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the clip is not loaded, pending
 ///         included (a one-shot doesn't wait), or AudioEngine::play's errors.
 auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume = 1.0f)

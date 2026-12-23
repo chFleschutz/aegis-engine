@@ -16,9 +16,22 @@ struct SoundId
     [[nodiscard]] friend auto operator==(const SoundId&, const SoundId&) -> bool = default;
 };
 
-/// @brief How a sound plays; AudioEngine::set changes it while it plays.
+/// @brief The group a sound plays on, with a volume of its own (AudioEngine::setBusVolume). Every other bus feeds Master.
+enum class Bus : std::uint8_t
+{
+    Master,  ///< The whole mix; a sound played on it is scaled by Master's volume alone
+    Effects, ///< What a sound plays on unless it says otherwise
+    Music,
+    Ambience,
+    Voice,
+    Ui
+};
+
+/// @brief How a sound plays; AudioEngine::set changes all but its bus while it plays.
 struct SoundDesc
 {
+    /// @brief Read when the sound starts: AudioEngine::set ignores a changed bus.
+    Bus bus{ Bus::Effects };
     float volume{ 1.0f };
     /// @brief Playback speed: 2 is an octave up and twice as fast.
     float pitch{ 1.0f };
@@ -58,7 +71,7 @@ public:
         std::uint32_t channels{ 2 };
     };
 
-    /// @return ErrorCode::DeviceFailed if miniaudio's engine cannot start even without a device.
+    /// @return ErrorCode::DeviceFailed if miniaudio's engine cannot start even without a device, or cannot make a bus.
     [[nodiscard]] static auto create(const Desc& desc) -> std::expected<std::unique_ptr<AudioEngine>, Error>;
 
     AudioEngine(const AudioEngine&) = delete;
@@ -76,7 +89,7 @@ public:
     ///         sound.
     [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc) -> std::expected<SoundId, Error>;
 
-    /// @brief Changes how 'sound' plays; nothing for a sound that finished or was stopped.
+    /// @brief Changes how 'sound' plays, all but its bus; nothing for a sound that finished or was stopped.
     void set(SoundId sound, const SoundDesc& desc);
 
     /// @brief Stops 'sound' and frees it; nothing for one that finished or was stopped.
@@ -85,6 +98,13 @@ public:
     /// @brief Whether 'sound' is playing: started, and neither finished nor stopped. A looping sound plays until it
     ///        is stopped.
     [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
+
+    /// @brief Scales every sound on 'bus', and for Bus::Master the whole mix: a sound is heard at its own volume times
+    ///        its bus's times Master's. Below 0 is 0; above 1 amplifies. Each bus starts at 1, and a volume belongs to
+    ///        the engine, not to a world: it stays when a world is reset.
+    void setBusVolume(Bus bus, float volume);
+
+    [[nodiscard]] auto busVolume(Bus bus) const -> float;
 
     /// @brief Places the listener the spatial sounds are heard from (a world's main camera).
     void setListener(const math::Float3& position, const math::Float3& forward, const math::Float3& up);

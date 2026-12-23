@@ -55,7 +55,11 @@ auto playing(const Voice& voice) -> bool
 
 struct AudioEngine::Impl
 {
+    static constexpr std::size_t groupCount{ std::to_underlying(Bus::Ui) }; // Every bus but Master, the first
+
     ma_engine engine{};
+    std::array<ma_sound_group, groupCount> groups{};
+    std::size_t groupsReady{ 0 };
     bool device{ false };
     std::uint32_t sampleRate{ 0 };
     std::uint32_t channels{ 0 };
@@ -75,7 +79,9 @@ struct AudioEngine::Impl
 
     ~Impl()
     {
-        voices.clear(); // Before the engine they play in
+        voices.clear(); // Before the groups and the engine they play in
+        for (auto& group : std::span{ groups }.first(groupsReady))
+            ma_sound_group_uninit(&group);
         ma_engine_uninit(&engine);
     }
 
@@ -83,6 +89,12 @@ struct AudioEngine::Impl
     {
         const auto it = voices.find(sound.value);
         return it == voices.end() ? nullptr : it->second.get();
+    }
+
+    // Null for Master: its sounds play straight into the engine, whose volume is Master's.
+    [[nodiscard]] auto groupOf(Bus bus) -> ma_sound_group*
+    {
+        return bus == Bus::Master ? nullptr : &groups[std::to_underlying(bus) - 1u];
     }
 
     // miniaudio's onProcess, after each chunk it mixes: on the audio thread with a device, so no lock and no
@@ -122,6 +134,13 @@ auto AudioEngine::create(const Desc& desc) -> std::expected<std::unique_ptr<Audi
         if (const auto result = ma_engine_init(&config, &impl->engine); result != MA_SUCCESS)
             return makeError(ErrorCode::DeviceFailed, std::format("Cannot start miniaudio's engine ({})", ma_result_description(result)));
     }
+    for (auto& group : impl->groups)
+    {
+        // A bus has no pitch: without the flag miniaudio would resample every bus, even at pitch 1
+        if (const auto result = ma_sound_group_init(&impl->engine, MA_SOUND_FLAG_NO_PITCH, nullptr, &group); result != MA_SUCCESS)
+            return makeError(ErrorCode::DeviceFailed, std::format("Cannot make an audio bus ({})", ma_result_description(result)));
+        ++impl->groupsReady;
+    }
     return std::unique_ptr<AudioEngine>{ new AudioEngine{ std::move(impl) } };
 }
 
@@ -150,7 +169,8 @@ auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const Soun
         return makeError(ErrorCode::PlayFailed, std::format("Cannot read the clip ({})", ma_result_description(result)));
     voice->bufferReady = true;
     voice->buffer.sampleRate = samples.sampleRate; // The sound resamples from the clip's rate to the mix's
-    if (const auto result = ma_sound_init_from_data_source(&m_impl->engine, &voice->buffer, 0, nullptr, &voice->sound); result != MA_SUCCESS)
+    if (const auto result = ma_sound_init_from_data_source(&m_impl->engine, &voice->buffer, 0, m_impl->groupOf(desc.bus), &voice->sound);
+        result != MA_SUCCESS)
         return makeError(ErrorCode::PlayFailed, std::format("Cannot create a sound ({})", ma_result_description(result)));
     voice->soundReady = true;
 
@@ -185,6 +205,22 @@ auto AudioEngine::isPlaying(SoundId sound) const -> bool
 {
     const auto* voice = m_impl->find(sound);
     return voice && playing(*voice);
+}
+
+void AudioEngine::setBusVolume(Bus bus, float volume)
+{
+    const auto clamped = std::max(0.0f, volume);
+    if (auto* group = m_impl->groupOf(bus))
+        ma_sound_group_set_volume(group, clamped);
+    else
+        ma_engine_set_volume(&m_impl->engine, clamped);
+}
+
+auto AudioEngine::busVolume(Bus bus) const -> float
+{
+    if (const auto* group = m_impl->groupOf(bus))
+        return ma_sound_group_get_volume(group);
+    return ma_engine_get_volume(&m_impl->engine);
 }
 
 void AudioEngine::setListener(const math::Float3& position, const math::Float3& forward, const math::Float3& up)
