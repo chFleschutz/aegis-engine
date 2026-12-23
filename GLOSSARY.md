@@ -95,6 +95,14 @@ _Avoid_: quad (its shape), impostor, decal (it lies on a surface)
 The component that draws one sprite at its entity (`Billboard`): facing the camera, or running along the entity's forward axis and turning about it, a beam.
 _Avoid_: sprite (what it draws), sprite component
 
+**Particle emitter**:
+The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed.
+_Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
+
+**Particle**:
+One short-lived point of a particle emitter: a position, a velocity, an age and a lifetime. Its color and size go from its particle emitter's start values to the end values over its life, and it is drawn as a sprite. Not an entity.
+_Avoid_: sprite (what it is drawn as)
+
 **Post-process volume**:
 An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, and an enum and a color lookup table switch at half weight.
 _Avoid_: post-process zone, post-process area, override volume
