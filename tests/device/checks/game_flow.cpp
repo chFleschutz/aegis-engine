@@ -62,15 +62,16 @@ struct FlowRecord
     assets::AssetRef<assets::StaticMesh> mesh;
 };
 constexpr std::string_view recordName{ "aegis-test-flow-record" };
+constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
 constexpr std::int32_t defaultBest{ 10 };
 constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 
-auto recordFile() -> std::filesystem::path
+auto recordFile(std::string_view name = recordName) -> std::filesystem::path
 {
-    return paths::saved(paths::project()) / std::format("{}.json", recordName);
+    return paths::saved(paths::project()) / std::format("{}.json", name);
 }
 
-// Removes the record's file, before the check and after it
+// Removes the record's files, before the check and after it
 struct RecordFileGuard
 {
     RecordFileGuard() { remove(); }
@@ -85,6 +86,7 @@ struct RecordFileGuard
     {
         std::error_code ignored;
         std::filesystem::remove(recordFile(), ignored);
+        std::filesystem::remove(recordFile(oldRecordName), ignored);
     }
 };
 
@@ -103,7 +105,7 @@ auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, refl
         .and_then([&types] { return scripting::registerGameState<FlowState>(types, "FlowState"); })
         .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); })
         .and_then([&types] { return scripting::registerPlayerData<FlowRecord>(types, recordName); })
-        .and_then([](auto builder) { return builder.field("best", &FlowRecord::best).field("mesh", &FlowRecord::mesh).status(); });
+        .and_then([](auto builder) { return builder.field("best", &FlowRecord::best).field("mesh", &FlowRecord::mesh).alias(oldRecordName).status(); });
 }
 
 // The world setups that ran, and those of them that didn't find the engine's game state in their world
@@ -429,6 +431,12 @@ private:
             script.savePlayerData<FlowRecord>();
             frame.engine.beginPlay(); // The last play's save, asked for in its last update
             check(script.playerData<FlowRecord>().best == 40, "The next play lost what the last one asked to save");
+            // As a build that knew the type under its earlier name left it
+            std::error_code error;
+            std::filesystem::rename(recordFile(), recordFile(oldRecordName), error);
+            script.playerData<FlowRecord>().best = 45;
+            frame.engine.beginPlay();
+            check(!error && script.playerData<FlowRecord>().best == 40, "The next play didn't read the file under the type's earlier name");
             script.playerData<FlowRecord>().best = 50;
             script.savePlayerData<FlowRecord>();
             script.loadScene(m_second);

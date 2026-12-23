@@ -1025,6 +1025,7 @@ auto Engine::run() -> int
     // rebuilds nothing.
     if (auto created = m_presentation->buildGraph(m_lastReply.renderViews, m_lastReply.graphRevision); !created)
     {
+        runPlayerDataSaves(); // What onStartup asked for
         log::fatal("{}", describe(created.error()));
         return exitFailure;
     }
