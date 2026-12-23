@@ -4,7 +4,8 @@
 //
 // Partitions:
 //   :error         Error, ErrorCode, makeError and describe.
-//   :decoder       decodeClip: a `.wav` or `.ogg` file's bytes into an assets::AudioClip.
+//   :decoder       decodeClip and openClip: a `.wav` or `.ogg` file's bytes into a decoded or a streamed
+//                  assets::AudioClip.
 //   :audio_engine  AudioEngine: the device (or none, mixed by frame time), its sounds, buses, listener and stats.
 //   :audio_source  The AudioSource component and registerComponents.
 //   :audio_system  AudioSystem, and for scripts play (an entity's sound), playSound, playOneShot, set and stop.
