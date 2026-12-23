@@ -5,6 +5,8 @@ module;
 module aegis.test;
 
 import std;
+import aegis.assets.data;
+import aegis.audio;
 import aegis.core;
 import aegis.engine;
 import aegis.math;
@@ -109,6 +111,7 @@ constexpr float menuKeysScaleTolerance{ 1e-4f };
 
 // The save-and-load run, after the others: the QuickSave script saves the world to this slot on F5 and loads it on F9
 constexpr int saveLoadRate{ 60 };
+constexpr std::string_view humName{ "Ambient Hum" }; // Its clip is the run's music too, which the load doesn't end
 constexpr std::string_view quickSaveSlot{ "quick" };
 // F5 goes down before the first frame whose start has the fixed steps at or past this: the ball was launched at 2 s
 // and is short of the Ghost, so it overlaps no sensor and the restore begins no contact twice
@@ -589,6 +592,8 @@ struct SaveLoadRun
     bool goalBeforeLoad{ false };               // The ball reached the Goal Zone before F9
     std::optional<math::Float3> gateBeforeLoad; // The Gate's global location when F9 was pressed
     std::uint64_t soundsBeforeLoad{ 0 };        // The sounds started by then
+    bool musicAfterLoad{ false };               // Before the restored world's first update the music plays, and nothing else
+    bool musicAtEnd{ false };                   // After the last update it is still the world's music
     std::optional<std::uint64_t> restoredSteps; // The fixed steps of the restored world
     std::optional<math::Float3> gateAfterLoad;  // The Gate's location in the restored world, before its first update
     std::optional<float> restoredDistance;      // How far the ball lay from its saved run, restoreCompareSteps after the save
@@ -629,9 +634,14 @@ public:
             find(registry);
             if (m_gate)
                 m_run.gateStart = registry.get<Transform>(m_gate).location;
+            startMusic(registry);
         }
         else if (m_loadFrame && !m_run.restoredSteps && time.steps < m_lastSteps)
+        {
+            const auto sounds = frame.engine.audio().stats();
+            m_run.musicAfterLoad = m_music && audio::music(registry) == m_music && sounds.playing == 1 && sounds.paused == 0;
             restored(registry, now);
+        }
         m_lastSteps = time.steps;
         readContacts(registry);
 
@@ -650,6 +660,7 @@ public:
         if (!m_engine)
             return;
         auto& registry = m_engine->world().registry();
+        m_run.musicAtEnd = m_music && audio::music(registry) == m_music;
         if (m_gate && registry.valid(m_gate) && registry.has<GlobalTransform>(m_gate))
             m_run.gateEnd = registry.get<GlobalTransform>(m_gate).location();
     }
@@ -666,6 +677,22 @@ private:
             error(std::format("the scene has no '{}', '{}' and '{}' with a Transform", ballName, goalName, gateName));
             m_ball = m_goal = m_gate = {};
         }
+    }
+
+    // The hum's clip as the world's music, on another bus than the hum itself
+    void startMusic(world::Registry& registry)
+    {
+        const auto hum = findByName(registry, humName);
+        if (!hum || !registry.has<audio::AudioSource>(hum))
+        {
+            error(std::format("the scene has no '{}' with an AudioSource", humName));
+            return;
+        }
+        const auto clip = registry.get<audio::AudioSource>(hum).clip;
+        if (auto played = audio::playMusic(registry, clip); !played)
+            error(std::format("the music does not play: {}", audio::describe(played.error())));
+        else
+            m_music = clip.id();
     }
 
     void readContacts(world::Registry& registry)
@@ -766,6 +793,7 @@ private:
     std::uint64_t m_lastSteps{ 0 };                // The fixed steps in the frame before: a restore sets them back
     std::optional<std::uint32_t> m_saveFrame;      // The frame F5 was applied in
     std::optional<std::uint32_t> m_loadFrame;      // ... and F9
+    std::optional<assets::AssetId> m_music;        // The clip of the music the run started
     std::map<std::uint64_t, math::Float3> m_track; // The ball's location by fixed step, from F5 to F9
     world::Entity m_ball;
     world::Entity m_goal;
@@ -1075,8 +1103,8 @@ auto checkSaveLoad(const SaveLoadRun& run) -> std::vector<std::string>
     if (!run.goalBeforeLoad || !atLocation(run.gateBeforeLoad, raised))
         errors.push_back(std::format("before F9 the ball had {}reached '{}' and '{}' was {}raised", run.goalBeforeLoad ? "" : "not ", goalName, gateName,
             atLocation(run.gateBeforeLoad, raised) ? "" : "not "));
-    if (run.soundsBeforeLoad != 2)
-        errors.push_back(std::format("{} sounds started before F9, expected 2: the Ambient Hum on begin and the character's first push", run.soundsBeforeLoad));
+    if (run.soundsBeforeLoad != 3)
+        errors.push_back(std::format("{} sounds started before F9, expected 3: the music, the Ambient Hum on begin and the character's first push", run.soundsBeforeLoad));
 
     // The restored world
     if (!run.restoredSteps)
@@ -1095,7 +1123,9 @@ auto checkSaveLoad(const SaveLoadRun& run) -> std::vector<std::string>
         errors.push_back(std::format("the restored '{}' never reached '{}'", ballName, goalName));
     if (!atLocation(run.gateEnd, raised))
         errors.push_back(std::format("after the restored ball reached '{}' '{}' is not raised once", goalName, gateName));
-    // The load sets the world up anew: the hum plays again, the character's ContactSound doesn't
+    if (!run.musicAfterLoad || !run.musicAtEnd)
+        errors.push_back(std::format("the music did not play on {}", run.musicAfterLoad ? "until the run's end" : "through the load"));
+    // The load sets the world up anew: the hum plays again, the character's ContactSound doesn't. The music never stopped
     if (run.sounds.started != run.soundsBeforeLoad + 1)
         errors.push_back(std::format("{} sounds started after F9, expected 1: the Ambient Hum again", run.sounds.started - run.soundsBeforeLoad));
     return errors;
@@ -1333,7 +1363,7 @@ auto runGameplay(const Options& options) -> int
     else
         std::println("Gameplay save and load verified at 1/{} s: F5 saved and F9 restored the world at step {}, the gate went back down, "
                      "{} steps after the save the ball lay {:.5f} m from the saved run's, it reached the goal zone again and raised the "
-                     "gate once, and only the ambient hum started again",
+                     "gate once, the music played on and only the ambient hum started again",
             saveLoadRate, *saveLoad.restoredSteps, restoreCompareSteps, *saveLoad.restoredDistance);
 
     // The pause menu through the platform keys alone, as a player's input reaches the canvases

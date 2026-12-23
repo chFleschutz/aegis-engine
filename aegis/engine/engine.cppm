@@ -865,6 +865,9 @@ private:
     void setUpWorld(world::World& world);
     /// @brief Empties the main world and sets it up again, ready for a scene's entities.
     void resetWorld();
+    /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
+    ///        goes through here.
+    void resetKeepingMusic(world::World& world);
     /// @brief The file of the save slot 'slot' (checked) in the project's saved folder.
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
     /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
