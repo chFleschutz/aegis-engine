@@ -2,8 +2,9 @@
 
 Which call plays which sound, and what pauses, fades and outlasts what. The comments in
 `aegis/audio/` are the reference; the terms (**sound**, **one-shot**, **bus**, **music**, **streamed
-clip**) are defined in [`GLOSSARY.md`](../GLOSSARY.md#audio). The samples' `scenes/audio.scene` plays
-all of it, with the scripts `games/examples/music_switch.cpp` and `sound_pad.cpp`; its keys are in
+clip**) are defined in [`GLOSSARY.md`](../GLOSSARY.md#audio). The samples' `scenes/audio.scene` is a
+worked example of an `AudioSource`, `playSound`, the pause, fades and music, with the scripts
+`games/examples/music_switch.cpp` and `sound_pad.cpp`; its keys are in
 [`games/README.md`](../games/README.md).
 
 A sound file is a `.wav` or `.ogg` (Vorbis) under the project's `content/`, and loads as an
@@ -20,9 +21,9 @@ aegis.game;` brings in.
 | has no place (a menu click), needs another bus, a variation or a loop, or is moved or stopped later | `playSound(registry, clip, desc)` |
 | is the level's music | `playMusic(registry, clip, desc)` |
 
-- **`AudioSource`** starts when the world begins playing (`playOnBegin`), or when a script calls
-  `play(registry, entity)`. It plays one sound at a time: `play` again starts it over. Clear
-  `spatial` for a sound that is heard the same everywhere.
+- **`AudioSource`** starts when the world begins playing or when it is added to a playing world
+  (`playOnBegin`), or when a script calls `play(registry, entity)`. It plays one sound at a time:
+  `play` again starts it over. Clear `spatial` for a sound that is heard the same everywhere.
 - **`playSound`** and **`playOneShot`** start a new sound on every call, so quick calls overlap.
   `playSound` returns a `SoundId`; pass it to `set`, `stop` and `isPlaying`.
 - **A clip that is still loading:** an `AudioSource` and the music wait for it. `playSound` and
