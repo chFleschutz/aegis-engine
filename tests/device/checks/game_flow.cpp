@@ -10,7 +10,10 @@ import aegis.core;
 import aegis.engine;
 import aegis.math;
 import aegis.paths;
+import aegis.platform;
 import aegis.reflect;
+import aegis.renderer;
+import aegis.rhi;
 import aegis.scripting;
 import aegis.world;
 
@@ -69,27 +72,38 @@ constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An 
 constexpr std::int32_t defaultBest{ 10 };
 constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 
-auto recordFile(std::string_view name = recordName) -> std::filesystem::path
+// What the flow's player chooses, none of it the default
+constexpr PlayerSettings chosenSettings{ .fullscreen = true, .vsync = false, .frameLimit = 30 };
+
+// The flow's own save folder, so its files are never those of someone who plays the samples
+auto flowSaves() -> std::filesystem::path
 {
-    return paths::saved(paths::project()) / std::format("{}.json", name);
+    return paths::saved(paths::project()) / "aegis-test-flow";
 }
 
-// Removes the record's files, before the check and after it
-struct RecordFileGuard
+auto recordFile(std::string_view name = recordName) -> std::filesystem::path
 {
-    RecordFileGuard() { remove(); }
-    RecordFileGuard(const RecordFileGuard&) = delete;
-    RecordFileGuard(RecordFileGuard&&) = delete;
-    ~RecordFileGuard() { remove(); }
+    return flowSaves() / std::format("{}.json", name);
+}
 
-    auto operator=(const RecordFileGuard&) -> RecordFileGuard& = delete;
-    auto operator=(RecordFileGuard&&) -> RecordFileGuard& = delete;
+// Removes the player data's files, before the check and after it
+struct SavesGuard
+{
+    SavesGuard() { remove(); }
+    SavesGuard(const SavesGuard&) = delete;
+    SavesGuard(SavesGuard&&) = delete;
+    ~SavesGuard() { remove(); }
+
+    auto operator=(const SavesGuard&) -> SavesGuard& = delete;
+    auto operator=(SavesGuard&&) -> SavesGuard& = delete;
 
     static void remove()
     {
         std::error_code ignored;
         std::filesystem::remove(recordFile(), ignored);
         std::filesystem::remove(recordFile(oldRecordName), ignored);
+        std::filesystem::remove(recordFile("PlayerSettings"), ignored);
+        std::filesystem::remove(flowSaves(), ignored); // Only when nothing else is in it
     }
 };
 
@@ -167,6 +181,7 @@ public:
         changeCreatedWorld();
         keepGameState();
         keepPlayerData();
+        keepPlayerSettings();
         keepMusic();
         failToLoad();
         quitGame();
@@ -459,6 +474,29 @@ private:
         });
     }
 
+    // The player's settings are saved when asked, and applying them changes nothing without a window
+    void keepPlayerSettings()
+    {
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            auto& settings = script.playerData<PlayerSettings>();
+            check(!settings.fullscreen && settings.vsync && settings.frameLimit == 0, "The player's settings without a file don't start with their defaults");
+            m_presentMode = frame.renderer.presentMode();
+            settings = chosenSettings;
+            script.applyPlayerSettings();
+            script.savePlayerData<PlayerSettings>();
+        });
+        step([this](FrameContext& frame) {
+            check(std::filesystem::exists(recordFile("PlayerSettings")), "The saved player's settings have no file after the safe point");
+            frame.engine.applyPlayerSettings();
+        });
+        step([this](FrameContext& frame) {
+            check(frame.engine.windowMode() == platform::WindowMode::Windowed, "Applying the player's settings headless changed the window's mode");
+            check(frame.renderer.presentMode() == m_presentMode && !frame.renderer.needsResize(), "Applying the player's settings headless changed the present mode");
+            check(frame.engine.targetExtent() == flowExtent, "Applying the player's settings headless changed the target's size");
+        });
+    }
+
     // The world's music outlasts the scene changes its scripts ask for, while it still waits for its clip and while it
     // plays, and never starts over. Expects the second scene, and leaves it without music.
     void keepMusic()
@@ -533,6 +571,7 @@ private:
     assets::AssetId m_broken;
     assets::AssetId m_mesh; // The player data's
     assets::AssetId m_music;
+    rhi::PresentMode m_presentMode{};   // Before the player's settings were applied
     std::uint64_t m_soundsStarted{ 0 }; // By the engine, before a change that must start none
     world::World* m_created{ nullptr };
     StableId m_moved;            // An entity of the second scene
@@ -550,6 +589,7 @@ auto createFlowEngine() -> std::expected<std::unique_ptr<Engine>, EngineError>
         .frames = flowFrameLimit,
         .waitForStartupAssets = true,
         .pipelineCache = false,
+        .saveFolder = flowSaves(),
     });
 }
 
@@ -561,7 +601,7 @@ void startAgain(std::vector<std::string>& errors, const std::function<void(scrip
     auto engine = createFlowEngine();
     if (!engine)
         return errors.push_back(std::format("failed to create another engine: {}", describe(engine.error())));
-    if (const auto started = (*engine)->start({ .game = &flowGame }); !started)
+    if (const auto started = (*engine)->start({ .game = &flowGame, .playerSettings = true }); !started)
         return errors.push_back(std::format("another engine: {}", describe(started.error())));
     check((*engine)->gameState());
 }
@@ -575,6 +615,11 @@ void checkNextRuns(std::vector<std::string>& errors)
             errors.push_back(std::format("the second engine's player data holds {}, not the first one's {}", record.best, lastBest));
         if (!record.mesh.slot())
             errors.push_back("the second engine's player data doesn't have its mesh loaded");
+        const auto& settings = *state.getPlayerData<PlayerSettings>();
+        if (!state.playerDataRead<PlayerSettings>() || settings.fullscreen != chosenSettings.fullscreen || settings.vsync != chosenSettings.vsync ||
+            settings.frameLimit != chosenSettings.frameLimit)
+            errors.push_back(std::format("the second engine's player settings are fullscreen = {}, vsync = {}, frameLimit = {}, not the saved ones",
+                settings.fullscreen, settings.vsync, settings.frameLimit));
     });
 
     constexpr std::string_view broken{ "{\n  \"type\": \"PlayerData\",\n  oops\n}\n" };
@@ -600,7 +645,7 @@ void checkNextRuns(std::vector<std::string>& errors)
 
 auto runFlow() -> int
 {
-    const RecordFileGuard recordGuard;
+    const SavesGuard savesGuard;
     FlowRun run;
     {
         auto engine = createFlowEngine();
@@ -613,6 +658,7 @@ auto runFlow() -> int
             .game = &flowGame,
             .createShell = [&run](Engine&) { return std::make_unique<FlowShell>(run); },
             .scene = firstSceneFile,
+            .playerSettings = true, // So only the missing window keeps them from applying
         });
         if (!started)
         {
@@ -638,7 +684,7 @@ auto runFlow() -> int
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play, player data "
-                 "outlasted the play and the run once saved, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "outlasted the play and the run once saved, the player's settings too and applying them changed nothing without a window, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }

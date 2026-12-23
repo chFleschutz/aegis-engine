@@ -30,10 +30,29 @@ A headless run (`--headless`) waits for its startup scene's assets before its fi
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
 from run to run, and for those of each scene a script changes to; a windowed run draws while they arrive.
 
-A windowed run shows the newest frame at each refresh (`mailbox`, where the display has it) and renders as fast as
-it can. `--present-mode fifo` turns vsync on and `immediate` shows each frame at once, with tearing
-(`AppDesc::presentMode`, `Engine::setPresentMode`). `--frame-limit <fps>` caps the frame rate in any mode
-(`AppDesc::frameLimit`, `Engine::setFrameLimit`).
+A windowed run of a game starts with the player's settings (`PlayerSettings`): fullscreen or windowed, vsync and a
+frame limit. Without a file it is windowed with vsync on, so it runs at the display's rate. The file is
+`PlayerSettings.json` beside the save games: in the project's `.aegis/saved/` for a development run, in `saved/`
+beside the pak with `--pak`, and in the user's folder for a shipped game (`docs/asset-system.md`, "Project layout").
+Its `fields`:
+
+```json
+"fields": {
+  "fullscreen": true,
+  "vsync": false,
+  "frameLimit": 30
+}
+```
+
+A game's options menu changes `context.playerData<PlayerSettings>()` in a script, applies it with
+`context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor and headless
+runs never apply the settings.
+
+On the command line `--present-mode` and `--frame-limit <fps>` win over the settings at the start. `mailbox` shows the
+newest frame at each refresh, where the display has it, and renders as fast as it can (what the editor does by
+default), `fifo` is vsync, and `immediate` shows each frame at once, with tearing (`AppDesc::presentMode`,
+`Engine::setPresentMode`). The limit caps the frame rate in any mode, 0 for none (`AppDesc::frameLimit`,
+`Engine::setFrameLimit`).
 
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and

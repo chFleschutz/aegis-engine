@@ -15,11 +15,11 @@ constexpr std::array ENGINE_OPTIONS{
     OptionHelp{ "--headless", "Render offscreen, with no window, input or UI. The run stops by itself,\nafter 600 frames unless --frames says otherwise." },
     OptionHelp{ "--frames <n>", "Render <n> frames, then exit." },
     OptionHelp{ "--screenshot <png>", "Save the last frame as PNG. Needs --headless." },
-    OptionHelp{ "--frame-limit <fps>", "Render at most <fps> frames per second; 0 for no limit, the default. A\nheadless run ignores it." },
+    OptionHelp{ "--frame-limit <fps>", "Render at most <fps> frames per second, 0 for no limit. Without it, the\nlimit in the player's settings, or none where they don't apply (the\neditor). A headless run ignores it." },
     OptionHelp{ "--frame-times <csv>", "Write one row per frame to <csv>: the frame's interval and each phase's\ntime, in microseconds (tools/frame-times.py reads it)." },
     OptionHelp{ "--width <n>", "The window's width, or the offscreen target's when headless (1920)." },
     OptionHelp{ "--height <n>", "The window's height, or the offscreen target's when headless (1080)." },
-    OptionHelp{ "--present-mode <mode>", "How the window shows the frames: mailbox (the newest at each refresh, the\ndefault), fifo (vsync) or immediate (at once, may tear). A display\nwithout the mode gets fifo." },
+    OptionHelp{ "--present-mode <mode>", "How the window shows the frames: mailbox (the newest at each refresh),\nfifo (vsync) or immediate (at once, may tear). A display without the\nmode gets fifo. Without it, vsync as the player's settings say, or\nmailbox where they don't apply (the editor)." },
     OptionHelp{ "--scene <path>", "The scene file to start with, by its path in the project's content/\nfolder. Defaults to the game's own." },
 };
 

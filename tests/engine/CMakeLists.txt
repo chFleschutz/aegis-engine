@@ -7,6 +7,7 @@ aegis_add_test(
         frame_limit.test.cpp
         graph_build.test.cpp
         parse_args.test.cpp
+        player_settings.test.cpp
         project_file.test.cpp
         ui_asset_loaders.test.cpp
     LIBS
@@ -22,6 +23,7 @@ aegis_add_test(
         aegis-render-graph
         aegis-render-passes
         aegis-rhi
+        aegis-scripting
         aegis-serialize
         aegis-ui
         aegis-ui-render # The canvas passes' source and atlases

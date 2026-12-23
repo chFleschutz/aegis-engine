@@ -91,6 +91,17 @@ auto ScriptContext::savePlayerData(const reflect::TypeInfo& type) const -> void
     saves->request(*owner, type);
 }
 
+auto ScriptContext::applyPlayerSettings() const -> void
+{
+    auto* requests = m_registry.context<PlayerSettingsRequests>();
+    if (!requests)
+    {
+        log::warn("Cannot apply the player's settings: the world has no engine that applies them");
+        return;
+    }
+    requests->request();
+}
+
 auto ScriptContext::loadScene(assets::AssetId scene) const -> void
 {
     auto* owner = m_registry.context<world::World>();

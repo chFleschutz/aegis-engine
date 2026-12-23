@@ -261,6 +261,10 @@ _Avoid_: globals, blackboard, persistent entity
 Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save games' folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
 _Avoid_: profile, preferences, settings file, persistent state
 
+**Player settings**:
+What the player chose about how the game runs (fullscreen, vsync, the frame limit): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
+_Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
+
 **Inactive field**:
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field

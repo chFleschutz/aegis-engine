@@ -164,7 +164,8 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`; `assets_us` holds the
   uploads, `limit_us` the wait of `--frame-limit`, which is no work) and four counters: `wait_us` (the part of `render_us` that waited for the GPU or the
   display), `upload_bytes`, `job_us` (the time in jobs, over all threads) and `loading` (the assets
-  still loading). The fly script starts or attaches to an editor,
+  still loading). A game's windowed runtime starts with vsync on (the player's settings), so time it with
+  `--present-mode mailbox --frame-limit 0`; the editor needs neither. The fly script starts or attaches to an editor,
   flies its camera with posted messages and closes it. Posted mouse moves don't turn the camera, since
   GLFW follows each with a mouse-leave while the real cursor is off the window, so `-TakeMouse` keeps
   the window on top and rests the cursor over it. The Python script prints the median, the maximum,

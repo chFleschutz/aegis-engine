@@ -55,6 +55,7 @@ target_sources(
         engine.cpp
         game.cpp
         launch.cpp
+        player_settings.cpp
         presentation.cpp
         project_file.cpp
         scene_defaults.cpp
@@ -69,6 +70,7 @@ target_sources(
                 frame_limiter.cppm
                 frame_timer.cppm
                 game.cppm
+                player_settings.cppm
                 project_file.cppm
                 scene_defaults.cppm
                 scene_description.cppm

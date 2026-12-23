@@ -4,6 +4,7 @@ aegis_add_test(
         game_state.test.cpp
         kinematic_movement_controller.test.cpp
         player_data.test.cpp
+        player_settings.test.cpp
         save_games.test.cpp
         scene_changes.test.cpp
         script_system.test.cpp

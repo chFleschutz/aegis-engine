@@ -53,11 +53,14 @@ struct AppDesc
     std::uint32_t height{ 1080 };
     /// @brief No window, input or UI: frames render to an offscreen target and the run ends by itself.
     bool headless{ false };
-    /// @brief How the window shows the frames; a surface without the mode gets Fifo. Headless, nothing.
-    rhi::PresentMode presentMode{ rhi::PresentMode::Mailbox };
+    /// @brief How the window shows the frames at the start, whatever the player's settings say
+    ///        (EngineStart::playerSettings); a surface without the mode gets Fifo. None: the player's settings, or Mailbox
+    ///        where they don't apply. Headless, nothing.
+    std::optional<rhi::PresentMode> presentMode;
     /// @brief The most frames per second a windowed run renders, 0 for no limit: run() waits at the end of a frame that
-    ///        took less than its share of the second (frameLimitWait). Headless, nothing.
-    std::uint32_t frameLimit{ 0 };
+    ///        took less than its share of the second (frameLimitWait). It is the start's, 0 too, whatever the player's
+    ///        settings say. None: the player's settings, or no limit where they don't apply. Headless, nothing.
+    std::optional<std::uint32_t> frameLimit;
     /// @brief Frames to render before run() returns; 0 runs until the window is closed (headless: 600).
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
@@ -199,6 +202,23 @@ struct InputCapture
 /// @brief How long a frame that has taken 'elapsed' so far still waits under a limit of 'frameLimit' frames per second
 ///        (AppDesc::frameLimit): the rest of its share of the second; zero without a limit (0) and after a longer frame.
 [[nodiscard]] auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) -> std::chrono::nanoseconds;
+
+/// @brief How the window shows the game: what the player's settings mean to the window, the renderer and run()'s loop.
+struct DisplaySettings
+{
+    platform::WindowMode windowMode{ platform::WindowMode::Windowed };
+    rhi::PresentMode presentMode{ rhi::PresentMode::Mailbox };
+    std::uint32_t frameLimit{ 0 };
+
+    auto operator==(const DisplaySettings&) const -> bool = default;
+};
+
+/// @brief What Engine::applyPlayerSettings applies: with vsync Fifo, without it Immediate.
+[[nodiscard]] auto displaySettings(const PlayerSettings& settings) -> DisplaySettings;
+
+/// @brief 'display' with the present mode and the frame limit 'desc' gives, if any, in place of its own: what
+///        Engine::start applies, so --present-mode and --frame-limit win over the player's file.
+[[nodiscard]] auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings;
 
 /// @brief The cursor of a headless run: the headless input's ('state', what checks apply events to), taken as pixels of
 ///        the offscreen target of 'extent' (there is no window to convert screen coordinates); none until a cursor is
@@ -542,6 +562,8 @@ struct LaunchFlavor
     std::function<std::expected<void, EngineError>(std::span<const ShellOption> options)> checkShellOptions;
     /// @brief The shell to install before the game's onStartup (EngineStart::createShell); null keeps GameShell.
     std::function<std::unique_ptr<Shell>()> createShell;
+    /// @brief The player's settings apply (EngineStart::playerSettings): to the runtime, not to the editor.
+    bool playerSettings{ false };
     /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
     ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
     ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
@@ -589,6 +611,11 @@ struct EngineStart
     /// @brief The scene file to load, by its path in the project, unless AppDesc::scene (--scene) names one; empty for
     ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
     std::string_view scene;
+    /// @brief Whether the player's settings (PlayerSettings) apply: at the start, once the game's onStartup ran, and
+    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode or
+    ///        frame limit the onStartup set: a game changes PlayerSettings there instead. Off, the run's window and timing
+    ///        stay its host's, whatever the player's file says (the editor, and aegis-test but for the headless --flow).
+    bool playerSettings{ false };
 };
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
@@ -618,7 +645,8 @@ public:
 
     /// @brief Starts the game, its shell and its scene, everything before the first frame, in this order: registers the
     ///        game's types (registerGameTypes), creates the game state (gameState), sets the game's world setup
-    ///        (GameModule::setupWorld), creates the shell (EngineStart::createShell), runs the game's onStartup, loads
+    ///        (GameModule::setupWorld), creates the shell (EngineStart::createShell), runs the game's onStartup, with
+    ///        EngineStart::playerSettings applies the player's settings (withCommandLine), loads
     ///        the scene (AppDesc::scene, else EngineStart::scene, else GameModule::startupScene; none when all three
     ///        are empty), with AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's
     ///        onStartup and, with AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips
@@ -747,6 +775,20 @@ public:
     /// @brief Sets the window's title; headless, nothing.
     void setTitle(std::string_view title);
 
+    /// @brief Makes the window fullscreen or windowed (platform::Window::setMode) at the next frame's start, before the
+    ///        renderer follows its size; headless, nothing.
+    void setWindowMode(platform::WindowMode mode) { m_askedWindowMode = mode; }
+    /// @brief The window's mode now: setWindowMode's from the next frame on, and Windowed again when a fullscreen window's
+    ///        monitor is unplugged. Headless, Windowed.
+    [[nodiscard]] auto windowMode() const -> platform::WindowMode;
+
+    /// @brief Applies the player's settings (the player data PlayerSettings) as they are now: the window's mode
+    ///        (setWindowMode), the present mode (setPresentMode) and the frame limit (setFrameLimit), whatever the command
+    ///        line gave, which wins only at the start. It doesn't save them (savePlayerData). What a script's
+    ///        applyPlayerSettings runs at the next safe point. After start(); headless, or in a run started without
+    ///        EngineStart::playerSettings, nothing.
+    void applyPlayerSettings();
+
     /// @brief Asks for another present mode (AppDesc::presentMode), from the next frame on; headless, nothing.
     void setPresentMode(rhi::PresentMode mode);
 
@@ -859,6 +901,14 @@ private:
     ///        assets nothing holds any more, after its requests, so the assets it shares with the old scene stay loaded.
     void buildScene(const std::function<void(SceneContext& context)>& initialize) override;
 
+    /// @brief Whether applyPlayerSettings does anything: in a windowed run started with EngineStart::playerSettings.
+    [[nodiscard]] auto appliesPlayerSettings() const -> bool { return m_appliesPlayerSettings && !headless(); }
+    /// @brief Sets the window's mode, the present mode and the frame limit.
+    void applyDisplay(const DisplaySettings& display);
+    /// @brief Switches the window to the mode setWindowMode asked for, if any. Its size may change at once, so this runs
+    ///        only before the renderer follows it.
+    void switchWindowMode();
+
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
     /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (or the headless state), and its
@@ -887,7 +937,7 @@ private:
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
-    ///        (runPlayerDataSaves, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
+    ///        (runPlayerDataSaves, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
     ///        the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
@@ -962,7 +1012,9 @@ private:
     AppDesc m_desc;
     std::unique_ptr<FrameTimer> m_frameTimer; // AppDesc::frameTimes; null without it
     std::unique_ptr<FrameLimiter> m_frameLimiter;
-    std::uint32_t m_frameLimit{ 0 }; // AppDesc::frameLimit, then setFrameLimit's
+    std::uint32_t m_frameLimit{ 0 };                       // AppDesc::frameLimit, then setFrameLimit's
+    std::optional<platform::WindowMode> m_askedWindowMode; // setWindowMode's, until switchWindowMode
+    bool m_appliesPlayerSettings{ false };                 // EngineStart::playerSettings
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes
@@ -981,6 +1033,7 @@ private:
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
     scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
+    scripting::PlayerSettingsRequests m_playerSettingsRequests;                 // What scripts apply the player's settings through: every world's registry context
     std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
