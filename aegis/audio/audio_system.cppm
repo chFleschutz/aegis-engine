@@ -21,8 +21,8 @@ auto play(world::Registry& registry, world::Entity entity) -> std::expected<void
 ///        nothing if it plays none or the world has no AudioSystem.
 void stop(world::Registry& registry, world::Entity entity);
 
-/// @brief Whether the entity's AudioSource in the world of 'registry' is playing (not while it waits for its clip);
-///        false if the world has no AudioSystem.
+/// @brief Whether the entity's AudioSource in the world of 'registry' is playing (not while it waits for its clip),
+///        paused included; false if the world has no AudioSystem.
 [[nodiscard]] auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
 
 /// @brief Plays 'clip' once at 'position' in the world of 'registry' (spatial, with SoundDesc's distances, on Bus::Effects),
@@ -35,9 +35,17 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
 /// @brief Plays a world's sounds through the engine's AudioEngine: starts the AudioSource components that play on
 ///        begin, and those added to the playing world with playOnBegin at its next update (which reads playOnBegin
 ///        then), follows the playing ones' GlobalTransform once per frame and places the listener on the world's main
-///        camera. Only a playing world makes sound (it doesn't run in UpdateMode::Edit). It ends its sounds when
-///        their entity or AudioSource goes, and all of them when the world is reset or destroyed. A source whose clip is
-///        still pending (a load that finishes later) waits, and starts at the first update that finds the clip ready.
+///        camera. It ends its sounds when their entity or AudioSource goes, and all of them when the world is reset or
+///        destroyed. A source whose clip is still pending (a load that finishes later) waits, and starts at the first
+///        update that finds the clip ready.
+///
+///        While the world's time scale is 0 (World::setTimeScale), the sounds on Bus::Effects, Ambience and Voice are
+///        paused, and one started then starts paused; those on Music, Ui and Master play on. A time scale above 0
+///        changes neither pitch nor speed.
+///
+///        Only a playing world makes sound. An update in UpdateMode::Edit of a world that began in UpdateMode::Play (the
+///        editor's paused play) pauses its sounds on every bus until the next one in Play, and does nothing else; a
+///        world that began in Edit starts no source by itself.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions play, stop,
 ///       isPlaying and playOneShot find it.
 class AudioSystem : public world::System
@@ -58,6 +66,9 @@ public:
     /// @brief After the transforms and the cameras, whose results it reads
     [[nodiscard]] auto phase() const -> world::Phase override { return world::Phase::LateUpdate; }
 
+    /// @brief To pause the sounds of a playing world that an editor pauses
+    [[nodiscard]] auto runsInEdit() const -> bool override { return true; }
+
     void onAttach(world::Registry& registry) override;
     void onDetach(world::Registry& registry) override;
     void onBegin(world::Registry& registry) override;
@@ -74,19 +85,31 @@ private:
     {
         world::Entity entity;
         SoundId sound;
+        Bus bus; // The one it started on: the AudioSource's may have changed since
+    };
+
+    struct OneShot
+    {
+        SoundId sound;
+        Bus bus;
     };
 
     // The free functions of the same name, on this world
     auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
     void stop(world::Entity entity);
     [[nodiscard]] auto isPlaying(world::Entity entity) const -> bool;
-    auto playOneShot(const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume) -> std::expected<void, Error>;
+    auto playOneShot(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
+        -> std::expected<void, Error>;
 
     void stopAll();
+    // Whether the world's current update pauses the sounds on 'bus'.
+    [[nodiscard]] auto pauses(const world::Registry& registry, Bus bus) const -> bool;
+    // Pauses and resumes the playing sounds as the current update asks.
+    void applyPause(const world::Registry& registry);
     // Starts the waiting sources whose clip is no longer pending.
     void startWaiting(world::Registry& registry);
     void onSourceDestroyed(entt::registry& registry, entt::entity entity);
-    // Queues an AudioSource added after begin for the next update, which starts it by its playOnBegin
+    // Queues an AudioSource added after a begin in Play for the next update, which starts it by its playOnBegin
     void onSourceAdded(entt::registry& registry, entt::entity entity);
     // Starts the AudioSources added since the last update that play on begin.
     void startAdded(world::Registry& registry);
@@ -95,6 +118,7 @@ private:
     std::vector<EntitySound> m_sounds;    // The AudioSources playing
     std::vector<world::Entity> m_waiting; // The AudioSources played while their clip is pending
     std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
-    std::vector<SoundId> m_oneShots;      // The one-shots started and not yet seen finished
+    std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
+    bool m_beganInPlay{ false };          // The world began in UpdateMode::Play; begun() is true after a begin in Edit too
 };
 }

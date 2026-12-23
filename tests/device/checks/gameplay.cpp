@@ -88,6 +88,7 @@ constexpr std::uint32_t pauseReleaseFrame{ 1 }; // Escape goes up
 constexpr std::uint32_t pausedFrame{ 2 };       // The menu shows and the time scale is 0; the primary button goes down on Resume
 constexpr std::uint32_t clickReleaseFrame{ 3 }; // ... and up: the canvas system emits a ControlPressed
 constexpr std::uint32_t resumedFrame{ 6 };      // The PauseMenu script read it in the update before last: the menu is hidden again
+constexpr std::uint32_t soundResumedFrame{ 7 }; // Two frames after the update that resumed the game: the Ambient Hum is heard
 // The updates the time scale is 0 in: from the one after the PauseMenu script saw Escape (World::setTimeScale applies
 // from the next update) to the one it read the ControlPressed in. They run no fixed steps, so every run renders this
 // many frames more to cover gameplaySeconds of simulation.
@@ -501,6 +502,9 @@ private:
                 error(std::format("the fixed steps went on from {:.3f} s to {:.3f} s while the game was paused", m_pausedAt, now));
             if (m_ball && math::length(registry.get<Transform>(m_ball).location - m_pausedBall) > pausedTolerance)
                 error(std::format("'{}' moved while the game was paused", ballName));
+            // Mixed since that update: the Ambient Hum, the one sound left, is on a bus the pause silences
+            if (const auto sounds = frame.engine.audio().stats(); sounds.paused != 1 || sounds.peak != 0.0f)
+                error(std::format("while the game was paused {} sounds were paused and the peak was {}, expected 1 and 0", sounds.paused, sounds.peak));
         }
         else if (since == resumedFrame && m_clicked)
         {
@@ -521,6 +525,11 @@ private:
                 return;
             }
             m_run.resumed = true;
+        }
+        else if (since == soundResumedFrame && m_clicked)
+        {
+            if (const auto sounds = frame.engine.audio().stats(); sounds.paused != 0 || sounds.peak <= 0.0f)
+                error(std::format("after the resume {} sounds were paused and the peak was {}, expected 0 and more than 0", sounds.paused, sounds.peak));
         }
     }
 

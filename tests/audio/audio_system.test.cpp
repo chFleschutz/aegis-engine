@@ -46,15 +46,19 @@ struct Fixture
         return entity;
     }
 
-    // Plays 'seconds' at 60 frames a second, as the engine does: the world updates, then the audio advances.
-    void run(float seconds)
+    // Plays 'seconds' at 60 frames a second, as the engine does: the world updates, then the audio advances. Returns the
+    // largest peak of those frames.
+    auto run(float seconds, world::UpdateMode mode = world::UpdateMode::Play) -> float
     {
         constexpr float step{ 1.0f / 60.0f };
+        float loudest{ 0.0f };
         for (float time = 0.0f; time < seconds; time += step)
         {
-            world.update(step);
+            world.update(step, mode);
             engine->advance(step);
+            loudest = std::max(loudest, engine->stats().peak);
         }
+        return loudest;
     }
 };
 
@@ -250,6 +254,152 @@ TEST_SUITE("audio::AudioSystem")
         fixture.world.begin(world::UpdateMode::Edit);
         fixture.world.update(0.1f, world::UpdateMode::Edit);
         CHECK(fixture.engine->stats().started == 0);
+    }
+
+    TEST_CASE("a source added to a world that began in edit mode never starts by itself, and audio::play plays it")
+    {
+        Fixture fixture;
+        fixture.world.begin(world::UpdateMode::Edit);
+        const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
+        fixture.run(0.1f, world::UpdateMode::Edit);
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().started == 0);
+
+        REQUIRE(audio::play(fixture.registry(), entity));
+        CHECK(fixture.run(0.1f) > 0.0f);
+    }
+
+    TEST_CASE("a time scale of 0 pauses an effect, which plays on from its place")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
+        fixture.world.begin();
+        CHECK(fixture.run(0.5f) > 0.0f);
+
+        fixture.world.setTimeScale(0.0f);
+        CHECK(fixture.run(2.0f) == 0.0f);
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(fixture.engine->stats().paused == 1);
+
+        fixture.world.setTimeScale(1.0f);
+        CHECK(fixture.run(0.4f) > 0.0f);
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().paused == 0);
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK(fixture.engine->stats().started == 1);
+    }
+
+    TEST_CASE("a time scale of 0 pauses Effects, Ambience and Voice, not Music, Ui and Master")
+    {
+        for (const auto& [name, bus] : reflect::EnumNames<audio::Bus>::values)
+        {
+            CAPTURE(name);
+            Fixture fixture;
+            const auto entity = fixture.addSource({ .clip = makeClip(1.0f), .bus = bus });
+            fixture.world.begin();
+            fixture.run(0.5f);
+            fixture.world.setTimeScale(0.0f);
+            fixture.run(0.4f);
+            CHECK(audio::isPlaying(fixture.registry(), entity));
+            const auto pauses = bus == audio::Bus::Effects || bus == audio::Bus::Ambience || bus == audio::Bus::Voice;
+            CHECK(fixture.engine->stats().paused == (pauses ? 1 : 0));
+            fixture.run(0.2f); // Past the clip's end for one that plays on
+            CHECK(audio::isPlaying(fixture.registry(), entity) == pauses);
+        }
+    }
+
+    TEST_CASE("a source is paused by the bus it started on")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f), .bus = audio::Bus::Music });
+        fixture.world.begin();
+        fixture.run(0.1f);
+        fixture.registry().get<AudioSource>(entity).bus = audio::Bus::Effects;
+        fixture.world.setTimeScale(0.0f);
+        CHECK(fixture.run(0.1f) > 0.0f);
+        CHECK(fixture.engine->stats().paused == 0);
+    }
+
+    TEST_CASE("a time scale between 0 and 1 changes neither a sound's speed nor whether it plays")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
+        fixture.world.begin();
+        fixture.world.setTimeScale(0.5f);
+        fixture.run(0.9f);
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().paused == 0);
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), entity));
+    }
+
+    TEST_CASE("a sound started during a pause is heard when the pause ends")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        fixture.world.setTimeScale(0.0f);
+        fixture.run(0.1f);
+        const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
+        REQUIRE(audio::playOneShot(fixture.registry(), makeClip(1.0f), {}));
+        CHECK(fixture.engine->stats().paused == 1); // Before any update: no mix may hear its start
+        CHECK(fixture.run(2.0f) == 0.0f);
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().paused == 2);
+
+        fixture.world.setTimeScale(1.0f);
+        CHECK(fixture.run(0.9f) > 0.0f);
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("an edit update of a playing world pauses every bus until the next play update")
+    {
+        Fixture fixture;
+        const auto music = fixture.addSource({ .clip = makeClip(1.0f), .bus = audio::Bus::Music });
+        fixture.addSource({ .clip = makeClip(1.0f) });
+        fixture.world.begin();
+        fixture.run(0.5f);
+        const auto added = fixture.addSource({ .clip = makeClip(1.0f) });
+        CHECK(fixture.run(2.0f, world::UpdateMode::Edit) == 0.0f);
+        CHECK(audio::isPlaying(fixture.registry(), music));
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), added)); // It starts at the next update in play
+        CHECK(fixture.engine->stats().paused == 2);
+
+        // The time scale pauses the effects on: the music alone resumes
+        fixture.world.setTimeScale(0.0f);
+        CHECK(fixture.run(0.1f) > 0.0f);
+        CHECK(fixture.engine->stats().playing == 3);
+        CHECK(fixture.engine->stats().paused == 2);
+
+        fixture.world.setTimeScale(1.0f);
+        fixture.run(0.3f);
+        CHECK(audio::isPlaying(fixture.registry(), music));
+        CHECK(fixture.engine->stats().paused == 0);
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), music));
+    }
+
+    TEST_CASE("destroying a paused source's entity and resetting the world end the paused sounds")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(1.0f) });
+        fixture.addSource({ .clip = makeClip(1.0f), .loop = true });
+        fixture.world.begin();
+        REQUIRE(audio::playOneShot(fixture.registry(), makeClip(1.0f), {}));
+        fixture.world.setTimeScale(0.0f);
+        fixture.run(0.1f);
+        REQUIRE(fixture.engine->stats().paused == 3);
+
+        fixture.registry().destroy(entity);
+        CHECK(fixture.engine->stats().playing == 2);
+        CHECK(fixture.engine->stats().paused == 2);
+        fixture.world.reset();
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK(fixture.engine->stats().paused == 0);
     }
 
     TEST_CASE("a world without an AudioSystem has no audio")
