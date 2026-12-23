@@ -79,6 +79,18 @@ auto ScriptContext::loadGame(std::string_view slot) const -> void
     saves->requestLoad(*owner, std::string{ slot });
 }
 
+auto ScriptContext::savePlayerData(const reflect::TypeInfo& type) const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* saves = m_registry.context<PlayerDataSaves>();
+    if (!owner || !saves)
+    {
+        m_registry.events().emit(PlayerDataSaved{ .type = type.name, .ok = false, .message = "the world cannot save player data" });
+        return;
+    }
+    saves->request(*owner, type);
+}
+
 auto ScriptContext::loadScene(assets::AssetId scene) const -> void
 {
     auto* owner = m_registry.context<world::World>();

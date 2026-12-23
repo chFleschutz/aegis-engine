@@ -10,6 +10,7 @@ import aegis.platform;
 import aegis.reflect;
 import aegis.world;
 import :game_state;
+import :player_data;
 
 export namespace aegis::scripting
 {
@@ -29,8 +30,8 @@ public:
 };
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
-///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state,
-///        changing the scene and ending the game
+///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state
+///        and player data, changing the scene and ending the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -161,6 +162,42 @@ public:
         assert(state && "Cannot get game state: The type is not registered with registerGameState");
         return *state;
     }
+
+    /// @brief The game's one instance of T (registerPlayerData), which outlasts the run: read and write it directly, then
+    ///        ask for its file to be written (savePlayerData). A change that isn't saved ends with the run, or with the
+    ///        play in the editor. T must be registered as player data, and the world needs a GameState in its registry's
+    ///        context (the engine's worlds have it).
+    /// @note As with gameState, ask for it again where it is used instead of keeping the reference.
+    template<typename T>
+    [[nodiscard]] auto playerData() const -> T&
+    {
+        auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot get player data: The world has no GameState");
+        auto* data = store->getPlayerData<T>();
+        assert(data && "Cannot get player data: The type is not registered with registerPlayerData");
+        return *data;
+    }
+
+    /// @brief Writes the player data T to its file at the frame's next safe point, as it is then: once, however often it
+    ///        was asked for. The world then gets a PlayerDataSaved. Ask when the data matters (the end of a run): what was
+    ///        saved survives a crash.
+    /// @note The files are written before the safe point's quits, scene changes and loads: a world that changes its scene
+    ///       in the same frame loses the PlayerDataSaved, but the file is written, and so it is after a quit or the
+    ///       window's close button. What a script asks for in its onDestroy is written too, but not once the run has ended
+    ///       and the engine goes. In a world that cannot save (no World or no PlayerDataSaves in the registry's context)
+    ///       the PlayerDataSaved that failed comes in the next update.
+    template<typename T>
+    auto savePlayerData() const -> void
+    {
+        const auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot save player data: The world has no GameState");
+        const auto* type = store->playerDataType(std::type_index{ typeid(T) });
+        assert(type && "Cannot save player data: The type is not registered with registerPlayerData");
+        savePlayerData(*type);
+    }
+
+    /// @brief savePlayerData() for the type described by 'type'
+    auto savePlayerData(const reflect::TypeInfo& type) const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>

@@ -3,6 +3,7 @@ aegis_add_test(
     SOURCES
         game_state.test.cpp
         kinematic_movement_controller.test.cpp
+        player_data.test.cpp
         save_games.test.cpp
         scene_changes.test.cpp
         script_system.test.cpp

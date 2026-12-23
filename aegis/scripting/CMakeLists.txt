@@ -17,6 +17,7 @@ target_sources(
             FILES
                 scripting.cppm
                 game_state.cppm
+                player_data.cppm
                 save_games.cppm
                 scene_changes.cppm
                 script.cppm
@@ -24,6 +25,7 @@ target_sources(
                 movement/kinematic_movement_controller.cppm
     PRIVATE
         game_state.cpp
+        player_data.cpp
         save_games.cpp
         scene_changes.cpp
         script.cpp
