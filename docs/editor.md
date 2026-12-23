@@ -217,6 +217,8 @@ unless the shell renders another.
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
   frame. Instances come back through their holders' `SceneInstance`, as they do when a file loads.
+- **Game state:** Play first resets the game's state to its defaults (`Engine::beginPlay`), so each play starts as a
+  fresh run does.
 - **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
   last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
   and the open document stay as they are. A script's `quit()` stops play.

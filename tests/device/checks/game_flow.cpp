@@ -46,9 +46,31 @@ struct ChainScript final : scripting::Script
 };
 constexpr std::string_view chainScriptName{ "FlowChain" };
 
+// What the flow keeps across its scenes
+struct FlowState
+{
+    std::int32_t level{ 1 };
+    assets::AssetRef<assets::StaticMesh> mesh;
+};
+
 auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
 {
-    return scripting::registerScript<ChainScript>(types, chainScriptName).and_then([](auto builder) { return builder.status(); });
+    return scripting::registerScript<ChainScript>(types, chainScriptName)
+        .and_then([](auto builder) { return builder.status(); })
+        .and_then([&types] { return scripting::registerGameState<FlowState>(types, "FlowState"); })
+        .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); });
+}
+
+// The world setups that ran, and those of them that didn't find the engine's game state in their world
+int g_worldSetups{ 0 };
+int g_setupsWithoutState{ 0 };
+
+void setUpFlowWorld(GameContext& context, world::World& world)
+{
+    ++g_worldSetups;
+    auto* state = world.registry().context<scripting::GameState>();
+    if (state != &context.gameState() || !state->get<FlowState>())
+        ++g_setupsWithoutState;
 }
 
 auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
@@ -87,6 +109,7 @@ public:
         restartScene();
         refuseScenes();
         changeCreatedWorld();
+        keepGameState();
         failToLoad();
         quitGame();
     }
@@ -270,6 +293,41 @@ private:
         step([this](FrameContext& frame) { checkScene(frame.world, m_second, "The main world, after the created one"); });
     }
 
+    // Game state outlives the scenes and the worlds, with the asset it names, until the next play begins
+    void keepGameState()
+    {
+        const auto stateOf = [](world::World& world) -> FlowState& { return *world.registry().context<scripting::GameState>()->get<FlowState>(); };
+        step([this, stateOf](FrameContext& frame) {
+            check(g_worldSetups > 0 && g_setupsWithoutState == 0,
+                std::format("{} of {} world setups didn't find the game state", g_setupsWithoutState, g_worldSetups));
+            check(stateOf(frame.world).level == 1, "The game state doesn't start with its default");
+            stateOf(frame.world).level = 2;
+            changesOf(frame.world).requestScene(frame.world, m_first);
+        });
+        step([this, stateOf](FrameContext& frame) {
+            checkEntities(frame.world, false, "The scene change with game state");
+            check(stateOf(frame.world).level == 2, std::format("After a scene change the game state holds {}, not 2", stateOf(frame.world).level));
+            auto& registry = frame.world.registry();
+            for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
+                stateOf(frame.world).mesh = renderer.mesh;
+            check(static_cast<bool>(stateOf(frame.world).mesh), "The first scene has no loaded mesh");
+            auto& created = frame.engine.createWorld();
+            check(&stateOf(created) == &stateOf(frame.world), "A created world has other game state");
+            stateOf(created).level = 3;
+            frame.engine.destroyWorld(created);
+            changesOf(frame.world).requestScene(frame.world, m_second);
+        });
+        step([this, stateOf](FrameContext& frame) {
+            checkEntities(frame.world, true, "The second scene change with game state");
+            auto& state = stateOf(frame.world);
+            check(state.level == 3, std::format("After the world that wrote it is gone the game state holds {}, not 3", state.level));
+            // Released with its scene, the mesh would load again into another slot
+            check(frame.assets.load<assets::StaticMesh>(state.mesh.id()).slot() == state.mesh.slot(), "The mesh the game state names was released with its scene");
+            frame.engine.beginPlay();
+            check(stateOf(frame.world).level == 1 && !stateOf(frame.world).mesh.id().valid(), "The next play doesn't start with the default game state");
+        });
+    }
+
     // A scene file that doesn't load leaves the world empty, without a scene
     void failToLoad()
     {
@@ -330,7 +388,7 @@ auto runFlow() -> int
             std::println(stderr, "--flow: failed to create the engine: {}", describe(engine.error()));
             return exitFailure;
         }
-        const GameModule game{ .name = "Flow", .registerTypes = registerFlowTypes };
+        const GameModule game{ .name = "Flow", .registerTypes = registerFlowTypes, .setupWorld = setUpFlowWorld };
         const auto started = (*engine)->start({
             .game = &game,
             .createShell = [&run](Engine&) { return std::make_unique<FlowShell>(run); },
@@ -355,7 +413,8 @@ auto runFlow() -> int
     if (!run.errors.empty())
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
-                 "a created world changed its own, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "a created world changed its own, game state outlived scenes and worlds until the next play, a scene that doesn't load "
+                 "left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }

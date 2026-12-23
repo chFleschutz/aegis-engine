@@ -253,6 +253,10 @@ _Avoid_: instantiate (for the script's call), create
 Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
 _Avoid_: level load, scene switch, reload (assets are reloaded)
 
+**Game state**:
+A game's data that outlives its scenes (the level a menu picked, the time of the last run): structs registered with `scripting::registerGameState`, one instance of each per play, which the engine keeps outside its worlds and every world shares.
+_Avoid_: globals, blackboard, persistent entity
+
 **Inactive field**:
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field

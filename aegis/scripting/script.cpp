@@ -144,7 +144,7 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
     if (!info)
         return reflect::makeError(reflect::ErrorCode::UnknownType, std::format("no script named '{}' is registered", name));
     if (info->category != reflect::TypeCategory::Script)
-        return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' is a component, not a script", name));
+        return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' is not a script", name));
 
     auto created = info->create();
     if (!created)

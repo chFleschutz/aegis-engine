@@ -98,6 +98,7 @@ enum class TypeCategory
     Script,    // Behavior attached to an entity, with its persistent state in fields
     Settings,  // Runtime tunables of a system, not attached to an entity (a render pass's Settings)
     Control,   // An element of the engine's own UI (aegis.ui), in a control tree rather than on an entity
+    GameState, // Data of a game kept outside its worlds, one instance per play (scripting::GameState)
 };
 
 // Upgrades a type's saved fields (an object node, as read from a file) by one version, from n to n + 1.

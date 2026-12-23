@@ -606,16 +606,28 @@ public:
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
     /// @brief Starts the game, its shell and its scene, everything before the first frame, in this order: registers the
-    ///        game's types (registerGameTypes), sets its world setup (GameModule::setupWorld), creates the shell
-    ///        (EngineStart::createShell), runs the game's onStartup, loads the scene (AppDesc::scene, else
-    ///        EngineStart::scene, else GameModule::startupScene; none when all three are empty), with
-    ///        AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's onStartup and, with
-    ///        AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips its parts. Call it
-    ///        once, after create() and before run(). It logs nothing: the host logs describe() of the error.
+    ///        game's types (registerGameTypes), creates the game state (gameState), sets the game's world setup
+    ///        (GameModule::setupWorld), creates the shell (EngineStart::createShell), runs the game's onStartup, loads
+    ///        the scene (AppDesc::scene, else EngineStart::scene, else GameModule::startupScene; none when all three
+    ///        are empty), with AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's
+    ///        onStartup and, with AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips
+    ///        its parts. Call it once, after create() and before run(). It logs nothing: the host logs describe() of
+    ///        the error.
     /// @return The first step's failure, with what failed before its message: EngineErrorCode::TypesFailed, the game's
     ///         or the shell's onStartup error with its code (InvalidArguments for a bad shell option, which the launcher
     ///         maps to exitUsage), SceneFailed for a scene file the project lacks or one that doesn't load.
     [[nodiscard]] auto start(const EngineStart& start) -> std::expected<void, EngineError>;
+
+    /// @brief The one store of the game's state, the registry context of every world: scene changes, loads of a save game
+    ///        and destroyed worlds leave it alone, beginPlay resets it. It exists from start() on, once the game's types
+    ///        are registered.
+    [[nodiscard]] auto gameState() -> scripting::GameState& override;
+
+    /// @brief Brings back what a new run of the game starts from: every instance of its game state is the default again
+    ///        (scripting::GameState::reset). A shell calls it before it creates the world of a new play, so that world's
+    ///        setup finds the defaults too; the runtime plays once and needs no call. After start(), before run() or at
+    ///        the safe point (Shell::onFrame).
+    void beginPlay();
 
     /// @brief The scene file start() loaded; none if it loaded none.
     [[nodiscard]] auto startupScene() const -> std::optional<assets::AssetId> { return m_startupScene; }
@@ -921,10 +933,12 @@ private:
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
+    std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
-    // The worlds last of these: their entities hold the assets and their registries point at the spawner.
+    // The worlds last of these: their entities hold the assets and their registries point at the spawner and
+    // the game state.
     Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
     world::World* m_mainWorld{ nullptr }; // The first of m_worlds
     // The shell's replies: this frame's, which it fills in onFrame, and the last frame's, which the frame reads before
