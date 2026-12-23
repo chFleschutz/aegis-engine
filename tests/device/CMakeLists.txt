@@ -40,6 +40,7 @@ target_link_libraries(
         aegis-assets
         aegis-assets-data # --canvas's texture and font references
         aegis-assets-import # The development store's importers, and loaders.cpp's decoding
+        aegis-audio # --gameplay plays music through a load, --flow through scene changes
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math

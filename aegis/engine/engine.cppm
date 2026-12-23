@@ -903,6 +903,9 @@ private:
     ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
     ///        written, without an answer.
     void resetWorld(world::World& world);
+    /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
+    ///        goes through here.
+    void resetKeepingMusic(world::World& world);
     /// @brief The folder save games and player data go to: AppDesc::saveFolder, else the project's saved folder; none in
     ///        a Shipping build whose launcher found no user data folder.
     [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;

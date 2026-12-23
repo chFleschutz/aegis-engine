@@ -113,7 +113,6 @@ auto cookGame(const GameModule& game, AppDesc desc, const assets::Importer* impo
     auto store = desc.assetStore(sources);
     if (!store)
         return std::unexpected{ makeError(EngineErrorCode::AssetsFailed, describe(store.error())) };
-    // At normal priority: a cook runs inside a parallel build, where lower-priority jobs would wait for its compilers
     core::JobSystem jobs;
     auto library = AssetLibrary::create(std::move(*store), &jobs);
     if (!library)

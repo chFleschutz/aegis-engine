@@ -161,17 +161,25 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   (`Examples-Editor.exe`).
 - **Frame timings: `--frame-times <csv>`, `tools/fly-camera.ps1`, `tools/frame-times.py`.** Any
   engine run, windowed or headless, writes one row per frame with the time of each phase of
-  `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`). The fly script starts or attaches to an editor,
+  `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`; `assets_us` holds the
+  uploads) and four counters: `wait_us` (the part of `render_us` that waited for the GPU or the
+  display), `upload_bytes`, `job_us` (the time in jobs, over all threads) and `loading` (the assets
+  still loading). The fly script starts or attaches to an editor,
   flies its camera with posted messages and closes it. Posted mouse moves don't turn the camera, since
   GLFW follows each with a mouse-leave while the real cursor is off the window, so `-TakeMouse` keeps
   the window on top and rests the cursor over it. The Python script prints the median, the maximum,
-  the frames over 4× the median and each slow frame's phase.
+  the frames over 4× the median and each slow frame's phase, and the loading and the settled frames
+  apart.
 - **Frame timings need a control run.** Windowed runs on the owner's desktop pick up spikes from
   other apps: in #560 a fly-through had 67 frames over 4× the median, only 2 of them on the cost being
   measured; a control run with that cost switched off had 70, and a rerun had none. Log the suspected
   cost per frame next to the frame interval, and before reporting a miss, make a control run and a
   rerun. Instrumentation finer than the phases writes to a fixed path: `std::getenv` is deprecated on
   Windows and fails the build under `-Werror`.
+- **Time loading frames in `windows-clang-release`.** Debug and Development link the debug C runtime,
+  whose heap has one lock for the whole process and fills each block while holding it: the main thread's
+  small allocations wait while the job workers allocate texture-sized buffers. The 33 ms bar for a loading
+  frame applies to Release (#999); Development's loading frames are several times slower.
 - **Importer changes need a fresh import cache between runs.** A cache key holds the importer's version,
   not its code: after one device run of an importer change, every later run on that branch reads the
   meshes the first run cached, even after a fix or a plant. Run device tests of importer work with

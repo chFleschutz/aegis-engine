@@ -15,6 +15,9 @@ struct ImportSettings
     bool strictNames{ false };
     /// @brief Textures: whether the pixels are color data (sRGB) or linear; none means the importer's default.
     std::optional<bool> srgb;
+    /// @brief Audio: the clip keeps its file's bytes and each sound decodes them as it plays (AudioClip::encoded), for a
+    ///        long track. No part of an import cache key: an audio entry holds the file's bytes either way.
+    bool streamed{ false };
 
     [[nodiscard]] friend auto operator==(const ImportSettings&, const ImportSettings&) -> bool = default;
 };

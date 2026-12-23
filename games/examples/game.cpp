@@ -20,6 +20,8 @@ auto registerPauseMenu(aegis::reflect::TypeRegistry& types) -> std::expected<voi
 auto registerQuickSave(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;       // quick_save.cpp
 auto registerClipToggle(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;      // clip_toggle.cpp
 auto registerControlsGallery(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>; // controls_gallery.cpp
+auto registerMusicSwitch(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;     // music_switch.cpp
+auto registerSoundPad(aegis::reflect::TypeRegistry& types) -> std::expected<void, aegis::reflect::Error>;        // sound_pad.cpp
 }
 
 namespace
@@ -105,7 +107,9 @@ auto registerTypes(aegis::reflect::TypeRegistry& types) -> std::expected<void, a
         .and_then([&types] { return examples::registerPauseMenu(types); })
         .and_then([&types] { return examples::registerQuickSave(types); })
         .and_then([&types] { return examples::registerClipToggle(types); })
-        .and_then([&types] { return examples::registerControlsGallery(types); });
+        .and_then([&types] { return examples::registerControlsGallery(types); })
+        .and_then([&types] { return examples::registerMusicSwitch(types); })
+        .and_then([&types] { return examples::registerSoundPad(types); });
 }
 }
 

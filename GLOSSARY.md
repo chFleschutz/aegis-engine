@@ -337,19 +337,35 @@ _Avoid_: action map, input settings
 ### Audio
 
 **AudioClip**:
-A sound decoded into memory, `assets::AudioClip`: an asset from a `.wav` or `.ogg` file.
+A sound in memory, `assets::AudioClip`: an asset from a `.wav` or `.ogg` file. It holds decoded samples, or the file's bytes if it is a streamed clip.
 _Avoid_: sound file, sample
+
+**Streamed clip**:
+An `AudioClip` that keeps its file's bytes in memory and is decoded as it plays, by each of its sounds for itself: for music and other long tracks. Its file's sidecar says `"streamed": true`. Nothing is read from disk while it plays.
+_Avoid_: streaming audio, music clip
 
 **AudioSource**:
 The component that plays an `AudioClip` from its entity's position, started on begin or by `audio::play`.
 _Avoid_: emitter, sound component
 
+**Sound**:
+What an `AudioEngine` plays, named by its `SoundId`: one play of an `AudioClip`, from its start until it ends or is stopped. One clip can play as several sounds at once.
+_Avoid_: sound instance
+
 **One-shot**:
-A clip played once at a position with no entity behind it (`audio::playOneShot`), for scripts.
+A sound with no entity behind it, which a script starts with `audio::playSound`, or with `audio::playOneShot` for one heard once at a position. Despite the name, one may loop.
 
 **AudioEngine**:
 The engine's one mixer, `audio::AudioEngine`, that every world's `AudioSystem` plays through. Headless it has no device and advances by frame time.
 _Avoid_: sound manager, audio device
+
+**Bus**:
+One of the six groups a sound plays on, `audio::Bus` (`Master`, `Effects`, `Music`, `Ambience`, `Voice`, `Ui`), each with a volume. Every other bus feeds `Master`.
+_Avoid_: mixer group, channel, sound group
+
+**Music**:
+The one track a world plays, started by `audio::playMusic` on the `Music` bus: it fades in as the track before fades out, and outlasts a scene change and the load of a save game. A save game doesn't hold it.
+_Avoid_: soundtrack, background track
 
 ### Physics
 

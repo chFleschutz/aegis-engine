@@ -240,6 +240,13 @@ anything else is rejected on read.
 
 The sidecar's `id` is the file's main asset (a glTF's `Scene`, a PNG's `Texture`).
 
+An audio file's `settings` can say `"streamed": true` (written only when true), which makes it a
+streamed clip: the clip keeps the file's bytes and each sound decodes them as it plays, so a
+three-minute track costs its few MB of Ogg instead of 69 MB of samples, and starts without a
+whole decode. With an audio device that decode runs on the audio thread: set it for a music track or
+two, and leave short effects decoded. The import cache's key leaves it out, since the entry's bytes
+don't depend on it.
+
 **Sub-asset keys** match parts across reimports. Names come from the DCC tool, so a bad name never
 rejects a file; it warns.
 - A key is `<Type>/<name>`, plus `/<index>` for parts that are positions inside another part (a glTF
@@ -534,7 +541,7 @@ they hold.
 | `MaterialTemplate` | `.template` in engine content (PBR, unlit) | its surface shader and parameter list, checked against the shader's reflected block (`shaders/modules/README.md`); no project templates until game shaders are content (#372) |
 | `Environment` | `.hdr` with the environment importer (the `.hdr` default) | sky cube, irradiance, prefiltered maps |
 | `Scene` | `.scene`, or a glTF/OBJ import (the file's main asset) | entities; also prefabs and models |
-| `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load; no fallback, a missing clip is silent |
+| `AudioClip` | `.wav` `.ogg` (Vorbis), the `audio` importer | the file's bytes kept unchanged in the cache, decoded into memory (32-bit float, the file's rate and channels) by `audio::decodeClip` on load, or kept as they are by `audio::openClip` if the sidecar says `streamed`; no fallback, a missing clip is silent |
 | `UiDocument` | `.ui` | a control tree as data (`serialize::UiDocument`), checked against the registered controls; a `UiCanvas` instantiates it, and the engine's loader is registered by `registerUiAssetLoaders` (`aegis.game`); format: [`game-ui.md`](game-ui.md) |
 | `Theme` | `.theme` | style properties per control type and variation (`ui::Theme`); its loader requests the fonts and textures it names; format and properties: [`game-ui.md`](game-ui.md#themes-theme) |
 | `Font` | `.ttf` `.otf`, the `font` importer | the file's bytes read into `ui::Font` (metrics and a signed-distance glyph atlas), on a worker for a request (#770); a broken font falls back to the engine content's Inter |
@@ -701,9 +708,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     run the upload at once, which starts the bake if no update did and waits for it. A request dropped while its bake
     runs waits for it as it goes (at most one bake's GPU time).
   - *Worker threads:* the engine's `core::JobSystem` has one worker fewer than `core::defaultJobThreads()` (at least
-    one), so the main thread keeps a core while a load runs (#784), and its workers run below the main thread's OS
-    priority (`JobSystem::Desc::lowerPriority`), so the main thread's recording isn't slowed by loads taking every
-    other core (#814). On Windows that is strict: while other normal-priority threads take every core, loads wait.
+    one), so the main thread keeps a core while a load runs (#784). They run at normal OS priority: Windows gives
+    lower ones hardly a core while other programs' normal threads take them all, so on a busy PC an open that isn't
+    in the foreground would stall (#999).
   - *Dropping:* jobs are never cancelled. A finished job whose slots nothing outside the library holds (a world reset
     while it ran) is dropped by `update()`: it uploads nothing and its pending slots are erased, so a later request of
     the ID starts a fresh load. A queued request nothing holds is dropped the same way before its job ever runs. The

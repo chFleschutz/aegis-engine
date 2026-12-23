@@ -49,10 +49,6 @@ public:
     struct Desc
     {
         std::uint32_t threads{ defaultJobThreads() }; // Worker threads, besides the thread that creates it; at least one
-        // Workers run below normal OS priority (Linux: below the nice value of the thread that creates it), so a thread
-        // with a deadline (the Engine's main thread, which records every frame) gets a core first while jobs run. On
-        // Windows a lower priority is strict: jobs then wait while normal threads, of any process, take every core.
-        bool lowerPriority{ false };
     };
 
     JobSystem() :
@@ -82,6 +78,11 @@ public:
 
     /// @brief The worker threads, besides the thread that created it.
     [[nodiscard]] auto threads() const noexcept -> std::uint32_t;
+
+    /// @brief The wall time threads have spent in submitted jobs and in parallelFor's calls since the system was
+    ///        created, summed over the workers and the threads that waited. A job or range counts once it returned; one
+    ///        that a thread runs inside another job is part of that job's time. Any thread may call it.
+    [[nodiscard]] auto busyTime() const noexcept -> std::chrono::nanoseconds;
 
 private:
     struct Impl;

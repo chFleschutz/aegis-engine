@@ -914,6 +914,7 @@ auto importCacheKey(const ImportCacheKeyDesc& desc) -> std::uint64_t
     addValue(desc.settings.scale);
     addValue(desc.settings.strictNames);
     addValue(static_cast<std::int8_t>(desc.settings.srgb ? (*desc.settings.srgb ? 1 : 0) : -1));
+    // Not settings.streamed: it says how a clip is played, and no entry's bytes depend on it
     addText(desc.platform);
     addValue(static_cast<std::uint64_t>(desc.files.size()));
     for (const auto& file : desc.files)

@@ -5,6 +5,7 @@ module aegis.test;
 
 import std;
 import aegis.assets.data;
+import aegis.audio;
 import aegis.core;
 import aegis.engine;
 import aegis.math;
@@ -28,6 +29,8 @@ constexpr std::string_view brokenSceneFile{ uiSceneFile };
 constexpr assets::AssetId unknownScene{ 0xF10F'0000'DEAD'0001 };
 // A slot no save game is in
 constexpr std::string_view missingSlot{ "aegis-test-flow-missing" };
+// The music that plays on across a scene change
+constexpr std::string_view musicFile{ "sounds/music_a.wav" };
 // The run ends by a quit long before these frames ran out
 constexpr std::uint32_t flowFrameLimit{ 600 };
 
@@ -164,6 +167,7 @@ public:
         changeCreatedWorld();
         keepGameState();
         keepPlayerData();
+        keepMusic();
         failToLoad();
         quitGame();
     }
@@ -177,6 +181,10 @@ public:
                 return std::unexpected{ EngineError{ .code = EngineErrorCode::SceneFailed, .message = std::format("the sample project has no '{}'", file) } };
             *id = *found;
         }
+        const auto music = engine.assets().find(musicFile);
+        if (!music)
+            return std::unexpected{ EngineError{ .code = EngineErrorCode::SceneFailed, .message = std::format("the sample project has no '{}'", musicFile) } };
+        m_music = *music;
         return {};
     }
 
@@ -451,6 +459,43 @@ private:
         });
     }
 
+    // The world's music outlasts the scene changes its scripts ask for, while it still waits for its clip and while it
+    // plays, and never starts over. Expects the second scene, and leaves it without music.
+    void keepMusic()
+    {
+        step([this](FrameContext& frame) {
+            const auto played = audio::playMusic(frame.world.registry(), frame.assets.load<assets::AudioClip>(m_music));
+            check(played.has_value(), std::format("The music does not play: {}", played ? "" : audio::describe(played.error())));
+            m_soundsStarted = frame.engine.audio().stats().started;
+            scriptContext(frame.engine, frame.world).loadScene(m_first); // The clip may still be loading
+        });
+        step([this](FrameContext& frame) {
+            checkEntities(frame.world, false, "The scene change with music");
+            check(audio::music(frame.world.registry()) == m_music, "The first scene change ended the music");
+        });
+        step([this](FrameContext& frame) {
+            const auto sounds = frame.engine.audio().stats();
+            check(audio::music(frame.world.registry()) == m_music && sounds.playing == 1 && sounds.paused == 0,
+                std::format("After the first scene change {} sounds play, {} of them paused, expected the music alone", sounds.playing, sounds.paused));
+            check(sounds.started <= m_soundsStarted + 1, "The music started over in the first scene change");
+            m_soundsStarted = sounds.started;
+            scriptContext(frame.engine, frame.world).loadScene(m_second);
+        });
+        const auto playsOn = [this](FrameContext& frame, std::string_view what) {
+            const auto sounds = frame.engine.audio().stats();
+            check(audio::music(frame.world.registry()) == m_music && sounds.playing == 1 && sounds.paused == 0, std::format("{}: the music does not play on", what));
+            check(sounds.started == m_soundsStarted, std::format("{}: {} sounds started, expected none", what, sounds.started - m_soundsStarted));
+        };
+        step([this, playsOn](FrameContext& frame) {
+            checkEntities(frame.world, true, "The second scene change with music");
+            playsOn(frame, "Before the new scene's first update");
+        });
+        step([playsOn](FrameContext& frame) {
+            playsOn(frame, "After the new scene's first update");
+            audio::stopMusic(frame.world.registry(), 0.0f);
+        });
+    }
+
     // A scene file that doesn't load leaves the world empty, without a scene
     void failToLoad()
     {
@@ -487,6 +532,8 @@ private:
     assets::AssetId m_second;
     assets::AssetId m_broken;
     assets::AssetId m_mesh; // The player data's
+    assets::AssetId m_music;
+    std::uint64_t m_soundsStarted{ 0 }; // By the engine, before a change that must start none
     world::World* m_created{ nullptr };
     StableId m_moved;            // An entity of the second scene
     math::Float3 m_location;     // Where it is, or the file puts it
@@ -591,7 +638,7 @@ auto runFlow() -> int
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play, player data "
-                 "outlasted the play and the run once saved, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "outlasted the play and the run once saved, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }
