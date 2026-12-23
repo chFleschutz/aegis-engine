@@ -19,6 +19,26 @@ import aegis.platform;
 
 namespace aegis::test
 {
+namespace
+{
+// The size of the monitor a fullscreen window covers; nothing for a windowed one.
+auto coveredMonitor(const platform::Window& window) -> std::optional<std::pair<std::uint32_t, std::uint32_t>>
+{
+    GLFWmonitor* const monitor = glfwGetWindowMonitor(window.glfwWindow());
+    const GLFWvidmode* const video = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (!video)
+        return std::nullopt;
+    return std::pair{ static_cast<std::uint32_t>(video->width), static_cast<std::uint32_t>(video->height) };
+}
+
+auto placeOf(const platform::Window& window) -> std::pair<int, int>
+{
+    std::pair<int, int> place;
+    glfwGetWindowPos(window.glfwWindow(), &place.first, &place.second);
+    return place;
+}
+}
+
 // Checks the window's title, content scale and close veto. The scale changes and close requests are
 // synthetic Win32 messages run through the real event loop, so no one has to move the window to
 // another monitor or click its close button.
@@ -90,5 +110,108 @@ auto Harness::verifyWindow() -> std::expected<void, std::string>
     std::println("Window verified: title, content scale and its change handler (125%, 150%), close veto");
     return {};
 #endif
+}
+
+// Opens a second window in fullscreen (Window::Desc::mode) and switches it to its windowed size.
+auto Harness::verifyOpensFullscreen() -> std::expected<void, std::string>
+{
+    using Extent = std::pair<std::uint32_t, std::uint32_t>;
+    constexpr Extent windowed{ 320, 240 };
+    auto window = platform::Window::create({
+        .title = "Fullscreen Test Window",
+        .width = windowed.first,
+        .height = windowed.second,
+        .mode = platform::WindowMode::Fullscreen,
+    });
+    if (!window)
+        return std::unexpected{ std::format("Failed to create a fullscreen window: {}", platform::describe(window.error())) };
+
+    // Win32 resizes at once, X11 and Wayland when the window manager answers
+    const auto reaches = [&window](Extent extent) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 2 };
+        while (window->extent() != extent && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 5 });
+            window->update();
+        }
+        return window->extent() == extent;
+    };
+
+    const auto monitor = coveredMonitor(*window);
+    if (!monitor || window->mode() != platform::WindowMode::Fullscreen)
+        return std::unexpected{ "Window: one created in fullscreen covers no monitor" };
+    if (!reaches(*monitor))
+        return std::unexpected{ std::format("Window: created in fullscreen at {}, its monitor has {}", window->extent(), *monitor) };
+
+    window->setMode(platform::WindowMode::Windowed);
+    if (window->mode() != platform::WindowMode::Windowed || !reaches(windowed))
+        return std::unexpected{ std::format("Window: created in fullscreen, then windowed at {}, expected {}", window->extent(), windowed) };
+
+#ifdef _WIN32
+    // The switch resizes at once: a frame that goes on after it reads one size, not the framebuffer's new one with the
+    // window's old one
+    window->setMode(platform::WindowMode::Fullscreen);
+    if (const auto pixels = window->toPixels({ 100.0, 100.0 }); pixels.x != 100.0 || pixels.y != 100.0)
+        return std::unexpected{ std::format("Window: the cursor (100, 100) is at pixel ({}, {}) after the switch to fullscreen", pixels.x, pixels.y) };
+    window->setMode(platform::WindowMode::Windowed);
+    // Dragged down to its title bar, a window has no height to go back to
+    glfwSetWindowSize(window->glfwWindow(), 320, 0);
+    window->setMode(platform::WindowMode::Fullscreen);
+    window->setMode(platform::WindowMode::Windowed);
+    if (window->mode() != platform::WindowMode::Windowed)
+        return std::unexpected{ "Window: one without a height doesn't come back from fullscreen" };
+#endif
+
+    std::println("Fullscreen window verified: opened at {}, windowed at {}", *monitor, windowed);
+    return {};
+}
+
+auto Harness::switchesMode() const -> bool
+{
+    return m_window && m_options.frames >= 6; // Enough for a frame of each mode before each check
+}
+
+// Before 'frame' renders: the middle third of a windowed run is in fullscreen. The last frame in it must have the
+// monitor's size and the run's last frame the first size again.
+auto Harness::stepMode(std::uint32_t frame) -> std::expected<void, std::string>
+{
+    if (!switchesMode())
+        return {};
+
+    const auto enter = m_options.frames / 3;
+    const auto leave = 2 * enter;
+    const std::pair rendered{ m_renderer->extent().x, m_renderer->extent().y };
+    if (frame == enter)
+    {
+        m_windowedExtent = m_window->extent();
+        m_windowedPlace = placeOf(*m_window);
+        m_window->setMode(platform::WindowMode::Fullscreen);
+    }
+    else if (frame == leave)
+    {
+        const auto monitor = coveredMonitor(*m_window);
+        if (!monitor)
+            return std::unexpected{ "the window covers no monitor in fullscreen" };
+        if (m_window->extent() != *monitor || rendered != *monitor)
+            return std::unexpected{ std::format("in fullscreen the window has {} and the renderer {}, the monitor {}",
+                m_window->extent(), rendered, *monitor) };
+        std::println("Fullscreen verified: {} to {}", m_windowedExtent, *monitor);
+        m_window->setMode(platform::WindowMode::Windowed);
+    }
+    else if (frame + 1 == m_options.frames)
+    {
+        if (m_window->mode() != platform::WindowMode::Windowed || m_window->extent() != m_windowedExtent || rendered != m_windowedExtent)
+            return std::unexpected{ std::format("back from fullscreen the window has {} and the renderer {}, before it {}",
+                m_window->extent(), rendered, m_windowedExtent) };
+#ifdef _WIN32
+        // Elsewhere the window manager has the last word on the place, and Wayland tells none
+        if (placeOf(*m_window) != m_windowedPlace)
+            return std::unexpected{ std::format("back from fullscreen the window is at {}, before it at {}",
+                placeOf(*m_window), m_windowedPlace) };
+#endif
+        m_modeVerified = true;
+        std::println("Windowed mode verified: back to {}", m_windowedExtent);
+    }
+    return {};
 }
 }
