@@ -118,6 +118,57 @@ auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> s
     return {};
 }
 
+// The whole of 'file', or why it can't be read
+auto readTextFile(const std::filesystem::path& file) -> std::expected<std::string, std::string>
+{
+    std::ifstream stream{ file, std::ios::binary };
+    if (!stream)
+        return std::unexpected{ std::format("cannot open '{}'", file.string()) };
+    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    if (stream.bad())
+        return std::unexpected{ std::format("cannot read '{}'", file.string()) };
+    return text;
+}
+
+// Writes what a file writer of aegis.serialize gave to 'file' in the save folder, which it creates if needed; or why it
+// can't, with the file as it was
+auto writeSaveFile(const std::filesystem::path& file, const std::expected<std::string, serialize::Error>& text) -> std::expected<void, std::string>
+{
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    if (error)
+        return std::unexpected{ std::format("cannot create '{}': {}", file.parent_path().string(), error.message()) };
+    if (auto written = serialize::writeFileAtomically(file, text); !written)
+        return std::unexpected{ serialize::describe(written.error()) };
+    return {};
+}
+
+auto playerDataFile(const std::filesystem::path& folder, std::string_view name) -> std::filesystem::path
+{
+    return folder / std::format("{}.json", name);
+}
+
+// The file in 'folder' the player data 'type' is read from: the one of its name, else of an earlier name; none if the
+// player has none
+auto findPlayerDataFile(const std::filesystem::path& folder, const reflect::TypeInfo& type) -> std::optional<std::filesystem::path>
+{
+    const auto exists = [](const std::filesystem::path& file) {
+        // Something that can't be looked at counts: reading it says why
+        std::error_code error;
+        return std::filesystem::status(file, error).type() != std::filesystem::file_type::not_found;
+    };
+    if (auto file = playerDataFile(folder, type.name); exists(file))
+        return file;
+    for (const auto& alias : type.aliases)
+    {
+        if (!scripting::checkSlotName(alias))
+            continue; // Never named a file
+        if (auto file = playerDataFile(folder, alias); exists(file))
+            return file;
+    }
+    return std::nullopt;
+}
+
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
 auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
@@ -423,21 +474,27 @@ auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expec
     return {};
 }
 
+auto Engine::saveFolder() const -> std::optional<std::filesystem::path>
+{
+    if (!m_desc.saveFolder.empty())
+        return m_desc.saveFolder;
+#ifdef AEGIS_SHIPPING
+    // In development the files go into the project, which a Shipping build doesn't have: only a shipped game's launcher
+    // names a folder, its user data folder
+    return std::nullopt;
+#else
+    return paths::saved(m_desc.project.empty() ? paths::project() : m_desc.project);
+#endif
+}
+
 auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
-    const auto file = std::format("{}.save", slot);
-    if (!m_desc.saveFolder.empty())
-        return m_desc.saveFolder / file;
-#ifdef AEGIS_SHIPPING
-    // In development a save game goes into the project, which a Shipping build doesn't have: only a shipped game's
-    // launcher names a folder, its user data folder
-    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
-#else
-    const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
-    return paths::saved(project) / file;
-#endif
+    const auto folder = saveFolder();
+    if (!folder)
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
+    return *folder / std::format("{}.save", slot);
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
@@ -452,12 +509,8 @@ auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expect
     auto saveGame = serialize::snapshot(world, m_types);
     if (!saveGame)
         return failed(serialize::describe(saveGame.error()));
-    std::error_code error;
-    std::filesystem::create_directories(file->parent_path(), error);
-    if (error)
-        return failed(std::format("cannot create '{}': {}", file->parent_path().string(), error.message()));
-    if (auto written = serialize::writeFileAtomically(*file, serialize::writeSaveGame(*saveGame)); !written)
-        return failed(serialize::describe(written.error()));
+    if (auto written = writeSaveFile(*file, serialize::writeSaveGame(*saveGame)); !written)
+        return failed(std::move(written.error()));
     return {};
 }
 
@@ -471,18 +524,16 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!file)
         return std::unexpected{ std::move(file.error()) };
     // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
-    std::ifstream stream{ *file, std::ios::binary };
-    if (!stream)
-        return failed(std::format("cannot open '{}'", file->string()));
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    if (stream.bad())
-        return failed(std::format("cannot read '{}'", file->string()));
-    auto saveGame = serialize::parseSaveGame(text, m_types);
+    auto text = readTextFile(*file);
+    if (!text)
+        return failed(std::move(text.error()));
+    auto saveGame = serialize::parseSaveGame(*text, m_types);
     if (!saveGame)
         return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
 
     m_worlds.reset(world);
     m_sceneChanges.forget(world); // After the scripts' onDestroy: a scene asked for there must not replace the restored world
+    m_playerDataSaves.forget(world);
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
@@ -492,6 +543,70 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!restored)
         return failed(serialize::describe(restored.error()));
     return {};
+}
+
+auto Engine::savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>
+{
+    const auto* object = gameState().find(type.type);
+    assert(object && scripting::isPlayerData(type) && "Engine::savePlayerData: not a type registered with registerPlayerData before start()");
+    const auto failed = [&type](std::string why) {
+        return std::unexpected{ makeError(EngineErrorCode::PlayerDataFailed, std::format("Failed to save the player data '{}': {}", type.name, why)) };
+    };
+    const auto folder = saveFolder();
+    if (!folder)
+        return failed("no user data folder was found");
+    if (auto written = writeSaveFile(playerDataFile(*folder, type.name), serialize::writePlayerData(type, object)); !written)
+        return failed(std::move(written.error()));
+    return {};
+}
+
+void Engine::readPlayerData()
+{
+    const auto folder = saveFolder();
+    if (!folder)
+        return; // The launcher warned that nothing is saved
+    gameState().readPlayerData([this, &folder](const reflect::TypeInfo& type, void* object) {
+        const auto file = findPlayerDataFile(*folder, type);
+        if (!file)
+            return false;
+        const auto failed = [&type](std::string_view why) {
+            log::warn("The player data '{}' starts with its defaults: {}", type.name, why);
+            return false;
+        };
+        const auto text = readTextFile(*file);
+        if (!text)
+            return failed(text.error());
+        const auto skipped = serialize::readPlayerData(*text, type, object);
+        if (!skipped)
+            return failed(std::format("'{}': {}", file->string(), serialize::describe(skipped.error())));
+        if (!skipped->empty())
+        {
+            std::string names;
+            for (const auto& [name, line] : *skipped)
+                names += std::format("{}'{}' (line {})", names.empty() ? "" : ", ", name, line);
+            log::warn("The player data '{}' skips fields it doesn't have in '{}': {}", type.name, file->string(), names);
+        }
+        m_assets->resolve(type, object, m_types);
+        return true;
+    });
+}
+
+void Engine::runPlayerDataSaves()
+{
+    for (const auto& [type, worlds] : m_playerDataSaves.take())
+    {
+        const auto saved = savePlayerData(*type);
+        if (!saved)
+            log::warn("{}", describe(saved.error()));
+        for (auto* world : worlds)
+        {
+            world->registry().events().emit(scripting::PlayerDataSaved{
+                .type = type->name,
+                .ok = saved.has_value(),
+                .message = saved ? std::string{} : describe(saved.error()),
+            });
+        }
+    }
 }
 
 auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
@@ -627,7 +742,9 @@ auto Engine::gameState() -> scripting::GameState&
 
 void Engine::beginPlay()
 {
+    runPlayerDataSaves(); // What the last play still asked for, as the end of a run writes it
     gameState().reset();
+    readPlayerData();
 }
 
 auto Engine::createWorld() -> world::World&
@@ -654,6 +771,7 @@ void Engine::destroyWorld(world::World& world)
     if (m_saveGames)
         m_saveGames->forget(world);
     m_sceneChanges.forget(world);
+    m_playerDataSaves.forget(world);
     m_worlds.destroy(world);
 }
 
@@ -684,6 +802,7 @@ void Engine::setUpWorld(world::World& world)
     if (m_saveGames)
         world.registry().setContext<scripting::SaveGames>(*m_saveGames);
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
+    world.registry().setContext<scripting::PlayerDataSaves>(m_playerDataSaves);
     if (m_gameState) // None yet for the main world, which start() gives it
         world.registry().setContext<scripting::GameState>(*m_gameState);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
@@ -699,6 +818,7 @@ void Engine::resetWorld(world::World& world)
     if (m_saveGames)
         m_saveGames->forget(world);
     m_sceneChanges.forget(world);
+    m_playerDataSaves.forget(world);
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,
@@ -842,6 +962,7 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     }
     // Of the types registered by now, and before the game's world setup, which may read it
     m_gameState.emplace(m_types);
+    readPlayerData();
     for (auto* existing : m_worlds.all())
         existing->registry().setContext<scripting::GameState>(*m_gameState);
     if (game && game->setupWorld)
@@ -932,6 +1053,7 @@ auto Engine::run() -> int
             timer->rendered(frames);
         ++frames;
     }
+    runPlayerDataSaves(); // What the last update asked for: there is no next safe point
     if (timer)
         timer->finish();
 
@@ -1304,6 +1426,8 @@ void Engine::runShell(float deltaSeconds)
         .canvasTextFocus = m_canvasInput.consumed.textFocus,
         .reply = m_reply,
     };
+    // First, so the data is in its file whatever the quits, scene changes and loads end
+    runPlayerDataSaves();
     // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
     const auto quitting = runQuitRequests(frame);
     runSceneRequests(quitting);

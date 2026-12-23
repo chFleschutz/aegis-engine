@@ -39,6 +39,7 @@ enum class EngineErrorCode
     ProjectFailed,
     AudioFailed,
     SaveGameFailed,
+    PlayerDataFailed,
     ScreenshotFailed,
 };
 
@@ -73,7 +74,8 @@ public:
     /// @brief The game's state (scripting::registerGameState): its data that outlives its scenes, which every world
     ///        shares. It exists once the game's types are registered, so setupWorld and onStartup can use it. A play in
     ///        the editor starts from the defaults (Engine::beginPlay): give start values as the members' defaults, not in
-    ///        onStartup, which runs once.
+    ///        onStartup, which runs once. Player data in it (scripting::registerPlayerData) was read from its files by
+    ///        then: scripting::GameState::playerDataRead tells whether the player had one.
     [[nodiscard]] virtual auto gameState() -> scripting::GameState& = 0;
     /// @brief The audio every world plays through.
     [[nodiscard]] virtual auto audio() -> audio::AudioEngine& = 0;

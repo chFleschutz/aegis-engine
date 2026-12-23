@@ -184,8 +184,8 @@ unless the shell renders another.
                 was built for): rebuilt when the names or the revision changed, once for both, else resized when
                 an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
-                what the worlds' scripts asked for last frame: quits (shell.onQuitRequested), then scene changes,
-                then save game loads
+                what the worlds' scripts asked for last frame: player data saves, then quits
+                (shell.onQuitRequested), then scene changes, then save game loads
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
@@ -218,7 +218,8 @@ unless the shell renders another.
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
   frame. Instances come back through their holders' `SceneInstance`, as they do when a file loads.
 - **Game state:** Play first resets the game's state to its defaults (`Engine::beginPlay`), so each play starts as a
-  fresh run does.
+  fresh run does. Player data is read from its files again: what a play saved is in the next one (and in a development
+  run of the game, which uses the same files), what it only changed is not.
 - **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
   last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
   and the open document stay as they are. A script's `quit()` stops play.
