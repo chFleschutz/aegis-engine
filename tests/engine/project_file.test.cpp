@@ -105,11 +105,26 @@ TEST_SUITE("engine::parseProjectFile")
         const auto* axis = map.axis("MoveX");
         REQUIRE(axis != nullptr);
         REQUIRE(axis->size() == 2);
-        const auto& pair = std::get<AxisPair>((*axis)[0]);
+        const auto& pair = std::get<AxisPair>((*axis)[0].source);
         CHECK(pair.negative == InputSource{ Key::A });
         CHECK(pair.positive == InputSource{ Key::D });
-        CHECK(std::get<GamepadAxis>((*axis)[1]) == GamepadAxis::LeftX);
+        CHECK((*axis)[0].scale == 1.0f);
+        CHECK(std::get<GamepadAxis>((*axis)[1].source) == GamepadAxis::LeftX);
+        CHECK((*axis)[1].scale == 1.0f);
         CHECK(map.deadZone() == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("reads the scale of an axis binding, of a gamepad axis and of a pair")
+    {
+        const auto file = parseProjectFile(R"({ "input": { "axes": { "MoveY": [ { "axis": "GamepadLeftY", "scale": -1 }, { "negative": "S", "positive": "W", "scale": 0.5 } ] } } })");
+        REQUIRE(file.has_value());
+        const auto* axis = file->input.axis("MoveY");
+        REQUIRE(axis != nullptr);
+        REQUIRE(axis->size() == 2);
+        CHECK(std::get<GamepadAxis>((*axis)[0].source) == GamepadAxis::LeftY);
+        CHECK((*axis)[0].scale == -1.0f);
+        CHECK(std::holds_alternative<AxisPair>((*axis)[1].source));
+        CHECK((*axis)[1].scale == 0.5f);
     }
 
     TEST_CASE("every key is optional")
@@ -198,7 +213,7 @@ TEST_SUITE("engine::parseProjectFile")
     {
         CHECK(parseError(R"({ "inptu": {} })").message.contains("'inptu'"));
         CHECK(parseError(R"({ "input": { "action": {} } })").message.contains("'action'"));
-        CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "scale": 2 } ] } } })").message.contains("'scale'"));
+        CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "invert": true } ] } } })").message.contains("'invert'"));
     }
 
     TEST_CASE("rejects a name taken twice")
@@ -217,6 +232,19 @@ TEST_SUITE("engine::parseProjectFile")
         CHECK(parseError(R"({ "input": { "axes": { "X": [ { "axis": "GamepadLeftX", "negative": "A" } ] } } })").message.contains("not both"));
         CHECK(parseError(R"({ "input": { "axes": { "X": [ "GamepadLeftX" ] } } })").message.contains("an object"));
         CHECK(parseError(R"({ "input": { "axes": { "X": [ { "negative": "GamepadLeftX", "positive": "D" } ] } } })").message.contains("not in a pair"));
+    }
+
+    TEST_CASE("rejects an axis scale that is 0, not finite or not a number, with its line")
+    {
+        // The last two are numbers a float can't hold: one is infinite in it, the other 0
+        for (const std::string_view scale : { "0", "-0.0", "\"2\"", "true", "null", "1e39", "1e-60" })
+        {
+            CAPTURE(scale);
+            const auto error = parseError(std::format("{{ \"input\": {{ \"axes\": {{ \"X\": [\n  {{ \"axis\": \"GamepadLeftX\",\n    \"scale\": {} }} ] }} }} }}", scale));
+            CHECK(error.code == serialize::ErrorCode::InvalidData);
+            CHECK(error.message.contains("'scale'"));
+            CHECK(error.line == 3);
+        }
     }
 
     TEST_CASE("rejects values of the wrong kind")

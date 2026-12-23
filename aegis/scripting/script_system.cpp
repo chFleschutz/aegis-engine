@@ -26,6 +26,16 @@ void ScriptSystem::onDetach(world::Registry& registry)
     registry.removeDestroyListener(this);
 }
 
+void ScriptSystem::gatherInput(const world::Time& time)
+{
+    if (m_gatheredFrame == time.frame)
+        return;
+    m_gatheredFrame = time.frame;
+    m_stepInput.accumulate(m_input);
+    if (time.timeScale == 0.0f)
+        m_stepInput.endStep(); // Paused: no step runs, and the next one must not see what happened meanwhile
+}
+
 void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
 {
     // Scripts spawn and destroy entities, which a view over Scripts must not see happen
@@ -54,9 +64,14 @@ void ScriptSystem::run(world::Registry& registry, float seconds, Hook hook)
                     break;
             }
             if (hook == Hook::FixedUpdate)
-                script->onFixedUpdate(context, seconds);
+            {
+                ScriptContext stepContext{ registry, entity, m_stepInput, m_cursor };
+                script->onFixedUpdate(stepContext, seconds);
+            }
             else if (hook == Hook::Update)
+            {
                 script->onUpdate(context, seconds);
+            }
         }
     }
 }

@@ -132,16 +132,6 @@ auto meanDifference(const Image& a, const Image& b, const ui::Rect& rect) -> dou
     return count == 0 ? 0.0 : sum / static_cast<double>(count);
 }
 
-auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
-{
-    for (auto&& [entity, entityName] : registry.view<Name>().each())
-    {
-        if (entityName.name == name)
-            return world::Entity{ entity };
-    }
-    return {};
-}
-
 // A control that takes text as a text field does, for the check's typing: it keeps what it got, hands its whole text to
 // the clipboard as it is typed, and says so with a TextChanged. It overrides only the hooks that carry no pointer
 // position, key or wheel.

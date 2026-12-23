@@ -131,23 +131,12 @@ constexpr float restoreTolerance{ 0.01f };
 // second more
 constexpr std::uint32_t saveLoadFrames{ static_cast<std::uint32_t>((2.0 * quickLoadSeconds - quickSaveSeconds + 1.0) * saveLoadRate + 0.5) };
 
-// An input event at a time of the simulation, in seconds.
-struct TimedInput
-{
-    double seconds;
-    platform::InputEvent event;
-};
-
 auto key(platform::Key key, platform::KeyAction action) -> platform::InputEvent
 {
     return platform::KeyEvent{ .key = key, .action = action };
 }
 
-// The input of every run: walk forward (W, the axis MoveY) into the boxes for 3 s and press Spawn (E) at 1 s. A time is
-// of the simulation: an event is applied before the first frame whose start has the world's fixed steps at or past it.
-// Not the frame clock's: a run whose frame time doesn't add up to the step exactly in floats runs a step a frame late,
-// which would let that step see the event early. Each time is a multiple of 1/6 s, where a frame of every frame time
-// begins, so each run applies it before the same step.
+// The input of every run: walk forward (W, the axis MoveY) into the boxes for 3 s and press Spawn (E) at 1 s.
 const std::array timeline{
     TimedInput{ 0.0, key(platform::Key::W, platform::KeyAction::Press) },
     TimedInput{ 1.0, key(platform::Key::E, platform::KeyAction::Press) },
@@ -155,8 +144,6 @@ const std::array timeline{
     TimedInput{ 3.0, key(platform::Key::W, platform::KeyAction::Release) },
 };
 constexpr double spawnSeconds{ 1.0 };
-// An event is due once the steps reach its time within this: a sum of steps is not exact.
-constexpr double timelineEpsilon{ 1e-4 };
 
 // What one run found, read once its engine is gone.
 struct GameplayRun
@@ -190,16 +177,6 @@ struct GameplayRun
                                                // the run reads it
     std::vector<std::string> errors;
 };
-
-auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
-{
-    for (auto&& [entity, entityName] : registry.view<Name>().each())
-    {
-        if (entityName.name == name)
-            return world::Entity{ entity };
-    }
-    return {};
-}
 
 auto countByName(world::Registry& registry, std::string_view name) -> std::uint32_t
 {
@@ -575,13 +552,6 @@ private:
     math::Float3 m_pausedBall;                 // The ball's location then
     math::Float2 m_resumeAt;                   // Where the click on Resume goes, in the view's pixels
     bool m_clicked{ false };
-};
-
-// The sounds the engine started over a run, and the ones that still play after it
-struct SoundCounts
-{
-    std::uint64_t started{ 0 };
-    std::uint64_t playing{ 0 };
 };
 
 // What the save-and-load run found.
@@ -1007,46 +977,11 @@ private:
     bool m_failed{ false };
 };
 
-// Runs the gameplay scene for 'frames' frames, its world's clock fixed at 1/rate s, with the shell 'makeShell' makes for
-// the engine, saving the last frame to 'screenshot' (none when empty). What fails goes to 'errors'.
-auto playGameplay(int rate, std::uint32_t frames, [[maybe_unused]] const std::filesystem::path& screenshot,
-    [[maybe_unused]] const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors) -> SoundCounts
+// Plays the gameplay scene (playExamplesScene).
+auto playGameplay(int rate, std::uint32_t frames, const std::filesystem::path& screenshot,
+    const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors) -> SoundCounts
 {
-    SoundCounts sounds;
-#ifdef AEGIS_TEST_EXAMPLES
-    const auto frameSeconds = 1.0f / static_cast<float>(rate);
-    auto engine = createTestEngine({
-        .title = "aegis-test",
-        .width = gameplayExtent.x,
-        .height = gameplayExtent.y,
-        .headless = true,
-        .frames = frames,
-        .screenshot = screenshot.string(),
-        .waitForStartupAssets = true,
-        .pipelineCache = false,
-    });
-    if (!engine)
-    {
-        errors.push_back(std::format("failed to create the engine: {}", describe(engine.error())));
-        return sounds;
-    }
-
-    (*engine)->world().clock() = core::FrameClock::fixed(frameSeconds);
-    // The game with its types, systems and onStartup, as the launcher starts it
-    const auto game = aegis::launch::gameModule();
-    if (auto started = (*engine)->start({ .game = &game, .createShell = makeShell, .scene = gameplaySceneFile }); !started)
-    {
-        errors.push_back(describe(started.error()));
-        return sounds;
-    }
-    if ((*engine)->run() != exitSuccess)
-        errors.push_back("the engine's run failed (see the log)");
-    sounds = { .started = (*engine)->audio().stats().started, .playing = (*engine)->audio().stats().playing };
-    engine->reset(); // The shell has finished with the run
-#else
-    errors.push_back("aegis-test was built without the Examples game (the samples are not checked out)");
-#endif
-    return sounds;
+    return playExamplesScene({ .scene = gameplaySceneFile, .extent = gameplayExtent, .rate = rate, .frames = frames, .screenshot = screenshot }, makeShell, errors);
 }
 
 // Runs the gameplay scene once, its world's clock fixed at 1/rate s, for gameplaySeconds of simulation and the paused
@@ -1281,6 +1216,46 @@ auto checkMenuFrame(const Options& options, const GameplayRun& run) -> bool
     }
     return passed;
 }
+}
+
+auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell,
+    std::vector<std::string>& errors) -> SoundCounts
+{
+    SoundCounts sounds;
+#ifdef AEGIS_TEST_EXAMPLES
+    const auto frameSeconds = 1.0f / static_cast<float>(play.rate);
+    auto engine = createTestEngine({
+        .title = "aegis-test",
+        .width = play.extent.x,
+        .height = play.extent.y,
+        .headless = true,
+        .frames = play.frames,
+        .screenshot = play.screenshot.string(),
+        .waitForStartupAssets = true,
+        .pipelineCache = false,
+    });
+    if (!engine)
+    {
+        errors.push_back(std::format("failed to create the engine: {}", describe(engine.error())));
+        return sounds;
+    }
+
+    (*engine)->world().clock() = core::FrameClock::fixed(frameSeconds);
+    // The game with its types, systems and onStartup, as the launcher starts it
+    const auto game = aegis::launch::gameModule();
+    if (auto started = (*engine)->start({ .game = &game, .createShell = makeShell, .scene = play.scene }); !started)
+    {
+        errors.push_back(describe(started.error()));
+        return sounds;
+    }
+    if ((*engine)->run() != exitSuccess)
+        errors.push_back("the engine's run failed (see the log)");
+    sounds = { .started = (*engine)->audio().stats().started, .playing = (*engine)->audio().stats().playing };
+    engine->reset(); // The shell has finished with the run
+#else
+    errors.push_back("aegis-test was built without the Examples game (the samples are not checked out)");
+#endif
+    return sounds;
 }
 
 auto runGameplay(const Options& options) -> int

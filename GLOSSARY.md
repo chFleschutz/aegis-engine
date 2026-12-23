@@ -316,11 +316,15 @@ A named button a game reads instead of a key ("Jump"): down while any of its inp
 _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
 
 **Input axis**:
-A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis.
+A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis, times its binding's scale.
 
 **Input map**:
 A project's input actions and axes, `platform::InputMap`, from its project file. `InputState` reads them by name.
 _Avoid_: action map, input settings
+
+**Step input**:
+What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.
+_Avoid_: buffered input, latched input
 
 ### Audio
 
@@ -377,10 +381,10 @@ _Avoid_: fixed body
 A body that follows its entity's `Transform` (a script moves it) each fixed step and pushes dynamic bodies, unaffected by them.
 
 **Dynamic body**:
-A body moved by gravity and collisions; the `PhysicsSystem` writes its pose, blended by `alpha`, into its entity's `Transform`.
+A body moved by gravity and collisions; the `PhysicsSystem` writes its pose, blended by `alpha`, into its entity's `Transform`, so a script puts it elsewhere with `physics::teleport`.
 
 **Character**:
-An entity the `PhysicsSystem` walks through the world for its `CharacterController`: an upright capsule standing on the entity's location, moved each fixed step by the controller's desired velocity and gravity. It slides along walls, climbs steps and pushes dynamic bodies. Not a body, though it has an inner body that bodies and queries meet.
+An entity the `PhysicsSystem` walks through the world for its `CharacterController`: an upright capsule standing on the entity's location, moved each fixed step by the controller's desired velocity and gravity; a script sets its velocity and gravity factor, puts it elsewhere with `physics::teleport`, and changes its capsule's size with `physics::resizeCharacter`. It slides along walls, climbs steps and pushes dynamic bodies. Not a body, though it has an inner body that bodies and queries meet.
 _Avoid_: player controller, character body
 
 **Contact event**:
@@ -395,8 +399,8 @@ One of up to 16 named groups of bodies, `Default` first, listed in the project f
 _Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
 
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume. Each can be limited to some collision layers.
-_Avoid_: trace, physics test
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
+_Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
 How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.

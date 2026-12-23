@@ -11,9 +11,51 @@ namespace
 constexpr float AXIS_DOWN_THRESHOLD{ 0.5f };
 }
 
+auto InputState::accumulate(const InputState& frame) -> void
+{
+    if (!frame.m_keyboardCaptured && !frame.m_textCaptured)
+    {
+        const auto readable = ~frame.m_keysCaptured;
+        m_keysPressed |= frame.m_keysPressed & readable;
+        m_keysRepeated |= frame.m_keysRepeated & readable;
+        m_keysReleased |= frame.m_keysReleased & readable;
+    }
+    if (!frame.m_mouseCaptured)
+    {
+        m_buttonsPressed |= frame.m_buttonsPressed;
+        m_buttonsReleased |= frame.m_buttonsReleased;
+    }
+    if (!frame.m_keyboardCaptured)
+    {
+        m_gamepadPressed |= frame.m_gamepadPressed;
+        m_gamepadReleased |= frame.m_gamepadReleased;
+        m_axesPressed |= frame.m_axesPressed;
+        m_axesReleased |= frame.m_axesReleased;
+    }
+    const auto delta = frame.cursorDelta();
+    m_cursorDelta.x += delta.x;
+    m_cursorDelta.y += delta.y;
+    const auto scrolled = frame.scroll();
+    m_scroll.x += scrolled.x;
+    m_scroll.y += scrolled.y;
+    m_text += frame.text();
+
+    m_keysDown = frame.m_keysDown;
+    m_buttonsDown = frame.m_buttonsDown;
+    m_gamepad = frame.m_gamepad;
+    m_map = frame.m_map;
+    m_cursor = frame.m_cursor;
+    m_hasCursor = frame.m_hasCursor;
+    m_modifiers = frame.m_modifiers;
+    m_keysCaptured = frame.m_keysCaptured;
+    m_keyboardCaptured = frame.m_keyboardCaptured;
+    m_mouseCaptured = frame.m_mouseCaptured;
+    m_textCaptured = frame.m_textCaptured;
+}
+
 auto InputState::action(std::string_view name) const -> ActionState
 {
-    const auto* sources = m_map.action(name);
+    const auto* sources = m_map->action(name);
     if (!sources)
     {
         warnUnknown("action", name);
@@ -38,7 +80,7 @@ auto InputState::action(std::string_view name) const -> ActionState
 
 auto InputState::axis(std::string_view name) const -> float
 {
-    const auto* bindings = m_map.axis(name);
+    const auto* bindings = m_map->axis(name);
     if (!bindings)
     {
         warnUnknown("axis", name);
@@ -63,9 +105,6 @@ auto InputState::sourceState(const InputSource& source) const -> SourceState
             return {};
         return { down[*i], before[*i], pressed[*i], released[*i] };
     };
-    const auto edges = [](bool down, bool downBefore) -> SourceState {
-        return { down, downBefore, down && !downBefore, !down && downBefore };
-    };
 
     return core::match(
         source,
@@ -83,19 +122,24 @@ auto InputState::sourceState(const InputSource& source) const -> SourceState
         [&](GamepadButton button) -> SourceState {
             if (m_keyboardCaptured)
                 return {};
-            return edges(gamepadBit(m_gamepad, button), gamepadBit(m_gamepadBefore, button));
+            return bits(m_gamepad.buttons, m_gamepadBefore.buttons, m_gamepadPressed, m_gamepadReleased,
+                index<GAMEPAD_BUTTON_COUNT>(static_cast<int>(button)));
         },
         [&](GamepadAxis axis) -> SourceState {
             if (m_keyboardCaptured)
                 return {};
-            return edges(gamepadValue(m_gamepad, axis) > AXIS_DOWN_THRESHOLD, gamepadValue(m_gamepadBefore, axis) > AXIS_DOWN_THRESHOLD);
+            const auto i = index<GAMEPAD_AXIS_COUNT>(static_cast<int>(axis));
+            if (!i)
+                return {};
+            return { m_gamepad.axes[*i] > AXIS_DOWN_THRESHOLD, m_gamepadBefore.axes[*i] > AXIS_DOWN_THRESHOLD, m_axesPressed[*i],
+                m_axesReleased[*i] };
         });
 }
 
 auto InputState::bindingValue(const AxisBinding& binding) const -> float
 {
-    return core::match(
-        binding,
+    const float value = core::match(
+        binding.source,
         [&](const AxisPair& pair) -> float {
             const float negative = sourceState(pair.negative).down ? 1.0f : 0.0f;
             const float positive = sourceState(pair.positive).down ? 1.0f : 0.0f;
@@ -103,12 +147,31 @@ auto InputState::bindingValue(const AxisBinding& binding) const -> float
         },
         [&](GamepadAxis axis) -> float {
             const float value = std::clamp(gamepadAxis(axis), -1.0f, 1.0f);
-            const float deadZone = std::clamp(m_map.deadZone(), 0.0f, 1.0f);
+            const float deadZone = std::clamp(m_map->deadZone(), 0.0f, 1.0f);
             const float magnitude = std::abs(value);
             if (magnitude <= deadZone)
                 return 0.0f;
             return std::copysign((magnitude - deadZone) / (1.0f - deadZone), value);
         });
+    return std::clamp(value * binding.scale, -1.0f, 1.0f);
+}
+
+auto InputState::applyEvent(const GamepadEvent& e) -> void
+{
+    m_gamepad = e.connected ? e : GamepadEvent{};
+    // Against the frame's start, not the last event: a gamepad is polled, so its edges are from frame to frame
+    for (std::size_t i = 0; i < GAMEPAD_BUTTON_COUNT; ++i)
+    {
+        m_gamepadPressed[i] = m_gamepad.buttons[i] && !m_gamepadBefore.buttons[i];
+        m_gamepadReleased[i] = !m_gamepad.buttons[i] && m_gamepadBefore.buttons[i];
+    }
+    for (std::size_t i = 0; i < GAMEPAD_AXIS_COUNT; ++i)
+    {
+        const bool down = m_gamepad.axes[i] > AXIS_DOWN_THRESHOLD;
+        const bool downBefore = m_gamepadBefore.axes[i] > AXIS_DOWN_THRESHOLD;
+        m_axesPressed[i] = down && !downBefore;
+        m_axesReleased[i] = !down && downBefore;
+    }
 }
 
 auto InputState::applyEvent(const CharEvent& e) -> void

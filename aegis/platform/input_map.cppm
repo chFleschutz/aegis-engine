@@ -14,8 +14,13 @@ struct AxisPair
     InputSource positive;
 };
 
-/// @brief What an input axis reads: a pair of inputs, or a gamepad axis with the map's dead zone.
-using AxisBinding = std::variant<AxisPair, GamepadAxis>;
+/// @brief What an input axis reads: a pair of inputs, or a gamepad axis with the map's dead zone, times a scale.
+struct AxisBinding
+{
+    std::variant<AxisPair, GamepadAxis> source;
+    /// @brief Multiplies the source's value, after the dead zone; the result is clamped to -1 and 1. -1 inverts it.
+    float scale{ 1.0f };
+};
 
 /// @brief The input named 'name', as a project file writes it: the enum name of a key ("Space", "LeftShift"), a mouse
 ///        button with a "Mouse" prefix ("MouseLeft", "MouseButton4"), a gamepad button or axis with a "Gamepad" prefix
@@ -36,7 +41,7 @@ public:
     /// @return False, and no change, if an action or axis already has the name.
     auto addAction(std::string name, std::vector<InputSource> sources) -> bool;
 
-    /// @brief Adds the input axis 'name', whose value is that of the binding with the largest magnitude.
+    /// @brief Adds the input axis 'name', whose value is that of the binding with the largest magnitude, each scaled first.
     /// @return False, and no change, if an action or axis already has the name.
     auto addAxis(std::string name, std::vector<AxisBinding> bindings) -> bool;
 

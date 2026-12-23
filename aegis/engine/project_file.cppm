@@ -21,7 +21,7 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 ///   "icon": "ui/icon.png",
 ///   "input": {
 ///     "actions": { "Jump": ["Space", "GamepadA"] },
-///     "axes": { "MoveX": [ { "negative": "A", "positive": "D" }, { "axis": "GamepadLeftX" } ] },
+///     "axes": { "MoveY": [ { "negative": "S", "positive": "W" }, { "axis": "GamepadLeftY", "scale": -1 } ] },
 ///     "deadZone": 0.15 },
 ///   "physics": {
 ///     "layers": ["Player", "Debris"],
@@ -35,7 +35,8 @@ inline constexpr std::string_view PROJECT_FILE_NAME{ "project.aegis" };
 /// executable's file version. 'icon' names a PNG in the project's content by its path there: the window icon, and on
 /// Windows the executable's icon, which aegis_add_game builds from it (`cmake/AegisGame.cmake`).
 /// Inputs are named as platform::parseInputSource reads them; an action or axis name is taken once. A pair's
-/// 'negative' and 'positive' are keys, mouse buttons or gamepad buttons; a gamepad axis is bound with 'axis'.
+/// 'negative' and 'positive' are keys, mouse buttons or gamepad buttons; a gamepad axis is bound with 'axis'. Either
+/// takes a 'scale', 1 without one: -1 inverts the binding, 0.5 halves it (platform::AxisBinding).
 /// 'layers' names the collision layers after Default, which comes first without being listed, up to 16 in all; each
 /// pair in 'ignore' names two layers (Default too, or one twice) whose bodies don't collide.
 /// 'include' names assets the cook (`<Name>-Cook`) puts into the pak though no scene reaches them, those code loads by path,
@@ -68,9 +69,9 @@ struct ProjectFile
 
 /// @brief Reads a project file's text. serialize::ErrorCode::Syntax for text that is not JSON, InvalidData for JSON of
 ///        the wrong shape (an unknown key, input name or layer name, a name taken twice, a dead zone outside [0, 1),
-///        more than 16 layers, a name, version or icon that is not a string, an icon, a cook.include or a
-///        cook.exclude entry that is no path inside the content, contentPath, or a path the cook is to take and to leave out),
-///        with its line.
+///        an axis scale that is 0 or not finite, more than 16 layers, a name, version or icon that is not a string, an
+///        icon, a cook.include or a cook.exclude entry that is no path inside the content, contentPath, or a path the
+///        cook is to take and to leave out), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
 
 /// @brief What the cook puts into the pak though no scene reaches it: cook.include's paths, then the icon when it is set
