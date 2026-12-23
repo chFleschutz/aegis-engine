@@ -29,7 +29,7 @@ struct IndexFileFile
 };
 
 // Bumped when the shape or meaning changes; an index of another version is rebuilt.
-constexpr std::uint32_t indexVersion{ 3 };
+constexpr std::uint32_t indexVersion{ 4 };
 
 struct IndexFile
 {
@@ -52,7 +52,7 @@ struct glz::meta<aegis::assets::ImportSettings>
 {
     using T = aegis::assets::ImportSettings;
     static constexpr auto value = object("upAxis", &T::upAxis, "handedness", &T::handedness, "scale", &T::scale,
-        "strictNames", &T::strictNames, "srgb", &T::srgb);
+        "strictNames", &T::strictNames, "srgb", &T::srgb, "streamed", &T::streamed);
 };
 
 template<>

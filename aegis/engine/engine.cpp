@@ -456,7 +456,7 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!saveGame)
         return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
 
-    m_worlds.reset(world);
+    resetKeepingMusic(world);
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
@@ -616,7 +616,14 @@ void Engine::resetWorld()
 {
     if (m_saveGames)
         m_saveGames->forget(world()); // A new scene: the requests of the old one's scripts go with it
-    m_worlds.reset(world());
+    resetKeepingMusic(world());
+}
+
+void Engine::resetKeepingMusic(world::World& world)
+{
+    auto music = audio::takeMusic(world.registry());
+    m_worlds.reset(world);
+    audio::giveMusic(world.registry(), std::move(music));
 }
 
 auto buildFrameGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const GraphBuild& game,

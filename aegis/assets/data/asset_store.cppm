@@ -38,7 +38,7 @@ struct TextureLoad
     bool cached{ false }; // Read from the import cache; false if the image was decoded
 };
 
-/// @brief An audio file's bytes, for audio::decodeClip.
+/// @brief An audio file's bytes, for audio::decodeClip or audio::openClip.
 struct AudioLoad
 {
     std::vector<std::byte> bytes; // The file's bytes as they are
