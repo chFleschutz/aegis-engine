@@ -11,6 +11,7 @@ import aegis.render_graph;
 import aegis.render_passes;
 import aegis.renderer;
 import aegis.rhi;
+import aegis.world;
 
 using SpirvBuffer = std::vector<std::uint32_t>;
 
@@ -366,6 +367,39 @@ namespace aegis::test
 // harness.cpp: Engine::create with what a game's launcher gives it: the development store (openProjectStore) and the
 // project file of desc.project (the sample project's for an empty one).
 auto createTestEngine(AppDesc desc) -> std::expected<std::unique_ptr<Engine>, EngineError>;
+// harness.cpp: the first entity of this name, or a null Entity
+auto findByName(world::Registry& registry, std::string_view name) -> world::Entity;
+
+// An input event at a time of the simulation, in seconds: a check applies it before the first frame whose start has the
+// world's fixed steps at or past it. Not the frame clock's: a run whose frame time doesn't add up to the step exactly in
+// floats runs a step a frame late, which would let that step see the event early. At a multiple of 1/6 s a frame begins
+// at 30, 60 and 144 frames per second, so runs at those rates apply the event before the same step.
+struct TimedInput
+{
+    double seconds;
+    platform::InputEvent event;
+};
+// An event is due once the steps reach its time within this: a sum of steps is not exact.
+inline constexpr double timelineEpsilon{ 1e-4 };
+
+// A scene of the sample project to play headless with the Examples game, for a number of frames
+struct ScenePlay
+{
+    std::string_view scene;
+    rhi::Extent2D extent;
+    int rate{ 60 }; // The world's clock is fixed at 1/rate s
+    std::uint32_t frames{ 0 };
+    std::filesystem::path screenshot; // Where the last frame goes; none when empty
+};
+// The sounds the engine started over a run, and the ones that still play after it
+struct SoundCounts
+{
+    std::uint64_t started{ 0 };
+    std::uint64_t playing{ 0 };
+};
+// checks/gameplay.cpp: plays the scene with the shell 'makeShell' makes for the engine. What fails goes to 'errors'.
+auto playExamplesScene(const ScenePlay& play, const std::function<std::unique_ptr<Shell>(Engine&)>& makeShell, std::vector<std::string>& errors)
+    -> SoundCounts;
 // loaders.cpp: loads by path, decoded here (the runtime libraries have no decoder). A model file with its embedded and
 // external images (Loader::Desc::externalTexture's default reads an external image from the model's folder, with the
 // usage its materials imply; one that cannot be read is logged and left out); an image file as an RGBA8 texture with

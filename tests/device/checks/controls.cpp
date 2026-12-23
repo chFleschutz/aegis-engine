@@ -59,16 +59,6 @@ constexpr float offsetEpsilon{ 0.01f };
 
 using Pixels = std::vector<std::byte>;
 
-auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
-{
-    for (auto&& [entity, entityName] : registry.view<Name>().each())
-    {
-        if (entityName.name == name)
-            return world::Entity{ entity };
-    }
-    return {};
-}
-
 auto center(const ui::Rect& rect) -> math::Float2
 {
     return rect.position + rect.size * 0.5f;
