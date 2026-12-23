@@ -23,7 +23,8 @@ public:
 
     [[nodiscard]] auto createResources(PipelineLibrary& pipelines, rhi::Device& device, const RenderTargets& targets)
         -> std::expected<void, render_graph::Error> override;
-    /// @brief Picks and orders the sprites the view shows (detail::visibleSprites).
+    /// @brief Picks and orders the sprites the view shows (detail::visibleSprites), their textures read with a sampler
+    ///        that clamps to the edge instead of their own.
     [[nodiscard]] auto prepare(const FrameScene& frameScene) -> std::expected<void, render_graph::Error> override;
     auto render(const RenderContext& context) -> void override;
 
@@ -33,6 +34,7 @@ public:
 private:
     std::uint32_t m_view;
     const rhi::Pipeline* m_pipeline{ nullptr };
+    rhi::SamplerDescriptor m_sampler{}; // The library's; clamps to the edge
     std::vector<SpriteData> m_sprites;
 };
 }

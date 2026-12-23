@@ -29,6 +29,11 @@ auto SpriteRenderSystem::createResources(PipelineLibrary& pipelines, rhi::Device
     if (!pipeline)
         return std::unexpected{ pipeline.error() };
     m_pipeline = *pipeline;
+
+    auto sampler = pipelines.sampler(device, { .name = "SpriteSampler", .addressMode = rhi::SamplerAddressMode::ClampToEdge });
+    if (!sampler)
+        return std::unexpected{ sampler.error() };
+    m_sampler = *sampler;
     return {};
 }
 
@@ -37,6 +42,9 @@ auto SpriteRenderSystem::prepare(const FrameScene& frameScene) -> std::expected<
     m_sprites.clear();
     if (const auto camera = frameScene.camera(m_view))
         m_sprites = detail::visibleSprites(frameScene.sprites, *camera);
+    // A texture file's own sampler repeats, which would filter the opposite edge into the quad's border
+    for (auto& sprite : m_sprites)
+        sprite.texture.sampler = m_sampler;
     return {};
 }
 
