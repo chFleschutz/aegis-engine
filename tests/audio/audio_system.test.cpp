@@ -5,6 +5,7 @@ import aegis.asset_library;
 import aegis.assets.data;
 import aegis.audio;
 import aegis.core;
+import aegis.math;
 import aegis.reflect;
 import aegis.world;
 
@@ -326,6 +327,18 @@ TEST_SUITE("audio::AudioSystem")
         }
     }
 
+    TEST_CASE("the fade-in is a registered field in seconds, never below 0")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(audio::registerComponents(types));
+        const auto* type = types.find<AudioSource>();
+        REQUIRE(type);
+        const auto field = std::ranges::find_if(type->fields, [](const auto& each) { return each.name == "fadeInSeconds"; });
+        REQUIRE(field != type->fields.end());
+        CHECK(field->meta.min == 0.0);
+        CHECK(field->meta.unit == "s");
+    }
+
     TEST_CASE("the bus is a registered field that lists the six buses")
     {
         reflect::TypeRegistry types;
@@ -397,6 +410,145 @@ TEST_SUITE("audio::AudioSystem")
         CHECK_FALSE(audio::isPlaying(fixture.registry(), *loop));
         CHECK(fixture.registry().context<audio::AudioSystem>() == nullptr);
         CHECK(audio::playOneShot(fixture.registry(), makeClip(1.0f), {}).error().code == audio::ErrorCode::NoAudio);
+    }
+
+    TEST_CASE("a source fades in when it starts")
+    {
+        Fixture fixture;
+        fixture.addSource({ .clip = makeClip(5.0f), .fadeInSeconds = 1.0f, .spatial = false });
+        fixture.world.begin();
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f).epsilon(0.005));
+        fixture.run(0.6f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a source stopped with a fade is free at once, and a new play overlaps the fading sound")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        fixture.run(0.2f);
+        audio::stop(fixture.registry(), entity, 1.0f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().playing == 1);
+
+        REQUIRE(audio::play(fixture.registry(), entity));
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.run(0.6f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(audio::isPlaying(fixture.registry(), entity));
+    }
+
+    TEST_CASE("a fading sound stays where its source was")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        fixture.run(0.2f);
+        const auto nearPeak = fixture.engine->stats().peak;
+        REQUIRE(nearPeak > 0.0f);
+        audio::stop(fixture.registry(), entity, 1.0f);
+        fixture.registry().get<GlobalTransform>(entity).matrix = math::transformMatrix({ 0.0f, 0.0f, -100.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(nearPeak / 2.0f).epsilon(0.005));
+    }
+
+    TEST_CASE("destroying the entity leaves its fading sound and cuts the one it plays")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        fixture.run(0.2f);
+        audio::stop(fixture.registry(), entity, 1.0f);
+        REQUIRE(audio::play(fixture.registry(), entity));
+        REQUIRE(fixture.engine->stats().playing == 2);
+        fixture.registry().destroy(entity);
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(fixture.engine->stats().peak > 0.0f);
+        fixture.run(1.0f);
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("a sound stopped by its ID with a fade plays until it ends, or a stop without one")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto faded = audio::playSound(fixture.registry(), makeClip(5.0f), { .loop = true });
+        const auto cut = audio::playSound(fixture.registry(), makeClip(5.0f), { .loop = true });
+        REQUIRE(faded);
+        REQUIRE(cut);
+        fixture.run(0.2f);
+        audio::stop(fixture.registry(), *faded, 1.0f);
+        audio::stop(fixture.registry(), *cut, 1.0f);
+        fixture.run(0.5f);
+        CHECK(audio::isPlaying(fixture.registry(), *faded));
+        CHECK(audio::isPlaying(fixture.registry(), *cut));
+
+        audio::stop(fixture.registry(), *cut);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *cut));
+        CHECK(fixture.engine->stats().playing == 1);
+        fixture.run(0.6f);
+        CHECK_FALSE(audio::isPlaying(fixture.registry(), *faded));
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("a pause leaves the fading sounds, which finish their fade")
+    {
+        for (const auto mode : { world::UpdateMode::Play, world::UpdateMode::Edit }) // A time scale of 0, then the editor's pause
+        {
+            CAPTURE(std::to_underlying(mode));
+            Fixture fixture;
+            const auto entity = fixture.addSource({ .clip = makeClip(5.0f), .spatial = false });
+            fixture.world.begin();
+            const auto sound = audio::playSound(fixture.registry(), makeClip(5.0f), {});
+            REQUIRE(sound);
+            fixture.run(0.2f);
+            audio::stop(fixture.registry(), entity, 1.0f);
+            audio::stop(fixture.registry(), *sound, 1.0f);
+            fixture.world.setTimeScale(mode == world::UpdateMode::Play ? 0.0f : 1.0f);
+            fixture.run(0.5f, mode);
+            CHECK(fixture.engine->stats().playing == 2);
+            CHECK(fixture.engine->stats().paused == 0);
+            CHECK(fixture.engine->stats().peak == doctest::Approx(2.0f * 0.125f).epsilon(0.01));
+            fixture.run(0.6f, mode);
+            CHECK(fixture.engine->stats().playing == 0);
+        }
+    }
+
+    TEST_CASE("a stop with a fade cuts a paused source")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        fixture.world.setTimeScale(0.0f);
+        fixture.run(0.1f);
+        REQUIRE(fixture.engine->stats().paused == 1);
+        audio::stop(fixture.registry(), entity, 1.0f);
+        CHECK(fixture.engine->stats().playing == 0);
+        fixture.world.setTimeScale(1.0f);
+        CHECK(fixture.run(0.2f) == 0.0f);
+    }
+
+    TEST_CASE("a reset cuts the fading sounds")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        const auto sound = audio::playSound(fixture.registry(), makeClip(5.0f), {});
+        REQUIRE(sound);
+        fixture.run(0.2f);
+        audio::stop(fixture.registry(), entity, 1.0f);
+        audio::stop(fixture.registry(), *sound, 1.0f);
+        REQUIRE(fixture.engine->stats().playing == 2);
+        fixture.world.reset();
+        CHECK(fixture.engine->stats().playing == 0);
+        fixture.engine->advance(0.1f);
+        CHECK(fixture.engine->stats().peak == 0.0f);
     }
 
     TEST_CASE("a world in edit mode makes no sound")

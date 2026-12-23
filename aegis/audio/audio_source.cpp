@@ -19,6 +19,7 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         .field("pitch", &AudioSource::pitch, { .min = 0.01, .step = 0.05, .tooltip = "Playback speed: 2 is an octave up" })
         .field("pitchVariation", &AudioSource::pitchVariation, { .min = 0.0, .max = 0.95, .step = 0.01, .tooltip = "Each play's pitch is up to this fraction above or below the pitch; a change while it plays counts from its next play" })
         .field("volumeVariation", &AudioSource::volumeVariation, { .min = 0.0, .max = 0.95, .step = 0.01, .tooltip = "Each play's volume is up to this fraction below the volume; a change while it plays counts from its next play" })
+        .field("fadeInSeconds", &AudioSource::fadeInSeconds, { .min = 0.0, .step = 0.1, .unit = "s", .tooltip = "Each play starts silent and reaches its volume after this time; a change while it plays counts from its next play" })
         .field("loop", &AudioSource::loop)
         .field("playOnBegin", &AudioSource::playOnBegin, { .tooltip = "Starts playing when the world begins playing, or when it is added to a playing world" })
         .field("spatial", &AudioSource::spatial, { .tooltip = "Heard from the entity's position; otherwise the same everywhere" })

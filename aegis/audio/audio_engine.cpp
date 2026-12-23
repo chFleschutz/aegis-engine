@@ -21,6 +21,8 @@ struct Voice
     bool bufferReady{ false };
     bool soundReady{ false };
     bool paused{ false };
+    bool fadesIn{ false };
+    ma_uint64 fadeOutEnd{ 0 }; // The engine's time, in frames, at which a stop with a fade ends the sound; 0 without one
     float pitchFactor{ 1.0f }; // Drawn when the sound starts; they scale every pitch and volume it is given
     float volumeFactor{ 1.0f };
 
@@ -57,7 +59,21 @@ auto playing(const Voice& voice) -> bool
 {
     // miniaudio stops a paused sound, so it doesn't report it as playing. One the audio thread was still mixing when it
     // was paused may have reached its end there: it is finished.
-    return ma_sound_at_end(&voice.sound) == MA_FALSE && (voice.paused || ma_sound_is_playing(&voice.sound) == MA_TRUE);
+    if (ma_sound_at_end(&voice.sound) == MA_TRUE)
+        return false;
+    // miniaudio still reports a sound as playing at the very frame its scheduled stop is due
+    if (voice.fadeOutEnd != 0 && ma_engine_get_time_in_pcm_frames(ma_sound_get_engine(&voice.sound)) >= voice.fadeOutEnd)
+        return false;
+    return voice.paused || ma_sound_is_playing(&voice.sound) == MA_TRUE;
+}
+
+// How many frames of the mix a fade lasts: 0 for no time or less, at most what miniaudio's fader counts to.
+auto fadeFrames(float seconds, std::uint32_t sampleRate) -> ma_uint64
+{
+    if (!(seconds > 0.0f))
+        return 0;
+    constexpr double maxFrames{ std::numeric_limits<std::uint32_t>::max() };
+    return static_cast<ma_uint64>(std::min(static_cast<double>(seconds) * sampleRate, maxFrames));
 }
 }
 
@@ -207,6 +223,13 @@ auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const Soun
     voice->pitchFactor = variedPitch(1.0f, desc.pitchVariation, m_impl->drawUnit());
     voice->volumeFactor = variedVolume(1.0f, desc.volumeVariation, m_impl->drawUnit());
     apply(*voice, desc);
+    // miniaudio's fader is a volume of its own, so set doesn't touch a fade. It counts the frames the sound mixes: a sound
+    // that starts paused fades in when it resumes.
+    if (const auto frames = fadeFrames(desc.fadeInSeconds, m_impl->sampleRate); frames > 0)
+    {
+        ma_sound_set_fade_in_pcm_frames(&voice->sound, 0.0f, 1.0f, frames);
+        voice->fadesIn = true;
+    }
     voice->paused = paused; // miniaudio makes a sound stopped, so a paused one only waits for its start
     if (const auto result = paused ? MA_SUCCESS : ma_sound_start(&voice->sound); result != MA_SUCCESS)
         return makeError(ErrorCode::PlayFailed, std::format("Cannot start a sound ({})", ma_result_description(result)));
@@ -223,18 +246,32 @@ void AudioEngine::set(SoundId sound, const SoundDesc& desc)
         apply(*voice, desc);
 }
 
-void AudioEngine::stop(SoundId sound)
+void AudioEngine::stop(SoundId sound, float fadeSeconds)
 {
-    if (auto* voice = m_impl->find(sound))
+    auto* voice = m_impl->find(sound);
+    if (!voice)
+        return;
+
+    // miniaudio takes up a fade when it next mixes the sound, so a fade-out would replace a fade-in it hasn't begun and
+    // start at full volume. Such a sound is still silent and is cut, like a paused one, whose fade would not advance.
+    const auto unheard = voice->paused || (voice->fadesIn && ma_sound_get_time_in_pcm_frames(&voice->sound) == 0);
+    const auto frames = fadeFrames(fadeSeconds, m_impl->sampleRate);
+    if (frames == 0 || unheard || !playing(*voice))
     {
         ma_sound_stop(&voice->sound);
         m_impl->voices.erase(sound.value);
+    }
+    else if (voice->fadeOutEnd == 0)
+    {
+        voice->fadeOutEnd = ma_engine_get_time_in_pcm_frames(&m_impl->engine) + frames;
+        ma_sound_set_stop_time_with_fade_in_pcm_frames(&voice->sound, voice->fadeOutEnd, frames);
     }
 }
 
 void AudioEngine::pause(SoundId sound)
 {
-    if (auto* voice = m_impl->find(sound); voice && !voice->paused && playing(*voice))
+    // Not one that fades out: its stop is due at a time of the engine, which passes during a pause, and its fade would wait
+    if (auto* voice = m_impl->find(sound); voice && !voice->paused && voice->fadeOutEnd == 0 && playing(*voice))
     {
         ma_sound_stop(&voice->sound);
         voice->paused = true;

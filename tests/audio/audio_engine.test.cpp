@@ -87,6 +87,13 @@ auto playSteps(AudioEngine& engine, const aegis::audio::SoundDesc& desc, bool se
     return steps;
 }
 
+// Mixes 'seconds' in frames of 1/60 s and returns the last frame's peak.
+// Compare it with a small epsilon: doctest::Approx adds 1 to the value it scales, so 0.005 allows a peak about 0.005 off.
+auto peakAfter(AudioEngine& engine, float seconds) -> float
+{
+    return framePeaks(engine, static_cast<int>(std::lround(seconds * 60.0f))).back();
+}
+
 constexpr float justBelowOne{ 0x1.fffffep-1f };
 }
 
@@ -432,6 +439,141 @@ TEST_SUITE("audio::AudioEngine")
         CHECK(settledPeak(*engine) == doctest::Approx(drawn / 2.0f));
         engine->set(*sound, { .volumeVariation = 0.9f });
         CHECK(settledPeak(*engine) == doctest::Approx(drawn));
+    }
+
+    TEST_CASE("a sound fades in over its time, whatever set changes meanwhile")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), { .fadeInSeconds = 1.0f });
+        REQUIRE(sound);
+        CHECK(peakAfter(*engine, 1.0f / 60.0f) < 0.01f);
+        CHECK(peakAfter(*engine, 0.5f - 1.0f / 60.0f) == doctest::Approx(0.125f).epsilon(0.005));
+        engine->set(*sound, { .volume = 0.5f, .fadeInSeconds = 5.0f });
+        CHECK(peakAfter(*engine, 0.25f) == doctest::Approx(0.75f * 0.125f).epsilon(0.005));
+        engine->set(*sound, {});
+        CHECK(peakAfter(*engine, 0.25f) == doctest::Approx(0.25f).epsilon(0.005));
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a looping sound fades in once, not at each repeat")
+    {
+        const auto engine = makeEngine();
+        REQUIRE(engine->play(makeClip(0.2f), { .fadeInSeconds = 0.5f, .loop = true }));
+        CHECK(peakAfter(*engine, 0.25f) == doctest::Approx(0.125f).epsilon(0.01)); // In the second repeat
+        peakAfter(*engine, 0.25f);
+        for (const auto peak : framePeaks(*engine, 30))
+            CHECK(peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a sound that starts paused fades in when it resumes")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), { .fadeInSeconds = 1.0f }, true);
+        REQUIRE(sound);
+        CHECK(peakAfter(*engine, 2.0f) == 0.0f);
+        engine->resume(*sound);
+        CHECK(peakAfter(*engine, 0.5f) == doctest::Approx(0.125f).epsilon(0.005));
+    }
+
+    TEST_CASE("a stop with a fade goes to silence over its time, then ends the sound")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(0.3f), { .loop = true });
+        REQUIRE(sound);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        engine->stop(*sound, 1.0f);
+        CHECK(engine->isPlaying(*sound));
+        CHECK(peakAfter(*engine, 0.5f) == doctest::Approx(0.125f).epsilon(0.005));
+        CHECK(engine->isPlaying(*sound));
+        CHECK(engine->stats().playing == 1);
+        CHECK(peakAfter(*engine, 0.5f) < 0.01f);
+        CHECK_FALSE(engine->isPlaying(*sound));
+        CHECK(engine->stats().playing == 0);
+        CHECK(peakAfter(*engine, 0.1f) == 0.0f);
+    }
+
+    TEST_CASE("a stop without a fade is silent in the next frame")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), {});
+        REQUIRE(sound);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        engine->stop(*sound);
+        CHECK(peakAfter(*engine, 1.0f / 60.0f) == 0.0f);
+    }
+
+    TEST_CASE("a second stop cuts a fading sound without a fade and changes nothing with one")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), {});
+        REQUIRE(sound);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        engine->stop(*sound, 1.0f);
+        CHECK(peakAfter(*engine, 0.25f) == doctest::Approx(0.75f * 0.25f).epsilon(0.005));
+        engine->stop(*sound, 10.0f);
+        CHECK(peakAfter(*engine, 0.25f) == doctest::Approx(0.5f * 0.25f).epsilon(0.005));
+        engine->stop(*sound);
+        CHECK_FALSE(engine->isPlaying(*sound));
+        CHECK(peakAfter(*engine, 1.0f / 60.0f) == 0.0f);
+    }
+
+    TEST_CASE("a stop during a fade-in fades from the volume it reached")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), { .fadeInSeconds = 1.0f });
+        REQUIRE(sound);
+        CHECK(peakAfter(*engine, 0.5f) == doctest::Approx(0.125f).epsilon(0.005));
+        engine->stop(*sound, 1.0f);
+        const auto peaks = framePeaks(*engine, 30);
+        CHECK(std::ranges::max(peaks) < 0.125f * 1.05f);
+        CHECK(peaks.back() == doctest::Approx(0.0625f).epsilon(0.005));
+    }
+
+    TEST_CASE("a fade-in stopped with a fade before anything was mixed is never heard")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), { .fadeInSeconds = 1.0f });
+        REQUIRE(sound);
+        engine->stop(*sound, 1.0f);
+        const auto peaks = framePeaks(*engine, 30);
+        CHECK(std::ranges::max(peaks) == 0.0f);
+        CHECK_FALSE(engine->isPlaying(*sound));
+    }
+
+    TEST_CASE("pause leaves a sound that fades out, and a stop with a fade cuts a paused one")
+    {
+        const auto engine = makeEngine();
+        const auto fading = engine->play(makeClip(5.0f), {});
+        REQUIRE(fading);
+        CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+        engine->stop(*fading, 1.0f);
+        engine->pause(*fading);
+        CHECK_FALSE(engine->isPaused(*fading));
+        CHECK(peakAfter(*engine, 0.5f) == doctest::Approx(0.125f).epsilon(0.005));
+        peakAfter(*engine, 0.5f);
+        CHECK_FALSE(engine->isPlaying(*fading));
+
+        const auto paused = engine->play(makeClip(5.0f), {});
+        REQUIRE(paused);
+        peakAfter(*engine, 0.1f);
+        engine->pause(*paused);
+        engine->stop(*paused, 1.0f);
+        CHECK_FALSE(engine->isPlaying(*paused));
+        CHECK(engine->stats().playing == 0);
+    }
+
+    TEST_CASE("a fade of no time, less or NaN is none")
+    {
+        const auto engine = makeEngine();
+        for (const auto seconds : { 0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN() })
+        {
+            CAPTURE(seconds);
+            const auto sound = engine->play(makeClip(5.0f), { .fadeInSeconds = seconds });
+            REQUIRE(sound);
+            CHECK(settledPeak(*engine) == doctest::Approx(0.25f));
+            engine->stop(*sound, seconds);
+            CHECK_FALSE(engine->isPlaying(*sound));
+        }
     }
 
     TEST_CASE("an empty clip is not played")

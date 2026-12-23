@@ -16,6 +16,7 @@ auto soundDesc(const AudioSource& source, const math::Float3& position) -> Sound
         .pitch = source.pitch,
         .pitchVariation = source.pitchVariation,
         .volumeVariation = source.volumeVariation,
+        .fadeInSeconds = source.fadeInSeconds,
         .loop = source.loop,
         .spatial = source.spatial,
         .position = position,
@@ -115,6 +116,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
         return false;
     });
     std::erase_if(m_oneShots, [this](const OneShot& playing) { return !m_engine->isPlaying(playing.sound); });
+    std::erase_if(m_fading, [this](SoundId sound) { return !m_engine->isPlaying(sound); });
     applyPause(registry);
 }
 
@@ -140,14 +142,16 @@ auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::
     return {};
 }
 
-void AudioSystem::stop(world::Entity entity)
+void AudioSystem::stop(world::Entity entity, float fadeSeconds)
 {
     std::erase(m_added, entity);
     std::erase(m_waiting, entity);
-    std::erase_if(m_sounds, [this, entity](const EntitySound& playing) {
+    std::erase_if(m_sounds, [this, entity, fadeSeconds](const EntitySound& playing) {
         if (playing.entity != entity)
             return false;
-        m_engine->stop(playing.sound);
+        m_engine->stop(playing.sound, fadeSeconds);
+        if (m_engine->isPlaying(playing.sound))
+            m_fading.push_back(playing.sound);
         return true;
     });
 }
@@ -175,10 +179,13 @@ void AudioSystem::set(SoundId sound, const SoundDesc& desc)
         m_engine->set(sound, desc);
 }
 
-void AudioSystem::stop(SoundId sound)
+void AudioSystem::stop(SoundId sound, float fadeSeconds)
 {
-    if (std::erase_if(m_oneShots, [sound](const OneShot& playing) { return playing.sound == sound; }) > 0)
-        m_engine->stop(sound);
+    if (!isOneShot(sound))
+        return;
+    m_engine->stop(sound, fadeSeconds);
+    if (!m_engine->isPlaying(sound)) // One that fades stays, so that a later stop finds it
+        std::erase_if(m_oneShots, [sound](const OneShot& playing) { return playing.sound == sound; });
 }
 
 auto AudioSystem::isPlaying(SoundId sound) const -> bool
@@ -197,8 +204,11 @@ void AudioSystem::stopAll()
         m_engine->stop(playing.sound);
     for (const auto& playing : m_oneShots)
         m_engine->stop(playing.sound);
+    for (const auto sound : m_fading)
+        m_engine->stop(sound);
     m_sounds.clear();
     m_oneShots.clear();
+    m_fading.clear();
     m_waiting.clear();
     m_added.clear();
 }
@@ -269,10 +279,10 @@ auto play(world::Registry& registry, world::Entity entity) -> std::expected<void
     return system->play(registry, entity);
 }
 
-void stop(world::Registry& registry, world::Entity entity)
+void stop(world::Registry& registry, world::Entity entity, float fadeSeconds)
 {
     if (auto* system = registry.context<AudioSystem>())
-        system->stop(entity);
+        system->stop(entity, fadeSeconds);
 }
 
 auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool
@@ -295,10 +305,10 @@ void set(world::Registry& registry, SoundId sound, const SoundDesc& desc)
         system->set(sound, desc);
 }
 
-void stop(world::Registry& registry, SoundId sound)
+void stop(world::Registry& registry, SoundId sound, float fadeSeconds)
 {
     if (auto* system = registry.context<AudioSystem>())
-        system->stop(sound);
+        system->stop(sound, fadeSeconds);
 }
 
 auto isPlaying(const world::Registry& registry, SoundId sound) -> bool

@@ -37,6 +37,8 @@ struct AudioSource
     float pitchVariation{ 0.0f };
     /// @brief Each play's volume is drawn once, when it starts, up to this fraction below 'volume' (0 to 0.95).
     float volumeVariation{ 0.0f };
+    /// @brief Each play starts silent and reaches its volume after this time; a loop's repeats don't fade.
+    float fadeInSeconds{ 0.0f };
     bool loop{ false };
     bool playOnBegin{ true };
     /// @brief Heard from the entity's position (panned and attenuated); otherwise heard the same everywhere.

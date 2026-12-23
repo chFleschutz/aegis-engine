@@ -27,7 +27,8 @@ enum class Bus : std::uint8_t
     Ui
 };
 
-/// @brief How a sound plays; AudioEngine::set changes all but its bus and its variations while it plays.
+/// @brief How a sound plays; AudioEngine::set changes all but its bus, its variations and its fade-in while
+///        it plays.
 struct SoundDesc
 {
     /// @brief Read when the sound starts: AudioEngine::set ignores a changed bus.
@@ -40,6 +41,9 @@ struct SoundDesc
     float pitchVariation{ 0.0f };
     /// @brief Each play's volume is drawn once, up to this fraction below 'volume' (variedVolume).
     float volumeVariation{ 0.0f };
+    /// @brief The sound starts silent and reaches its volume after this time, linearly; 0 starts it at its volume. Once,
+    ///        not at each repeat of a loop. Read when the sound starts: AudioEngine::set ignores it.
+    float fadeInSeconds{ 0.0f };
     bool loop{ false };
     /// @brief Placed at 'position' and heard from the listener (panned and attenuated); otherwise heard as it is.
     bool spatial{ false };
@@ -62,7 +66,7 @@ struct SoundDesc
 struct AudioStats
 {
     std::uint64_t started{ 0 }; ///< Sounds started since the engine was created
-    std::uint32_t playing{ 0 }; ///< Sounds playing now: started, and neither finished nor stopped; the paused ones too
+    std::uint32_t playing{ 0 }; ///< Sounds playing now: started, and neither finished nor stopped; the paused and the fading ones too
     std::uint32_t paused{ 0 };  ///< The playing sounds that are paused
     /// @brief The largest absolute sample, over all channels, of what was mixed between the last two advance calls:
     ///        without a device, what the last advance itself mixed. 0 when nothing was mixed.
@@ -108,15 +112,18 @@ public:
     [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc, bool paused = false)
         -> std::expected<SoundId, Error>;
 
-    /// @brief Changes how 'sound' plays, all but its bus and its variations: the new volume and pitch are scaled by what
-    ///        the sound drew when it started. Nothing for a sound that finished or was stopped.
+    /// @brief Changes how 'sound' plays, all but its bus, its variations and its fade-in: the new volume and pitch are scaled
+    ///        by what the sound drew when it started, and a fade goes on. Nothing for a sound that finished or was stopped.
     void set(SoundId sound, const SoundDesc& desc);
 
-    /// @brief Stops 'sound' and frees it; nothing for one that finished or was stopped.
-    void stop(SoundId sound);
+    /// @brief Stops 'sound' and frees it; nothing for one that finished or was stopped. With 'fadeSeconds' it goes linearly
+    ///        to silence over that time first, from the volume it has, and counts as playing until then; advance frees it.
+    ///        A paused sound has nothing to fade and is cut. A second stop cuts a fading sound when its fade is 0 and
+    ///        changes nothing otherwise.
+    void stop(SoundId sound, float fadeSeconds = 0.0f);
 
     /// @brief Silences 'sound' and keeps its place in the clip until resume; it still counts as playing. Nothing for a
-    ///        sound that is paused, finished or was stopped.
+    ///        sound that is paused, fades out, finished or was stopped.
     void pause(SoundId sound);
 
     /// @brief Plays a paused 'sound' on from where it was paused; nothing for any other.
@@ -125,7 +132,7 @@ public:
     [[nodiscard]] auto isPaused(SoundId sound) const -> bool;
 
     /// @brief Whether 'sound' is playing: started, and neither finished nor stopped, paused or not. A looping sound
-    ///        plays until it is stopped.
+    ///        plays until it is stopped, and one stopped with a fade until the fade ends.
     [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
 
     /// @brief Scales every sound on 'bus', and for Bus::Master the whole mix: a sound is heard at its own volume times

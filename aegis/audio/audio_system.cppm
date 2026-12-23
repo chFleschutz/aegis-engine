@@ -18,8 +18,11 @@ export namespace aegis::audio
 auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
 
 /// @brief Stops the sound of the entity's AudioSource in the world of 'registry', or its wait for a pending clip;
-///        nothing if it plays none or the world has no AudioSystem.
-void stop(world::Registry& registry, world::Entity entity);
+///        nothing if it plays none or the world has no AudioSystem. With 'fadeSeconds' the sound fades to silence over that
+///        time (AudioEngine::stop) but is no longer the entity's: isPlaying is false at once, the sound stays where it was,
+///        and play starts a new one beside it, which with AudioSource::fadeInSeconds is a cross-fade. Neither destroying
+///        the entity nor a second stop ends it, only a reset or destroyed world.
+void stop(world::Registry& registry, world::Entity entity, float fadeSeconds = 0.0f);
 
 /// @brief Whether the entity's AudioSource in the world of 'registry' is playing (not while it waits for its clip),
 ///        paused included; false if the world has no AudioSystem.
@@ -39,8 +42,10 @@ auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioCl
 ///        moves a spatial one this way. Nothing for any other ID: an ended sound's, another world's or the default.
 void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
 
-/// @brief Stops a 'sound' that playSound started in the world of 'registry'; nothing for any other ID.
-void stop(world::Registry& registry, SoundId sound);
+/// @brief Stops a 'sound' that playSound started in the world of 'registry'; nothing for any other ID. With 'fadeSeconds'
+///        it fades to silence over that time first, as AudioEngine::stop does: until then isPlaying is true and a stop
+///        without a fade cuts it.
+void stop(world::Registry& registry, SoundId sound, float fadeSeconds = 0.0f);
 
 /// @brief Whether 'sound' was started by playSound in the world of 'registry' and still plays, paused included; false for
 ///        any other ID.
@@ -67,6 +72,8 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
 ///        Only a playing world makes sound. An update in UpdateMode::Edit of a world that began in UpdateMode::Play (the
 ///        editor's paused play) pauses its sounds on every bus until the next one in Play, and does nothing else; a
 ///        world that began in Edit starts no source by itself.
+///
+///        A sound stopped with a fade is paused by neither and finishes its fade; one stopped while it is paused is cut.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions above
 ///       find it.
 class AudioSystem : public world::System
@@ -97,12 +104,12 @@ public:
 
 private:
     friend auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
-    friend void stop(world::Registry& registry, world::Entity entity);
+    friend void stop(world::Registry& registry, world::Entity entity, float fadeSeconds);
     friend auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool;
     friend auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
         -> std::expected<SoundId, Error>;
     friend void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
-    friend void stop(world::Registry& registry, SoundId sound);
+    friend void stop(world::Registry& registry, SoundId sound, float fadeSeconds);
     friend auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
 
     struct EntitySound
@@ -120,12 +127,12 @@ private:
 
     // The free functions of the same name, on this world
     auto play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>;
-    void stop(world::Entity entity);
+    void stop(world::Entity entity, float fadeSeconds = 0.0f);
     [[nodiscard]] auto isPlaying(world::Entity entity) const -> bool;
     auto playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
         -> std::expected<SoundId, Error>;
     void set(SoundId sound, const SoundDesc& desc);
-    void stop(SoundId sound);
+    void stop(SoundId sound, float fadeSeconds);
     [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
 
     // Whether 'sound' is in m_oneShots.
@@ -145,6 +152,7 @@ private:
 
     AudioEngine* m_engine;
     std::vector<EntitySound> m_sounds;    // The AudioSources playing
+    std::vector<SoundId> m_fading;        // The sounds that AudioSources stopped with a fade, until they end
     std::vector<world::Entity> m_waiting; // The AudioSources played while their clip is pending
     std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
     std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
