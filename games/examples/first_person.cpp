@@ -16,6 +16,8 @@ constexpr float wallTilt{ 0.2f };
 constexpr float wallPress{ 1.0f };
 // The speed away from a wall, in meters per second, at which the character is leaving it: it jumped off
 constexpr float wallLeaveSpeed{ 0.5f };
+// How much of the input, from 0 to 1, points away from a wall to let go of it
+constexpr float wallSteerAway{ 0.5f };
 // How far the camera looks up and down, in radians: short of straight up, where the yaw would flip
 constexpr float maxPitch{ 1.5f };
 
@@ -126,7 +128,7 @@ public:
         const bool sprinting = input.action("Sprint").down();
 
         updateSlide(context, controller, sprinting && math::length(walk) > walkSpeed);
-        const auto wall = findWall(context, controller, walk);
+        const auto wall = findWall(context, controller, walk, wish);
         updateWallRun(context, controller, wall.has_value(), stepSeconds);
 
         float speed = sprinting ? sprintSpeed : walkSpeed;
@@ -214,8 +216,10 @@ private:
         return true;
     }
 
-    // The normal of a wall it can run along: it touches one in the air, isn't leaving it and is fast enough along it
-    auto findWall(aegis::scripting::ScriptContext& context, const physics::CharacterController& controller, const math::Float3& walk) const -> std::optional<math::Float3>
+    // The normal of a wall it can run along: it touches one in the air, isn't leaving it, isn't steered away from it and is
+    // fast enough along it
+    auto findWall(aegis::scripting::ScriptContext& context, const physics::CharacterController& controller, const math::Float3& walk, const math::Float3& wish) const
+        -> std::optional<math::Float3>
     {
         if (controller.grounded || wallRunTime >= wallRunSeconds)
             return std::nullopt;
@@ -225,7 +229,7 @@ private:
                 continue;
             const auto normal = math::normalize(horizontal(contact.normal));
             const float leaving = math::dot(walk, normal);
-            if (leaving < wallLeaveSpeed && math::length(walk - normal * leaving) >= wallRunMinSpeed)
+            if (leaving < wallLeaveSpeed && math::dot(wish, normal) < wallSteerAway && math::length(walk - normal * leaving) >= wallRunMinSpeed)
                 return normal;
         }
         return std::nullopt;
