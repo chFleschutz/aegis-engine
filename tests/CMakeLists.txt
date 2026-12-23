@@ -37,6 +37,7 @@ add_subdirectory(device) # aegis-test, the harness that checks a real device
 add_subdirectory(editor)
 add_subdirectory(engine)
 add_subdirectory(math)
+add_subdirectory(particles)
 add_subdirectory(paths)
 add_subdirectory(physics)
 add_subdirectory(platform)
