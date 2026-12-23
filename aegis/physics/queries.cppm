@@ -30,6 +30,57 @@ struct RayHit
 [[nodiscard]] auto raycast(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore = {},
     LayerMask layers = LayerMask::all()) -> std::optional<RayHit>;
 
+/// @brief Every body the ray from 'origin' along 'direction' passes through within 'maxDistance' meters, nearest first,
+///        each once at its nearest hit
+/// @param direction Need not be unit length; a zero direction hits nothing
+/// @param ignore An entity left out of the result (the caller's own); null leaves out none
+/// @param layers The collision layers (CollisionLayers) whose bodies count; the others are left out
+/// @return Empty without a hit, before the world begins, or without a PhysicsSystem in the registry's context
+/// @note Bodies at the same distance, like several the ray starts inside (at distance 0), are ordered by entity.
+[[nodiscard]] auto raycastAll(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore = {},
+    LayerMask layers = LayerMask::all()) -> std::vector<RayHit>;
+
+/// @brief The furthest a sweep moves, in meters: one asked to go further stops there
+constexpr float MAX_SWEEP_DISTANCE{ 10'000.0f };
+
+/// @brief Where a sweep, a shape moved along a direction, first touched a body
+struct SweepHit
+{
+    /// @brief The body's entity (a character's for its inner body)
+    world::Entity entity;
+    /// @brief Where the shape touched the body, on the body, in world space
+    math::Float3 point;
+    /// @brief The contact's normal, unit length and pointing from the body toward the shape
+    math::Float3 normal;
+    /// @brief How far the shape's center moved before it touched, in meters
+    float distance;
+};
+
+/// @brief The first body a sphere meets when moved from 'origin' along 'direction' by at most 'maxDistance' meters
+///        (and MAX_SWEEP_DISTANCE)
+/// @param origin The sphere's center at the start
+/// @param direction Need not be unit length; a zero direction hits nothing
+/// @param ignore An entity whose body the sphere passes through (the caller's own); null ignores none
+/// @param layers The collision layers (CollisionLayers) whose bodies the sphere can hit; it passes through the others
+/// @return None without a hit, before the world begins, or without a PhysicsSystem in the registry's context
+/// @note It meets what a ray meets, sensors and characters included. One that starts inside a body hits it at distance 0
+///       whichever way it moves; a mesh (MeshShape) has no inside, only its triangles. One that starts just touching a
+///       body, like the floor it stands on, may hit it too: start clear of it.
+[[nodiscard]] auto sweepSphere(const world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance,
+    world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::optional<SweepHit>;
+
+/// @brief The first body an upright capsule (as CapsuleShape describes one) meets when moved from 'center' along
+///        'direction' by at most 'maxDistance' meters (and MAX_SWEEP_DISTANCE)
+/// @param center The capsule's center at the start; a character's is half its height above its feet
+/// @param halfHeight Half the length of the cylinder between the caps; a character's is half its height minus its radius
+/// @param direction Need not be unit length; a zero direction hits nothing
+/// @param ignore An entity whose body the capsule passes through (the caller's own); null ignores none
+/// @param layers The collision layers (CollisionLayers) whose bodies the capsule can hit; it passes through the others
+/// @return None without a hit, before the world begins, or without a PhysicsSystem in the registry's context
+/// @note It meets what sweepSphere meets, and starts inside or touching a body the same way.
+[[nodiscard]] auto sweepCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, const math::Float3& direction,
+    float maxDistance, world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::optional<SweepHit>;
+
 /// @brief The entities whose bodies overlap the sphere, ordered by entity, each once
 /// @param ignore An entity left out of the result (the caller's own); null leaves out none
 /// @param layers The collision layers (CollisionLayers) whose bodies count; the others are left out
@@ -44,6 +95,16 @@ struct RayHit
 /// @return None before the world begins, or without a PhysicsSystem in the registry's context
 [[nodiscard]] auto overlapBox(const world::Registry& registry, const math::Float3& center, const math::Float3& halfExtents, const math::Quat& rotation,
     world::Entity ignore = {}, LayerMask layers = LayerMask::all()) -> std::vector<world::Entity>;
+
+/// @brief The entities whose bodies overlap the upright capsule (as CapsuleShape describes one), ordered by entity, each
+///        once
+/// @param center The capsule's center; a character's is half its height above its feet
+/// @param halfHeight Half the length of the cylinder between the caps; a character's is half its height minus its radius
+/// @param ignore An entity left out of the result (the caller's own); null leaves out none
+/// @param layers The collision layers (CollisionLayers) whose bodies count; the others are left out
+/// @return None before the world begins, or without a PhysicsSystem in the registry's context
+[[nodiscard]] auto overlapCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, world::Entity ignore = {},
+    LayerMask layers = LayerMask::all()) -> std::vector<world::Entity>;
 
 /// @brief How the ground holds a character
 enum class GroundState

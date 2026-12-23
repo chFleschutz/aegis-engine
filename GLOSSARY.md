@@ -383,8 +383,8 @@ One of up to 16 named groups of bodies, `Default` first, listed in the project f
 _Avoid_: collision group, channel, object layer (Jolt's, which also holds whether the body moves)
 
 **Physics query**:
-A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray, `physics::overlapSphere` and `physics::overlapBox` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
-_Avoid_: trace, physics test
+A question to a playing world's physics through its registry: `physics::raycast` for the first body along a ray and `physics::raycastAll` for all of them, a *sweep* (`physics::sweepSphere`, `physics::sweepCapsule`) for the first body a shape meets when moved along a direction, and `physics::overlapSphere`, `physics::overlapBox` and `physics::overlapCapsule` for the entities whose bodies overlap a volume; these can be limited to some collision layers. `physics::characterGround` and `physics::characterContacts` tell what a character stands on and touches, as of the last fixed step.
+_Avoid_: shape cast, trace, physics test
 
 **Force** / **Impulse**:
 How a script pushes a dynamic body through its registry (`physics::addForce`, `physics::addImpulse` and their kin). A force (or torque) adds up with the others until the next fixed step and acts for that step only; an impulse, like a set velocity, changes the body's velocity at once. Either wakes a sleeping body.
