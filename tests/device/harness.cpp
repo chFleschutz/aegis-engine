@@ -240,6 +240,12 @@ auto Harness::run() -> int
                 m_device->waitIdle();
                 return 1;
             }
+            if (auto stepped = stepPresentMode(frames); !stepped)
+            {
+                std::println("Present mode check failed: {}", stepped.error());
+                m_device->waitIdle();
+                return 1;
+            }
 
             if (m_window->wasResized() || m_renderer->needsResize())
             {
@@ -281,6 +287,11 @@ auto Harness::run() -> int
     if (switchesMode() && !m_modeVerified)
     {
         std::println("Window mode check failed: the window closed before it was back from fullscreen");
+        result = 1;
+    }
+    if (switchesMode() && !m_presentModesVerified)
+    {
+        std::println("Present mode check failed: the window closed before every mode had its turn");
         result = 1;
     }
     if (m_renderer->offscreen())

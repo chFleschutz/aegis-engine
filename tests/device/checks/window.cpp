@@ -16,6 +16,8 @@ module aegis.test;
 
 import std;
 import aegis.platform;
+import aegis.renderer;
+import aegis.rhi;
 
 namespace aegis::test
 {
@@ -36,6 +38,17 @@ auto placeOf(const platform::Window& window) -> std::pair<int, int>
     std::pair<int, int> place;
     glfwGetWindowPos(window.glfwWindow(), &place.first, &place.second);
     return place;
+}
+
+auto nameOf(rhi::PresentMode mode) -> std::string_view
+{
+    switch (mode)
+    {
+    case rhi::PresentMode::Mailbox: return "mailbox";
+    case rhi::PresentMode::Fifo: return "fifo";
+    case rhi::PresentMode::Immediate: return "immediate";
+    }
+    std::unreachable();
 }
 }
 
@@ -212,6 +225,36 @@ auto Harness::stepMode(std::uint32_t frame) -> std::expected<void, std::string>
         m_modeVerified = true;
         std::println("Windowed mode verified: back to {}", m_windowedExtent);
     }
+    return {};
+}
+
+// Before 'frame' renders: a run that switches the window's mode also asks for each present mode in turn, away from those
+// switches: Mailbox from the start, Immediate in the window, Fifo in fullscreen, then Mailbox again. The frames before
+// each step must have used the mode asked for, or Fifo on a surface without it. Fifo goes last, so a request that is
+// ignored can't pass as the fallback.
+auto Harness::stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>
+{
+    if (!switchesMode())
+        return {};
+
+    const auto step = m_options.frames / 6;
+    std::optional<rhi::PresentMode> next;
+    if (frame == step)
+        next = rhi::PresentMode::Immediate;
+    else if (frame == 3 * step)
+        next = rhi::PresentMode::Fifo;
+    else if (frame == 5 * step)
+        next = rhi::PresentMode::Mailbox;
+    if (!next)
+        return {};
+
+    const auto used = m_renderer->presentMode();
+    if (used != m_askedPresentMode && used != rhi::PresentMode::Fifo)
+        return std::unexpected{ std::format("asked for the present mode {}, the renderer uses {}", nameOf(m_askedPresentMode), nameOf(used)) };
+    std::println("Present mode verified: asked for {}, got {}", nameOf(m_askedPresentMode), nameOf(used));
+    m_presentModesVerified = m_askedPresentMode == rhi::PresentMode::Fifo;
+    m_askedPresentMode = *next;
+    m_renderer->setPresentMode(*next);
     return {};
 }
 }
