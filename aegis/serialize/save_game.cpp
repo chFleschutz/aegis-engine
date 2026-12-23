@@ -2,6 +2,7 @@ module aegis.serialize;
 import std;
 import aegis.core;
 import aegis.reflect;
+import aegis.scripting;
 import aegis.world;
 
 namespace aegis::serialize
@@ -67,6 +68,11 @@ auto readTime(const Node& root) -> std::expected<SaveGameTime, Error>
     if (!scale)
         return std::unexpected{ scale.error() };
     return SaveGameTime{ .elapsedSeconds = *elapsed, .frame = *frame, .steps = *steps, .stepRemainder = *remainder, .timeScale = *scale };
+}
+
+auto stateName(const SceneComponent& state) -> const std::string&
+{
+    return state.type->name;
 }
 
 // Whether `entity` holds a scene instance.
@@ -135,6 +141,62 @@ auto checkMembers(const std::vector<SaveGameEntity>& entities) -> std::expected<
     return {};
 }
 
+// The "gameState" of a save game, sorted by type name.
+auto readGameState(const Node& root, const reflect::TypeRegistry& types, const TypeVersions& versions) -> std::expected<std::vector<SceneComponent>, Error>
+{
+    auto saved = required(root, "gameState", Node::Kind::Object, "the save game");
+    if (!saved)
+        return std::unexpected{ saved.error() };
+    std::vector<SceneComponent> gameState;
+    for (const Node& entry : (*saved)->items)
+    {
+        auto type = resolveType(types, versions, entry, reflect::TypeCategory::GameState);
+        if (!type)
+            return std::unexpected{ std::move(type.error()) };
+        const auto& [info, version] = *type;
+        if (scripting::isPlayerData(*info))
+            return makeError(ErrorCode::InvalidData, std::format("'{}' is player data, which no save game holds", info->name), entry.line);
+        if (std::ranges::contains(gameState, info, &SceneComponent::type))
+            return makeError(ErrorCode::InvalidData, std::format("the game state has '{}' twice", info->name), entry.line);
+        auto state = readComponent(*info, version, entry, true);
+        if (!state)
+            return std::unexpected{ std::move(state.error()) };
+        state->fields = orderedFields(*state); // A field others depend on is set before them, wherever the file has it
+        gameState.push_back(std::move(*state));
+    }
+    std::ranges::sort(gameState, {}, stateName);
+    return gameState;
+}
+
+// A new instance of each type of `gameState` with its saved fields, the others at their defaults: what the store gets
+// once nothing can fail any more.
+auto createGameState(const std::vector<SceneComponent>& gameState) -> std::expected<std::vector<std::shared_ptr<void>>, Error>
+{
+    std::vector<std::shared_ptr<void>> created;
+    for (const SceneComponent& saved : gameState)
+    {
+        auto object = saved.type->create();
+        if (!object)
+            return makeError(ErrorCode::UnknownType, object.error(), std::format("cannot create '{}'", saved.type->name), saved.fields.line);
+        if (auto loaded = loadFields(saved, object->get()); !loaded)
+            return std::unexpected{ std::move(loaded.error()) };
+        created.push_back(std::move(*object));
+    }
+    return created;
+}
+
+// Gives `target`, the store's instance of `type`, every field of `source`. It stays the same instance: the game may
+// hold a pointer to it, which only GameState::reset ends.
+void copyFields(const reflect::TypeInfo& type, const void* source, void* target)
+{
+    for (const reflect::FieldInfo& field : type.fields)
+    {
+        // `source` took the saved values already, so only a default can be refused here
+        if (auto set = field.setter(target, field.getter(source)); !set)
+            log::warn("The game state's '{}.{}' keeps its value: {}", type.name, field.name, reflect::describe(set.error()));
+    }
+}
+
 // Destroys the entities a restore created when it fails, in reverse order.
 class Rollback
 {
@@ -162,13 +224,19 @@ private:
 
 auto saveGameMigrations() -> const FileMigrations&
 {
-    static const FileMigrations migrations;
+    static const FileMigrations migrations{
+        // Version 2 added the game state: none in an older file, so a restore leaves it as it is
+        { 1, [](Node& root) -> std::expected<void, Error> {
+             root.set("gameState", Node::makeObject());
+             return {};
+         } },
+    };
     return migrations;
 }
 
 auto parseSaveGame(std::string_view text, const reflect::TypeRegistry& types) -> std::expected<SaveGame, Error>
 {
-    static constexpr auto keys = std::to_array<std::string_view>({ "type", "id", "version", "types", "time", "entities" });
+    static constexpr auto keys = std::to_array<std::string_view>({ "type", "id", "version", "types", "time", "gameState", "entities" });
     static constexpr auto entityKeys = std::to_array<std::string_view>({ "member", "pending" });
 
     auto root = parseJson(text);
@@ -185,6 +253,10 @@ auto parseSaveGame(std::string_view text, const reflect::TypeRegistry& types) ->
     if (!time)
         return std::unexpected{ time.error() };
     saveGame.time = *time;
+    auto gameState = readGameState(*root, types, *versions);
+    if (!gameState)
+        return std::unexpected{ std::move(gameState.error()) };
+    saveGame.gameState = std::move(*gameState);
 
     auto entityList = required(*root, "entities", Node::Kind::Array, "the save game");
     if (!entityList)
@@ -223,6 +295,8 @@ auto writeSaveGame(const SaveGame& saveGame) -> std::expected<std::string, Error
     std::map<std::string, std::uint32_t> typeVersions;
     for (const SaveGameEntity& entity : saveGame.entities)
         addTypeVersions(entity.entity, typeVersions);
+    for (const SceneComponent& state : saveGame.gameState)
+        typeVersions.emplace(state.type->name, state.type->version);
 
     Node root = writeHeader(saveGameType, 0, saveGameVersion);
     Node& table = root.add("types", Node::makeObject());
@@ -235,6 +309,14 @@ auto writeSaveGame(const SaveGame& saveGame) -> std::expected<std::string, Error
     time.add("steps", numberNode(saveGame.time.steps));
     time.add("stepRemainder", numberNode(saveGame.time.stepRemainder));
     time.add("timeScale", numberNode(saveGame.time.timeScale));
+
+    std::vector<const SceneComponent*> states;
+    for (const SceneComponent& state : saveGame.gameState)
+        states.push_back(&state);
+    std::ranges::sort(states, {}, [](const SceneComponent* state) { return std::string_view{ stateName(*state) }; });
+    Node& gameState = root.add("gameState", Node::makeObject());
+    for (const SceneComponent* state : states)
+        gameState.add(state->type->name, orderedFields(*state));
 
     std::vector<const SaveGameEntity*> sorted;
     for (const SaveGameEntity& entity : saveGame.entities)
@@ -285,6 +367,22 @@ auto snapshot(world::World& world, const reflect::TypeRegistry& types) -> std::e
         .stepRemainder = world.fixedStep().remainder(),
         .timeScale = world.timeScale(),
     };
+
+    if (auto* store = registry.context<scripting::GameState>())
+    {
+        std::expected<void, Error> captured;
+        store->forEach([&](const reflect::TypeInfo& type, void* object) {
+            if (!captured || scripting::isPlayerData(type))
+                return;
+            if (auto state = saveFields(type, object, true))
+                saveGame.gameState.push_back(std::move(*state));
+            else
+                captured = std::unexpected{ std::move(state.error()) };
+        });
+        if (!captured)
+            return std::unexpected{ std::move(captured.error()) };
+        std::ranges::sort(saveGame.gameState, {}, stateName);
+    }
     return saveGame;
 }
 
@@ -295,6 +393,9 @@ auto restore(world::World& world, const reflect::TypeRegistry& types, const Save
         return makeError(ErrorCode::NotEmpty, "a save game is restored only into a world without entities");
     if (auto checked = checkMembers(saveGame.entities); !checked)
         return checked;
+    const auto gameState = createGameState(saveGame.gameState);
+    if (!gameState)
+        return std::unexpected{ gameState.error() };
 
     Rollback rollback{ registry };
     std::vector<bool> applied; // No holder's overrides: a member's values are its own
@@ -335,6 +436,19 @@ auto restore(world::World& world, const reflect::TypeRegistry& types, const Save
     time.steps = saveGame.time.steps;
     time.timeScale = saveGame.time.timeScale;
     world.restoreTime(time, saveGame.time.stepRemainder);
+
+    if (auto* store = registry.context<scripting::GameState>())
+    {
+        for (const auto& [saved, created] : std::views::zip(saveGame.gameState, *gameState))
+        {
+            void* object = store->find(saved.type->type);
+            if (!object)
+                continue; // Registered after the store was made
+            copyFields(*saved.type, created.get(), object);
+            if (prepare)
+                prepare(*saved.type, object);
+        }
+    }
     return {};
 }
 }

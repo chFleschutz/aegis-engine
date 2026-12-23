@@ -23,7 +23,8 @@ struct KeptInFile
 ///        same. Scripts reach it through ScriptContext::gameState, a game's other code through GameContext::gameState.
 ///
 ///        Player data (registerPlayerData) is game state too, which the store fills from its files
-///        (readPlayerData): its values outlast the run.
+///        (readPlayerData): its values outlast the run. A save game holds the rest, the registered fields of each type
+///        that is not player data, and its load writes them into the instances (serialize::restore).
 /// @note An AssetRef field keeps its asset loaded across scenes. An EntityRef field finds nothing once its scene is
 ///       gone.
 class GameState

@@ -76,8 +76,10 @@ constexpr auto describeCategory(reflect::TypeCategory category) -> std::string_v
     }
     return "unknown";
 }
+}
 
-// The type a component or script key names, with the version the header gives it.
+namespace detail
+{
 auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions,
     const Node& entry, reflect::TypeCategory category) -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>
 {
@@ -98,7 +100,10 @@ auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& version
         return makeError(ErrorCode::InvalidData, std::format("'{}' is missing from the header's \"types\"", entry.key), entry.line);
     return std::pair{ type, version->second };
 }
+}
 
+namespace
+{
 auto byName(const SceneComponent& component) -> const std::string&
 {
     return component.type->name;

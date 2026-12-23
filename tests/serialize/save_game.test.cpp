@@ -16,7 +16,9 @@ namespace
 using aegis::assets::AssetId;
 using aegis::assets::AssetRef;
 using aegis::reflect::Node;
+using aegis::reflect::TypeInfo;
 using aegis::reflect::TypeRegistry;
+using aegis::scripting::GameState;
 using aegis::serialize::deriveEntityId;
 using aegis::serialize::ErrorCode;
 using aegis::serialize::InstanceMember;
@@ -59,8 +61,48 @@ public:
     bool launched{ false };
 };
 
+// A game's state at version 2, which renamed "points" to "score"
+struct RunState
+{
+    std::int32_t level{ 1 };
+    std::int32_t score{ 0 };
+    float seconds{ -1.0f }; // A state field
+    std::int32_t lives{ 3 };
+};
+
+// Another one, registered first and sorted last
+struct Stage
+{
+    std::string name{ "Start" };
+};
+
+// A game's player data
+struct Record
+{
+    float best{ 60.0f };
+};
+
+auto registerGameStates(TypeRegistry& types) -> void
+{
+    auto stage = aegis::scripting::registerGameState<Stage>(types, "Stage");
+    REQUIRE(stage.has_value());
+    REQUIRE(stage->field("name", &Stage::name).status().has_value());
+    auto run = aegis::scripting::registerGameState<RunState>(types, "RunState");
+    REQUIRE(run.has_value());
+    run->field("level", &RunState::level).field("score", &RunState::score).field("seconds", &RunState::seconds).state().field("lives", &RunState::lives);
+    run->version(2).migration(1, [](Node& fields) -> std::expected<void, aegis::reflect::Error> {
+        fields.rename("points", "score");
+        return {};
+    });
+    REQUIRE(run->status().has_value());
+    auto record = aegis::scripting::registerPlayerData<Record>(types, "Record");
+    REQUIRE(record.has_value());
+    REQUIRE(record->field("best", &Record::best).status().has_value());
+}
+
 auto registerTypes(TypeRegistry& types) -> void
 {
+    registerGameStates(types);
     REQUIRE(aegis::world::registerComponents(types).has_value());
     REQUIRE(aegis::serialize::registerComponents(types).has_value());
     auto ball = aegis::world::registerComponent<Ball>(types, "Ball");
@@ -162,6 +204,13 @@ auto entity(Registry& registry, std::uint64_t id) -> Entity
     const Entity found = registry.find(aegis::StableId{ id });
     REQUIRE(found);
     return found;
+}
+
+// A save game file of version 2 of an empty world with these "types" and this "gameState"
+auto gameStateText(std::string_view types, std::string_view gameState) -> std::string
+{
+    return std::format(R"({{ "type": "SaveGame", "id": "0000000000000000", "version": 2, "types": {{ {} }}, "time": {{ "elapsedSeconds": 0, "frame": 0, "steps": 0, "stepRemainder": 0, "timeScale": 1 }}, "gameState": {{ {} }}, "entities": [] }})",
+        types, gameState);
 }
 
 auto saveText(World& world, const TypeRegistry& types) -> std::string
@@ -274,6 +323,109 @@ TEST_SUITE("serialize::save games")
         CHECK(saveText(restored, types) == text);
     }
 
+    TEST_CASE("a save game brings the game state back into the same instances, and leaves player data out")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        GameState state{ types };
+        auto& run = *state.get<RunState>();
+        run = { .level = 3, .score = 1200, .seconds = 41.5f, .lives = 1 };
+        state.get<Stage>()->name = "Cave";
+        state.get<Record>()->best = 50.0f;
+        World original;
+        original.registry().setContext<GameState>(state);
+
+        const std::string text = saveText(original, types);
+        CHECK(text.contains(R"("types": {
+    "RunState": 2,
+    "Stage": 1
+  })"));
+        CHECK(text.contains(R"("gameState": {
+    "RunState": {
+      "level": 3,
+      "score": 1200,
+      "seconds": 41.5,
+      "lives": 1
+    },
+    "Stage": {
+      "name": "Cave"
+    }
+  })"));
+        CHECK_FALSE(text.contains("Record"));
+
+        run = {};
+        state.get<Stage>()->name = "Tower";
+        state.get<Record>()->best = 40.0f;
+        auto parsed = aegis::serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        restored.registry().setContext<GameState>(state);
+        std::vector<std::string> prepared;
+        const auto prepare = [&](const TypeInfo& type, void* object) {
+            CHECK(object == state.find(type.type));
+            prepared.push_back(type.name);
+        };
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed, prepare).has_value());
+        CHECK(prepared == std::vector<std::string>{ "RunState", "Stage" });
+        CHECK(state.get<RunState>() == &run);
+        CHECK(run.level == 3);
+        CHECK(run.score == 1200);
+        CHECK(run.seconds == 41.5f);
+        CHECK(run.lives == 1);
+        CHECK(state.get<Stage>()->name == "Cave");
+        CHECK(state.get<Record>()->best == 40.0f);
+        CHECK(saveText(restored, types) == text);
+
+        World alone; // Outside an engine: no store to set
+        CHECK(aegis::serialize::restore(alone, types, *parsed).has_value());
+    }
+
+    TEST_CASE("game state from an older version of its type is migrated, what it lacks gets the default, and a type not saved stays")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        GameState state{ types };
+        *state.get<RunState>() = { .level = 9, .score = 9, .seconds = 9.0f, .lives = 9 };
+        state.get<Stage>()->name = "Tower";
+        World world;
+        world.registry().setContext<GameState>(state);
+        auto parsed = aegis::serialize::parseSaveGame(gameStateText(R"("RunState": 1)", R"("RunState": { "points": 700 })"), types);
+        REQUIRE(parsed.has_value());
+        REQUIRE(aegis::serialize::restore(world, types, *parsed).has_value());
+        CHECK(state.get<RunState>()->score == 700);
+        CHECK(state.get<RunState>()->level == 1);
+        CHECK(state.get<RunState>()->seconds == -1.0f);
+        CHECK(state.get<RunState>()->lives == 3);
+        CHECK(state.get<Stage>()->name == "Tower");
+    }
+
+    TEST_CASE("a restore that fails leaves the game state as it was")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        GameState state{ types };
+        World world;
+        world.registry().setContext<GameState>(state);
+
+        // A value that does not fit its field, after one that does
+        auto refused = aegis::serialize::parseSaveGame(gameStateText(R"("RunState": 2)", R"("RunState": { "level": 5, "lives": 3000000000 })"), types);
+        REQUIRE(refused.has_value());
+        auto failed = aegis::serialize::restore(world, types, *refused);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().code == ErrorCode::InvalidValue);
+        CHECK(state.get<RunState>()->level == 1);
+
+        // An entity that fails, beside game state that reads
+        auto broken = aegis::serialize::parseSaveGame(gameStateText(R"("RunState": 2)", R"("RunState": { "level": 5 })"), types);
+        REQUIRE(broken.has_value());
+        broken->entities.push_back({ .entity = { .id = 1, .children = { 2 } } });
+        failed = aegis::serialize::restore(world, types, *broken);
+        REQUIRE_FALSE(failed.has_value());
+        CHECK(failed.error().code == ErrorCode::MissingEntity);
+        CHECK(state.get<RunState>()->level == 1);
+        CHECK(world.registry().entityCount() == 0);
+    }
+
     TEST_CASE("snapshotting asks every system for its live state first")
     {
         // A system that keeps a ball's velocity outside its component, as a physics engine does
@@ -340,13 +492,20 @@ TEST_SUITE("serialize::save games")
             ErrorCode code;
         };
         const auto cases = std::to_array<Case>({
-            { "a newer layout version", R"("version": 2, "types": { "Ball": 1 })", "", ErrorCode::UnsupportedVersion },
+            { "a newer layout version", R"("version": 3, "types": { "Ball": 1 })", "", ErrorCode::UnsupportedVersion },
             { "a newer type version", R"("version": 1, "types": { "Ball": 2 })", R"({ "id": "0000000000000001", "components": { "Ball": {} } })", ErrorCode::UnsupportedVersion },
             { "an unknown type", R"("version": 1, "types": { "Rocket": 1 })", "", ErrorCode::UnknownType },
             { "a member whose holder is missing", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "member": { "holder": "0000000000000009", "localId": "0000000000000002" } })", ErrorCode::MissingEntity },
             { "a member whose holder holds no instance", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "member": { "holder": "0000000000000009", "localId": "0000000000000002" } }, { "id": "0000000000000009" })", ErrorCode::MissingEntity },
             { "a pending entity without an instance", R"("version": 1, "types": {})", R"({ "id": "0000000000000001", "pending": true })", ErrorCode::InvalidData },
             { "a negative step remainder", R"("version": 1, "types": {}, "time": { "elapsedSeconds": 0, "frame": 0, "steps": 0, "stepRemainder": -1, "timeScale": 1 })", "", ErrorCode::InvalidData },
+            { "no game state in version 2", R"("version": 2, "types": {})", "", ErrorCode::InvalidData },
+            { "an unknown game state type", R"("version": 2, "types": { "Rocket": 1 }, "gameState": { "Rocket": {} })", "", ErrorCode::UnknownType },
+            { "an unknown game state field", R"("version": 2, "types": { "RunState": 2 }, "gameState": { "RunState": { "fuel": 1 } })", "", ErrorCode::UnknownField },
+            { "a newer game state version", R"("version": 2, "types": { "RunState": 3 }, "gameState": { "RunState": {} })", "", ErrorCode::UnsupportedVersion },
+            { "game state missing from the types", R"("version": 2, "types": {}, "gameState": { "RunState": {} })", "", ErrorCode::InvalidData },
+            { "player data as game state", R"("version": 2, "types": { "Record": 1 }, "gameState": { "Record": { "best": 1 } })", "", ErrorCode::InvalidData },
+            { "a component as game state", R"("version": 2, "types": { "Ball": 1 }, "gameState": { "Ball": {} })", "", ErrorCode::InvalidData },
             { "a scene file", R"("version": 1, "types": {})", "", ErrorCode::WrongType },
         });
 
@@ -365,7 +524,7 @@ TEST_SUITE("serialize::save games")
         }
     }
 
-    TEST_CASE("keeps loading the golden save game file through its type migrations")
+    TEST_CASE("keeps loading the golden save game file of version 1 through its type migrations, with the game state as it was")
     {
         TypeRegistry types;
         registerTypes(types);
@@ -377,8 +536,12 @@ TEST_SUITE("serialize::save games")
 
         Scenes scenes{ types };
         scenes.addPending(lampId);
+        GameState state{ types };
+        state.get<RunState>()->level = 7;
         World world;
+        world.registry().setContext<GameState>(state);
         REQUIRE(aegis::serialize::restore(world, types, *parsed, scenes.prepare()).has_value());
+        CHECK(state.get<RunState>()->level == 7);
         Registry& registry = world.registry();
         CHECK(registry.entityCount() == 4);
         const Entity ball = entity(registry, 0x8c2d41f07e9a3b15);

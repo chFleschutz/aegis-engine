@@ -663,9 +663,10 @@ public:
     ///         maps to exitUsage), SceneFailed for a scene file the project lacks or one that doesn't load.
     [[nodiscard]] auto start(const EngineStart& start) -> std::expected<void, EngineError>;
 
-    /// @brief The one store of the game's state, the registry context of every world: scene changes, loads of a save game
-    ///        and destroyed worlds leave it alone, beginPlay resets it. It exists from start() on, once the game's types
-    ///        are registered, with its player data (scripting::registerPlayerData) read from the files.
+    /// @brief The one store of the game's state, the registry context of every world: scene changes and destroyed
+    ///        worlds leave it alone, the load of a save game sets what the save game holds of it (loadGame), beginPlay
+    ///        resets it. It exists from start() on, once the game's types are registered, with its player data
+    ///        (scripting::registerPlayerData) read from the files.
     [[nodiscard]] auto gameState() -> scripting::GameState& override;
 
     /// @brief Brings back what a new run of the game starts from: every instance of its game state is the default again
@@ -746,9 +747,9 @@ public:
     [[nodiscard]] auto loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>;
 
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
-    ///        (serialize::snapshot) in `<slot>.save` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
-    ///        `paths::userData(game)/saves/` for a shipped game), the folder created if
-    ///        needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
+    ///        and of the game state, without the player data (serialize::snapshot), in `<slot>.save` in
+    ///        AppDesc::saveFolder (`<project>/.aegis/saved/` in development, `paths::userData(game)/saves/` for a
+    ///        shipped game), the folder created if needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
     ///        deferred command at the start of the world's update (World::defer), where a script's saveGame runs it.
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
     ///         can't take, or a file that can't be written; the slot's file is then as it was.
@@ -756,14 +757,15 @@ public:
 
     /// @brief Replaces the entities of 'world', one of the engine's, with the save game in the save slot 'slot': reads
     ///        and checks the file first, then empties the world and sets it up again with the engine's and the game's
-    ///        systems, restores the save game (serialize::restore) and releases the assets nothing holds any more
-    ///        (AssetLibrary::collect). The assets it names load in the background, as after loadScene. The saves its
-    ///        scripts had queued, which the reset throws away, are answered as dropped
-    ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
+    ///        systems, restores the save game with its game state (serialize::restore) and releases the assets nothing
+    ///        holds any more (AssetLibrary::collect). The game state keeps its instances, and what the save game doesn't
+    ///        have of it, player data above all, stays as it is; the game's world setup still sees the one from before.
+    ///        The assets the save game names load in the background, as after loadScene. The saves the world's scripts
+    ///        had queued, which the reset throws away, are answered as dropped (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
     ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
-    ///         registered types: the world is then as it was. A restore that fails after the world was emptied leaves
-    ///         it empty.
+    ///         registered types: the world and the game state are then as they were. A restore that fails after the
+    ///         world was emptied leaves it empty, and the game state as it was.
     [[nodiscard]] auto loadGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
 
     /// @brief Publishes every requested asset, waiting for them (AssetLibrary::waitForAssets), and does with them what
