@@ -49,7 +49,8 @@ struct SoundDesc
 struct AudioStats
 {
     std::uint64_t started{ 0 }; ///< Sounds started since the engine was created
-    std::uint32_t playing{ 0 }; ///< Sounds playing now: started, and neither finished nor stopped
+    std::uint32_t playing{ 0 }; ///< Sounds playing now: started, and neither finished nor stopped; the paused ones too
+    std::uint32_t paused{ 0 };  ///< The playing sounds that are paused
     /// @brief The largest absolute sample, over all channels, of what was mixed between the last two advance calls:
     ///        without a device, what the last advance itself mixed. 0 when nothing was mixed.
     float peak{ 0.0f };
@@ -84,10 +85,12 @@ public:
     /// @brief Plays through an audio device (Desc::device, and it started).
     [[nodiscard]] auto hasDevice() const noexcept -> bool;
 
-    /// @brief Starts 'clip' from its beginning. The sound keeps the clip alive while it plays.
+    /// @brief Starts 'clip' from its beginning, or with 'paused' holds it there until resume. The sound keeps the clip
+    ///        alive while it plays.
     /// @return ErrorCode::NotLoaded for a null or empty clip, ErrorCode::PlayFailed if miniaudio cannot create the
     ///         sound.
-    [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc) -> std::expected<SoundId, Error>;
+    [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc, bool paused = false)
+        -> std::expected<SoundId, Error>;
 
     /// @brief Changes how 'sound' plays, all but its bus; nothing for a sound that finished or was stopped.
     void set(SoundId sound, const SoundDesc& desc);
@@ -95,8 +98,17 @@ public:
     /// @brief Stops 'sound' and frees it; nothing for one that finished or was stopped.
     void stop(SoundId sound);
 
-    /// @brief Whether 'sound' is playing: started, and neither finished nor stopped. A looping sound plays until it
-    ///        is stopped.
+    /// @brief Silences 'sound' and keeps its place in the clip until resume; it still counts as playing. Nothing for a
+    ///        sound that is paused, finished or was stopped.
+    void pause(SoundId sound);
+
+    /// @brief Plays a paused 'sound' on from where it was paused; nothing for any other.
+    void resume(SoundId sound);
+
+    [[nodiscard]] auto isPaused(SoundId sound) const -> bool;
+
+    /// @brief Whether 'sound' is playing: started, and neither finished nor stopped, paused or not. A looping sound
+    ///        plays until it is stopped.
     [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
 
     /// @brief Scales every sound on 'bus', and for Bus::Master the whole mix: a sound is heard at its own volume times

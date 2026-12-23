@@ -20,6 +20,7 @@ struct Voice
     ma_sound sound{};
     bool bufferReady{ false };
     bool soundReady{ false };
+    bool paused{ false };
 
     Voice() = default;
     Voice(const Voice&) = delete;
@@ -49,7 +50,9 @@ void apply(ma_sound& sound, const SoundDesc& desc)
 
 auto playing(const Voice& voice) -> bool
 {
-    return ma_sound_is_playing(&voice.sound) == MA_TRUE && ma_sound_at_end(&voice.sound) == MA_FALSE;
+    // miniaudio stops a paused sound, so it doesn't report it as playing. One the audio thread was still mixing when it
+    // was paused may have reached its end there: it is finished.
+    return ma_sound_at_end(&voice.sound) == MA_FALSE && (voice.paused || ma_sound_is_playing(&voice.sound) == MA_TRUE);
 }
 }
 
@@ -156,7 +159,7 @@ auto AudioEngine::hasDevice() const noexcept -> bool
     return m_impl->device;
 }
 
-auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
+auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc, bool paused) -> std::expected<SoundId, Error>
 {
     if (!clip || clip->frames == 0 || clip->channels == 0)
         return makeError(ErrorCode::NotLoaded, "The clip is not loaded or holds no audio");
@@ -177,7 +180,8 @@ auto AudioEngine::play(std::shared_ptr<const assets::AudioClip> clip, const Soun
     ma_sound_set_attenuation_model(&voice->sound, ma_attenuation_model_inverse);
     ma_sound_set_rolloff(&voice->sound, 1.0f);
     apply(voice->sound, desc);
-    if (const auto result = ma_sound_start(&voice->sound); result != MA_SUCCESS)
+    voice->paused = paused; // miniaudio makes a sound stopped, so a paused one only waits for its start
+    if (const auto result = paused ? MA_SUCCESS : ma_sound_start(&voice->sound); result != MA_SUCCESS)
         return makeError(ErrorCode::PlayFailed, std::format("Cannot start a sound ({})", ma_result_description(result)));
 
     const SoundId id{ m_impl->nextId++ };
@@ -199,6 +203,31 @@ void AudioEngine::stop(SoundId sound)
         ma_sound_stop(&voice->sound);
         m_impl->voices.erase(sound.value);
     }
+}
+
+void AudioEngine::pause(SoundId sound)
+{
+    if (auto* voice = m_impl->find(sound); voice && !voice->paused && playing(*voice))
+    {
+        ma_sound_stop(&voice->sound);
+        voice->paused = true;
+    }
+}
+
+void AudioEngine::resume(SoundId sound)
+{
+    // Not one that reached its end: ma_sound_start would play it again from its beginning
+    if (auto* voice = m_impl->find(sound); voice && voice->paused && playing(*voice))
+    {
+        ma_sound_start(&voice->sound);
+        voice->paused = false;
+    }
+}
+
+auto AudioEngine::isPaused(SoundId sound) const -> bool
+{
+    const auto* voice = m_impl->find(sound);
+    return voice && voice->paused && playing(*voice);
 }
 
 auto AudioEngine::isPlaying(SoundId sound) const -> bool
@@ -253,9 +282,11 @@ void AudioEngine::advance(float deltaSeconds)
 auto AudioEngine::stats() const -> AudioStats
 {
     const auto playingCount = std::ranges::count_if(m_impl->voices, [](const auto& entry) { return playing(*entry.second); });
+    const auto pausedCount = std::ranges::count_if(m_impl->voices, [](const auto& entry) { return entry.second->paused && playing(*entry.second); });
     return AudioStats{
         .started = m_impl->started,
         .playing = static_cast<std::uint32_t>(playingCount),
+        .paused = static_cast<std::uint32_t>(pausedCount),
         .peak = m_impl->peak,
     };
 }

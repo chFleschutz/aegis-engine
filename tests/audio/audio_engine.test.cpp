@@ -79,6 +79,74 @@ TEST_SUITE("audio::AudioEngine")
         CHECK(engine->stats().started == 1);
     }
 
+    TEST_CASE("a paused sound is silent, counts as playing and keeps its place")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(0.3f), {});
+        REQUIRE(sound);
+        engine->advance(0.2f);
+        CHECK_FALSE(engine->isPaused(*sound));
+
+        engine->pause(*sound);
+        engine->pause(*sound); // Again: nothing
+        engine->advance(1.0f);
+        CHECK(engine->stats().peak == 0.0f);
+        CHECK(engine->isPaused(*sound));
+        CHECK(engine->isPlaying(*sound));
+        CHECK(engine->stats().playing == 1);
+        CHECK(engine->stats().paused == 1);
+
+        engine->resume(*sound);
+        CHECK_FALSE(engine->isPaused(*sound));
+        engine->advance(0.05f);
+        CHECK(engine->stats().peak > 0.0f);
+        CHECK(engine->isPlaying(*sound));
+        CHECK(engine->stats().paused == 0);
+        engine->advance(0.1f);
+        CHECK_FALSE(engine->isPlaying(*sound));
+    }
+
+    TEST_CASE("a sound started paused waits at its beginning")
+    {
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(0.2f), {}, true);
+        REQUIRE(sound);
+        CHECK(engine->isPaused(*sound));
+        CHECK(engine->stats().started == 1);
+        engine->advance(1.0f);
+        CHECK(engine->stats().peak == 0.0f);
+
+        engine->resume(*sound);
+        engine->advance(0.15f);
+        CHECK(engine->stats().peak > 0.0f);
+        CHECK(engine->isPlaying(*sound));
+        engine->advance(0.1f);
+        CHECK_FALSE(engine->isPlaying(*sound));
+    }
+
+    TEST_CASE("pause and resume do nothing for a sound that ended or was stopped")
+    {
+        const auto engine = makeEngine();
+        const auto ended = engine->play(makeClip(0.1f), {});
+        const auto stopped = engine->play(makeClip(1.0f), {});
+        REQUIRE(ended);
+        REQUIRE(stopped);
+        engine->advance(0.2f);
+        engine->pause(*stopped);
+        engine->stop(*stopped);
+        for (const auto sound : { *ended, *stopped, aegis::audio::SoundId{} })
+        {
+            engine->pause(sound);
+            CHECK_FALSE(engine->isPaused(sound));
+            engine->resume(sound);
+            CHECK_FALSE(engine->isPlaying(sound));
+        }
+        engine->advance(0.1f);
+        CHECK(engine->stats().peak == 0.0f);
+        CHECK(engine->stats().playing == 0);
+        CHECK(engine->stats().paused == 0);
+    }
+
     TEST_CASE("a looping sound keeps playing past its clip's end")
     {
         const auto engine = makeEngine();
