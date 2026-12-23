@@ -30,8 +30,9 @@ A headless run (`--headless`) waits for its startup scene's assets before its fi
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
 from run to run, and for those of each scene a script changes to; a windowed run draws while they arrive.
 
-A windowed run of a game starts with the player's settings (`PlayerSettings`): fullscreen or windowed, vsync and a
-frame limit. Without a file it is windowed with vsync on, so it runs at the display's rate. The file is
+A run of a game starts with the player's settings (`PlayerSettings`): fullscreen or windowed, vsync, a frame limit and
+six volumes, one for each bus. Without a file it is windowed with vsync on, so it runs at the display's rate, and plays
+at full volume. The file is
 `PlayerSettings.json` beside the save games: in the project's `.aegis/saved/` for a development run, in `saved/`
 beside the pak with `--pak`, and in the user's folder for a shipped game (`docs/asset-system.md`, "Project layout").
 Its `fields`:
@@ -40,13 +41,22 @@ Its `fields`:
 "fields": {
   "fullscreen": true,
   "vsync": false,
-  "frameLimit": 30
+  "frameLimit": 30,
+  "masterVolume": 1.0,
+  "effectsVolume": 1.0,
+  "musicVolume": 0.5,
+  "ambienceVolume": 1.0,
+  "voiceVolume": 1.0,
+  "uiVolume": 1.0
 }
 ```
 
+A volume is a slider's position from 0 to 1, and one the file lacks is 1 ([`docs/audio.md`](../docs/audio.md),
+"Volumes").
+
 A game's options menu changes `context.playerData<PlayerSettings>()` in a script, applies it with
-`context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor and headless
-runs never apply the settings.
+`context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor never applies
+the settings, and a headless run only the volumes.
 
 On the command line `--present-mode` and `--frame-limit <fps>` win over the settings at the start. `mailbox` shows the
 newest frame at each refresh, where the display has it, and renders as fast as it can (what the editor does by

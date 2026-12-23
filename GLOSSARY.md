@@ -262,7 +262,7 @@ Game state that is also kept in a file between runs (a best time, the levels a p
 _Avoid_: profile, preferences, settings file, persistent state
 
 **Player settings**:
-What the player chose about how the game runs (fullscreen, vsync, the frame limit): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
+What the player chose about how the game runs (fullscreen, vsync, the frame limit, and the master, effects, music, ambience, voice and UI volumes): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
 _Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
 
 **Inactive field**:

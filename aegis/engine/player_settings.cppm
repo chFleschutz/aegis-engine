@@ -19,6 +19,13 @@ struct PlayerSettings
     bool fullscreen{ false };
     bool vsync{ true };
     std::uint32_t frameLimit{ 0 }; // Frames per second, 0 for none
+    // The volume sliders, one for each audio::Bus: 0 is silent, 1 full. A bus gets its slider's square (busVolumes)
+    float masterVolume{ 1.0f };
+    float effectsVolume{ 1.0f };
+    float musicVolume{ 1.0f };
+    float ambienceVolume{ 1.0f };
+    float voiceVolume{ 1.0f };
+    float uiVolume{ 1.0f };
 };
 
 /// @brief Registers PlayerSettings as player data: part of registerEngineTypes.

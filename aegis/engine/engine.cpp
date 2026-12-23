@@ -382,6 +382,22 @@ auto displaySettings(const PlayerSettings& settings) -> DisplaySettings
     };
 }
 
+auto busVolumes(const PlayerSettings& settings) -> std::array<float, 6>
+{
+    std::array<float, 6> volumes{};
+    const auto set = [&volumes](audio::Bus bus, float slider) {
+        const auto clamped = std::clamp(slider, 0.0f, 1.0f);
+        volumes[std::to_underlying(bus)] = clamped * clamped;
+    };
+    set(audio::Bus::Master, settings.masterVolume);
+    set(audio::Bus::Effects, settings.effectsVolume);
+    set(audio::Bus::Music, settings.musicVolume);
+    set(audio::Bus::Ambience, settings.ambienceVolume);
+    set(audio::Bus::Voice, settings.voiceVolume);
+    set(audio::Bus::Ui, settings.uiVolume);
+    return volumes;
+}
+
 auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings
 {
     display.presentMode = desc.presentMode.value_or(display.presentMode);
@@ -750,15 +766,27 @@ void Engine::switchWindowMode()
 
 void Engine::applyPlayerSettings()
 {
-    if (appliesPlayerSettings())
-        applyDisplay(displaySettings(*gameState().getPlayerData<PlayerSettings>()));
+    if (!m_appliesPlayerSettings)
+        return;
+    const auto& settings = *gameState().getPlayerData<PlayerSettings>();
+    applyDisplay(displaySettings(settings));
+    applyVolumes(settings);
 }
 
 void Engine::applyDisplay(const DisplaySettings& display)
 {
+    if (headless())
+        return;
     setWindowMode(display.windowMode);
     setPresentMode(display.presentMode);
     setFrameLimit(display.frameLimit);
+}
+
+void Engine::applyVolumes(const PlayerSettings& settings)
+{
+    const auto volumes = busVolumes(settings);
+    for (std::size_t bus = 0; bus < volumes.size(); ++bus)
+        audio().setBusVolume(static_cast<audio::Bus>(bus), volumes[bus]);
 }
 
 void Engine::restoreCursor()
@@ -1040,10 +1068,12 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
             return failed(std::format("{} failed to start", game->name), std::move(started.error()));
     }
     // After the game's onStartup, which may set a first run's settings
-    if (appliesPlayerSettings())
+    if (m_appliesPlayerSettings)
     {
-        applyDisplay(withCommandLine(displaySettings(*gameState().getPlayerData<PlayerSettings>()), m_desc));
+        const auto& settings = *gameState().getPlayerData<PlayerSettings>();
+        applyDisplay(withCommandLine(displaySettings(settings), m_desc));
         switchWindowMode(); // Before the scene loads; the first frame resizes the renderer
+        applyVolumes(settings);
     }
     if (auto loaded = loadStartupScene(start.scene, game); !loaded)
         return loaded;
