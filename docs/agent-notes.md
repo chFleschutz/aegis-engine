@@ -176,6 +176,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   cost per frame next to the frame interval, and before reporting a miss, make a control run and a
   rerun. Instrumentation finer than the phases writes to a fixed path: `std::getenv` is deprecated on
   Windows and fails the build under `-Werror`.
+- **Time loading frames in `windows-clang-release`.** Debug and Development link the debug C runtime,
+  whose heap has one lock for the whole process and fills each block while holding it: the main thread's
+  small allocations wait while the job workers allocate texture-sized buffers. The 33 ms bar for a loading
+  frame applies to Release (#999); Development's loading frames are several times slower.
 - **Importer changes need a fresh import cache between runs.** A cache key holds the importer's version,
   not its code: after one device run of an importer change, every later run on that branch reads the
   meshes the first run cached, even after a fix or a plant. Run device tests of importer work with
