@@ -5,8 +5,10 @@ module aegis.test;
 
 import std;
 import aegis.assets.data;
+import aegis.core;
 import aegis.engine;
 import aegis.math;
+import aegis.paths;
 import aegis.reflect;
 import aegis.scripting;
 import aegis.world;
@@ -53,12 +55,57 @@ struct FlowState
     assets::AssetRef<assets::StaticMesh> mesh;
 };
 
+// What the flow keeps in a file, too
+struct FlowRecord
+{
+    std::int32_t best{ 10 };
+    assets::AssetRef<assets::StaticMesh> mesh;
+};
+constexpr std::string_view recordName{ "aegis-test-flow-record" };
+constexpr std::string_view oldRecordName{ "aegis-test-flow-old-record" }; // An earlier name
+constexpr std::int32_t defaultBest{ 10 };
+constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
+
+auto recordFile(std::string_view name = recordName) -> std::filesystem::path
+{
+    return paths::saved(paths::project()) / std::format("{}.json", name);
+}
+
+// Removes the record's files, before the check and after it
+struct RecordFileGuard
+{
+    RecordFileGuard() { remove(); }
+    RecordFileGuard(const RecordFileGuard&) = delete;
+    RecordFileGuard(RecordFileGuard&&) = delete;
+    ~RecordFileGuard() { remove(); }
+
+    auto operator=(const RecordFileGuard&) -> RecordFileGuard& = delete;
+    auto operator=(RecordFileGuard&&) -> RecordFileGuard& = delete;
+
+    static void remove()
+    {
+        std::error_code ignored;
+        std::filesystem::remove(recordFile(), ignored);
+        std::filesystem::remove(recordFile(oldRecordName), ignored);
+    }
+};
+
+// Whether the record's file holds 'best'
+auto recordFileHolds(std::int32_t best) -> bool
+{
+    std::ifstream stream{ recordFile(), std::ios::binary };
+    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    return text.contains(std::format("\"best\": {},", best));
+}
+
 auto registerFlowTypes(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>
 {
     return scripting::registerScript<ChainScript>(types, chainScriptName)
         .and_then([](auto builder) { return builder.status(); })
         .and_then([&types] { return scripting::registerGameState<FlowState>(types, "FlowState"); })
-        .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); });
+        .and_then([](auto builder) { return builder.field("level", &FlowState::level).field("mesh", &FlowState::mesh).status(); })
+        .and_then([&types] { return scripting::registerPlayerData<FlowRecord>(types, recordName); })
+        .and_then([](auto builder) { return builder.field("best", &FlowRecord::best).field("mesh", &FlowRecord::mesh).alias(oldRecordName).status(); });
 }
 
 // The world setups that ran, and those of them that didn't find the engine's game state in their world
@@ -89,6 +136,12 @@ auto changesOf(world::World& world) -> scripting::SceneChanges&
     return *world.registry().context<scripting::SceneChanges>();
 }
 
+// What a script of 'world' reaches
+auto scriptContext(Engine& engine, world::World& world) -> scripting::ScriptContext
+{
+    return scripting::ScriptContext{ world.registry(), {}, *engine.headlessInput() };
+}
+
 struct FlowRun
 {
     std::vector<std::string> errors;
@@ -110,6 +163,7 @@ public:
         refuseScenes();
         changeCreatedWorld();
         keepGameState();
+        keepPlayerData();
         failToLoad();
         quitGame();
     }
@@ -129,7 +183,13 @@ public:
     void onFrame(FrameContext& frame) override
     {
         if (m_run.quitAsked)
+        {
             ++m_run.framesAfterQuit;
+            // The run's last frame, whose save has no safe point to come: the run writes it before it returns
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.playerData<FlowRecord>().best = lastBest;
+            script.savePlayerData<FlowRecord>();
+        }
         else if (m_next < m_steps.size() && m_run.errors.empty())
             m_steps[m_next++](frame);
         else
@@ -328,6 +388,69 @@ private:
         });
     }
 
+    // The one answer the world's scripts can read since its last update, that the record was saved
+    void checkSaved(world::World& world, std::string_view what)
+    {
+        const auto answers = world.registry().events().read<scripting::PlayerDataSaved>();
+        if (answers.size() != 1)
+            return check(false, std::format("{}: {} PlayerDataSaved events, expected 1", what, answers.size()));
+        check(answers.front().type == recordName && answers.front().ok,
+            std::format("{}: the PlayerDataSaved of '{}' has ok = {} ('{}')", what, answers.front().type, answers.front().ok, answers.front().message));
+    }
+
+    // Player data is written when a script asks, once per frame and before a scene change, and the next play has what was
+    // written last. Expects the second scene and leaves it.
+    void keepPlayerData()
+    {
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            check(script.playerData<FlowRecord>().best == defaultBest, "The player data without a file doesn't start with its default");
+            check(!frame.engine.gameState().playerDataRead<FlowRecord>(), "The player data without a file counts as read");
+            for (auto&& [entity, renderer] : frame.world.registry().view<MeshRenderer>().each())
+                m_mesh = renderer.mesh.id();
+            check(m_mesh.valid(), "The second scene has no mesh");
+            script.playerData<FlowRecord>() = { .best = 20, .mesh = assets::AssetRef<assets::StaticMesh>{ m_mesh } };
+            script.savePlayerData<FlowRecord>();
+            script.savePlayerData<FlowRecord>();
+            check(!std::filesystem::exists(recordFile()), "The player data was written before the safe point");
+        });
+        step([this](FrameContext&) { check(recordFileHolds(20), "The saved player data is not in its file after the safe point"); });
+        step([this](FrameContext& frame) {
+            checkSaved(frame.world, "The saved player data");
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.playerData<FlowRecord>().best = 30; // Not saved
+            frame.engine.beginPlay();
+            const auto& record = script.playerData<FlowRecord>();
+            check(record.best == 20, std::format("The next play's player data holds {}, not the saved 20", record.best));
+            check(record.mesh.id() == m_mesh && record.mesh.slot(), "The next play's player data doesn't have its mesh loaded");
+            check(frame.engine.gameState().playerDataRead<FlowRecord>(), "The next play's player data doesn't count as read");
+        });
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.playerData<FlowRecord>().best = 40;
+            script.savePlayerData<FlowRecord>();
+            frame.engine.beginPlay(); // The last play's save, asked for in its last update
+            check(script.playerData<FlowRecord>().best == 40, "The next play lost what the last one asked to save");
+            // As a build that knew the type under its earlier name left it
+            std::error_code error;
+            std::filesystem::rename(recordFile(), recordFile(oldRecordName), error);
+            script.playerData<FlowRecord>().best = 45;
+            frame.engine.beginPlay();
+            check(!error && script.playerData<FlowRecord>().best == 40, "The next play didn't read the file under the type's earlier name");
+            script.playerData<FlowRecord>().best = 50;
+            script.savePlayerData<FlowRecord>();
+            script.loadScene(m_second);
+        });
+        step([this](FrameContext& frame) {
+            check(recordFileHolds(50), "The player data saved beside a scene change is not in its file");
+            check(scriptContext(frame.engine, frame.world).playerData<FlowRecord>().best == 50, "The scene change changed the player data");
+        });
+        step([this](FrameContext& frame) {
+            checkAnswer(frame.world, m_second, true, "The scene change beside a save");
+            check(frame.world.registry().events().read<scripting::PlayerDataSaved>().empty(), "The new scene got the old one's PlayerDataSaved");
+        });
+    }
+
     // A scene file that doesn't load leaves the world empty, without a scene
     void failToLoad()
     {
@@ -363,34 +486,84 @@ private:
     assets::AssetId m_first;
     assets::AssetId m_second;
     assets::AssetId m_broken;
+    assets::AssetId m_mesh; // The player data's
     world::World* m_created{ nullptr };
     StableId m_moved;            // An entity of the second scene
     math::Float3 m_location;     // Where it is, or the file puts it
     std::size_t m_entities{ 0 }; // The main world's, before a change that must leave them
 };
+
+auto createFlowEngine() -> std::expected<std::unique_ptr<Engine>, EngineError>
+{
+    return createTestEngine({
+        .title = "aegis-test",
+        .width = flowExtent.x,
+        .height = flowExtent.y,
+        .headless = true,
+        .frames = flowFrameLimit,
+        .waitForStartupAssets = true,
+        .pipelineCache = false,
+    });
+}
+
+constexpr GameModule flowGame{ .name = "Flow", .registerTypes = registerFlowTypes, .setupWorld = setUpFlowWorld };
+
+// Starts the game in a new engine, without a scene, and hands its game state to 'check'
+void startAgain(std::vector<std::string>& errors, const std::function<void(scripting::GameState& state)>& check)
+{
+    auto engine = createFlowEngine();
+    if (!engine)
+        return errors.push_back(std::format("failed to create another engine: {}", describe(engine.error())));
+    if (const auto started = (*engine)->start({ .game = &flowGame }); !started)
+        return errors.push_back(std::format("another engine: {}", describe(started.error())));
+    check((*engine)->gameState());
+}
+
+// The next runs of the game: one finds what the first saved last, one the defaults behind a file that doesn't read
+void checkNextRuns(std::vector<std::string>& errors)
+{
+    startAgain(errors, [&errors](scripting::GameState& state) {
+        const auto& record = *state.getPlayerData<FlowRecord>();
+        if (!state.playerDataRead<FlowRecord>() || record.best != lastBest)
+            errors.push_back(std::format("the second engine's player data holds {}, not the first one's {}", record.best, lastBest));
+        if (!record.mesh.slot())
+            errors.push_back("the second engine's player data doesn't have its mesh loaded");
+    });
+
+    constexpr std::string_view broken{ "{\n  \"type\": \"PlayerData\",\n  oops\n}\n" };
+    std::ofstream{ recordFile(), std::ios::binary | std::ios::trunc } << broken;
+    std::vector<std::string> warnings;
+    const auto sink = log::addSink([&warnings](const log::Message& message) {
+        if (message.level >= log::Level::Warn && message.text.contains(recordName))
+            warnings.emplace_back(message.text);
+    });
+    startAgain(errors, [&errors](scripting::GameState& state) {
+        if (state.playerDataRead<FlowRecord>() || state.getPlayerData<FlowRecord>()->best != defaultBest)
+            errors.push_back("broken text in the player data's file doesn't give the defaults");
+    });
+    log::removeSink(sink);
+    if (warnings.size() != 1 || !warnings.front().contains("line 3") || !warnings.front().contains(recordFile().string()))
+        errors.push_back(std::format("broken text in the player data's file gave {} warnings, expected one naming the file and line 3{}{}",
+            warnings.size(), warnings.empty() ? "" : ": ", warnings.empty() ? "" : warnings.front()));
+    std::ifstream stream{ recordFile(), std::ios::binary };
+    if (std::string{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} } != broken)
+        errors.push_back("starting with a file that doesn't read changed the file");
+}
 }
 
 auto runFlow() -> int
 {
+    const RecordFileGuard recordGuard;
     FlowRun run;
     {
-        auto engine = createTestEngine({
-            .title = "aegis-test",
-            .width = flowExtent.x,
-            .height = flowExtent.y,
-            .headless = true,
-            .frames = flowFrameLimit,
-            .waitForStartupAssets = true,
-            .pipelineCache = false,
-        });
+        auto engine = createFlowEngine();
         if (!engine)
         {
             std::println(stderr, "--flow: failed to create the engine: {}", describe(engine.error()));
             return exitFailure;
         }
-        const GameModule game{ .name = "Flow", .registerTypes = registerFlowTypes, .setupWorld = setUpFlowWorld };
         const auto started = (*engine)->start({
-            .game = &game,
+            .game = &flowGame,
             .createShell = [&run](Engine&) { return std::make_unique<FlowShell>(run); },
             .scene = firstSceneFile,
         });
@@ -407,14 +580,18 @@ auto runFlow() -> int
             run.errors.push_back("a world that asked to quit changed its scene");
         if (!run.quitAsked && run.errors.empty())
             run.errors.push_back("the run ended before the flow's last step");
+        if (run.quitAsked && !recordFileHolds(lastBest))
+            run.errors.push_back("the player data the last update asked to save is not in its file after the run");
     }
+    if (run.errors.empty())
+        checkNextRuns(run.errors);
     for (const auto& error : run.errors)
         std::println(stderr, "--flow: {}", error);
     if (!run.errors.empty())
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
-                 "a created world changed its own, game state outlived scenes and worlds until the next play, a scene that doesn't load "
-                 "left its world empty, and a quit ended the run");
+                 "a created world changed its own, game state outlived scenes and worlds until the next play, player data "
+                 "outlasted the play and the run once saved, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }

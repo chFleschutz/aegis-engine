@@ -16,7 +16,8 @@ namespace detail
 {
 using reflect::Node;
 
-auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved, bool withState) -> std::expected<SceneComponent, Error>
+auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved, bool withState,
+    const std::function<void(const Node& field)>& unknownField) -> std::expected<SceneComponent, Error>
 {
     if (auto checked = expectKind(saved, Node::Kind::Object, std::format("'{}'", type.name)); !checked)
         return std::unexpected{ checked.error() };
@@ -34,6 +35,11 @@ auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const N
     {
         const std::uint32_t line = field.line > 0 ? field.line : saved.line; // A migration's nodes have no line
         const reflect::FieldInfo* info = type.findField(field.key);
+        if (!info && unknownField)
+        {
+            unknownField(field);
+            continue;
+        }
         if (!info)
             return makeError(ErrorCode::UnknownField, std::format("type '{}' has no field '{}'", type.name, field.key), line);
         if (info->state && !withState)
@@ -559,9 +565,11 @@ auto randomId() -> std::uint64_t
     }() };
     return generator();
 }
+}
 
-// `ids` maps the values of its EntityRef fields (a scene placed under a holder), or none.
-auto loadFields(const SceneComponent& component, void* object, const IdMap* ids = nullptr) -> std::expected<void, Error>
+namespace detail
+{
+auto loadFields(const SceneComponent& component, void* object, const IdMap* ids) -> std::expected<void, Error>
 {
     for (const Node& saved : component.fields.items)
     {
@@ -577,7 +585,10 @@ auto loadFields(const SceneComponent& component, void* object, const IdMap* ids 
     }
     return {};
 }
+}
 
+namespace
+{
 // Where the field `field` sits among the fields of `type`, in registration order; past them for none. Overrides of a
 // component apply in this order, not in their stored one (by name), so an override of a controller (a Collider's
 // shape) comes before those of the fields it decides about (its radius).

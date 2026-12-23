@@ -59,7 +59,7 @@ my_game/
 ├─ .aegis/                        local, never committed
 │  ├─ cache/                      import cache and index; safe to delete at any time
 │  ├─ editor/                     per-user editor state (imgui.ini, cameras; see editor.md)
-│  └─ saved/                      what development runs write: save games, logs, screenshots
+│  └─ saved/                      what development runs write: save games, player data, logs, screenshots
 ├─ build/                         CMake build trees and exports (build/export/<preset>/<Name>/)
 ├─ .gitignore                     /.aegis/  /build/  /CMakeUserPresets.json
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
@@ -73,6 +73,7 @@ my_game/
   | What           | Windows                            | Linux (default)                                                      |
   | -------------- | ---------------------------------- | -------------------------------------------------------------------- |
   | save games     | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
+  | player data    | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
   | log            | `%LOCALAPPDATA%\<game>\logs\`      | `$XDG_STATE_HOME/<game>/logs/` (`~/.local/state/<game>/logs/`)       |
   | pipeline cache | `%LOCALAPPDATA%\<game>\pipelines\` | `$XDG_CACHE_HOME/<game>/pipelines/` (`~/.cache/<game>/pipelines/`)   |
 
@@ -467,6 +468,35 @@ save games live and how a game asks for one is the engine's (#719).
 - **Strict like a scene file:** a type the game no longer registers fails the load; a missing asset
   falls back with a warning. A restore into a world with entities fails (`NotEmpty`), and a failed
   restore leaves nothing behind.
+
+## Player data files
+
+```json
+{
+  "type": "PlayerData",
+  "id": "0000000000000000",
+  "version": 1,
+  "types": { "Progress": 2 },
+  "fields": {
+    "level": 3,
+    "bestSeconds": 41.5
+  }
+}
+```
+
+What a game keeps between its runs (a best time, the player's settings): one file per type registered
+with `scripting::registerPlayerData`, `<type>.json` beside the save games. `serialize::writePlayerData`
+and `readPlayerData` turn one object into this file and back; the engine reads the files when a run or
+a play in the editor starts and writes one when a script asks (`ScriptContext::savePlayerData`).
+- **Written like a component in a save game,** state fields included, with its own type and layout
+  version (`playerDataVersion`) and the one type in the types table. The ID is zero.
+- **Lenient, so a player keeps their file across versions of the game:** a field the file lacks keeps
+  its default, and one the type doesn't have is skipped with a warning. An older version of the type
+  goes through its migrations, and a type without a file under its name tries its earlier names. A
+  newer version of the type fails, since its fields may mean something else: raise the version only
+  when a field's meaning changes, not to add one.
+- **A file that doesn't read** gives the defaults, with a warning naming the file and line. It stays
+  until the next save replaces it.
 
 ## Values
 

@@ -52,7 +52,7 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script, --flow's scene changes
+        aegis-scripting # --spawn's script, --flow's scene changes and player data
         aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
         aegis-test-default-font # --canvas draws text in the default font
         aegis-ui # --canvas's draw list

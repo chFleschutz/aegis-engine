@@ -88,9 +88,10 @@ struct AppDesc
     /// @brief The engine content folder the asset store reads; empty for paths::content(). Only the cook sets it
     ///        (cookMain's --content): the editor's fonts come from paths::content() whatever it says.
     std::filesystem::path engineContent;
-    /// @brief Where save games go: a shipped game's launcher puts them in `paths::userData(game)/saves`.
-    ///        Empty: `paths::saved(project)`, as development runs write, except in a Shipping build, which then
-    ///        saves nowhere (Engine::saveGame fails).
+    /// @brief Where save games and player data go (`<slot>.save`, `<type>.json`): a shipped game's launcher puts them in
+    ///        `paths::userData(game)/saves`. Empty: `paths::saved(project)`, as development runs write, except in a
+    ///        Shipping build, which then saves nowhere (Engine::saveGame and savePlayerData fail, and player data starts
+    ///        with its defaults).
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -620,14 +621,23 @@ public:
 
     /// @brief The one store of the game's state, the registry context of every world: scene changes, loads of a save game
     ///        and destroyed worlds leave it alone, beginPlay resets it. It exists from start() on, once the game's types
-    ///        are registered.
+    ///        are registered, with its player data (scripting::registerPlayerData) read from the files.
     [[nodiscard]] auto gameState() -> scripting::GameState& override;
 
     /// @brief Brings back what a new run of the game starts from: every instance of its game state is the default again
     ///        (scripting::GameState::reset). A shell calls it before it creates the world of a new play, so that world's
-    ///        setup finds the defaults too; the runtime plays once and needs no call. After start(), before run() or at
-    ///        the safe point (Shell::onFrame).
+    ///        setup finds the defaults too; the runtime plays once and needs no call. Player data is read from its files
+    ///        again, once what scripts still asked to save is written: a change the last play didn't save is gone. After
+    ///        start(), before run() or at the safe point (Shell::onFrame).
     void beginPlay();
+
+    /// @brief Writes the player data 'type' (scripting::registerPlayerData), as it is now, to its file
+    ///        `<type's name>.json` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
+    ///        `paths::userData(game)/saves/` for a shipped game), the folder created if needed and the file replaced
+    ///        atomically: what a script's savePlayerData runs at the next safe point. After start(), on the main thread.
+    /// @return EngineErrorCode::PlayerDataFailed without a folder to save in, for a value a file can't hold, or for a file
+    ///         that can't be written, which is then as it was.
+    [[nodiscard]] auto savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>;
 
     /// @brief The scene file start() loaded; none if it loaded none.
     [[nodiscard]] auto startupScene() const -> std::optional<assets::AssetId> { return m_startupScene; }
@@ -636,6 +646,7 @@ public:
     ///        rendered. start() must have succeeded.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
+    /// @note The player data the last update's scripts asked to save is written before it returns, however the run ended.
     [[nodiscard]] auto run() -> int;
 
     /// @brief The audio every world plays through: a device when windowed, none when headless (the mix advances by
@@ -859,8 +870,8 @@ private:
     ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
-    /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame (runQuitRequests,
-    ///        runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
+    /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
+    ///        (runPlayerDataSaves, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
     ///        the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
@@ -889,10 +900,22 @@ private:
     /// @brief Adds the engine's systems and the game's (setWorldSetup) to a new or reset world.
     void setUpWorld(world::World& world);
     /// @brief Empties 'world' and sets it up again, ready for a scene's entities. It has no scene file then, and what
-    ///        its scripts asked for, in their onDestroy too, is forgotten.
+    ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
+    ///        written, without an answer.
     void resetWorld(world::World& world);
-    /// @brief The file of the save slot 'slot' (checked) in the project's saved folder.
+    /// @brief The folder save games and player data go to: AppDesc::saveFolder, else the project's saved folder; none in
+    ///        a Shipping build whose launcher found no user data folder.
+    [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;
+    /// @brief The file of the save slot 'slot' (checked) in saveFolder().
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
+    /// @brief Fills the game state's player data from its files, resolving the assets it references. A type without a file
+    ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
+    ///        that file stays until the next save replaces it.
+    void readPlayerData();
+    /// @brief Writes the player data the worlds' scripts asked for (ScriptContext::savePlayerData), each answered with a
+    ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
+    ///        ends or changes its scene gets no answer.
+    void runPlayerDataSaves();
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
@@ -933,6 +956,7 @@ private:
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
     scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
+    scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
     std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems

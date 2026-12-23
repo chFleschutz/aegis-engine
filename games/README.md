@@ -39,7 +39,7 @@ it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside 
 `<Name>-pak` brings up to date with `<Name>-Cook` before every build of `<Name>`, and links no importer
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
 `--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
-console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
+console on Windows: it keeps its save games, player data, log and pipeline cache in the user's folders instead
 (`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
 `AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Cook` links the
 importers and finds the project, but has no configured engine content, so the target passes
@@ -63,7 +63,7 @@ is single-config only: a multi-config generator offers Debug, Development and Re
 
 Every other build runs the game as it ships on request, with its asserts and validation:
 `<Name> --pak <file>` runs on a pak `<Name>-Cook <file>` wrote instead of the project
-(`--project` and `--dump-asset` are refused beside it), saving games into `saved/` beside the pak and
+(`--project` and `--dump-asset` are refused beside it), saving games and player data into `saved/` beside the pak and
 keeping the build tree's pipeline cache. With tests on, `ctest -L game` does that for each game:
 `game-<name>-cook` cooks `<build>/paks/<Name>.pak` and `game-<name>-pak` renders from it
 (`tests/README.md`).
@@ -140,7 +140,7 @@ game needs no libstdc++ or libgcc_s, since the image has both; the build's `NEED
 `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
 Nothing else installs: the subprojects under `external/` have their install rules turned off, and
 installing another build type installs nothing, with or without `--component`. A shipped game
-writes nothing beside itself: its save games, log and pipeline cache go to the user's folders
+writes nothing beside itself: its save games, player data, log and pipeline cache go to the user's folders
 (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`, "Project layout").
 There is no archive or installer yet (no CPack).
 
