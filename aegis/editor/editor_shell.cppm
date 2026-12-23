@@ -70,6 +70,8 @@ public:
     auto onStartup(Engine& engine, ShellReply& first) -> std::expected<void, EngineError> override;
     /// @brief The editor's UI and edits; the main world updates in edit mode (no script runs). Replies last (reply).
     void onFrame(FrameContext& frame) override;
+    /// @brief A quit from the play world stops play; the editor stays open.
+    void onQuitRequested(FrameContext& frame, world::World& world) override;
     /// @brief On the editor's one view: the viewport's shapes in the world (Viewport::drawShapes), one DebugLinePass,
     ///        then the Renderer panel's texture preview (TexturePreview::declare), so it shows the texture as the view's
     ///        passes leave it.
@@ -197,7 +199,8 @@ private:
     void drawSceneName(FrameContext& frame);
     /// @brief Runs the action 'id' if it can run now; a deferred one once the panels have drawn (ActionRegistry::run).
     void runAction(std::string_view id, FrameContext& frame);
-    /// @brief Creates the play world. Not while the panels draw: play.toggle is deferred.
+    /// @brief Creates the play world, whose scene file is the open document's (scripting::ScriptContext::scene). Not
+    ///        while the panels draw: play.toggle is deferred.
     void startPlay(FrameContext& frame);
     /// @brief Destroys the play world. Not while the panels draw: play.toggle is deferred.
     void stopPlay(FrameContext& frame);

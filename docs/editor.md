@@ -153,6 +153,9 @@ public:
     // those that opt in (System::runsInEdit), R8. frame.render(world) picks the one that renders. The shell
     // sets the rest of frame.reply here too.
     virtual void onFrame(FrameContext& frame) = 0;
+    // At the safe point before onFrame, for each world whose scripts asked to end the game: ends the run by default,
+    // stops play in the editor.
+    virtual void onQuitRequested(FrameContext& frame, world::World& world);
     // The window's close request, outside the frame: false keeps the window open (E5, unsaved changes).
     virtual auto canClose() -> bool;
     // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays):
@@ -181,6 +184,8 @@ unless the shell renders another.
                 was built for): rebuilt when the names or the revision changed, once for both, else resized when
                 an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
+                what the worlds' scripts asked for last frame: quits (shell.onQuitRequested), then scene changes,
+                then save game loads
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
@@ -212,6 +217,9 @@ unless the shell renders another.
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
   frame. Instances come back through their holders' `SceneInstance`, as they do when a file loads.
+- **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
+  last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
+  and the open document stay as they are. A script's `quit()` stops play.
 - **Identity across play:** a world's root scene keeps its local IDs ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), so the play world's
   entities have the edit world's `StableId`s. Selection survives Play and Stop unchanged.
 - **Edits during play** go to the play world and are lost on Stop, as in Unity. They don't enter the

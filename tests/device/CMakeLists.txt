@@ -12,6 +12,7 @@ target_sources(
         checks/controls.cpp
         checks/debug_lines.cpp
         checks/depth_pyramid.cpp
+        checks/game_flow.cpp
         checks/gameplay.cpp
         checks/graph.cpp
         checks/hot_reload.cpp
@@ -51,7 +52,7 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script
+        aegis-scripting # --spawn's script, --flow's scene changes
         aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
         aegis-test-default-font # --canvas draws text in the default font
         aegis-ui # --canvas's draw list

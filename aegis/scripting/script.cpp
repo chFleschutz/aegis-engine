@@ -79,6 +79,37 @@ auto ScriptContext::loadGame(std::string_view slot) const -> void
     saves->requestLoad(*owner, std::string{ slot });
 }
 
+auto ScriptContext::loadScene(assets::AssetId scene) const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* changes = m_registry.context<SceneChanges>();
+    if (!owner || !changes)
+    {
+        log::warn("Cannot load scene {}: the world cannot change its scene", scene);
+        return;
+    }
+    changes->requestScene(*owner, scene);
+}
+
+auto ScriptContext::scene() const -> std::optional<assets::AssetId>
+{
+    const auto* owner = m_registry.context<world::World>();
+    const auto* changes = m_registry.context<SceneChanges>();
+    return owner && changes ? changes->scene(*owner) : std::nullopt;
+}
+
+auto ScriptContext::quit() const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* changes = m_registry.context<SceneChanges>();
+    if (!owner || !changes)
+    {
+        log::warn("Cannot quit: the world cannot end the game");
+        return;
+    }
+    changes->requestQuit(*owner);
+}
+
 auto ScriptContext::setTimeScale(float scale) const -> void
 {
     auto* owner = m_registry.context<world::World>();
