@@ -57,6 +57,20 @@ using namespace detail;
 constexpr std::string_view sceneType{ "Scene" };
 constexpr std::string_view subtreesType{ "Subtrees" };
 
+// What a type of 'category' is, for the error of a key that needs another category
+constexpr auto describeCategory(reflect::TypeCategory category) -> std::string_view
+{
+    switch (category)
+    {
+    case reflect::TypeCategory::Component: return "a component";
+    case reflect::TypeCategory::Script: return "a script";
+    case reflect::TypeCategory::Settings: return "settings";
+    case reflect::TypeCategory::Control: return "a UI control";
+    case reflect::TypeCategory::GameState: return "game state";
+    }
+    return "unknown";
+}
+
 // The type a component or script key names, with the version the header gives it.
 auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions,
     const Node& entry, reflect::TypeCategory category) -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>
@@ -66,9 +80,12 @@ auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& version
         return makeError(ErrorCode::UnknownType, std::format("no type named '{}' is registered", entry.key), entry.line);
     if (type->category != category)
     {
-        const bool script = type->category == reflect::TypeCategory::Script;
-        return makeError(ErrorCode::InvalidData,
-            std::format("'{}' is a {}; list it under \"{}\"", entry.key, script ? "script" : "component", script ? "scripts" : "components"), entry.line);
+        auto message = std::format("'{}' is {}, not {}", entry.key, describeCategory(type->category), describeCategory(category));
+        if (type->category == reflect::TypeCategory::Component)
+            message += "; list it under \"components\"";
+        else if (type->category == reflect::TypeCategory::Script)
+            message += "; list it under \"scripts\"";
+        return makeError(ErrorCode::InvalidData, std::move(message), entry.line);
     }
     auto version = versions.find(type);
     if (version == versions.end())

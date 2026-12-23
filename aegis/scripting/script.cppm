@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 export module aegis.scripting:script;
 
 import std;
@@ -5,6 +9,7 @@ import aegis.assets.data;
 import aegis.platform;
 import aegis.reflect;
 import aegis.world;
+import :game_state;
 
 export namespace aegis::scripting
 {
@@ -24,8 +29,8 @@ public:
 };
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
-///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, changing the
-///        scene and ending the game
+///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state,
+///        changing the scene and ending the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -142,6 +147,20 @@ public:
     ///        play. A scene change asked for in the same frame is refused.
     /// @note Does nothing, with a warning, in a world without SceneChanges in its registry's context.
     auto quit() const -> void;
+
+    /// @brief The game's one instance of T (registerGameState), which every world shares and a scene change leaves alone:
+    ///        read and write it directly. T must be registered as game state, and the world needs a GameState in its
+    ///        registry's context (the engine's worlds have it).
+    /// @note Ask for it again where it is used instead of keeping the reference: GameState::reset replaces the instance.
+    template<typename T>
+    [[nodiscard]] auto gameState() const -> T&
+    {
+        auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot get game state: The world has no GameState");
+        auto* state = store->get<T>();
+        assert(state && "Cannot get game state: The type is not registered with registerGameState");
+        return *state;
+    }
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>
@@ -261,7 +280,7 @@ template<class T>
 
 /// @brief Attaches a new script, created by its registered name, to the entity
 /// @return The script (owned by the entity's Scripts component), or an error if the name is not
-///         registered (UnknownType), is a component (WrongCategory) or cannot be created
+///         registered (UnknownType), is no script (WrongCategory) or cannot be created
 /// @note onCreate runs when the ScriptSystem next updates (or at World::begin), not here
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)
     -> std::expected<Script*, reflect::Error>;

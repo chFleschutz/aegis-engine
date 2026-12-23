@@ -683,6 +683,30 @@ TEST_SUITE("serialize::scene errors")
         }
     }
 
+    TEST_CASE("says what a type is that is no component or script")
+    {
+        // A game's state, kept outside its worlds
+        struct RunState
+        {
+            float seconds{ 0.0f };
+        };
+
+        TypeRegistry types;
+        registerTypes(types);
+        REQUIRE(aegis::scripting::registerGameState<RunState>(types, "RunState"));
+        constexpr std::string_view versions{ R"("Health": 1, "RunState": 1, "Transform": 1)" };
+        const auto message = [&](std::string_view keys) {
+            const auto scene = parse(sceneText(entityText("0000000000000001", keys), versions), types);
+            REQUIRE_FALSE(scene.has_value());
+            CHECK(scene.error().code == ErrorCode::InvalidData);
+            CHECK(scene.error().line == 7);
+            return scene.error().message;
+        };
+        CHECK(message(R"(, "components": { "RunState": {} })") == "'RunState' is game state, not a component");
+        CHECK(message(R"(, "scripts": [{ "RunState": {} }])") == "'RunState' is game state, not a script");
+        CHECK(message(R"(, "scripts": [{ "Health": {} }])") == "'Health' is a component, not a script; list it under \"components\"");
+    }
+
     TEST_CASE("names the line in the description")
     {
         TypeRegistry types;

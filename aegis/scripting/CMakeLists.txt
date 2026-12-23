@@ -16,12 +16,14 @@ target_sources(
             BASE_DIRS "${AEGIS_MODULE_ROOT}"
             FILES
                 scripting.cppm
+                game_state.cppm
                 save_games.cppm
                 scene_changes.cppm
                 script.cppm
                 script_system.cppm
                 movement/kinematic_movement_controller.cppm
     PRIVATE
+        game_state.cpp
         save_games.cpp
         scene_changes.cpp
         script.cpp
