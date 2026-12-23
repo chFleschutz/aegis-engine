@@ -35,7 +35,7 @@ TEST_SUITE("world::registerComponents")
     {
         TypeRegistry types;
         REQUIRE(aegis::world::registerComponents(types).has_value());
-        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "Sky", "HeightFog" })
+        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "Billboard", "Sky", "HeightFog" })
         {
             CAPTURE(name);
             const auto* info = types.find(name);
@@ -106,6 +106,11 @@ TEST_SUITE("world::registerComponents")
         CHECK(renderer->findField("material")->assetType == "Material");
         CHECK(renderer->findField("mesh")->sourceType == "StaticMesh");
         CHECK(types.find<aegis::Sky>()->findField("environment")->assetType == "Environment");
+        const auto* billboard = types.find<aegis::Billboard>();
+        CHECK(billboard->findField("texture")->assetType == "Texture");
+        CHECK(billboard->findField("color")->meta.widget == FieldWidget::Color);
+        CHECK(billboard->findField("facing")->enumEntries.size() == 2);
+        CHECK(billboard->findField("blend")->enumEntries.size() == 3);
     }
 
     TEST_CASE("leaves a game's component optional unless its builder marks it required")

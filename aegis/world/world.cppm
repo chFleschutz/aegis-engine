@@ -13,7 +13,7 @@ module;
 //   :entity            Entity and the EnTT names the world exports.
 //   :events            Events, a world's double-buffered event queues.
 //   :components        The core components: Name, StableId, Transform, the hierarchy, Camera, the lights and fog.
-//   :render_components MeshRenderer, Sky and PostProcess, which name assets, and PostProcessVolume.
+//   :render_components MeshRenderer, Billboard, Sky and PostProcess, which name assets, and PostProcessVolume.
 //   :registry          Registry: the entities' storage, the hierarchy and the StableId lookup.
 //   :system            System, Phase and UpdateMode.
 //   :time              FixedStep, the accumulator of the fixed steps, and Time, a world's time.

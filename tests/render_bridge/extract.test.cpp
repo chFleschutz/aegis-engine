@@ -44,6 +44,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.ambientLight.has_value());
         CHECK_FALSE(scene.directionalLight.has_value());
         CHECK(scene.pointLights.empty());
+        CHECK(scene.sprites.empty());
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
@@ -265,6 +266,76 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(spot.direction.y == doctest::Approx(expected.y));
         CHECK(spot.direction.z == doctest::Approx(expected.z));
         CHECK(scene.pointLights.empty());
+    }
+
+    TEST_CASE("draws a billboard without a texture as a plain sprite facing the camera, sized by its scale")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto billboard = registry.create("Flash");
+        registry.add<aegis::Billboard>(billboard, aegis::Billboard{
+                                                      .color = { 1.0f, 0.5f, 0.25f, 0.75f },
+                                                      .intensity = 6.0f,
+                                                      .size = { 0.5f, 2.0f },
+                                                      .blend = aegis::SpriteBlend::Additive,
+                                                  });
+        registry.get<aegis::GlobalTransform>(billboard).matrix = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, math::Quat::identity(), math::Float3{ 2.0f, 4.0f, 8.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(equal(sprite.position, math::Float3{ 1.0f, 2.0f, 3.0f }));
+        CHECK(equal(sprite.axis, math::Float3{ 0.0f }));
+        CHECK(sprite.size == math::Float2{ 1.0f, 16.0f }); // The right and up axes' lengths
+        CHECK(equal(sprite.color, math::Float4{ 6.0f, 3.0f, 1.5f, 0.75f }));
+        CHECK(equal(sprite.uvRect, math::Float4{ 0.0f, 0.0f, 1.0f, 1.0f }));
+        CHECK_FALSE(sprite.texture.has_value());
+        CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Additive);
+    }
+
+    TEST_CASE("runs an axis-facing billboard along its entity's forward axis, stretched by that axis' scale")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto beam = registry.create("Beam");
+        registry.add<aegis::Billboard>(beam, aegis::Billboard{ .size = { 0.5f, 2.0f }, .facing = aegis::BillboardFacing::Axis });
+        const auto rotation = math::Quat::fromEuler(math::Float3{ 0.3f, 0.0f, 1.2f });
+        registry.get<aegis::GlobalTransform>(beam).matrix = math::transformMatrix(math::Float3{}, rotation, math::Float3{ 2.0f, 4.0f, 8.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(math::length(sprite.axis - math::forward(rotation)) < 1e-5f);
+        CHECK(sprite.size.x == doctest::Approx(1.0f));
+        CHECK(sprite.size.y == doctest::Approx(8.0f));
+        CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Alpha);
+    }
+
+    TEST_CASE("counts a billboard's intensity below 0 as 0")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        world.registry().add<aegis::Billboard>(world.registry().create("Dark"), aegis::Billboard{ .intensity = -2.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        CHECK(equal(scene.sprites[0].color, math::Float4{ 0.0f, 0.0f, 0.0f, 1.0f }));
+    }
+
+    TEST_CASE("leaves out a billboard whose texture has not loaded yet")
+    {
+        using aegis::assets::AssetId;
+        using aegis::assets::Texture;
+        using TextureRef = aegis::assets::AssetRef<Texture>;
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        registry.add<aegis::Billboard>(registry.create("Unresolved"), aegis::Billboard{ .texture = TextureRef{ AssetId{ 0x5359 } } });
+        registry.add<aegis::Billboard>(registry.create("Pending"), aegis::Billboard{ .texture = TextureRef{ AssetId{ 0x535a }, std::make_shared<aegis::assets::AssetSlot<Texture>>() } });
+
+        CHECK(aegis::extractFrameScene(world, instances, 0.0f).sprites.empty());
     }
 
     TEST_CASE("takes the first height fog with its height from its entity's Z")

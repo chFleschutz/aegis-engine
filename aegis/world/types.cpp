@@ -157,6 +157,20 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<Billboard>(types, "Billboard");
+        if (builder)
+        {
+            builder->category("Rendering")
+                .field("texture", &Billboard::texture, { .tooltip = "None: a plain quad of the color" })
+                .field("color", &Billboard::color, { .widget = FieldWidget::Color, .tooltip = "Multiplies the texture; its alpha is the opacity" })
+                .field("intensity", &Billboard::intensity, { .min = 0.0, .step = 0.1, .tooltip = "Multiplies the color: above 1 it can bloom" })
+                .field("size", &Billboard::size, { .min = 0.0, .step = 0.01, .unit = "m", .tooltip = "Width and height, times the entity's scale" })
+                .field("facing", &Billboard::facing, { .tooltip = "Camera: upright on screen. Axis: a beam along the entity's forward axis, turned about it towards the camera" })
+                .field("blend", &Billboard::blend, { .tooltip = "Alpha: covers by its alpha. Additive: adds its color, a glow. Premultiplied: its color already holds its alpha" });
+        }
+        check(builder);
+    }
+    {
         auto builder = registerSingleton<Sky>(types, "Sky");
         if (builder)
             builder->category("Rendering").field("environment", &Sky::environment);

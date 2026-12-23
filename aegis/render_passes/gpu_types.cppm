@@ -527,6 +527,27 @@ struct PointLightConstants
     rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
 };
 
+/// @brief sprite.slang's Sprite: one entry of "Sprites".
+struct SpriteData
+{
+    math::Float3 position;
+    math::Float3 axis; // Zero: facing the camera
+    math::Float2 size;
+    math::Float4 color;
+    math::Float4 uvRect;            // Offset, scale
+    rhi::TextureDescriptor texture; // Read only when 'textured' is not 0
+    std::uint32_t textured;
+    SpriteBlend blend;
+};
+
+/// @brief sprite.slang
+struct SpriteConstants
+{
+    rhi::DeviceAddress sprites; // SpriteData
+    rhi::DeviceAddress camera;
+    rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
+};
+
 /// @brief bloom/threshold.slang
 struct BloomThresholdConstants
 {

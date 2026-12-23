@@ -481,6 +481,27 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(PointLightConstants) == 56);
     }
 
+    TEST_CASE("SpriteData and SpriteConstants match sprite.slang")
+    {
+        CHECK(offsetof(SpriteData, position) == 0);
+        CHECK(offsetof(SpriteData, axis) == 12);
+        CHECK(offsetof(SpriteData, size) == 24);
+        CHECK(offsetof(SpriteData, color) == 32);
+        CHECK(offsetof(SpriteData, uvRect) == 48);
+        CHECK(offsetof(SpriteData, texture) == 64);
+        CHECK(offsetof(SpriteData, textured) == 72);
+        CHECK(offsetof(SpriteData, blend) == 76);
+        CHECK(sizeof(SpriteData) == 80);
+        CHECK(std::to_underlying(SpriteBlend::Alpha) == 0);         // BLEND_ALPHA
+        CHECK(std::to_underlying(SpriteBlend::Additive) == 1);      // BLEND_ADDITIVE
+        CHECK(std::to_underlying(SpriteBlend::Premultiplied) == 2); // BLEND_PREMULTIPLIED
+
+        CHECK(offsetof(SpriteConstants, sprites) == 0);
+        CHECK(offsetof(SpriteConstants, camera) == 8);
+        CHECK(offsetof(SpriteConstants, lighting) == 16);
+        CHECK(sizeof(SpriteConstants) == 24);
+    }
+
     TEST_CASE("the bloom constants match bloom/*.slang")
     {
         CHECK(offsetof(BloomThresholdConstants, input) == 0);
@@ -539,6 +560,7 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(sizeof(ExposureHistogramConstants) <= limit);
         CHECK(sizeof(ExposureAverageConstants) <= limit);
         CHECK(sizeof(PointLightConstants) <= limit);
+        CHECK(sizeof(SpriteConstants) <= limit);
         CHECK(sizeof(BloomThresholdConstants) <= limit);
         CHECK(sizeof(BloomDownsampleConstants) <= limit);
         CHECK(sizeof(BloomUpsampleConstants) <= limit);

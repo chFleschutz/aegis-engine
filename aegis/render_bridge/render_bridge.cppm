@@ -103,7 +103,8 @@ private:
 
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, with its settings
-///        resolved (resolvePostProcess), the ambient and directional light, every point light, the environment of the first
+///        resolved (resolvePostProcess), the ambient and directional light, every point light, a sprite for each aegis::Billboard with a
+///        GlobalTransform whose texture is not still loading, the environment of the first
 ///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending), the
 ///        first aegis::HeightFog with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
 ///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.

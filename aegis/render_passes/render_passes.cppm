@@ -29,6 +29,7 @@ export import :scene_update_pass;
 export import :screen_passes;
 export import :shader;
 export import :skinning_pass;
+export import :sprite_render_system;
 export import :static_mesh_render_system;
 export import :texture_inspect;
 export import :ui_pass;
