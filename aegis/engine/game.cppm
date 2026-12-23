@@ -51,7 +51,8 @@ struct EngineError
 [[nodiscard]] auto describe(const EngineError& error) -> std::string;
 
 /// @brief What a game sees of the engine (the glossary's Game context): the engine passes itself as one to the game's
-///        onStartup and setupWorld (GameModule, Engine::start). It grows only when a game needs more.
+///        onStartup and setupWorld (GameModule, Engine::start). It grows only when a game needs more. Scripts get
+///        none: they change scenes and quit through their ScriptContext (loadScene, scene, quit).
 /// @note A game that wants its own passes imports aegis.engine in one file and, from onStartup, casts its context to
 ///       the Engine it is (`static_cast<Engine&>(context)`) to reach the render API (Engine::setGraphBuild).
 class GameContext

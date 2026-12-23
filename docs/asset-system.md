@@ -707,9 +707,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     load's upload waits for start on the workers past the limit. `waitForAssets()` runs `update()` until no request
     is in flight, queued ones included. `Engine::loadScene` returns once the entities exist (#597), so a window draws
     while the assets arrive; a headless run (the launcher's, `aegis-test`) waits for its startup scene in
-    `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action after loading, through
-    `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the pending instances'
-    entities), so its frames and screenshots see every asset and entity.
+    `Engine::start` (`AppDesc::waitForStartupAssets`) and for each scene a script changes to, and the editor's open
+    action after loading, through `Engine::waitForAssets()`, which also does the safe point's work (the static sets,
+    the pending instances' entities), so its frames and screenshots see every asset and entity.
   - *What stays synchronous:* scene files, material templates (engine content), UI documents and themes (parsing them
     is cheap; a theme requests its fonts, which render their glyphs on a worker), a game's type whose loader has no
     `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the

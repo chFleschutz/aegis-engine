@@ -24,7 +24,8 @@ public:
 };
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
-///        scale, spawning and destroying entities, finding them by ID, and the world's events
+///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, changing the
+///        scene and ending the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -111,6 +112,36 @@ public:
     ///       that cannot load (no World or no SaveGames in the registry's context), is answered with a
     ///       SaveGameFinished that failed in the next update.
     auto loadGame(std::string_view slot) const -> void;
+
+    /// @brief Replaces the world's entities with the scene file (or model file) 'scene' at the frame's next safe point,
+    ///        never during an update: every entity and script goes, this one included. The world then gets a
+    ///        SceneChangeFinished, after a change in the new scene. An ID the project has no scene under leaves the
+    ///        world as it is, and a file that doesn't load leaves it empty, both with a SceneChangeFinished that
+    ///        failed. The time scale goes back to 1; the cursor mode stays, and the world's elapsed time and steps run
+    ///        on, so a script that waits counts from its own start.
+    ///
+    ///        To start the scene again: `if (const auto scene = context.scene()) context.loadScene(*scene);`
+    /// @note A later loadScene for the same world before the safe point replaces this one. The old scene's queued saves
+    ///       and its loadGame are dropped without an answer, and so is what a script asks for in its onDestroy while the
+    ///       world is emptied. In the editor the file is read as last saved, without the open document's unsaved edits.
+    ///       Does nothing, with a warning, in a world without SceneChanges in its registry's context.
+    auto loadScene(assets::AssetId scene) const -> void;
+
+    /// @brief loadScene() with the ID of an asset reference: a script's AssetRef field
+    template<typename T>
+    auto loadScene(const assets::AssetRef<T>& scene) const -> void
+    {
+        loadScene(scene.id());
+    }
+
+    /// @brief The scene file the world was last loaded from; none for a world built from a description, one a save
+    ///        game was loaded into (it doesn't record its scene) and an editor document never saved
+    [[nodiscard]] auto scene() const -> std::optional<assets::AssetId>;
+
+    /// @brief Asks to end the game at the frame's next safe point: the runtime exits after that frame, the editor stops
+    ///        play. A scene change asked for in the same frame is refused.
+    /// @note Does nothing, with a warning, in a world without SceneChanges in its registry's context.
+    auto quit() const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>

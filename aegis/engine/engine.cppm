@@ -60,7 +60,8 @@ struct AppDesc
     ///        so the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
     ///        headless game run, a smoke test or a reference image, renders the same frames every time. Each frame then
     ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
-    ///        so a material changed or an instance added mid-run draws from the next frame. Off, the frames draw while
+    ///        so a material changed or an instance added mid-run draws from the next frame, and a scene change a script
+    ///        asked for (scripting::ScriptContext::loadScene) waits for the new scene's assets. Off, the frames draw while
     ///        the assets arrive and their pipelines are created on jobs (aegis-test's --late-ready and
     ///        --reset-during-load need them late).
     bool waitForStartupAssets{ false };
@@ -470,6 +471,11 @@ public:
     /// @brief The safe point, once per frame: build the UI, apply edits, update the worlds that should (Play runs the
     ///        game, Edit only the systems that opt in) and reply what the frame does (FrameContext::reply).
     virtual void onFrame(FrameContext& frame) = 0;
+    /// @brief Called at the safe point, before onFrame, for each world whose scripts asked to end the game
+    ///        (scripting::ScriptContext::quit), before the scene changes and save game loads the worlds' scripts asked
+    ///        for run. 'frame' is the one onFrame then gets. The default ends the run after this frame (Engine::quit);
+    ///        the editor stops play.
+    virtual void onQuitRequested(FrameContext& frame, world::World& world);
     /// @brief Asked when the user closes the window: false keeps it open, e.g. to ask about unsaved changes first and
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
@@ -667,6 +673,11 @@ public:
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
+    /// @brief The same for 'world', any of the engine's: what a scene change a script asked for runs. The world's scene
+    ///        (scripting::SceneChanges::scene) is then 'scene', or none if it does not load; the saves and the load its
+    ///        old scripts had asked for are forgotten. Before run() or at the frame's safe point (Shell::onFrame).
+    [[nodiscard]] auto loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>;
+
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
     ///        (serialize::snapshot) in `<slot>.save` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
     ///        `paths::userData(game)/saves/` for a shipped game), the folder created if
@@ -681,7 +692,8 @@ public:
     ///        systems, restores the save game (serialize::restore) and releases the assets nothing holds any more
     ///        (AssetLibrary::collect). The assets it names load in the background, as after loadScene. The saves its
     ///        scripts had queued, which the reset throws away, are answered as dropped
-    ///        (scripting::SaveGames::dropQueuedSaves). Before run() or at the frame's safe point (Shell::onFrame).
+    ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
+    ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
     ///         registered types: the world is then as it was. A restore that fails after the world was emptied leaves
     ///         it empty.
@@ -835,8 +847,9 @@ private:
     ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
-    /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and reply (m_reply, from the
-    ///        defaults), and ends the frame.
+    /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame (runQuitRequests,
+    ///        runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
+    ///        the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
     [[nodiscard]] auto inputState() const -> const platform::InputState&;
@@ -863,10 +876,19 @@ private:
     void resetClocks(core::FrameClock::Clock::time_point now);
     /// @brief Adds the engine's systems and the game's (setWorldSetup) to a new or reset world.
     void setUpWorld(world::World& world);
-    /// @brief Empties the main world and sets it up again, ready for a scene's entities.
-    void resetWorld();
+    /// @brief Empties 'world' and sets it up again, ready for a scene's entities. It has no scene file then, and what
+    ///        its scripts asked for, in their onDestroy too, is forgotten.
+    void resetWorld(world::World& world);
     /// @brief The file of the save slot 'slot' (checked) in the project's saved folder.
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
+    /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
+    ///        (Shell::onQuitRequested), at the safe point.
+    /// @return Those worlds, only to compare with: the shell may have destroyed them.
+    auto runQuitRequests(FrameContext& frame) -> std::vector<world::World*>;
+    /// @brief Runs the scene changes the worlds' scripts asked for (ScriptContext::loadScene), at the safe point, each
+    ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
+    ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
+    void runSceneRequests(std::span<world::World* const> quitting);
     /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
     ///        with a SaveGameFinished in its world.
     void runLoadRequests();
@@ -898,6 +920,7 @@ private:
     reflect::TypeRegistry m_types;
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
+    scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
