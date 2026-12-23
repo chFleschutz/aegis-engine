@@ -76,6 +76,31 @@ struct Stage
     std::string name{ "Start" };
 };
 
+// Game state whose time limit means something in one mode only, which setting it switches to
+enum class Mode
+{
+    Endless,
+    Timed,
+};
+
+struct Rules
+{
+    Mode mode{ Mode::Endless };
+    float timeLimit{ 30.0f };
+};
+}
+
+template<>
+struct aegis::reflect::EnumNames<Mode>
+{
+    static constexpr auto values = std::to_array<std::pair<std::string_view, Mode>>({
+        { "Endless", Mode::Endless },
+        { "Timed", Mode::Timed },
+    });
+};
+
+namespace
+{
 // A game's player data
 struct Record
 {
@@ -397,6 +422,32 @@ TEST_SUITE("serialize::save games")
         CHECK(state.get<RunState>()->seconds == -1.0f);
         CHECK(state.get<RunState>()->lives == 3);
         CHECK(state.get<Stage>()->name == "Tower");
+    }
+
+    TEST_CASE("a restored game state is in its saved mode, whatever the setters of the other mode's fields do")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        auto builder = aegis::scripting::registerGameState<Rules>(types, "Rules");
+        REQUIRE(builder.has_value());
+        builder->field("mode", &Rules::mode)
+            .property("timeLimit", [](const Rules& rules) { return rules.timeLimit; }, [](Rules& rules, float limit) { rules = { .mode = Mode::Timed, .timeLimit = limit }; })
+            .activeWhen("mode", Mode::Timed);
+        REQUIRE(builder->status().has_value());
+        GameState state{ types };
+        World original;
+        original.registry().setContext<GameState>(state);
+        const std::string text = saveText(original, types);
+        CHECK_FALSE(text.contains("timeLimit"));
+
+        *state.get<Rules>() = { .mode = Mode::Timed, .timeLimit = 90.0f };
+        auto parsed = aegis::serialize::parseSaveGame(text, types);
+        REQUIRE(parsed.has_value());
+        World restored;
+        restored.registry().setContext<GameState>(state);
+        REQUIRE(aegis::serialize::restore(restored, types, *parsed).has_value());
+        CHECK(state.get<Rules>()->mode == Mode::Endless);
+        CHECK(state.get<Rules>()->timeLimit == 30.0f);
     }
 
     TEST_CASE("a restore that fails leaves the game state as it was")

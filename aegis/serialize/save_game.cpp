@@ -189,11 +189,18 @@ auto createGameState(const std::vector<SceneComponent>& gameState) -> std::expec
 // hold a pointer to it, which only GameState::reset ends.
 void copyFields(const reflect::TypeInfo& type, const void* source, void* target)
 {
-    for (const reflect::FieldInfo& field : type.fields)
+    // The inactive ones first: a setter may switch the object to the state its field belongs to, which the active ones,
+    // their controller among them, then set right
+    for (const bool active : { false, true })
     {
-        // `source` took the saved values already, so only a default can be refused here
-        if (auto set = field.setter(target, field.getter(source)); !set)
-            log::warn("The game state's '{}.{}' keeps its value: {}", type.name, field.name, reflect::describe(set.error()));
+        for (const reflect::FieldInfo& field : type.fields)
+        {
+            if (type.isActive(source, field) != active)
+                continue;
+            // `source` took the saved values already, so only a default can be refused here
+            if (auto set = field.setter(target, field.getter(source)); !set)
+                log::warn("The game state's '{}.{}' keeps its value: {}", type.name, field.name, reflect::describe(set.error()));
+        }
     }
 }
 

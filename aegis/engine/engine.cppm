@@ -749,8 +749,9 @@ public:
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
     ///        and of the game state, without the player data (serialize::snapshot), in `<slot>.save` in
     ///        AppDesc::saveFolder (`<project>/.aegis/saved/` in development, `paths::userData(game)/saves/` for a
-    ///        shipped game), the folder created if needed and the file replaced atomically. Before run(), at the frame's safe point (Shell::onFrame) or in a
-    ///        deferred command at the start of the world's update (World::defer), where a script's saveGame runs it.
+    ///        shipped game), the folder created if needed and the file replaced atomically. Before run(), at the frame's
+    ///        safe point (Shell::onFrame) or in a deferred command at the start of the world's update (World::defer),
+    ///        where a script's saveGame runs it.
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name (scripting::checkSlotName), a world the snapshot
     ///         can't take, or a file that can't be written; the slot's file is then as it was.
     [[nodiscard]] auto saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>;
@@ -761,7 +762,8 @@ public:
     ///        holds any more (AssetLibrary::collect). The game state keeps its instances, and what the save game doesn't
     ///        have of it, player data above all, stays as it is; the game's world setup still sees the one from before.
     ///        The assets the save game names load in the background, as after loadScene. The saves the world's scripts
-    ///        had queued, which the reset throws away, are answered as dropped (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
+    ///        had queued, which the reset throws away, are answered as dropped
+    ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
     ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
     ///         registered types: the world and the game state are then as they were. A restore that fails after the
