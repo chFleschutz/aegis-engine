@@ -49,10 +49,6 @@ public:
     struct Desc
     {
         std::uint32_t threads{ defaultJobThreads() }; // Worker threads, besides the thread that creates it; at least one
-        // Workers run below normal OS priority (Linux: below the nice value of the thread that creates it), so a thread
-        // with a deadline (the Engine's main thread, which records every frame) gets a core first while jobs run. On
-        // Windows a lower priority is strict: jobs then wait while normal threads, of any process, take every core.
-        bool lowerPriority{ false };
     };
 
     JobSystem() :
