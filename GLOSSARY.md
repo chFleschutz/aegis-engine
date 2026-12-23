@@ -351,6 +351,10 @@ _Avoid_: sound manager, audio device
 One of the six groups a sound plays on, `audio::Bus` (`Master`, `Effects`, `Music`, `Ambience`, `Voice`, `Ui`), each with a volume. Every other bus feeds `Master`.
 _Avoid_: mixer group, channel, sound group
 
+**Music**:
+The one track a world plays, started by `audio::playMusic` on the `Music` bus: it fades in as the track before fades out, and outlasts a scene change and the load of a save game. A save game doesn't hold it.
+_Avoid_: soundtrack, background track
+
 ### Physics
 
 **Body**:
