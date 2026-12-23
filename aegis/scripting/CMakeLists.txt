@@ -16,11 +16,22 @@ target_sources(
             BASE_DIRS "${AEGIS_MODULE_ROOT}"
             FILES
                 scripting.cppm
+                game_state.cppm
+                player_data.cppm
+                player_settings.cppm
                 save_games.cppm
+                scene_changes.cppm
                 script.cppm
                 script_system.cppm
                 movement/kinematic_movement_controller.cppm
-    PRIVATE save_games.cpp script.cpp script_system.cpp movement/kinematic_movement_controller.cpp
+    PRIVATE
+        game_state.cpp
+        player_data.cpp
+        save_games.cpp
+        scene_changes.cpp
+        script.cpp
+        script_system.cpp
+        movement/kinematic_movement_controller.cpp
 )
 
 target_include_directories(aegis-scripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)

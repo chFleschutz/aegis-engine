@@ -48,11 +48,18 @@ but don't fail, and the count is process-wide). A run is verified only if it exi
 `--frames <n>`. `--scene` / `--gpu-driven` load the test scene file
 (`scenes/tests/aegis_test.scene` in the samples; `--scene-file <path>` picks another, such as
 `scenes/sponza.scene`) and run it through the app's `aegis::Engine` (CPU- / GPU-driven geometry)
-instead of the test triangle. CTest runs the headless form (label `device`); the windowed
+instead of the test triangle. `--headless --flow` (`checks/game_flow.cpp`) plays a game's flow between two
+sample scenes, asked for as scripts ask (`scripting::SceneChanges`): a case is a function of its shell
+that adds steps, one per frame, and game state is checked across them. Player data is checked in new
+engines too, and so are the player's settings; their files are in a folder of their own,
+`.aegis/saved/aegis-test-flow/` in the samples, removed before and after. CTest runs the headless form (label `device`); the windowed
 form is the only check of surface, swapchain and present, so run it when those change. The commands
 above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
 `build/linux-clang-debug/tests/device/aegis-test`. The windowed run also checks `platform::Input`
-with synthetic key, character and mouse messages, on Windows only (other platforms skip that check).
+with synthetic key, character and mouse messages, on Windows only (other platforms skip that check). With `--frames <n>`
+(6 or more) it spends the middle third of its frames in fullscreen (`platform::Window::setMode`) and fails unless the window has the
+monitor's size there and its first size at the end. The same run asks its renderer for each present mode in turn
+(`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
 
 **Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
@@ -149,7 +156,8 @@ share the `gpu` lock and run one at a time, so they are split over four jobs tha
 - `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
   cooks its pak in the fixture `game-template-pak` needs, which renders from it),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
-  scene of 1024 lights on both paths, the gameplay scene) (`-L long -LE "golden|game"`),
+  scene of 1024 lights on both paths, the gameplay scene) and the game flow check (`--flow`)
+  (`-L long -LE "golden|game"`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
   draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),
 - `scenes-gpu-driven`: aegis-test's other GPU-driven runs, which carry `mesh-shaders`

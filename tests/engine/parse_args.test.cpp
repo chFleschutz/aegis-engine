@@ -2,6 +2,7 @@
 
 import std;
 import aegis.engine;
+import aegis.rhi;
 
 namespace
 {
@@ -79,8 +80,46 @@ TEST_SUITE("engine::parseArgs")
         CHECK(parse({})->frameTimes.empty());
     }
 
+    TEST_CASE("reads the present mode, and tells that none was given")
+    {
+        using aegis::rhi::PresentMode;
+        CHECK_FALSE(parse({})->presentMode.has_value());
+        for (const auto& [name, mode] : { std::pair{ "mailbox", PresentMode::Mailbox }, std::pair{ "fifo", PresentMode::Fifo }, std::pair{ "immediate", PresentMode::Immediate } })
+        {
+            const auto desc = parse({ "--present-mode", name });
+            REQUIRE(desc.has_value());
+            CHECK(desc->presentMode == mode);
+            CHECK(desc->shellOptions.empty());
+        }
+        const auto unknown = parse({ "--present-mode", "vsync" });
+        REQUIRE_FALSE(unknown.has_value());
+        CHECK(unknown.error().code == aegis::EngineErrorCode::InvalidArguments);
+        CHECK(unknown.error().message.contains("'vsync'"));
+    }
+
+    TEST_CASE("reads the frame limit, and tells 0 from none given")
+    {
+        CHECK_FALSE(parse({})->frameLimit.has_value());
+        const auto limited = parse({ "--frame-limit", "30" });
+        REQUIRE(limited.has_value());
+        CHECK(limited->frameLimit == 30);
+        CHECK(limited->shellOptions.empty());
+        const auto none = parse({ "--frame-limit", "0" });
+        REQUIRE(none.has_value());
+        CHECK(none->frameLimit == 0);
+        for (const char* bad : { "-1", "30.5", "fast", "" })
+        {
+            const auto rejected = parse({ "--frame-limit", bad });
+            REQUIRE_FALSE(rejected.has_value());
+            CHECK(rejected.error().code == aegis::EngineErrorCode::InvalidArguments);
+        }
+        CHECK_FALSE(parse({ "--frames", "0" }).has_value()); // Only the limit takes 0
+    }
+
     TEST_CASE("rejects an engine option without its value")
     {
+        CHECK_FALSE(parse({ "--frame-limit" }).has_value());
+        CHECK_FALSE(parse({ "--present-mode" }).has_value());
         CHECK_FALSE(parse({ "--scene" }).has_value());
         CHECK_FALSE(parse({ "--frames" }).has_value());
         const auto frameTimes = parse({ "--frame-times" });

@@ -264,9 +264,10 @@ namespace aegis::serialize::detail
 // The fields `saved` (an object node of `type`, saved at version `version`) brought up to the type's current version
 // through its migrations, under their current names (aliases followed), each checked: the type has it, it is set once
 // and its value has the field's kind. A state field is accepted only `withState` (a save game), else UnknownField.
+// With `unknownField`, a field the type doesn't have is handed to it and left out (player data) instead of failing.
 // Errors carry the line of the field, or of `saved`.
-[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved, bool withState = false)
-    -> std::expected<SceneComponent, Error>;
+[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved, bool withState = false,
+    const std::function<void(const reflect::Node& field)>& unknownField = {}) -> std::expected<SceneComponent, Error>;
 
 // The fields of `component` in its type's registration order, as files write them.
 [[nodiscard]] auto orderedFields(const SceneComponent& component) -> reflect::Node;
@@ -277,6 +278,10 @@ using TypeVersions = std::map<const reflect::TypeInfo*, std::uint32_t>;
 // The entity IDs that the values of EntityRef fields are mapped to: a value it has becomes the ID it maps to, any
 // other stays as it is.
 using IdMap = std::unordered_map<std::uint64_t, std::uint64_t>;
+
+// Sets the fields of `component` on `object`, an instance of its type, in their order there. `ids` maps the values of
+// EntityRef fields, or none.
+[[nodiscard]] auto loadFields(const SceneComponent& component, void* object, const IdMap* ids = nullptr) -> std::expected<void, Error>;
 
 // The registered components that live on entities, by name.
 using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const world::ComponentStorage*>>;

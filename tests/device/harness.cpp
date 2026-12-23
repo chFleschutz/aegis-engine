@@ -65,6 +65,8 @@ auto Harness::create(const Options& options) -> std::expected<Harness, std::stri
             return std::unexpected{ result.error() };
         if (auto result = harness.verifyWindow(); !result)
             return std::unexpected{ result.error() };
+        if (auto result = harness.verifyOpensFullscreen(); !result)
+            return std::unexpected{ result.error() };
     }
 
     auto context = rhi::Context::create({
@@ -232,6 +234,18 @@ auto Harness::run() -> int
                 continue;
             }
             m_input->update(); // Drains the window's events
+            if (auto stepped = stepMode(frames); !stepped)
+            {
+                std::println("Window mode check failed: {}", stepped.error());
+                m_device->waitIdle();
+                return 1;
+            }
+            if (auto stepped = stepPresentMode(frames); !stepped)
+            {
+                std::println("Present mode check failed: {}", stepped.error());
+                m_device->waitIdle();
+                return 1;
+            }
 
             if (m_window->wasResized() || m_renderer->needsResize())
             {
@@ -270,6 +284,16 @@ auto Harness::run() -> int
     m_device->waitIdle();
 
     auto result = reportFrameTimes();
+    if (switchesMode() && !m_modeVerified)
+    {
+        std::println("Window mode check failed: the window closed before it was back from fullscreen");
+        result = 1;
+    }
+    if (switchesMode() && !m_presentModesVerified)
+    {
+        std::println("Present mode check failed: the window closed before every mode had its turn");
+        result = 1;
+    }
     if (m_renderer->offscreen())
     {
         if (auto offscreen = verifyOffscreenFrame(); !offscreen)

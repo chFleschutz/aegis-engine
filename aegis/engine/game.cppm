@@ -22,6 +22,7 @@ export import aegis.scripting;
 export import aegis.ui;
 export import aegis.world;
 
+export import :player_settings;
 export import :ui_canvas;
 
 export namespace aegis
@@ -39,6 +40,7 @@ enum class EngineErrorCode
     ProjectFailed,
     AudioFailed,
     SaveGameFailed,
+    PlayerDataFailed,
     ScreenshotFailed,
 };
 
@@ -51,7 +53,8 @@ struct EngineError
 [[nodiscard]] auto describe(const EngineError& error) -> std::string;
 
 /// @brief What a game sees of the engine (the glossary's Game context): the engine passes itself as one to the game's
-///        onStartup and setupWorld (GameModule, Engine::start). It grows only when a game needs more.
+///        onStartup and setupWorld (GameModule, Engine::start). It grows only when a game needs more. Scripts get
+///        none: they change scenes and quit through their ScriptContext (loadScene, scene, quit).
 /// @note A game that wants its own passes imports aegis.engine in one file and, from onStartup, casts its context to
 ///       the Engine it is (`static_cast<Engine&>(context)`) to reach the render API (Engine::setGraphBuild).
 class GameContext
@@ -69,6 +72,12 @@ public:
     [[nodiscard]] virtual auto assets() -> AssetLibrary& = 0;
     /// @brief The registered components and scripts, the built-in ones and the game's (GameModule::registerTypes).
     [[nodiscard]] virtual auto types() -> reflect::TypeRegistry& = 0;
+    /// @brief The game's state (scripting::registerGameState): its data that outlives its scenes, which every world
+    ///        shares. It exists once the game's types are registered, so setupWorld and onStartup can use it. A play in
+    ///        the editor starts from the defaults (Engine::beginPlay): give start values as the members' defaults, not in
+    ///        onStartup, which runs once. Player data in it (scripting::registerPlayerData) was read from its files by
+    ///        then: scripting::GameState::playerDataRead tells whether the player had one.
+    [[nodiscard]] virtual auto gameState() -> scripting::GameState& = 0;
     /// @brief The audio every world plays through.
     [[nodiscard]] virtual auto audio() -> audio::AudioEngine& = 0;
 
@@ -115,7 +124,8 @@ struct GameModule
     /// @brief The scene file the engine loads after onStartup (Engine::start), by its path in the project; empty for
     ///        none. --scene replaces it.
     std::string_view startupScene;
-    /// @brief Registers the game's components and scripts in the engine's types; null for none.
+    /// @brief Registers the game's components, scripts and game state (scripting::registerGameState) in the engine's
+    ///        types; null for none.
     auto (*registerTypes)(reflect::TypeRegistry& types) -> std::expected<void, reflect::Error>{ nullptr };
     /// @brief Adds the game's systems to each world, after the engine's; null for none.
     auto (*setupWorld)(GameContext& context, world::World& world) -> void{ nullptr };

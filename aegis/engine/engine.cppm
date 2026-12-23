@@ -18,6 +18,7 @@ import aegis.ui.render;
 namespace aegis
 {
 class CanvasFrameBuilder; // The engine's own (:canvas_frames)
+class FrameLimiter;       // The engine's own (:frame_limiter)
 struct FrameTimer;        // The engine's own (:frame_timer)
 }
 
@@ -52,6 +53,14 @@ struct AppDesc
     std::uint32_t height{ 1080 };
     /// @brief No window, input or UI: frames render to an offscreen target and the run ends by itself.
     bool headless{ false };
+    /// @brief How the window shows the frames at the start, whatever the player's settings say
+    ///        (EngineStart::playerSettings); a surface without the mode gets Fifo. None: the player's settings, or Mailbox
+    ///        where they don't apply. Headless, nothing.
+    std::optional<rhi::PresentMode> presentMode;
+    /// @brief The most frames per second a windowed run renders, 0 for no limit: run() waits at the end of a frame that
+    ///        took less than its share of the second (frameLimitWait). It is the start's, 0 too, whatever the player's
+    ///        settings say. None: the player's settings, or no limit where they don't apply. Headless, nothing.
+    std::optional<std::uint32_t> frameLimit;
     /// @brief Frames to render before run() returns; 0 runs until the window is closed (headless: 600).
     std::uint32_t frames{ 0 };
     /// @brief Headless: save the last frame here as PNG.
@@ -60,7 +69,8 @@ struct AppDesc
     ///        so the shell sees the startup scene whole and the first frame shows it: what the game's launcher sets for --headless, so a
     ///        headless game run, a smoke test or a reference image, renders the same frames every time. Each frame then
     ///        also waits for the pipelines its draw batches need (render_passes::PipelineLibrary::setWaitForCreations),
-    ///        so a material changed or an instance added mid-run draws from the next frame. Off, the frames draw while
+    ///        so a material changed or an instance added mid-run draws from the next frame, and a scene change a script
+    ///        asked for (scripting::ScriptContext::loadScene) waits for the new scene's assets. Off, the frames draw while
     ///        the assets arrive and their pipelines are created on jobs (aegis-test's --late-ready and
     ///        --reset-during-load need them late).
     bool waitForStartupAssets{ false };
@@ -87,9 +97,10 @@ struct AppDesc
     /// @brief The engine content folder the asset store reads; empty for paths::content(). Only the cook sets it
     ///        (cookMain's --content): the editor's fonts come from paths::content() whatever it says.
     std::filesystem::path engineContent;
-    /// @brief Where save games go: a shipped game's launcher puts them in `paths::userData(game)/saves`.
-    ///        Empty: `paths::saved(project)`, as development runs write, except in a Shipping build, which then
-    ///        saves nowhere (Engine::saveGame fails).
+    /// @brief Where save games and player data go (`<slot>.save`, `<type>.json`): a shipped game's launcher puts them in
+    ///        `paths::userData(game)/saves`. Empty: `paths::saved(project)`, as development runs write, except in a
+    ///        Shipping build, which then saves nowhere (Engine::saveGame and savePlayerData fail, and player data starts
+    ///        with its defaults).
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -117,7 +128,7 @@ inline constexpr int exitFailure{ 1 };
 inline constexpr int exitUsage{ 2 };
 
 /// @brief Reads --help, --headless, --frames <n>, --screenshot <png>, --frame-times <csv>, --width <n>, --height <n>,
-///        --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
+///        --present-mode <mailbox|fifo|immediate>, --frame-limit <fps>, --project <dir>, --scene <path> and --dump-asset <id>; the first argument (the program name) is skipped. Any other `--name`
 ///        goes to AppDesc::shellOptions, with the next token as its value unless that starts with "--". A headless run
 ///        without --frames stops after 600 frames, and waits for its startup assets (AppDesc::waitForStartupAssets).
 [[nodiscard]] auto parseArgs(std::span<const char* const> args) -> std::expected<AppDesc, EngineError>;
@@ -187,6 +198,32 @@ struct InputCapture
 /// @brief A frame given through Engine::feedCanvasInput as the canvases take it: at the engine's 'time', as a frame from
 ///        the platform is, whatever the frame's own.
 [[nodiscard]] auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame;
+
+/// @brief How long a frame that has taken 'elapsed' so far still waits under a limit of 'frameLimit' frames per second
+///        (AppDesc::frameLimit): the rest of its share of the second; zero without a limit (0) and after a longer frame.
+[[nodiscard]] auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) -> std::chrono::nanoseconds;
+
+/// @brief How the window shows the game: what the player's settings mean to the window, the renderer and run()'s loop.
+struct DisplaySettings
+{
+    platform::WindowMode windowMode{ platform::WindowMode::Windowed };
+    rhi::PresentMode presentMode{ rhi::PresentMode::Mailbox };
+    std::uint32_t frameLimit{ 0 };
+
+    auto operator==(const DisplaySettings&) const -> bool = default;
+};
+
+/// @brief What Engine::applyPlayerSettings applies: with vsync Fifo, without it Immediate.
+[[nodiscard]] auto displaySettings(const PlayerSettings& settings) -> DisplaySettings;
+
+/// @brief Each bus's volume (audio::AudioEngine::setBusVolume), indexed by audio::Bus: the square of its slider, which is
+///        clamped to [0, 1]. A volume scales the samples, so a slider that is one itself sounds as if most of its travel
+///        did nothing.
+[[nodiscard]] auto busVolumes(const PlayerSettings& settings) -> std::array<float, 6>;
+
+/// @brief 'display' with the present mode and the frame limit 'desc' gives, if any, in place of its own: what
+///        Engine::start applies, so --present-mode and --frame-limit win over the player's file.
+[[nodiscard]] auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings;
 
 /// @brief The cursor of a headless run: the headless input's ('state', what checks apply events to), taken as pixels of
 ///        the offscreen target of 'extent' (there is no window to convert screen coordinates); none until a cursor is
@@ -470,6 +507,11 @@ public:
     /// @brief The safe point, once per frame: build the UI, apply edits, update the worlds that should (Play runs the
     ///        game, Edit only the systems that opt in) and reply what the frame does (FrameContext::reply).
     virtual void onFrame(FrameContext& frame) = 0;
+    /// @brief Called at the safe point, before onFrame, for each world whose scripts asked to end the game
+    ///        (scripting::ScriptContext::quit), before the scene changes and save game loads the worlds' scripts asked
+    ///        for run. 'frame' is the one onFrame then gets. The default ends the run after this frame (Engine::quit);
+    ///        the editor stops play.
+    virtual void onQuitRequested(FrameContext& frame, world::World& world);
     /// @brief Asked when the user closes the window: false keeps it open, e.g. to ask about unsaved changes first and
     ///        call Engine::quit once answered.
     [[nodiscard]] virtual auto canClose() -> bool { return true; }
@@ -525,6 +567,8 @@ struct LaunchFlavor
     std::function<std::expected<void, EngineError>(std::span<const ShellOption> options)> checkShellOptions;
     /// @brief The shell to install before the game's onStartup (EngineStart::createShell); null keeps GameShell.
     std::function<std::unique_ptr<Shell>()> createShell;
+    /// @brief The player's settings apply (EngineStart::playerSettings): to the runtime, not to the editor.
+    bool playerSettings{ false };
     /// @brief Accepts `--pak <file>`: run the game as it ships, on that cooked pak (useCookedPak) instead of the
     ///        project, refusing --project and --dump-asset beside it, with save games in `saved/` beside the pak (the
     ///        runtime flavor of every build but Shipping, so device tests run the pak with validation on). Without
@@ -572,6 +616,12 @@ struct EngineStart
     /// @brief The scene file to load, by its path in the project, unless AppDesc::scene (--scene) names one; empty for
     ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
     std::string_view scene;
+    /// @brief Whether the player's settings (PlayerSettings) apply: at the start, once the game's onStartup ran, and
+    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode,
+    ///        frame limit or bus volume the onStartup set: a game changes PlayerSettings there instead. Headless, only the
+    ///        volumes apply. Off, the run's window, timing and volumes stay its host's, whatever the player's file says
+    ///        (the editor, and aegis-test but for the headless --flow).
+    bool playerSettings{ false };
 };
 
 /// @brief The engine: the window, the device and the frame graph, the assets and the worlds, and the shell around the
@@ -600,16 +650,38 @@ public:
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
     /// @brief Starts the game, its shell and its scene, everything before the first frame, in this order: registers the
-    ///        game's types (registerGameTypes), sets its world setup (GameModule::setupWorld), creates the shell
-    ///        (EngineStart::createShell), runs the game's onStartup, loads the scene (AppDesc::scene, else
-    ///        EngineStart::scene, else GameModule::startupScene; none when all three are empty), with
-    ///        AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's onStartup and, with
-    ///        AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips its parts. Call it
-    ///        once, after create() and before run(). It logs nothing: the host logs describe() of the error.
+    ///        game's types (registerGameTypes), creates the game state (gameState), sets the game's world setup
+    ///        (GameModule::setupWorld), creates the shell (EngineStart::createShell), runs the game's onStartup, with
+    ///        EngineStart::playerSettings applies the player's settings (withCommandLine), loads
+    ///        the scene (AppDesc::scene, else EngineStart::scene, else GameModule::startupScene; none when all three
+    ///        are empty), with AppDesc::waitForStartupAssets waits for its assets (waitForAssets), runs the shell's
+    ///        onStartup and, with AppDesc::waitForStartupAssets, waits again for what that requested. A null game skips
+    ///        its parts. Call it once, after create() and before run(). It logs nothing: the host logs describe() of
+    ///        the error.
     /// @return The first step's failure, with what failed before its message: EngineErrorCode::TypesFailed, the game's
     ///         or the shell's onStartup error with its code (InvalidArguments for a bad shell option, which the launcher
     ///         maps to exitUsage), SceneFailed for a scene file the project lacks or one that doesn't load.
     [[nodiscard]] auto start(const EngineStart& start) -> std::expected<void, EngineError>;
+
+    /// @brief The one store of the game's state, the registry context of every world: scene changes, loads of a save game
+    ///        and destroyed worlds leave it alone, beginPlay resets it. It exists from start() on, once the game's types
+    ///        are registered, with its player data (scripting::registerPlayerData) read from the files.
+    [[nodiscard]] auto gameState() -> scripting::GameState& override;
+
+    /// @brief Brings back what a new run of the game starts from: every instance of its game state is the default again
+    ///        (scripting::GameState::reset). A shell calls it before it creates the world of a new play, so that world's
+    ///        setup finds the defaults too; the runtime plays once and needs no call. Player data is read from its files
+    ///        again, once what scripts still asked to save is written: a change the last play didn't save is gone. After
+    ///        start(), before run() or at the safe point (Shell::onFrame).
+    void beginPlay();
+
+    /// @brief Writes the player data 'type' (scripting::registerPlayerData), as it is now, to its file
+    ///        `<type's name>.json` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
+    ///        `paths::userData(game)/saves/` for a shipped game), the folder created if needed and the file replaced
+    ///        atomically: what a script's savePlayerData runs at the next safe point. After start(), on the main thread.
+    /// @return EngineErrorCode::PlayerDataFailed without a folder to save in, for a value a file can't hold, or for a file
+    ///         that can't be written, which is then as it was.
+    [[nodiscard]] auto savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>;
 
     /// @brief The scene file start() loaded; none if it loaded none.
     [[nodiscard]] auto startupScene() const -> std::optional<assets::AssetId> { return m_startupScene; }
@@ -618,6 +690,7 @@ public:
     ///        rendered. start() must have succeeded.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
+    /// @note The player data the last update's scripts asked to save is written before it returns, however the run ended.
     [[nodiscard]] auto run() -> int;
 
     /// @brief The audio every world plays through: a device when windowed, none when headless (the mix advances by
@@ -667,6 +740,11 @@ public:
     ///         then empty.
     [[nodiscard]] auto loadScene(assets::AssetId scene) -> std::expected<void, EngineError> override;
 
+    /// @brief The same for 'world', any of the engine's: what a scene change a script asked for runs. The world's scene
+    ///        (scripting::SceneChanges::scene) is then 'scene', or none if it does not load; the saves and the load its
+    ///        old scripts had asked for are forgotten. Before run() or at the frame's safe point (Shell::onFrame).
+    [[nodiscard]] auto loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>;
+
     /// @brief Writes a save game of 'world', one of the engine's, to the save slot 'slot': a snapshot of it
     ///        (serialize::snapshot) in `<slot>.save` in AppDesc::saveFolder (`<project>/.aegis/saved/` in development,
     ///        `paths::userData(game)/saves/` for a shipped game), the folder created if
@@ -681,7 +759,8 @@ public:
     ///        systems, restores the save game (serialize::restore) and releases the assets nothing holds any more
     ///        (AssetLibrary::collect). The assets it names load in the background, as after loadScene. The saves its
     ///        scripts had queued, which the reset throws away, are answered as dropped
-    ///        (scripting::SaveGames::dropQueuedSaves). Before run() or at the frame's safe point (Shell::onFrame).
+    ///        (scripting::SaveGames::dropQueuedSaves). A save game doesn't record its scene file, so the world has none
+    ///        afterwards (scripting::SceneChanges::scene). Before run() or at the frame's safe point (Shell::onFrame).
     /// @return EngineErrorCode::SaveGameFailed for a bad slot name, a missing file or one that doesn't parse or fit the
     ///         registered types: the world is then as it was. A restore that fails after the world was emptied leaves
     ///         it empty.
@@ -701,6 +780,26 @@ public:
 
     /// @brief Sets the window's title; headless, nothing.
     void setTitle(std::string_view title);
+
+    /// @brief Makes the window fullscreen or windowed (platform::Window::setMode) at the next frame's start, before the
+    ///        renderer follows its size; headless, nothing.
+    void setWindowMode(platform::WindowMode mode) { m_askedWindowMode = mode; }
+    /// @brief The window's mode now: setWindowMode's from the next frame on, and Windowed again when a fullscreen window's
+    ///        monitor is unplugged. Headless, Windowed.
+    [[nodiscard]] auto windowMode() const -> platform::WindowMode;
+
+    /// @brief Applies the player's settings (the player data PlayerSettings) as they are now: the window's mode
+    ///        (setWindowMode), the present mode (setPresentMode) and the frame limit (setFrameLimit), whatever the command
+    ///        line gave, which wins only at the start, and the buses' volumes (busVolumes), which replace those game code
+    ///        set. It doesn't save them (savePlayerData). What a script's applyPlayerSettings runs at the next safe point.
+    ///        After start(); headless, only the volumes, and in a run started without EngineStart::playerSettings, nothing.
+    void applyPlayerSettings();
+
+    /// @brief Asks for another present mode (AppDesc::presentMode), from the next frame on; headless, nothing.
+    void setPresentMode(rhi::PresentMode mode);
+
+    /// @brief Changes the frame limit (AppDesc::frameLimit; 0 for none), from this frame on; headless, nothing.
+    void setFrameLimit(std::uint32_t framesPerSecond) { m_frameLimit = framesPerSecond; }
 
     /// @brief Shows the cursor over the window again (platform::CursorMode::Normal) after a game hid or disabled it;
     ///        headless, nothing.
@@ -808,6 +907,14 @@ private:
     ///        assets nothing holds any more, after its requests, so the assets it shares with the old scene stay loaded.
     void buildScene(const std::function<void(SceneContext& context)>& initialize) override;
 
+    /// @brief Sets the window's mode, the present mode and the frame limit; headless, nothing.
+    void applyDisplay(const DisplaySettings& display);
+    /// @brief Sets every bus's volume from the player's settings, headless too: a volume needs no window and no device.
+    void applyVolumes(const PlayerSettings& settings);
+    /// @brief Switches the window to the mode setWindowMode asked for, if any. Its size may change at once, so this runs
+    ///        only before the renderer follows it.
+    void switchWindowMode();
+
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
     /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (or the headless state), and its
@@ -835,8 +942,9 @@ private:
     ///        than last frame's (another world, main camera or shell camera) is a camera cut (FrameScene::Camera::cut).
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
-    /// @brief Opens the ImGui frame, lets the shell build its UI, apply its edits and reply (m_reply, from the
-    ///        defaults), and ends the frame.
+    /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
+    ///        (runPlayerDataSaves, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
+    ///        the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
     [[nodiscard]] auto inputState() const -> const platform::InputState&;
@@ -863,13 +971,34 @@ private:
     void resetClocks(core::FrameClock::Clock::time_point now);
     /// @brief Adds the engine's systems and the game's (setWorldSetup) to a new or reset world.
     void setUpWorld(world::World& world);
-    /// @brief Empties the main world and sets it up again, ready for a scene's entities.
-    void resetWorld();
+    /// @brief Empties 'world' and sets it up again, ready for a scene's entities. It has no scene file then, and what
+    ///        its scripts asked for, in their onDestroy too, is forgotten; the player data they asked to save is still
+    ///        written, without an answer.
+    void resetWorld(world::World& world);
     /// @brief Empties 'world' and sets it up again while its music plays on (audio::takeMusic). Every reset the engine makes
     ///        goes through here.
     void resetKeepingMusic(world::World& world);
-    /// @brief The file of the save slot 'slot' (checked) in the project's saved folder.
+    /// @brief The folder save games and player data go to: AppDesc::saveFolder, else the project's saved folder; none in
+    ///        a Shipping build whose launcher found no user data folder.
+    [[nodiscard]] auto saveFolder() const -> std::optional<std::filesystem::path>;
+    /// @brief The file of the save slot 'slot' (checked) in saveFolder().
     [[nodiscard]] auto saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>;
+    /// @brief Fills the game state's player data from its files, resolving the assets it references. A type without a file
+    ///        under its name or an earlier one gets its defaults, and so does one whose file doesn't read, with a warning;
+    ///        that file stays until the next save replaces it.
+    void readPlayerData();
+    /// @brief Writes the player data the worlds' scripts asked for (ScriptContext::savePlayerData), each answered with a
+    ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
+    ///        ends or changes its scene gets no answer.
+    void runPlayerDataSaves();
+    /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
+    ///        (Shell::onQuitRequested), at the safe point.
+    /// @return Those worlds, only to compare with: the shell may have destroyed them.
+    auto runQuitRequests(FrameContext& frame) -> std::vector<world::World*>;
+    /// @brief Runs the scene changes the worlds' scripts asked for (ScriptContext::loadScene), at the safe point, each
+    ///        answered with a SceneChangeFinished in its world. A scene the project lacks, or any for a world in
+    ///        'quitting', is refused with the world as it was; one that doesn't load is logged and leaves it empty.
+    void runSceneRequests(std::span<world::World* const> quitting);
     /// @brief Runs the loads the worlds' scripts asked for (ScriptContext::loadGame), at the safe point, each answered
     ///        with a SaveGameFinished in its world.
     void runLoadRequests();
@@ -877,6 +1006,9 @@ private:
     ///        static sets again if a mesh or material is among them, and the instances whose scenes were pending get
     ///        their entities.
     void takePublishedAssets();
+    /// @brief The frame that began at 'begin' is done: waits for the rest of its interval under the frame limit.
+    /// @return How long it waited, in milliseconds.
+    auto limitFrame(std::chrono::steady_clock::time_point begin) -> double;
     auto saveScreenshot() -> std::expected<void, EngineError>;
 
     /// @brief Longest frame time the scene and scripts see.
@@ -885,6 +1017,10 @@ private:
     // Members are destroyed bottom up. A failed create() leaves the later services empty.
     AppDesc m_desc;
     std::unique_ptr<FrameTimer> m_frameTimer; // AppDesc::frameTimes; null without it
+    std::unique_ptr<FrameLimiter> m_frameLimiter;
+    std::uint32_t m_frameLimit{ 0 };                       // AppDesc::frameLimit, then setFrameLimit's
+    std::optional<platform::WindowMode> m_askedWindowMode; // setWindowMode's, until switchWindowMode
+    bool m_appliesPlayerSettings{ false };                 // EngineStart::playerSettings
     // Platform first, as the window is what the GPU draws onto and the worlds' systems read its input.
     std::unique_ptr<Platform> m_platform;
     // Gpu: everything below that holds GPU resources (the assets, the worlds' instances, Presentation) goes
@@ -901,10 +1037,15 @@ private:
     reflect::TypeRegistry m_types;
     std::unique_ptr<scripting::Spawner> m_spawner;                              // What scripts spawn through: every world's registry context
     std::unique_ptr<scripting::SaveGames> m_saveGames;                          // What scripts save and load through: every world's registry context
+    scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
+    scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
+    scripting::PlayerSettingsRequests m_playerSettingsRequests;                 // What scripts apply the player's settings through: every world's registry context
+    std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
     GraphBuild m_graphBuild;                                                    // The game's scene passes; empty for the engine's
-    // The worlds last of these: their entities hold the assets and their registries point at the spawner.
+    // The worlds last of these: their entities hold the assets and their registries point at the spawner and
+    // the game state.
     Worlds m_worlds{ [this](world::World& world) { setUpWorld(world); } };
     world::World* m_mainWorld{ nullptr }; // The first of m_worlds
     // The shell's replies: this frame's, which it fills in onFrame, and the last frame's, which the frame reads before

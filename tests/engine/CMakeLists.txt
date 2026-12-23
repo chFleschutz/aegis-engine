@@ -4,13 +4,16 @@ aegis_add_test(
         canvas_input.test.cpp
         cook_main.test.cpp
         engine_create.test.cpp
+        frame_limit.test.cpp
         graph_build.test.cpp
         parse_args.test.cpp
+        player_settings.test.cpp
         project_file.test.cpp
         ui_asset_loaders.test.cpp
     LIBS
         aegis-asset-library # registerUiAssetLoaders' library
         aegis-assets-data
+        aegis-audio
         aegis-core
         aegis-engine
         aegis-math
@@ -21,6 +24,7 @@ aegis_add_test(
         aegis-render-graph
         aegis-render-passes
         aegis-rhi
+        aegis-scripting
         aegis-serialize
         aegis-ui
         aegis-ui-render # The canvas passes' source and atlases

@@ -148,6 +148,24 @@ TEST_SUITE("render_bridge::Worlds")
         CHECK(counts[&played].begun == 2);
     }
 
+    TEST_CASE("a world emptied while paused begins its gameplay systems once it plays")
+    {
+        CountsByWorld counts;
+        Worlds worlds{ setup(counts) };
+        auto& played = worlds.create();
+        worlds.update(played, 0.1f, UpdateMode::Play);
+        worlds.reset(played); // A scene change in a paused frame
+        worlds.update(played, 0.1f, UpdateMode::Edit);
+        CHECK(counts[&played].gameplayBegun == 1);
+
+        worlds.update(played, 0.1f, UpdateMode::Play);
+        CHECK(counts[&played].gameplayBegun == 2);
+        // Pausing and playing on begins nothing again
+        worlds.update(played, 0.1f, UpdateMode::Edit);
+        worlds.update(played, 0.1f, UpdateMode::Play);
+        CHECK(counts[&played].gameplayBegun == 2);
+    }
+
     TEST_CASE("each world has instances of its own, followed across a reset")
     {
         CountsByWorld counts;

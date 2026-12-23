@@ -28,7 +28,41 @@ graph, so an edit to the render modules rebuilds no game. A game that wants its 
 
 A headless run (`--headless`) waits for its startup scene's assets before its first frame
 (`AppDesc::waitForStartupAssets`, in `Engine::start`), so its frames show the whole scene from the first one and repeat
-from run to run; a windowed run draws while they arrive.
+from run to run, and for those of each scene a script changes to; a windowed run draws while they arrive.
+
+A run of a game starts with the player's settings (`PlayerSettings`): fullscreen or windowed, vsync, a frame limit and
+six volumes, one for each bus. Without a file it is windowed with vsync on, so it runs at the display's rate, and plays
+at full volume. The file is
+`PlayerSettings.json` beside the save games: in the project's `.aegis/saved/` for a development run, in `saved/`
+beside the pak with `--pak`, and in the user's folder for a shipped game (`docs/asset-system.md`, "Project layout").
+Its `fields`:
+
+```json
+"fields": {
+  "fullscreen": true,
+  "vsync": false,
+  "frameLimit": 30,
+  "masterVolume": 1.0,
+  "effectsVolume": 1.0,
+  "musicVolume": 0.5,
+  "ambienceVolume": 1.0,
+  "voiceVolume": 1.0,
+  "uiVolume": 1.0
+}
+```
+
+A volume is a slider's position from 0 to 1, and one the file lacks is 1 ([`docs/audio.md`](../docs/audio.md),
+"Volumes").
+
+A game's options menu changes `context.playerData<PlayerSettings>()` in a script, applies it with
+`context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor never applies
+the settings, and a headless run only the volumes.
+
+On the command line `--present-mode` and `--frame-limit <fps>` win over the settings at the start. `mailbox` shows the
+newest frame at each refresh, where the display has it, and renders as fast as it can (what the editor does by
+default), `fifo` is vsync, and `immediate` shows each frame at once, with tearing (`AppDesc::presentMode`,
+`Engine::setPresentMode`). The limit caps the frame rate in any mode, 0 for none (`AppDesc::frameLimit`,
+`Engine::setFrameLimit`).
 
 A windowed run has no pass/fail signal (validation errors only go to stderr), so verify RHI work with
 `aegis-test` first (`tests/README.md`). `tools/capture-window.ps1` saves a windowed run as a PNG and
@@ -42,7 +76,7 @@ it the runtime `<Name>` is the game as it ships: it runs on `<Name>.pak` beside 
 `<Name>-pak` brings up to date with `<Name>-Cook` before every build of `<Name>`, and links no importer
 (the configure fails if anything pulls a decoder into it). It has no project folder (`--project` and
 `--dump-asset` are refused), falls back to no folder of the build or source tree, and opens no
-console on Windows: it keeps its save games, log and pipeline cache in the user's folders instead
+console on Windows: it keeps its save games, player data, log and pipeline cache in the user's folders instead
 (`docs/asset-system.md`, "Project layout"). Its shaders come from `shaders/` beside it or
 `AEGIS_SHADER_DIR`; the install lays the folder out ("Shipping a game" below). `<Name>-Cook` links the
 importers and finds the project, but has no configured engine content, so the target passes
@@ -66,7 +100,7 @@ is single-config only: a multi-config generator offers Debug, Development and Re
 
 Every other build runs the game as it ships on request, with its asserts and validation:
 `<Name> --pak <file>` runs on a pak `<Name>-Cook <file>` wrote instead of the project
-(`--project` and `--dump-asset` are refused beside it), saving games into `saved/` beside the pak and
+(`--project` and `--dump-asset` are refused beside it), saving games and player data into `saved/` beside the pak and
 keeping the build tree's pipeline cache. With tests on, `ctest -L game` does that for each game:
 `game-<name>-cook` cooks `<build>/paks/<Name>.pak` and `game-<name>-pak` renders from it
 (`tests/README.md`).
@@ -143,7 +177,7 @@ game needs no libstdc++ or libgcc_s, since the image has both; the build's `NEED
 `Windows (release)` builds `windows-clang-shipping`; no CI job runs a Windows folder.
 Nothing else installs: the subprojects under `external/` have their install rules turned off, and
 installing another build type installs nothing, with or without `--component`. A shipped game
-writes nothing beside itself: its save games, log and pipeline cache go to the user's folders
+writes nothing beside itself: its save games, player data, log and pipeline cache go to the user's folders
 (`%APPDATA%` and `%LOCALAPPDATA%`, or the XDG folders; `docs/asset-system.md`, "Project layout").
 There is no archive or installer yet (no CPack).
 

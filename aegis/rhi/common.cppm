@@ -279,6 +279,14 @@ enum class SamplerAddressMode
     ClampToBorder, // Border is always opaque black
 };
 
+/// @brief How finished images reach the display (Swapchain). Every surface has Fifo, only some have the others.
+enum class PresentMode
+{
+    Mailbox,   // The newest image at each refresh, without tearing; rendering isn't held back
+    Fifo,      // Vsync: every image in its turn, one per refresh; rendering waits for the display
+    Immediate, // At once: never waits and may tear
+};
+
 /// @brief Where a timestamp is taken: once all previously submitted commands have reached that
 ///        stage. Bracket timed work with TopOfPipe before it and AllCommands after it.
 enum class TimestampStage

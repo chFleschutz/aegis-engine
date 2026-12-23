@@ -1,4 +1,4 @@
-// aegis.serialize: native files (scenes, save games, materials, material templates, UI documents, themes) through the type registry.
+// aegis.serialize: native files (scenes, save games, player data, materials, material templates, UI documents, themes) through the type registry.
 //
 // The serializer knows no component: it reads and writes whatever the reflect::TypeRegistry describes, so a
 // game's own types save like the built-in ones. Files are JSON (docs/asset-system.md, "Formats and
@@ -16,6 +16,7 @@
 //   :material_template  Material template files (surface shader, typed parameters) and a surface shader's
 //              reflected parameter block, read into aegis.assets.data's MaterialTemplateDesc and SurfaceBlock.
 //   :model     An imported model as a scene asset (its node hierarchy).
+//   :player_data  Player data files: an object a game keeps between its runs, read and written as its type describes it.
 //   :save_game Save game files: a snapshot of a running world, and restoring one into an empty world.
 //   :theme     Theme files: a ui::Theme's entries, states and style boxes, read and written as data.
 //   :ui_document  UI document files: read and check them, write them, instantiate one into a control tree, save a tree.
@@ -29,6 +30,7 @@ export import :material;
 export import :material_template;
 export import :migration;
 export import :model;
+export import :player_data;
 export import :save_game;
 export import :scene;
 export import :theme;

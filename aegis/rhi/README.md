@@ -36,5 +36,8 @@ or anything that creates descriptors, pipelines or buffers through it. The terms
   numbers: `Device::memoryStats()` per heap (allocated bytes, usage and budget, from the driver where the
   device has `VK_EXT_memory_budget`), and an allocation's bytes from `Image::memorySize()` and
   `Buffer::size()`.
+- A present mode is a request: `Swapchain::Desc` and `RecreateDesc` name one (`PresentMode`, Mailbox by default), a
+  surface without it gets Fifo without an error, and `Swapchain::presentMode()` gives the one in use. Another mode
+  takes a new swapchain (`Renderer::setPresentMode`, then `resize`).
 - Errors are the rhi `Error` (`{code, debug location}`), built with `makeError`; the modules above
   rhi wrap it in their own `Error`'s `rhi` field.

@@ -124,6 +124,7 @@ struct Options
     bool controls{ false };     // Headless: play the controls scene (controlsSceneFile) through the platform's events alone and
                                 // check each control's events (see runControls); --screenshot and --compare take its
                                 // last frame, the Quality's list open
+    bool flow{ false };         // Headless: change scenes, start one again and quit as a game's scripts do (see runFlow)
     bool debugLines{ false };   // Headless: draw debug lines over the test scene through a view of its own and read them
                                 // back (see runDebugLines); with --gpu-driven, on that path
     bool gameplay{ false };     // Headless: run the gameplay scene (gameplaySceneFile) for the same simulated time at three frame
@@ -169,6 +170,8 @@ inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 // --controls: the size of the view it plays and reads back, 3/4 of the canvas's reference resolution, so the default
 // theme's 16-unit text stays legible in the reference image.
 inline constexpr rhi::Extent2D controlsExtent{ 960, 540 };
+// --flow: the target's size, small since its frames are only checked for validation errors.
+inline constexpr rhi::Extent2D flowExtent{ 320, 180 };
 
 // checks/scene.cpp: --scene, the test scene file loaded and run by aegis::Engine (see the Options). Returns the exit code.
 auto runScene(const Options& options) -> int;
@@ -200,6 +203,10 @@ auto runUi(const Options& options) -> int;
 // its 10,000 items, and Space, Down and Enter pick a quality from its dropdown, which the last frame shows open again.
 // Returns the exit code.
 auto runControls(const Options& options) -> int;
+// checks/game_flow.cpp: --flow, a game's flow asked for as its scripts ask (scripting::SceneChanges): a scene change, a
+// restart, scenes that are refused or don't load, a created world's own change, and a quit that ends the run. Needs the
+// sample project, not the Examples game. Returns the exit code.
+auto runFlow() -> int;
 // checks/debug_lines.cpp: --debug-lines, the test scene rendered into a view of its own through a camera facing its first
 // mesh, with a render_passes::DebugLinePass its shell adds: a line through the mesh drawn whole beside it and dimmed
 // behind its front, then a box and a sphere around the mesh and a grid under it, which --screenshot saves. Returns the
@@ -256,6 +263,7 @@ public:
 
     // checks/window.cpp
     auto verifyWindow() -> std::expected<void, std::string>;
+    auto verifyOpensFullscreen() -> std::expected<void, std::string>;
 
     // checks/assets.cpp
     auto verifyAssets() -> std::expected<void, std::string>;
@@ -330,6 +338,11 @@ private:
         return {};
     }
 
+    // checks/window.cpp
+    auto switchesMode() const -> bool; // Whether run() switches the window to fullscreen and back
+    auto stepMode(std::uint32_t frame) -> std::expected<void, std::string>;
+    auto stepPresentMode(std::uint32_t frame) -> std::expected<void, std::string>;
+
     // checks/uploads.cpp
     auto verifyBufferUpload() -> std::expected<void, std::string>;
     auto verifyOverflowUpload() -> std::expected<void, std::string>;
@@ -358,6 +371,12 @@ private:
     std::uint32_t m_timedFrames{ 0 };
     std::uint32_t m_frameTimeErrors{ 0 };
     double m_frameTimeTotalMs{ 0.0 };
+
+    std::pair<std::uint32_t, std::uint32_t> m_windowedExtent; // Before stepMode's switch to fullscreen
+    std::pair<int, int> m_windowedPlace;
+    bool m_modeVerified{ false };                                     // stepMode saw the window back at both
+    rhi::PresentMode m_askedPresentMode{ rhi::PresentMode::Mailbox }; // The renderer's default, then stepPresentMode's
+    bool m_presentModesVerified{ false };                             // stepPresentMode saw all three
 };
 }
 

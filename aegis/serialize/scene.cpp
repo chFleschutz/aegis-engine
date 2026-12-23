@@ -16,7 +16,8 @@ namespace detail
 {
 using reflect::Node;
 
-auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved, bool withState) -> std::expected<SceneComponent, Error>
+auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const Node& saved, bool withState,
+    const std::function<void(const Node& field)>& unknownField) -> std::expected<SceneComponent, Error>
 {
     if (auto checked = expectKind(saved, Node::Kind::Object, std::format("'{}'", type.name)); !checked)
         return std::unexpected{ checked.error() };
@@ -34,6 +35,11 @@ auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const N
     {
         const std::uint32_t line = field.line > 0 ? field.line : saved.line; // A migration's nodes have no line
         const reflect::FieldInfo* info = type.findField(field.key);
+        if (!info && unknownField)
+        {
+            unknownField(field);
+            continue;
+        }
         if (!info)
             return makeError(ErrorCode::UnknownField, std::format("type '{}' has no field '{}'", type.name, field.key), line);
         if (info->state && !withState)
@@ -57,6 +63,20 @@ using namespace detail;
 constexpr std::string_view sceneType{ "Scene" };
 constexpr std::string_view subtreesType{ "Subtrees" };
 
+// What a type of 'category' is, for the error of a key that needs another category
+constexpr auto describeCategory(reflect::TypeCategory category) -> std::string_view
+{
+    switch (category)
+    {
+    case reflect::TypeCategory::Component: return "a component";
+    case reflect::TypeCategory::Script: return "a script";
+    case reflect::TypeCategory::Settings: return "settings";
+    case reflect::TypeCategory::Control: return "a UI control";
+    case reflect::TypeCategory::GameState: return "game state";
+    }
+    return "unknown";
+}
+
 // The type a component or script key names, with the version the header gives it.
 auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions,
     const Node& entry, reflect::TypeCategory category) -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>
@@ -66,9 +86,12 @@ auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& version
         return makeError(ErrorCode::UnknownType, std::format("no type named '{}' is registered", entry.key), entry.line);
     if (type->category != category)
     {
-        const bool script = type->category == reflect::TypeCategory::Script;
-        return makeError(ErrorCode::InvalidData,
-            std::format("'{}' is a {}; list it under \"{}\"", entry.key, script ? "script" : "component", script ? "scripts" : "components"), entry.line);
+        auto message = std::format("'{}' is {}, not {}", entry.key, describeCategory(type->category), describeCategory(category));
+        if (type->category == reflect::TypeCategory::Component)
+            message += "; list it under \"components\"";
+        else if (type->category == reflect::TypeCategory::Script)
+            message += "; list it under \"scripts\"";
+        return makeError(ErrorCode::InvalidData, std::move(message), entry.line);
     }
     auto version = versions.find(type);
     if (version == versions.end())
@@ -542,9 +565,11 @@ auto randomId() -> std::uint64_t
     }() };
     return generator();
 }
+}
 
-// `ids` maps the values of its EntityRef fields (a scene placed under a holder), or none.
-auto loadFields(const SceneComponent& component, void* object, const IdMap* ids = nullptr) -> std::expected<void, Error>
+namespace detail
+{
+auto loadFields(const SceneComponent& component, void* object, const IdMap* ids) -> std::expected<void, Error>
 {
     for (const Node& saved : component.fields.items)
     {
@@ -560,7 +585,10 @@ auto loadFields(const SceneComponent& component, void* object, const IdMap* ids 
     }
     return {};
 }
+}
 
+namespace
+{
 // Where the field `field` sits among the fields of `type`, in registration order; past them for none. Overrides of a
 // component apply in this order, not in their stored one (by name), so an override of a controller (a Collider's
 // shape) comes before those of the fields it decides about (its radius).

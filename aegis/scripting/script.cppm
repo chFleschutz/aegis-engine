@@ -1,3 +1,7 @@
+module;
+
+#include <cassert>
+
 export module aegis.scripting:script;
 
 import std;
@@ -5,6 +9,8 @@ import aegis.assets.data;
 import aegis.platform;
 import aegis.reflect;
 import aegis.world;
+import :game_state;
+import :player_data;
 
 export namespace aegis::scripting
 {
@@ -24,7 +30,8 @@ public:
 };
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
-///        scale, spawning and destroying entities, finding them by ID, and the world's events
+///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state
+///        and player data, applying the player's settings, changing the scene and ending the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -111,6 +118,95 @@ public:
     ///       that cannot load (no World or no SaveGames in the registry's context), is answered with a
     ///       SaveGameFinished that failed in the next update.
     auto loadGame(std::string_view slot) const -> void;
+
+    /// @brief Replaces the world's entities with the scene file (or model file) 'scene' at the frame's next safe point,
+    ///        never during an update: every entity and script goes, this one included. The world then gets a
+    ///        SceneChangeFinished, after a change in the new scene. An ID the project has no scene under leaves the
+    ///        world as it is, and a file that doesn't load leaves it empty, both with a SceneChangeFinished that
+    ///        failed. The time scale goes back to 1; the cursor mode stays, and the world's elapsed time and steps run
+    ///        on, so a script that waits counts from its own start.
+    ///
+    ///        To start the scene again: `if (const auto scene = context.scene()) context.loadScene(*scene);`
+    /// @note A later loadScene for the same world before the safe point replaces this one. The old scene's queued saves
+    ///       and its loadGame are dropped without an answer, and so is what a script asks for in its onDestroy while the
+    ///       world is emptied. In the editor the file is read as last saved, without the open document's unsaved edits.
+    ///       Does nothing, with a warning, in a world without SceneChanges in its registry's context.
+    auto loadScene(assets::AssetId scene) const -> void;
+
+    /// @brief loadScene() with the ID of an asset reference: a script's AssetRef field
+    template<typename T>
+    auto loadScene(const assets::AssetRef<T>& scene) const -> void
+    {
+        loadScene(scene.id());
+    }
+
+    /// @brief The scene file the world was last loaded from; none for a world built from a description, one a save
+    ///        game was loaded into (it doesn't record its scene) and an editor document never saved
+    [[nodiscard]] auto scene() const -> std::optional<assets::AssetId>;
+
+    /// @brief Asks to end the game at the frame's next safe point: the runtime exits after that frame, the editor stops
+    ///        play. A scene change asked for in the same frame is refused.
+    /// @note Does nothing, with a warning, in a world without SceneChanges in its registry's context.
+    auto quit() const -> void;
+
+    /// @brief The game's one instance of T (registerGameState), which every world shares and a scene change leaves alone:
+    ///        read and write it directly. T must be registered as game state, and the world needs a GameState in its
+    ///        registry's context (the engine's worlds have it).
+    /// @note Ask for it again where it is used instead of keeping the reference: GameState::reset replaces the instance.
+    template<typename T>
+    [[nodiscard]] auto gameState() const -> T&
+    {
+        auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot get game state: The world has no GameState");
+        auto* state = store->get<T>();
+        assert(state && "Cannot get game state: The type is not registered with registerGameState");
+        return *state;
+    }
+
+    /// @brief The game's one instance of T (registerPlayerData), which outlasts the run: read and write it directly, then
+    ///        ask for its file to be written (savePlayerData). A change that isn't saved ends with the run, or with the
+    ///        play in the editor. T must be registered as player data, and the world needs a GameState in its registry's
+    ///        context (the engine's worlds have it).
+    /// @note As with gameState, ask for it again where it is used instead of keeping the reference.
+    template<typename T>
+    [[nodiscard]] auto playerData() const -> T&
+    {
+        auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot get player data: The world has no GameState");
+        auto* data = store->getPlayerData<T>();
+        assert(data && "Cannot get player data: The type is not registered with registerPlayerData");
+        return *data;
+    }
+
+    /// @brief Writes the player data T to its file at the frame's next safe point, as it is then: once, however often it
+    ///        was asked for. The world then gets a PlayerDataSaved. Ask when the data matters (the end of a run): what was
+    ///        saved survives a crash.
+    /// @note The files are written before the safe point's quits, scene changes and loads: a world that changes its scene
+    ///       in the same frame loses the PlayerDataSaved, but the file is written, and so it is after a quit or the
+    ///       window's close button. What a script asks for in its onDestroy is written too, but not once the run has ended
+    ///       and the engine goes. In a world that cannot save (no World or no PlayerDataSaves in the registry's context)
+    ///       the PlayerDataSaved that failed comes in the next update.
+    template<typename T>
+    auto savePlayerData() const -> void
+    {
+        const auto* store = m_registry.context<GameState>();
+        assert(store && "Cannot save player data: The world has no GameState");
+        const auto* type = store->playerDataType(std::type_index{ typeid(T) });
+        assert(type && "Cannot save player data: The type is not registered with registerPlayerData");
+        savePlayerData(*type);
+    }
+
+    /// @brief savePlayerData() for the type described by 'type'
+    auto savePlayerData(const reflect::TypeInfo& type) const -> void;
+
+    /// @brief Applies the player's settings (the engine's player data PlayerSettings, aegis.game), as they are then, at the
+    ///        frame's next safe point: the window's mode, the present mode, the frame limit and the buses' volumes. An
+    ///        options menu changes `playerData<PlayerSettings>()`, applies, and saves with
+    ///        `savePlayerData<PlayerSettings>()`, which applying doesn't do. A scene change or load asked for in the same
+    ///        frame doesn't drop it.
+    /// @note Does nothing in the editor, whose window, timing and volumes are not the player's, and headless it applies only
+    ///       the volumes. In a world without PlayerSettingsRequests in its registry's context it does nothing but warn.
+    auto applyPlayerSettings() const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>
@@ -230,7 +326,7 @@ template<class T>
 
 /// @brief Attaches a new script, created by its registered name, to the entity
 /// @return The script (owned by the entity's Scripts component), or an error if the name is not
-///         registered (UnknownType), is a component (WrongCategory) or cannot be created
+///         registered (UnknownType), is no script (WrongCategory) or cannot be created
 /// @note onCreate runs when the ScriptSystem next updates (or at World::begin), not here
 auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types, world::Entity entity, std::string_view name)
     -> std::expected<Script*, reflect::Error>;

@@ -484,6 +484,13 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS long
     )
 
+    # A game's flow (#1052), asked for as its scripts ask: a scene change, a restart from the scene's file, scenes that
+    # are refused or don't load, a created world's own scene change, and a quit that ends the run. Player data (#1054):
+    # saved when asked, read by the next play and by a second engine, and the defaults behind a file that doesn't read.
+    # The player's settings (#1058): saved and read the same way, and applying them headless changes only the buses'
+    # volumes (#1083), which a run without EngineStart::playerSettings, as the editor's, leaves alone.
+    aegis_add_device_test(aegis-test-flow ARGS --headless --flow LABELS long)
+
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
     # ui/test_alt.ui shows that document instead.

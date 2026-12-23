@@ -249,6 +249,22 @@ _Avoid_: message, signal (entt's signals are component observers)
 Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
+**Scene change**:
+Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
+_Avoid_: level load, scene switch, reload (assets are reloaded)
+
+**Game state**:
+A game's data that outlives its scenes (the level a menu picked, the time of the last run): structs registered with `scripting::registerGameState`, one instance of each per play, which the engine keeps outside its worlds and every world shares.
+_Avoid_: globals, blackboard, persistent entity
+
+**Player data**:
+Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save games' folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
+_Avoid_: profile, preferences, settings file, persistent state
+
+**Player settings**:
+What the player chose about how the game runs (fullscreen, vsync, the frame limit, and the master, effects, music, ambience, voice and UI volumes): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
+_Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
+
 **Inactive field**:
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
@@ -541,7 +557,7 @@ A file that holds a whole running world: every entity by stable ID with its stat
 _Avoid_: savestate, save file, checkpoint
 
 **Save slot**:
-The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder and never a path.
+The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder (a shipped game's user data folder), which holds the player data too, and never a path.
 _Avoid_: save file, save name, save path
 
 ### UI

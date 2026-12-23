@@ -6,6 +6,7 @@ module;
 module aegis.platform;
 
 import std;
+import aegis.core;
 
 namespace aegis::platform
 {
@@ -35,6 +36,11 @@ auto Window::create(const Desc& desc) -> std::expected<Window, Error>
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_AUTO_ICONIFY, GLFW_FALSE); // A fullscreen window stays up while another monitor has the focus
+    // On Windows a window that opens in fullscreen is hidden until it covers the monitor, so it doesn't flash up
+    // windowed. X11 places a window only when it shows, and Wayland shows none before its first frame.
+    const bool startsHidden = desc.mode == WindowMode::Fullscreen && glfwGetPlatform() == GLFW_PLATFORM_WIN32;
+    glfwWindowHint(GLFW_VISIBLE, startsHidden ? GLFW_FALSE : GLFW_TRUE);
 
     const std::string title{ desc.title }; // GLFW reads a null-terminated string
     GLFWwindow* handle = glfwCreateWindow(static_cast<int>(desc.width),
@@ -48,7 +54,18 @@ auto Window::create(const Desc& desc) -> std::expected<Window, Error>
         return std::unexpected{ detail::windowError(s_glfwErrors.take()) };
     }
 
-    return Window{ handle, desc };
+    Window window{ handle, desc };
+    if (desc.mode == WindowMode::Fullscreen)
+    {
+        window.setMode(WindowMode::Fullscreen);
+        window.resetResized(); // Nobody has used the first size yet
+    }
+    if (startsHidden)
+    {
+        glfwShowWindow(handle); // For a window that stayed windowed: covering a monitor shows it, but without the focus
+        glfwFocusWindow(handle);
+    }
+    return window;
 }
 
 Window::Window(GLFWwindow* window, const Desc& desc) :
@@ -80,6 +97,7 @@ Window::Window(Window&& other) noexcept :
     m_height{ other.m_height },
     m_screenWidth{ other.m_screenWidth },
     m_screenHeight{ other.m_screenHeight },
+    m_windowed{ other.m_windowed },
     m_wasResized{ other.m_wasResized },
     m_contentScale{ other.m_contentScale },
     m_title{ std::move(other.m_title) },
@@ -122,6 +140,65 @@ auto Window::setIcon(std::uint32_t width, std::uint32_t height, std::span<const 
     glfwSetWindowIcon(m_window, 1, &image);
 }
 
+auto Window::setMode(WindowMode mode) -> void
+{
+    if (mode == this->mode())
+        return;
+    if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED))
+        glfwRestoreWindow(m_window); // A minimized window has no place to remember or to cover a monitor from
+
+    if (mode == WindowMode::Windowed)
+    {
+        glfwSetWindowMonitor(m_window, nullptr, m_windowed.x, m_windowed.y, m_windowed.width, m_windowed.height, GLFW_DONT_CARE);
+        readSize();
+        return;
+    }
+
+    std::vector<GLFWmonitor*> monitors;
+    std::vector<detail::ScreenRect> rects;
+    int count{ 0 };
+    GLFWmonitor** const connected = glfwGetMonitors(&count);
+    for (int i = 0; i < count; ++i)
+    {
+        const GLFWvidmode* const video = glfwGetVideoMode(connected[i]);
+        if (!video)
+            continue;
+        detail::ScreenRect rect{ .width = video->width, .height = video->height };
+        glfwGetMonitorPos(connected[i], &rect.x, &rect.y);
+        monitors.push_back(connected[i]);
+        rects.push_back(rect);
+    }
+    if (monitors.empty())
+    {
+        log::warn("The window stays windowed: no monitor to cover");
+        return;
+    }
+
+    detail::ScreenRect current;
+    glfwGetWindowPos(m_window, &current.x, &current.y); // (0, 0) on Wayland
+    glfwGetWindowSize(m_window, &current.width, &current.height);
+    // X11's window manager may not have answered the last switch to Windowed yet: the window still covers its monitor,
+    // and what it goes back to stays as it was
+    const bool stillCovers = std::ranges::any_of(rects, [&current](const detail::ScreenRect& monitor) {
+        return monitor.x == current.x && monitor.y == current.y && monitor.width == current.width && monitor.height == current.height;
+    });
+    if (m_windowed.width == 0 || !stillCovers)
+        m_windowed = current;
+    // GLFW takes no size of 0, which a window dragged down to its title bar has
+    m_windowed.width = std::max(m_windowed.width, 1);
+    m_windowed.height = std::max(m_windowed.height, 1);
+    const auto index = detail::monitorOf(m_windowed, rects);
+    // The mode the monitor is in, so GLFW switches none. Its refresh rate too: for any rate, GLFW takes the highest.
+    const GLFWvidmode* const video = glfwGetVideoMode(monitors[index]);
+    glfwSetWindowMonitor(m_window, monitors[index], 0, 0, video->width, video->height, video->refreshRate);
+    readSize();
+}
+
+auto Window::mode() const -> WindowMode
+{
+    return glfwGetWindowMonitor(m_window) ? WindowMode::Fullscreen : WindowMode::Windowed;
+}
+
 auto Window::clipboardText() const -> std::string
 {
     // Null when the clipboard holds no text, which GLFW also reports as an error: not one of ours
@@ -143,7 +220,11 @@ auto Window::close() -> void
 auto Window::update() -> void
 {
     glfwPollEvents();
+    readSize();
+}
 
+auto Window::readSize() -> void
+{
     int width, height;
     glfwGetFramebufferSize(m_window, &width, &height);
     m_width = static_cast<std::uint32_t>(width);

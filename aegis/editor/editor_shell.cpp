@@ -18,6 +18,7 @@ import aegis.paths;
 import aegis.reflect;
 import aegis.render_graph;
 import aegis.render_passes;
+import aegis.scripting;
 import aegis.serialize;
 import aegis.world;
 import :actions;
@@ -448,6 +449,12 @@ void EditorShell::onFrame(FrameContext& frame)
     // After the panels drew: the shapes follow this frame's selection, edits and Show menu
     m_viewport.drawShapes(m_context, m_debugLines);
     reply(frame.reply);
+}
+
+void EditorShell::onQuitRequested(FrameContext& frame, world::World& world)
+{
+    if (&world == m_playWorld)
+        stopPlay(frame);
 }
 
 void EditorShell::buildGraph(render_graph::GraphBuilder& graph, const render_passes::DefaultPassesDesc& desc, const render_passes::ViewContext& view)
@@ -1213,6 +1220,7 @@ void EditorShell::startPlay(FrameContext& frame)
         return;
     // The game's code runs in this process from here on: a crash must not take the scene's unsaved changes with it
     autosave(frame);
+    frame.engine.beginPlay(); // Before the world is set up: the game's setup may read the game state
     auto& play = frame.engine.createWorld();
     if (auto copied = copyWorld(frame.world.registry(), play.registry(), frame.types, resolveAssets(frame)); !copied)
     {
@@ -1220,6 +1228,9 @@ void EditorShell::startPlay(FrameContext& frame)
         frame.engine.destroyWorld(play);
         return;
     }
+    // So a script can start the scene again: from its file, as last saved
+    if (auto* changes = play.registry().context<scripting::SceneChanges>())
+        changes->setScene(play, currentScene());
     m_viewport.endGizmoDrag(m_context, frame); // An edit still being dragged ends here
     m_context.undoStack().seal();
     m_context.enterPlay(play);

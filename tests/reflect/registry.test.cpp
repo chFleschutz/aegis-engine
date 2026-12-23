@@ -154,6 +154,20 @@ TEST_SUITE("reflect::TypeRegistry")
         CHECK(rotator.speed == doctest::Approx(2.5f));
     }
 
+    TEST_CASE("registers game state in its own category")
+    {
+        TypeRegistry types;
+        auto state = types.gameState<Rotator>("RunState");
+        REQUIRE(state.has_value());
+        state->field("speed", &Rotator::speed);
+
+        const TypeInfo* info = types.find("RunState");
+        REQUIRE(info != nullptr);
+        CHECK(info->category == TypeCategory::GameState);
+        CHECK(info->fields.size() == 1);
+        CHECK(info->create().has_value());
+    }
+
     TEST_CASE("rejects a duplicate type name")
     {
         TypeRegistry types;

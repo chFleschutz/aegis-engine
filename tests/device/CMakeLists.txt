@@ -12,6 +12,7 @@ target_sources(
         checks/controls.cpp
         checks/debug_lines.cpp
         checks/depth_pyramid.cpp
+        checks/game_flow.cpp
         checks/gameplay.cpp
         checks/graph.cpp
         checks/hot_reload.cpp
@@ -39,7 +40,7 @@ target_link_libraries(
         aegis-assets
         aegis-assets-data # --canvas's texture and font references
         aegis-assets-import # The development store's importers, and loaders.cpp's decoding
-        aegis-audio # --gameplay plays music through a load
+        aegis-audio # --gameplay plays music through a load, --flow through scene changes
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
@@ -52,7 +53,7 @@ target_link_libraries(
         aegis-render-passes
         aegis-renderer
         aegis-rhi
-        aegis-scripting # --spawn's script
+        aegis-scripting # --spawn's script, --flow's scene changes and player data
         aegis-serialize # --material-file's edited copy of the file, --reset-during-load's pending instance
         aegis-test-default-font # --canvas draws text in the default font
         aegis-ui # --canvas's draw list

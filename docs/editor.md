@@ -153,6 +153,9 @@ public:
     // those that opt in (System::runsInEdit), R8. frame.render(world) picks the one that renders. The shell
     // sets the rest of frame.reply here too.
     virtual void onFrame(FrameContext& frame) = 0;
+    // At the safe point before onFrame, for each world whose scripts asked to end the game: ends the run by default,
+    // stops play in the editor.
+    virtual void onQuitRequested(FrameContext& frame, world::World& world);
     // The window's close request, outside the frame: false keeps the window open (E5, unsaved changes).
     virtual auto canClose() -> bool;
     // The shell's passes for one main view, after the game's, on every rebuild of the frame graph (the editor's overlays):
@@ -181,6 +184,8 @@ unless the shell renders another.
                 was built for): rebuilt when the names or the revision changed, once for both, else resized when
                 an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
+                what the worlds' scripts asked for last frame: player data saves, then the player's settings
+                (not in the editor), then quits (shell.onQuitRequested), then scene changes, then save game loads
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
@@ -212,6 +217,14 @@ unless the shell renders another.
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
   frame. Instances come back through their holders' `SceneInstance`, as they do when a file loads.
+- **Game state:** Play first resets the game's state to its defaults (`Engine::beginPlay`), so each play starts as a
+  fresh run does. Player data is read from its files again: what a play saved is in the next one (and in a development
+  run of the game, which uses the same files), what it only changed is not. The player's settings are never applied in
+  the editor, whatever a script asks: playing must not resize the editor's window, nor the
+  player's volumes change its buses.
+- **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
+  last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
+  and the open document stay as they are. A script's `quit()` stops play.
 - **Identity across play:** a world's root scene keeps its local IDs ([`0008-asset-sources-and-import-cache.md`](adr/0008-asset-sources-and-import-cache.md)), so the play world's
   entities have the edit world's `StableId`s. Selection survives Play and Stop unchanged.
 - **Edits during play** go to the play world and are lost on Stop, as in Unity. They don't enter the
@@ -728,7 +741,7 @@ tokens, not this structure.
   ("Q select W move E rotate R scale"): the gizmo and camera keys over the viewport, the fly keys while the right mouse
   button is held, F2 and drag to reparent over the hierarchy (the chords from the action registry). At the right, a
   slim line apart: the frame rate, the CPU time (the frame less the time the renderer waited for the GPU and the
-  display, `Renderer::waitMs`, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
+  display, `Renderer::waitMs`, and the frame limit's wait, kept as the profiler's "Frame Wait") and the GPU time of the render graph's passes, each
   averaged over the last 50 frames (`FrameTimeHistory`, which the shell feeds every frame); each in a slot as wide as
   its widest usual value, in tabular digits, so nothing moves as they change.
   Left of them, while asset requests are in flight (`AssetLibrary::jobsInFlight`, those held back included), a spinner

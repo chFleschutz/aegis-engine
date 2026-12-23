@@ -1,6 +1,13 @@
 aegis_add_test(
     scripting
-    SOURCES kinematic_movement_controller.test.cpp save_games.test.cpp script_system.test.cpp
+    SOURCES
+        game_state.test.cpp
+        kinematic_movement_controller.test.cpp
+        player_data.test.cpp
+        player_settings.test.cpp
+        save_games.test.cpp
+        scene_changes.test.cpp
+        script_system.test.cpp
     LIBS
         aegis-scripting
         aegis-assets-data

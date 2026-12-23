@@ -17,6 +17,7 @@ import aegis.ui;
 import aegis.ui.render;
 import :canvas_frames;
 import :device_files;
+import :frame_limiter;
 import :frame_timer;
 
 namespace aegis
@@ -105,6 +106,70 @@ auto environmentBaker(rhi::Device& device) -> std::expected<EnvironmentBaker, st
     };
 }
 
+// Why 'scene' can't replace a world's entities: an ID 'store' has no scene file or model file under. What
+// AssetLibrary::instantiateScene finds too, but only once the world is empty.
+auto checkSceneFile(const assets::AssetStore& store, assets::AssetId scene) -> std::expected<void, std::string>
+{
+    const auto* entry = store.find(scene);
+    if (!entry)
+        return std::unexpected{ std::format("no asset has the ID {}", scene) };
+    const bool model = entry->key.empty() && assets::importerFor(entry->path) == "model";
+    if (!model && entry->type != serialize::Scene::assetType)
+        return std::unexpected{ std::format("{} ('{}') is not a scene or model file", scene, entry->path) };
+    return {};
+}
+
+// The whole of 'file', or why it can't be read
+auto readTextFile(const std::filesystem::path& file) -> std::expected<std::string, std::string>
+{
+    std::ifstream stream{ file, std::ios::binary };
+    if (!stream)
+        return std::unexpected{ std::format("cannot open '{}'", file.string()) };
+    std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    if (stream.bad())
+        return std::unexpected{ std::format("cannot read '{}'", file.string()) };
+    return text;
+}
+
+// Writes what a file writer of aegis.serialize gave to 'file' in the save folder, which it creates if needed; or why it
+// can't, with the file as it was
+auto writeSaveFile(const std::filesystem::path& file, const std::expected<std::string, serialize::Error>& text) -> std::expected<void, std::string>
+{
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    if (error)
+        return std::unexpected{ std::format("cannot create '{}': {}", file.parent_path().string(), error.message()) };
+    if (auto written = serialize::writeFileAtomically(file, text); !written)
+        return std::unexpected{ serialize::describe(written.error()) };
+    return {};
+}
+
+auto playerDataFile(const std::filesystem::path& folder, std::string_view name) -> std::filesystem::path
+{
+    return folder / std::format("{}.json", name);
+}
+
+// The file in 'folder' the player data 'type' is read from: the one of its name, else of an earlier name; none if the
+// player has none
+auto findPlayerDataFile(const std::filesystem::path& folder, const reflect::TypeInfo& type) -> std::optional<std::filesystem::path>
+{
+    const auto exists = [](const std::filesystem::path& file) {
+        // Something that can't be looked at counts: reading it says why
+        std::error_code error;
+        return std::filesystem::status(file, error).type() != std::filesystem::file_type::not_found;
+    };
+    if (auto file = playerDataFile(folder, type.name); exists(file))
+        return file;
+    for (const auto& alias : type.aliases)
+    {
+        if (!scripting::checkSlotName(alias))
+            continue; // Never named a file
+        if (auto file = playerDataFile(folder, alias); exists(file))
+            return file;
+    }
+    return std::nullopt;
+}
+
 // The folder the pipeline cache is kept in across runs (AppDesc::pipelineCache, pipelineCacheFolder); empty for none
 auto pipelineCacheFolder(const AppDesc& desc) -> std::filesystem::path
 {
@@ -149,6 +214,7 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
         .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
         .and_then([&types] { return ui::registerControls(types); })
         .and_then([&types] { return registerUiCanvas(types); })
+        .and_then([&types] { return registerPlayerSettings(types); })
         .and_then([&types] { return types.validate(); });
 }
 
@@ -163,6 +229,11 @@ auto registerGameTypes(reflect::TypeRegistry& types, const GameModule& game) -> 
 auto GameShell::onStartup(Engine& engine, ShellReply& /*first*/) -> std::expected<void, EngineError>
 {
     return rejectShellOptions(engine.desc().shellOptions);
+}
+
+void Shell::onQuitRequested(FrameContext& frame, world::World& /*world*/)
+{
+    frame.engine.quit();
 }
 
 void GameShell::onFrame(FrameContext& frame)
@@ -294,6 +365,46 @@ auto fedCanvasFrame(ui::InputFrame frame, double time) -> ui::InputFrame
     return frame;
 }
 
+auto frameLimitWait(std::uint32_t frameLimit, std::chrono::nanoseconds elapsed) -> std::chrono::nanoseconds
+{
+    if (frameLimit == 0)
+        return std::chrono::nanoseconds::zero();
+    const auto interval = std::chrono::nanoseconds{ std::chrono::seconds{ 1 } } / frameLimit;
+    return std::max(interval - elapsed, std::chrono::nanoseconds::zero());
+}
+
+auto displaySettings(const PlayerSettings& settings) -> DisplaySettings
+{
+    return {
+        .windowMode = settings.fullscreen ? platform::WindowMode::Fullscreen : platform::WindowMode::Windowed,
+        .presentMode = settings.vsync ? rhi::PresentMode::Fifo : rhi::PresentMode::Immediate,
+        .frameLimit = settings.frameLimit,
+    };
+}
+
+auto busVolumes(const PlayerSettings& settings) -> std::array<float, 6>
+{
+    std::array<float, 6> volumes{};
+    const auto set = [&volumes](audio::Bus bus, float slider) {
+        const auto clamped = std::clamp(slider, 0.0f, 1.0f);
+        volumes[std::to_underlying(bus)] = clamped * clamped;
+    };
+    set(audio::Bus::Master, settings.masterVolume);
+    set(audio::Bus::Effects, settings.effectsVolume);
+    set(audio::Bus::Music, settings.musicVolume);
+    set(audio::Bus::Ambience, settings.ambienceVolume);
+    set(audio::Bus::Voice, settings.voiceVolume);
+    set(audio::Bus::Ui, settings.uiVolume);
+    return volumes;
+}
+
+auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings
+{
+    display.presentMode = desc.presentMode.value_or(display.presentMode);
+    display.frameLimit = desc.frameLimit.value_or(display.frameLimit);
+    return display;
+}
+
 auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>
 {
     if (!state.hasCursor())
@@ -389,30 +500,43 @@ auto FrameContext::instances(const world::World& world) const -> const render_pa
 
 auto Engine::loadScene(assets::AssetId scene) -> std::expected<void, EngineError>
 {
-    resetWorld();
-    auto created = m_assets->instantiateScene(world(), m_types, scene);
+    return loadScene(world(), scene);
+}
+
+auto Engine::loadScene(world::World& world, assets::AssetId scene) -> std::expected<void, EngineError>
+{
+    assert(m_worlds.contains(world) && "Engine::loadScene: not one of the engine's worlds");
+    resetWorld(world);
+    auto created = m_assets->instantiateScene(world, m_types, scene);
     // After the new scene's requests: the assets it shares with the old one stay loaded
     m_assets->collect();
     if (!created)
         return std::unexpected{ makeError(EngineErrorCode::SceneFailed, describe(created.error())) };
+    m_sceneChanges.setScene(world, scene);
     return {};
+}
+
+auto Engine::saveFolder() const -> std::optional<std::filesystem::path>
+{
+    if (!m_desc.saveFolder.empty())
+        return m_desc.saveFolder;
+#ifdef AEGIS_SHIPPING
+    // In development the files go into the project, which a Shipping build doesn't have: only a shipped game's launcher
+    // names a folder, its user data folder
+    return std::nullopt;
+#else
+    return paths::saved(m_desc.project.empty() ? paths::project() : m_desc.project);
+#endif
 }
 
 auto Engine::saveGameFile(std::string_view slot) const -> std::expected<std::filesystem::path, EngineError>
 {
     if (auto checked = scripting::checkSlotName(slot); !checked)
         return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::move(checked.error())) };
-    const auto file = std::format("{}.save", slot);
-    if (!m_desc.saveFolder.empty())
-        return m_desc.saveFolder / file;
-#ifdef AEGIS_SHIPPING
-    // In development a save game goes into the project, which a Shipping build doesn't have: only a shipped game's
-    // launcher names a folder, its user data folder
-    return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
-#else
-    const auto& project = m_desc.project.empty() ? paths::project() : m_desc.project;
-    return paths::saved(project) / file;
-#endif
+    const auto folder = saveFolder();
+    if (!folder)
+        return std::unexpected{ makeError(EngineErrorCode::SaveGameFailed, std::format("No folder for the save game '{}': no user data folder was found", slot)) };
+    return *folder / std::format("{}.save", slot);
 }
 
 auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expected<void, EngineError>
@@ -427,12 +551,8 @@ auto Engine::saveGame(world::World& world, std::string_view slot) -> std::expect
     auto saveGame = serialize::snapshot(world, m_types);
     if (!saveGame)
         return failed(serialize::describe(saveGame.error()));
-    std::error_code error;
-    std::filesystem::create_directories(file->parent_path(), error);
-    if (error)
-        return failed(std::format("cannot create '{}': {}", file->parent_path().string(), error.message()));
-    if (auto written = serialize::writeFileAtomically(*file, serialize::writeSaveGame(*saveGame)); !written)
-        return failed(serialize::describe(written.error()));
+    if (auto written = writeSaveFile(*file, serialize::writeSaveGame(*saveGame)); !written)
+        return failed(std::move(written.error()));
     return {};
 }
 
@@ -446,17 +566,16 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!file)
         return std::unexpected{ std::move(file.error()) };
     // Read and checked before the world is touched: a missing, damaged or incompatible save game leaves it as it is
-    std::ifstream stream{ *file, std::ios::binary };
-    if (!stream)
-        return failed(std::format("cannot open '{}'", file->string()));
-    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
-    if (stream.bad())
-        return failed(std::format("cannot read '{}'", file->string()));
-    auto saveGame = serialize::parseSaveGame(text, m_types);
+    auto text = readTextFile(*file);
+    if (!text)
+        return failed(std::move(text.error()));
+    auto saveGame = serialize::parseSaveGame(*text, m_types);
     if (!saveGame)
         return failed(std::format("{}: {}", file->string(), serialize::describe(saveGame.error())));
 
     resetKeepingMusic(world);
+    m_sceneChanges.forget(world); // After the scripts' onDestroy: a scene asked for there must not replace the restored world
+    m_playerDataSaves.forget(world);
     const auto prepare = [this](const reflect::TypeInfo& type, void* component) { m_assets->resolve(type, component, m_types); };
     auto restored = serialize::restore(world, m_types, *saveGame, prepare);
     // After the save game's requests: the assets it shares with the world it replaced stay loaded
@@ -466,6 +585,106 @@ auto Engine::loadGame(world::World& world, std::string_view slot) -> std::expect
     if (!restored)
         return failed(serialize::describe(restored.error()));
     return {};
+}
+
+auto Engine::savePlayerData(const reflect::TypeInfo& type) -> std::expected<void, EngineError>
+{
+    const auto* object = gameState().find(type.type);
+    assert(object && scripting::isPlayerData(type) && "Engine::savePlayerData: not a type registered with registerPlayerData before start()");
+    const auto failed = [&type](std::string why) {
+        return std::unexpected{ makeError(EngineErrorCode::PlayerDataFailed, std::format("Failed to save the player data '{}': {}", type.name, why)) };
+    };
+    const auto folder = saveFolder();
+    if (!folder)
+        return failed("no user data folder was found");
+    if (auto written = writeSaveFile(playerDataFile(*folder, type.name), serialize::writePlayerData(type, object)); !written)
+        return failed(std::move(written.error()));
+    return {};
+}
+
+void Engine::readPlayerData()
+{
+    const auto folder = saveFolder();
+    if (!folder)
+        return; // The launcher warned that nothing is saved
+    gameState().readPlayerData([this, &folder](const reflect::TypeInfo& type, void* object) {
+        const auto file = findPlayerDataFile(*folder, type);
+        if (!file)
+            return false;
+        const auto failed = [&type](std::string_view why) {
+            log::warn("The player data '{}' starts with its defaults: {}", type.name, why);
+            return false;
+        };
+        const auto text = readTextFile(*file);
+        if (!text)
+            return failed(text.error());
+        const auto skipped = serialize::readPlayerData(*text, type, object);
+        if (!skipped)
+            return failed(std::format("'{}': {}", file->string(), serialize::describe(skipped.error())));
+        if (!skipped->empty())
+        {
+            std::string names;
+            for (const auto& [name, line] : *skipped)
+                names += std::format("{}'{}' (line {})", names.empty() ? "" : ", ", name, line);
+            log::warn("The player data '{}' skips fields it doesn't have in '{}': {}", type.name, file->string(), names);
+        }
+        m_assets->resolve(type, object, m_types);
+        return true;
+    });
+}
+
+void Engine::runPlayerDataSaves()
+{
+    for (const auto& [type, worlds] : m_playerDataSaves.take())
+    {
+        const auto saved = savePlayerData(*type);
+        if (!saved)
+            log::warn("{}", describe(saved.error()));
+        for (auto* world : worlds)
+        {
+            world->registry().events().emit(scripting::PlayerDataSaved{
+                .type = type->name,
+                .ok = saved.has_value(),
+                .message = saved ? std::string{} : describe(saved.error()),
+            });
+        }
+    }
+}
+
+auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
+{
+    auto quitting = m_sceneChanges.takeQuits();
+    for (auto* asked : quitting)
+    {
+        // An earlier world's quit may have destroyed this one
+        if (m_worlds.contains(*asked))
+            m_shell->onQuitRequested(frame, *asked);
+    }
+    return quitting;
+}
+
+void Engine::runSceneRequests(std::span<world::World* const> quitting)
+{
+    for (const auto& [world, scene] : m_sceneChanges.takeSceneRequests())
+    {
+        // Both refusals come before the world is touched
+        auto changed = std::ranges::contains(quitting, world) ? std::unexpected{ std::string{ "the world asked to quit" } } : checkSceneFile(m_assets->store(), scene);
+        if (changed)
+        {
+            if (auto loaded = loadScene(*world, scene); !loaded)
+            {
+                changed = std::unexpected{ describe(loaded.error()) };
+                log::error("Failed to change the scene: {}", changed.error());
+            }
+            else if (m_desc.waitForStartupAssets)
+                waitForAssets();
+        }
+        world->registry().events().emit(scripting::SceneChangeFinished{
+            .scene = scene,
+            .ok = changed.has_value(),
+            .message = changed ? std::string{} : std::move(changed.error()),
+        });
+    }
 }
 
 void Engine::runLoadRequests()
@@ -509,7 +728,7 @@ void Engine::takePublishedAssets()
 
 void Engine::buildScene(const std::function<void(SceneContext& context)>& initialize)
 {
-    resetWorld();
+    resetWorld(world());
     SceneContext context{ .scene = world(), .types = m_types, .assets = *m_assets };
     initialize(context);
     m_assets->collect(); // After its requests: the assets it shares with the old scene stay loaded
@@ -517,7 +736,7 @@ void Engine::buildScene(const std::function<void(SceneContext& context)>& initia
 
 void Engine::newScene()
 {
-    resetWorld();
+    resetWorld(world());
     // The old scene's assets that nothing holds any more (an editor's undo history and other worlds may)
     m_assets->collect();
 }
@@ -526,6 +745,48 @@ void Engine::setTitle(std::string_view title)
 {
     if (m_platform->window)
         m_platform->window->setTitle(title);
+}
+
+void Engine::setPresentMode(rhi::PresentMode mode)
+{
+    m_gpu->renderer->setPresentMode(mode);
+}
+
+auto Engine::windowMode() const -> platform::WindowMode
+{
+    return m_platform->window ? m_platform->window->mode() : platform::WindowMode::Windowed;
+}
+
+void Engine::switchWindowMode()
+{
+    const auto asked = std::exchange(m_askedWindowMode, std::nullopt);
+    if (asked && m_platform->window)
+        m_platform->window->setMode(*asked);
+}
+
+void Engine::applyPlayerSettings()
+{
+    if (!m_appliesPlayerSettings)
+        return;
+    const auto& settings = *gameState().getPlayerData<PlayerSettings>();
+    applyDisplay(displaySettings(settings));
+    applyVolumes(settings);
+}
+
+void Engine::applyDisplay(const DisplaySettings& display)
+{
+    if (headless())
+        return;
+    setWindowMode(display.windowMode);
+    setPresentMode(display.presentMode);
+    setFrameLimit(display.frameLimit);
+}
+
+void Engine::applyVolumes(const PlayerSettings& settings)
+{
+    const auto volumes = busVolumes(settings);
+    for (std::size_t bus = 0; bus < volumes.size(); ++bus)
+        audio().setBusVolume(static_cast<audio::Bus>(bus), volumes[bus]);
 }
 
 void Engine::restoreCursor()
@@ -557,6 +818,19 @@ auto Engine::windowCursor() const -> std::optional<math::Float2>
     return math::Float2{ static_cast<float>(pixels.x), static_cast<float>(pixels.y) };
 }
 
+auto Engine::gameState() -> scripting::GameState&
+{
+    assert(m_gameState && "Engine::gameState: start() creates it");
+    return *m_gameState;
+}
+
+void Engine::beginPlay()
+{
+    runPlayerDataSaves(); // What the last play still asked for, as the end of a run writes it
+    gameState().reset();
+    readPlayerData();
+}
+
 auto Engine::createWorld() -> world::World&
 {
     auto& created = m_worlds.create();
@@ -576,8 +850,12 @@ void Engine::destroyWorld(world::World& world)
     }
     if (m_lastRendered == &world)
         m_lastRendered = nullptr; // A world created at its address later has other instances
+    // Emptied first, so what its scripts ask for in their onDestroy is forgotten with the rest, without an answer
+    world.reset();
     if (m_saveGames)
-        m_saveGames->forget(world); // Its requests are dropped without an answer
+        m_saveGames->forget(world);
+    m_sceneChanges.forget(world);
+    m_playerDataSaves.forget(world);
     m_worlds.destroy(world);
 }
 
@@ -607,16 +885,25 @@ void Engine::setUpWorld(world::World& world)
         world.registry().setContext<scripting::Spawner>(*m_spawner);
     if (m_saveGames)
         world.registry().setContext<scripting::SaveGames>(*m_saveGames);
+    world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
+    world.registry().setContext<scripting::PlayerDataSaves>(m_playerDataSaves);
+    world.registry().setContext<scripting::PlayerSettingsRequests>(m_playerSettingsRequests);
+    if (m_gameState) // None yet for the main world, which start() gives it
+        world.registry().setContext<scripting::GameState>(*m_gameState);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
     if (m_worldSetup)
         m_worldSetup(world);
 }
 
-void Engine::resetWorld()
+void Engine::resetWorld(world::World& world)
 {
+    resetKeepingMusic(world);
+    // A new scene: the requests of the old one's scripts go with it, those their onDestroy just made too, so a change
+    // can't chain into the next frame
     if (m_saveGames)
-        m_saveGames->forget(world()); // A new scene: the requests of the old one's scripts go with it
-    resetKeepingMusic(world());
+        m_saveGames->forget(world);
+    m_sceneChanges.forget(world);
+    m_playerDataSaves.forget(world);
 }
 
 void Engine::resetKeepingMusic(world::World& world)
@@ -650,6 +937,8 @@ void Engine::setShell(std::unique_ptr<Shell> shell)
 
 Engine::Engine(const AppDesc& desc) :
     m_desc{ desc },
+    m_frameLimiter{ std::make_unique<FrameLimiter>() },
+    m_frameLimit{ desc.frameLimit.value_or(0) },
     // One worker fewer than the default, at least one: the main thread keeps a core while a load runs (#784)
     m_jobs{ { .threads = std::max(core::defaultJobThreads(), 2u) - 1 } }
 {
@@ -752,6 +1041,7 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
 {
     assert(!m_started && "Engine::start: runs once, before run()");
     m_started = true;
+    m_appliesPlayerSettings = start.playerSettings;
     const auto* game = start.game;
     // Each step's error keeps its code; what failed goes before its message
     const auto failed = [](std::string_view what, EngineError error) {
@@ -763,14 +1053,27 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     {
         if (auto registered = registerGameTypes(types(), *game); !registered)
             return std::unexpected{ std::move(registered.error()) };
-        if (game->setupWorld)
-            setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
     }
+    // Of the types registered by now, and before the game's world setup, which may read it
+    m_gameState.emplace(m_types);
+    readPlayerData();
+    for (auto* existing : m_worlds.all())
+        existing->registry().setContext<scripting::GameState>(*m_gameState);
+    if (game && game->setupWorld)
+        setWorldSetup([this, setup = game->setupWorld](world::World& world) { setup(*this, world); });
     setShell(start.createShell ? start.createShell(*this) : nullptr);
     if (game && game->onStartup)
     {
         if (auto started = game->onStartup(*this); !started)
             return failed(std::format("{} failed to start", game->name), std::move(started.error()));
+    }
+    // After the game's onStartup, which may set a first run's settings
+    if (m_appliesPlayerSettings)
+    {
+        const auto& settings = *gameState().getPlayerData<PlayerSettings>();
+        applyDisplay(withCommandLine(displaySettings(settings), m_desc));
+        switchWindowMode(); // Before the scene loads; the first frame resizes the renderer
+        applyVolumes(settings);
     }
     if (auto loaded = loadStartupScene(start.scene, game); !loaded)
         return loaded;
@@ -824,6 +1127,7 @@ auto Engine::run() -> int
     // rebuilds nothing.
     if (auto created = m_presentation->buildGraph(m_lastReply.renderViews, m_lastReply.graphRevision); !created)
     {
+        runPlayerDataSaves(); // What onStartup asked for
         log::fatal("{}", describe(created.error()));
         return exitFailure;
     }
@@ -848,6 +1152,7 @@ auto Engine::run() -> int
         }
         if (!*rendered)
             continue; // Minimized
+        mark(timer, FrameTimer::Mark::Render);
         if (timer)
         {
             const FrameTimer::Counters counters{
@@ -858,10 +1163,14 @@ auto Engine::run() -> int
             };
             timer->rendered(frames, counters);
         }
+        const double limitMs = limitFrame(currentFrameBegin);
+        // Frame Time less this is the CPU's time (the editor's status bar)
+        Profiler::instance().addTime("Frame Wait", m_gpu->renderer->waitMs() + limitMs);
         ++frames;
     }
     if (timer)
-        timer->finish();
+        timer->finish();  // First: the last frame's time ends here, without the write below
+    runPlayerDataSaves(); // What the last update asked for: there is no next safe point
 
     device.waitIdle();
 
@@ -882,6 +1191,18 @@ auto Engine::run() -> int
     return exitCode;
 }
 
+auto Engine::limitFrame(std::chrono::steady_clock::time_point begin) -> double
+{
+    if (headless())
+        return 0.0; // Its clock is fixed: a wait would only make the run longer
+    const auto now = std::chrono::steady_clock::now();
+    const auto wait = frameLimitWait(m_frameLimit, now - begin);
+    if (wait == std::chrono::nanoseconds::zero())
+        return 0.0;
+    m_frameLimiter->waitUntil(now + wait);
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - now).count();
+}
+
 auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected<bool, EngineError>
 {
     const bool headless = this->headless();
@@ -899,6 +1220,7 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
             resetClocks(std::chrono::steady_clock::now()); // Not part of the next frame's delta
             return false;
         }
+        switchWindowMode();
         if (window->wasResized() || renderer.needsResize())
         {
             if (auto resized = resize(); !resized)
@@ -916,11 +1238,10 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
     if (auto followed = m_presentation->followViews(m_lastReply.renderViews, m_lastReply.graphRevision); !followed)
         return std::unexpected{ followed.error() };
     mark(timer, FrameTimer::Mark::Events);
-    // The safe point: the loads scripts asked for last frame replace their worlds first, so the shell's UI shows
-    // the restored worlds. The shell's UI and edits come before the update, so an edit shows this frame. The
-    // shell also replies: the worlds that update and the one that renders, the input, the cursor, the canvases and
-    // the views; the rest of the frame reads this reply.
-    runLoadRequests();
+    // The safe point: the quits, scene changes and loads scripts asked for last frame run first, so the shell's UI
+    // shows the new scenes and the restored worlds. The shell's UI and edits come before the update, so an edit shows
+    // this frame. The shell also replies: the worlds that update and the one that renders, the input, the cursor, the
+    // canvases and the views; the rest of the frame reads this reply.
     runShell(frameTimeSec);
     mark(timer, FrameTimer::Mark::Shell);
     // A shortcut the shell ran this frame keeps its key from the game's update too.
@@ -1006,8 +1327,6 @@ auto Engine::frame(std::chrono::steady_clock::time_point begin) -> std::expected
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed,
             std::format("Failed to update the materials or skinning buffers: {}", render_graph::describe(materials.error()))) };
     }
-    // Frame Time less this is the CPU's time (the editor's status bar)
-    Profiler::instance().addTime("Frame Wait", renderer.waitMs());
     // The next frame reads it before its shell runs
     m_lastReply = std::exchange(m_reply, {});
     return true;
@@ -1100,6 +1419,7 @@ auto Engine::Gpu::create(const AppDesc& desc, platform::Window* window) -> std::
         .device = *created->device,
         .window = window,
         .offscreen = { .extent = { desc.width, desc.height } },
+        .presentMode = desc.presentMode.value_or(rhi::PresentMode::Mailbox),
     });
     if (!renderer)
         return std::unexpected{ makeError(EngineErrorCode::RendererFailed, std::format("Failed to create the renderer: {}", renderer::describe(renderer.error()))) };
@@ -1234,6 +1554,14 @@ void Engine::runShell(float deltaSeconds)
         .canvasTextFocus = m_canvasInput.consumed.textFocus,
         .reply = m_reply,
     };
+    // First, so the data is in its file whatever the quits, scene changes and loads end
+    runPlayerDataSaves();
+    if (m_playerSettingsRequests.take())
+        applyPlayerSettings();
+    // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load
+    const auto quitting = runQuitRequests(frame);
+    runSceneRequests(quitting);
+    runLoadRequests();
     m_shell->onFrame(frame);
     m_presentation->endFrame();
 }

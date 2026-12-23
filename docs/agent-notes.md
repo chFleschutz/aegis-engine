@@ -162,9 +162,10 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
 - **Frame timings: `--frame-times <csv>`, `tools/fly-camera.ps1`, `tools/frame-times.py`.** Any
   engine run, windowed or headless, writes one row per frame with the time of each phase of
   `Engine::run` (the columns: `FrameTimer`, `aegis/engine/frame_timer.cppm`; `assets_us` holds the
-  uploads) and four counters: `wait_us` (the part of `render_us` that waited for the GPU or the
+  uploads, `limit_us` the wait of `--frame-limit`, which is no work) and four counters: `wait_us` (the part of `render_us` that waited for the GPU or the
   display), `upload_bytes`, `job_us` (the time in jobs, over all threads) and `loading` (the assets
-  still loading). The fly script starts or attaches to an editor,
+  still loading). A game's windowed runtime starts with vsync on (the player's settings), so time it with
+  `--present-mode mailbox --frame-limit 0`; the editor needs neither. The fly script starts or attaches to an editor,
   flies its camera with posted messages and closes it. Posted mouse moves don't turn the camera, since
   GLFW follows each with a mouse-leave while the real cursor is off the window, so `-TakeMouse` keeps
   the window on top and rests the cursor over it. The Python script prints the median, the maximum,
@@ -180,6 +181,9 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   whose heap has one lock for the whole process and fills each block while holding it: the main thread's
   small allocations wait while the job workers allocate texture-sized buffers. The 33 ms bar for a loading
   frame applies to Release (#999); Development's loading frames are several times slower.
+- **`std::this_thread::sleep_for` and `sleep_until` wake up 8 to 16 ms late on Windows**, at the next tick of the
+  15.6 ms system timer (measured for #1057). Code that waits for a point in time to the millisecond sleeps on a
+  high-resolution waitable timer, as `FrameLimiter` does (`aegis/engine/frame_limiter.cpp`).
 - **Importer changes need a fresh import cache between runs.** A cache key holds the importer's version,
   not its code: after one device run of an importer change, every later run on that branch reads the
   meshes the first run cached, even after a fix or a plant. Run device tests of importer work with

@@ -49,11 +49,13 @@ target_sources(
         args.cpp
         canvas_frames.cpp
         device_files.cpp
+        frame_limiter.cpp
         frame_timer.cpp
         cook.cpp
         engine.cpp
         game.cpp
         launch.cpp
+        player_settings.cpp
         presentation.cpp
         project_file.cpp
         scene_defaults.cpp
@@ -65,8 +67,10 @@ target_sources(
                 canvas_frames.cppm
                 device_files.cppm
                 engine.cppm
+                frame_limiter.cppm
                 frame_timer.cppm
                 game.cppm
+                player_settings.cppm
                 project_file.cppm
                 scene_defaults.cppm
                 scene_description.cppm
