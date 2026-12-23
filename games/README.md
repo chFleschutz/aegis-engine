@@ -18,6 +18,20 @@ cmake --build --preset windows-clang-debug --target Examples
 build\windows-clang-debug\games\examples\Examples.exe --scene scenes/sponza.scene
 ```
 
+`scenes/movement.scene` is a course for a first-person character (`first_person.cpp`): a gap that takes a second jump
+in the air, a wall to run along over a pit, a beam to slide under, a jump pad and a finish platform, with checkpoints
+that a fall leads back to (`checkpoint.cpp`, `jump_pad.cpp`). Its controls are the project file's:
+
+| | Keyboard and mouse | Gamepad |
+| --- | --- | --- |
+| Look, walk | mouse, WASD | right stick, left stick |
+| Sprint (hold) | Left Shift | left stick pressed |
+| Jump, also in the air and off a wall | Space | A |
+| Slide (hold, at a sprint) | Left Ctrl or C | B |
+| Give the cursor back, take it again | Escape | |
+
+`aegis-test --headless --movement` plays the course from recorded input.
+
 A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
 (`GameModule`), and the world, scripts, assets and UI. It names neither the device nor the frame
 graph, so an edit to the render modules rebuilds no game. A game that wants its own passes imports

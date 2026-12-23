@@ -169,6 +169,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         {
             options.gameplay = true;
         }
+        else if (arg == "--movement")
+        {
+            options.movement = true;
+        }
         else if (arg == "--ui")
         {
             options.ui = true;
@@ -292,6 +296,16 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
             return std::unexpected{ "--gameplay runs a scene of its own for a time of its own, so it can't run with the --scene checks, --material-file, --hot-reload or --frames" };
         if (options.noSamples)
             return std::unexpected{ "--gameplay loads the sample project, so it can't run with --no-samples" };
+    }
+    if (options.movement)
+    {
+        if (!options.headless)
+            return std::unexpected{ "--movement plays its input into the headless engine, so it needs --headless" };
+        if (options.scene || options.gameplay || options.ui || options.controls || options.canvas || options.memory || options.debugLines || !options.inspect.empty() ||
+            options.materialFile || options.hotReload || options.frames != 0 || !options.compare.empty())
+            return std::unexpected{ "--movement plays a scene of its own for a time of its own, so it can't run with the --scene checks, --gameplay, --ui, --controls, --canvas, --memory, --debug-lines, --inspect, --material-file, --hot-reload, --frames or --compare" };
+        if (options.noSamples)
+            return std::unexpected{ "--movement loads the sample project, so it can't run with --no-samples" };
     }
     if (options.ui)
     {
@@ -461,7 +475,7 @@ auto main(int argc, char** argv) -> int
     const auto options = aegis::test::parseOptions(std::span{ argv, static_cast<std::size_t>(argc) });
     if (!options)
     {
-        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--ui] [--controls] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
+        std::println("{}\nUsage: aegis-test [--headless] [--frames <n>] [--scene] [--scene-file <path>] [--gpu-driven] [--mutate-scene] [--spawn] [--save-game] [--late-ready] [--culling] [--cascades] [--shadow-atlas] [--unload] [--reset-during-load] [--mirror] [--unlit] [--blend] [--blend-swap] [--double-sided] [--view] [--views] [--worlds] [--graph-revision] [--post-process] [--post-process-volume] [--color-grading] [--color-lut <path>] [--fog] [--moving-camera] [--auto-exposure] [--material-file] [--hot-reload] [--gameplay] [--movement] [--ui] [--controls] [--debug-lines] [--inspect <full name> [--inspect-mip <n>] [--inspect-layer <n>] [--inspect-range <min> <max>]] [--canvas] [--memory] [--no-overlay] [--no-samples] [--no-clustered-lights] [--no-ambient-occlusion] [--no-temporal-aa] [--view-mode <mode>] [--screenshot <png>] [--compare <png> [--tolerance <0-255>]] | --image <png> --compare <png> [--tolerance <0-255>]", options.error());
         return 2;
     }
 
@@ -469,6 +483,8 @@ auto main(int argc, char** argv) -> int
         return aegis::test::compareImage(*options);
     if (options->gameplay)
         return aegis::test::runGameplay(*options);
+    if (options->movement)
+        return aegis::test::runMovement(*options);
     if (options->ui)
         return aegis::test::runUi(*options);
     if (options->controls)

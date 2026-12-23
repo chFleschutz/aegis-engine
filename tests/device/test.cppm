@@ -1,6 +1,6 @@
 // The aegis-test harness: harness.cpp sets up the device and renders the triangle, checks/*.cpp hold the checks
-// it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp runs
-// --gameplay through it with the Examples game, and main.cpp parses the arguments.
+// it runs, one file per group, checks/scene.cpp runs --scene through the app (aegis::Engine), checks/gameplay.cpp and
+// checks/movement.cpp run --gameplay and --movement through it with the Examples game, and main.cpp parses the arguments.
 export module aegis.test;
 
 import std;
@@ -30,6 +30,9 @@ inline constexpr std::string_view sponzaSceneFile{ "scenes/sponza.scene" };
 // A character walking into five boxes, a spawner, a moving platform, a contact sound and a looping ambient hum, in the
 // sample project, played by the Examples game's scripts: what --gameplay runs.
 inline constexpr std::string_view gameplaySceneFile{ "scenes/gameplay.scene" };
+// A course for a first-person character (a gap, a wall to run along, a beam to slide under, a jump pad, checkpoints and a
+// kill zone), in the sample project, played by the Examples game's scripts: what --movement runs.
+inline constexpr std::string_view movementSceneFile{ "scenes/movement.scene" };
 // DamagedHelmet under the sky with a canvas showing ui/test.ui and a PressCounter script, in the sample project: what
 // --ui plays.
 inline constexpr std::string_view uiSceneFile{ "scenes/ui.scene" };
@@ -132,6 +135,9 @@ struct Options
                                 // through its pause menu, by a click and by the platform's keys (see runGameplay);
                                 // --compare checks the last timed run's last frame, and the frame its pause menu shows in
                                 // against the reference beside it named <name>-menu.png; --screenshot saves that one there too
+    bool movement{ false };     // Headless: play the movement scene's course (movementSceneFile) from recorded input at three frame
+                                // rates, and check that each run passes its checkpoints and ends at the same place, and that a
+                                // fall respawns at the checkpoint (see runMovement); --screenshot saves the last run's last frame
     // Headless: show the frame-graph texture of this full name (such as "Main/Depth") through a TextureInspectPass in the
     // main view and read "Main/Inspect" back (see runInspect); with --gpu-driven, on that path. --screenshot saves "Inspect"
     std::string inspect;
@@ -165,6 +171,8 @@ inline constexpr rhi::Extent2D inspectExtent{ 640, 480 };
 // --gameplay: the target's size, small since it renders about 1800 frames, and 16:9 as the HUD's 1920x1080 reference
 // resolution, large enough that its text and the pause menu's are legible in the reference images.
 inline constexpr rhi::Extent2D gameplayExtent{ 640, 360 };
+// --movement: the target's size, small since it renders about 3200 frames and reads none of them.
+inline constexpr rhi::Extent2D movementExtent{ 320, 180 };
 // --ui: the size of the view it reads back, half the canvas's reference resolution.
 inline constexpr rhi::Extent2D uiExtent{ 640, 360 };
 // --controls: the size of the view it plays and reads back, 3/4 of the canvas's reference resolution, so the default
@@ -190,6 +198,9 @@ auto disableAmbientOcclusion(render_graph::FrameGraph& graph) -> std::expected<v
 auto setViewMode(render_graph::FrameGraph& graph, std::string_view mode) -> std::expected<void, std::string>;
 // checks/gameplay.cpp: --gameplay, the gameplay scene at three frame times (see the Options). Returns the exit code.
 auto runGameplay(const Options& options) -> int;
+// checks/movement.cpp: --movement, the movement scene's course at three frame rates and a fall off its start platform (see
+// the Options). Returns the exit code.
+auto runMovement(const Options& options) -> int;
 // checks/ui.cpp: --ui, the UI scene played with the Examples game's module: a synthetic click on its canvas's Button
 // (Engine::feedCanvasInput) that its PressCounter script counts into a Label, its document read back where the layout
 // puts its controls, then hidden, hot-reloaded and switched to another document through its field. Returns the exit
