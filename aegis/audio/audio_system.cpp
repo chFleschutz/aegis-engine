@@ -155,17 +155,38 @@ auto AudioSystem::isPlaying(world::Entity entity) const -> bool
     return std::ranges::any_of(m_sounds, [this, entity](const EntitySound& playing) { return playing.entity == entity && m_engine->isPlaying(playing.sound); });
 }
 
-auto AudioSystem::playOneShot(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
-    -> std::expected<void, Error>
+auto AudioSystem::playSound(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc)
+    -> std::expected<SoundId, Error>
 {
     if (!clip)
         return makeError(ErrorCode::NotLoaded, std::format("The clip {} is not loaded", clip.id()));
-    const SoundDesc desc{ .volume = volume, .spatial = true, .position = position };
     auto sound = m_engine->play(clip.shared(), desc, pauses(registry, desc.bus));
     if (!sound)
         return std::unexpected{ std::move(sound.error()) };
     m_oneShots.push_back({ .sound = *sound, .bus = desc.bus });
-    return {};
+    return *sound;
+}
+
+void AudioSystem::set(SoundId sound, const SoundDesc& desc)
+{
+    if (isOneShot(sound))
+        m_engine->set(sound, desc);
+}
+
+void AudioSystem::stop(SoundId sound)
+{
+    if (std::erase_if(m_oneShots, [sound](const OneShot& playing) { return playing.sound == sound; }) > 0)
+        m_engine->stop(sound);
+}
+
+auto AudioSystem::isPlaying(SoundId sound) const -> bool
+{
+    return isOneShot(sound) && m_engine->isPlaying(sound);
+}
+
+auto AudioSystem::isOneShot(SoundId sound) const -> bool
+{
+    return std::ranges::contains(m_oneShots, sound, &OneShot::sound);
 }
 
 void AudioSystem::stopAll()
@@ -258,12 +279,37 @@ auto isPlaying(const world::Registry& registry, world::Entity entity) -> bool
     return system && system->isPlaying(entity);
 }
 
-auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
-    -> std::expected<void, Error>
+auto playSound(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const SoundDesc& desc) -> std::expected<SoundId, Error>
 {
     auto* system = registry.context<AudioSystem>();
     if (!system)
         return makeError(ErrorCode::NoAudio, "The world has no AudioSystem");
-    return system->playOneShot(registry, clip, position, volume);
+    return system->playSound(registry, clip, desc);
+}
+
+void set(world::Registry& registry, SoundId sound, const SoundDesc& desc)
+{
+    if (auto* system = registry.context<AudioSystem>())
+        system->set(sound, desc);
+}
+
+void stop(world::Registry& registry, SoundId sound)
+{
+    if (auto* system = registry.context<AudioSystem>())
+        system->stop(sound);
+}
+
+auto isPlaying(const world::Registry& registry, SoundId sound) -> bool
+{
+    const auto* system = registry.context<AudioSystem>();
+    return system && system->isPlaying(sound);
+}
+
+auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume)
+    -> std::expected<void, Error>
+{
+    if (auto sound = playSound(registry, clip, { .volume = volume, .spatial = true, .position = position }); !sound)
+        return std::unexpected{ std::move(sound.error()) };
+    return {};
 }
 }

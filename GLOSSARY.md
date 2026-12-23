@@ -332,8 +332,12 @@ _Avoid_: sound file, sample
 The component that plays an `AudioClip` from its entity's position, started on begin or by `audio::play`.
 _Avoid_: emitter, sound component
 
+**Sound**:
+What an `AudioEngine` plays, named by its `SoundId`: one play of an `AudioClip`, from its start until it ends or is stopped. One clip can play as several sounds at once.
+_Avoid_: sound instance
+
 **One-shot**:
-A clip played once at a position with no entity behind it (`audio::playOneShot`), for scripts.
+A sound with no entity behind it, which a script starts with `audio::playSound`, or with `audio::playOneShot` for one heard once at a position. Despite the name, one may loop.
 
 **AudioEngine**:
 The engine's one mixer, `audio::AudioEngine`, that every world's `AudioSystem` plays through. Headless it has no device and advances by frame time.
