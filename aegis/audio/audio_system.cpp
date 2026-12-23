@@ -95,6 +95,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
     {
         if (m_beganInPlay)
             applyPause(registry);
+        applyMusicPause(registry);
         return;
     }
 
@@ -105,6 +106,7 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
     }
     startAdded(registry);
     startWaiting(registry);
+    startWaitingMusic(registry);
 
     std::erase_if(m_sounds, [this, &registry](const EntitySound& playing) {
         if (!registry.valid(playing.entity) || !registry.has<AudioSource>(playing.entity) || !m_engine->isPlaying(playing.sound))
@@ -117,7 +119,11 @@ void AudioSystem::onUpdate(world::Registry& registry, float)
     });
     std::erase_if(m_oneShots, [this](const OneShot& playing) { return !m_engine->isPlaying(playing.sound); });
     std::erase_if(m_fading, [this](SoundId sound) { return !m_engine->isPlaying(sound); });
+    if (!musicPlays())
+        m_music.playing.reset(); // It ended: its clip needs to stay loaded no longer
+    std::erase_if(m_music.fading, [this](SoundId sound) { return !m_engine->isPlaying(sound); });
     applyPause(registry);
+    applyMusicPause(registry);
 }
 
 auto AudioSystem::play(world::Registry& registry, world::Entity entity) -> std::expected<void, Error>
@@ -206,6 +212,7 @@ void AudioSystem::stopAll()
         m_engine->stop(playing.sound);
     for (const auto sound : m_fading)
         m_engine->stop(sound);
+    stopMusic(0.0f);
     m_sounds.clear();
     m_oneShots.clear();
     m_fading.clear();

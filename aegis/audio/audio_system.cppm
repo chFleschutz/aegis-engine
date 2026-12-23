@@ -58,6 +58,96 @@ void stop(world::Registry& registry, SoundId sound, float fadeSeconds = 0.0f);
 auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const math::Float3& position, float volume = 1.0f)
     -> std::expected<void, Error>;
 
+/// @brief How playMusic plays a track.
+struct MusicDesc
+{
+    float volume{ 1.0f };
+    /// @brief How long the track fades in, and the one before it fades out; 0 cuts from one to the other.
+    float fadeSeconds{ 1.0f };
+    bool loop{ true };
+};
+
+/// @brief Makes 'clip' the music of the world of 'registry': its one track, not spatial, on Bus::Music. It fades in while the
+///        track before fades out, beside any that still fades out from an earlier change. If it is the world's music already
+///        (the same asset ID; playing or waiting), nothing starts and only its volume changes, to 'desc.volume' at once: a
+///        level's script calls this in onCreate, and a restart of the level or a next one with the same track plays on. A
+///        track that is fading out, or that didn't loop and has ended, is no longer the music and starts from its beginning.
+///
+///        One whose clip slot is pending waits: the track before plays on until an update finds the clip ready, or stays if
+///        the clip failed, which logs a warning. A later call replaces the track that waits.
+/// @return ErrorCode::NoAudio if the world has no AudioSystem, ErrorCode::NotLoaded if the clip is not loaded (and not
+///         pending), or AudioEngine::play's errors; the music is then what it was.
+/// @note The music outlasts a scene change and the load of a save game: the engine takes it before it resets the world and
+///       gives it back after (takeMusic). What the old scene's scripts ask of the music in their onDestroy is lost.
+auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc = {}) -> std::expected<void, Error>;
+
+/// @brief Ends the music of the world of 'registry', and a track's wait for its clip. The track fades to silence over
+///        'fadeSeconds', but is no longer the world's music: music is none at once. 0 cuts it, and what still fades out from
+///        an earlier change. Nothing if the world has no music or no AudioSystem.
+void stopMusic(world::Registry& registry, float fadeSeconds = 1.0f);
+
+/// @brief The clip of the music of the world of 'registry': the track that waits for its clip, else the one that plays, paused
+///        included; none if there is neither, or no AudioSystem.
+[[nodiscard]] auto music(const world::Registry& registry) -> std::optional<assets::AssetId>;
+
+/// @brief A world's music between takeMusic and giveMusic: the track that plays, the one that waits for its clip and those
+///        still fading out. It owns their sounds, and stops them when it is destroyed still holding them.
+/// @note Must not outlive the AudioEngine that plays it.
+class CarriedMusic
+{
+public:
+    CarriedMusic() = default;
+    CarriedMusic(const CarriedMusic&) = delete;
+    CarriedMusic(CarriedMusic&& other) noexcept;
+    ~CarriedMusic();
+
+    auto operator=(const CarriedMusic&) -> CarriedMusic& = delete;
+    auto operator=(CarriedMusic&& other) noexcept -> CarriedMusic&;
+
+    /// @brief Whether it holds no track: none that plays, waits or fades out.
+    [[nodiscard]] auto empty() const noexcept -> bool;
+
+private:
+    friend class AudioSystem;
+
+    struct Track
+    {
+        assets::AssetRef<assets::AudioClip> clip; // Keeps the asset loaded while the scene around it changes
+        SoundDesc desc;                           // As it plays, for a changed volume
+        SoundId sound;
+    };
+
+    struct Request
+    {
+        assets::AssetRef<assets::AudioClip> clip;
+        MusicDesc desc;
+    };
+
+    // An AudioSystem holds its music as these too
+    struct Tracks
+    {
+        std::optional<Track> playing;   // Its sound may have ended since
+        std::optional<Request> waiting; // Its clip was pending at the last update
+        std::vector<SoundId> fading;    // The tracks before, until they end
+    };
+
+    CarriedMusic(AudioEngine& engine, Tracks tracks);
+    void stop();
+
+    AudioEngine* m_engine{ nullptr }; // Null only without tracks
+    Tracks m_tracks;
+};
+
+/// @brief Takes the music from the world of 'registry' without stopping it, to give it back after a reset of the world, which
+///        ends every sound the world still has. The engine does this around each of its resets; a plain World::reset doesn't.
+/// @return Empty if the world has no music or no AudioSystem.
+[[nodiscard]] auto takeMusic(world::Registry& registry) -> CarriedMusic;
+
+/// @brief Makes 'carried' the music of the world of 'registry', where it plays on from its place. Music that the world has
+///        already is cut, unless 'carried' is empty or holds only tracks that fade out. Without an AudioSystem on the same
+///        AudioEngine, 'carried' stops.
+void giveMusic(world::Registry& registry, CarriedMusic&& carried);
+
 /// @brief Plays a world's sounds through the engine's AudioEngine: starts the AudioSource components that play on
 ///        begin, and those added to the playing world with playOnBegin at its next update (which reads playOnBegin
 ///        then), follows the playing ones' GlobalTransform once per frame and places the listener on the world's main
@@ -65,13 +155,16 @@ auto playOneShot(world::Registry& registry, const assets::AssetRef<assets::Audio
 ///        destroyed. A source whose clip is still pending (a load that finishes later) waits, and starts at the first
 ///        update that finds the clip ready.
 ///
+///        It also plays the world's music (playMusic), which ends as every sound does, unless a reset's caller takes it first
+///        (takeMusic), as the engine does.
+///
 ///        While the world's time scale is 0 (World::setTimeScale), the sounds on Bus::Effects, Ambience and Voice are
 ///        paused, and one started then starts paused; those on Music, Ui and Master play on. A time scale above 0
 ///        changes neither pitch nor speed.
 ///
 ///        Only a playing world makes sound. An update in UpdateMode::Edit of a world that began in UpdateMode::Play (the
 ///        editor's paused play) pauses its sounds on every bus until the next one in Play, and does nothing else; a
-///        world that began in Edit starts no source by itself.
+///        world that began in Edit starts no source by itself. Any update in Edit pauses the music, however the world began.
 ///
 ///        A sound stopped with a fade is paused by neither and finishes its fade; one stopped while it is paused is cut.
 /// @note World::addSystem makes it the registry's context (world::Registry::setContext), where the free functions above
@@ -111,6 +204,12 @@ private:
     friend void set(world::Registry& registry, SoundId sound, const SoundDesc& desc);
     friend void stop(world::Registry& registry, SoundId sound, float fadeSeconds);
     friend auto isPlaying(const world::Registry& registry, SoundId sound) -> bool;
+    friend auto playMusic(world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
+        -> std::expected<void, Error>;
+    friend void stopMusic(world::Registry& registry, float fadeSeconds);
+    friend auto music(const world::Registry& registry) -> std::optional<assets::AssetId>;
+    friend auto takeMusic(world::Registry& registry) -> CarriedMusic;
+    friend void giveMusic(world::Registry& registry, CarriedMusic&& carried);
 
     struct EntitySound
     {
@@ -134,13 +233,33 @@ private:
     void set(SoundId sound, const SoundDesc& desc);
     void stop(SoundId sound, float fadeSeconds);
     [[nodiscard]] auto isPlaying(SoundId sound) const -> bool;
+    auto playMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
+        -> std::expected<void, Error>;
+    void stopMusic(float fadeSeconds);
+    [[nodiscard]] auto music() const -> std::optional<assets::AssetId>;
+    [[nodiscard]] auto takeMusic() -> CarriedMusic;
+    void giveMusic(CarriedMusic& carried); // Empties it, unless it plays on another engine
+
+    // Starts 'clip' as the music and fades out the track before; an error leaves that as it is.
+    auto startMusic(const world::Registry& registry, const assets::AssetRef<assets::AudioClip>& clip, const MusicDesc& desc)
+        -> std::expected<void, Error>;
+    // Starts the waiting track once its clip is no longer pending.
+    void startWaitingMusic(const world::Registry& registry);
+    // Stops the playing track, and with a fade of 0 those that still fade out.
+    void fadeOutMusic(float fadeSeconds);
+    // Whether m_music's track plays: one that doesn't loop may have ended.
+    [[nodiscard]] auto musicPlays() const -> bool;
+    // Whether the world's current update pauses the music.
+    [[nodiscard]] static auto pausesMusic(const world::Registry& registry) -> bool;
+    // applyPause for the music.
+    void applyMusicPause(const world::Registry& registry);
 
     // Whether 'sound' is in m_oneShots.
     [[nodiscard]] auto isOneShot(SoundId sound) const -> bool;
     void stopAll();
     // Whether the world's current update pauses the sounds on 'bus'.
     [[nodiscard]] auto pauses(const world::Registry& registry, Bus bus) const -> bool;
-    // Pauses and resumes the playing sounds as the current update asks.
+    // Pauses and resumes the playing sounds, all but the music, as the current update asks.
     void applyPause(const world::Registry& registry);
     // Starts the waiting sources whose clip is no longer pending.
     void startWaiting(world::Registry& registry);
@@ -156,6 +275,7 @@ private:
     std::vector<world::Entity> m_waiting; // The AudioSources played while their clip is pending
     std::vector<world::Entity> m_added;   // The AudioSources added after begin, not yet updated
     std::vector<OneShot> m_oneShots;      // The one-shots started and not yet seen finished
-    bool m_beganInPlay{ false };          // The world began in UpdateMode::Play; begun() is true after a begin in Edit too
+    CarriedMusic::Tracks m_music;
+    bool m_beganInPlay{ false }; // The world began in UpdateMode::Play; begun() is true after a begin in Edit too
 };
 }

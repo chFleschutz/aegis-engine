@@ -12,7 +12,7 @@ target_sources(
                 audio_system.cppm
                 decoder.cppm
                 error.cppm
-    PRIVATE audio_engine.cpp audio_source.cpp audio_system.cpp decoder.cpp
+    PRIVATE audio_engine.cpp audio_source.cpp audio_system.cpp decoder.cpp music.cpp
 )
 
 # PUBLIC: the module interfaces import aegis.assets.data (AudioClip), aegis.math, aegis.reflect and aegis.world.

@@ -14,14 +14,14 @@ namespace
 using namespace aegis;
 using audio::AudioSource;
 
-auto makeClip(float seconds) -> assets::AssetRef<assets::AudioClip>
+auto makeClip(float seconds, std::uint64_t id = 42) -> assets::AssetRef<assets::AudioClip>
 {
     auto clip = std::make_shared<assets::AudioClip>();
     clip->channels = 1;
     clip->sampleRate = 48000;
     clip->frames = static_cast<std::uint64_t>(seconds * 48000.0f);
     clip->samples.assign(clip->frames, 0.25f);
-    return assets::AssetRef<assets::AudioClip>::ready(assets::AssetId{ 42 }, std::move(clip));
+    return assets::AssetRef<assets::AudioClip>::ready(assets::AssetId{ id }, std::move(clip));
 }
 
 // A world with an AudioSystem playing through an engine without a device.
@@ -60,6 +60,15 @@ struct Fixture
             loudest = std::max(loudest, engine->stats().peak);
         }
         return loudest;
+    }
+
+    // Resets the world as the engine does for a new scene. The caller begins it.
+    void resetKeepingMusic()
+    {
+        auto music = audio::takeMusic(registry());
+        world.reset();
+        world.addSystem<audio::AudioSystem>(*engine);
+        audio::giveMusic(registry(), std::move(music));
     }
 };
 
@@ -811,5 +820,348 @@ TEST_SUITE("audio::AudioSystem")
         REQUIRE(log.warnings.size() == 1);
         CHECK(log.warnings[0].starts_with("An AudioSource does not play"));
         CHECK(fixture.engine->stats().started == 1);
+    }
+
+    TEST_CASE("music that is asked for again plays on, at the new volume")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto track = makeClip(1.0f);
+        CHECK_FALSE(audio::music(fixture.registry()));
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f, .loop = false }));
+        CHECK(audio::music(fixture.registry()) == track.id());
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .volume = 0.5f }));
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(fixture.engine->stats().playing == 1);
+        fixture.run(0.4f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f));
+
+        // It still doesn't loop. Ended, it is no music, so the same clip starts again
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::music(fixture.registry()));
+        CHECK(fixture.engine->stats().playing == 0);
+        REQUIRE(audio::playMusic(fixture.registry(), track));
+        CHECK(fixture.engine->stats().started == 2);
+        CHECK(audio::music(fixture.registry()) == track.id());
+    }
+
+    TEST_CASE("music loops, fades in and is heard at the volume of the Music bus")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(0.1f)));
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f).epsilon(0.005));
+        fixture.run(0.6f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+        CHECK(fixture.engine->stats().started == 1);
+        fixture.engine->setBusVolume(audio::Bus::Music, 0.5f);
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f));
+    }
+
+    TEST_CASE("another track fades in while the one before fades out")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto next = makeClip(5.0f, 43);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        REQUIRE(audio::playMusic(fixture.registry(), next));
+        CHECK(audio::music(fixture.registry()) == next.id());
+        for (int i = 0; i < 9; ++i)
+        {
+            CAPTURE(i);
+            fixture.run(0.1f);
+            CHECK(fixture.engine->stats().playing == 2);
+            CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f).epsilon(0.005)); // The two fades add up to one track
+        }
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a track asked for during a cross-fade fades both others out, one of them asked for again too")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto first = makeClip(5.0f);
+        REQUIRE(audio::playMusic(fixture.registry(), first, { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f, 43)));
+        fixture.run(0.5f);
+        REQUIRE(audio::playMusic(fixture.registry(), first)); // Fading out: it starts anew
+        CHECK(fixture.engine->stats().started == 3);
+        CHECK(fixture.engine->stats().playing == 3);
+        fixture.run(0.6f); // The first fade-out has ended
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(audio::music(fixture.registry()) == first.id());
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("stopMusic fades to silence and leaves no music at once, and a fade of 0 cuts what still fades")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        audio::stopMusic(fixture.registry());
+        CHECK_FALSE(audio::music(fixture.registry()));
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f).epsilon(0.005));
+        fixture.run(0.6f);
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK(fixture.run(0.1f) == 0.0f);
+
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        audio::stopMusic(fixture.registry());
+        fixture.run(0.2f);
+        audio::stopMusic(fixture.registry(), 0.0f);
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("a plain reset and a destroyed world end the music, the fading tracks too")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f, 43)));
+        fixture.run(0.2f);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f, 44)));
+        REQUIRE(fixture.engine->stats().playing == 3);
+        fixture.world.reset();
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK_FALSE(audio::music(fixture.registry()));
+
+        {
+            world::World other;
+            other.addSystem<audio::AudioSystem>(*fixture.engine);
+            other.begin();
+            REQUIRE(audio::playMusic(other.registry(), makeClip(5.0f)));
+            CHECK(fixture.engine->stats().playing == 1);
+        }
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("music taken before a reset and given after plays on from its place")
+    {
+        Fixture fixture;
+        fixture.addSource({ .clip = makeClip(5.0f) });
+        fixture.world.begin();
+        const auto track = makeClip(1.0f, 43);
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f, .loop = false }));
+        fixture.run(0.5f);
+        REQUIRE(fixture.engine->stats().playing == 2);
+
+        fixture.resetKeepingMusic();
+        CHECK(fixture.engine->stats().playing == 1); // The source's sound ended
+        CHECK(audio::music(fixture.registry()) == track.id());
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .loop = false })); // As the new level's script does
+        CHECK(fixture.engine->stats().started == 2);
+        fixture.run(0.4f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+        CHECK(audio::music(fixture.registry()) == track.id());
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::music(fixture.registry()));
+    }
+
+    TEST_CASE("a reset during a cross-fade is not heard, and the new world owns both tracks")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f, 43)));
+        fixture.run(0.5f);
+        fixture.resetKeepingMusic();
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.world.begin();
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().playing == 2);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f).epsilon(0.005));
+        fixture.world.reset(); // The new world owns both, the fading one too
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("carried music that no world takes stops, and an empty one leaves the world's music")
+    {
+        Fixture fixture;
+        world::World silent;
+        CHECK(audio::takeMusic(silent.registry()).empty()); // No AudioSystem
+        fixture.world.begin();
+        CHECK(audio::takeMusic(fixture.registry()).empty());
+
+        const auto track = makeClip(5.0f);
+        const auto play = [&] { REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f })); };
+        play();
+        audio::giveMusic(fixture.registry(), {});
+        CHECK(audio::music(fixture.registry()) == track.id());
+        {
+            const auto carried = audio::takeMusic(fixture.registry());
+            CHECK_FALSE(carried.empty());
+            CHECK_FALSE(audio::music(fixture.registry()));
+            CHECK(fixture.engine->stats().playing == 1);
+        }
+        CHECK(fixture.engine->stats().playing == 0);
+
+        play();
+        audio::giveMusic(silent.registry(), audio::takeMusic(fixture.registry()));
+        CHECK(fixture.engine->stats().playing == 0);
+
+        // Another engine doesn't know its sounds
+        Fixture other;
+        play();
+        audio::giveMusic(other.registry(), audio::takeMusic(fixture.registry()));
+        CHECK(fixture.engine->stats().playing == 0);
+        CHECK_FALSE(audio::music(other.registry()));
+
+        // Assigning over music stops it, and giving some replaces the world's own
+        play();
+        auto carried = audio::takeMusic(fixture.registry());
+        play();
+        CHECK(fixture.engine->stats().playing == 2);
+        carried = audio::takeMusic(fixture.registry());
+        CHECK(fixture.engine->stats().playing == 1);
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f, 43)));
+        audio::giveMusic(fixture.registry(), std::move(carried));
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(audio::music(fixture.registry()) == track.id());
+
+        // One that only fades out ends beside the world's own
+        fixture.run(0.1f);
+        audio::stopMusic(fixture.registry());
+        carried = audio::takeMusic(fixture.registry());
+        CHECK_FALSE(carried.empty());
+        play();
+        audio::giveMusic(fixture.registry(), std::move(carried));
+        CHECK(fixture.engine->stats().playing == 2);
+        CHECK(audio::music(fixture.registry()) == track.id());
+        fixture.world.reset();
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("music whose clip is pending waits, through a reset too, while the track before plays on")
+    {
+        Fixture fixture;
+        AssetCache cache;
+        constexpr assets::AssetId nextId{ 0x434c };
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        REQUIRE(audio::playMusic(fixture.registry(), cache.reserve<assets::AudioClip>(nextId)));
+        REQUIRE(audio::playMusic(fixture.registry(), cache.reserve<assets::AudioClip>(nextId), { .volume = 0.5f }));
+        CHECK(audio::music(fixture.registry()) == nextId);
+        fixture.run(0.5f);
+        fixture.resetKeepingMusic();
+        fixture.world.begin();
+        fixture.run(0.5f);
+        CHECK(audio::music(fixture.registry()) == nextId);
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+
+        (void)cache.fill(nextId, makeClip(5.0f).shared());
+        fixture.run(0.5f);
+        CHECK(fixture.engine->stats().started == 2);
+        CHECK(fixture.engine->stats().playing == 2);
+        fixture.run(0.6f);
+        CHECK(fixture.engine->stats().playing == 1);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.125f)); // At the volume of the second call
+        CHECK(audio::music(fixture.registry()) == nextId);
+    }
+
+    TEST_CASE("a later call replaces the track that waits, and stopMusic ends the wait")
+    {
+        Fixture fixture;
+        AssetCache cache;
+        constexpr assets::AssetId waitingId{ 0x434c };
+        const auto track = makeClip(5.0f);
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f }));
+        REQUIRE(audio::playMusic(fixture.registry(), cache.reserve<assets::AudioClip>(waitingId)));
+        REQUIRE(audio::playMusic(fixture.registry(), track));
+        CHECK(audio::music(fixture.registry()) == track.id());
+
+        REQUIRE(audio::playMusic(fixture.registry(), cache.reserve<assets::AudioClip>(waitingId)));
+        audio::stopMusic(fixture.registry(), 0.0f);
+        CHECK_FALSE(audio::music(fixture.registry()));
+        (void)cache.fill(waitingId, makeClip(5.0f).shared());
+        fixture.run(0.1f);
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(fixture.engine->stats().playing == 0);
+    }
+
+    TEST_CASE("music that can't play leaves the track before: an error at once, a warning after a wait")
+    {
+        Fixture fixture;
+        LogCapture log;
+        AssetCache cache;
+        const auto track = makeClip(5.0f);
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f }));
+        const assets::AssetRef<assets::AudioClip> unloaded{ assets::AssetId{ 7 } };
+        CHECK(audio::playMusic(fixture.registry(), unloaded).error().code == audio::ErrorCode::NotLoaded);
+        CHECK(audio::music(fixture.registry()) == track.id());
+
+        const auto failing = cache.reserve<assets::AudioClip>(assets::AssetId{ 8 });
+        REQUIRE(audio::playMusic(fixture.registry(), failing));
+        failing.slot()->state = assets::AssetState::Failed;
+        fixture.run(0.1f);
+        REQUIRE(log.warnings.size() == 1);
+        CHECK(log.warnings[0].starts_with("The music does not play"));
+        CHECK(audio::music(fixture.registry()) == track.id());
+        CHECK(fixture.engine->stats().started == 1);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("a time scale of 0 leaves the music playing, an edit update pauses it, in a world just reset too")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        const auto track = makeClip(1.0f);
+        REQUIRE(audio::playMusic(fixture.registry(), track, { .fadeSeconds = 0.0f, .loop = false }));
+        fixture.world.setTimeScale(0.0f);
+        CHECK(fixture.run(0.5f) > 0.0f);
+        CHECK(fixture.engine->stats().paused == 0);
+
+        fixture.run(1.0f / 60.0f, world::UpdateMode::Edit);
+        CHECK(fixture.run(1.0f, world::UpdateMode::Edit) == 0.0f);
+        CHECK(fixture.engine->stats().paused == 1);
+        CHECK(audio::music(fixture.registry()) == track.id());
+
+        fixture.resetKeepingMusic();
+        fixture.world.begin(world::UpdateMode::Edit);
+        CHECK(fixture.run(1.0f, world::UpdateMode::Edit) == 0.0f);
+        CHECK(audio::music(fixture.registry()) == track.id());
+        CHECK(fixture.run(0.4f) > 0.0f);
+        CHECK(audio::music(fixture.registry()) == track.id());
+        fixture.run(0.2f);
+        CHECK_FALSE(audio::music(fixture.registry()));
+    }
+
+    TEST_CASE("a playing world reset and then paused in the editor pauses the music it carried")
+    {
+        Fixture fixture;
+        fixture.world.begin();
+        REQUIRE(audio::playMusic(fixture.registry(), makeClip(5.0f), { .fadeSeconds = 0.0f }));
+        fixture.run(0.2f);
+        fixture.resetKeepingMusic();
+        fixture.world.begin(world::UpdateMode::Edit);
+        CHECK(fixture.run(0.2f, world::UpdateMode::Edit) == 0.0f);
+        CHECK(fixture.engine->stats().paused == 1);
+    }
+
+    TEST_CASE("a world without an AudioSystem has no music")
+    {
+        world::World world;
+        CHECK(audio::playMusic(world.registry(), makeClip(0.1f)).error().code == audio::ErrorCode::NoAudio);
+        audio::stopMusic(world.registry()); // Nothing to stop
+        CHECK_FALSE(audio::music(world.registry()));
     }
 }
