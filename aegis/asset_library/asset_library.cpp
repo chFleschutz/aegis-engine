@@ -629,13 +629,13 @@ private:
     [[nodiscard]] auto loaders() -> AssetLoaderContext { return AssetLoaderContext{ *this, m_cache }; }
 
     // The whole load of the audio file 'entry': a clip has no GPU objects. The file's bytes come from the import cache
-    // unchanged and are decoded into memory on every load.
+    // unchanged and are decoded into memory on every load, or kept as they are for a streamed clip.
     auto prepareAudioClip(const assets::AssetEntry& entry) const -> Prepared<std::shared_ptr<assets::AudioClip>>
     {
         auto loaded = m_store->loadAudio(entry);
         if (!loaded)
             return std::unexpected{ assets::describe(loaded.error()) };
-        auto clip = audio::decodeClip(loaded->bytes, entry.path);
+        auto clip = entry.settings.streamed ? audio::openClip(std::move(loaded->bytes), entry.path) : audio::decodeClip(loaded->bytes, entry.path);
         if (!clip)
             return std::unexpected{ audio::describe(clip.error()) };
         return std::make_shared<assets::AudioClip>(std::move(*clip));
