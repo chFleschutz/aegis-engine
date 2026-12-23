@@ -27,7 +27,7 @@ enum class Bus : std::uint8_t
     Ui
 };
 
-/// @brief How a sound plays; AudioEngine::set changes all but its bus while it plays.
+/// @brief How a sound plays; AudioEngine::set changes all but its bus and its variations while it plays.
 struct SoundDesc
 {
     /// @brief Read when the sound starts: AudioEngine::set ignores a changed bus.
@@ -35,6 +35,11 @@ struct SoundDesc
     float volume{ 1.0f };
     /// @brief Playback speed: 2 is an octave up and twice as fast.
     float pitch{ 1.0f };
+    /// @brief Each play's pitch is drawn once, up to this fraction above or below 'pitch' (variedPitch), and stays with
+    ///        the sound. Read when the sound starts, like volumeVariation: AudioEngine::set ignores both.
+    float pitchVariation{ 0.0f };
+    /// @brief Each play's volume is drawn once, up to this fraction below 'volume' (variedVolume).
+    float volumeVariation{ 0.0f };
     bool loop{ false };
     /// @brief Placed at 'position' and heard from the listener (panned and attenuated); otherwise heard as it is.
     bool spatial{ false };
@@ -44,6 +49,14 @@ struct SoundDesc
     /// @brief The attenuation stops here: farther away the sound stays as quiet as at this distance.
     float maxDistance{ 100.0f };
 };
+
+/// @brief The pitch of a play that drew 'unit', in [0, 1): 'pitch' times a factor in [1 - variation, 1 + variation],
+///        exactly 'pitch' at 0.5. 'variation' is clamped to [0, 0.95].
+[[nodiscard]] auto variedPitch(float pitch, float variation, float unit) -> float;
+
+/// @brief The volume of a play that drew 'unit', in [0, 1): 'volume' times a factor in [1 - variation, 1], so 'volume' is
+///        the loudest. 'variation' is clamped to [0, 0.95].
+[[nodiscard]] auto variedVolume(float volume, float variation, float unit) -> float;
 
 /// @brief What tests read to see that a sound played, and how loud, without hearing it.
 struct AudioStats
@@ -70,6 +83,9 @@ public:
         /// @brief The mix's format; clips of other rates are resampled.
         std::uint32_t sampleRate{ 48000 };
         std::uint32_t channels{ 2 };
+        /// @brief Where the generator behind SoundDesc's variations starts: the same plays in the same order draw the
+        ///        same pitches and volumes on every machine.
+        std::uint32_t seed{ 1 };
     };
 
     /// @return ErrorCode::DeviceFailed if miniaudio's engine cannot start even without a device, or cannot make a bus.
@@ -92,7 +108,8 @@ public:
     [[nodiscard]] auto play(std::shared_ptr<const assets::AudioClip> clip, const SoundDesc& desc, bool paused = false)
         -> std::expected<SoundId, Error>;
 
-    /// @brief Changes how 'sound' plays, all but its bus; nothing for a sound that finished or was stopped.
+    /// @brief Changes how 'sound' plays, all but its bus and its variations: the new volume and pitch are scaled by what
+    ///        the sound drew when it started. Nothing for a sound that finished or was stopped.
     void set(SoundId sound, const SoundDesc& desc);
 
     /// @brief Stops 'sound' and frees it; nothing for one that finished or was stopped.

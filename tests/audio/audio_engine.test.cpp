@@ -21,9 +21,9 @@ auto makeClip(float seconds) -> std::shared_ptr<aegis::assets::AudioClip>
 }
 
 // An engine without a device: sounds advance only by AudioEngine::advance.
-auto makeEngine() -> std::unique_ptr<AudioEngine>
+auto makeEngine(std::uint32_t seed = 1) -> std::unique_ptr<AudioEngine>
 {
-    auto engine = AudioEngine::create({ .device = false });
+    auto engine = AudioEngine::create({ .device = false, .seed = seed });
     REQUIRE(engine);
     REQUIRE_FALSE((*engine)->hasDevice());
     return std::move(*engine);
@@ -57,6 +57,68 @@ auto settledPeak(const aegis::audio::SoundDesc& desc) -> float
     REQUIRE(engine->play(makeClip(1.0f), desc));
     return settledPeak(*engine);
 }
+
+// The settled peaks of 'count' plays of a constant clip as 'desc', one after the other.
+auto playPeaks(AudioEngine& engine, const aegis::audio::SoundDesc& desc, int count) -> std::vector<float>
+{
+    std::vector<float> peaks;
+    for (int play = 0; play < count; ++play)
+    {
+        const auto sound = engine.play(makeClip(1.0f), desc);
+        REQUIRE(sound);
+        peaks.push_back(settledPeak(engine));
+        engine.stop(*sound);
+    }
+    return peaks;
+}
+
+// How many steps of 1/600 s a 0.5 s clip played as 'desc' lasts; with 'setEachStep', 'desc' is set again before each.
+auto playSteps(AudioEngine& engine, const aegis::audio::SoundDesc& desc, bool setEachStep = false) -> int
+{
+    const auto sound = engine.play(makeClip(0.5f), desc);
+    REQUIRE(sound);
+    int steps{ 0 };
+    for (; engine.isPlaying(*sound) && steps < 10000; ++steps)
+    {
+        if (setEachStep)
+            engine.set(*sound, desc);
+        engine.advance(1.0f / 600.0f);
+    }
+    return steps;
+}
+
+constexpr float justBelowOne{ 0x1.fffffep-1f };
+}
+
+TEST_SUITE("audio::variation")
+{
+    using aegis::audio::variedPitch;
+    using aegis::audio::variedVolume;
+
+    TEST_CASE("a varied pitch lies as far below the pitch as above it")
+    {
+        CHECK(variedPitch(2.0f, 0.1f, 0.0f) == doctest::Approx(1.8f));
+        CHECK(variedPitch(2.0f, 0.1f, 0.5f) == 2.0f);
+        CHECK(variedPitch(2.0f, 0.1f, justBelowOne) == doctest::Approx(2.2f));
+        CHECK(variedPitch(2.0f, 0.0f, 0.0f) == 2.0f);
+        CHECK(variedPitch(2.0f, 0.0f, justBelowOne) == 2.0f);
+    }
+
+    TEST_CASE("a varied volume is never above the volume")
+    {
+        CHECK(variedVolume(2.0f, 0.5f, 0.0f) == 2.0f);
+        CHECK(variedVolume(2.0f, 0.5f, 0.5f) == doctest::Approx(1.5f));
+        CHECK(variedVolume(2.0f, 0.5f, justBelowOne) == doctest::Approx(1.0f));
+        CHECK(variedVolume(2.0f, 0.0f, justBelowOne) == 2.0f);
+    }
+
+    TEST_CASE("a variation is clamped to 0 and 0.95")
+    {
+        CHECK(variedPitch(1.0f, 3.0f, 0.0f) == doctest::Approx(0.05f));
+        CHECK(variedPitch(1.0f, -1.0f, 0.0f) == 1.0f);
+        CHECK(variedVolume(1.0f, 3.0f, justBelowOne) == doctest::Approx(0.05f));
+        CHECK(variedVolume(1.0f, -1.0f, justBelowOne) == 1.0f);
+    }
 }
 
 TEST_SUITE("audio::AudioEngine")
@@ -307,6 +369,69 @@ TEST_SUITE("audio::AudioEngine")
         engine->setBusVolume(Bus::Music, 0.0f);
         engine->set(*sound, { .bus = Bus::Effects });
         CHECK(settledPeak(*engine) == 0.0f);
+    }
+
+    TEST_CASE("without a variation every play has the same volume and length")
+    {
+        const auto engine = makeEngine();
+        const auto peaks = playPeaks(*engine, {}, 2);
+        CHECK(peaks[0] == peaks[1]);
+        CHECK(peaks[0] == doctest::Approx(0.25f));
+        const auto steps = playSteps(*engine, {});
+        CHECK(steps > 0);
+        CHECK(playSteps(*engine, {}) == steps);
+    }
+
+    TEST_CASE("a volume variation makes plays differ, each at most as loud as its volume")
+    {
+        const auto engine = makeEngine();
+        const auto peaks = playPeaks(*engine, { .volumeVariation = 0.5f }, 20);
+        CAPTURE(peaks);
+        const auto [quietest, loudest] = std::ranges::minmax(peaks);
+        CHECK(quietest >= 0.125f * 0.999f);
+        CHECK(loudest <= 0.25f * 1.001f);
+        CHECK(quietest < 0.9f * loudest);
+    }
+
+    TEST_CASE("a pitch variation makes plays differ in length")
+    {
+        const auto engine = makeEngine();
+        const auto unvaried = playSteps(*engine, {});
+        std::vector<int> lengths;
+        for (int play = 0; play < 10; ++play)
+            lengths.push_back(playSteps(*engine, { .pitchVariation = 0.5f }));
+        CAPTURE(lengths);
+        const auto [shortest, longest] = std::ranges::minmax(lengths);
+        CHECK(shortest < unvaried);
+        CHECK(longest > unvaried);
+        CHECK(shortest >= unvaried * 2 / 3 - 1); // Pitch 1.5
+        CHECK(longest <= unvaried * 2 + 1);      // Pitch 0.5
+    }
+
+    TEST_CASE("engines with the same seed vary their plays alike, with another seed otherwise")
+    {
+        const auto peaksOf = [](std::uint32_t seed) { return playPeaks(*makeEngine(seed), { .volumeVariation = 0.5f }, 5); };
+        const auto peaks = peaksOf(7);
+        CHECK(peaksOf(7) == peaks);
+        CHECK(peaksOf(8) != peaks);
+    }
+
+    TEST_CASE("set keeps the pitch and volume a sound drew, whatever variation it is given")
+    {
+        const aegis::audio::SoundDesc varied{ .pitchVariation = 0.5f, .volumeVariation = 0.5f };
+        const auto length = playSteps(*makeEngine(), varied);
+        CHECK(length != playSteps(*makeEngine(), {}));
+        CHECK(playSteps(*makeEngine(), varied, true) == length);
+
+        const auto engine = makeEngine();
+        const auto sound = engine->play(makeClip(5.0f), varied);
+        REQUIRE(sound);
+        const auto drawn = settledPeak(*engine);
+        CHECK(drawn < 0.25f);
+        engine->set(*sound, { .volume = 0.5f });
+        CHECK(settledPeak(*engine) == doctest::Approx(drawn / 2.0f));
+        engine->set(*sound, { .volumeVariation = 0.9f });
+        CHECK(settledPeak(*engine) == doctest::Approx(drawn));
     }
 
     TEST_CASE("an empty clip is not played")

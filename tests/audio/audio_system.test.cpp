@@ -293,6 +293,39 @@ TEST_SUITE("audio::AudioSystem")
         CHECK(fixture.engine->busVolume(audio::Bus::Music) == 0.5f);
     }
 
+    TEST_CASE("a source keeps the volume its play drew, and draws again for the next play")
+    {
+        Fixture fixture;
+        const auto entity = fixture.addSource({ .clip = makeClip(5.0f), .volumeVariation = 0.5f, .spatial = false });
+        fixture.world.begin();
+        fixture.run(0.2f);
+        const auto drawn = fixture.engine->stats().peak;
+        CHECK(drawn >= 0.125f * 0.999f);
+        CHECK(drawn < 0.25f);
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak == doctest::Approx(drawn));
+
+        REQUIRE(audio::play(fixture.registry(), entity));
+        fixture.run(0.2f);
+        CHECK(fixture.engine->stats().peak != doctest::Approx(drawn));
+    }
+
+    TEST_CASE("the variations are registered fields between 0 and 0.95")
+    {
+        reflect::TypeRegistry types;
+        REQUIRE(audio::registerComponents(types));
+        const auto* type = types.find<AudioSource>();
+        REQUIRE(type);
+        for (const std::string_view name : { "pitchVariation", "volumeVariation" })
+        {
+            CAPTURE(name);
+            const auto field = std::ranges::find_if(type->fields, [name](const auto& each) { return each.name == name; });
+            REQUIRE(field != type->fields.end());
+            CHECK(field->meta.min == 0.0);
+            CHECK(field->meta.max == 0.95);
+        }
+    }
+
     TEST_CASE("the bus is a registered field that lists the six buses")
     {
         reflect::TypeRegistry types;
