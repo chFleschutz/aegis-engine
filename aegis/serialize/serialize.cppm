@@ -17,7 +17,7 @@
 //              reflected parameter block, read into aegis.assets.data's MaterialTemplateDesc and SurfaceBlock.
 //   :model     An imported model as a scene asset (its node hierarchy).
 //   :player_data  Player data files: an object a game keeps between its runs, read and written as its type describes it.
-//   :save_game Save game files: a snapshot of a running world, and restoring one into an empty world.
+//   :save_game Save game files: a snapshot of a running world and the game state, and restoring one into an empty world.
 //   :theme     Theme files: a ui::Theme's entries, states and style boxes, read and written as data.
 //   :ui_document  UI document files: read and check them, write them, instantiate one into a control tree, save a tree.
 export module aegis.serialize;
