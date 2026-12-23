@@ -216,6 +216,11 @@ struct DisplaySettings
 /// @brief What Engine::applyPlayerSettings applies: with vsync Fifo, without it Immediate.
 [[nodiscard]] auto displaySettings(const PlayerSettings& settings) -> DisplaySettings;
 
+/// @brief Each bus's volume (audio::AudioEngine::setBusVolume), indexed by audio::Bus: the square of its slider, which is
+///        clamped to [0, 1]. A volume scales the samples, so a slider that is one itself sounds as if most of its travel
+///        did nothing.
+[[nodiscard]] auto busVolumes(const PlayerSettings& settings) -> std::array<float, 6>;
+
 /// @brief 'display' with the present mode and the frame limit 'desc' gives, if any, in place of its own: what
 ///        Engine::start applies, so --present-mode and --frame-limit win over the player's file.
 [[nodiscard]] auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings;
@@ -612,9 +617,10 @@ struct EngineStart
     ///        the game's (GameModule::startupScene). With none of the three, no scene loads.
     std::string_view scene;
     /// @brief Whether the player's settings (PlayerSettings) apply: at the start, once the game's onStartup ran, and
-    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode or
-    ///        frame limit the onStartup set: a game changes PlayerSettings there instead. Off, the run's window and timing
-    ///        stay its host's, whatever the player's file says (the editor, and aegis-test but for the headless --flow).
+    ///        whenever a script asks (ScriptContext::applyPlayerSettings). They replace a window mode, present mode,
+    ///        frame limit or bus volume the onStartup set: a game changes PlayerSettings there instead. Headless, only the
+    ///        volumes apply. Off, the run's window, timing and volumes stay its host's, whatever the player's file says
+    ///        (the editor, and aegis-test but for the headless --flow).
     bool playerSettings{ false };
 };
 
@@ -784,9 +790,9 @@ public:
 
     /// @brief Applies the player's settings (the player data PlayerSettings) as they are now: the window's mode
     ///        (setWindowMode), the present mode (setPresentMode) and the frame limit (setFrameLimit), whatever the command
-    ///        line gave, which wins only at the start. It doesn't save them (savePlayerData). What a script's
-    ///        applyPlayerSettings runs at the next safe point. After start(); headless, or in a run started without
-    ///        EngineStart::playerSettings, nothing.
+    ///        line gave, which wins only at the start, and the buses' volumes (busVolumes), which replace those game code
+    ///        set. It doesn't save them (savePlayerData). What a script's applyPlayerSettings runs at the next safe point.
+    ///        After start(); headless, only the volumes, and in a run started without EngineStart::playerSettings, nothing.
     void applyPlayerSettings();
 
     /// @brief Asks for another present mode (AppDesc::presentMode), from the next frame on; headless, nothing.
@@ -901,10 +907,10 @@ private:
     ///        assets nothing holds any more, after its requests, so the assets it shares with the old scene stay loaded.
     void buildScene(const std::function<void(SceneContext& context)>& initialize) override;
 
-    /// @brief Whether applyPlayerSettings does anything: in a windowed run started with EngineStart::playerSettings.
-    [[nodiscard]] auto appliesPlayerSettings() const -> bool { return m_appliesPlayerSettings && !headless(); }
-    /// @brief Sets the window's mode, the present mode and the frame limit.
+    /// @brief Sets the window's mode, the present mode and the frame limit; headless, nothing.
     void applyDisplay(const DisplaySettings& display);
+    /// @brief Sets every bus's volume from the player's settings, headless too: a volume needs no window and no device.
+    void applyVolumes(const PlayerSettings& settings);
     /// @brief Switches the window to the mode setWindowMode asked for, if any. Its size may change at once, so this runs
     ///        only before the renderer follows it.
     void switchWindowMode();

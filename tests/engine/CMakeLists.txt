@@ -13,6 +13,7 @@ aegis_add_test(
     LIBS
         aegis-asset-library # registerUiAssetLoaders' library
         aegis-assets-data
+        aegis-audio
         aegis-core
         aegis-engine
         aegis-math

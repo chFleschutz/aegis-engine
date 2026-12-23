@@ -73,7 +73,8 @@ constexpr std::int32_t defaultBest{ 10 };
 constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 
 // What the flow's player chooses, none of it the default
-constexpr PlayerSettings chosenSettings{ .fullscreen = true, .vsync = false, .frameLimit = 30 };
+constexpr PlayerSettings chosenSettings{ .fullscreen = true, .vsync = false, .frameLimit = 30, .musicVolume = 0.5f };
+constexpr float chosenMusicBus{ 0.25f }; // What the Music bus gets for it: the slider's square
 
 // The flow's own save folder, so its files are never those of someone who plays the samples
 auto flowSaves() -> std::filesystem::path
@@ -474,13 +475,15 @@ private:
         });
     }
 
-    // The player's settings are saved when asked, and applying them changes nothing without a window
+    // The player's settings are saved when asked, and applying them without a window changes nothing but the volumes,
+    // which need none
     void keepPlayerSettings()
     {
         step([this](FrameContext& frame) {
             const auto script = scriptContext(frame.engine, frame.world);
             auto& settings = script.playerData<PlayerSettings>();
-            check(!settings.fullscreen && settings.vsync && settings.frameLimit == 0, "The player's settings without a file don't start with their defaults");
+            check(!settings.fullscreen && settings.vsync && settings.frameLimit == 0 && settings.musicVolume == 1.0f, "The player's settings without a file don't start with their defaults");
+            check(frame.engine.audio().busVolume(audio::Bus::Music) == 1.0f, "The Music bus doesn't start at its full volume");
             m_presentMode = frame.renderer.presentMode();
             settings = chosenSettings;
             script.applyPlayerSettings();
@@ -488,7 +491,12 @@ private:
         });
         step([this](FrameContext& frame) {
             check(std::filesystem::exists(recordFile("PlayerSettings")), "The saved player's settings have no file after the safe point");
+            auto& audio = frame.engine.audio();
+            check(audio.busVolume(audio::Bus::Music) == chosenMusicBus, std::format("The script's apply left the Music bus at {}, expected {}", audio.busVolume(audio::Bus::Music), chosenMusicBus));
+            audio.setBusVolume(audio::Bus::Music, 1.0f);
             frame.engine.applyPlayerSettings();
+            check(audio.busVolume(audio::Bus::Music) == chosenMusicBus, std::format("Engine::applyPlayerSettings left the Music bus at {}, expected {}", audio.busVolume(audio::Bus::Music), chosenMusicBus));
+            check(audio.busVolume(audio::Bus::Master) == 1.0f && audio.busVolume(audio::Bus::Effects) == 1.0f, "The music's volume changed another bus");
         });
         step([this](FrameContext& frame) {
             check(frame.engine.windowMode() == platform::WindowMode::Windowed, "Applying the player's settings headless changed the window's mode");
@@ -595,21 +603,23 @@ auto createFlowEngine() -> std::expected<std::unique_ptr<Engine>, EngineError>
 
 constexpr GameModule flowGame{ .name = "Flow", .registerTypes = registerFlowTypes, .setupWorld = setUpFlowWorld };
 
-// Starts the game in a new engine, without a scene, and hands its game state to 'check'
-void startAgain(std::vector<std::string>& errors, const std::function<void(scripting::GameState& state)>& check)
+// Starts the game in a new engine, without a scene, and hands the engine to 'check'. The player's settings apply as in the
+// runtime, or never, as in the editor.
+void startAgain(std::vector<std::string>& errors, bool playerSettings, const std::function<void(Engine& engine)>& check)
 {
     auto engine = createFlowEngine();
     if (!engine)
         return errors.push_back(std::format("failed to create another engine: {}", describe(engine.error())));
-    if (const auto started = (*engine)->start({ .game = &flowGame, .playerSettings = true }); !started)
+    if (const auto started = (*engine)->start({ .game = &flowGame, .playerSettings = playerSettings }); !started)
         return errors.push_back(std::format("another engine: {}", describe(started.error())));
-    check((*engine)->gameState());
+    check(**engine);
 }
 
 // The next runs of the game: one finds what the first saved last, one the defaults behind a file that doesn't read
 void checkNextRuns(std::vector<std::string>& errors)
 {
-    startAgain(errors, [&errors](scripting::GameState& state) {
+    startAgain(errors, true, [&errors](Engine& engine) {
+        auto& state = engine.gameState();
         const auto& record = *state.getPlayerData<FlowRecord>();
         if (!state.playerDataRead<FlowRecord>() || record.best != lastBest)
             errors.push_back(std::format("the second engine's player data holds {}, not the first one's {}", record.best, lastBest));
@@ -617,9 +627,11 @@ void checkNextRuns(std::vector<std::string>& errors)
             errors.push_back("the second engine's player data doesn't have its mesh loaded");
         const auto& settings = *state.getPlayerData<PlayerSettings>();
         if (!state.playerDataRead<PlayerSettings>() || settings.fullscreen != chosenSettings.fullscreen || settings.vsync != chosenSettings.vsync ||
-            settings.frameLimit != chosenSettings.frameLimit)
-            errors.push_back(std::format("the second engine's player settings are fullscreen = {}, vsync = {}, frameLimit = {}, not the saved ones",
-                settings.fullscreen, settings.vsync, settings.frameLimit));
+            settings.frameLimit != chosenSettings.frameLimit || settings.musicVolume != chosenSettings.musicVolume)
+            errors.push_back(std::format("the second engine's player settings are fullscreen = {}, vsync = {}, frameLimit = {}, musicVolume = {}, not the saved ones",
+                settings.fullscreen, settings.vsync, settings.frameLimit, settings.musicVolume));
+        if (const auto volume = engine.audio().busVolume(audio::Bus::Music); volume != chosenMusicBus)
+            errors.push_back(std::format("the second engine started with the Music bus at {}, expected {}", volume, chosenMusicBus));
     });
 
     constexpr std::string_view broken{ "{\n  \"type\": \"PlayerData\",\n  oops\n}\n" };
@@ -629,9 +641,13 @@ void checkNextRuns(std::vector<std::string>& errors)
         if (message.level >= log::Level::Warn && message.text.contains(recordName))
             warnings.emplace_back(message.text);
     });
-    startAgain(errors, [&errors](scripting::GameState& state) {
+    startAgain(errors, false, [&errors](Engine& engine) {
+        auto& state = engine.gameState();
         if (state.playerDataRead<FlowRecord>() || state.getPlayerData<FlowRecord>()->best != defaultBest)
             errors.push_back("broken text in the player data's file doesn't give the defaults");
+        engine.applyPlayerSettings();
+        if (state.getPlayerData<PlayerSettings>()->musicVolume != chosenSettings.musicVolume || engine.audio().busVolume(audio::Bus::Music) != 1.0f)
+            errors.push_back("a run that never applies the player's settings, as the editor's, doesn't read the saved volume or changed the Music bus");
     });
     log::removeSink(sink);
     if (warnings.size() != 1 || !warnings.front().contains("line 3") || !warnings.front().contains(recordFile().string()))
@@ -658,7 +674,7 @@ auto runFlow() -> int
             .game = &flowGame,
             .createShell = [&run](Engine&) { return std::make_unique<FlowShell>(run); },
             .scene = firstSceneFile,
-            .playerSettings = true, // So only the missing window keeps them from applying
+            .playerSettings = true, // So only the missing window keeps the display's from applying
         });
         if (!started)
         {
@@ -684,7 +700,7 @@ auto runFlow() -> int
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play, player data "
-                 "outlasted the play and the run once saved, the player's settings too and applying them changed nothing without a window, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }

@@ -200,11 +200,12 @@ public:
     auto savePlayerData(const reflect::TypeInfo& type) const -> void;
 
     /// @brief Applies the player's settings (the engine's player data PlayerSettings, aegis.game), as they are then, at the
-    ///        frame's next safe point: the window's mode, the present mode and the frame limit. An options menu changes
-    ///        `playerData<PlayerSettings>()`, applies, and saves with `savePlayerData<PlayerSettings>()`, which applying
-    ///        doesn't do. A scene change or load asked for in the same frame doesn't drop it.
-    /// @note Does nothing in the editor and in a headless run, whose window and timing are not the player's; and nothing,
-    ///       with a warning, in a world without PlayerSettingsRequests in its registry's context.
+    ///        frame's next safe point: the window's mode, the present mode, the frame limit and the buses' volumes. An
+    ///        options menu changes `playerData<PlayerSettings>()`, applies, and saves with
+    ///        `savePlayerData<PlayerSettings>()`, which applying doesn't do. A scene change or load asked for in the same
+    ///        frame doesn't drop it.
+    /// @note Does nothing in the editor, whose window, timing and volumes are not the player's, and headless it applies only
+    ///       the volumes. In a world without PlayerSettingsRequests in its registry's context it does nothing but warn.
     auto applyPlayerSettings() const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
