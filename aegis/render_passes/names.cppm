@@ -23,6 +23,7 @@ inline constexpr std::string_view directionalShadowMap{ "DirectionalShadowMap" }
 
 // Scene data the CPU writes every frame
 inline constexpr std::string_view previousModels{ "PreviousModels" }; // CPU-driven G-buffer: Instance::previousModel rows
+inline constexpr std::string_view sprites{ "Sprites" };               // A main view's, in drawing order: SpriteData
 inline constexpr std::string_view cameraData{ "CameraData" };
 inline constexpr std::string_view lightingUniforms{ "LightingUniforms" };
 inline constexpr std::string_view lights{ "Lights" }; // The point and spot lights, LightData

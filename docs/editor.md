@@ -274,7 +274,7 @@ unless the shell renders another.
   `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
   `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
   main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
-  records nothing (no sky, blended surfaces or billboards; black where nothing opaque drew) and `PostProcessingPass`
+  records nothing (no sky, blended surfaces, billboards or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
   color returns. While a channel shows, the image's bottom-left corner names it (above the release hint), so a

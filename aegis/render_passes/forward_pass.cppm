@@ -1,9 +1,11 @@
 export module aegis.render_passes:forward_pass;
 import std;
 import aegis.render_passes.scene;
+import :gpu_types;
 import :lighting_pass;
 import :pipeline_library;
 import :render_system;
+import :sprite_render_system;
 import aegis.render_graph;
 import aegis.math;
 import aegis.rhi;
@@ -12,8 +14,10 @@ export namespace aegis::render_passes
 {
 /// @brief Draws into "SceneColor" after lighting, depth tested against "Depth" without writing it, whatever its render
 ///        systems draw, in the order they were added: in the default graph the sky (SkyBoxRenderSystem), the blended
-///        surfaces (StaticMeshRenderSystem with the forward technique, on both geometry paths) and the point-light
-///        billboards (PointLightRenderSystem). The blended surfaces shade with the view's lighting block, which its
+///        surfaces (StaticMeshRenderSystem with the forward technique, on both geometry paths), the point-light
+///        billboards (PointLightRenderSystem) and the sprites (SpriteRenderSystem). The pass writes the sprites that
+///        system prepared into its "Sprites", a per-frame buffer of SpriteData, and passes its address on
+///        (RenderContext::sprites). The blended surfaces shade with the view's lighting block, which its
 ///        LightingPass wrote this frame ("LightingUniforms", RenderContext::lighting), so the pass reads the lights, light
 ///        clusters and shadow maps that block names. Each system decides by itself what it draws without a camera for
 ///        the pass's view (RenderContext::viewCamera). While its lighting settings show a channel (a LightingViewMode
@@ -37,6 +41,9 @@ public:
         return m_renderSystems.add<T>(std::forward<Args>(args)...);
     }
 
+    /// @brief Sprites "Sprites" holds before it first grows.
+    static constexpr std::uint32_t initialSpriteCapacity{ 256 };
+
     [[nodiscard]] auto renderSystems() const noexcept -> std::span<const std::unique_ptr<RenderSystem>> { return m_renderSystems.systems(); }
 
     [[nodiscard]] auto name() const -> std::string_view override;
@@ -45,6 +52,9 @@ public:
     auto execute(render_graph::ResourcePool& pool, const render_graph::FrameInfo& frameInfo) -> void override;
 
 private:
+    /// @brief The sprites its SpriteRenderSystem prepared; empty without one.
+    [[nodiscard]] auto preparedSprites() const -> std::span<const SpriteData>;
+
     const FrameSceneSource& m_scene;
     PipelineLibrary& m_pipelines;
     std::uint32_t m_view;
@@ -55,6 +65,7 @@ private:
     render_graph::ResourceId m_lights;
     render_graph::ResourceId m_lightClusters;
     render_graph::ResourceId m_lightIndices;
+    render_graph::ResourceId m_sprites;
     std::vector<render_graph::ResourceId> m_shadowMaps; // "DirectionalShadowMap" and "ShadowAtlas", as the view has them
     const LightingPass::Settings* m_lightingSettings;
     RenderSystems m_renderSystems;

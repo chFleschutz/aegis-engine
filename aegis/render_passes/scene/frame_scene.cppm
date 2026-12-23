@@ -23,6 +23,14 @@ enum class ExposureMode
     Auto,   // "Exposure", metered and adapted by AutoExposurePass
 };
 
+/// @brief How a sprite blends over what is behind it (sprite.slang's BLEND_* constants).
+enum class SpriteBlend : std::uint32_t
+{
+    Alpha = 0,         // Straight alpha, covers by it
+    Additive = 1,      // Straight alpha, covers nothing
+    Premultiplied = 2, // The rgb already holds the alpha
+};
+
 /// @brief What a view is for. Each kind renders with its own passes (addScenePasses).
 enum class ViewKind
 {
@@ -32,8 +40,8 @@ enum class ViewKind
 };
 
 /// @brief What the passes draw of the world in one frame: the instances, the views (each a camera with its
-///        post-processing settings), the lights, the sky's environment and the fog. Cameras, lights, environment and fog are copied out of the
-///        world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
+///        post-processing settings), the lights, the sprites, the sky's environment and the fog. Cameras, lights, sprites, environment and fog
+///        are copied out of the world once per frame (aegis::extractFrameScene); the instances are not copied, the store follows the world
 ///        as it changes (aegis::InstanceBridge). Passes read it instead of the ECS, and tests build one by hand.
 struct FrameScene
 {
@@ -96,6 +104,20 @@ struct FrameScene
         std::optional<std::uint32_t> shadowView;
     };
 
+    /// @brief A textured quad drawn in the world, turned to the camera, unlit (SpriteRenderSystem).
+    struct Sprite
+    {
+        math::Float3 position{ 0.0f }; // World space: its center
+        /// @brief World space, normalized: what its height runs along, the quad turning about it towards the camera;
+        ///        zero: it faces the camera, lying in the view's plane.
+        math::Float3 axis{ 0.0f };
+        math::Float2 size{ 1.0f };                     // Meters: width, height
+        math::Float4 color{ 1.0f };                    // Linear, the intensity in it; multiplies the texture
+        math::Float4 uvRect{ 0.0f, 0.0f, 1.0f, 1.0f }; // The part of the texture shown: its offset (xy) and scale (zw)
+        std::optional<rhi::TextureDescriptor> texture; // None: a plain quad of 'color'
+        SpriteBlend blend{ SpriteBlend::Alpha };
+    };
+
     /// @brief The sky's image-based lighting; a texture the environment lacks is empty.
     struct Environment
     {
@@ -105,7 +127,7 @@ struct FrameScene
     };
 
     /// @brief The world's height fog (aegis::HeightFog), which the lighting applies to everything a main view draws
-    ///        lit, the sky and the point-light billboards (fog::apply in shaders/modules/fog.slang).
+    ///        lit, the sky, the sprites and the point-light billboards (fog::apply in shaders/modules/fog.slang).
     struct Fog
     {
         math::Float3 color{ 0.5f, 0.6f, 0.7f }; // Linear
@@ -181,6 +203,8 @@ struct FrameScene
     std::optional<DirectionalLight> directionalLight;
     std::vector<PointLight> pointLights;
     std::vector<SpotLight> spotLights;
+    /// @brief In no particular order: each main view sorts them by its own camera.
+    std::vector<Sprite> sprites;
     Environment environment;
     /// @brief None: no fog.
     std::optional<Fog> fog;

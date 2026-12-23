@@ -19,6 +19,9 @@ struct RenderContext
     /// @brief This frame's "PreviousModels", in a pass that writes motion vectors (GeometryPass's G-buffer): the
     ///        instances' previous models, static then dynamic; 0 elsewhere.
     rhi::DeviceAddress previousModels{ 0 };
+    /// @brief This frame's "Sprites", in a pass that draws sprites (ForwardPass): what its SpriteRenderSystem
+    ///        prepared; 0 elsewhere.
+    rhi::DeviceAddress sprites{ 0 };
     /// @brief The camera of the pass's view (FrameScene::camera); none without one. A system that needs one draws
     ///        nothing without it (SkyBoxRenderSystem, the forward StaticMeshRenderSystem).
     std::optional<FrameScene::Camera> viewCamera;
