@@ -77,7 +77,7 @@ constexpr float selectedBoundsAlpha{ 0.6f };
 constexpr float maxConeAngle{ std::numbers::pi_v<float> * 0.5f * 0.99f };
 constexpr float blendShellAlpha{ 0.4f };
 
-// The local bounds of the entity's mesh in world space; none without a loaded mesh.
+// The bounds of the entity's mesh in world space, where it is drawn (viewModelTransform); none without a loaded mesh.
 auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optional<Sphere>
 {
     if (!registry.has<MeshRenderer, GlobalTransform>(entity))
@@ -86,7 +86,7 @@ auto meshBounds(world::Registry& registry, world::Entity entity) -> std::optiona
     if (!mesh)
         return std::nullopt;
     const auto& bounds = mesh->bounds();
-    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, registry.get<GlobalTransform>(entity).matrix);
+    return transformSphere(Sphere{ .center = bounds.center, .radius = bounds.radius }, viewModelTransform(registry, entity).matrix);
 }
 
 // Corner brackets around 'box' in the accent at 'alpha', over a dark outline, 'width' pixels wide at 100%.
