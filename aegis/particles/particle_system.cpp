@@ -11,6 +11,15 @@ auto poseOf(const GlobalTransform& transform) -> EmitterPose
     return { .location = transform.location(), .rotation = transform.rotation() };
 }
 
+namespace
+{
+// Whether the emitter's entity goes: it has destroyWhenDone and is done, with no burst due and not waiting for play
+auto endsEntity(const ParticleEmitter& emitter, const EmitterState& state) -> bool
+{
+    return emitter.destroyWhenDone && !state.waiting && state.burstDue == 0 && state.simulation.done();
+}
+}
+
 void ParticleSystem::onAttach(world::Registry& registry)
 {
     registry.onDestroy<ParticleEmitter>().connect<&ParticleSystem::onEmitterDestroyed>(this);
@@ -45,7 +54,7 @@ void ParticleSystem::onUpdate(world::Registry& registry, float deltaSeconds)
             state.simulation.step(emitter, pose, deltaSeconds);
         }
 
-        if (!editing && emitter.destroyWhenDone && !state.waiting && state.burstDue == 0 && state.simulation.done())
+        if (!editing && endsEntity(emitter, state))
             done.push_back(entity);
     }
 
@@ -55,7 +64,9 @@ void ParticleSystem::onUpdate(world::Registry& registry, float deltaSeconds)
     for (const auto entity : done)
     {
         owner->defer([entity](world::Registry& deferred) {
-            if (deferred.valid(entity))
+            // Unless it was started again, or edited, since the update that found it done
+            if (deferred.valid(entity) && deferred.has<ParticleEmitter>(entity) && deferred.has<EmitterState>(entity) &&
+                endsEntity(deferred.get<ParticleEmitter>(entity), deferred.get<EmitterState>(entity)))
                 deferred.destroySubtree(entity);
         });
     }

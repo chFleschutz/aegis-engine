@@ -219,6 +219,37 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK_FALSE(f.registry().valid(unplayed));
     }
 
+    TEST_CASE("keeps the entity of a done emitter that is started again, or loses destroyWhenDone, before it is destroyed")
+    {
+        Fixture f;
+        auto emitter = puff();
+        emitter.destroyWhenDone = true;
+        const auto ended = f.add(emitter);
+        const auto played = f.add(emitter);
+        const auto burst = f.add(emitter);
+        const auto kept = f.add(emitter);
+        f.world.begin();
+        while (particles::isAlive(f.registry(), ended))
+            f.run(1);
+        REQUIRE(f.registry().valid(ended)); // Found done by this update, destroyed by the next
+        particles::play(f.registry(), played);
+        particles::burst(f.registry(), burst, 3);
+        f.registry().get<ParticleEmitter>(kept).destroyWhenDone = false;
+
+        f.run(1);
+        CHECK_FALSE(f.registry().valid(ended));
+        REQUIRE(f.registry().valid(played));
+        CHECK(f.count(played) == 5);
+        REQUIRE(f.registry().valid(burst));
+        CHECK(f.count(burst) == 3);
+        CHECK(f.registry().valid(kept));
+
+        f.run(4);
+        CHECK_FALSE(f.registry().valid(played));
+        CHECK_FALSE(f.registry().valid(burst));
+        CHECK(f.registry().valid(kept));
+    }
+
     TEST_CASE("destroys a stopped emitter with destroyWhenDone once its last particle died")
     {
         Fixture f;
