@@ -345,7 +345,8 @@ A material's optional `alphaMode` (`opaque`, `mask`, `blend`, `additive`, `premu
 (`back`, `none`, `front`) pick its variant; each is written only when it is not the default (`opaque`,
 `back`). Three alpha modes blend: `blend` covers what is behind by its alpha, `additive` adds its color scaled by
 its alpha (a glow), and `premultiplied` expects a color already multiplied by its alpha, which the shader does
-not do. All three are lit; a pure glow uses the unlit template. A glTF material's `BLEND` is `blend`.
+not do. All three are lit; a pure glow uses the unlit template, whose alpha is its map's. A glTF material's `BLEND`
+is `blend`.
 
 - **The header decides, the extension is for people:** the loader dispatches on `type` through the
   type registry; extensions are plain words (`.scene`, `.material`) for the browser and git.
