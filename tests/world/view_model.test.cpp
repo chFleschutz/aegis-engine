@@ -125,6 +125,22 @@ TEST_SUITE("world::viewModelTransform")
         CHECK(aegis::viewModelScale(registry, muzzle) == scale);
     }
 
+    TEST_CASE("before a new camera's matrices are written an entity under a ViewModel is drawn where it is")
+    {
+        Registry registry;
+        const auto camera = registry.create("Camera");
+        registry.add<aegis::Camera>(camera);
+        registry.add<aegis::MainCamera>(camera);
+        const auto muzzle = placed(registry, { 100.0f, 50.0f, 2.0f });
+        registry.add<ViewModel>(muzzle);
+        const auto global = registry.get<GlobalTransform>(muzzle).matrix;
+        CHECK(aegis::viewModelTransform(registry, muzzle).matrix == global);
+        CHECK(aegis::viewModelScale(registry, muzzle) == math::Float3{ 1.0f });
+
+        registry.get<CameraMatrices>(camera) = cameraMatrices();
+        CHECK_FALSE(aegis::viewModelTransform(registry, muzzle).matrix == global);
+    }
+
     TEST_CASE("of two ViewModels above an entity the nearest counts")
     {
         Registry registry;

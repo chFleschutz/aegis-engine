@@ -45,7 +45,11 @@ auto drawnThrough(const world::Registry& registry, world::Entity entity) -> std:
     const auto camera = registry.first<MainCamera>();
     if (!viewModel || !camera || !registry.has<CameraMatrices>(camera))
         return std::nullopt;
-    return Through{ *viewModel, registry.get<CameraMatrices>(camera) };
+    // A new camera's matrices are the identity until its first LateUpdate: scaling by them would be about the world's origin
+    const auto& matrices = registry.get<CameraMatrices>(camera);
+    if (matrices.projection == math::Float4x4::identity())
+        return std::nullopt;
+    return Through{ *viewModel, matrices };
 }
 }
 

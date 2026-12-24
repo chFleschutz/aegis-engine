@@ -324,6 +324,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         auto& matrices = registry.get<aegis::CameraMatrices>(camera);
         matrices.view = math::viewMatrix(math::Float3{ 0.0f, -3.0f, 0.0f }, math::world::forward<float>);
         matrices.inverseView = math::inverse(matrices.view);
+        matrices.projection = math::perspective(math::radians(90.0f), 1.0f, 0.1f, 100.0f);
         world.setMainCamera(camera);
 
         const auto weapon = registry.create("Weapon");

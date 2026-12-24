@@ -24,10 +24,12 @@ export namespace aegis
 [[nodiscard]] auto viewModelScale(const world::Registry& registry, world::Entity entity) -> math::Float3;
 
 /// @brief The entity's global transform as it is drawn: through the nearest ViewModel on it or above it and the main
-///        camera. It is the GlobalTransform as it is without a ViewModel, without a main camera (one with a Camera) and
-///        in a world that did not begin in Play (world::Time::beganIn).
+///        camera. It is the GlobalTransform as it is without a ViewModel, without a main camera (one with a Camera),
+///        before a new main camera's first LateUpdate and in a world that did not begin in Play (world::Time::beganIn).
 /// @note A tracer that starts at a held weapon's muzzle starts at its location. The camera's matrices are written in
 ///       LateUpdate, so before it, as in a script's update, this is through last frame's camera.
+/// @note The matrix has shear unless the two fields of view are equal: use its location and its single axes (forward()),
+///       not rotation().
 [[nodiscard]] auto viewModelTransform(const world::Registry& registry, world::Entity entity) -> GlobalTransform;
 
 /// @brief Like viewModelTransform(registry, entity), for 'transform' in place of the entity's own global transform: what
