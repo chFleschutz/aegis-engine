@@ -314,6 +314,47 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Alpha);
     }
 
+    TEST_CASE("places and sizes a billboard under a ViewModel as it is drawn through it, however it is turned")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto camera = registry.create("Camera");
+        registry.add<aegis::Camera>(camera).fov = math::radians(90.0f);
+        auto& matrices = registry.get<aegis::CameraMatrices>(camera);
+        matrices.view = math::viewMatrix(math::Float3{ 0.0f, -3.0f, 0.0f }, math::world::forward<float>);
+        matrices.inverseView = math::inverse(matrices.view);
+        world.setMainCamera(camera);
+
+        const auto weapon = registry.create("Weapon");
+        // tan(45 degrees) over tan(fov / 2) is 2, so half the distance keeps the width
+        registry.add<aegis::ViewModel>(weapon, aegis::ViewModel{ .fov = 2.0f * std::atan(0.5f), .depthScale = 0.5f });
+        const auto flash = registry.create("Flash");
+        const auto tracer = registry.create("Tracer");
+        REQUIRE(registry.setParent(flash, weapon));
+        REQUIRE(registry.setParent(tracer, weapon));
+        registry.add<aegis::Billboard>(flash, aegis::Billboard{ .size = { 0.5f, 2.0f } });
+        registry.add<aegis::Billboard>(tracer, aegis::Billboard{ .size = { 0.5f, 2.0f }, .facing = aegis::BillboardFacing::Axis });
+        // 2 m ahead of the camera, 0.25 m to its right
+        const auto place = math::transformMatrix(math::Float3{ 0.25f, -1.0f, 0.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+        // Its right axis along the view: the quad faces the camera all the same
+        const auto turned = place * math::transformMatrix(math::Float3{ 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f)), math::Float3{ 1.0f });
+        registry.get<aegis::GlobalTransform>(flash).matrix = turned;
+        registry.get<aegis::GlobalTransform>(tracer).matrix = place;
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 2);
+        for (const auto& sprite : scene.sprites)
+        {
+            const bool beam = math::length(sprite.axis) > 0.0f;
+            CAPTURE(beam);
+            CHECK(math::length(sprite.position - math::Float3{ 0.25f, -2.0f, 0.0f }) < 1e-5f); // 1 m ahead
+            CHECK(sprite.size.x == doctest::Approx(0.5f));
+            CHECK(sprite.size.y == doctest::Approx(beam ? 1.0f : 2.0f)); // The beam runs along the view
+        }
+        CHECK(registry.get<aegis::GlobalTransform>(flash).matrix == turned);
+    }
+
     TEST_CASE("counts a billboard's intensity below 0 as 0")
     {
         aegis::world::World world;

@@ -42,6 +42,9 @@ struct SkinnedRenderInstance
 ///        (render_passes::detail::jointPalette). One is drawn while it has a mesh and a material and its Pose entity has
 ///        a global transform and a pose built for a skeleton. A pose whose palette mirrors a joint (a negative
 ///        determinant, which turns the triangles it skins over) is warned about once per skeleton, drawn or not.
+///
+///        A renderer under an aegis::ViewModel is drawn where viewModelTransform puts it. In a world that began in Play it
+///        is a dynamic instance whatever its DynamicTag, as its matrix follows the main camera: every sync() reads it.
 class InstanceBridge
 {
 public:
@@ -60,9 +63,9 @@ public:
     ///        the store.
     auto disconnect() -> void;
 
-    /// @brief Brings the store up to date with the world, after its update: every dynamic instance, the static
-    ///        ones that changed (all of them if the static version moved), and the batches of materials whose variant
-    ///        changed (static instances included). Removes every RenderDirtyTag. A renderer is drawn while it has a
+    /// @brief Brings the store up to date with the world, after its update: every dynamic instance (the ones under a
+    ///        ViewModel included), the static ones that changed (all of them if the static version moved), and the
+    ///        batches of materials whose variant changed (static instances included). Removes every RenderDirtyTag. A renderer is drawn while it has a
     ///        mesh and a material.
     auto sync() -> void;
 
@@ -80,6 +83,9 @@ private:
     auto onDynamicConstruct(entt::registry& registry, entt::entity entity) -> void;
     auto onDynamicDestroy(entt::registry& registry, entt::entity entity) -> void;
     auto setDynamic(entt::registry& registry, entt::entity entity, bool dynamic) -> void;
+    /// @brief Finds the renderers without a DynamicTag under a ViewModel (m_viewModelStatics) and moves the instances of
+    ///        the ones that came to the dynamic set, and of the ones that left back to the static set.
+    auto updateViewModelStatics() -> void;
     /// @brief Adds, updates or removes an entity's instance from its components.
     auto refresh(RenderInstance& instance, const MeshRenderer& renderer,
         const GlobalTransform& transform, bool dynamic) -> void;
@@ -95,8 +101,10 @@ private:
     world::Registry* m_registry{ nullptr };
     std::optional<std::uint64_t> m_syncedVersion; // The static version sync() last read the static entities at
     std::vector<entt::entity> m_dirty;            // New static renderers and entities that became static, since the last sync
-    std::size_t m_staticReads{ 0 };               // The static entities the last sync() read
-    bool m_warned{ false };                       // A renderer could not be stored as it is; logged once
+    // Sorted: the entities without a DynamicTag whose instance is dynamic for a ViewModel above, as of the last sync
+    std::vector<entt::entity> m_viewModelStatics;
+    std::size_t m_staticReads{ 0 }; // The static entities the last sync() read
+    bool m_warned{ false };         // A renderer could not be stored as it is; logged once
     // The skeletons whose pose mirrored a joint, warned about once each; weak, so a warned skeleton can still unload
     std::set<std::weak_ptr<assets::Skeleton>, std::owner_less<>> m_mirrorWarned;
 };
@@ -104,7 +112,7 @@ private:
 /// @brief The FrameScene of a world whose transforms and camera matrices are current (after its update):
 ///        one view, names::mainView, through the main camera if it has a Camera and a GlobalTransform, with its settings
 ///        resolved (resolvePostProcess), the ambient and directional light, every point light, a sprite for each aegis::Billboard with a
-///        GlobalTransform and for each live particle of a particles::ParticleEmitter whose texture is not still loading, the environment of the first
+///        GlobalTransform (under an aegis::ViewModel, placed by viewModelTransform and sized with it) and for each live particle of a particles::ParticleEmitter whose texture is not still loading, the environment of the first
 ///        aegis::Sky (see skyEnvironment: 'fallbackSky' when the Sky names no environment or its slot is pending), the
 ///        first aegis::HeightFog with a GlobalTransform (its height that transform's Z), 'instances' (kept by an
 ///        InstanceBridge) and 'deltaSeconds' (the engine's unscaled frame time). Reads the world, never writes it.
