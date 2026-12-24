@@ -387,6 +387,10 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--late-ready counts the static instances, as --spawn and --mutate-scene do, so it can't run with either" };
     if (options.viewModel && (options.spawn || options.mutateScene || options.worlds))
         return std::unexpected{ "--view-model draws a renderer without a DynamicTag as a dynamic instance, which --spawn, --mutate-scene and --worlds count as a static one, so it can't run with them" };
+    if (options.viewModel && (options.lateReady || options.unlit || options.doubleSided))
+        return std::unexpected{ "--view-model adds a static wall close in front of the camera, which --late-ready would count and which hides what --unlit and --double-sided look for, so it can't run with them" };
+    if (options.viewModel && options.frames != 0 && options.frames < 3)
+        return std::unexpected{ "--view-model needs at least 3 frames to add the cube and see it drawn" };
     if (options.culling && options.frames != 0 && options.frames < 20)
         return std::unexpected{ "--culling needs at least 20 frames to add the cube and wait for its counts" };
     if (options.cascades && options.frames != 0 && options.frames < 5)
