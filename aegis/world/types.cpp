@@ -157,6 +157,17 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<ViewModel>(types, "ViewModel");
+        if (builder)
+        {
+            builder->displayName("View Model")
+                .category("Rendering")
+                .field("fov", &ViewModel::fov, { .widget = FieldWidget::Angle, .min = math::radians(1.0), .max = math::radians(179.0), .tooltip = "Vertical field of view the meshes on this entity and below it are drawn with, whatever the main camera's is" })
+                .field("depthScale", &ViewModel::depthScale, { .widget = FieldWidget::Slider, .min = 0.01, .max = 1.0, .tooltip = "Draws them this many times as far from the main camera, in front of the walls. The camera's near plane still clips them: lower its Near to match (at 0.3, a part 0.3 m away needs a Near below 0.09)" });
+        }
+        check(builder);
+    }
+    {
         auto builder = registerComponent<Billboard>(types, "Billboard");
         if (builder)
         {

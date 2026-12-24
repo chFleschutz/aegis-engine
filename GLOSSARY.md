@@ -95,6 +95,10 @@ _Avoid_: quad (its shape), impostor, decal (it lies on a surface)
 The component that draws one sprite at its entity (`Billboard`): facing the camera, or running along the entity's forward axis and turning about it, a beam.
 _Avoid_: sprite (what it draws), sprite component
 
+**View model**:
+What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
+_Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported file)
+
 **Particle emitter**:
 The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)

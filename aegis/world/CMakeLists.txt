@@ -12,6 +12,7 @@ target_sources(
                 registry.cppm
                 render_components.cppm
                 types.cppm
+                view_model.cppm
                 world.cppm
                 system.cppm
                 time.cppm
@@ -21,6 +22,7 @@ target_sources(
         registry.cpp
         time.cpp
         types.cpp
+        view_model.cpp
         world.cpp
         systems/camera_system.cpp
         systems/transform_system.cpp

@@ -15,6 +15,19 @@ struct MeshRenderer
     assets::AssetRef<assets::Material> material;
 };
 
+/// @brief Marks what the player holds: the MeshRenderer, animation::SkinnedMeshRenderer and Billboard of the entity and
+///        of every entity below it are drawn as the main camera would show them with the field of view 'fov', and
+///        'depthScale' times as far from it, so no wall the camera cannot reach is in front of them. With one ViewModel
+///        below another, the nearest above a renderer counts.
+/// @note Only what is drawn changes, and only in a world that began in Play: the transforms, physics and scripts see
+///       nothing of it (viewModelTransform gives a script the drawn one), and in the editor the meshes show in place.
+/// @note Camera::near still clips: lower it below depthScale times the distance of the nearest part held.
+struct ViewModel
+{
+    float fov = math::radians(55.0f); // Vertical, in radians, whatever the main camera's is
+    float depthScale{ 0.3f };         // 0.01 to 1
+};
+
 /// @brief Which way a Billboard's quad turns
 enum class BillboardFacing
 {
