@@ -57,6 +57,8 @@ struct Options
     bool blendSwap{ false };         // With --blend: the two cubes swap places, so the one added first is the farther
     bool billboards{ false };        // With --scene: three billboards in front of the helmet, a textured one, a glowing one
                                      // and a beam, one of each blend (see SceneShell::addBillboards)
+    bool particles{ false };         // With --scene: a smoke and a spark emitter in front of the helmet (see
+                                     // SceneShell::addParticleEmitters)
     bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
                                      // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG

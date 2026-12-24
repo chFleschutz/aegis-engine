@@ -96,7 +96,7 @@ The component that draws one sprite at its entity (`Billboard`): facing the came
 _Avoid_: sprite (what it draws), sprite component
 
 **Particle emitter**:
-The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed.
+The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
 _Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
 
 **Particle**:

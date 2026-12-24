@@ -3,6 +3,7 @@
 import std;
 import aegis.assets;
 import aegis.math;
+import aegis.particles;
 import aegis.render_bridge;
 import aegis.render_passes.scene;
 import aegis.world;
@@ -336,6 +337,85 @@ TEST_SUITE("render_bridge::extractFrameScene")
         registry.add<aegis::Billboard>(registry.create("Pending"), aegis::Billboard{ .texture = TextureRef{ AssetId{ 0x535a }, std::make_shared<aegis::assets::AssetSlot<Texture>>() } });
 
         CHECK(aegis::extractFrameScene(world, instances, 0.0f).sprites.empty());
+    }
+
+    TEST_CASE("draws a sprite per live particle, its color and size by how much of its life is over")
+    {
+        aegis::world::World world;
+        world.addSystem<aegis::particles::ParticleSystem>();
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto smoke = registry.create("Smoke");
+        registry.add<aegis::particles::ParticleEmitter>(smoke, aegis::particles::ParticleEmitter{
+                                                                   .rate = 0.0f,
+                                                                   .burst = 3,
+                                                                   .lifetime = 1.0f,
+                                                                   .blend = aegis::SpriteBlend::Premultiplied,
+                                                                   .startColor = { 1.0f, 0.5f, 0.0f, 1.0f },
+                                                                   .endColor = { 0.0f, 0.5f, 1.0f, 0.0f },
+                                                                   .intensity = 2.0f,
+                                                                   .startSize = 0.5f,
+                                                                   .endSize = 1.5f,
+                                                                   .flipbookColumns = 4,
+                                                                   .flipbookRows = 2,
+                                                                   .seed = 1,
+                                                               });
+        world.begin();
+        CHECK(aegis::extractFrameScene(world, instances, 0.0f).sprites.empty());
+        world.update(0.5f);
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        const auto live = registry.get<aegis::particles::EmitterState>(smoke).simulation.particles();
+        REQUIRE(live.size() == 3);
+        REQUIRE(scene.sprites.size() == 3);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            CAPTURE(i);
+            const auto& sprite = scene.sprites[i];
+            CHECK(equal(sprite.position, live[i].position));
+            CHECK(equal(sprite.axis, math::Float3{ 0.0f }));
+            CHECK(sprite.size == math::Float2{ 1.0f, 1.0f });
+            CHECK(equal(sprite.color, math::Float4{ 1.0f, 1.0f, 1.0f, 0.5f }));
+            const auto column = static_cast<float>(live[i].frame % 4);
+            const auto row = static_cast<float>(live[i].frame / 4);
+            CHECK(equal(sprite.uvRect, math::Float4{ column * 0.25f, row * 0.5f, 0.25f, 0.5f }));
+            CHECK_FALSE(sprite.texture.has_value());
+            CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Premultiplied);
+        }
+    }
+
+    TEST_CASE("places the particles of an emitter with worldSpace off by its global transform, and stretches them along their velocity")
+    {
+        aegis::world::World world;
+        world.addSystem<aegis::particles::ParticleSystem>();
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto sparks = registry.create("Sparks");
+        registry.add<aegis::particles::ParticleEmitter>(sparks, aegis::particles::ParticleEmitter{
+                                                                    .rate = 0.0f,
+                                                                    .burst = 1,
+                                                                    .lifetime = 10.0f,
+                                                                    .speed = 4.0f,
+                                                                    .coneAngle = 0.0f,
+                                                                    .startSize = 0.5f,
+                                                                    .endSize = 0.5f,
+                                                                    .stretch = 0.25f,
+                                                                    .worldSpace = false,
+                                                                    .seed = 1,
+                                                                });
+        world.begin();
+        world.update(0.5f); // 2 m along the emitter's forward axis
+
+        // Turns the forward axis (y) to -x; the scale doesn't count
+        const auto turned = math::Quat::fromAxisAngle(math::Float3{ 0.0f, 0.0f, 1.0f }, math::radians(90.0f));
+        registry.get<aegis::GlobalTransform>(sparks).matrix = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, turned, math::Float3{ 5.0f });
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(math::length(sprite.position - math::Float3{ -1.0f, 2.0f, 3.0f }) < 1e-5f);
+        CHECK(math::length(sprite.axis - math::Float3{ -1.0f, 0.0f, 0.0f }) < 1e-5f);
+        CHECK(sprite.size.x == doctest::Approx(0.5f));
+        CHECK(sprite.size.y == doctest::Approx(1.5f)); // Its size and 0.25 s at 4 m/s
     }
 
     TEST_CASE("takes the first height fog with its height from its entity's Z")

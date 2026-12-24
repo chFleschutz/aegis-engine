@@ -380,6 +380,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A smoke and a spark emitter, stepped and drawn as sprites, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-particles
+        ARGS --headless --scene --particles --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-particles
+        ARGS --headless --gpu-driven --scene --particles --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -602,6 +613,19 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-billboards-gpu-driven
         REFERENCE scene-billboards-gpu-driven.png
         ARGS --headless --gpu-driven --scene --billboards --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # A column of smoke that grows and fades on the left of the helmet, and a fountain of sparks on its right whose burst
+    # is falling. A run steps the world by a fixed time, so the last frame always holds the same particles.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-particles
+        REFERENCE scene-particles.png
+        ARGS --headless --scene --particles --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-particles-gpu-driven
+        REFERENCE scene-particles-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --particles --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.

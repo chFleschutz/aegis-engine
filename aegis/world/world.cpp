@@ -47,12 +47,14 @@ void World::restoreTime(const Time& time, double stepRemainder)
         .elapsedSeconds = time.elapsedSeconds,
         .frame = time.frame,
         .steps = time.steps,
+        .beganIn = restored.beganIn,
     };
 }
 
 void World::begin(UpdateMode mode)
 {
     m_registry.m_time.mode = mode;
+    m_registry.m_time.beganIn = mode;
     for (auto& attached : m_systems)
     {
         if (runs(*attached.system, mode))
