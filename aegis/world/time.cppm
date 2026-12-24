@@ -66,5 +66,6 @@ struct Time
     std::uint64_t frame{ 0 };                              ///< The updates so far, this one included
     std::uint64_t steps{ 0 };                              ///< The fixed steps so far; within one, it counts that one too
     UpdateMode mode{ UpdateMode::Play };                   ///< How the world runs in this update (or the begin before it)
+    UpdateMode beganIn{ UpdateMode::Play };                ///< The mode of the world's last begin: Play while 'mode' is Edit is a play the editor paused
 };
 }
