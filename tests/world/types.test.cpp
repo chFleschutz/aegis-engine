@@ -35,7 +35,7 @@ TEST_SUITE("world::registerComponents")
     {
         TypeRegistry types;
         REQUIRE(aegis::world::registerComponents(types).has_value());
-        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "Billboard", "Sky", "HeightFog" })
+        for (auto name : { "Transform", "DynamicTag", "MainCamera", "Camera", "PostProcess", "AmbientLight", "DirectionalLight", "PointLight", "SpotLight", "MeshRenderer", "ViewModel", "Billboard", "Sky", "HeightFog" })
         {
             CAPTURE(name);
             const auto* info = types.find(name);
@@ -106,6 +106,12 @@ TEST_SUITE("world::registerComponents")
         CHECK(renderer->findField("material")->assetType == "Material");
         CHECK(renderer->findField("mesh")->sourceType == "StaticMesh");
         CHECK(types.find<aegis::Sky>()->findField("environment")->assetType == "Environment");
+        const auto* viewModel = types.find<aegis::ViewModel>();
+        CHECK(viewModel->displayName() == "View Model");
+        CHECK(viewModel->meta.category == "Rendering");
+        CHECK(viewModel->findField("fov")->meta.widget == FieldWidget::Angle);
+        CHECK(viewModel->findField("depthScale")->meta.min == 0.01);
+        CHECK(viewModel->findField("depthScale")->meta.max == 1.0);
         const auto* billboard = types.find<aegis::Billboard>();
         CHECK(billboard->findField("texture")->assetType == "Texture");
         CHECK(billboard->findField("color")->meta.widget == FieldWidget::Color);

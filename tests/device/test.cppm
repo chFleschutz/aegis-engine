@@ -60,6 +60,8 @@ struct Options
                                      // and a beam, one of each blend (see SceneShell::addBillboards)
     bool particles{ false };         // With --scene: a smoke and a spark emitter in front of the helmet (see
                                      // SceneShell::addParticleEmitters)
+    bool viewModel{ false };         // With --scene: a wall close to the main camera and a cube with a ViewModel that reaches
+                                     // through it, which must show whole (see SceneShell::addViewModel)
     bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
                                      // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG

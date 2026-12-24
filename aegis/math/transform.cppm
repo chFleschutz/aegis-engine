@@ -120,6 +120,23 @@ template<std::floating_point T>
 }
 }
 
+/// @brief An upper bound of how much `linear` lengthens a vector, so of how much it grows a sphere's radius
+/// @note It is the longest column, the exact value, while the columns are perpendicular (a rotation and a scale, mirrored
+///       or not). With shear a vector can grow more than any column, and this can be up to about a third too large.
+template<std::floating_point T>
+[[nodiscard]] auto maxScale(const Matrix<T, 3, 3>& linear) noexcept -> T
+{
+    // The square of the largest scale is the largest eigenvalue of transpose(linear) * linear, which is at most the
+    // largest sum of absolute values in a row (Gershgorin)
+    const Vector<T, 3> x = linear.column(0);
+    const Vector<T, 3> y = linear.column(1);
+    const Vector<T, 3> z = linear.column(2);
+    const T xy = std::abs(dot(x, y));
+    const T xz = std::abs(dot(x, z));
+    const T yz = std::abs(dot(y, z));
+    return std::sqrt(std::max({ dot(x, x) + xy + xz, dot(y, y) + xy + yz, dot(z, z) + xz + yz }));
+}
+
 /// @brief Builds a right handed view matrix for a camera at `location` looking along `forward`, with its up side
 ///        towards `up`
 /// @param up Of about unit length; it need not be perpendicular to `forward`. Along `forward`, where it gives no

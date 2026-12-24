@@ -162,6 +162,7 @@ auto InstanceBridge::connect(world::Registry& registry) -> void
     m_store.clear();
     m_syncedVersion.reset();
     m_dirty.clear();
+    m_viewModelStatics.clear();
     m_registry = &registry;
 
     for (auto&& [entity, renderer] : registry.view<MeshRenderer>().each())
@@ -207,6 +208,7 @@ auto InstanceBridge::disconnect() -> void
         m_registry->remove<SkinnedRenderInstance>(world::Entity{ entity });
     m_store.clear();
     m_dirty.clear();
+    m_viewModelStatics.clear();
     m_registry = nullptr;
 }
 
@@ -219,6 +221,7 @@ auto InstanceBridge::sync() -> void
     const bool readAll = m_syncedVersion != version;
     m_syncedVersion = version;
     m_staticReads = 0;
+    updateViewModelStatics();
 
     // The tags are taken on a full read too, so none is left over for the next sync.
     for (const auto entity : m_registry->view<RenderDirtyTag>())
@@ -233,7 +236,7 @@ auto InstanceBridge::sync() -> void
             continue;
         if (m_registry->has<RenderDirtyTag>(entity))
             m_registry->remove<RenderDirtyTag>(entity);
-        if (readAll || m_registry->has<DynamicTag>(entity) ||
+        if (readAll || m_registry->has<DynamicTag>(entity) || std::ranges::binary_search(m_viewModelStatics, id) ||
             !m_registry->has<RenderInstance, MeshRenderer, GlobalTransform>(entity))
             continue;
         refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity),
@@ -247,6 +250,8 @@ auto InstanceBridge::sync() -> void
         auto statics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform>(entt::exclude<DynamicTag>);
         for (auto&& [entity, instance, renderer, transform] : statics.each())
         {
+            if (std::ranges::binary_search(m_viewModelStatics, entity))
+                continue;
             refresh(instance, renderer, transform, false);
             ++m_staticReads;
         }
@@ -254,12 +259,55 @@ auto InstanceBridge::sync() -> void
     // DynamicTag is empty, so the view's each() does not yield it.
     auto dynamics = m_registry->view<RenderInstance, MeshRenderer, GlobalTransform, DynamicTag>();
     for (auto&& [entity, instance, renderer, transform] : dynamics.each())
-        refresh(instance, renderer, transform, true);
+        refresh(instance, renderer, viewModelTransform(*m_registry, world::Entity{ entity }, transform), true);
+    for (const auto id : m_viewModelStatics)
+    {
+        const world::Entity entity{ id };
+        refresh(m_registry->get<RenderInstance>(entity), m_registry->get<MeshRenderer>(entity), viewModelTransform(*m_registry, entity), true);
+    }
     for (auto&& [entity, instance] : m_registry->view<SkinnedRenderInstance>().each())
         refreshSkinned(instance, entity);
 
     if (auto synced = m_store.syncVariants(); !synced)
         warnOnce(synced.error());
+}
+
+auto InstanceBridge::updateViewModelStatics() -> void
+{
+    std::vector<entt::entity> statics;
+    if (m_registry->time().beganIn == world::UpdateMode::Play)
+    {
+        for (const auto viewModel : m_registry->view<ViewModel>())
+        {
+            for (const auto entity : m_registry->subtree(world::Entity{ viewModel }))
+            {
+                if (m_registry->has<RenderInstance, MeshRenderer, GlobalTransform>(entity) && !m_registry->has<DynamicTag>(entity))
+                    statics.push_back(entity.id());
+            }
+        }
+        // One ViewModel below another lists its renderers twice
+        std::ranges::sort(statics);
+        const auto [duplicates, end] = std::ranges::unique(statics);
+        statics.erase(duplicates, end);
+    }
+
+    const auto setDynamic = [this](world::Entity entity, bool dynamic) {
+        if (const auto& id = m_registry->get<RenderInstance>(entity).id)
+            m_store.setDynamic(*id, dynamic);
+    };
+    for (const auto id : m_viewModelStatics)
+    {
+        const world::Entity entity{ id };
+        if (std::ranges::binary_search(statics, id) || !m_registry->valid(entity) || !m_registry->has<RenderInstance>(entity) ||
+            m_registry->has<DynamicTag>(entity))
+            continue;
+        // Static again, and read once more with its own transform
+        setDynamic(entity, false);
+        m_dirty.push_back(id);
+    }
+    for (const auto id : statics)
+        setDynamic(world::Entity{ id }, true);
+    m_viewModelStatics = std::move(statics);
 }
 
 auto InstanceBridge::refresh(RenderInstance& instance, const MeshRenderer& renderer,
@@ -324,7 +372,7 @@ auto InstanceBridge::refreshSkinned(SkinnedRenderInstance& instance, entt::entit
 
     store(instance.id,
         render_passes::Instance{
-            .model = render_passes::detail::toModelRows(m_registry->get<GlobalTransform>(poseEntity).matrix),
+            .model = render_passes::detail::toModelRows(viewModelTransform(*m_registry, world::Entity{ entity }, m_registry->get<GlobalTransform>(poseEntity)).matrix),
             .mesh = renderer.mesh.shared(),
             .material = renderer.material.shared(),
             .skeleton = pose->builtFor,
@@ -489,14 +537,18 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .shadowBias = light.shadowBias,
         });
     }
-    for (auto&& [entity, transform, billboard] : registry.view<GlobalTransform, Billboard>().each())
+    for (auto&& [entity, global, billboard] : registry.view<GlobalTransform, Billboard>().each())
     {
         // Not drawn until its texture is there
         if (billboard.texture.id().valid() && !billboard.texture)
             continue;
+        const auto transform = viewModelTransform(registry, world::Entity{ entity }, global);
         const bool beam = billboard.facing == BillboardFacing::Axis;
-        const float widthScale = math::length(math::Float3{ transform.matrix.column(0) });
-        const float heightScale = math::length(math::Float3{ transform.matrix.column(beam ? 1 : 2) });
+        // The quad lies across the view however its entity is turned, but for a beam's length, which runs along its axis
+        const float across = viewModelScale(registry, world::Entity{ entity }).x;
+        const float widthScale = math::length(math::Float3{ global.matrix.column(0) }) * across;
+        const float heightScale = beam ? math::length(math::Float3{ transform.matrix.column(1) })
+                                       : math::length(math::Float3{ global.matrix.column(2) }) * across;
         scene.sprites.push_back({
             .position = transform.location(),
             .axis = beam ? transform.forward() : math::Float3{ 0.0f },

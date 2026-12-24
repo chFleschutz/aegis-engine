@@ -402,6 +402,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # A cube with a ViewModel that reaches through a wall close to the camera, drawn in front of it, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-view-model
+        ARGS --headless --scene --view-model --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-view-model
+        ARGS --headless --gpu-driven --scene --view-model --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -649,6 +660,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-particles-gpu-driven
         REFERENCE scene-particles-gpu-driven.png
         ARGS --headless --gpu-driven --scene --particles --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # An orange cube with a ViewModel, whole in front of the wall that it reaches through.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-view-model
+        REFERENCE scene-view-model.png
+        ARGS --headless --scene --view-model --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-view-model-gpu-driven
+        REFERENCE scene-view-model-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --view-model --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.

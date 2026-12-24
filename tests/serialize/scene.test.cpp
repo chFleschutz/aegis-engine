@@ -403,6 +403,26 @@ TEST_SUITE("serialize::scene")
         CHECK(saveText(loaded, types) == text);
     }
 
+    TEST_CASE("round-trips a view model")
+    {
+        TypeRegistry types;
+        registerTypes(types);
+        Registry original;
+        const auto weapon = original.createWithId(0xc0ffee0000000007, "Weapon");
+        original.add<aegis::ViewModel>(weapon, aegis::ViewModel{ .fov = 0.75f, .depthScale = 0.125f });
+        const std::string text = saveText(original, types);
+
+        auto scene = parse(text, types);
+        REQUIRE(scene.has_value());
+        Registry loaded;
+        REQUIRE(aegis::serialize::instantiate(loaded, types, *scene).has_value());
+        const auto loadedWeapon = loaded.find(aegis::StableId{ 0xc0ffee0000000007 });
+        REQUIRE(loaded.has<aegis::ViewModel>(loadedWeapon));
+        CHECK(loaded.get<aegis::ViewModel>(loadedWeapon).fov == 0.75f);
+        CHECK(loaded.get<aegis::ViewModel>(loadedWeapon).depthScale == 0.125f);
+        CHECK(saveText(loaded, types) == text);
+    }
+
     TEST_CASE("keeps loading the golden scene file unchanged")
     {
         TypeRegistry types;
