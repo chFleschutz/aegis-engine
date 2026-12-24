@@ -385,6 +385,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--spawn and --mutate-scene both count the static instances, so they can't run together" };
     if (options.lateReady && (options.spawn || options.mutateScene))
         return std::unexpected{ "--late-ready counts the static instances, as --spawn and --mutate-scene do, so it can't run with either" };
+    if (options.billboards && options.particles)
+        return std::unexpected{ "--billboards counts every sprite, which --particles adds to, so they can't run together" };
     if (options.viewModel && (options.spawn || options.mutateScene || options.worlds))
         return std::unexpected{ "--view-model draws a renderer without a DynamicTag as a dynamic instance, which --spawn, --mutate-scene and --worlds count as a static one, so it can't run with them" };
     if (options.viewModel && (options.lateReady || options.unlit || options.doubleSided))
