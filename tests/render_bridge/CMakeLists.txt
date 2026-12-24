@@ -10,6 +10,7 @@ aegis_add_test(
         aegis-assets-data # AssetRef, for a color lookup table
         aegis-core # Captures the bridge's warnings
         aegis-math
+        aegis-particles # ParticleEmitter, whose particles extractFrameScene draws
         aegis-reflect
         aegis-render-passes-scene
         aegis-world

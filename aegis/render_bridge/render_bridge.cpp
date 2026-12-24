@@ -13,6 +13,7 @@ import aegis.animation;
 import aegis.assets;
 import aegis.core;
 import aegis.math;
+import aegis.particles;
 import aegis.render_graph;
 import aegis.render_passes.scene;
 import aegis.rhi;
@@ -75,6 +76,40 @@ auto frameSceneBlend(SpriteBlend blend) -> render_passes::SpriteBlend
     case SpriteBlend::Premultiplied: return render_passes::SpriteBlend::Premultiplied;
     }
     std::unreachable();
+}
+
+// Adds a sprite for each of an emitter's live 'particles', its look by its age over its lifetime
+auto addParticles(std::vector<render_passes::FrameScene::Sprite>& sprites, const particles::ParticleEmitter& emitter,
+    const particles::EmitterPose& pose, std::span<const particles::Particle> live) -> void
+{
+    const auto texture = descriptorOf(emitter.texture.shared());
+    const auto blend = frameSceneBlend(emitter.blend);
+    const float intensity = std::max(emitter.intensity, 0.0f);
+    const auto columns = std::max(emitter.flipbookColumns, 1u);
+    const math::Float2 frameSize{ 1.0f / static_cast<float>(columns), 1.0f / static_cast<float>(std::max(emitter.flipbookRows, 1u)) };
+    for (const auto& particle : live)
+    {
+        const float life = particle.age / particle.lifetime;
+        const auto color = math::lerp(emitter.startColor, emitter.endColor, life);
+        const float size = std::lerp(emitter.startSize, emitter.endSize, life);
+        const auto velocity = emitter.worldSpace ? particle.velocity : pose.rotation * particle.velocity;
+        const float speed = math::length(velocity);
+        const bool stretched = emitter.stretch > 0.0f && speed > 0.0f;
+        sprites.push_back({
+            .position = emitter.worldSpace ? particle.position : pose.location + pose.rotation * particle.position,
+            .axis = stretched ? velocity / speed : math::Float3{ 0.0f },
+            .size = { size, stretched ? size + speed * emitter.stretch : size },
+            .color = math::Float4{ color.xyz() * intensity, color.w },
+            .uvRect = {
+                static_cast<float>(particle.frame % columns) * frameSize.x,
+                static_cast<float>(particle.frame / columns) * frameSize.y,
+                frameSize.x,
+                frameSize.y,
+            },
+            .texture = texture,
+            .blend = blend,
+        });
+    }
 }
 
 auto frameScenePostProcess(const PostProcess& settings) -> render_passes::FrameScene::PostProcess
@@ -470,6 +505,11 @@ auto extractFrameScene(world::World& world, const render_passes::InstanceStore& 
             .texture = descriptorOf(billboard.texture.shared()),
             .blend = frameSceneBlend(billboard.blend),
         });
+    }
+    for (auto&& [entity, transform, emitter, state] : registry.view<GlobalTransform, particles::ParticleEmitter, particles::EmitterState>().each())
+    {
+        if (!emitter.texture.id().valid() || emitter.texture)
+            addParticles(scene.sprites, emitter, particles::poseOf(transform), state.simulation.particles());
     }
     if (const auto sky = registry.first<Sky>())
     {
