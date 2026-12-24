@@ -44,7 +44,8 @@ struct SkinnedRenderInstance
 ///        determinant, which turns the triangles it skins over) is warned about once per skeleton, drawn or not.
 ///
 ///        A renderer under an aegis::ViewModel is drawn where viewModelTransform puts it. In a world that began in Play it
-///        is a dynamic instance whatever its DynamicTag, as its matrix follows the main camera: every sync() reads it.
+///        is a dynamic instance whatever its DynamicTag, as its matrix depends on the main camera's: every sync() reads it.
+///        Its GlobalTransform follows a moving parent only with the tag, as any entity's.
 class InstanceBridge
 {
 public:
