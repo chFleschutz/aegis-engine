@@ -369,6 +369,17 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The same cubes with an additive material, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-blend-additive
+        ARGS --headless --scene --blend-additive --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-blend-additive
+        ARGS --headless --gpu-driven --blend-additive --frames 120
+        LABELS mesh-shaders
+    )
+
     # Three billboards, one of each blend (#1095): a textured one, one that blooms and a beam, on both paths.
     aegis_add_device_test(
         aegis-test-scene-billboards
@@ -600,6 +611,18 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-blend-swap-gpu-driven
         REFERENCE scene-blend-swap-gpu-driven.png
         ARGS --headless --gpu-driven --blend-swap --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # The same cubes adding their light: they brighten the helmet and each other, with no visible order.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-blend-additive
+        REFERENCE scene-blend-additive.png
+        ARGS --headless --scene --blend-additive --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-blend-additive-gpu-driven
+        REFERENCE scene-blend-additive-gpu-driven.png
+        ARGS --headless --gpu-driven --blend-additive --frames 120 --no-overlay
         LABELS mesh-shaders
     )
     # Billboards in front of the helmet: a cut-out green icon, an orange square that blooms and a blue beam along its

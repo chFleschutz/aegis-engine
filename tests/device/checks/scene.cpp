@@ -928,10 +928,17 @@ private:
         return {};
     }
 
+    // The alpha mode of --blend's cubes.
+    auto blendedAlphaMode() const -> assets::AlphaMode
+    {
+        return m_options.blendAdditive ? assets::AlphaMode::Additive : assets::AlphaMode::Blend;
+    }
+
     // --blend, in the second frame (the camera has its global transform): two cubes of half-transparent, blended PBR
     // materials between the camera and the helmet, an orange one and a blue one, added in that order. The blue one sits
     // behind the orange one (--blend-swap: in front of it), covering part of it, so the last frame shows the far cube
     // through the near one and the helmet through both, composed correctly only if the far cube draws first.
+    // --blend-additive: the cubes add their light instead, so the helmet and each other brighten in any order.
     auto addBlendedCubes(FrameContext& frame) -> std::expected<void, std::string>
     {
         auto& registry = frame.world.registry();
@@ -963,7 +970,7 @@ private:
                 if (auto set = material->setParameter(std::string{ name }, value); !set)
                     return std::unexpected{ assets::describe(set.error()) };
             }
-            material->setAlphaMode(assets::AlphaMode::Blend);
+            material->setAlphaMode(blendedAlphaMode());
 
             auto cube = instantiateLoaded(frame.world, assets::engine::cube);
             if (!cube)
@@ -992,8 +999,8 @@ private:
         if (!m_blended)
             return std::unexpected{ "no blended cube was added" };
         const auto variant = m_blended->variant();
-        if (variant.alphaMode != assets::AlphaMode::Blend)
-            return std::unexpected{ "the cube's material does not blend" };
+        if (variant.alphaMode != blendedAlphaMode())
+            return std::unexpected{ "the cube's material does not blend as it was set to" };
         if (!frame.instances(frame.world).batchId(variant))
             return std::unexpected{ "no draw batch holds the blended cube" };
         if (!hasForwardPipeline(frame.frameGraph, variant))
