@@ -385,6 +385,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--spawn and --mutate-scene both count the static instances, so they can't run together" };
     if (options.lateReady && (options.spawn || options.mutateScene))
         return std::unexpected{ "--late-ready counts the static instances, as --spawn and --mutate-scene do, so it can't run with either" };
+    if (options.viewModel && (options.spawn || options.mutateScene || options.worlds))
+        return std::unexpected{ "--view-model draws a renderer without a DynamicTag as a dynamic instance, which --spawn, --mutate-scene and --worlds count as a static one, so it can't run with them" };
     if (options.culling && options.frames != 0 && options.frames < 20)
         return std::unexpected{ "--culling needs at least 20 frames to add the cube and wait for its counts" };
     if (options.cascades && options.frames != 0 && options.frames < 5)
@@ -395,8 +397,8 @@ auto parseOptions(std::span<char*> args) -> std::expected<Options, std::string>
         return std::unexpected{ "--late-ready needs at least 10 frames to fill the mesh slot and see it drawn" };
     if (options.spawn && options.frames != 0 && options.frames < 30)
         return std::unexpected{ "--spawn needs at least 30 frames to spawn the cube and destroy it again" };
-    if (options.saveGame && (options.spawn || options.mutateScene || options.lateReady || options.worlds || options.culling))
-        return std::unexpected{ "--save-game replaces the world's entities, so it can't run with --spawn, --mutate-scene, --late-ready, --worlds or --culling" };
+    if (options.saveGame && (options.spawn || options.mutateScene || options.lateReady || options.worlds || options.culling || options.viewModel))
+        return std::unexpected{ "--save-game replaces the world's entities, so it can't run with --spawn, --mutate-scene, --late-ready, --worlds, --culling or --view-model" };
     if (options.saveGame && options.frames != 0 && options.frames < 30)
         return std::unexpected{ "--save-game needs at least 30 frames to save the world, change it and load it back" };
     if (options.unload)
