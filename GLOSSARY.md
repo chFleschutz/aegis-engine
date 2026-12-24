@@ -81,11 +81,31 @@ _Avoid_: pass options, debug UI
 ### Rendering
 
 **Frame scene**:
-What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sky's environment and the height fog.
+What the passes draw of one world in one frame: its instances, its views (each main view with its post-processing settings, resolved at its camera's position from the main camera's `PostProcess` and the post-process volumes), the lights, the sprites, the sky's environment and the height fog.
 
 **Height fog**:
-Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane and the point-light billboards, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
+Fog whose density falls off exponentially above a height: a `HeightFog` component, its height its entity's world Z. A world has one, its first; the lighting blends what each main view sees towards the fog's color by the fog integrated along the ray from the camera (`fog::apply`): the G-buffer, the blended surfaces at their own depth, the sky at the camera's far plane, the sprites at their own depth and the point-light billboards, in HDR before temporal AA. It can glow towards the directional light (its sun scattering). Not by area, and not volumetric: no light shafts or shadows in it.
 _Avoid_: distance fog, atmospheric fog, volumetric fog
+
+**Sprite**:
+A textured quad drawn in the world, turned to the camera, unlit (`FrameScene::Sprite`): a muzzle flash, a tracer, a halo. The forward pass draws a main view's sprites after every blended mesh, back to front among themselves, whatever each one's blend (`SpriteBlend`: alpha, additive or premultiplied). A sprite is in no shadow view and writes no depth or motion vectors.
+_Avoid_: quad (its shape), impostor, decal (it lies on a surface)
+
+**Billboard**:
+The component that draws one sprite at its entity (`Billboard`): facing the camera, or running along the entity's forward axis and turning about it, a beam.
+_Avoid_: sprite (what it draws), sprite component
+
+**View model**:
+What the player holds in front of the camera, a weapon and the hands on it: a `ViewModel` on an entity marks its renderers and those of every entity below it. In a world that began in Play the main camera draws them with a field of view of the view model's own and close to the camera (its depth scale), so they are never inside the world; the entities' transforms stay as they are (`viewModelTransform` gives the drawn one). The camera's near plane still clips them, so it is lowered to match the depth scale: at 0.3, a part 0.3 m away is drawn at 0.09 m, in front of the default near plane of 0.1 m.
+_Avoid_: first-person model, weapon camera, viewmodel; model alone (an imported file)
+
+**Particle emitter**:
+The component that emits particles from its entity (`ParticleEmitter`, in `aegis.particles`): how many, how they start, how they move and how they look. A `Simulation` holds its particles and steps them on the CPU, the same ones for the same seed; the world's `ParticleSystem` keeps one for each particle emitter.
+_Avoid_: emitter alone (an `AudioSource` could be meant), particle system (the system that steps them all)
+
+**Particle**:
+One short-lived point of a particle emitter: a position, a velocity, an age and a lifetime. Its color and size go from its particle emitter's start values to the end values over its life, and it is drawn as a sprite. Not an entity.
+_Avoid_: sprite (what it is drawn as)
 
 **Post-process volume**:
 An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, and an enum and a color lookup table switch at half weight.
@@ -144,7 +164,7 @@ A material template's parameter values, which meshes draw with.
 _Avoid_: material instance
 
 **Material variant**:
-What decides how a material draws: its template, alpha mode and cull mode. Materials of one variant draw with the same pipelines.
+What decides how a material draws: its template, alpha mode (opaque, mask, or one of the three that blend: blend, which is straight alpha, additive and premultiplied) and cull mode. Materials of one variant draw with the same pipelines.
 _Avoid_: material permutation, material kind
 
 **Draw batch**:
@@ -152,7 +172,7 @@ The instances of one material variant, drawn together with one pipeline.
 _Avoid_: material batch, bucket
 
 **Technique**:
-How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color, as the forward pass draws blended materials, which the G-buffer can't hold.
+How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color (straight alpha, additive or premultiplied, by the alpha mode), as the forward pass draws blended materials, which the G-buffer can't hold.
 _Avoid_: render mode, shader pass
 
 **Pipeline key**:

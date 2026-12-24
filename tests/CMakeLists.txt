@@ -37,6 +37,7 @@ add_subdirectory(device) # aegis-test, the harness that checks a real device
 add_subdirectory(editor)
 add_subdirectory(engine)
 add_subdirectory(math)
+add_subdirectory(particles)
 add_subdirectory(paths)
 add_subdirectory(physics)
 add_subdirectory(platform)
@@ -368,6 +369,50 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS mesh-shaders
     )
 
+    # The same cubes with an additive material, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-blend-additive
+        ARGS --headless --scene --blend-additive --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-blend-additive
+        ARGS --headless --gpu-driven --blend-additive --frames 120
+        LABELS mesh-shaders
+    )
+
+    # Three billboards, one of each blend (#1095): a textured one, one that blooms and a beam, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-billboards
+        ARGS --headless --scene --billboards --frames 120
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-billboards
+        ARGS --headless --gpu-driven --scene --billboards --frames 120
+        LABELS mesh-shaders
+    )
+
+    # A smoke and a spark emitter, stepped and drawn as sprites, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-particles
+        ARGS --headless --scene --particles --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-particles
+        ARGS --headless --gpu-driven --scene --particles --frames 60
+        LABELS mesh-shaders
+    )
+
+    # A cube with a ViewModel that reaches through a wall close to the camera, drawn in front of it, on both paths.
+    aegis_add_device_test(
+        aegis-test-scene-view-model
+        ARGS --headless --scene --view-model --frames 60
+    )
+    aegis_add_device_test(
+        aegis-test-scene-gpu-driven-view-model
+        ARGS --headless --gpu-driven --scene --view-model --frames 60
+        LABELS mesh-shaders
+    )
+
     # The scene through a second camera into a view of its own size, resized apart from the target.
     aegis_add_device_test(
         aegis-test-scene-view
@@ -577,6 +622,56 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         aegis-test-golden-scene-blend-swap-gpu-driven
         REFERENCE scene-blend-swap-gpu-driven.png
         ARGS --headless --gpu-driven --blend-swap --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # The same cubes adding their light: they brighten the helmet and each other, with no visible order.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-blend-additive
+        REFERENCE scene-blend-additive.png
+        ARGS --headless --scene --blend-additive --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-blend-additive-gpu-driven
+        REFERENCE scene-blend-additive-gpu-driven.png
+        ARGS --headless --gpu-driven --blend-additive --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # Billboards in front of the helmet: a cut-out green icon, an orange square that blooms and a blue beam along its
+    # entity's forward axis, from the lower left up to the right.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-billboards
+        REFERENCE scene-billboards.png
+        ARGS --headless --scene --billboards --frames 120 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-billboards-gpu-driven
+        REFERENCE scene-billboards-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --billboards --frames 120 --no-overlay
+        LABELS mesh-shaders
+    )
+    # A column of smoke that grows and fades on the left of the helmet, and a fountain of sparks on its right whose burst
+    # is falling. A run steps the world by a fixed time, so the last frame always holds the same particles.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-particles
+        REFERENCE scene-particles.png
+        ARGS --headless --scene --particles --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-particles-gpu-driven
+        REFERENCE scene-particles-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --particles --frames 60 --no-overlay
+        LABELS mesh-shaders
+    )
+    # An orange cube with a ViewModel, whole in front of the wall that it reaches through.
+    aegis_add_golden_test(
+        aegis-test-golden-scene-view-model
+        REFERENCE scene-view-model.png
+        ARGS --headless --scene --view-model --frames 60 --no-overlay
+    )
+    aegis_add_golden_test(
+        aegis-test-golden-scene-view-model-gpu-driven
+        REFERENCE scene-view-model-gpu-driven.png
+        ARGS --headless --gpu-driven --scene --view-model --frames 60 --no-overlay
         LABELS mesh-shaders
     )
     # Rendered with the main camera's PostProcess after the graph was rebuilt: not the plain scene's image.

@@ -15,6 +15,49 @@ struct MeshRenderer
     assets::AssetRef<assets::Material> material;
 };
 
+/// @brief Marks what the player holds: the MeshRenderer, animation::SkinnedMeshRenderer and Billboard of the entity and
+///        of every entity below it are drawn as the main camera would show them with the field of view 'fov', and
+///        'depthScale' times as far from it, so no wall the camera cannot reach is in front of them. With one ViewModel
+///        below another, the nearest above a renderer counts.
+/// @note Only what is drawn changes, and only in a world that began in Play: the transforms, physics and scripts see
+///       nothing of it (viewModelTransform gives a script the drawn one), and in the editor the meshes show in place.
+/// @note It does not move them: what hangs below a moving camera needs a DynamicTag on every entity, as anything that moves.
+/// @note Camera::near still clips: lower it below depthScale times the distance of the nearest part held.
+struct ViewModel
+{
+    float fov = math::radians(55.0f); // Vertical, in radians, whatever the main camera's is
+    float depthScale{ 0.3f };         // 0.01 to 1
+};
+
+/// @brief Which way a Billboard's quad turns
+enum class BillboardFacing
+{
+    Camera, // Lies in the view's plane, upright on screen
+    Axis,   // Its height runs along the entity's forward axis, and it turns about that axis towards the camera: a beam
+};
+
+/// @brief How a sprite, such as a Billboard's, blends over what is behind it
+enum class SpriteBlend
+{
+    Alpha,         // Covers it by its alpha
+    Additive,      // Adds its color, scaled by its alpha: a glow
+    Premultiplied, // Adds its color as it is and covers by its alpha: texture and color hold rgb already scaled by theirs
+};
+
+/// @brief Draws a sprite: a textured quad centered on the entity, turned to the camera and unlit, after everything
+///        opaque and every blended mesh. It casts no shadow and draws beside the entity's MeshRenderer, if it has one.
+/// @note Its size is times the entity's global scale: the width times the length of its right axis, the height times
+///       that of its up axis (facing Camera) or its forward axis (facing Axis), so scaling the entity stretches a beam.
+struct Billboard
+{
+    assets::AssetRef<assets::Texture> texture; // None: a plain quad of 'color'; one still loading: nothing is drawn yet
+    math::Float4 color{ 1.0f };                // Linear, multiplies the texture; alpha is its opacity (0 to 1)
+    float intensity = 1.0f;                    // Multiplies the rgb: above 1 it can bloom
+    math::Float2 size{ 1.0f, 1.0f };           // Meters: width, height
+    BillboardFacing facing = BillboardFacing::Camera;
+    SpriteBlend blend = SpriteBlend::Alpha;
+};
+
 /// @brief The sky of a world: drawn behind the geometry and the source of its image-based lighting.
 ///        The lighting pass uses the first entity that has one.
 struct Sky

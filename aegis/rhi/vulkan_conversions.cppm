@@ -165,7 +165,9 @@ constexpr auto toVulkan(BlendMode mode) noexcept -> vk::PipelineColorBlendAttach
         break;
     case BlendMode::Additive:
         state.blendEnable = vk::True;
+        state.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
         state.dstColorBlendFactor = vk::BlendFactor::eOne;
+        state.srcAlphaBlendFactor = vk::BlendFactor::eZero;
         state.dstAlphaBlendFactor = vk::BlendFactor::eOne;
         break;
     case BlendMode::Premultiplied:

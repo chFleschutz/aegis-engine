@@ -55,6 +55,13 @@ struct Options
     bool blend{ false };             // With --scene: two overlapping half-transparent cubes in front of the helmet, drawn by the
                                      // forward pass alone, back to front (see SceneShell::addBlendedCubes)
     bool blendSwap{ false };         // With --blend: the two cubes swap places, so the one added first is the farther
+    bool blendAdditive{ false };     // With --blend: the two cubes add their light to what is behind them (AlphaMode::Additive)
+    bool billboards{ false };        // With --scene: three billboards in front of the helmet, a textured one, a glowing one
+                                     // and a beam, one of each blend (see SceneShell::addBillboards)
+    bool particles{ false };         // With --scene: a smoke and a spark emitter in front of the helmet (see
+                                     // SceneShell::addParticleEmitters)
+    bool viewModel{ false };         // With --scene: a wall close to the main camera and a cube with a ViewModel that reaches
+                                     // through it, which must show whole (see SceneShell::addViewModel)
     bool doubleSided{ false };       // With --scene: an unlit, double-sided plane with its back to the main camera, whose colour
                                      // the last frame must show (see SceneShell::addBackFacingPlane)
     std::string screenshot;          // Headless: save the last frame here as PNG

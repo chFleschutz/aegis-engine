@@ -1198,7 +1198,7 @@ void EditorShell::updateWorlds(FrameContext& frame)
 {
     if (!m_playWorld)
     {
-        frame.update(frame.world, world::UpdateMode::Edit); // Moved entities update, nothing plays
+        frame.update(frame.world, world::UpdateMode::Edit); // Moved entities update and particle emitters preview; nothing else plays
         return;
     }
     // Paused, edits still show (as in the edit world), but nothing plays.

@@ -293,6 +293,23 @@ TEST_SUITE("world::World")
         CHECK(world.time().steps == 50);
     }
 
+    TEST_CASE("Time::beganIn keeps the mode of the begin through updates in the other and a restored time")
+    {
+        using aegis::world::UpdateMode;
+        World world;
+        world.begin(UpdateMode::Edit);
+        world.update(0.1f, UpdateMode::Play);
+        CHECK(world.time().mode == UpdateMode::Play);
+        CHECK(world.time().beganIn == UpdateMode::Edit);
+        world.restoreTime(aegis::world::Time{}, 0.0);
+        CHECK(world.time().beganIn == UpdateMode::Edit);
+
+        world.begin();
+        world.update(0.1f, UpdateMode::Edit);
+        CHECK(world.time().mode == UpdateMode::Edit);
+        CHECK(world.time().beganIn == UpdateMode::Play);
+    }
+
     TEST_CASE("snapshotSystems asks every system for its live state")
     {
         int count = 0;

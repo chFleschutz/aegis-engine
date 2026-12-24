@@ -88,8 +88,9 @@ off). The cluster math has C++ twins in `render_passes::detail` (`clusterSlice`,
 `modules/fog.slang` applies the view's height fog, which the same block holds (`lighting::Fog`): `fog::apply` blends a
 color seen at a world position towards the fog's. Whatever a main view draws lit goes through it once, in HDR: the
 lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the sky (`sky_box.slang`, at the block's
-`fog.skyDistance`) and the point-light billboards (`point_light.slang`), the last two given the block in their push
-constants.
+`fog.skyDistance`), the point-light billboards (`point_light.slang`) and the sprites (`sprite.slang`), the last three
+given the block in their push constants. A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only
+dims what covers nothing (an additive sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
 
 ## Techniques and surface shaders
 

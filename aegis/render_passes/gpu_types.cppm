@@ -4,6 +4,7 @@ module;
 export module aegis.render_passes:gpu_types;
 import std;
 import aegis.render_passes.scene;
+import aegis.assets;
 import :pipeline_cache;
 import aegis.render_graph;
 import aegis.rhi;
@@ -369,7 +370,8 @@ struct StaticMeshConstants
     rhi::DeviceAddress previousModel{ 0 }; // math::Float3x4, the instance's entry of "PreviousModels"; 0: 'model' (no motion)
 };
 
-/// @brief cpu_driven/forward.slang: StaticMeshConstants and the view's lighting block.
+/// @brief cpu_driven/forward.slang: an instance's constants, as StaticMeshConstants, with the view's lighting block and
+///        the alpha mode its pipeline blends by.
 struct ForwardConstants
 {
     math::Float3x4 model = math::Float3x4::zero(); // Top three rows
@@ -380,7 +382,9 @@ struct ForwardConstants
     rhi::DeviceAddress camera;
     rhi::DeviceAddress mesh;
     rhi::DeviceAddress material;
-    rhi::DeviceAddress lighting; // LightingUniforms
+    rhi::DeviceAddress lighting;                             // LightingUniforms
+    assets::AlphaMode alphaMode{ assets::AlphaMode::Blend }; // Of its variant: decides how the fog applies
+    std::uint32_t padding{ 0 };
 };
 
 /// @brief light_culling.slang
@@ -523,6 +527,27 @@ struct PointLightConstants
     math::Float4 worldPosition;
     math::Float4 color;
     float radius;
+    rhi::DeviceAddress camera;
+    rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
+};
+
+/// @brief sprite.slang's Sprite: one entry of "Sprites".
+struct SpriteData
+{
+    math::Float3 position;
+    math::Float3 axis; // Zero: facing the camera
+    math::Float2 size;
+    math::Float4 color;
+    math::Float4 uvRect;            // Offset, scale
+    rhi::TextureDescriptor texture; // Read only when 'textured' is not 0
+    std::uint32_t textured;
+    SpriteBlend blend;
+};
+
+/// @brief sprite.slang
+struct SpriteConstants
+{
+    rhi::DeviceAddress sprites; // SpriteData
     rhi::DeviceAddress camera;
     rhi::DeviceAddress lighting; // LightingUniforms: the view's, for its fog
 };

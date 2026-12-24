@@ -14,6 +14,7 @@ target_link_libraries(
         aegis-animation # SkinnedMeshRenderer and the Pose it reads
         aegis-core
         aegis-math
+        aegis-particles # ParticleEmitter and the particles its EmitterState holds
         aegis-rhi
 )
 target_sources(

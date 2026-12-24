@@ -3,6 +3,7 @@
 import std;
 import aegis.assets;
 import aegis.math;
+import aegis.particles;
 import aegis.render_bridge;
 import aegis.render_passes.scene;
 import aegis.world;
@@ -44,6 +45,7 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK_FALSE(scene.ambientLight.has_value());
         CHECK_FALSE(scene.directionalLight.has_value());
         CHECK(scene.pointLights.empty());
+        CHECK(scene.sprites.empty());
         CHECK_FALSE(scene.environment.irradiance.has_value());
         CHECK_FALSE(scene.environment.prefiltered.has_value());
         CHECK_FALSE(scene.environment.skybox.has_value());
@@ -265,6 +267,197 @@ TEST_SUITE("render_bridge::extractFrameScene")
         CHECK(spot.direction.y == doctest::Approx(expected.y));
         CHECK(spot.direction.z == doctest::Approx(expected.z));
         CHECK(scene.pointLights.empty());
+    }
+
+    TEST_CASE("draws a billboard without a texture as a plain sprite facing the camera, sized by its scale")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto billboard = registry.create("Flash");
+        registry.add<aegis::Billboard>(billboard, aegis::Billboard{
+                                                      .color = { 1.0f, 0.5f, 0.25f, 0.75f },
+                                                      .intensity = 6.0f,
+                                                      .size = { 0.5f, 2.0f },
+                                                      .blend = aegis::SpriteBlend::Additive,
+                                                  });
+        registry.get<aegis::GlobalTransform>(billboard).matrix = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, math::Quat::identity(), math::Float3{ 2.0f, 4.0f, 8.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(equal(sprite.position, math::Float3{ 1.0f, 2.0f, 3.0f }));
+        CHECK(equal(sprite.axis, math::Float3{ 0.0f }));
+        CHECK(sprite.size == math::Float2{ 1.0f, 16.0f }); // The right and up axes' lengths
+        CHECK(equal(sprite.color, math::Float4{ 6.0f, 3.0f, 1.5f, 0.75f }));
+        CHECK(equal(sprite.uvRect, math::Float4{ 0.0f, 0.0f, 1.0f, 1.0f }));
+        CHECK_FALSE(sprite.texture.has_value());
+        CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Additive);
+    }
+
+    TEST_CASE("runs an axis-facing billboard along its entity's forward axis, stretched by that axis' scale")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto beam = registry.create("Beam");
+        registry.add<aegis::Billboard>(beam, aegis::Billboard{ .size = { 0.5f, 2.0f }, .facing = aegis::BillboardFacing::Axis });
+        const auto rotation = math::Quat::fromEuler(math::Float3{ 0.3f, 0.0f, 1.2f });
+        registry.get<aegis::GlobalTransform>(beam).matrix = math::transformMatrix(math::Float3{}, rotation, math::Float3{ 2.0f, 4.0f, 8.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(math::length(sprite.axis - math::forward(rotation)) < 1e-5f);
+        CHECK(sprite.size.x == doctest::Approx(1.0f));
+        CHECK(sprite.size.y == doctest::Approx(8.0f));
+        CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Alpha);
+    }
+
+    TEST_CASE("places and sizes a billboard under a ViewModel as it is drawn through it, however it is turned")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto camera = registry.create("Camera");
+        registry.add<aegis::Camera>(camera).fov = math::radians(90.0f);
+        auto& matrices = registry.get<aegis::CameraMatrices>(camera);
+        matrices.view = math::viewMatrix(math::Float3{ 0.0f, -3.0f, 0.0f }, math::world::forward<float>);
+        matrices.inverseView = math::inverse(matrices.view);
+        matrices.projection = math::perspective(math::radians(90.0f), 1.0f, 0.1f, 100.0f);
+        world.setMainCamera(camera);
+
+        const auto weapon = registry.create("Weapon");
+        // tan(45 degrees) over tan(fov / 2) is 2, so half the distance keeps the width
+        registry.add<aegis::ViewModel>(weapon, aegis::ViewModel{ .fov = 2.0f * std::atan(0.5f), .depthScale = 0.5f });
+        const auto flash = registry.create("Flash");
+        const auto tracer = registry.create("Tracer");
+        REQUIRE(registry.setParent(flash, weapon));
+        REQUIRE(registry.setParent(tracer, weapon));
+        registry.add<aegis::Billboard>(flash, aegis::Billboard{ .size = { 0.5f, 2.0f } });
+        registry.add<aegis::Billboard>(tracer, aegis::Billboard{ .size = { 0.5f, 2.0f }, .facing = aegis::BillboardFacing::Axis });
+        // 2 m ahead of the camera, 0.25 m to its right
+        const auto place = math::transformMatrix(math::Float3{ 0.25f, -1.0f, 0.0f }, math::Quat::identity(), math::Float3{ 1.0f });
+        // Its right axis along the view: the quad faces the camera all the same
+        const auto turned = place * math::transformMatrix(math::Float3{ 0.0f }, math::Quat::fromAxisAngle(math::world::up<float>, math::radians(90.0f)), math::Float3{ 1.0f });
+        registry.get<aegis::GlobalTransform>(flash).matrix = turned;
+        registry.get<aegis::GlobalTransform>(tracer).matrix = place;
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 2);
+        for (const auto& sprite : scene.sprites)
+        {
+            const bool beam = math::length(sprite.axis) > 0.0f;
+            CAPTURE(beam);
+            CHECK(math::length(sprite.position - math::Float3{ 0.25f, -2.0f, 0.0f }) < 1e-5f); // 1 m ahead
+            CHECK(sprite.size.x == doctest::Approx(0.5f));
+            CHECK(sprite.size.y == doctest::Approx(beam ? 1.0f : 2.0f)); // The beam runs along the view
+        }
+        CHECK(registry.get<aegis::GlobalTransform>(flash).matrix == turned);
+    }
+
+    TEST_CASE("counts a billboard's intensity below 0 as 0")
+    {
+        aegis::world::World world;
+        const InstanceStore instances;
+        world.registry().add<aegis::Billboard>(world.registry().create("Dark"), aegis::Billboard{ .intensity = -2.0f });
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        CHECK(equal(scene.sprites[0].color, math::Float4{ 0.0f, 0.0f, 0.0f, 1.0f }));
+    }
+
+    TEST_CASE("leaves out a billboard whose texture has not loaded yet")
+    {
+        using aegis::assets::AssetId;
+        using aegis::assets::Texture;
+        using TextureRef = aegis::assets::AssetRef<Texture>;
+        aegis::world::World world;
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        registry.add<aegis::Billboard>(registry.create("Unresolved"), aegis::Billboard{ .texture = TextureRef{ AssetId{ 0x5359 } } });
+        registry.add<aegis::Billboard>(registry.create("Pending"), aegis::Billboard{ .texture = TextureRef{ AssetId{ 0x535a }, std::make_shared<aegis::assets::AssetSlot<Texture>>() } });
+
+        CHECK(aegis::extractFrameScene(world, instances, 0.0f).sprites.empty());
+    }
+
+    TEST_CASE("draws a sprite per live particle, its color and size by how much of its life is over")
+    {
+        aegis::world::World world;
+        world.addSystem<aegis::particles::ParticleSystem>();
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto smoke = registry.create("Smoke");
+        registry.add<aegis::particles::ParticleEmitter>(smoke, aegis::particles::ParticleEmitter{
+                                                                   .rate = 0.0f,
+                                                                   .burst = 3,
+                                                                   .lifetime = 1.0f,
+                                                                   .blend = aegis::SpriteBlend::Premultiplied,
+                                                                   .startColor = { 1.0f, 0.5f, 0.0f, 1.0f },
+                                                                   .endColor = { 0.0f, 0.5f, 1.0f, 0.0f },
+                                                                   .intensity = 2.0f,
+                                                                   .startSize = 0.5f,
+                                                                   .endSize = 1.5f,
+                                                                   .flipbookColumns = 4,
+                                                                   .flipbookRows = 2,
+                                                                   .seed = 1,
+                                                               });
+        world.begin();
+        CHECK(aegis::extractFrameScene(world, instances, 0.0f).sprites.empty());
+        world.update(0.5f);
+
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        const auto live = registry.get<aegis::particles::EmitterState>(smoke).simulation.particles();
+        REQUIRE(live.size() == 3);
+        REQUIRE(scene.sprites.size() == 3);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            CAPTURE(i);
+            const auto& sprite = scene.sprites[i];
+            CHECK(equal(sprite.position, live[i].position));
+            CHECK(equal(sprite.axis, math::Float3{ 0.0f }));
+            CHECK(sprite.size == math::Float2{ 1.0f, 1.0f });
+            CHECK(equal(sprite.color, math::Float4{ 1.0f, 1.0f, 1.0f, 0.5f }));
+            const auto column = static_cast<float>(live[i].frame % 4);
+            const auto row = static_cast<float>(live[i].frame / 4);
+            CHECK(equal(sprite.uvRect, math::Float4{ column * 0.25f, row * 0.5f, 0.25f, 0.5f }));
+            CHECK_FALSE(sprite.texture.has_value());
+            CHECK(sprite.blend == aegis::render_passes::SpriteBlend::Premultiplied);
+        }
+    }
+
+    TEST_CASE("places the particles of an emitter with worldSpace off by its global transform, and stretches them along their velocity")
+    {
+        aegis::world::World world;
+        world.addSystem<aegis::particles::ParticleSystem>();
+        const InstanceStore instances;
+        auto& registry = world.registry();
+        const auto sparks = registry.create("Sparks");
+        registry.add<aegis::particles::ParticleEmitter>(sparks, aegis::particles::ParticleEmitter{
+                                                                    .rate = 0.0f,
+                                                                    .burst = 1,
+                                                                    .lifetime = 10.0f,
+                                                                    .speed = 4.0f,
+                                                                    .coneAngle = 0.0f,
+                                                                    .startSize = 0.5f,
+                                                                    .endSize = 0.5f,
+                                                                    .stretch = 0.25f,
+                                                                    .worldSpace = false,
+                                                                    .seed = 1,
+                                                                });
+        world.begin();
+        world.update(0.5f); // 2 m along the emitter's forward axis
+
+        // Turns the forward axis (y) to -x; the scale doesn't count
+        const auto turned = math::Quat::fromAxisAngle(math::Float3{ 0.0f, 0.0f, 1.0f }, math::radians(90.0f));
+        registry.get<aegis::GlobalTransform>(sparks).matrix = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, turned, math::Float3{ 5.0f });
+        const auto scene = aegis::extractFrameScene(world, instances, 0.0f);
+        REQUIRE(scene.sprites.size() == 1);
+        const auto& sprite = scene.sprites[0];
+        CHECK(math::length(sprite.position - math::Float3{ -1.0f, 2.0f, 3.0f }) < 1e-5f);
+        CHECK(math::length(sprite.axis - math::Float3{ -1.0f, 0.0f, 0.0f }) < 1e-5f);
+        CHECK(sprite.size.x == doctest::Approx(0.5f));
+        CHECK(sprite.size.y == doctest::Approx(1.5f)); // Its size and 0.25 s at 4 m/s
     }
 
     TEST_CASE("takes the first height fog with its height from its entity's Z")

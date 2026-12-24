@@ -6,8 +6,8 @@ import modules.lighting;
 // closed form along the ray from the camera to each point, so it costs a few instructions and needs no volume. A view's
 // lighting block holds it (lighting::Fog, render_passes::LightingUniforms' fog members, from aegis::HeightFog). It is
 // applied in HDR, before temporal AA and auto exposure: by the lighting pass to every G-buffer pixel, and by the
-// forward pass to the blended surfaces at their own depth, the sky at the view's far plane and the point-light
-// billboards at their lights.
+// forward pass to the blended surfaces and the sprites at their own depth, the sky at the view's far plane and the
+// point-light billboards at their lights.
 
 namespace fog
 {
@@ -39,18 +39,24 @@ namespace fog
         return fog.density * rayLength * (start - end) / falloffRise;
     }
 
-    /// 'color', seen at 'worldPosition' through the view's fog: blended towards the fog's color by its opacity there
-    /// (1 - exp(-opticalDepth), at most maxOpacity), the fog's color brightened towards the directional light by its
-    /// sun scattering. Unchanged without fog.
-    public func apply(float3 color, float3 worldPosition, lighting::Lighting* lighting) -> float3
+    /// What the view's fog adds to a point.
+    struct Veil
+    {
+        float3 color;
+        float opacity; // 0: no fog, and 'color' is not to be used
+    }
+
+    /// The view's fog in front of 'worldPosition': its color, brightened towards the directional light by its sun
+    /// scattering, and its opacity there (1 - exp(-opticalDepth), at most maxOpacity).
+    func veil(float3 worldPosition, lighting::Lighting* lighting) -> Veil
     {
         let fog = lighting->fog;
         if (fog.enabled == 0)
-            return color;
+            return Veil(float3(0.0), 0.0);
         let cameraPosition = lighting->cameraPosition.xyz;
         let opacity = min(1.0 - exp(-opticalDepth(fog, cameraPosition, worldPosition)), fog.maxOpacity);
         if (!(opacity > 0.0))
-            return color;
+            return Veil(float3(0.0), 0.0);
 
         float3 fogColor = fog.color;
         if (fog.sunIntensity > 0.0)
@@ -59,6 +65,28 @@ namespace fog
             let towardsSun = normalize(lighting->directional.direction.xyz);
             fogColor += fog.sunColor * fog.sunIntensity * pow(saturate(dot(viewDirection, towardsSun)), fog.sunExponent);
         }
-        return lerp(color, fogColor, opacity);
+        return Veil(fogColor, opacity);
+    }
+
+    /// 'color', seen at 'worldPosition' through the view's fog: blended towards the fog's color by its opacity there
+    /// (1 - exp(-opticalDepth), at most maxOpacity), the fog's color brightened towards the directional light by its
+    /// sun scattering. Unchanged without fog.
+    public func apply(float3 color, float3 worldPosition, lighting::Lighting* lighting) -> float3
+    {
+        let fog = veil(worldPosition, lighting);
+        if (fog.opacity <= 0.0)
+            return color;
+        return lerp(color, fog.color, fog.opacity);
+    }
+
+    /// apply for a premultiplied 'color', drawn with rhi::BlendMode::Premultiplied: its rgb is dimmed by the fog, whose
+    /// color is added only by the share 'color.a' covers, since what shows through already has it. An alpha of 0 (an
+    /// additive draw) is only dimmed.
+    public func applyPremultiplied(float4 color, float3 worldPosition, lighting::Lighting* lighting) -> float4
+    {
+        let fog = veil(worldPosition, lighting);
+        if (fog.opacity <= 0.0)
+            return color;
+        return float4(lerp(color.rgb, fog.color * color.a, fog.opacity), color.a);
     }
 }

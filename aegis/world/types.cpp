@@ -157,6 +157,31 @@ auto registerComponents(reflect::TypeRegistry& types) -> std::expected<void, ref
         check(builder);
     }
     {
+        auto builder = registerComponent<ViewModel>(types, "ViewModel");
+        if (builder)
+        {
+            builder->displayName("View Model")
+                .category("Rendering")
+                .field("fov", &ViewModel::fov, { .widget = FieldWidget::Angle, .min = math::radians(1.0), .max = math::radians(179.0), .tooltip = "Vertical field of view the meshes on this entity and below it are drawn with, whatever the main camera's is" })
+                .field("depthScale", &ViewModel::depthScale, { .widget = FieldWidget::Slider, .min = 0.01, .max = 1.0, .tooltip = "Draws them this many times as far from the main camera, in front of the walls. To move with the camera, each entity held needs a Dynamic tag. The camera's near plane still clips them: lower its Near to match (at 0.3, a part 0.3 m away needs a Near below 0.09)" });
+        }
+        check(builder);
+    }
+    {
+        auto builder = registerComponent<Billboard>(types, "Billboard");
+        if (builder)
+        {
+            builder->category("Rendering")
+                .field("texture", &Billboard::texture, { .tooltip = "None: a plain quad of the color" })
+                .field("color", &Billboard::color, { .widget = FieldWidget::Color, .tooltip = "Multiplies the texture; its alpha is the opacity" })
+                .field("intensity", &Billboard::intensity, { .min = 0.0, .step = 0.1, .tooltip = "Multiplies the color: above 1 it can bloom" })
+                .field("size", &Billboard::size, { .min = 0.0, .step = 0.01, .unit = "m", .tooltip = "Width and height, times the entity's scale" })
+                .field("facing", &Billboard::facing, { .tooltip = "Camera: upright on screen. Axis: a beam along the entity's forward axis, turned about it towards the camera" })
+                .field("blend", &Billboard::blend, { .tooltip = "Alpha: covers by its alpha. Additive: adds its color, a glow. Premultiplied: its color already holds its alpha" });
+        }
+        check(builder);
+    }
+    {
         auto builder = registerSingleton<Sky>(types, "Sky");
         if (builder)
             builder->category("Rendering").field("environment", &Sky::environment);

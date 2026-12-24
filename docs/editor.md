@@ -206,8 +206,9 @@ unless the shell renders another.
 ### Worlds and play-in-editor
 
 - **Edit world:** instantiated from the open scene file. It never runs scripts. In `Edit` mode only the
-  systems that opt in run (TransformSystem, CameraSystem, AnimationSystem), so moved entities update and nothing
-  plays; an Animator shows its clip at its time, 0, the pose the game starts with.
+  systems that opt in run (TransformSystem, CameraSystem, AnimationSystem, ParticleSystem), so moved entities update and nothing
+  plays; an Animator shows its clip at its time, 0, the pose the game starts with. Particle emitters are the
+  exception: they play as a preview, and start over when they are done or one of their fields is edited.
 - **Play world:** Play captures the edit world with `serialize::saveScene` (in memory, no text) and
   instantiates that `Scene` into a new `World` (`Engine::createWorld`), which gets the engine's and the
   game's systems (R7) and its own clock, and begins with its first update in `Play`. Stop destroys it. Pause stops updating it; Step runs one fixed-step
@@ -274,7 +275,7 @@ unless the shell renders another.
   `viewMode` of the lighting settings the graph's passes read (`lightingSettings`, the pass whose `settings()` type is
   `LightingPass::Settings`, as the Renderer panel finds them): a pass setting, not a preference, so it holds in every
   main view, in play too, until the editor exits. A channel shows the G-buffer alone, as it is: the forward pass
-  records nothing (no sky, blended surfaces or billboards; black where nothing opaque drew) and `PostProcessingPass`
+  records nothing (no sky, blended surfaces, billboards or sprites; black where nothing opaque drew) and `PostProcessingPass`
   skips bloom, exposure and tone mapping, keeping only the target's encode. Temporal anti-aliasing stays on, so a
   switch blends over a few frames, and auto exposure meters the channel and adapts back for a second after Scene
   color returns. While a channel shows, the image's bottom-left corner names it (above the release hint), so a
