@@ -210,7 +210,9 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK_FALSE(f.registry().valid(entity));
         CHECK_FALSE(f.registry().valid(child));
 
-        // One that waits for play is not done
+        // One that waits for play is not done, nor after a burst of nothing
+        particles::burst(f.registry(), unplayed, 0);
+        f.run(2);
         REQUIRE(f.registry().valid(unplayed));
         particles::play(f.registry(), unplayed);
         f.run(4);

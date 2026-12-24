@@ -124,6 +124,8 @@ void stop(world::Registry& registry, world::Entity entity)
 
 void burst(world::Registry& registry, world::Entity entity, std::uint32_t count)
 {
+    if (count == 0)
+        return; // An emitter that waits for play goes on waiting
     if (auto* state = ParticleSystem::findStateIn(registry, entity))
     {
         state->burstDue += std::min(count, std::numeric_limits<std::uint32_t>::max() - state->burstDue);
