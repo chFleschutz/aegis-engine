@@ -18,9 +18,11 @@ export namespace aegis::assets
 {
 enum class AlphaMode
 {
-    Opaque, // Alpha is ignored
-    Mask,   // Fragments with alpha below ModelMaterial::alphaCutoff are discarded
-    Blend,  // Alpha blends with what is behind
+    Opaque,        // Alpha is ignored
+    Mask,          // Fragments with alpha below ModelMaterial::alphaCutoff are discarded
+    Blend,         // Straight alpha: covers what is behind by its alpha
+    Additive,      // Adds its color, scaled by its alpha, to what is behind: a glow. No glTF file asks for it
+    Premultiplied, // Covers what is behind by its alpha; its color already holds its alpha. No glTF file asks for it
 };
 
 /// @brief What a texture coordinate outside [0, 1] reads (a glTF sampler's wrapS / wrapT).
