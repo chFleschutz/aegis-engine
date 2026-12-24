@@ -453,7 +453,7 @@ void Viewport::focusSelection(const EditorContext& editor)
     {
         auto bounds = meshBounds(registry, root);
         if (!bounds && registry.has<GlobalTransform>(root))
-            bounds = Sphere{ .center = registry.get<GlobalTransform>(root).location(), .radius = pointFocusRadius };
+            bounds = Sphere{ .center = viewModelTransform(registry, root).location(), .radius = pointFocusRadius };
         if (bounds)
             framed = framed ? enclose(*framed, *bounds) : *bounds;
     }
