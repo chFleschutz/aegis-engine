@@ -90,7 +90,7 @@ color seen at a world position towards the fog's. Whatever a main view draws lit
 lighting pass's pixels, the blended surfaces (`cpu_driven/forward.slang`), the sky (`sky_box.slang`, at the block's
 `fog.skyDistance`), the point-light billboards (`point_light.slang`) and the sprites (`sprite.slang`), the last three
 given the block in their push constants. A sprite's color is premultiplied and takes `fog::applyPremultiplied`, which only
-dims what covers nothing (an additive sprite).
+dims what covers nothing (an additive sprite); so do a surface's of `AlphaMode::Additive` and `AlphaMode::Premultiplied`.
 
 ## Techniques and surface shaders
 

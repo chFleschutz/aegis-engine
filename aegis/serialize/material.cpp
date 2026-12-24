@@ -18,6 +18,8 @@ constexpr auto alphaModes = std::to_array<std::pair<std::string_view, assets::Al
     { "opaque", assets::AlphaMode::Opaque },
     { "mask", assets::AlphaMode::Mask },
     { "blend", assets::AlphaMode::Blend },
+    { "additive", assets::AlphaMode::Additive },
+    { "premultiplied", assets::AlphaMode::Premultiplied },
 });
 constexpr auto cullModes = std::to_array<std::pair<std::string_view, rhi::CullMode>>({
     { "back", rhi::CullMode::Back },

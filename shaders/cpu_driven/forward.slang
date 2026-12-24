@@ -5,10 +5,14 @@ import modules.surface;
 import SURFACE_MODULE;
 
 // CPU-driven forward technique (render_passes::Technique::Forward): draws a blended material lit by the view's lights,
-// as the lighting pass lights the G-buffer (lighting::shade), seen through the view's fog at its own depth
-// (fog::apply), over the scene color with its alpha. One draw per entity,
+// as the lighting pass lights the G-buffer (lighting::shade), seen through the view's fog at its own depth, over the
+// scene color as its alpha mode blends (render_passes::pipelineState). One draw per entity,
 // vertices pulled as in geometry.slang. Built once per surface shader, which SURFACE_MODULE names (see
 // modules/surface.slang); its masked build (ALPHA_MASK) is never drawn, since a blended material is not masked.
+
+// assets::AlphaMode
+static const uint ALPHA_MODE_ADDITIVE = 3;
+static const uint ALPHA_MODE_PREMULTIPLIED = 4;
 
 struct PushConstants
 {
@@ -21,6 +25,8 @@ struct PushConstants
     common::Mesh* mesh;
     MaterialAddress material;
     lighting::Lighting* lighting; // The view's, which its lighting pass wrote this frame
+    uint alphaMode; // ALPHA_MODE_*; any other blends with straight alpha
+    uint padding;
 
     property float4x4 modelMatrix
     {
@@ -85,5 +91,12 @@ func fragmentMain(in VSOut input, bool isFrontFace : SV_IsFrontFace, out float4 
     point.shadingModel = Surface.shadingModel();
     let cluster = lighting::clusterIndex(push.lighting, input.position.xy, lighting::viewDepth(push.lighting, input.worldPosition));
     let lit = lighting::shade(push.lighting, point, cluster);
-    color = float4(fog::apply(lit, input.worldPosition, push.lighting), saturate(surface.alpha));
+    let alpha = saturate(surface.alpha);
+    // The fog's color is added only by what the surface covers: what shows through already has it.
+    if (push.alphaMode == ALPHA_MODE_ADDITIVE)
+        color = float4(fog::applyPremultiplied(float4(lit, 0.0), input.worldPosition, push.lighting).rgb, alpha);
+    else if (push.alphaMode == ALPHA_MODE_PREMULTIPLIED)
+        color = fog::applyPremultiplied(float4(lit, alpha), input.worldPosition, push.lighting);
+    else
+        color = float4(fog::apply(lit, input.worldPosition, push.lighting), alpha);
 }

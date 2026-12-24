@@ -160,7 +160,7 @@ A material template's parameter values, which meshes draw with.
 _Avoid_: material instance
 
 **Material variant**:
-What decides how a material draws: its template, alpha mode and cull mode. Materials of one variant draw with the same pipelines.
+What decides how a material draws: its template, alpha mode (opaque, mask, or one of the three that blend: blend, which is straight alpha, additive and premultiplied) and cull mode. Materials of one variant draw with the same pipelines.
 _Avoid_: material permutation, material kind
 
 **Draw batch**:
@@ -168,7 +168,7 @@ The instances of one material variant, drawn together with one pipeline.
 _Avoid_: material batch, bucket
 
 **Technique**:
-How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color, as the forward pass draws blended materials, which the G-buffer can't hold.
+How a pass draws a material: into the G-buffer, its depth only (a shadow view), or forward: lit and blended into the scene color (straight alpha, additive or premultiplied, by the alpha mode), as the forward pass draws blended materials, which the G-buffer can't hold.
 _Avoid_: render mode, shader pass
 
 **Pipeline key**:

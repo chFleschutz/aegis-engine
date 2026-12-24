@@ -336,7 +336,11 @@ TEST_SUITE("render_passes::gpu_types")
         CHECK(offsetof(ForwardConstants, mesh) == 96);
         CHECK(offsetof(ForwardConstants, material) == 104);
         CHECK(offsetof(ForwardConstants, lighting) == 112);
-        CHECK(sizeof(ForwardConstants) == 120);
+        CHECK(offsetof(ForwardConstants, alphaMode) == 120);
+        CHECK(sizeof(ForwardConstants::alphaMode) == 4);
+        CHECK(sizeof(ForwardConstants) == 128);
+        CHECK(std::to_underlying(aegis::assets::AlphaMode::Additive) == 3);      // ALPHA_MODE_ADDITIVE
+        CHECK(std::to_underlying(aegis::assets::AlphaMode::Premultiplied) == 4); // ALPHA_MODE_PREMULTIPLIED
     }
 
     TEST_CASE("LightingConstants matches lighting.slang")
