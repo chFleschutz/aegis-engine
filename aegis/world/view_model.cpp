@@ -18,11 +18,13 @@ auto nearestViewModel(const world::Registry& registry, world::Entity entity) -> 
     return nullptr;
 }
 
-// The view-space scale of 'viewModel' for a camera of the field of view 'cameraFov'
-auto viewSpaceScale(float cameraFov, const ViewModel& viewModel) -> math::Float3
+// The view-space scale of 'viewModel' for a camera of the matrices 'camera'
+auto viewSpaceScale(const CameraMatrices& camera, const ViewModel& viewModel) -> math::Float3
 {
-    // Sideways also by what the two fields of view differ in: a wider camera shows the same width smaller
-    const float sideways = std::tan(cameraFov * 0.5f) / std::tan(viewModel.fov * 0.5f) * viewModel.depthScale;
+    // Sideways also by what the two fields of view differ in: a wider camera shows the same width smaller. The camera's
+    // comes from its projection (math::perspective), not Camera::fov, which a script may have changed since.
+    const float cameraTan = 1.0f / std::abs(camera.projection[1, 1]);
+    const float sideways = cameraTan / std::tan(viewModel.fov * 0.5f) * viewModel.depthScale;
     return { sideways, sideways, viewModel.depthScale };
 }
 
@@ -30,8 +32,7 @@ auto viewSpaceScale(float cameraFov, const ViewModel& viewModel) -> math::Float3
 struct Through
 {
     const ViewModel& viewModel;
-    const Camera& camera;
-    const CameraMatrices& matrices;
+    const CameraMatrices& camera;
 };
 
 // None where viewModelTransform changes nothing
@@ -42,22 +43,22 @@ auto drawnThrough(const world::Registry& registry, world::Entity entity) -> std:
         return std::nullopt;
     const auto* viewModel = nearestViewModel(registry, entity);
     const auto camera = registry.first<MainCamera>();
-    if (!viewModel || !camera || !registry.has<Camera, CameraMatrices>(camera))
+    if (!viewModel || !camera || !registry.has<CameraMatrices>(camera))
         return std::nullopt;
-    return Through{ *viewModel, registry.get<Camera>(camera), registry.get<CameraMatrices>(camera) };
+    return Through{ *viewModel, registry.get<CameraMatrices>(camera) };
 }
 }
 
-auto viewModelMatrix(const math::Float4x4& model, const CameraMatrices& camera, float cameraFov, const ViewModel& viewModel) -> math::Float4x4
+auto viewModelMatrix(const math::Float4x4& model, const CameraMatrices& camera, const ViewModel& viewModel) -> math::Float4x4
 {
-    const auto scale = math::transformMatrix(math::Float3{ 0.0f }, math::Quat::identity(), viewSpaceScale(cameraFov, viewModel));
+    const auto scale = math::transformMatrix(math::Float3{ 0.0f }, math::Quat::identity(), viewSpaceScale(camera, viewModel));
     return camera.inverseView * scale * camera.view * model;
 }
 
 auto viewModelScale(const world::Registry& registry, world::Entity entity) -> math::Float3
 {
     const auto through = drawnThrough(registry, entity);
-    return through ? viewSpaceScale(through->camera.fov, through->viewModel) : math::Float3{ 1.0f };
+    return through ? viewSpaceScale(through->camera, through->viewModel) : math::Float3{ 1.0f };
 }
 
 auto viewModelTransform(const world::Registry& registry, world::Entity entity) -> GlobalTransform
@@ -68,6 +69,6 @@ auto viewModelTransform(const world::Registry& registry, world::Entity entity) -
 auto viewModelTransform(const world::Registry& registry, world::Entity entity, const GlobalTransform& transform) -> GlobalTransform
 {
     const auto through = drawnThrough(registry, entity);
-    return through ? GlobalTransform{ viewModelMatrix(transform.matrix, through->matrices, through->camera.fov, through->viewModel) } : transform;
+    return through ? GlobalTransform{ viewModelMatrix(transform.matrix, through->camera, through->viewModel) } : transform;
 }
 }

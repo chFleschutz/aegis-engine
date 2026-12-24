@@ -12,11 +12,11 @@ import :render_components;
 
 export namespace aegis
 {
-/// @brief 'model' as it is drawn through 'viewModel' by a camera of the vertical field of view 'cameraFov' (radians)
-///        and the matrices 'camera': scaled in the camera's view space so that it covers the screen as a camera of
-///        ViewModel::fov would show it, at ViewModel::depthScale times its distance.
+/// @brief 'model' as it is drawn through 'viewModel' by a camera of the matrices 'camera' (a math::perspective
+///        projection): scaled in the camera's view space so that it covers the screen as a camera of ViewModel::fov
+///        would show it, at ViewModel::depthScale times its distance.
 /// @note The scale is not uniform unless the two fields of view are equal, so the result can have shear.
-[[nodiscard]] auto viewModelMatrix(const math::Float4x4& model, const CameraMatrices& camera, float cameraFov, const ViewModel& viewModel) -> math::Float4x4;
+[[nodiscard]] auto viewModelMatrix(const math::Float4x4& model, const CameraMatrices& camera, const ViewModel& viewModel) -> math::Float4x4;
 
 /// @brief The scale viewModelTransform applies to the entity in the main camera's view space: x and y across the view, z
 ///        along it. 1 on every axis where viewModelTransform changes nothing.

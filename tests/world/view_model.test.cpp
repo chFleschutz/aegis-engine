@@ -62,7 +62,7 @@ TEST_SUITE("world::viewModelMatrix")
         const ViewModel viewModel{ .fov = math::radians(50.0f), .depthScale = 0.25f };
         // Ahead of the camera, down and to the right, turned
         const auto model = camera.inverseView * math::transformMatrix(math::Float3{ 0.3f, -0.2f, -0.8f }, math::Quat::fromEuler(math::Float3{ 0.2f, 0.5f, -0.3f }), math::Float3{ 0.5f });
-        const auto drawn = aegis::viewModelMatrix(model, camera, cameraFov, viewModel);
+        const auto drawn = aegis::viewModelMatrix(model, camera, viewModel);
         const auto ownProjection = math::perspective(viewModel.fov, aspect, 0.01f, 100.0f);
 
         for (const auto& point : { math::Float3{ 0.0f }, math::Float3{ 0.4f, -0.3f, 0.2f }, math::Float3{ -0.4f, 0.1f, -0.5f } })
@@ -79,7 +79,7 @@ TEST_SUITE("world::viewModelMatrix")
     TEST_CASE("equal fields of view and a scale of 1 give the model itself")
     {
         const auto model = math::transformMatrix(math::Float3{ 1.0f, 2.0f, 3.0f }, math::Quat::fromEuler(math::Float3{ 0.2f, 0.5f, -0.3f }), math::Float3{ 2.0f });
-        const auto drawn = aegis::viewModelMatrix(model, cameraMatrices(), cameraFov, ViewModel{ .fov = cameraFov, .depthScale = 1.0f });
+        const auto drawn = aegis::viewModelMatrix(model, cameraMatrices(), ViewModel{ .fov = cameraFov, .depthScale = 1.0f });
         CHECK(math::nearlyEqual(drawn, model, 1e-5f));
     }
 }
@@ -101,14 +101,28 @@ TEST_SUITE("world::viewModelTransform")
         {
             const auto global = registry.get<GlobalTransform>(entity).matrix;
             const auto drawn = aegis::viewModelTransform(registry, entity).matrix;
-            CHECK(drawn == aegis::viewModelMatrix(global, cameraMatrices(), cameraFov, viewModel));
+            CHECK(drawn == aegis::viewModelMatrix(global, cameraMatrices(), viewModel));
             CHECK_FALSE(math::nearlyEqual(drawn, global, 1e-2f));
             CHECK(registry.get<GlobalTransform>(entity).matrix == global);
         }
 
         // Another transform than the entity's own, as a skinned renderer's
         const auto elsewhere = GlobalTransform{ math::transformMatrix(math::Float3{ 4.0f }, math::Quat::identity(), math::Float3{ 1.0f }) };
-        CHECK(aegis::viewModelTransform(registry, part, elsewhere).matrix == aegis::viewModelMatrix(elsewhere.matrix, cameraMatrices(), cameraFov, viewModel));
+        CHECK(aegis::viewModelTransform(registry, part, elsewhere).matrix == aegis::viewModelMatrix(elsewhere.matrix, cameraMatrices(), viewModel));
+    }
+
+    TEST_CASE("a field of view changed since the camera's matrices were written does not count yet")
+    {
+        Registry registry;
+        const auto camera = addMainCamera(registry);
+        const auto muzzle = placed(registry, { 1.0f, 2.0f, 3.0f });
+        registry.add<ViewModel>(muzzle);
+        const auto drawn = aegis::viewModelTransform(registry, muzzle).matrix;
+        const auto scale = aegis::viewModelScale(registry, muzzle);
+
+        registry.get<aegis::Camera>(camera).fov = math::radians(40.0f);
+        CHECK(aegis::viewModelTransform(registry, muzzle).matrix == drawn);
+        CHECK(aegis::viewModelScale(registry, muzzle) == scale);
     }
 
     TEST_CASE("of two ViewModels above an entity the nearest counts")
@@ -124,7 +138,7 @@ TEST_SUITE("world::viewModelTransform")
         registry.add<ViewModel>(weapon, ViewModel{ .depthScale = 0.1f });
 
         const auto global = registry.get<GlobalTransform>(muzzle).matrix;
-        CHECK(aegis::viewModelTransform(registry, muzzle).matrix == aegis::viewModelMatrix(global, cameraMatrices(), cameraFov, ViewModel{ .depthScale = 0.1f }));
+        CHECK(aegis::viewModelTransform(registry, muzzle).matrix == aegis::viewModelMatrix(global, cameraMatrices(), ViewModel{ .depthScale = 0.1f }));
     }
 
     TEST_CASE("without a ViewModel above it an entity is drawn where it is")
