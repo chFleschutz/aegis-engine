@@ -8,6 +8,7 @@ module aegis.engine;
 import std;
 import aegis.animation;
 import aegis.asset_library.gpu;
+import aegis.particles;
 import aegis.paths;
 import aegis.physics;
 import aegis.project_file;
@@ -147,6 +148,7 @@ auto registerEngineTypes(reflect::TypeRegistry& types) -> std::expected<void, re
         .and_then([&types] { return audio::registerComponents(types); })
         .and_then([&types] { return physics::registerComponents(types); })
         .and_then([&types] { return animation::registerComponents(types); }) // A skinned model's scene names them
+        .and_then([&types] { return particles::registerComponents(types); })
         .and_then([&types] { return ui::registerControls(types); })
         .and_then([&types] { return registerUiCanvas(types); })
         .and_then([&types] { return types.validate(); });
@@ -603,6 +605,7 @@ void Engine::setUpWorld(world::World& world)
     world.addSystem<UiCanvasSystem>(*m_assets, m_types, &m_canvasInput);     // PreUpdate: the scripts find this frame's trees and events
     world.addSystem<world::TransformSystem>();
     world.addSystem<world::CameraSystem>();
+    world.addSystem<particles::ParticleSystem>();
     if (m_spawner)
         world.registry().setContext<scripting::Spawner>(*m_spawner);
     if (m_saveGames)
