@@ -9,6 +9,7 @@ import std;
 import aegis.assets;
 import aegis.engine;
 import aegis.math;
+import aegis.particles;
 import aegis.paths;
 import aegis.render_bridge;
 import aegis.render_graph;
@@ -255,8 +256,8 @@ const PostProcess postProcessSettings{
     .bloomThreshold = 0.5f,
 };
 
-// --billboards: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
-const PostProcess billboardSettings{
+// --billboards, --particles: darker than the sky needs, with bloom from the brightest colors alone, so the glow's bloom shows.
+const PostProcess spriteSettings{
     .exposure = 0.3f,
     .bloomIntensity = 2.0f,
     .bloomThreshold = 2.0f,
@@ -471,6 +472,11 @@ public:
             if (auto verified = verifyBillboards(frame.frameGraph); !verified)
                 m_result.errors.push_back(std::format("Billboard check failed: {}", verified.error()));
         }
+        if (m_options.particles && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyParticles(frame.frameGraph); !verified)
+                m_result.errors.push_back(std::format("Particle check failed: {}", verified.error()));
+        }
         if (m_options.views && m_frame == 1)
         {
             if (auto added = addSideCube(frame); !added)
@@ -663,7 +669,14 @@ private:
             if (auto added = addBillboards(registry, library); !added)
                 m_result.errors.push_back(std::format("Adding the billboards failed: {}", added.error()));
             if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
-                registry.add<PostProcess>(camera, billboardSettings);
+                registry.add<PostProcess>(camera, spriteSettings);
+        }
+        if (m_options.particles)
+        {
+            if (auto added = addParticleEmitters(registry, library); !added)
+                m_result.errors.push_back(std::format("Adding the particle emitters failed: {}", added.error()));
+            if (const auto camera = world.mainCamera(); camera && !registry.has<PostProcess>(camera))
+                registry.add<PostProcess>(camera, spriteSettings);
         }
         if (m_options.autoExposure)
         {
@@ -1032,8 +1045,8 @@ private:
         return {};
     }
 
-    // --billboards, in the last frame: the forward pass drew all three, the icon with its texture.
-    static auto verifyBillboards(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    // The sprites the forward pass drew in the frame before.
+    static auto drawnSprites(const render_graph::FrameGraph& frameGraph) -> std::expected<std::span<const render_passes::SpriteData>, std::string>
     {
         for (const auto* pass : frameGraph.passes())
         {
@@ -1042,18 +1055,93 @@ private:
                 continue;
             for (const auto& system : forward->renderSystems())
             {
-                const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get());
-                if (!sprites)
-                    continue;
-                const auto drawn = sprites->sprites();
-                const auto textured = std::ranges::count_if(drawn, [](const auto& sprite) { return sprite.textured != 0; });
-                if (drawn.size() != 3 || textured != 1)
-                    return std::unexpected{ std::format("{} sprites are drawn, {} of them textured, not 3 and 1", drawn.size(), textured) };
-                std::println("Billboards verified: 3 sprites drawn by the forward pass, 1 textured");
-                return {};
+                if (const auto* sprites = dynamic_cast<const render_passes::SpriteRenderSystem*>(system.get()))
+                    return sprites->sprites();
             }
         }
         return std::unexpected{ "no forward pass draws sprites" };
+    }
+
+    // --billboards, in the last frame: the forward pass drew all three, the icon with its texture.
+    static auto verifyBillboards(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        const auto drawn = drawnSprites(frameGraph);
+        if (!drawn)
+            return std::unexpected{ drawn.error() };
+        const auto textured = std::ranges::count_if(*drawn, [](const auto& sprite) { return sprite.textured != 0; });
+        if (drawn->size() != 3 || textured != 1)
+            return std::unexpected{ std::format("{} sprites are drawn, {} of them textured, not 3 and 1", drawn->size(), textured) };
+        std::println("Billboards verified: 3 sprites drawn by the forward pass, 1 textured");
+        return {};
+    }
+
+    // --particles: between the main camera (at Y -3, looking along +Y) and the helmet, two emitters pointing up. On the left
+    // smoke, which grows and fades as it rises, each puff a quarter of a ring-shaped icon: a 2x2 flipbook; on the right
+    // sparks, stretched along their flight, a burst and a stream that gravity turns around.
+    static auto addParticleEmitters(world::Registry& registry, AssetLibrary& library) -> std::expected<void, std::string>
+    {
+        constexpr std::string_view texturePath{ "ui/goal_icon.png" };
+        const auto texture = library.store().find(assets::AssetStore::projectRoot, texturePath);
+        if (!texture)
+            return std::unexpected{ std::format("no asset at {} in the project's content", texturePath) };
+
+        const auto up = math::Quat::fromAxisAngle(math::world::right<float>, math::radians(90.0f));
+        const auto add = [&](std::string_view name, const math::Float3& location, particles::ParticleEmitter emitter) {
+            const auto entity = registry.create(std::string{ name }, location, up);
+            registry.add<particles::ParticleEmitter>(entity, std::move(emitter));
+            registry.markStaticDirty(entity); // Once the world has begun, a new static entity needs it for its global transform
+        };
+        add("Smoke", { -0.8f, -1.2f, -0.6f },
+            {
+                .rate = 24.0f,
+                .lifetime = 0.9f,
+                .lifetimeVariation = 0.1f,
+                .speed = 1.2f,
+                .speedVariation = 0.2f,
+                .radius = 0.05f,
+                .texture = library.load<assets::Texture>(*texture), // Ready at once, so the smoke starts in the first frame
+                .startColor = { 0.02f, 0.02f, 0.02f, 1.0f },
+                .endColor = { 0.1f, 0.1f, 0.1f, 0.0f },
+                .startSize = 0.12f,
+                .endSize = 0.6f,
+                .flipbookColumns = 2,
+                .flipbookRows = 2,
+                .seed = 1,
+            });
+        add("Sparks", { 0.8f, -1.2f, -0.5f },
+            {
+                .rate = 60.0f,
+                .burst = 40,
+                .lifetime = 1.2f,
+                .lifetimeVariation = 0.1f,
+                .speed = 3.5f,
+                .speedVariation = 0.3f,
+                .coneAngle = math::radians(12.0f),
+                .acceleration = { 0.0f, 0.0f, -7.0f },
+                .blend = SpriteBlend::Additive,
+                .startColor = { 1.0f, 0.6f, 0.15f, 1.0f },
+                .endColor = { 1.0f, 0.1f, 0.02f, 0.5f },
+                .intensity = 8.0f,
+                .startSize = 0.015f,
+                .endSize = 0.01f,
+                .stretch = 0.03f,
+                .seed = 2,
+            });
+        return {};
+    }
+
+    // --particles, in the last frame: the forward pass drew particles of both emitters, the smoke's with its texture.
+    static auto verifyParticles(const render_graph::FrameGraph& frameGraph) -> std::expected<void, std::string>
+    {
+        const auto drawn = drawnSprites(frameGraph);
+        if (!drawn)
+            return std::unexpected{ drawn.error() };
+        const auto smoke = std::ranges::count_if(*drawn, [](const auto& sprite) { return sprite.textured != 0; });
+        const auto sparks = std::ssize(*drawn) - smoke;
+        if (smoke < 10 || sparks < 40)
+            return std::unexpected{ std::format("{} smoke and {} spark sprites are drawn, not at least 10 and 40", smoke, sparks) };
+        std::println("Particles verified: {} smoke and {} spark sprites drawn by the forward pass", smoke, sparks);
+        return {};
     }
 
     // --unlit, in the second frame (the camera has its global transform): an unlit cube to the right of a PBR one, side

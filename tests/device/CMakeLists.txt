@@ -43,6 +43,7 @@ target_link_libraries(
         aegis-core
         aegis-engine # --scene runs through the app
         aegis-math
+        aegis-particles # --particles's emitters
         aegis-paths
         aegis-physics # --gameplay reads the scene's rigid bodies
         aegis-platform
