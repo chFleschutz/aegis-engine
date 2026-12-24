@@ -275,6 +275,10 @@ const PostProcess colorGradingSettings = [] {
     return settings;
 }();
 
+// --view-model: how far the wall and the middle of the cube that reaches through it are from the main camera, in meters:
+// at the default depth scale even the cube's near end, about 0.45 m away, is drawn beyond the camera's near plane of 0.1.
+constexpr float viewModelWallDistance{ 0.7f };
+
 // --fog: thick enough at the helmet, 3 m away, to tint it, opaque towards the horizon and thinning above it, with a
 // glow towards the sun (fogSunYaw, fogSunPitch).
 constexpr HeightFog fogSettings{
@@ -476,6 +480,16 @@ public:
         {
             if (auto verified = verifyParticles(frame.frameGraph); !verified)
                 m_result.errors.push_back(std::format("Particle check failed: {}", verified.error()));
+        }
+        if (m_options.viewModel && m_frame == 1)
+        {
+            if (auto added = addViewModel(frame); !added)
+                m_result.errors.push_back(std::format("Adding the view model failed: {}", added.error()));
+        }
+        if (m_options.viewModel && m_options.frames != 0 && m_frame + 1 == m_options.frames)
+        {
+            if (auto verified = verifyViewModel(frame); !verified)
+                m_result.errors.push_back(std::format("View model check failed: {}", verified.error()));
         }
         if (m_options.views && m_frame == 1)
         {
@@ -1148,6 +1162,84 @@ private:
         if (smoke < 10 || sparks < 40)
             return std::unexpected{ std::format("{} smoke and {} spark sprites are drawn, not at least 10 and 40", smoke, sparks) };
         std::println("Particles verified: {} smoke and {} spark sprites drawn by the forward pass", smoke, sparks);
+        return {};
+    }
+
+    // --view-model, in the second frame: a grey wall viewModelWallDistance ahead of the main camera, and below the camera
+    // in the hierarchy an orange cube with a ViewModel, turned, that reaches through the wall. Drawn where it is, the
+    // wall would cut it. Both are static, as the camera is.
+    auto addViewModel(FrameContext& frame) -> std::expected<void, std::string>
+    {
+        auto& registry = frame.world.registry();
+        const auto camera = frame.world.mainCamera();
+        if (!camera)
+            return std::unexpected{ "the scene has no main camera" };
+
+        const auto add = [&](const Transform& transform, const math::Float3& albedo) -> std::expected<world::Entity, std::string> {
+            const auto material = frame.assets.createMaterial();
+            if (!material)
+                return std::unexpected{ describe(material.error()) };
+            if (auto set = (*material)->setParameter("albedo", albedo); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+            if (auto set = (*material)->setParameter("roughness", 0.6f); !set)
+                return std::unexpected{ assets::describe(set.error()) };
+            const auto cube = instantiateLoaded(frame.world, assets::engine::cube);
+            if (!cube)
+                return std::unexpected{ describe(cube.error()) };
+            if (auto attached = registry.setParent(*cube, camera); !attached)
+                return std::unexpected{ std::string{ world::describe(attached.error()) } };
+            registry.get<Transform>(*cube) = transform;
+            for (const auto entity : subtree(registry, *cube))
+            {
+                if (registry.has<MeshRenderer>(entity))
+                    registry.get<MeshRenderer>(entity).material = *material;
+                registry.markStaticDirty(entity);
+            }
+            return *cube;
+        };
+
+        // The camera's forward is +Y, its up +Z
+        const auto wall = add({ .location = { 0.1f, viewModelWallDistance, 0.0f }, .scale = { 0.6f, 0.02f, 0.5f } }, math::Float3{ 0.4f });
+        if (!wall)
+            return std::unexpected{ wall.error() };
+        const auto turned = math::Quat::fromEuler(math::Float3{ math::radians(20.0f), 0.0f, math::radians(30.0f) });
+        const auto held = add({ .location = { 0.1f, viewModelWallDistance, -0.06f }, .rotation = turned, .scale = { 0.1f, 0.45f, 0.1f } },
+            math::Float3{ 1.0f, 0.25f, 0.02f });
+        if (!held)
+            return std::unexpected{ held.error() };
+        registry.add<ViewModel>(*held);
+        m_viewModel = *held;
+        return {};
+    }
+
+    // --view-model, in the last frame: the cube's instance is a dynamic one, drawn nearer to the camera than the wall.
+    auto verifyViewModel(const FrameContext& frame) const -> std::expected<void, std::string>
+    {
+        if (!m_viewModel)
+            return std::unexpected{ "no view model was added" };
+        auto& registry = frame.world.registry();
+        const auto& store = frame.instances(frame.world);
+        const auto camera = registry.get<GlobalTransform>(frame.world.mainCamera());
+        std::size_t checked{ 0 };
+        for (const auto entity : subtree(registry, m_viewModel))
+        {
+            if (!registry.has<RenderInstance>(entity))
+                continue;
+            const auto id = registry.get<RenderInstance>(entity).id;
+            if (!id)
+                return std::unexpected{ "the cube has no instance" };
+            if (!store.isDynamic(*id))
+                return std::unexpected{ "the cube's instance is static, so it would not follow the camera" };
+            const math::Float3 drawn{ store.get(*id).model.column(3) };
+            const float distance = math::dot(drawn - camera.location(), camera.forward());
+            const float expected = ViewModel{}.depthScale * viewModelWallDistance;
+            if (std::abs(distance - expected) > 1e-4f)
+                return std::unexpected{ std::format("the cube is drawn {} m from the camera, not {} m", distance, expected) };
+            ++checked;
+        }
+        if (checked == 0)
+            return std::unexpected{ "the cube has no mesh renderer" };
+        std::println("View model verified: drawn as a dynamic instance at {} times its distance, in front of the wall", ViewModel{}.depthScale);
         return {};
     }
 
@@ -2276,6 +2368,7 @@ private:
     math::Float3 m_saveLocation;                                           // --save-game: its saved location
     std::vector<std::shared_ptr<assets::Material>> m_culled;               // --mutate-scene: the materials set to cull nothing
     std::shared_ptr<assets::Material> m_blended;                           // --blend: the first blended cube's material
+    world::Entity m_viewModel;                                             // --view-model: the cube with a ViewModel
     world::World* m_second{ nullptr };                                     // --worlds: the second world, from the same scene file
     std::deque<std::vector<render_graph::PassTiming>> m_timings;           // The last frames' pass timings (collectTimings)
     // --views: the engine's pipeline library while both views render, before the graph is rebuilt for each alone.
