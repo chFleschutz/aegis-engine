@@ -45,13 +45,15 @@ void ParticleSystem::onUpdate(world::Registry& registry, float deltaSeconds)
         if (editing)
             preview(emitter, state);
 
-        // A failed texture doesn't hold the emitter, which may have to end (destroyWhenDone)
-        const bool pending = emitter.texture.id().valid() && emitter.texture.state() == assets::AssetState::Pending;
+        // A failed texture doesn't hold the emitter, which may have to end (destroyWhenDone), nor does a reference without
+        // a slot, which no load fills
+        const bool pending = emitter.texture.slot() && emitter.texture.state() == assets::AssetState::Pending;
         if (!pending && deltaSeconds > 0.0f)
         {
             const auto pose = poseOf(transform);
-            state.simulation.burst(emitter, pose, std::exchange(state.burstDue, 0u));
             state.simulation.step(emitter, pose, deltaSeconds);
+            // After the step: a particle that lives shorter than it still shows, and those that ended in it left their room
+            state.simulation.burst(emitter, pose, std::exchange(state.burstDue, 0u));
         }
 
         if (!editing && endsEntity(emitter, state))

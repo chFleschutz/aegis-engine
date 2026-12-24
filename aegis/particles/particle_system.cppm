@@ -13,7 +13,7 @@ export namespace aegis::particles
 struct EmitterState
 {
     Simulation simulation;
-    std::uint32_t burstDue{ 0 }; // Particles burst() asked for, born with the next step, once the entity's pose is current
+    std::uint32_t burstDue{ 0 }; // Particles burst() asked for, born after the next step, once the entity's pose is current
     bool waiting{ false };       // For the first play, stop or burst: its playOnBegin was off
     /// @brief The emitter as of the last update in UpdateMode::Edit: the registry reports no change of a component's fields.
     std::optional<ParticleEmitter> edited;

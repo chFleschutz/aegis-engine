@@ -146,6 +146,24 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK(math::length(f.live(burst)[0].position - math::Float3{ 1.0f, 2.0f, 3.0f }) < 0.5f);
     }
 
+    TEST_CASE("shows a burst that lives shorter than the update, with the room of the particles that ended in it")
+    {
+        Fixture f;
+        auto emitter = waiting(puff(step * 0.5f));
+        emitter.maxParticles = 8;
+        const auto entity = f.add(emitter);
+        f.world.begin();
+        for (int shot = 0; shot < 3; ++shot)
+        {
+            particles::burst(f.registry(), entity, 8);
+            f.run(1);
+            REQUIRE(f.count(entity) == 8);
+            CHECK(f.live(entity)[0].age == 0.0f);
+        }
+        f.run(1);
+        CHECK(f.count(entity) == 0);
+    }
+
     TEST_CASE("does nothing for an entity without an emitter, a destroyed one or a world without a ParticleSystem")
     {
         Fixture f;
@@ -361,6 +379,12 @@ TEST_SUITE("particles::ParticleSystem")
         slot->state = AssetState::Failed;
         f.run(2);
         CHECK(f.count(entity) == 2);
+
+        // Nor for a reference without a slot, which no load fills
+        emitter.texture = aegis::assets::AssetRef<Texture>{ AssetId{ 0x5359 } };
+        const auto unresolved = f.add(emitter);
+        f.run(2);
+        CHECK(f.count(unresolved) == 2);
     }
 
     TEST_CASE("drops an emitter's state with its component, its entity and a reset of the world")
