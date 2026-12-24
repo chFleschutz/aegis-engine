@@ -8,7 +8,8 @@ import aegis.world;
 
 export namespace aegis::particles
 {
-/// @brief Emits particles from its entity: sparks, smoke, dust. A Simulation holds the particles themselves.
+/// @brief Emits particles from its entity: sparks, smoke, dust. A Simulation holds the particles
+///        themselves, and the world's ParticleSystem steps it.
 /// @note Only the entity's location and rotation count, not its scale.
 struct ParticleEmitter
 {
@@ -17,7 +18,7 @@ struct ParticleEmitter
     std::uint32_t burst{ 0 };          // Particles born at once when it starts: once, even if it loops
     bool loop{ true };                 // Emits until it is stopped
     float duration{ 1.0f };            // Seconds it emits when not looping
-    bool playOnBegin{ true };          // Read by the Simulation's owner: a Simulation always starts out emitting
+    bool playOnBegin{ true };          // Starts with the first update that sees it; otherwise it waits for play (see ParticleSystem)
     std::uint32_t maxParticles{ 256 }; // The budget: while this many live, no more are born
 
     // A particle's start. A variation is a fraction from 0 to 1: the value times a random factor from 1 - v to 1 + v
@@ -49,6 +50,8 @@ struct ParticleEmitter
     bool worldSpace{ true };       // Particles stay where they were born; false: they move with the emitter
     bool destroyWhenDone{ false }; // Destroys the entity once it emits no more and its last particle died
     std::uint32_t seed{ 0 };       // The same seed gives the same particles; 0: it is given one
+
+    friend auto operator==(const ParticleEmitter&, const ParticleEmitter&) -> bool = default;
 };
 
 /// @brief Registers ParticleEmitter (see world::registerComponent), so a scene file saves it and the editor shows it.

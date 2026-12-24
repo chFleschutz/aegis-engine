@@ -1,6 +1,6 @@
 aegis_add_test(
     particles
-    SOURCES particle_emitter.test.cpp random.test.cpp simulation.test.cpp
+    SOURCES particle_emitter.test.cpp particle_system.test.cpp random.test.cpp simulation.test.cpp
     LIBS
         aegis-particles
         aegis-assets-data
