@@ -28,6 +28,7 @@ module;
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/ShapeFilter.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -330,6 +331,25 @@ private:
     world::Entity m_ignore;
 };
 
+// Skips sensors, which a character walks through. Jolt lists them among a character's contacts, and once it moved the
+// character down to the floor or up a step it takes them for ground.
+class SolidBodyFilter final : public JPH::BodyFilter
+{
+public:
+    [[nodiscard]] auto ShouldCollideLocked(const JPH::Body& body) const -> bool override { return !body.IsSensor(); }
+};
+
+// Turns Jolt's capsule, whose cylinder runs along its Y axis, to stand along math::world::up (Z).
+auto uprightCapsule() -> JPH::Quat
+{
+    return JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI);
+}
+
+auto byEntity(world::Entity a, world::Entity b) -> bool
+{
+    return std::to_underlying(a.id()) < std::to_underlying(b.id());
+}
+
 // The entities of the bodies a shape overlaps, ordered by entity, each once.
 auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg transform, world::Entity ignore, LayerMask layers)
     -> std::vector<world::Entity>
@@ -337,18 +357,92 @@ auto overlappingEntities(const JPH::PhysicsSystem& physics, const JPH::Shape& sh
     JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
     const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
-    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
+    JPH::CollideShapeSettings settings;
+    settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces; // Or it misses a mesh whose triangles face away from its center
+    physics.GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(), transform, settings, JPH::RVec3::sZero(), collector, {}, layerFilter, filter);
 
     std::vector<world::Entity> entities;
     entities.reserve(collector.mHits.size());
     const auto& bodyInterface = physics.GetBodyInterface();
     for (const auto& hit : collector.mHits)
         entities.push_back(entityOf(bodyInterface.GetUserData(hit.mBodyID2)));
-    const auto order = [](world::Entity a, world::Entity b) { return std::to_underlying(a.id()) < std::to_underlying(b.id()); };
-    std::ranges::sort(entities, order);
+    std::ranges::sort(entities, byEntity);
     const auto [first, last] = std::ranges::unique(entities);
     entities.erase(first, last);
     return entities;
+}
+
+// The way of a ray or sweep from its start to its end, or none when it goes nowhere.
+auto castPath(const math::Float3& direction, float maxDistance) -> std::optional<JPH::Vec3>
+{
+    const float directionLength = math::length(direction);
+    if (!(directionLength > 0.0f) || !(maxDistance > 0.0f))
+        return std::nullopt;
+    return toJolt(direction / directionLength * maxDistance);
+}
+
+// What the ray hit, or none when the body is gone.
+auto rayHit(const JPH::PhysicsSystem& physics, const JPH::RRayCast& ray, const JPH::RayCastResult& result, float maxDistance) -> std::optional<RayHit>
+{
+    const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), result.mBodyID };
+    if (!lock.Succeeded())
+        return std::nullopt;
+    const auto& body = lock.GetBody();
+    const auto point = ray.GetPointOnRay(result.mFraction);
+    return RayHit{
+        .entity = entityOf(body.GetUserData()),
+        .point = fromJolt(point),
+        .normal = fromJolt(JPH::RVec3{ body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point) }),
+        .distance = result.mFraction * maxDistance,
+    };
+}
+
+// The first body the shape meets when moved from 'start' along 'direction'.
+auto sweep(const JPH::PhysicsSystem& physics, const JPH::Shape& shape, JPH::RMat44Arg start, const math::Float3& direction, float maxDistance, world::Entity ignore,
+    LayerMask layers) -> std::optional<SweepHit>
+{
+    if (!(maxDistance > 0.0f))
+        return std::nullopt;
+    // Jolt sweeps at least 1 m, as a sphere moved a few mm passes through a mesh's short edges, and not so far that its
+    // floats overflow.
+    const float length = std::clamp(maxDistance, 1.0f, MAX_SWEEP_DISTANCE);
+    const auto path = castPath(direction, length);
+    if (!path)
+        return std::nullopt;
+
+    JPH::ShapeCastSettings settings;
+    // Meets the back of a mesh's triangles, as a ray does, and a body the shape starts inside even when it moves out of it.
+    settings.SetBackFaceMode(JPH::EBackFaceMode::CollideWithBackFaces);
+    // Or Jolt gives the normal of the triangle's side that faces against the direction, not of the side the shape is on.
+    settings.mActiveEdgeMode = JPH::EActiveEdgeMode::CollideWithAll;
+    settings.mReturnDeepestPoint = true;        // Without it, the normal of a hit at distance 0 can be the sweep's direction
+    const auto origin = start.GetTranslation(); // Hits are relative to it, for precision far from the world's origin
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+    const LayerMaskFilter layerFilter{ layers };
+    const IgnoreEntityFilter filter{ ignore };
+    physics.GetNarrowPhaseQuery().CastShape(
+        JPH::RShapeCast::sFromWorldTransform(&shape, JPH::Vec3::sOne(), start, *path), settings, origin, collector, {}, layerFilter, filter);
+    if (!collector.HadHit())
+        return std::nullopt;
+    const auto& hit = collector.mHit;
+    const float distance = hit.mFraction * length;
+    if (distance > maxDistance)
+        return std::nullopt;
+
+    const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), hit.mBodyID2 };
+    if (!lock.Succeeded())
+        return std::nullopt;
+    const auto& body = lock.GetBody();
+    const auto point = origin + hit.mContactPointOn2;
+    // A sphere that starts with its center on a triangle has no side: Jolt gives a fixed axis there, not the triangle's normal.
+    const bool startsOnSurface = hit.mFraction == 0.0f && hit.mContactPointOn2.IsNearZero();
+    const auto normal = startsOnSurface ? body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : -hit.mPenetrationAxis.Normalized();
+    return SweepHit{
+        .entity = entityOf(body.GetUserData()),
+        .point = fromJolt(point),
+        .normal = fromJolt(JPH::RVec3{ normal }),
+        .distance = distance,
+    };
 }
 
 auto toJolt(MotionType type) -> JPH::EMotionType
@@ -360,6 +454,18 @@ auto toJolt(MotionType type) -> JPH::EMotionType
     case MotionType::Dynamic: return JPH::EMotionType::Dynamic;
     }
     return JPH::EMotionType::Static;
+}
+
+auto fromJolt(JPH::CharacterVirtual::EGroundState state) -> GroundState
+{
+    switch (state)
+    {
+    case JPH::CharacterVirtual::EGroundState::OnGround: return GroundState::OnGround;
+    case JPH::CharacterVirtual::EGroundState::OnSteepGround: return GroundState::OnSteepGround;
+    case JPH::CharacterVirtual::EGroundState::NotSupported: return GroundState::Unsupported;
+    case JPH::CharacterVirtual::EGroundState::InAir: return GroundState::InAir;
+    }
+    return GroundState::InAir;
 }
 
 // The shape Jolt made, or its error.
@@ -446,7 +552,6 @@ private:
 // The shape before the entity's scale, centered on the collider's offset, or why it can't be made.
 auto unscaledShape(const Collider& collider, MeshShapes& meshShapes) -> std::expected<JPH::ShapeRefC, std::string>
 {
-    // The cylinder of Jolt's capsule runs along its Y axis; ours stands along math::world::up (Z).
     auto rotation = JPH::Quat::sIdentity();
     const auto made = core::match(
         collider.shape,
@@ -469,7 +574,7 @@ auto unscaledShape(const Collider& collider, MeshShapes& meshShapes) -> std::exp
                 return std::unexpected{
                     std::format("a capsule needs a radius and half height above zero, not {} and {}", capsule.radius, capsule.halfHeight)
                 };
-            rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI);
+            rotation = uprightCapsule();
             const JPH::Ref<JPH::CapsuleShapeSettings> settings = new JPH::CapsuleShapeSettings{ capsule.halfHeight, capsule.radius };
             return created(settings->Create());
         },
@@ -518,22 +623,25 @@ auto makeShape(const Collider& collider, const math::Float3& scale, MeshShapes& 
 }
 
 // A character's capsule standing on its origin (the feet) along math::world::up, or why it can't be made.
-auto characterShape(const CharacterController& controller) -> std::expected<JPH::ShapeRefC, std::string>
+auto characterShape(float radius, float height) -> std::expected<JPH::ShapeRefC, std::string>
 {
-    const float halfCylinder = 0.5f * controller.height - controller.radius;
-    if (!(controller.radius > 0.0f && halfCylinder > 0.0f))
-        return std::unexpected{
-            std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", controller.radius, controller.height)
-        };
-    // The cylinder of Jolt's capsule runs along its Y axis; ours stands along math::world::up (Z).
-    const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, controller.radius };
+    const float halfCylinder = 0.5f * height - radius;
+    if (!(radius > 0.0f && halfCylinder > 0.0f))
+        return std::unexpected{ std::format("a character needs a radius above zero and a height above twice its radius, not {} and {}", radius, height) };
+    const JPH::Ref<JPH::CapsuleShapeSettings> capsule = new JPH::CapsuleShapeSettings{ halfCylinder, radius };
     const JPH::Ref<JPH::RotatedTranslatedShapeSettings> placed = new JPH::RotatedTranslatedShapeSettings{
-        toJolt(math::world::up<float> * (0.5f * controller.height)), JPH::Quat::sRotation(JPH::Vec3::sAxisX(), 0.5f * JPH::JPH_PI), capsule
+        toJolt(math::world::up<float> * (0.5f * height)), uprightCapsule(), capsule
     };
     const auto result = placed->Create();
     if (result.HasError())
         return std::unexpected{ std::string{ result.GetError().c_str() } };
     return result.Get();
+}
+
+// The part of a character that ground can hold: contacts in its capsule's bottom half-sphere support it.
+auto supportingVolume(float radius) -> JPH::Plane
+{
+    return JPH::Plane{ toJolt(math::world::up<float>), -radius };
 }
 
 auto nameOf(world::Registry& registry, world::Entity entity) -> std::string
@@ -623,6 +731,83 @@ private:
     std::size_t m_read{ 0 };
     bool m_failed{ false };
 };
+
+// The velocity a character's last update left it with after sliding along what it touches. Jolt moves the character by
+// it but keeps the velocity it was asked for, so this takes the parts that run into its contacts out again, by the planes
+// Jolt's solver uses (CharacterVirtual::DetermineConstraints). Unlike there, ground it can walk on only lifts it: it
+// keeps the speed of its walk uphill, or a script that walks on by its last velocity would slow to a stop there. Only
+// where the ground runs under a ceiling, and lifting it is no way out, does the ground stop it too.
+// 'moved' is how far that update moved it over its ground. When it rose and stands with only steep contacts under it, it
+// climbed a step (CharacterVirtual::WalkStairs then puts it on ground, whatever it touches): they are the step's edge, so
+// floor and no wall.
+auto slidVelocity(const JPH::CharacterVirtual& character, JPH::Vec3Arg moved = JPH::Vec3::sZero()) -> JPH::Vec3
+{
+    struct ContactPlane
+    {
+        JPH::Vec3 normal;
+        JPH::Vec3 lift; // Where it pushes the character while ground only lifts it, by one along the normal
+        float speed;    // The contact's, along the normal
+    };
+    constexpr float climbed{ 1.0e-3f }; // In meters: one wedged between steep slopes stands too, but doesn't rise
+    const auto up = character.GetUp();
+    const auto touches = [](const JPH::CharacterContact& contact) { return contact.mHadCollision && !contact.mWasDiscarded && !contact.mIsSensorB; };
+    const bool onEdge = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround && moved.Dot(up) > climbed &&
+                        std::ranges::none_of(character.GetActiveContacts(), [&](const auto& contact) { return touches(contact) && !character.IsSlopeTooSteep(contact.mSurfaceNormal); });
+    std::vector<ContactPlane> planes;
+    // What gives way first, so the floor has the last word over a box that lands on the character's head
+    for (const bool dynamic : { true, false })
+    {
+        for (const auto& contact : character.GetActiveContacts())
+        {
+            if (!touches(contact) || (contact.mMotionTypeB == JPH::EMotionType::Dynamic) != dynamic)
+                continue;
+            const auto addPlane = [&](JPH::Vec3Arg normal, JPH::Vec3Arg lift) {
+                planes.push_back({ .normal = normal, .lift = lift, .speed = contact.mLinearVelocity.Dot(normal) });
+            };
+            const auto normal = contact.mContactNormal;
+            const float rise = normal.Dot(up);
+            const bool ground = rise > 1.0e-3f;
+            const bool steep = character.IsSlopeTooSteep(contact.mSurfaceNormal);
+            if (ground && steep && onEdge)
+            {
+                addPlane(up, up);
+                continue;
+            }
+            addPlane(normal, ground && !steep && !character.IsSlopeTooSteep(normal) ? up / rise : normal);
+            // A slope too steep to walk up also stops it like a wall
+            if (ground && steep)
+            {
+                const auto wall = (normal - rise * up).Normalized();
+                addPlane(wall, wall);
+            }
+        }
+    }
+
+    constexpr int maxIterations{ 32 }; // Planes at right angles take one, sharp corners more
+    constexpr float settled{ 1.0e-4f };
+    auto velocity = character.GetLinearVelocity();
+    std::vector<float> pushes; // What each plane has added to the velocity, never less than none
+    for (const auto direction : { &ContactPlane::lift, &ContactPlane::normal })
+    {
+        velocity = character.GetLinearVelocity();
+        pushes.assign(planes.size(), 0.0f);
+        for (int iteration = 0; iteration < maxIterations; ++iteration)
+        {
+            float largestChange = 0.0f;
+            for (const auto& [plane, push] : std::views::zip(planes, pushes))
+            {
+                const float needed = std::max(0.0f, push + plane.speed - velocity.Dot(plane.normal));
+                const float change = needed - push;
+                velocity += change * plane.*direction;
+                push = needed;
+                largestChange = std::max(largestChange, std::abs(change));
+            }
+            if (largestChange < settled)
+                return velocity;
+        }
+    }
+    return velocity; // Between contacts that leave it no way out
+}
 
 // Selects one entity's part of the physics state: its body (a character's inner body), and the cached contacts it owns.
 // Jolt keys a contact by its bodies' IDs, the lower first; the first body owns it unless it is static, then the second
@@ -815,9 +1000,16 @@ struct PhysicsSystem::Impl
     {
         JPH::Ref<JPH::CharacterVirtual> character;
         JPH::ObjectLayer layer; // Its inner body's, which its movement collides by
+        // Its capsule's size, whatever a script wrote into its controller
+        float radius;
+        float height;
         // Its feet before and after the last step, for the frame's blend
         math::Float3 previousLocation;
         math::Float3 location;
+        // What linearVelocity reports: slidVelocity after the last step, or the velocity set since
+        math::Float3 velocity{ 0.0f };
+        CharacterGround ground;                 // After the last step (or a restore, teleport or resize)
+        std::vector<CharacterContact> contacts; // In the last step
     };
 
     static constexpr JPH::uint MAX_BODIES{ 65536 };
@@ -825,6 +1017,7 @@ struct PhysicsSystem::Impl
     static constexpr JPH::uint MAX_CONTACT_CONSTRAINTS{ 10240 };
     static constexpr std::size_t TEMP_ALLOCATOR_BYTES{ 10 * 1024 * 1024 };
     static constexpr float PENETRATION_SLOP{ 0.002f };
+    static constexpr float MAX_RESIZE_PENETRATION{ 1.5f * PENETRATION_SLOP }; // Into the capsule with its padding, as in Jolt's own character sample
 
     JoltUser jolt; // First, so Jolt's process-wide state outlives the rest
     CollisionLayers collisionLayers;
@@ -866,7 +1059,8 @@ struct PhysicsSystem::Impl
 
     ~Impl() { removeAll(); }
 
-    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes.
+    // Wakes the sleeping bodies in 'bounds': Jolt leaves a body asleep when what it rests on goes, or is suddenly elsewhere
+    // or smaller.
     void wakeBodiesIn(const JPH::AABox& bounds)
     {
         JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> found;
@@ -1122,18 +1316,17 @@ struct PhysicsSystem::Impl
             log::warn("The entity '{}' has a CharacterController and a Collider or RigidBody: it is a character, they do nothing", nameOf(registry, entity));
 
         auto& controller = registry.get<CharacterController>(entity);
-        auto shape = characterShape(controller);
+        auto shape = characterShape(controller.radius, controller.height);
         if (!shape)
         {
             log::warn("The entity '{}' is no character: {}", nameOf(registry, entity), shape.error());
             return;
         }
 
-        const auto up = toJolt(math::world::up<float>);
         const JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings{};
         settings->mShape = *shape;
-        settings->mUp = up;
-        settings->mSupportingVolume = JPH::Plane{ up, -controller.radius }; // Contacts in the bottom half-sphere support it
+        settings->mUp = toJolt(math::world::up<float>);
+        settings->mSupportingVolume = supportingVolume(controller.radius);
         settings->mMaxSlopeAngle = math::radians(controller.maxSlope);
         settings->mMaxStrength = controller.pushStrength;
         settings->mInnerBodyShape = *shape;
@@ -1160,12 +1353,15 @@ struct PhysicsSystem::Impl
         Character character{
             .character = std::move(made),
             .layer = settings->mInnerBodyLayer,
+            .radius = controller.radius,
+            .height = controller.height,
             .previousLocation = feet,
             .location = feet,
         };
         if (fromSave)
         {
             character.character->SetLinearVelocity(toJolt(controller.velocity));
+            character.velocity = controller.velocity;
             controller.stepPoseSet = false;
         }
         // Jolt's restored state holds the ground it stood on; without one it looks for it once the rest is made
@@ -1178,12 +1374,28 @@ struct PhysicsSystem::Impl
             registry.add<DynamicTag>(entity);
     }
 
-    // Moves each character by its desired velocity and gravity for a step, and reports what it touches.
+    // Keeps what Jolt found the character standing on, for characterGround and its controller.
+    void recordGround(Character& character, CharacterController& controller) const
+    {
+        const auto& virtualCharacter = *character.character;
+        character.ground = {
+            .state = fromJolt(virtualCharacter.GetGroundState()),
+            .normal = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundNormal() }),
+            .velocity = fromJolt(JPH::RVec3{ virtualCharacter.GetGroundVelocity() }),
+        };
+        // From the body: Jolt restores the ground without its user data
+        const JPH::BodyLockRead lock{ physics.GetBodyLockInterface(), virtualCharacter.GetGroundBodyID() };
+        if (lock.Succeeded())
+            character.ground.entity = entityOf(lock.GetBody().GetUserData());
+        controller.grounded = character.ground.state == GroundState::OnGround;
+    }
+
+    // Moves each character by its desired velocity and gravity for a step, and keeps and reports what it touches.
     void moveCharacters(world::Registry& registry, float stepSeconds)
     {
         const auto up = toJolt(math::world::up<float>);
-        const auto gravity = physics.GetGravity();
-        const JPH::BodyFilter bodyFilter;
+        const auto worldGravity = physics.GetGravity();
+        const SolidBodyFilter bodyFilter;
         const JPH::ShapeFilter shapeFilter;
         auto& bodyInterface = physics.GetBodyInterface();
 
@@ -1195,6 +1407,7 @@ struct PhysicsSystem::Impl
             const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
             virtualCharacter.SetMaxSlopeAngle(math::radians(controller.maxSlope));
             virtualCharacter.SetMaxStrength(controller.pushStrength);
+            const auto gravity = worldGravity * controller.gravityFactor;
 
             // Jolt's recipe: on the ground it moves with the ground, plus a jump; in the air it keeps its vertical
             // speed. Gravity and the walk come on top.
@@ -1214,22 +1427,40 @@ struct PhysicsSystem::Impl
             JPH::CharacterVirtual::ExtendedUpdateSettings update;
             update.mStickToFloorStepDown = -controller.stepHeight * up;
             update.mWalkStairsStepUp = controller.stepHeight * up;
+            const auto start = virtualCharacter.GetPosition();
             virtualCharacter.ExtendedUpdate(stepSeconds, gravity, update, broadPhaseFilter, layerFilter, bodyFilter, shapeFilter, temp);
 
-            controller.grounded = virtualCharacter.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+            recordGround(character, controller);
             character.previousLocation = character.location;
             character.location = fromJolt(virtualCharacter.GetPosition());
+            const auto moved = JPH::Vec3{ virtualCharacter.GetPosition() - start } - groundVelocity * stepSeconds;
+            character.velocity = fromJolt(JPH::RVec3{ slidVelocity(virtualCharacter, moved) });
 
+            character.contacts.clear();
             for (const auto& contact : virtualCharacter.GetActiveContacts())
             {
                 if (!contact.mHadCollision || contact.mWasDiscarded || contact.mCharacterB != nullptr)
                     continue;
                 // The contact's normal points toward the character
                 const auto other = static_cast<EntityKey>(bodyInterface.GetUserData(contact.mBodyB));
-                if (auto report = makeReport(keyOf(entity), other, fromJolt(contact.mPosition), -fromJolt(JPH::RVec3{ contact.mContactNormal })))
+                const auto point = fromJolt(contact.mPosition);
+                const auto normal = fromJolt(JPH::RVec3{ contact.mContactNormal });
+                // Another character is met as its inner body: an event, but none of the bodies characterContacts lists
+                if (!characters.contains(static_cast<entt::entity>(other)))
+                    character.contacts.push_back({ .entity = entityOf(other), .point = point, .normal = normal });
+                if (auto report = makeReport(keyOf(entity), other, point, -normal))
                     contacts.add(*report);
             }
         }
+    }
+
+    // Has the character find the ground where it is, without a step.
+    void refreshGround(Character& character, CharacterController& controller)
+    {
+        const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+        const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
+        character.character->RefreshContacts(broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp);
+        recordGround(character, controller);
     }
 
     // Has each restored character find the ground it stood on, which its first step reads to choose between walking and
@@ -1242,12 +1473,97 @@ struct PhysicsSystem::Impl
             if (found == characters.end())
                 continue;
             auto& character = found->second;
-            const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
-            const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
-            character.character->RefreshContacts(broadPhaseFilter, layerFilter, JPH::BodyFilter{}, JPH::ShapeFilter{}, temp);
-            registry.get<CharacterController>(world::Entity{ entity }).grounded =
-                character.character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+            refreshGround(character, registry.get<CharacterController>(world::Entity{ entity }));
+            character.velocity = fromJolt(JPH::RVec3{ slidVelocity(*character.character) });
         }
+    }
+
+    auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+    {
+        if (const auto found = characters.find(entity.id()); found != characters.end())
+        {
+            auto& character = found->second;
+            auto& virtualCharacter = *character.character;
+            if (const auto bounds = restingBounds(virtualCharacter.GetInnerBodyID()))
+                wakeBodiesIn(*bounds);
+            virtualCharacter.SetPosition(toJoltPosition(location));
+            // The velocity it reports, but along the up axis no more than Jolt's, which the last step asked for: the
+            // slope it climbed lifts it no longer. The other way round, Jolt's still falls after a landing.
+            const auto up = toJolt(math::world::up<float>);
+            const auto reported = toJolt(character.velocity);
+            const float rise = reported.Dot(up);
+            const float asked = virtualCharacter.GetLinearVelocity().Dot(up);
+            const auto velocity = std::abs(asked) < std::abs(rise) ? reported + (asked - rise) * up : reported;
+            virtualCharacter.SetLinearVelocity(velocity);
+            character.velocity = fromJolt(JPH::RVec3{ velocity });
+            character.previousLocation = location;
+            character.location = location;
+            character.contacts.clear();
+            // Its next step reads the ground to choose between walking and falling
+            refreshGround(character, registry.get<CharacterController>(entity));
+            writePose(registry, entity, location, rotation);
+            return true;
+        }
+
+        const auto found = bodies.find(entity.id());
+        if (found == bodies.end() || found->second.motionType == MotionType::Static)
+            return false;
+        auto& body = found->second;
+        if (const auto bounds = restingBounds(body.id))
+            wakeBodiesIn(*bounds);
+        // A kinematic body's rotation is its Transform's, which a script may have turned since the last step
+        const auto turned = rotation                                 ? *rotation
+                            : body.motionType == MotionType::Dynamic ? body.rotation
+                                                                     : math::decomposeTRS(world::globalFromTransforms(registry, entity).matrix).rotation;
+        physics.GetBodyInterface().SetPositionAndRotation(body.id, toJoltPosition(location), toJolt(turned), JPH::EActivation::Activate);
+        body.previousLocation = location;
+        body.previousRotation = turned;
+        body.location = location;
+        body.rotation = turned;
+        writePose(registry, entity, location, turned);
+        return true;
+    }
+
+    auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+    {
+        const auto found = characters.find(entity.id());
+        if (found == characters.end())
+            return false;
+        auto& character = found->second;
+        auto& controller = registry.get<CharacterController>(entity);
+        // A script may ask for its stance's size every step: that wakes nothing
+        if (radius == character.radius && height == character.height)
+        {
+            controller.radius = radius;
+            controller.height = height;
+            return true;
+        }
+        const auto shape = characterShape(radius, height);
+        if (!shape)
+            return false;
+
+        auto& virtualCharacter = *character.character;
+        const JPH::DefaultBroadPhaseLayerFilter broadPhaseFilter{ objectVsBroadPhase, character.layer };
+        const JPH::DefaultObjectLayerFilter layerFilter{ objectPairs, character.layer };
+        // SetShape also finds the ground under the new capsule, by the supporting volume
+        const auto oldVolume = virtualCharacter.GetSupportingVolume();
+        virtualCharacter.SetSupportingVolume(supportingVolume(radius));
+        if (!virtualCharacter.SetShape(*shape, MAX_RESIZE_PENETRATION, broadPhaseFilter, layerFilter, SolidBodyFilter{}, JPH::ShapeFilter{}, temp))
+        {
+            virtualCharacter.SetSupportingVolume(oldVolume);
+            return false;
+        }
+        // While it has its old shape, which bodies may rest on
+        if (const auto bounds = restingBounds(virtualCharacter.GetInnerBodyID()))
+            wakeBodiesIn(*bounds);
+        virtualCharacter.SetInnerBodyShape(*shape);
+
+        character.radius = radius;
+        character.height = height;
+        controller.radius = radius;
+        controller.height = height;
+        recordGround(character, controller);
+        return true;
     }
 
     // Gives Jolt back the saved states of the bodies and characters just made with their saved IDs, one part each, now
@@ -1268,7 +1584,8 @@ struct PhysicsSystem::Impl
             {
                 auto& character = *found->second.character;
                 character.RestoreState(recorder);
-                registry.get<CharacterController>(entity).grounded = character.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+                found->second.velocity = fromJolt(JPH::RVec3{ slidVelocity(character) });
+                recordGround(found->second, registry.get<CharacterController>(entity));
             }
             if (!restoredBodies || !recorder.readAll())
                 log::warn("The entity '{}' did not get all of its saved physics state back: it plays on from its saved motion", nameOf(registry, entity));
@@ -1516,29 +1833,68 @@ auto raycast(const world::Registry& registry, const math::Float3& origin, const 
     const auto* impl = SystemAccess::impl(registry);
     if (!impl)
         return std::nullopt;
-    const float directionLength = math::length(direction);
-    if (!(directionLength > 0.0f) || !(maxDistance > 0.0f))
+    const auto path = castPath(direction, maxDistance);
+    if (!path)
         return std::nullopt;
-    const auto unit = direction / directionLength;
-    const JPH::RRayCast ray{ toJoltPosition(origin), toJolt(unit * maxDistance) };
+    const JPH::RRayCast ray{ toJoltPosition(origin), *path };
 
     JPH::RayCastResult result;
     const LayerMaskFilter layerFilter{ layers };
     const IgnoreEntityFilter filter{ ignore };
     if (!impl->physics.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, filter))
         return std::nullopt;
+    return rayHit(impl->physics, ray, result, maxDistance);
+}
 
-    const JPH::BodyLockRead lock{ impl->physics.GetBodyLockInterface(), result.mBodyID };
-    if (!lock.Succeeded())
+auto raycastAll(const world::Registry& registry, const math::Float3& origin, const math::Float3& direction, float maxDistance, world::Entity ignore, LayerMask layers)
+    -> std::vector<RayHit>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return {};
+    const auto path = castPath(direction, maxDistance);
+    if (!path)
+        return {};
+    const JPH::RRayCast ray{ toJoltPosition(origin), *path };
+
+    JPH::RayCastSettings settings;
+    settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces; // As raycast's CastRay always does
+    JPH::ClosestHitPerBodyCollisionCollector<JPH::CastRayCollector> collector;
+    const LayerMaskFilter layerFilter{ layers };
+    const IgnoreEntityFilter filter{ ignore };
+    impl->physics.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, layerFilter, filter);
+
+    std::vector<RayHit> hits;
+    hits.reserve(collector.mHits.size());
+    for (const auto& result : collector.mHits)
+    {
+        if (const auto hit = rayHit(impl->physics, ray, result, maxDistance))
+            hits.push_back(*hit);
+    }
+    std::ranges::sort(hits, [](const RayHit& a, const RayHit& b) { return a.distance != b.distance ? a.distance < b.distance : byEntity(a.entity, b.entity); });
+    return hits;
+}
+
+auto sweepSphere(const world::Registry& registry, const math::Float3& origin, float radius, const math::Float3& direction, float maxDistance, world::Entity ignore,
+    LayerMask layers) -> std::optional<SweepHit>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl || !(radius > 0.0f))
         return std::nullopt;
-    const auto& body = lock.GetBody();
-    const auto point = ray.GetPointOnRay(result.mFraction);
-    return RayHit{
-        .entity = entityOf(body.GetUserData()),
-        .point = fromJolt(point),
-        .normal = fromJolt(JPH::RVec3{ body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point) }),
-        .distance = result.mFraction * maxDistance,
-    };
+    JPH::SphereShape sphere{ radius };
+    sphere.SetEmbedded(); // On the stack: no reference may delete it
+    return sweep(impl->physics, sphere, JPH::RMat44::sTranslation(toJoltPosition(origin)), direction, maxDistance, ignore, layers);
+}
+
+auto sweepCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, const math::Float3& direction, float maxDistance,
+    world::Entity ignore, LayerMask layers) -> std::optional<SweepHit>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl || !(radius > 0.0f && halfHeight > 0.0f))
+        return std::nullopt;
+    JPH::CapsuleShape capsule{ halfHeight, radius };
+    capsule.SetEmbedded();
+    return sweep(impl->physics, capsule, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), direction, maxDistance, ignore, layers);
 }
 
 auto overlapSphere(const world::Registry& registry, const math::Float3& center, float radius, world::Entity ignore, LayerMask layers) -> std::vector<world::Entity>
@@ -1563,10 +1919,47 @@ auto overlapBox(const world::Registry& registry, const math::Float3& center, con
     return overlappingEntities(impl->physics, box, JPH::RMat44::sRotationTranslation(toJolt(rotation), toJoltPosition(center)), ignore, layers);
 }
 
+auto overlapCapsule(const world::Registry& registry, const math::Float3& center, float radius, float halfHeight, world::Entity ignore, LayerMask layers)
+    -> std::vector<world::Entity>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl || !(radius > 0.0f && halfHeight > 0.0f))
+        return {};
+    JPH::CapsuleShape capsule{ halfHeight, radius };
+    capsule.SetEmbedded();
+    return overlappingEntities(impl->physics, capsule, JPH::RMat44::sRotationTranslation(uprightCapsule(), toJoltPosition(center)), ignore, layers);
+}
+
+auto characterGround(const world::Registry& registry, world::Entity entity) -> std::optional<CharacterGround>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return std::nullopt;
+    const auto found = impl->characters.find(entity.id());
+    if (found == impl->characters.end())
+        return std::nullopt;
+    return found->second.ground;
+}
+
+auto characterContacts(const world::Registry& registry, world::Entity entity) -> std::span<const CharacterContact>
+{
+    const auto* impl = SystemAccess::impl(registry);
+    if (!impl)
+        return {};
+    const auto found = impl->characters.find(entity.id());
+    if (found == impl->characters.end())
+        return {};
+    return found->second.contacts;
+}
+
 auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>
 {
     const auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!impl)
+        return std::nullopt;
+    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+        return found->second.velocity;
+    const auto id = impl->dynamicBody(entity);
     if (!id)
         return std::nullopt;
     return fromJolt(JPH::RVec3{ impl->physics.GetBodyInterface().GetLinearVelocity(*id) });
@@ -1584,7 +1977,15 @@ auto angularVelocity(const world::Registry& registry, world::Entity entity) -> s
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool
 {
     auto* impl = SystemAccess::impl(registry);
-    const auto id = impl ? impl->dynamicBody(entity) : std::nullopt;
+    if (!impl)
+        return false;
+    if (const auto found = impl->characters.find(entity.id()); found != impl->characters.end())
+    {
+        found->second.character->SetLinearVelocity(toJolt(velocity));
+        found->second.velocity = velocity;
+        return true;
+    }
+    const auto id = impl->dynamicBody(entity);
     if (id)
         impl->physics.GetBodyInterface().SetLinearVelocity(*id, toJolt(velocity)); // Wakes the body
     return id.has_value();
@@ -1633,6 +2034,18 @@ auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::F
     if (id)
         impl->physics.GetBodyInterface().AddImpulse(*id, toJolt(impulse), toJoltPosition(point)); // Wakes the body
     return id.has_value();
+}
+
+auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation) -> bool
+{
+    auto* impl = SystemAccess::impl(registry);
+    return impl && impl->teleport(registry, entity, location, rotation);
+}
+
+auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool
+{
+    auto* impl = SystemAccess::impl(registry);
+    return impl && impl->resizeCharacter(registry, entity, radius, height);
 }
 
 auto gravity(const world::Registry& registry) -> std::optional<math::Float3>

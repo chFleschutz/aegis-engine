@@ -10,14 +10,28 @@ import aegis.world;
 // without a dynamic body (none, or a static or kinematic one, or one whose Collider came this frame and gets its body at
 // the next fixed step) the setters do nothing and return false, and the getters return none. A change wakes a sleeping
 // body. All vectors are in world space.
+//
+// Of these, a character (CharacterController) has only its linear velocity: linearVelocity and setLinearVelocity take
+// its entity too, once its character is made (at begin, or at the next fixed step for one that came this frame). For
+// the others it is an entity without a dynamic body.
+//
+// teleport puts an entity somewhere else, where writing its Transform doesn't: it takes characters and kinematic bodies
+// too. resizeCharacter takes only characters.
 export namespace aegis::physics
 {
-/// @brief The body's velocity in m/s
+/// @brief The body's or character's velocity in m/s
+/// @note A character's is the one the last fixed step left it with after sliding along what it hit, the velocity of the
+///       ground it stands on (CharacterGround::velocity) included: about zero for one that walks into a wall. A slope
+///       or step it can walk up takes none of the walk's speed across the up axis; the slope adds the climb. Before its
+///       first step it is zero, or the saved one after a save game.
 [[nodiscard]] auto linearVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
 /// @brief The body's spin: its axis times its rate in radians per second
 [[nodiscard]] auto angularVelocity(const world::Registry& registry, world::Entity entity) -> std::optional<math::Float3>;
 
-/// @brief Sets the body's velocity in m/s, replacing the one it had
+/// @brief Sets the body's or character's velocity in m/s, replacing the one it had
+/// @note The next fixed step moves a character as every step does, so only the part along the up axis lasts: in the air
+///       always (a second jump), on the ground when it leaves the ground by 0.1 m/s or more (a jump pad). The part
+///       across it gives way to the walk of CharacterController::desiredVelocity.
 auto setLinearVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
 /// @brief Sets the body's spin (its axis times its rate in radians per second), replacing the one it had
 auto setAngularVelocity(world::Registry& registry, world::Entity entity, const math::Float3& velocity) -> bool;
@@ -33,4 +47,32 @@ auto addTorque(world::Registry& registry, world::Entity entity, const math::Floa
 auto addImpulse(world::Registry& registry, world::Entity entity, const math::Float3& impulse) -> bool;
 /// @brief Adds an impulse in newton seconds at a point in world space: off the center of mass it spins the body too
 auto addImpulseAt(world::Registry& registry, world::Entity entity, const math::Float3& impulse, const math::Float3& point) -> bool;
+
+/// @brief Puts the entity's dynamic or kinematic body, or its character, at a world-space location at once, meeting
+///        nothing on the way and with no blended frame, and writes its Transform
+/// @param location Where its origin goes, a character's feet. It should be free: what overlaps there is pushed apart.
+/// @param rotation Kept when none is given. A character's turns only its Transform: its capsule stays upright.
+/// @return False, changing nothing, for a static body, an entity without a body or character (one whose Collider or
+///         CharacterController came this frame is still placed by its Transform), before the world begins or without a
+///         PhysicsSystem
+/// @note It keeps its velocity (a character's without the climb of a slope it walked up): a respawn that should stand
+///       still sets it to zero (setLinearVelocity). A character's ground is the one at its new place at once
+///       (characterGround), and its contacts are empty until its next step. It wakes a sleeping body, and those resting
+///       on it. It works while the world's time scale is 0.
+auto teleport(world::Registry& registry, world::Entity entity, const math::Float3& location, std::optional<math::Quat> rotation = {}) -> bool;
+
+/// @brief Gives the entity's character a capsule of another size at once (a crouch, a slide, standing up again), its feet
+///        staying where they are, and writes the size into its CharacterController
+/// @param radius In meters, above zero
+/// @param height Its whole height in meters, feet to top: more than twice the radius
+/// @return False, changing nothing, when the capsule doesn't fit among the bodies the character collides with (a low
+///         ceiling, a box on its head, the slope a wider one stands on; like every character it keeps a gap of about 2 cm
+///         to them, and needs a ceiling about 4 cm above its height), for sizes that make no capsule, for an entity
+///         without a character (one whose CharacterController came this frame is still made at its fields' size), before
+///         the world begins or without a PhysicsSystem
+/// @note A script that is refused tries again in a later step. Ray casts and overlaps meet the new size at once,
+///       characterGround is the ground under it, and characterContacts stay the last step's. It wakes the bodies resting
+///       on the character. The size it has already always fits and wakes nothing, so a script can ask for its stance's
+///       every step.
+auto resizeCharacter(world::Registry& registry, world::Entity entity, float radius, float height) -> bool;
 }

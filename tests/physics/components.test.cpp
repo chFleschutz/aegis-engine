@@ -296,6 +296,7 @@ TEST_SUITE("physics::components")
                                                     .maxSlope = 35.0f,
                                                     .stepHeight = 0.25f,
                                                     .pushStrength = 250.0f,
+                                                    .gravityFactor = 0.5f,
                                                     .layer = "Player",
                                                     .desiredVelocity = { 1.0f, 2.0f, 3.0f },
                                                     .grounded = true,
@@ -313,6 +314,7 @@ TEST_SUITE("physics::components")
         CHECK(controller.maxSlope == 35.0f);
         CHECK(controller.stepHeight == 0.25f);
         CHECK(controller.pushStrength == 250.0f);
+        CHECK(controller.gravityFactor == 0.5f);
         CHECK(controller.layer == "Player");
         CHECK(controller.desiredVelocity == math::Float3{ 0.0f });
         CHECK_FALSE(controller.grounded);

@@ -61,6 +61,12 @@ with synthetic key, character and mouse messages, on Windows only (other platfor
 monitor's size there and its first size at the end. The same run asks its renderer for each present mode in turn
 (`renderer::Renderer::setPresentMode`) and fails unless it uses that one or, on a surface without it, Fifo.
 
+`--gameplay` and `--movement` play a samples scene with the `Examples` game's scripts from recorded input, at 30, 60 and
+144 frames per second. `--movement` (`device/checks/movement.cpp`) runs `scenes/movement.scene`: each run passes every
+checkpoint in order and ends at the same place on the finish platform, and a fall respawns at the checkpoint. It reads
+locations only, so it has no reference image; `--screenshot <png>` saves the last frame of its last run over the course.
+Its input is timed for the scene's layout and speeds, so a change to either may need new times.
+
 **Writing a check.** A check is a `Harness::verify…` member in `device/checks/<topic>.cpp`, declared
 in `test.cppm` and called from `Harness::create` (`harness.cpp`); the ones called before its
 samples gate also run in CI's `--no-samples` mode. The harness has `submitAndWait` (record, submit,
@@ -156,8 +162,8 @@ share the `gpu` lock and run one at a time, so they are split over four jobs tha
 - `games`: the game executables (`-L game -LE slow`), Template's pak pair among them (`game-template-cook`
   cooks its pak in the fixture `game-template-pak` needs, which renders from it),
 - `scenes-long`: aegis-test's runs labelled `long`, those that take 40 s or more on lavapipe (the stress
-  scene of 1024 lights on both paths, the gameplay scene) and the game flow check (`--flow`)
-  (`-L long -LE "golden|game"`),
+  scene of 1024 lights on both paths, the gameplay scene, the movement scene) and the game flow check
+  (`--flow`) (`-L long -LE "golden|game"`),
 - `scenes-cpu`: aegis-test's other runs without `mesh-shaders`, the CPU-driven path and the checks that
   draw no scene (`-L device -LE "golden|game|mesh-shaders|long"`),
 - `scenes-gpu-driven`: aegis-test's other GPU-driven runs, which carry `mesh-shaders`
