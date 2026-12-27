@@ -492,6 +492,71 @@ TEST_SUITE("platform::InputState")
         CHECK(state.keyDown(Key::W)); // The keyboard is not captured
     }
 
+    TEST_CASE("firstPressed gives a key pressed this frame, captured or not")
+    {
+        InputState state;
+        state.beginFrame();
+        CHECK_FALSE(state.firstPressed().has_value());
+        state.apply(down(Key::W));
+        CHECK(state.firstPressed() == InputSource{ Key::W });
+        state.setCaptured(true, true);
+        CHECK_FALSE(state.keyPressed(Key::W));
+        CHECK(state.firstPressed() == InputSource{ Key::W });
+        const std::array captured{ Key::W };
+        state.setCaptured(false, false, captured);
+        CHECK(state.firstPressed() == InputSource{ Key::W });
+        state.setCaptured(false, false, {}, true);
+        CHECK(state.firstPressed() == InputSource{ Key::W });
+    }
+
+    TEST_CASE("firstPressed gives nothing in a frame without a press")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(down(Key::W));
+        state.apply(click(MouseButton::Left));
+        state.apply(gamepadWith({ GamepadButton::Start }, 1.0f));
+
+        state.beginFrame(); // All still held
+        state.apply(repeat(Key::W));
+        state.apply(gamepadWith({ GamepadButton::Start }, 1.0f));
+        state.apply(moveTo(5.0, 5.0));
+        state.apply(ScrollEvent{ 0.0, 1.0 });
+        CHECK_FALSE(state.firstPressed().has_value());
+
+        state.beginFrame();
+        state.apply(up(Key::W));
+        state.apply(gamepadWith({}));
+        CHECK_FALSE(state.firstPressed().has_value());
+    }
+
+    TEST_CASE("firstPressed takes keys before mouse buttons, gamepad buttons and axes, each in enum order")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(gamepadWith({}, 0.4f)); // Not past half way
+        CHECK_FALSE(state.firstPressed().has_value());
+        state.apply(gamepadWith({}, 1.0f));
+        CHECK(state.firstPressed() == InputSource{ GamepadAxis::RightTrigger });
+        state.apply(gamepadWith({ GamepadButton::Start, GamepadButton::B }, 1.0f));
+        CHECK(state.firstPressed() == InputSource{ GamepadButton::B });
+        state.apply(click(MouseButton::Right));
+        CHECK(state.firstPressed() == InputSource{ MouseButton::Right });
+        state.apply(down(Key::Escape));
+        state.apply(down(Key::Space));
+        CHECK(state.firstPressed() == InputSource{ Key::Space });
+    }
+
+    TEST_CASE("firstPressed passes over a key code without a name")
+    {
+        InputState state;
+        state.beginFrame();
+        state.apply(down(static_cast<Key>(33))); // No key of the enum
+        CHECK_FALSE(state.firstPressed().has_value());
+        state.apply(down(Key::W));
+        CHECK(state.firstPressed() == InputSource{ Key::W });
+    }
+
     TEST_CASE("a step input gathers the edges of the frames since the last step")
     {
         StepInput input;

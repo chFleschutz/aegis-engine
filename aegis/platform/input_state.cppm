@@ -103,6 +103,8 @@ private:
 /// The input actions and axes of its InputMap are read by name (action, axis), computed from the same state and
 /// capture: an input of a captured device, or a captured key, counts as up.
 ///
+/// firstPressed alone reads past the capture: an options menu that asks for a key is what captures the keyboard.
+///
 /// A second InputState can gather the frames between two fixed steps into the step input: accumulate takes each frame
 /// and endStep ends the step, in place of apply and beginFrame. Its "this frame" is then "since the last step".
 class InputState
@@ -215,6 +217,14 @@ public:
     /// @brief The value of the input axis 'name' of the map, from -1 to 1. An unknown name reads 0, and logs a warning
     ///        the first time.
     [[nodiscard]] auto axis(std::string_view name) const -> float;
+
+    /// @brief The input that went down this frame, for "press a key": a key, mouse button or gamepad button, or a
+    ///        gamepad axis that crossed the value from which an action reads it as down. Captured inputs count too, so
+    ///        it works under a menu that keeps the keyboard from scripts. Of several the first: keys, then mouse
+    ///        buttons, gamepad buttons and gamepad axes, each in enum order. None without a press; a key without a name
+    ///        (inputSourceName) is none.
+    /// @note Ask in onUpdate: a step input never got the presses a capture hid (accumulate).
+    [[nodiscard]] auto firstPressed() const -> std::optional<InputSource>;
 
     /// @brief Where the cursor is. Not affected by the capture.
     [[nodiscard]] auto cursor() const -> CursorPosition { return m_cursor; }
