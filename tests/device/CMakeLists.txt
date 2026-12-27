@@ -13,6 +13,7 @@ target_sources(
         checks/debug_lines.cpp
         checks/depth_pyramid.cpp
         checks/game_flow.cpp
+        checks/game_flow_sample.cpp
         checks/gameplay.cpp
         checks/graph.cpp
         checks/hot_reload.cpp
@@ -65,7 +66,7 @@ target_link_libraries(
         stb-image-write # --screenshot
 )
 
-# --gameplay, --movement and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
+# --flow, --gameplay, --movement and --ui play samples' scenes with the Examples game's scripts: its module's objects come along.
 if(AEGIS_SAMPLES)
     target_link_libraries(aegis-test PRIVATE Examples-module)
     target_compile_definitions(aegis-test PRIVATE AEGIS_TEST_EXAMPLES)

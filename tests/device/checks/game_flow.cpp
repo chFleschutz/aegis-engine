@@ -118,7 +118,7 @@ auto readText(const std::filesystem::path& file) -> std::string
     return { std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
 }
 
-// Removes the save game and the player data's files, before the check and after it
+// Removes the save game and the player data's files, the sample's Records with them, before a check and after it
 struct SavesGuard
 {
     SavesGuard() { remove(); }
@@ -135,6 +135,7 @@ struct SavesGuard
         std::filesystem::remove(recordFile(), ignored);
         std::filesystem::remove(recordFile(oldRecordName), ignored);
         std::filesystem::remove(recordFile("PlayerSettings"), ignored);
+        std::filesystem::remove(recordFile("Records"), ignored);
         std::filesystem::remove(bindingsFile(), ignored);
         std::filesystem::remove(saveSlotFile(), ignored);
         std::filesystem::remove(flowSaves(), ignored); // Only when nothing else is in it
@@ -881,6 +882,11 @@ auto runFlow() -> int
     }
     if (run.errors.empty())
         checkNextRuns(run.errors);
+    if (run.errors.empty())
+    {
+        const SavesGuard sampleGuard; // The sample starts as for a new player
+        run.errors = checkFlowSample(flowSaves());
+    }
     for (const auto& error : run.errors)
         std::println(stderr, "--flow: {}", error);
     if (!run.errors.empty())
@@ -888,7 +894,8 @@ auto runFlow() -> int
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play and came back with a save game, player data "
                  "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the inputs a script bound outlasted "
-                 "the run but not a play in the editor, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "the run but not a play in the editor, the music played on across scene changes, a scene that doesn't load left its world empty, a quit ended the run, and the Examples game's menu and level "
+                 "were played through");
     return exitSuccess;
 }
 }
