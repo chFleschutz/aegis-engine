@@ -59,9 +59,11 @@ Needs the owner:
     (`aegis-test --frames 600`, `tools/capture-window.ps1`) belongs here and gives the issue
     `needs-gpu`.
   - **Needs the owner** holds what takes a hand on a device, an ear, or a judgement of how it feels.
+    It gives no `needs-gpu`: the session doesn't run it.
 
   A check with both parts becomes a line in each list. Each line reads on its own: the whole command,
-  and what passes. Drop a list with nothing in it; with both empty, write `**Verification:** defaults`.
+  the setup it needs (a file to write first, a gamepad), and what passes. Drop a list with nothing in
+  it; with both empty, write `**Verification:** defaults`.
 
 ## Outline body
 

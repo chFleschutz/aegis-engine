@@ -127,9 +127,10 @@ Before showing the drafts, two passes over them:
 1. **Fact-check.** Dispatch a subagent with the drafts to mark every claim about the code (a name, a
    field, a signature, "X exists", "nothing does Y") TRUE, FALSE or PARTLY, with `file:line`. It marks
    two more things the same way: each "The session runs" command (TRUE when its executable, flag,
-   preset, scene and test label exist today or the issue's **Content** adds them) and each **Done
-   when** item (TRUE when it can name the default check or the line that shows it). Correct the drafts
-   by its report. Done when every claim, command and item is marked and none is FALSE or PARTLY.
+   preset, scene and test label exist today, or the **Content** of the issue or of one that blocks it
+   adds them) and each **Done when** item (TRUE when it can name the default check or the line that
+   shows it). Correct the drafts by its report. Done when every claim, command and item is marked and
+   none is FALSE or PARTLY.
 2. **Scenarios.** Run each **Content** bullet through the concrete cases it will meet: play mode, a
    multi-selection, a different parent or world, an empty or huge input, a second instance. Each "how"
    one raises goes into **Decisions** with a pick, or stays open under `needs-design`. Done when every

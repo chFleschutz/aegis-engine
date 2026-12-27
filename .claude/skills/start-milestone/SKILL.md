@@ -167,8 +167,9 @@ When every issue is merged: sync main as in 2b, then start one last session (sam
 `tools/session-start.sh` (submodules and configure), build, run the full `ctest -LE flaky` with
 device tests, write the result into the ledger's **Real GPU** line, write the ledger's **Try it**
 list, and report. **Try it** is copied from the merged PRs' **Try it** sections in merge order, each
-entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`;
-the session adds only what the issues' work shows together. Then `gh pr ready <pr>` (the full CI with
+entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`
+(a PR without the section gets its entry from the issue's **Verification**); the session adds only
+what the issues' work shows together. Then `gh pr ready <pr>` (the full CI with
 the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
 passed` while the new jobs are pending, so wait on the list instead, in the foreground (the chain):
 `timeout 540 bash -c 'until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q
