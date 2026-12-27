@@ -35,6 +35,23 @@ that a fall leads back to (`checkpoint.cpp`, `jump_pad.cpp`). Its controls are t
 
 `aegis-test --headless --movement` plays the course from recorded input.
 
+`scenes/flow_menu.scene` and `scenes/flow_level.scene` are a small game with a flow of its own (`game_flow.cpp`): a main
+menu and a level where a character walks to a goal against the clock. Start it in the menu:
+
+```
+build\windows-clang-debug\games\examples\Examples.exe --scene scenes/flow_menu.scene
+```
+
+- **Menu:** `Play` loads the level, `Quit` ends the game. `Fullscreen` and `VSync` take effect at once. `Rebind Jump` takes
+  the next key, mouse button or gamepad button for the jump, in place of the first input of the same device; `Escape` keeps
+  the old one. The menu shows the last run's time and the best one. It is used with the mouse, or with `Tab` and `Enter`.
+- **Level:** the time runs from the first move (WASD, the left stick or a jump) to the green box, which leads back to the menu.
+  `Escape` opens a menu with `Resume`, `Restart` and `Quit to menu`.
+
+The last run is game state (`RunState`), so it ends with the game. The best time (`Records.json`), the settings
+(`PlayerSettings.json`) and the bindings (`input.json`) are kept for the next one, beside the save games.
+`aegis-test --headless --flow` plays through it, with files of its own.
+
 A game's sources import only `aegis.game`: its game context (`GameContext`), the game module
 (`GameModule`), and the world, scripts, assets and UI. It names neither the device nor the frame
 graph, so an edit to the render modules rebuilds no game. A game that wants its own passes imports

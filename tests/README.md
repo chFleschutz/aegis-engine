@@ -51,7 +51,9 @@ but don't fail, and the count is process-wide). A run is verified only if it exi
 instead of the test triangle. `--headless --flow` (`checks/game_flow.cpp`) plays a game's flow between two
 sample scenes, asked for as scripts ask (`scripting::SceneChanges`): a case is a function of its shell
 that adds steps, one per frame, and game state is checked across them and through a save game. Player
-data is checked in new engines too, and so are the player's settings and input bindings; all these files are in a folder of their own,
+data is checked in new engines too, and so are the player's settings and input bindings. It then plays the `Examples` game's
+menu and level (`checks/game_flow_sample.cpp`) by clicks and keys, each step polled once per frame until what it waits for
+is there: the goal, a restart, the best time, the settings, a rebinding and Quit. All these files are in a folder of their own,
 `.aegis/saved/aegis-test-flow/` in the samples, removed before and after. CTest runs the headless form (label `device`); the windowed
 form is the only check of surface, swapchain and present, so run it when those change. The commands
 above use Windows paths and the `windows-clang-debug` preset; on Linux use `linux-clang-debug` and
