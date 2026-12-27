@@ -50,8 +50,17 @@ auto readAxisBinding(const Node& node, std::string_view axis) -> Result<platform
     const auto what = std::format("a binding of the axis '{}'", axis);
     if (auto kind = expectKind(node, Node::Kind::Object, what); !kind)
         return std::unexpected{ std::move(kind.error()) };
-    if (auto keys = checkKeys(node, what, { "negative", "positive", "axis" }); !keys)
+    if (auto keys = checkKeys(node, what, { "negative", "positive", "axis", "scale" }); !keys)
         return std::unexpected{ std::move(keys.error()) };
+
+    float scale = 1.0f;
+    if (const auto* scaleNode = node.find("scale"))
+    {
+        // Checked as the float it becomes: a double can be too large or too small for one
+        scale = static_cast<float>(scaleNode->number().value_or(0.0));
+        if (!std::isfinite(scale) || scale == 0.0f)
+            return makeError(ErrorCode::InvalidData, std::format("{}: 'scale' must be a finite number other than 0", what), scaleNode->line);
+    }
 
     const auto* negative = node.find("negative");
     const auto* positive = node.find("positive");
@@ -64,7 +73,7 @@ auto readAxisBinding(const Node& node, std::string_view axis) -> Result<platform
             return std::unexpected{ std::move(source.error()) };
         if (!std::holds_alternative<platform::GamepadAxis>(*source))
             return makeError(ErrorCode::InvalidData, std::format("{}: '{}' is no gamepad axis", what, gamepadAxis->text), gamepadAxis->line);
-        return std::get<platform::GamepadAxis>(*source);
+        return platform::AxisBinding{ .source = std::get<platform::GamepadAxis>(*source), .scale = scale };
     }
     if (!negative || !positive)
         return makeError(ErrorCode::InvalidData, std::format("{} needs 'axis', or 'negative' and 'positive'", what), node.line);
@@ -80,7 +89,7 @@ auto readAxisBinding(const Node& node, std::string_view axis) -> Result<platform
         if (std::holds_alternative<platform::GamepadAxis>(source))
             return makeError(ErrorCode::InvalidData, std::format("{}: the gamepad axis '{}' goes in 'axis', not in a pair", what, side->text), side->line);
     }
-    return platform::AxisPair{ *negativeSource, *positiveSource };
+    return platform::AxisBinding{ .source = platform::AxisPair{ *negativeSource, *positiveSource }, .scale = scale };
 }
 
 auto readInput(const Node& input) -> Result<platform::InputMap>

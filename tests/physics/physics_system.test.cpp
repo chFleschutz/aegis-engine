@@ -453,6 +453,175 @@ TEST_SUITE("physics::PhysicsSystem")
         CHECK_FALSE(physics::setGravity(registry, { 0.0f, 0.0f, -1.0f }));
     }
 
+    TEST_CASE("teleports a falling body at once, keeping its velocity and turning it by the rotation given")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 20.0f }, math::Float3{ 0.5f }, RigidBody{ .linearDamping = 0.0f });
+        fixture.world.begin();
+        fixture.run(30);
+        const auto falling = physics::linearVelocity(fixture.registry(), box);
+        REQUIRE(falling.has_value());
+        REQUIRE(falling->z < -4.0f);
+
+        const math::Float3 destination{ 10.0f, -5.0f, 30.0f };
+        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 1.0f);
+        const auto turned = [&](const math::Quat& rotation) { return std::abs(math::dot(rotation, turn)) > 1.0f - 1.0e-5f; };
+        REQUIRE(physics::teleport(fixture.registry(), box, destination, turn));
+        CHECK(fixture.location(box) == destination);
+        CHECK(turned(fixture.registry().get<Transform>(box).rotation));
+        CHECK(*physics::linearVelocity(fixture.registry(), box) == *falling);
+
+        // No frame between the two places, halfway through a step or after it
+        fixture.world.update(0.5f * STEP);
+        CHECK(near(fixture.location(box), destination, 1.0e-5f));
+        fixture.world.update(0.5f * STEP);
+        CHECK(near(fixture.location(box), destination, 1.0e-5f));
+        // It falls on from there
+        fixture.run(1);
+        const auto next = destination + (falling->z - 9.81f * STEP) * STEP * math::world::up<float>;
+        CHECK(near(fixture.location(box), next, 1.0e-3f));
+        CHECK(turned(fixture.registry().get<Transform>(box).rotation));
+
+        // Without a rotation it keeps the one it has
+        REQUIRE(physics::teleport(fixture.registry(), box, math::Float3{ 0.0f }));
+        CHECK(turned(fixture.registry().get<Transform>(box).rotation));
+        fixture.run(1);
+        CHECK(turned(fixture.registry().get<Transform>(box).rotation));
+    }
+
+    TEST_CASE("teleports a kinematic body past a box between the two places")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto platform = fixture.addBox({ -5.0f, 0.0f, 0.6f }, math::Float3{ 0.5f }, RigidBody{ .motionType = MotionType::Kinematic });
+        const auto between = fixture.addBox({ 0.0f, 0.0f, 0.5f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(30);
+        const auto rested = fixture.location(between);
+
+        // A script turned it in the same frame: it keeps that rotation
+        const auto turn = math::Quat::fromAxisAngle(math::world::up<float>, 0.5f);
+        fixture.registry().get<Transform>(platform).rotation = turn;
+        const math::Float3 destination{ 5.0f, 0.0f, 0.6f };
+        REQUIRE(physics::teleport(fixture.registry(), platform, destination));
+        const auto overlapping = [&](const math::Float3& center) { return physics::overlapSphere(fixture.registry(), center, 0.1f); };
+        CHECK(overlapping(destination) == std::vector{ platform });
+        CHECK(overlapping({ -5.0f, 0.0f, 0.6f }).empty());
+
+        fixture.run(30);
+        CHECK(near(fixture.location(platform), destination, 1.0e-5f));
+        CHECK(std::abs(math::dot(fixture.registry().get<Transform>(platform).rotation, turn)) == doctest::Approx(1.0f).epsilon(1.0e-5));
+        CHECK(overlapping(destination) == std::vector{ platform });
+        CHECK(near(fixture.location(between), rested, 1.0e-3f));
+    }
+
+    TEST_CASE("teleports a child entity to a place in the world")
+    {
+        for (const auto type : { MotionType::Dynamic, MotionType::Kinematic })
+        {
+            CAPTURE(std::to_underlying(type));
+            Fixture fixture;
+            const auto parent = fixture.registry().create("Parent", { 10.0f, 0.0f, 0.0f }, math::Quat::fromAxisAngle(math::world::right<float>, std::numbers::pi_v<float> / 2.0f));
+            fixture.registry().get<Transform>(parent).scale = math::Float3{ 2.0f };
+            const auto child = fixture.registry().create("Child", { 1.0f, 0.0f, 0.0f });
+            REQUIRE(fixture.registry().setParent(child, parent).has_value());
+            fixture.registry().add<Collider>(child, Collider{ .shape = SphereShape{} });
+            fixture.registry().add<RigidBody>(child, RigidBody{ .motionType = type, .gravityFactor = 0.0f });
+            fixture.world.begin();
+            fixture.run(5);
+
+            // The parent's local Y points up in the world, its local Z along the world's -Y
+            const math::Float3 destination{ 14.0f, 6.0f, 8.0f };
+            const math::Float3 local{ 2.0f, 4.0f, -3.0f };
+            REQUIRE(physics::teleport(fixture.registry(), child, destination));
+            CHECK(near(fixture.location(child), local, 1.0e-4f));
+            fixture.run(5);
+            CHECK(near(fixture.location(child), local, 1.0e-4f));
+            CHECK(near(fixture.registry().get<GlobalTransform>(child).location(), destination, 1.0e-4f));
+            CHECK(near(fixture.registry().get<Transform>(child).scale, math::Float3{ 1.0f }, 1.0e-6f));
+            CHECK(physics::overlapSphere(fixture.registry(), destination, 0.1f) == std::vector{ child });
+        }
+    }
+
+    TEST_CASE("teleports nothing without a body that can move")
+    {
+        const math::Float3 start{ 1.0f, 2.0f, 3.0f };
+        const math::Float3 destination{ 0.0f, 0.0f, 8.0f };
+        Fixture fixture;
+        const auto wall = fixture.addBox(start, math::Float3{ 0.5f }, std::nullopt);
+        const auto box = fixture.addBox({ 5.0f, 0.0f, 3.0f }, math::Float3{ 0.5f }, RigidBody{ .gravityFactor = 0.0f });
+        const auto bare = fixture.registry().create("Bare", start);
+        CHECK_FALSE(physics::teleport(fixture.registry(), box, destination)); // Before the world begins
+        CHECK(fixture.location(box) == math::Float3{ 5.0f, 0.0f, 3.0f });
+
+        fixture.world.begin();
+        CHECK_FALSE(physics::teleport(fixture.registry(), wall, destination));
+        CHECK(fixture.location(wall) == start);
+        CHECK(physics::overlapSphere(fixture.registry(), start, 0.1f) == std::vector{ wall });
+        CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
+        CHECK(fixture.location(bare) == start);
+
+        // A body added while playing is made at the next fixed step
+        fixture.registry().add<Collider>(bare, Collider{});
+        fixture.registry().add<RigidBody>(bare, RigidBody{});
+        CHECK_FALSE(physics::teleport(fixture.registry(), bare, destination));
+        CHECK(fixture.location(bare) == start);
+        fixture.run(1);
+        CHECK(physics::teleport(fixture.registry(), bare, destination));
+
+        world::World empty;
+        const auto alone = empty.registry().create("Alone", start);
+        empty.registry().add<Collider>(alone, Collider{});
+        empty.registry().add<RigidBody>(alone, RigidBody{});
+        empty.begin();
+        CHECK_FALSE(physics::teleport(empty.registry(), alone, destination));
+        CHECK(empty.registry().get<Transform>(alone).location == start);
+    }
+
+    TEST_CASE("wakes the box asleep on a platform that is teleported away")
+    {
+        Fixture fixture;
+        fixture.addFloor();
+        const auto platform = fixture.addBox({ 0.0f, 0.0f, 2.0f }, { 1.0f, 1.0f, 0.1f }, RigidBody{ .motionType = MotionType::Kinematic });
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 2.6f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(300); // Resting long enough to sleep
+        REQUIRE(fixture.location(box).z > 2.5f);
+
+        // A restored world wakes it alike, though its sleeping bodies reported no contact yet
+        Fixture restored;
+        saveAndRestore(fixture.world, restored.world);
+        restored.world.begin();
+        restored.run(5);
+        const auto fall = [&](Fixture& world) {
+            const auto find = [&](world::Entity entity) { return world.registry().find(fixture.registry().get<StableId>(entity)); };
+            REQUIRE(physics::teleport(world.registry(), find(platform), { 6.0f, 0.0f, 2.0f }));
+            world.run(120);
+            return world.location(find(box));
+        };
+        const auto fallen = fall(fixture);
+        CHECK(fallen.z == doctest::Approx(0.5f).epsilon(0.02));
+        CHECK(fall(restored) == fallen);
+    }
+
+    TEST_CASE("teleports a body while the world's time stands still")
+    {
+        Fixture fixture;
+        const auto box = fixture.addBox({ 0.0f, 0.0f, 20.0f }, math::Float3{ 0.5f }, RigidBody{});
+        fixture.world.begin();
+        fixture.run(10);
+        fixture.world.setTimeScale(0.0f);
+        const math::Float3 destination{ 3.0f, 0.0f, 5.0f };
+        REQUIRE(physics::teleport(fixture.registry(), box, destination));
+        fixture.run(5);
+        CHECK(near(fixture.location(box), destination, 1.0e-5f));
+
+        fixture.world.setTimeScale(1.0f);
+        fixture.run(10);
+        CHECK(fixture.location(box).x == doctest::Approx(3.0f));
+        CHECK(fixture.location(box).z < 4.9f);
+    }
+
     TEST_CASE("removes every body when the entities are cleared")
     {
         Fixture fixture;

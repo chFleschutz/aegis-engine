@@ -196,6 +196,12 @@ target_compile_options(Jolt PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 # aegis/physics/CMakeLists.txt). -pthread (Linux) stays a link option: glibc needs it at link time, not to compile.
 get_target_property(JOLT_INTERFACE_OPTIONS Jolt INTERFACE_COMPILE_OPTIONS)
 list(FILTER JOLT_INTERFACE_OPTIONS INCLUDE REGEX "^(-m|/arch:)")
+# No fused multiply-adds but the ones Jolt writes as intrinsics. With -mfma, Clang fuses a * b + c by default, which
+# rounds differently: aegis.physics's copies of inline functions that other targets compile too (aegis.math's) would
+# give other results than theirs, and the linker keeps one copy of each, whichever object comes first.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    list(APPEND JOLT_INTERFACE_OPTIONS -ffp-contract=off)
+endif()
 set_target_properties(
     Jolt
     PROPERTIES INTERFACE_COMPILE_OPTIONS "" JOLT_SOURCE_COMPILE_OPTIONS "${JOLT_INTERFACE_OPTIONS}"

@@ -46,7 +46,7 @@ auto Harness::verifyInput() -> std::expected<void, std::string>
     // Input actions and axes read through the map, from the same events
     platform::InputMap map;
     map.addAction("Use", { platform::Key::K, platform::MouseButton::Right });
-    map.addAxis("Turn", { platform::AxisPair{ platform::Key::J, platform::Key::K } });
+    map.addAxis("Turn", { { .source = platform::AxisPair{ platform::Key::J, platform::Key::K } } });
     m_input->setMap(std::move(map));
     const auto actionIs = [this](bool down, bool pressed, bool released) {
         const auto action = m_input->state().action("Use");

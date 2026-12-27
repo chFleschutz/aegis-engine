@@ -31,7 +31,8 @@ public:
 class ScriptContext
 {
 public:
-    /// @param input This frame's input; build it with nothing down for a world without a window
+    /// @param input What input() gives: the frame's input, or the step input in onFixedUpdate; build it with nothing
+    ///        down for a world without a window
     /// @param cursor Changes the cursor mode, or null for a world without a window (setCursorMode then does nothing)
     ScriptContext(world::Registry& registry, world::Entity entity, const platform::InputState& input, platform::Input* cursor = nullptr) :
         m_registry(registry),
@@ -46,7 +47,10 @@ public:
     /// @brief The registry of the entity's world: spawn, destroy and find other entities here
     [[nodiscard]] auto registry() const -> world::Registry& { return m_registry; }
 
-    /// @brief The keyboard and mouse input of this frame (empty while a UI has captured it)
+    /// @brief The keyboard, mouse and gamepad input of this frame (empty while a UI has captured it). In onFixedUpdate
+    ///        it is the step input instead: what is down now, and as pressed, repeated, released, moved, scrolled and
+    ///        typed everything since the last fixed step, so each press reaches exactly one step. What a UI has
+    ///        captured, by the press or by the step, and what happens while the time scale is 0 reach none.
     [[nodiscard]] auto input() const -> const platform::InputState& { return m_input; }
 
     /// @brief Shows, hides or captures the cursor; does nothing in a world without a window
@@ -175,7 +179,8 @@ public:
     virtual void onCreate(ScriptContext& context) {}
     /// @brief Called once per fixed step of the world, zero or more times per frame and before onUpdate, with the
     ///        step's length in seconds: for physics and gameplay that must not depend on the frame rate
-    /// @note context.time() holds the world's time, alpha included.
+    /// @note context.time() holds the world's time, alpha included. context.input() is the step input: a press is seen
+    ///       by the first step after it, and by no other, whether the frame ran no step or several.
     virtual void onFixedUpdate(ScriptContext& context, float stepSeconds) {}
     /// @brief Called every frame with the time of the last frame in seconds
     virtual void onUpdate(ScriptContext& context, float deltaSeconds) {}
