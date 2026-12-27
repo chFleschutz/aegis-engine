@@ -83,6 +83,43 @@ TEST_SUITE("platform::InitRefCount")
     }
 }
 
+TEST_SUITE("platform::monitorOf")
+{
+    // Two side by side, the second one lower, and a third left of the first
+    constexpr std::array monitors{
+        ScreenRect{ 0, 0, 3440, 1440 },
+        ScreenRect{ 3440, 200, 2560, 1440 },
+        ScreenRect{ -1920, 0, 1920, 1080 },
+    };
+
+    TEST_CASE("the monitor is the one that holds the window's centre")
+    {
+        CHECK(monitorOf({ 100, 100, 640, 480 }, monitors) == 0);
+        CHECK(monitorOf({ 4000, 400, 640, 480 }, monitors) == 1);
+        CHECK(monitorOf({ -1000, 100, 640, 480 }, monitors) == 2);
+    }
+
+    TEST_CASE("a window across two monitors belongs to the one with its centre, not its corner")
+    {
+        CHECK(monitorOf({ 3000, 400, 640, 480 }, monitors) == 0);
+        CHECK(monitorOf({ 3200, 400, 640, 480 }, monitors) == 1);
+    }
+
+    TEST_CASE("a centre on the edge two monitors share belongs to the one that starts there")
+    {
+        CHECK(monitorOf({ 3120, 400, 640, 480 }, monitors) == 1);
+        CHECK(monitorOf({ 3119, 400, 640, 480 }, monitors) == 0);
+        CHECK(monitorOf({ -320, 100, 640, 480 }, monitors) == 0);
+    }
+
+    TEST_CASE("a centre off every monitor picks the nearest one")
+    {
+        CHECK(monitorOf({ 4000, 1700, 640, 480 }, monitors) == 1); // Below the second
+        CHECK(monitorOf({ -3000, 0, 640, 480 }, monitors) == 2);   // Left of the third
+        CHECK(monitorOf({ 1000, -900, 640, 480 }, monitors) == 0); // Above the first
+    }
+}
+
 TEST_SUITE("platform::initError")
 {
     TEST_CASE("a failed init reports GLFW's reason")

@@ -9,6 +9,21 @@ namespace
 {
 // A gamepad axis bound to an action, or to one side of an axis pair, is down past this.
 constexpr float AXIS_DOWN_THRESHOLD{ 0.5f };
+
+// The first input of 'bits', which are indexed by the enum T. One without a name can't be bound: no file could hold it.
+template<typename T, std::size_t N>
+auto firstNamed(const std::bitset<N>& bits) -> std::optional<InputSource>
+{
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        if (!bits[i])
+            continue;
+        const InputSource source{ static_cast<T>(i) };
+        if (!inputSourceName(source).empty())
+            return source;
+    }
+    return std::nullopt;
+}
 }
 
 auto InputState::accumulate(const InputState& frame) -> void
@@ -95,6 +110,18 @@ auto InputState::axis(std::string_view name) const -> float
             value = bound;
     }
     return value;
+}
+
+auto InputState::firstPressed() const -> std::optional<InputSource>
+{
+    // The raw bits: keyPressed and the others leave out what is captured
+    if (const auto key = firstNamed<Key>(m_keysPressed))
+        return key;
+    if (const auto button = firstNamed<MouseButton>(m_buttonsPressed))
+        return button;
+    if (const auto button = firstNamed<GamepadButton>(m_gamepadPressed))
+        return button;
+    return firstNamed<GamepadAxis>(m_axesPressed);
 }
 
 auto InputState::sourceState(const InputSource& source) const -> SourceState

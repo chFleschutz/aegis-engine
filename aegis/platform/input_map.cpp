@@ -185,6 +185,7 @@ auto InputMap::addAction(std::string name, std::vector<InputSource> sources) -> 
 {
     if (contains(name))
         return false;
+    m_actionNames.push_back(name);
     m_actions.emplace(std::move(name), std::move(sources));
     return true;
 }
@@ -193,7 +194,26 @@ auto InputMap::addAxis(std::string name, std::vector<AxisBinding> bindings) -> b
 {
     if (contains(name))
         return false;
+    m_axisNames.push_back(name);
     m_axes.emplace(std::move(name), std::move(bindings));
+    return true;
+}
+
+auto InputMap::setAction(std::string_view name, std::vector<InputSource> sources) -> bool
+{
+    const auto found = m_actions.find(name);
+    if (found == m_actions.end())
+        return false;
+    found->second = std::move(sources);
+    return true;
+}
+
+auto InputMap::setAxis(std::string_view name, std::vector<AxisBinding> bindings) -> bool
+{
+    const auto found = m_axes.find(name);
+    if (found == m_axes.end())
+        return false;
+    found->second = std::move(bindings);
     return true;
 }
 

@@ -1233,6 +1233,7 @@ auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] 
         .screenshot = play.screenshot.string(),
         .waitForStartupAssets = true,
         .pipelineCache = false,
+        .saveFolder = play.saveFolder,
     });
     if (!engine)
     {
@@ -1243,7 +1244,7 @@ auto playExamplesScene([[maybe_unused]] const ScenePlay& play, [[maybe_unused]] 
     (*engine)->world().clock() = core::FrameClock::fixed(frameSeconds);
     // The game with its types, systems and onStartup, as the launcher starts it
     const auto game = aegis::launch::gameModule();
-    if (auto started = (*engine)->start({ .game = &game, .createShell = makeShell, .scene = play.scene }); !started)
+    if (auto started = (*engine)->start({ .game = &game, .createShell = makeShell, .scene = play.scene, .playerSettings = play.playerSettings }); !started)
     {
         errors.push_back(describe(started.error()));
         return sounds;

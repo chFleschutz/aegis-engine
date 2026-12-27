@@ -269,6 +269,22 @@ _Avoid_: message, signal (entt's signals are component observers)
 Instantiating a scene or model asset from a script at run time (`ScriptContext::spawn`), at the start of the next update: a new holder entity, whose StableId the script gets at once, holds the instance. The engine's `scripting::Spawner` does it through the asset library.
 _Avoid_: instantiate (for the script's call), create
 
+**Scene change**:
+Replacing a world's entities with a scene file from a script (`ScriptContext::loadScene`), at the frame's next safe point: the scene the world was loaded from again is a *restart*. The engine answers with a `SceneChangeFinished` event.
+_Avoid_: level load, scene switch, reload (assets are reloaded)
+
+**Game state**:
+A game's data that outlives its scenes (the level a menu picked, the time of the last run): structs registered with `scripting::registerGameState`, one instance of each per play, which the engine keeps outside its worlds and every world shares.
+_Avoid_: globals, blackboard, persistent entity
+
+**Player data**:
+Game state that is also kept in a file between runs (a best time, the levels a player unlocked, their settings): structs registered with `scripting::registerPlayerData`, each in `<type>.json` in the save games' folder, read when a run or a play starts and written when the game asks. It is no part of a save game.
+_Avoid_: profile, preferences, settings file, persistent state
+
+**Player settings**:
+What the player chose about how the game runs (fullscreen, vsync, the frame limit, and the master, effects, music, ambience, voice and UI volumes): the engine's own player data, `aegis::PlayerSettings`, which the runtime applies at the start and when a script asks, and the editor never does. A game's own options (the look sensitivity) are a player data type of the game.
+_Avoid_: options, preferences, user settings, graphics settings (an effect's quality or method)
+
 **Inactive field**:
 A registered field that means nothing for the current value of an Enum field of its type, its controller (a Collider's `radius` while its shape is a box): registered with `activeWhen`, it is neither shown in the inspector nor saved, but still read.
 _Avoid_: hidden field, disabled field
@@ -339,8 +355,12 @@ _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
 A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis, times its binding's scale.
 
 **Input map**:
-A project's input actions and axes, `platform::InputMap`, from its project file. `InputState` reads them by name.
+A project's input actions and axes, `platform::InputMap`, from its project file, with the player's rebindings laid over them. `InputState` reads them by name.
 _Avoid_: action map, input settings
+
+**Rebinding**:
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` beside the save games. In the editor one lasts for a play. Neither player data nor a player setting.
+_Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
 What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.
@@ -561,11 +581,11 @@ Turning a scene instance's entities into plain entities of the scene that holds 
 _Avoid_: break prefab, make local
 
 **Save game**:
-A file that holds a whole running world: every entity by stable ID with its state fields, the entities of scene instances included, and the world's time. User data, not an asset. *Snapshot* captures one from a world; *restore* brings it back into an empty world.
+A file that holds a whole running world: every entity by stable ID with its state fields, the entities of scene instances included, the world's time, and the game state, but never player data. User data, not an asset. *Snapshot* captures one from a world; *restore* brings it back into an empty world.
 _Avoid_: savestate, save file, checkpoint
 
 **Save slot**:
-The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder and never a path.
+The name a game saves a save game under and loads it back by (`"quick"`): 1 to 64 characters of letters, digits, `_` and `-`, so it is a file name in the project's `.aegis/saved/` folder (a shipped game's user data folder), which holds the player data too, and never a path.
 _Avoid_: save file, save name, save path
 
 ### UI

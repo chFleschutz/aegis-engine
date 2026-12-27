@@ -264,9 +264,10 @@ namespace aegis::serialize::detail
 // The fields `saved` (an object node of `type`, saved at version `version`) brought up to the type's current version
 // through its migrations, under their current names (aliases followed), each checked: the type has it, it is set once
 // and its value has the field's kind. A state field is accepted only `withState` (a save game), else UnknownField.
+// With `unknownField`, a field the type doesn't have is handed to it and left out (player data) instead of failing.
 // Errors carry the line of the field, or of `saved`.
-[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved, bool withState = false)
-    -> std::expected<SceneComponent, Error>;
+[[nodiscard]] auto readComponent(const reflect::TypeInfo& type, std::uint32_t version, const reflect::Node& saved, bool withState = false,
+    const std::function<void(const reflect::Node& field)>& unknownField = {}) -> std::expected<SceneComponent, Error>;
 
 // The fields of `component` in its type's registration order, as files write them.
 [[nodiscard]] auto orderedFields(const SceneComponent& component) -> reflect::Node;
@@ -278,6 +279,10 @@ using TypeVersions = std::map<const reflect::TypeInfo*, std::uint32_t>;
 // other stays as it is.
 using IdMap = std::unordered_map<std::uint64_t, std::uint64_t>;
 
+// Sets the fields of `component` on `object`, an instance of its type, in their order there. `ids` maps the values of
+// EntityRef fields, or none.
+[[nodiscard]] auto loadFields(const SceneComponent& component, void* object, const IdMap* ids = nullptr) -> std::expected<void, Error>;
+
 // The registered components that live on entities, by name.
 using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const world::ComponentStorage*>>;
 
@@ -285,6 +290,11 @@ using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const w
 
 // The header's "types" of `root` (a file of the kind `what`): every type registered, each listed once.
 [[nodiscard]] auto readTypeTable(const reflect::Node& root, const reflect::TypeRegistry& types, std::string_view what) -> std::expected<TypeVersions, Error>;
+
+// The type of the category `category` that the key of `entry` names (a component's, a script's), with the version the
+// header gives it. Fails for a type not registered, of another category or missing from the header.
+[[nodiscard]] auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions, const reflect::Node& entry, reflect::TypeCategory category)
+    -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>;
 
 // An entity of a scene file, checked against the registry. `extraKeys` are the keys its caller reads itself (a save game's
 // "member"); state fields are accepted only `withState` (readComponent).

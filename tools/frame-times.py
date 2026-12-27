@@ -9,13 +9,14 @@ from its start to the next frame's start; the phases add up to it.
 The phases, as `Engine::frame` marks them: `events` the window's events and input, `shell` the
 shell's UI (`runShell`), `assets` the worlds' input and the asset library's update (the uploads),
 `worlds` `updateWorlds`, `flush` `Device::flushUploads`, `prepare` the frame scene and
-`FrameGraph::prepare`, and `render` the rest: recording, submitting and waiting for the next frame.
-In a log from before `assets_us`, `worlds` holds that phase too.
+`FrameGraph::prepare`, `render` recording, submitting and presenting, and `limit` the rest: the wait for
+the frame limit (`--frame-limit`), next to nothing without one. In a log from before `assets_us`, `worlds`
+holds that phase too; in one from before `limit_us`, `render` does.
 
 A log with the counters `wait_us`, `upload_bytes`, `job_us` and `loading` also gets its frames after
 frame 1 in two groups: the loading frames, up to the one that published the last asset (the one after
 the last that ended with assets still loading), and the settled frames after it. Each group lists the phases, the whole `frame`, `main` (the main
-thread's own time, `interval_us - wait_us`) and `wait` (the part of `render` that waited for the GPU
+thread's own time, `interval_us - wait_us - limit_us`) and `wait` (the part of `render` that waited for the GPU
 or the display), then the megabytes (2^20 bytes) uploaded per frame and the average number of threads
 busy with jobs (`job_us / interval_us`; a job counts in the frame it ends in).
 
@@ -32,9 +33,9 @@ import csv
 import statistics
 import sys
 
-PHASES = ["events", "shell", "assets", "worlds", "flush", "prepare", "render"]
+PHASES = ["events", "shell", "assets", "worlds", "flush", "prepare", "render", "limit"]
 # The columns older logs lack
-ADDED_PHASES = {"assets"}
+ADDED_PHASES = {"assets", "limit"}
 COUNTERS = {"wait_us", "upload_bytes", "job_us", "loading"}
 FIRST_GROUPED_FRAME = 2  # Frames 0 and 1 are the start-up's, whatever loads
 SLOW_FACTOR = 4.0
@@ -83,7 +84,7 @@ def print_group(name: str, rows: list[dict[str, int]], phases: list[str]) -> Non
     for phase in phases:
         print_times(phase, [row[f"{phase}_us"] for row in rows])
     print_times("frame", [row["interval_us"] for row in rows])
-    print_times("main", [row["interval_us"] - row["wait_us"] for row in rows])
+    print_times("main", [row["interval_us"] - row["wait_us"] - row.get("limit_us", 0) for row in rows])
     print_times("wait", [row["wait_us"] for row in rows])
     print(f"uploaded {sum(row['upload_bytes'] for row in rows) / len(rows) / 2**20:.2f} MB per frame")
     print(f"jobs     {sum(row['job_us'] for row in rows) / max(span_us, 1):.2f} threads busy on average")

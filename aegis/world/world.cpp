@@ -64,6 +64,7 @@ void World::begin(UpdateMode mode)
         }
     }
     m_begun = true;
+    m_begunInPlay = m_begunInPlay || mode == UpdateMode::Play;
 }
 
 void World::update(float deltaSeconds, UpdateMode mode)
@@ -121,6 +122,7 @@ void World::reset()
     m_systems.clear();
     m_timeScale = 1.0f; // A reset world (a scene reload, quitting to a menu) must not stay paused
     m_begun = false;
+    m_begunInPlay = false;
 }
 
 void World::applyDeferred()

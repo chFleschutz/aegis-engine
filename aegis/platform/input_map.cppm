@@ -12,6 +12,8 @@ struct AxisPair
 {
     InputSource negative;
     InputSource positive;
+
+    auto operator==(const AxisPair&) const -> bool = default;
 };
 
 /// @brief What an input axis reads: a pair of inputs, or a gamepad axis with the map's dead zone, times a scale.
@@ -20,6 +22,8 @@ struct AxisBinding
     std::variant<AxisPair, GamepadAxis> source;
     /// @brief Multiplies the source's value, after the dead zone; the result is clamped to -1 and 1. -1 inverts it.
     float scale{ 1.0f };
+
+    auto operator==(const AxisBinding&) const -> bool = default;
 };
 
 /// @brief The input named 'name', as a project file writes it: the enum name of a key ("Space", "LeftShift"), a mouse
@@ -45,10 +49,24 @@ public:
     /// @return False, and no change, if an action or axis already has the name.
     auto addAxis(std::string name, std::vector<AxisBinding> bindings) -> bool;
 
+    /// @brief Replaces the inputs of the action 'name': 'sources' is its whole list (none: nothing triggers it).
+    /// @return False, and no change, if no action has the name.
+    auto setAction(std::string_view name, std::vector<InputSource> sources) -> bool;
+
+    /// @brief Replaces the bindings of the axis 'name': 'bindings' is its whole list, each with its scale.
+    /// @return False, and no change, if no axis has the name.
+    auto setAxis(std::string_view name, std::vector<AxisBinding> bindings) -> bool;
+
     /// @brief The inputs of the action 'name'; null if there is none.
     [[nodiscard]] auto action(std::string_view name) const -> const std::vector<InputSource>*;
     /// @brief The bindings of the axis 'name'; null if there is none.
     [[nodiscard]] auto axis(std::string_view name) const -> const std::vector<AxisBinding>*;
+
+    /// @brief The names of the actions, in the order they were added (a project file's): an options screen's rows. Valid
+    ///        until the next addAction.
+    [[nodiscard]] auto actionNames() const -> std::span<const std::string> { return m_actionNames; }
+    /// @brief The names of the axes, as actionNames gives the actions'.
+    [[nodiscard]] auto axisNames() const -> std::span<const std::string> { return m_axisNames; }
 
     /// @brief A gamepad axis closer to rest than this reads 0; the rest of its range is stretched to start at 0.
     [[nodiscard]] auto deadZone() const -> float { return m_deadZone; }
@@ -69,6 +87,8 @@ private:
 
     NameMap<std::vector<InputSource>> m_actions;
     NameMap<std::vector<AxisBinding>> m_axes;
+    std::vector<std::string> m_actionNames; // In the order they were added, which the maps don't keep
+    std::vector<std::string> m_axisNames;
     float m_deadZone{ DEFAULT_DEAD_ZONE };
 };
 }

@@ -45,6 +45,7 @@ constexpr auto toVulkan(CompareOp op) noexcept -> vk::CompareOp;
 constexpr auto toVulkan(CullMode mode) noexcept -> vk::CullModeFlags;
 constexpr auto toVulkan(FrontFace face) noexcept -> vk::FrontFace;
 constexpr auto toVulkan(BlendMode mode) noexcept -> vk::PipelineColorBlendAttachmentState;
+constexpr auto toVulkan(PresentMode mode) noexcept -> vk::PresentModeKHR;
 
 constexpr auto deriveImageAspectFlags(Format format) noexcept -> vk::ImageAspectFlags;
 constexpr auto toVulkan(ImageType type) noexcept -> vk::ImageType;
@@ -135,6 +136,17 @@ constexpr auto toVulkan(FrontFace face) noexcept -> vk::FrontFace
     {
     case FrontFace::CounterClockwise: return vk::FrontFace::eCounterClockwise;
     case FrontFace::Clockwise: return vk::FrontFace::eClockwise;
+    }
+    std::unreachable();
+}
+
+constexpr auto toVulkan(PresentMode mode) noexcept -> vk::PresentModeKHR
+{
+    switch (mode)
+    {
+    case PresentMode::Mailbox: return vk::PresentModeKHR::eMailbox;
+    case PresentMode::Fifo: return vk::PresentModeKHR::eFifo;
+    case PresentMode::Immediate: return vk::PresentModeKHR::eImmediate;
     }
     std::unreachable();
 }

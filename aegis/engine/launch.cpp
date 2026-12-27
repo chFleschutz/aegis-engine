@@ -327,7 +327,7 @@ auto launchGame(const GameModule& game, int argc, char** argv, const std::filesy
     std::function<std::unique_ptr<Shell>(Engine&)> createShell;
     if (flavor.createShell)
         createShell = [&flavor](Engine&) { return flavor.createShell(); };
-    if (auto started = engine.start({ .game = &game, .createShell = std::move(createShell) }); !started)
+    if (auto started = engine.start({ .game = &game, .createShell = std::move(createShell), .playerSettings = flavor.playerSettings }); !started)
     {
         // A bad shell option is a bad command line
         if (started.error().code == EngineErrorCode::InvalidArguments)

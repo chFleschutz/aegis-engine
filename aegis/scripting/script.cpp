@@ -7,11 +7,26 @@ module aegis.scripting;
 import std;
 import aegis.assets.data;
 import aegis.core;
+import aegis.platform;
 import aegis.reflect;
 import aegis.world;
 
 namespace aegis::scripting
 {
+namespace
+{
+void requestBindings(world::Registry& registry, InputBindingRequests::Request request)
+{
+    auto* requests = registry.context<InputBindingRequests>();
+    if (!requests)
+    {
+        log::warn("Cannot change the input's bindings: the world has no engine that changes them");
+        return;
+    }
+    requests->request(std::move(request));
+}
+}
+
 auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> StableId
 {
     auto* owner = m_registry.context<world::World>();
@@ -79,6 +94,75 @@ auto ScriptContext::loadGame(std::string_view slot) const -> void
     saves->requestLoad(*owner, std::string{ slot });
 }
 
+auto ScriptContext::savePlayerData(const reflect::TypeInfo& type) const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* saves = m_registry.context<PlayerDataSaves>();
+    if (!owner || !saves)
+    {
+        m_registry.events().emit(PlayerDataSaved{ .type = type.name, .ok = false, .message = "the world cannot save player data" });
+        return;
+    }
+    saves->request(*owner, type);
+}
+
+auto ScriptContext::applyPlayerSettings() const -> void
+{
+    auto* requests = m_registry.context<PlayerSettingsRequests>();
+    if (!requests)
+    {
+        log::warn("Cannot apply the player's settings: the world has no engine that applies them");
+        return;
+    }
+    requests->request();
+}
+
+auto ScriptContext::setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::SetAction{ .name = std::string{ name }, .sources = std::move(sources) });
+}
+
+auto ScriptContext::setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::SetAxis{ .name = std::string{ name }, .bindings = std::move(bindings) });
+}
+
+auto ScriptContext::resetInputBindings() const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::Reset{});
+}
+
+auto ScriptContext::loadScene(assets::AssetId scene) const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* changes = m_registry.context<SceneChanges>();
+    if (!owner || !changes)
+    {
+        log::warn("Cannot load scene {}: the world cannot change its scene", scene);
+        return;
+    }
+    changes->requestScene(*owner, scene);
+}
+
+auto ScriptContext::scene() const -> std::optional<assets::AssetId>
+{
+    const auto* owner = m_registry.context<world::World>();
+    const auto* changes = m_registry.context<SceneChanges>();
+    return owner && changes ? changes->scene(*owner) : std::nullopt;
+}
+
+auto ScriptContext::quit() const -> void
+{
+    auto* owner = m_registry.context<world::World>();
+    auto* changes = m_registry.context<SceneChanges>();
+    if (!owner || !changes)
+    {
+        log::warn("Cannot quit: the world cannot end the game");
+        return;
+    }
+    changes->requestQuit(*owner);
+}
+
 auto ScriptContext::setTimeScale(float scale) const -> void
 {
     auto* owner = m_registry.context<world::World>();
@@ -113,7 +197,7 @@ auto attachScript(world::Registry& registry, const reflect::TypeRegistry& types,
     if (!info)
         return reflect::makeError(reflect::ErrorCode::UnknownType, std::format("no script named '{}' is registered", name));
     if (info->category != reflect::TypeCategory::Script)
-        return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' is a component, not a script", name));
+        return reflect::makeError(reflect::ErrorCode::WrongCategory, std::format("'{}' is not a script", name));
 
     auto created = info->create();
     if (!created)

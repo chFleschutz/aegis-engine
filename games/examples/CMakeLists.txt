@@ -25,6 +25,7 @@ aegis_add_game(
         jump_pad.cpp
         music_switch.cpp
         sound_pad.cpp
+        game_flow.cpp
     PROJECT project
     SCENES scenes/smoke.scene
     EDITOR_SELECT "Pulsing Light" # A point light with a script: its Inspector shows both
