@@ -82,11 +82,6 @@ Gotchas from past sessions, to read when a build, tool or test behaves unexpecte
   build reported success, but its executables were never linked.
 - **Don't background builds with `( … ) &` in Bash.** The subshell is killed when the call returns. Use
   the tool's `run_in_background` instead.
-- **MSVC (`windows-msvc-*`)** needs a Visual Studio developer shell (`VSCMD_VER` set). MSVC 14.50
-  (VS 18.5) compiles `rhi`, `renderer` and `assets` but hits internal compiler errors (C1001) in
-  `render_graph` and its tests. It also needs `<compare>` in every translation unit that instantiates
-  a defaulted `operator<=>` (Vulkan-Hpp's `vk::Flags` included), and resolves `std::pair` structured
-  bindings in templates at the instantiating TU.
 - **gersemi joins an argument list onto one line when it fits,** so a comment trailing the list's last
   item ends up describing the whole line: put a comment that names one argument on its own line
   above it.

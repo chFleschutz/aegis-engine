@@ -12,10 +12,10 @@ unexpectedly, check `docs/agent-notes.md`: gotchas from past sessions.
 
 ## Build & run
 
-CMake ≥4.5 (for `import std`) + Ninja via presets (`build/<preset>/`): `windows-clang-*`,
-`linux-clang-*` and `windows-msvc-*` (which doesn't build yet; `docs/agent-notes.md`), each
-`-debug` / `-dev` / `-release` (clang also `-shipping`). Default `windows-clang-debug`; on Linux
-`linux-clang-debug`. Main library target: `aegis-engine`.
+CMake ≥4.5 (for `import std`) + Ninja via presets (`build/<preset>/`): `windows-clang-*` and
+`linux-clang-*`, each `-debug` / `-dev` / `-release` / `-shipping`. Default `windows-clang-debug`;
+on Linux `linux-clang-debug`. Main library target: `aegis-engine`. Clang is the only supported
+compiler ([`docs/adr/0021-clang-is-the-compiler.md`](docs/adr/0021-clang-is-the-compiler.md)).
 
     cmake --preset windows-clang-debug
     cmake --build --preset windows-clang-debug

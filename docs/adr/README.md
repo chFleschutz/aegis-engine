@@ -26,3 +26,4 @@ issues and commits still resolve through the last column.
 | [0018](0018-device-picks-geometry-path-settings-pick-effects.md) | The device picks the geometry path; graphics settings and presets pick the rest | Accepted | |
 | [0019](0019-engine-is-a-subproject.md) | A game uses the engine as a subproject | Accepted | |
 | [0020](0020-pipelines-compile-on-jobs.md) | A job may compile a graphics pipeline inside rhi, started and taken by the main thread | Accepted | |
+| [0021](0021-clang-is-the-compiler.md) | Clang is the engine's compiler; MSVC is not supported | Accepted | |
