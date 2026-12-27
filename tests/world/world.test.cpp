@@ -308,6 +308,12 @@ TEST_SUITE("world::World")
         world.update(0.1f, UpdateMode::Edit);
         CHECK(world.time().mode == UpdateMode::Edit);
         CHECK(world.time().beganIn == UpdateMode::Play);
+
+        // A scene change while the play is paused: the world begins again in Edit, and is a paused play still
+        world.reset();
+        world.begin(UpdateMode::Edit);
+        CHECK(world.time().beganIn == UpdateMode::Play);
+        CHECK_FALSE(world.begunInPlay());
     }
 
     TEST_CASE("snapshotSystems asks every system for its live state")

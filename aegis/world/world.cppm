@@ -105,7 +105,8 @@ public:
     ///       there would change what the other systems iterate. The commands run in order, before any system.
     void defer(std::function<void(Registry&)> command) { m_deferred.push_back(std::move(command)); }
 
-    /// @brief Starts the systems that run in 'mode', which Time::mode and Time::beganIn then read
+    /// @brief Starts the systems that run in 'mode', which Time::mode then reads. Time::beganIn reads Play from the first
+    ///        begin in Play on, also when a paused play is emptied and begins again in Edit.
     /// @note Each call runs their onBegin again; begun() tells whether one ran since the last reset().
     void begin(UpdateMode mode = UpdateMode::Play);
     /// @brief Whether begin() has run since the world was made or last reset
@@ -161,5 +162,6 @@ private:
     float m_timeScale{ 1.0f };
     bool m_begun{ false };
     bool m_begunInPlay{ false };
+    bool m_played{ false }; // It began in Play at least once; reset() keeps it, as a play stays one across a scene change
 };
 }

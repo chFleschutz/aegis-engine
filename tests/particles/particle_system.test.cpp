@@ -212,6 +212,26 @@ TEST_SUITE("particles::ParticleSystem")
         CHECK(f.count(entity) == 6); // And the burst, and the stream's next
     }
 
+    TEST_CASE("holds the emitters of a scene that is loaded while play is paused until it plays on")
+    {
+        Fixture f;
+        f.world.begin();
+        f.run(1);
+        f.world.reset();
+        f.addSystems();
+        const auto playing = f.add(stream());
+        const auto unplayed = f.add(waiting(stream()));
+        f.world.begin(UpdateMode::Edit);
+        f.run(3, UpdateMode::Edit);
+        CHECK_FALSE(f.registry().has<EmitterState>(playing));
+
+        f.world.begin();
+        f.run(2);
+        CHECK(f.count(playing) == 2);
+        CHECK(f.count(unplayed) == 0);
+        CHECK_FALSE(particles::isAlive(f.registry(), unplayed));
+    }
+
     TEST_CASE("destroys the entity of a done emitter with destroyWhenDone, and what is below it, in Play")
     {
         Fixture f;
