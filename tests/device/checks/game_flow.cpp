@@ -150,16 +150,6 @@ void setUpFlowWorld(GameContext& context, world::World& world)
         ++g_setupsWithoutState;
 }
 
-auto findByName(world::Registry& registry, std::string_view name) -> world::Entity
-{
-    for (auto&& [entity, each] : registry.view<Name>().each())
-    {
-        if (each.name == name)
-            return world::Entity{ entity };
-    }
-    return {};
-}
-
 // What scripts of 'world' change scenes and quit through
 auto changesOf(world::World& world) -> scripting::SceneChanges&
 {
