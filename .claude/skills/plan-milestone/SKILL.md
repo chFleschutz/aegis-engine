@@ -92,9 +92,10 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
    the first, and propose the second as its own milestone.
 4. **Show and wait.** Present the milestone draft and a numbered list: for each issue its **title**,
    **blocked by** with the reason for each relation, what it delivers, size and labels, and whether it
-   is new or moved from the backlog. End the list with the description's waits and order sentences that
-   fit one of the [three cases](#drafting-issues) and have no relation, and settle each: give it its
-   relation, or tell the owner that this wait is theirs to keep. This step is done only when none is left. Ask
+   is new or moved from the backlog. End the list with every wait and order sentence of the description
+   that has no relation, and settle each by the [three cases](#drafting-issues): add its relation, name
+   it as a wait the owner has to keep, or take a sentence that fits no case out of the description. This
+   step is done only when none is left. Where relations carry only part of a wait, name the owner's part too. Ask
    whether "done when" is the right bar, whether the granularity is right and whether each blocker
    really gates its issue. Change the drafts until the owner approves them. Create nothing before that OK.
 5. **Create** the milestone, then the issues and their relations ([commands](ISSUE-FORMAT.md#commands)).
