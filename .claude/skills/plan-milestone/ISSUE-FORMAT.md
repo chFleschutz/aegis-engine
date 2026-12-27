@@ -97,6 +97,7 @@ Create or update a milestone, with its description in a file:
     gh api --method PATCH repos/{owner}/{repo}/milestones/<number> -F description=@<file>
 
 After the read-back, when the milestone waits for another, rewrite the description's **Waits for:** line
-with the issue numbers: each awaited milestone, why, and the relations that carry the wait (`M60: #1092 and #1093 are blocked by #1107, #1108, ...`).
+with the issue numbers: each awaited milestone, why, and the relations that carry the wait
+(`M60: #1092 and #1093 are blocked by #1107, #1108, ...`).
 
 Leave issues unassigned, since the assignee means started. Report the URLs of what you created.

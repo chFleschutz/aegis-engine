@@ -137,8 +137,8 @@ in the scratchpad.
   A relation holds until its blocker closes, whichever PR merged, so a blocker that is already closed
   needs none. A leaf that W's PR into `main` left out keeps the issues it blocks waiting until it
   closes too. When `/start-milestone` runs W, it closes each issue on its merge into
-  `milestone/<slug>`, before W's work is in `main`: relations to its open issues hold until then, and
-  the rest of that wait, until W's PR merges, is the owner's to keep.
+  `milestone/<slug>`, before W's work is in `main`: a relation holds only until that merge, and the
+  rest of the wait, until W's PR is in `main`, is the owner's to keep.
 - **Existing issues:** a piece an open issue already covers stays in that issue, which you list in the
   breakdown and leave unedited unless this branch moves it into the milestone. It can still block a new one.
 - **Open decisions:** one only the owner can make stays open: name it in the body and label the issue
