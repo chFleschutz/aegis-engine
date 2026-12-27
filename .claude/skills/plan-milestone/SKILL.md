@@ -85,16 +85,16 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
    ```
 
    "Done when" describes the result, never the list of issues. An order sentence ("A first", "B after
-   C", "waits for W") goes into a relation, shown in step 4's list.
+   C") goes into a relation, shown in step 4's list; **Waits for:** only sums up the waits.
 3. **Draft the issues** (see [Drafting issues](#drafting-issues)): full bodies, or outline bodies
    when the milestone waits for another one. A backlog issue that is part of the target moves
    in rather than being duplicated. Aim for five to ten. A target that needs more is two targets: plan
    the first, and propose the second as its own milestone.
 4. **Show and wait.** Present the milestone draft and a numbered list: for each issue its **title**,
    **blocked by** with the reason for each relation, what it delivers, size and labels, and whether it
-   is new or moved from the backlog. End the list with the order sentences of the description that have
-   no relation, and give each its relation: this step is done only when none is left. Name each wait
-   that is [the owner's to keep](#drafting-issues). Ask
+   is new or moved from the backlog. End the list with the description's waits and order sentences that
+   fit one of the [three cases](#drafting-issues) and have no relation, and settle each: give it its
+   relation, or tell the owner that this wait is theirs to keep. This step is done only when none is left. Ask
    whether "done when" is the right bar, whether the granularity is right and whether each blocker
    really gates its issue. Change the drafts until the owner approves them. Create nothing before that OK.
 5. **Create** the milestone, then the issues and their relations ([commands](ISSUE-FORMAT.md#commands)).
@@ -137,8 +137,8 @@ in the scratchpad.
   A relation holds until its blocker closes, whichever PR merged, so a blocker that is already closed
   needs none. A leaf that W's PR into `main` left out keeps the issues it blocks waiting until it
   closes too. When `/start-milestone` runs W, it closes each issue on its merge into
-  `milestone/<slug>`, before W's work is in `main`: add the relations all the same, and the rest of
-  that wait, until W's PR merges, is the owner's to keep.
+  `milestone/<slug>`, before W's work is in `main`: relations to its open issues hold until then, and
+  the rest of that wait, until W's PR merges, is the owner's to keep.
 - **Existing issues:** a piece an open issue already covers stays in that issue, which you list in the
   breakdown and leave unedited unless this branch moves it into the milestone. It can still block a new one.
 - **Open decisions:** one only the owner can make stays open: name it in the body and label the issue
