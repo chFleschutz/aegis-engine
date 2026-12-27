@@ -4,14 +4,17 @@ import std;
 import aegis.physics;
 import aegis.platform;
 import aegis.project_file;
+import aegis.reflect;
 import aegis.serialize;
 
 namespace
 {
 using namespace aegis;
+using platform::AxisBinding;
 using platform::AxisPair;
 using platform::GamepadAxis;
 using platform::GamepadButton;
+using platform::InputMap;
 using platform::InputSource;
 using platform::Key;
 using platform::MouseButton;
@@ -31,6 +34,25 @@ auto parseError(std::string_view text) -> serialize::Error
     auto file = parseProjectFile(text);
     REQUIRE_FALSE(file.has_value());
     return file.error();
+}
+
+// 'text', an 'input' object, as readInput reads it; fails the test if it isn't JSON.
+auto readBindings(std::string_view text, std::vector<SkippedBindings>* skipped = nullptr) -> std::expected<InputMap, serialize::Error>
+{
+    const auto node = serialize::parseJson(text);
+    REQUIRE(node.has_value());
+    return readInput(*node, skipped);
+}
+
+// A project's map: "Jump" (Space, GamepadA), "Fire" (MouseLeft) and "MoveY" (S/W, GamepadLeftY inverted).
+auto projectMap() -> InputMap
+{
+    InputMap map;
+    REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
+    REQUIRE(map.addAction("Fire", { MouseButton::Left }));
+    REQUIRE(map.addAxis("MoveY", { { .source = AxisPair{ Key::S, Key::W } }, { .source = GamepadAxis::LeftY, .scale = -1.0f } }));
+    map.setDeadZone(0.25f);
+    return map;
 }
 
 class TempFolder
@@ -453,5 +475,179 @@ TEST_SUITE("engine::loadProjectFile")
         REQUIRE_FALSE(file.has_value());
         CHECK(file.error().contains("project.aegis"));
         CHECK(file.error().contains("line 2"));
+    }
+}
+
+TEST_SUITE("writeInputBindings")
+{
+    TEST_CASE("written bindings read back the same")
+    {
+        auto map = projectMap();
+        REQUIRE(map.addAction("Dash", {}));
+        REQUIRE(map.addAxis("Zoom", { { .source = AxisPair{ MouseButton::Button4, GamepadButton::DpadUp }, .scale = 0.1f }, { .source = GamepadAxis::RightTrigger, .scale = 1.0e-20f } }));
+        const auto text = writeInputBindings(map);
+        REQUIRE(text.has_value());
+        const auto read = readBindings(*text);
+        REQUIRE(read.has_value());
+
+        CHECK(std::ranges::equal(read->actionNames(), map.actionNames()));
+        for (const auto& name : map.actionNames())
+        {
+            CAPTURE(name);
+            CHECK(*read->action(name) == *map.action(name));
+        }
+        CHECK(std::ranges::equal(read->axisNames(), map.axisNames()));
+        for (const auto& name : map.axisNames())
+        {
+            CAPTURE(name);
+            CHECK(*read->axis(name) == *map.axis(name));
+        }
+        CHECK(read->deadZone() == map.deadZone());
+    }
+
+    TEST_CASE("leaves out the default scale and dead zone")
+    {
+        InputMap map;
+        CHECK(writeInputBindings(map) == "{}\n");
+        REQUIRE(map.addAction("Jump", { Key::J, MouseButton::Left }));
+        REQUIRE(map.addAxis("MoveY", { { .source = AxisPair{ Key::S, Key::W } }, { .source = GamepadAxis::LeftY, .scale = -1.0f } }));
+        CHECK(writeInputBindings(map) == R"({
+  "actions": {
+    "Jump": ["J", "MouseLeft"]
+  },
+  "axes": {
+    "MoveY": [
+      {
+        "negative": "S",
+        "positive": "W"
+      },
+      {
+        "axis": "GamepadLeftY",
+        "scale": -1
+      }
+    ]
+  }
+}
+)");
+    }
+
+    TEST_CASE("refuses what doesn't read back, naming the action or axis")
+    {
+        const auto refused = [](const InputMap& map) {
+            const auto text = writeInputBindings(map);
+            REQUIRE_FALSE(text.has_value());
+            CHECK(text.error().code == serialize::ErrorCode::InvalidValue);
+            return text.error().message;
+        };
+        InputMap action;
+        REQUIRE(action.addAction("Jump", { Key::Unknown }));
+        CHECK(refused(action).contains("'Jump'"));
+        InputMap deadZone;
+        deadZone.setDeadZone(1.0f);
+        CHECK(refused(deadZone).contains("dead zone"));
+        for (const auto& binding : { AxisBinding{ .source = AxisPair{ Key::A, GamepadAxis::LeftX } }, AxisBinding{ .source = AxisPair{ Key::Unknown, Key::D } },
+                 AxisBinding{ .source = GamepadAxis::LeftX, .scale = 0.0f }, AxisBinding{ .source = GamepadAxis::LeftX, .scale = std::numeric_limits<float>::infinity() } })
+        {
+            InputMap axis;
+            REQUIRE(axis.addAxis("MoveX", { binding }));
+            CHECK(refused(axis).contains("'MoveX'"));
+        }
+    }
+}
+
+TEST_SUITE("readInput")
+{
+    constexpr std::string_view UNKNOWN_INPUTS = R"({
+  "actions": {
+    "Jump": ["J", "HoloPad"],
+    "Fire": ["F"]
+  },
+  "axes": {
+    "MoveX": [ { "axis": "GamepadLeftX" }, { "negative": "A", "positive": "HoloStick" } ],
+    "MoveY": [ { "axis": "GamepadLeftY" } ]
+  }
+})";
+
+    TEST_CASE("leaves out an action or axis with an unknown input when asked to and reports it")
+    {
+        std::vector<SkippedBindings> skipped;
+        const auto map = readBindings(UNKNOWN_INPUTS, &skipped);
+        REQUIRE(map.has_value());
+        CHECK(std::ranges::equal(map->actionNames(), std::vector<std::string>{ "Fire" }));
+        CHECK(std::ranges::equal(map->axisNames(), std::vector<std::string>{ "MoveY" }));
+        CHECK(skipped == std::vector<SkippedBindings>{ { .name = "Jump", .reason = "unknown input 'HoloPad'", .line = 3 }, { .name = "MoveX", .reason = "unknown input 'HoloStick'", .line = 7 } });
+    }
+
+    TEST_CASE("fails for an unknown input otherwise, with its line")
+    {
+        const auto map = readBindings(UNKNOWN_INPUTS);
+        REQUIRE_FALSE(map.has_value());
+        CHECK(map.error().line == 3);
+    }
+
+    TEST_CASE("fails for JSON of the wrong shape also when it leaves out unknown inputs")
+    {
+        std::vector<SkippedBindings> skipped;
+        for (const auto text : { "[]", R"({ "actions": [] })", R"({ "actions": { "Jump": "J" } })", R"({ "actions": { "Jump": "HoloPad" } })",
+                 R"({ "axes": { "MoveX": [ "HoloStick" ] } })", R"({ "axes": { "MoveX": [ { "axis": "GamepadLeftX", "scale": "2" } ] } })",
+                 R"({ "keys": {} })", R"({ "axes": { "MoveX": [ { "negative": "A" } ] } })" })
+        {
+            CAPTURE(text);
+            CHECK_FALSE(readBindings(text, &skipped).has_value());
+        }
+        CHECK(skipped.empty());
+    }
+}
+
+TEST_SUITE("layInputBindings")
+{
+    TEST_CASE("replaces what the bindings have and leaves the rest of the map")
+    {
+        InputMap bindings;
+        REQUIRE(bindings.addAction("Jump", { Key::J }));
+        REQUIRE(bindings.addAxis("MoveY", { { .source = GamepadAxis::RightY, .scale = -1.0f } }));
+        auto map = projectMap();
+        CHECK(layInputBindings(map, bindings).empty());
+        CHECK(*map.action("Jump") == std::vector<InputSource>{ Key::J });
+        CHECK(*map.action("Fire") == *projectMap().action("Fire"));
+        CHECK(*map.axis("MoveY") == std::vector<AxisBinding>{ { .source = GamepadAxis::RightY, .scale = -1.0f } });
+        CHECK(map.deadZone() == 0.25f);
+    }
+
+    TEST_CASE("skips a name the map doesn't have and reports it")
+    {
+        InputMap bindings;
+        REQUIRE(bindings.addAction("Dash", { Key::J }));
+        REQUIRE(bindings.addAction("Jump", { Key::J }));
+        REQUIRE(bindings.addAxis("Fire", { { .source = GamepadAxis::LeftX } })); // An action in the project
+        auto map = projectMap();
+        const auto skipped = layInputBindings(map, bindings);
+        REQUIRE(skipped.size() == 2);
+        CHECK(skipped[0].name == "Dash");
+        CHECK(skipped[0].reason.contains("no action"));
+        CHECK(skipped[1].name == "Fire");
+        CHECK(skipped[1].reason.contains("no axis"));
+        CHECK(*map.action("Jump") == std::vector<InputSource>{ Key::J });
+        CHECK(map.action("Dash") == nullptr);
+        CHECK(*map.action("Fire") == std::vector<InputSource>{ MouseButton::Left });
+    }
+}
+
+TEST_SUITE("changedInputBindings")
+{
+    TEST_CASE("has only the actions and axes whose bindings differ from the project's")
+    {
+        auto map = projectMap();
+        CHECK(changedInputBindings(map, projectMap()).empty());
+        REQUIRE(map.setAction("Jump", { Key::J }));
+        REQUIRE(map.setAxis("MoveY", { { .source = AxisPair{ Key::S, Key::W } }, { .source = GamepadAxis::LeftY } })); // Its scale alone
+        const auto changed = changedInputBindings(map, projectMap());
+        CHECK(std::ranges::equal(changed.actionNames(), std::vector<std::string>{ "Jump" }));
+        CHECK(*changed.action("Jump") == std::vector<InputSource>{ Key::J });
+        CHECK(*changed.axis("MoveY") == *map.axis("MoveY"));
+        CHECK(changed.deadZone() == InputMap::DEFAULT_DEAD_ZONE);
+
+        REQUIRE(map.setAction("Jump", *projectMap().action("Jump")));
+        CHECK(changedInputBindings(map, projectMap()).actionNames().empty());
     }
 }
