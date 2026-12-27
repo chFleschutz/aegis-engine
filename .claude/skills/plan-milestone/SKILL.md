@@ -30,8 +30,8 @@ stages, worked by `/start-milestone`, as many at once as the owner starts. Pick 
   whatever picks the next issue, a script included, reads relations and not prose. A description's
   **Waits for:** line sums the waits up for the owner; where the two differ, the relations win.
 - A milestone's description gives its target, a checkable "done when" (a result, not its list of
-  issues) and what is out of scope. Its issues have full bodies; a milestone that waits on another
-  one's areas may keep outline bodies, each written out against the code
+  issues) and what is out of scope. Its issues have full bodies; a milestone that waits for another
+  one may keep outline bodies, each written out against the code
   ([Issues](#issues) with the outline's number) before work on it starts.
 - Once a milestone's first item has started, its scope is frozen: an issue joins it only if its
   "done when" can't be met without it (a bug the milestone's own work caused, a missing
@@ -68,9 +68,9 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
 
 ## Plan the target
 
-1. **Check the areas.** Name the areas its issues will carry and the open milestones that share them.
-   With none, it can start once created. With some, name the ones it waits for, because its issues
-   build on what those change; its issues may then stay outlines. An area that is only shared needs no wait.
+1. **Check the areas and the waits.** Name the areas its issues will carry and the open milestones that
+   share them, then the open milestones it waits for: those whose changes its issues build on. A shared
+   area alone is no wait. With no wait it can start once created; with one, its issues may stay outlines.
 2. **Draft the milestone.** Title `M<n>: <name>`, numbered by the [milestone rules](#milestone-rules). Description:
 
    ```md
@@ -85,9 +85,9 @@ as a proposal or in one "passed over" line with its reason. When the owner picks
    ```
 
    "Done when" describes the result, never the list of issues. An order sentence ("A first", "B after
-   C") goes into a relation, shown in step 4's list.
+   C", "waits for W") goes into a relation, shown in step 4's list.
 3. **Draft the issues** (see [Drafting issues](#drafting-issues)): full bodies, or outline bodies
-   when the milestone waits on another one's areas. A backlog issue that is part of the target moves
+   when the milestone waits for another one. A backlog issue that is part of the target moves
    in rather than being duplicated. Aim for five to ten. A target that needs more is two targets: plan
    the first, and propose the second as its own milestone.
 4. **Show and wait.** Present the milestone draft and a numbered list: for each issue its **title**,
@@ -123,20 +123,22 @@ in the scratchpad.
 
 - **Prefactoring first:** make the change easy, then make the easy change.
 - **Blockers** only where one issue genuinely gates another; an issue with none can start at once. A
-  **root** is an issue with no blocker inside its milestone; list the roots before adding an "X first".
-  Each order is one of three cases:
+  **root** is an issue that no issue of its milestone blocks, "X first" relations not counted: an issue
+  held only by "X first" is still a root. Each order is one of three cases:
   - *Inside the milestone:* "A, then B" is B blocked by A. "X first" is every other root blocked by X.
-  - *The milestone, or some of its issues, waits for milestone W:* each waiting root (every listed root,
-    when the whole milestone waits; a waiting issue whose own blockers don't wait counts as one) is
-    blocked by W's **closing issue**, the one every other issue of W blocks, directly or through
-    others. When W has none, it is blocked by each of W's **leaves**, the issues that block no other
-    issue of W.
+    A sequence that only takes turns in one area is no order: the area label does that.
+  - *The milestone, or some of its issues, waits for milestone W:* each waiting root (every root, when
+    the whole milestone waits; a waiting issue whose own blockers don't wait counts as one) is blocked
+    by W's **closing issue**, the one every other issue of W blocks, directly or through others. When
+    W has none, it is blocked by each of W's **leaves**, the issues that block no other issue of W.
+    The roots that X blocks get these relations too, so they keep waiting for W if X closes early.
   - *One issue waits for one issue of another milestone:* that relation alone.
 
-  A relation holds until its blocker closes, whichever PR merged. So a leaf that W's PR into `main`
-  left out keeps the issues it blocks waiting until it closes too. And `/start-milestone` closes an
-  issue on its merge into `milestone/<slug>`: when it runs W, the relations are met before W's work
-  is in `main`, and that wait is the owner's to keep.
+  A relation holds until its blocker closes, whichever PR merged, so a blocker that is already closed
+  needs none. A leaf that W's PR into `main` left out keeps the issues it blocks waiting until it
+  closes too. When `/start-milestone` runs W, it closes each issue on its merge into
+  `milestone/<slug>`, before W's work is in `main`: add the relations all the same, and the rest of
+  that wait, until W's PR merges, is the owner's to keep.
 - **Existing issues:** a piece an open issue already covers stays in that issue, which you list in the
   breakdown and leave unedited unless this branch moves it into the milestone. It can still block a new one.
 - **Open decisions:** one only the owner can make stays open: name it in the body and label the issue
