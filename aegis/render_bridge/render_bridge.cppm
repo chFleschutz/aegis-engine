@@ -159,7 +159,7 @@ public:
     ///        begins again with its next update.
     auto reset(world::World& world) -> void;
     /// @brief Updates 'world', one of these, by 'deltaSeconds' in 'mode' (World::update), beginning it in 'mode' first
-    ///        if this is its first update since it was created or reset.
+    ///        if this is its first update, or its first in Play, since it was created or reset.
     auto update(world::World& world, float deltaSeconds, world::UpdateMode mode) -> void;
     /// @brief Brings the instances of 'world', one of these, up to date with it (InstanceBridge::sync), after its update.
     auto sync(world::World& world) -> void;

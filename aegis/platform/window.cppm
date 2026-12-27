@@ -5,12 +5,19 @@ export module aegis.platform:window;
 
 import std;
 import :error;
+import :glfw_state;
 import :input_state;
 import :key;
 
 export namespace aegis::platform
 {
 class Input;
+
+enum class WindowMode
+{
+    Windowed,   // Decorated and resizable
+    Fullscreen, // Covers one monitor, at the resolution the monitor already has
+};
 
 class Window
 {
@@ -20,6 +27,7 @@ public:
         std::string_view title;
         std::uint32_t width;
         std::uint32_t height;
+        WindowMode mode{ WindowMode::Windowed }; // Fullscreen: width and height are the size Windowed goes back to
     };
 
     /// @brief Opens a window. Fails with GLFW's reason when there is no display or GLFW refuses the window.
@@ -56,6 +64,15 @@ public:
     ///        tightly packed, top row first. Nothing where the platform has no window icons (Wayland).
     auto setIcon(std::uint32_t width, std::uint32_t height, std::span<const std::byte> rgba) -> void;
 
+    /// @brief Fullscreen covers the monitor that holds the window's centre; Windowed takes back the place and size the
+    ///        window had before (on Wayland, which tells no window its place, the size alone). The new size arrives as
+    ///        any resize does (wasResized()): on Windows at once, so switch before the frame resizes the renderer, on
+    ///        Linux some frames later. With no monitor the window stays windowed. Wayland's windows count as placed at
+    ///        the desktop's origin when the monitor is picked.
+    auto setMode(WindowMode mode) -> void;
+    /// @brief The window's mode now: Windowed again when the monitor a fullscreen window covered is unplugged.
+    [[nodiscard]] auto mode() const -> WindowMode;
+
     /// @brief The system clipboard's text, UTF-8; empty when it holds none (an image, nothing). A round trip to the
     ///        clipboard's owner on X11, so read it when the user pastes, not every frame.
     [[nodiscard]] auto clipboardText() const -> std::string;
@@ -83,6 +100,8 @@ public:
 private:
     Window(GLFWwindow* window, const Desc& desc);
 
+    auto readSize() -> void; // Both sizes, so toPixels() scales by a matching pair
+
     // Input receives this window's key events through m_keyHandler. GLFW allows one callback per
     // event type and window, so the window owns them all and routes events onward.
     friend class Input;
@@ -101,6 +120,7 @@ private:
     std::uint32_t m_height{ 0 };
     std::uint32_t m_screenWidth{ 0 }; // The window's size in screen coordinates, which the cursor's position is in
     std::uint32_t m_screenHeight{ 0 };
+    detail::ScreenRect m_windowed; // What setMode(Windowed) goes back to; set when the window leaves that mode
     bool m_wasResized{ false };
     float m_contentScale{ 1.0f };
     std::string m_title;

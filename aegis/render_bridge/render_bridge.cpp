@@ -624,7 +624,8 @@ auto Worlds::reset(world::World& world) -> void
 auto Worlds::update(world::World& world, float deltaSeconds, world::UpdateMode mode) -> void
 {
     [[maybe_unused]] const auto& found = entry(world); // Asserts the world is one of these
-    if (!world.begun())
+    // A world emptied while play was paused began in Edit: physics, scripts and sounds begin once it plays
+    if (!world.begun() || (mode == world::UpdateMode::Play && !world.begunInPlay()))
         world.begin(mode);
     world.update(deltaSeconds, mode);
 }

@@ -12,8 +12,8 @@ namespace aegis
 ///        next's; events_us the window's events and input, up to the shell; shell_us runShell; assets_us the input
 ///        the worlds see, the cameras' aspects, the canvases' input and the asset library's update (the uploads);
 ///        worlds_us updateWorlds; flush_us Device::flushUploads; prepare_us FrameGraph::prepare and the frame scene
-///        before it; render_us the rest, recording, submit and the wait for the next frame. Then the counters
-///        (Counters): wait_us, the part of render_us spent waiting for the GPU or the display; upload_bytes the bytes
+///        before it; render_us recording, submit and present; limit_us the rest, the wait for the frame limit
+///        (AppDesc::frameLimit), next to nothing without one. Then the counters (Counters): wait_us, the part of render_us spent waiting for the GPU or the display; upload_bytes the bytes
 ///        queued for upload; job_us the time threads spent in jobs that ended in the frame; loading the assets still
 ///        loading at the frame's end.
 struct FrameTimer
@@ -30,6 +30,7 @@ struct FrameTimer
         Worlds,
         Flush,
         Prepare,
+        Render,
         Count,
     };
 
@@ -57,7 +58,7 @@ struct FrameTimer
 
     // The rows not yet written: about 20,000 fit, so a frame writes to memory and the file is written rarely
     static constexpr std::size_t ROWS_SIZE{ std::size_t{ 1 } << 20 };
-    static constexpr std::size_t MAX_ROW_SIZE{ 13 * 21 }; // 13 numbers and their separators
+    static constexpr std::size_t MAX_ROW_SIZE{ 14 * 21 }; // 14 numbers and their separators
     std::string rows;
     std::ofstream file;
     std::array<Clock::time_point, std::to_underlying(Mark::Count)> marks{};

@@ -108,6 +108,9 @@ public:
     void begin(UpdateMode mode = UpdateMode::Play);
     /// @brief Whether begin() has run since the world was made or last reset
     [[nodiscard]] auto begun() const noexcept -> bool { return m_begun; }
+    /// @brief Whether begin() has run in UpdateMode::Play since then: false for a world that began in Edit, whose
+    ///        systems that only play still wait for their onBegin
+    [[nodiscard]] auto begunInPlay() const noexcept -> bool { return m_begunInPlay; }
 
     /// @brief Swaps the event queues, applies the deferred commands, advances the time, then runs the systems of
     ///        'mode' phase by phase
@@ -130,8 +133,8 @@ public:
     ///        registry context
     /// @note Slots, StableIds and the events go with the entities. The registry's destroy listeners and entt signals
     ///       stay: a system that adds one removes it in its onDetach. The scene can be filled again afterwards
-    ///       (systems included), and begun() reads false. The time scale goes back to 1; the clock, the time and the
-    ///       fixed step stay.
+    ///       (systems included), and begun() and begunInPlay() read false. The time scale goes back to 1; the clock,
+    ///       the time and the fixed step stay.
     void reset();
 
 private:
@@ -155,5 +158,6 @@ private:
     FixedStep m_fixedStep;
     float m_timeScale{ 1.0f };
     bool m_begun{ false };
+    bool m_begunInPlay{ false };
 };
 }

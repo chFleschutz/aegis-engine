@@ -33,6 +33,11 @@ auto chooseImageCount(std::uint32_t preferred, std::uint32_t minImageCount,
         imageCount = maxImageCount;
     return imageCount;
 }
+
+auto choosePresentMode(PresentMode preferred, std::span<const PresentMode> available) -> PresentMode
+{
+    return std::ranges::contains(available, preferred) ? preferred : PresentMode::Fifo;
+}
 }
 
 namespace aegis::rhi
@@ -95,17 +100,17 @@ auto Swapchain::present(const Queue& queue) -> std::expected<void, Error>
 auto Swapchain::create(Device& device, const Desc& desc)
     -> std::expected<Swapchain, Error>
 {
-    return create(device, desc.context.surface(), desc.preferredExtent, vk::SwapchainKHR{});
+    return create(device, desc.context.surface(), desc.preferredExtent, desc.presentMode, vk::SwapchainKHR{});
 }
 
 auto Swapchain::create(Device& device, const RecreateDesc& desc)
     -> std::expected<Swapchain, Error>
 {
-    return create(device, desc.oldSwapchain.surface(), desc.preferredExtent, desc.oldSwapchain.handle());
+    return create(device, desc.oldSwapchain.surface(), desc.preferredExtent, desc.presentMode, desc.oldSwapchain.handle());
 }
 
 auto Swapchain::create(Device& device, vk::SurfaceKHR surface,
-    Extent2D preferredExtent, vk::SwapchainKHR oldSwapchain)
+    Extent2D preferredExtent, PresentMode preferredMode, vk::SwapchainKHR oldSwapchain)
     -> std::expected<Swapchain, Error>
 {
     auto surfaceCaps = querySurfaceCapabilities(device.physicalDevice(), surface);
@@ -118,7 +123,7 @@ auto Swapchain::create(Device& device, vk::SurfaceKHR surface,
     if (!format)
         return std::unexpected{ format.error() };
 
-    auto presentMode = queryPresentMode(device.physicalDevice(), surface);
+    auto presentMode = queryPresentMode(device.physicalDevice(), surface, preferredMode);
     if (!presentMode)
         return std::unexpected{ presentMode.error() };
 
@@ -151,7 +156,8 @@ auto Swapchain::create(Device& device, vk::SurfaceKHR surface,
         std::move(*semaphores),
         surface,
         extent,
-        toRHI(format->format)
+        toRHI(format->format),
+        *presentMode
     };
 }
 
@@ -176,28 +182,21 @@ auto Swapchain::querySwapchainExtent(Extent2D preferred,
 
 auto Swapchain::queryPresentMode(
     const vk::raii::PhysicalDevice& physicalDevice,
-    vk::SurfaceKHR surface)
-    -> std::expected<vk::PresentModeKHR, Error>
+    vk::SurfaceKHR surface,
+    PresentMode preferred)
+    -> std::expected<PresentMode, Error>
 {
-    auto presentModes = physicalDevice.getSurfacePresentModesKHR(surface);
-    if (!presentModes.has_value())
-        return makeError(toRHI(presentModes.error()));
+    const auto surfaceModes = physicalDevice.getSurfacePresentModesKHR(surface);
+    if (!surfaceModes.has_value())
+        return makeError(toRHI(surfaceModes.error()));
 
-    // Prefer mailbox
-    if (std::ranges::any_of(*presentModes,
-            [&](const auto& presentMode) {
-                return presentMode == vk::PresentModeKHR::eMailbox;
-            }))
-        return vk::PresentModeKHR::eMailbox;
-
-    // Fallback fifo
-    if (std::ranges::any_of(*presentModes,
-            [](const auto& presentMode) {
-                return presentMode == vk::PresentModeKHR::eFifo;
-            }))
-        return vk::PresentModeKHR::eFifo;
-
-    return makeError(ErrorCode::Unknown);
+    std::vector<PresentMode> available;
+    for (const auto mode : { PresentMode::Mailbox, PresentMode::Fifo, PresentMode::Immediate })
+    {
+        if (std::ranges::contains(*surfaceModes, toVulkan(mode)))
+            available.push_back(mode);
+    }
+    return detail::choosePresentMode(preferred, available);
 }
 
 auto Swapchain::querySwapchainFormat(
@@ -231,7 +230,7 @@ auto Swapchain::createSwapchain(
     const vk::raii::Device& device,
     Extent2D extent,
     vk::SurfaceFormatKHR surfaceFormat,
-    vk::PresentModeKHR presentMode,
+    PresentMode presentMode,
     const vk::SurfaceCapabilitiesKHR& surfaceCaps,
     vk::SurfaceKHR surface,
     vk::SwapchainKHR oldSwapchain,
@@ -258,7 +257,7 @@ auto Swapchain::createSwapchain(
         .pQueueFamilyIndices = shared ? queueFamilies.data() : nullptr,
         .preTransform = surfaceCaps.currentTransform,
         .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-        .presentMode = presentMode,
+        .presentMode = toVulkan(presentMode),
         .clipped = true,
         .oldSwapchain = oldSwapchain,
     };
@@ -345,13 +344,15 @@ Swapchain::Swapchain(
     std::vector<Semaphore> semaphores,
     vk::SurfaceKHR surface,
     Extent2D extent,
-    Format format) :
+    Format format,
+    PresentMode presentMode) :
     m_swapchain{ std::move(swapchain) },
     m_imageViews{ std::move(imageViews) },
     m_semaphores{ std::move(semaphores) },
     m_surface{ surface },
     m_extent{ extent },
-    m_surfaceFormat{ format }
+    m_surfaceFormat{ format },
+    m_presentMode{ presentMode }
 {
 }
 }

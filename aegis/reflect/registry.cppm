@@ -9,8 +9,8 @@ export namespace aegis::reflect
 {
 class TypeRegistry;
 
-// Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings / control;
-// every call returns the builder, so fields chain. An error (a duplicate name) does not stop the
+// Adds fields to a type that was just registered. Returned by TypeRegistry::component / script / settings / control /
+// gameState; every call returns the builder, so fields chain. An error (a duplicate name) does not stop the
 // chain: the first one is kept and reported by status(), and the offending call changes nothing. The registry keeps
 // each type's first error too, so TypeRegistry::validate reports it after the builder is gone.
 template<class T>
@@ -324,8 +324,8 @@ private:
     LastField m_lastField{ LastField::None };
 };
 
-// The set of registered components, scripts, settings and controls, found by name or by C++ type. Names are unique
-// across all categories, and a C++ type registers once. Registration is expected at startup (the
+// The set of registered components, scripts, settings, controls and game state, found by name or by C++ type. Names are
+// unique across all categories, and a C++ type registers once. Registration is expected at startup (the
 // registry is not synchronized); after that it is read-only. TypeInfo pointers stay valid until the
 // registry is destroyed.
 class TypeRegistry
@@ -357,6 +357,14 @@ public:
     [[nodiscard]] auto control(std::string_view name) -> std::expected<TypeBuilder<T>, Error>
     {
         return add<T>(name, TypeCategory::Control);
+    }
+
+    // Registers `T` as game state named `name`: data of a game kept outside its worlds. A game registers its own through
+    // scripting::registerGameState.
+    template<std::default_initializable T>
+    [[nodiscard]] auto gameState(std::string_view name) -> std::expected<TypeBuilder<T>, Error>
+    {
+        return add<T>(name, TypeCategory::GameState);
     }
 
     [[nodiscard]] auto find(std::string_view name) const -> const TypeInfo*

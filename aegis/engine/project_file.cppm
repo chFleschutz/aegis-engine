@@ -3,6 +3,7 @@ export module aegis.project_file;
 import std;
 import aegis.physics;
 import aegis.platform;
+import aegis.reflect;
 import aegis.serialize;
 
 export namespace aegis
@@ -73,6 +74,38 @@ struct ProjectFile
 ///        icon, a cook.include or a cook.exclude entry that is no path inside the content, contentPath, or a path the
 ///        cook is to take and to leave out), with its line.
 [[nodiscard]] auto parseProjectFile(std::string_view text) -> std::expected<ProjectFile, serialize::Error>;
+
+/// @brief An input action or axis of a player's bindings that was left out, and why.
+struct SkippedBindings
+{
+    std::string name;
+    std::string reason;
+    std::uint32_t line{ 0 }; // In the file; 0 for one the project lacks (layInputBindings)
+
+    auto operator==(const SkippedBindings&) const -> bool = default;
+};
+
+/// @brief Reads a project file's 'input' object, the whole of `input.json` too (writeInputBindings).
+/// @param skipped With it, an action or axis that names an input this build doesn't know is left out and added here, in
+///        the file's order; without it that is an error, as in a project file.
+/// @return serialize::ErrorCode::InvalidData for JSON of the wrong shape, with its line (parseProjectFile).
+[[nodiscard]] auto readInput(const reflect::Node& input, std::vector<SkippedBindings>* skipped = nullptr)
+    -> std::expected<platform::InputMap, serialize::Error>;
+
+/// @brief The text of an 'input' object that readInput reads back as 'bindings': the actions and axes in the order they
+///        were added, and the dead zone if it isn't the default. The same bindings give the same bytes.
+/// @return serialize::ErrorCode::InvalidValue for what no such object can hold, naming the action or axis: an input
+///         without a name (platform::inputSourceName), a gamepad axis in a pair, a scale that is 0 or not finite, or a
+///         name that is not UTF-8; and for a dead zone outside [0, 1).
+[[nodiscard]] auto writeInputBindings(const platform::InputMap& bindings) -> std::expected<std::string, serialize::Error>;
+
+/// @brief Replaces the bindings of the actions and axes of 'map' that 'bindings' has too. The dead zone stays the map's.
+/// @return Those the map has no action or axis for, which change nothing: the project dropped or renamed them.
+[[nodiscard]] auto layInputBindings(platform::InputMap& map, const platform::InputMap& bindings) -> std::vector<SkippedBindings>;
+
+/// @brief The actions and axes of 'map' whose bindings differ from those 'project' has, a map of the same names: what a
+///        player changed. Without the dead zone.
+[[nodiscard]] auto changedInputBindings(const platform::InputMap& map, const platform::InputMap& project) -> platform::InputMap;
 
 /// @brief What the cook puts into the pak though no scene reaches it: cook.include's paths, then the icon when it is set
 ///        and not already listed, so a shipped game finds its window icon.

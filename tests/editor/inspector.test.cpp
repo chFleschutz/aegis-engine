@@ -57,6 +57,12 @@ struct Patrol
     float speed{ 1.0f };
 };
 
+// A game's state, kept outside its worlds: no entity has it, so no menu offers it
+struct RunState
+{
+    float seconds{ 0.0f };
+};
+
 auto registerGame(TypeRegistry& types) -> void
 {
     REQUIRE(aegis::world::registerComponents(types).has_value());
@@ -226,6 +232,19 @@ TEST_SUITE("editor::scriptTypes")
         TypeRegistry types;
         registerGame(types);
         CHECK(names(scriptTypes(types)) == std::vector<std::string>{ "Patrol" });
+    }
+
+    TEST_CASE("game state is in none of the inspector's lists")
+    {
+        TypeRegistry types;
+        registerGame(types);
+        REQUIRE(types.gameState<RunState>("RunState").has_value());
+        World world;
+        const auto entity = world.registry().create();
+        CHECK_FALSE(contains(names(scriptTypes(types)), "RunState"));
+        CHECK_FALSE(contains(names(addableComponents(types, world.registry(), entity)), "RunState"));
+        CHECK_FALSE(contains(names(creatableComponents(types, world.registry())), "RunState"));
+        CHECK_FALSE(contains(sectionNames(types, world, entity), "RunState"));
     }
 }
 

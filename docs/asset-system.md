@@ -30,7 +30,8 @@ it breaks existing projects. Everything the cache or the pak holds is regenerate
 - **Prefab:** not a type; a scene used as a template.
 - **Instance:** the entities a scene produced in a world, below the entity holding the instance.
 - **Level:** not an engine type; the scene a game instantiates as a world's root.
-- **Save game:** a world snapshot through the same serializer; user data, not an asset.
+- **Save game:** a snapshot of a world and the game state through the same serializer; user data, not
+  an asset.
 
 Verbs: *load* a file into a `Scene`, *instantiate* a `Scene` into a `World`, *save* a world or
 subtree to a `.scene`, *snapshot* and *restore* save games. Avoid "map"; "layer" stays the
@@ -59,7 +60,7 @@ my_game/
 ├─ .aegis/                        local, never committed
 │  ├─ cache/                      import cache and index; safe to delete at any time
 │  ├─ editor/                     per-user editor state (imgui.ini, cameras; see editor.md)
-│  └─ saved/                      what development runs write: save games, logs, screenshots
+│  └─ saved/                      what development runs write: save games, player data, input.json, logs, screenshots
 ├─ build/                         CMake build trees and exports (build/export/<preset>/<Name>/)
 ├─ .gitignore                     /.aegis/  /build/  /CMakeUserPresets.json
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
@@ -73,6 +74,7 @@ my_game/
   | What           | Windows                            | Linux (default)                                                      |
   | -------------- | ---------------------------------- | -------------------------------------------------------------------- |
   | save games     | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
+  | player data    | `%APPDATA%\<game>\saves\`          | `$XDG_DATA_HOME/<game>/saves/` (`~/.local/share/<game>/saves/`)      |
   | log            | `%LOCALAPPDATA%\<game>\logs\`      | `$XDG_STATE_HOME/<game>/logs/` (`~/.local/state/<game>/logs/`)       |
   | pipeline cache | `%LOCALAPPDATA%\<game>\pipelines\` | `$XDG_CACHE_HOME/<game>/pipelines/` (`~/.cache/<game>/pipelines/`)   |
 
@@ -397,8 +399,8 @@ for renamed types and fields exist before the first file is saved.
   entity with a random ID, so its entities derive like any other. The function is pinned by a test
   with known outputs: changing it would break save games and overrides.
 - **Save games are full snapshots** of a world (entities by stable ID, components with their state
-  fields, the clock; see "Save game files"), versioned and migrated like scenes, so they survive game updates. A snapshot
-  doesn't pick up level content added by an update in places the player already saved; a missing
+  fields, the clock) with the game state (see "Save game files"), versioned and migrated like
+  scenes, so they survive game updates. A snapshot doesn't pick up level content added by an update in places the player already saved; a missing
   asset falls back to the defaults with a warning.
 
 **Scenes are prefabs.** There is no prefab type (Godot's model). An imported glTF is a scene too, so
@@ -429,9 +431,10 @@ background, stays empty, with a warning.
 {
   "type": "SaveGame",
   "id": "0000000000000000",
-  "version": 1,
-  "types": { "Ball": 1, "SceneInstance": 1, "Transform": 1 },
+  "version": 2,
+  "types": { "Ball": 1, "RunState": 1, "SceneInstance": 1, "Transform": 1 },
   "time": { "elapsedSeconds": 12.5, "frame": 750, "steps": 749, "stepRemainder": 0.004, "timeScale": 1 },
+  "gameState": { "RunState": { "level": 3, "score": 1200 } },
   "entities": [
     {
       "id": "3b0f5e2a9c1d4e77",
@@ -450,15 +453,22 @@ background, stays empty, with a warning.
 }
 ```
 
-`serialize::snapshot` captures a running world as a `SaveGame`, `writeSaveGame` and `parseSaveGame`
-turn it into this file and back, and `serialize::restore` brings it back into an empty world. Where
-save games live and how a game asks for one is the engine's (#719).
+`serialize::snapshot` captures a running world and the game state as a `SaveGame`, `writeSaveGame` and
+`parseSaveGame` turn it into this file and back, and `serialize::restore` brings it back into an empty
+world. Where save games live and how a game asks for one is the engine's (#719).
 - **Written like a scene file,** with its own type and layout version (`saveGameVersion`, upgraded
   through `saveGameMigrations`) and the same types table, so component migrations upgrade a save
   game too. The ID is zero: a save game names no asset.
 - **`time`:** the world's elapsed time, frame and fixed step counts, the time gathered towards the
   next fixed step and the time scale. A restore sets them all; unlike a scene load, the time scale
   comes back as saved.
+- **`gameState`** (since version 2): each type registered with `scripting::registerGameState`, by name,
+  with every field as a component's, state fields or not, since no scene file has the others. Player
+  data is left out: a best time must not go back with an old save game. A restore sets the fields of
+  the engine's own instances last, once the entities exist, so a restore that fails leaves the game
+  state alone. A field the file lacks gets its default; a type the file lacks stays as it is, and so
+  does all game state for a file from version 1. The game's `setupWorld` still sees the game state
+  from before the load; scripts see the loaded one from their `onCreate` on.
 - **`entities`:** every entity of the world, sorted by stable ID, as a scene file writes them but
   with their state fields. Unlike a scene file it holds the entities of scene instances, written
   whole (not as differences from their scene): each has `member`, the stable ID of its holder and
@@ -471,9 +481,70 @@ save games live and how a game asks for one is the engine's (#719).
 - **Not saved:** events and the commands scripts queued (`World::defer`); whoever snapshots picks
   the moment. Scripts get `onCreate` again after a restore, as after a scene load, so a script keeps
   in state fields what its `onCreate` must not redo.
-- **Strict like a scene file:** a type the game no longer registers fails the load; a missing asset
-  falls back with a warning. A restore into a world with entities fails (`NotEmpty`), and a failed
-  restore leaves nothing behind.
+- **Strict like a scene file:** a type or field the game no longer registers fails the load, game state
+  too, before the world is touched; a missing asset falls back with a warning. A restore into a world
+  with entities fails (`NotEmpty`), and a failed restore leaves nothing behind.
+
+## Player data files
+
+```json
+{
+  "type": "PlayerData",
+  "id": "0000000000000000",
+  "version": 1,
+  "types": { "Progress": 2 },
+  "fields": {
+    "level": 3,
+    "bestSeconds": 41.5
+  }
+}
+```
+
+What a game keeps between its runs (a best time, the player's settings, which the engine registers
+itself as `PlayerSettings`): one file per type registered with `scripting::registerPlayerData`,
+`<type>.json` beside the save games. `serialize::writePlayerData` and `readPlayerData` turn one object
+into this file and back; the engine reads the files when a run or a play in the editor starts and
+writes one when a script asks (`ScriptContext::savePlayerData`).
+- **Written like a component in a save game,** state fields included, with its own type and layout
+  version (`playerDataVersion`) and the one type in the types table. The ID is zero.
+- **Lenient, so a player keeps their file across versions of the game:** a field the file lacks keeps
+  its default, and one the type doesn't have is skipped with a warning. An older version of the type
+  goes through its migrations, and a type without a file under its name tries its earlier names. A
+  newer version of the type fails, since its fields may mean something else: raise the version only
+  when a field's meaning changes, not to add one.
+- **A file that doesn't read** gives the defaults, with a warning naming the file and line. It stays
+  until the next save replaces it.
+
+## Input bindings file
+
+```json
+{
+  "actions": {
+    "Jump": ["J", "GamepadA"]
+  },
+  "axes": {
+    "MoveY": [
+      {
+        "axis": "GamepadRightY",
+        "scale": -1
+      }
+    ]
+  }
+}
+```
+
+The inputs the player gave the project's actions and axes: `input.json` beside the save games, in the format of the
+project file's `input` object (`writeInputBindings`, `readInput` in `aegis.project_file`). No player data can be named
+`input`.
+- **Only what differs from the project's,** each action or axis with its whole list, so a change to the others in the
+  project file reaches the player. When nothing differs any more, or a script resets the bindings, the file is removed.
+- **Lenient by entry:** an action or axis the project no longer has, or one that names an input this build doesn't know,
+  is skipped with a warning and keeps the project's inputs; the next change writes the file without it. A file that
+  doesn't read otherwise is ignored with a warning, and stays until the next change or reset. Its
+  dead zone, if someone writes one, is ignored: that stays the project's.
+- **The runtime's alone:** it is read at the start and written at the safe point after a script changes a binding
+  (`ScriptContext::setActionBindings`, `setAxisBindings`, `resetInputBindings`), but not in the editor (`editor.md`,
+  "Worlds and play-in-editor").
 
 ## Values
 
@@ -714,9 +785,9 @@ slot; a **request** returns at once and the asset is **published** into its slot
     load's upload waits for start on the workers past the limit. `waitForAssets()` runs `update()` until no request
     is in flight, queued ones included. `Engine::loadScene` returns once the entities exist (#597), so a window draws
     while the assets arrive; a headless run (the launcher's, `aegis-test`) waits for its startup scene in
-    `Engine::start` (`AppDesc::waitForStartupAssets`), and the editor's open action after loading, through
-    `Engine::waitForAssets()`, which also does the safe point's work (the static sets, the pending instances'
-    entities), so its frames and screenshots see every asset and entity.
+    `Engine::start` (`AppDesc::waitForStartupAssets`) and for each scene a script changes to, and the editor's open
+    action after loading, through `Engine::waitForAssets()`, which also does the safe point's work (the static sets,
+    the pending instances' entities), so its frames and screenshots see every asset and entity.
   - *What stays synchronous:* scene files, material templates (engine content), UI documents and themes (parsing them
     is cheap; a theme requests its fonts, which render their glyphs on a worker), a game's type whose loader has no
     `prepare`, and a model file opened as a level's root scene (it has no holder to wait under). Uploads run on the

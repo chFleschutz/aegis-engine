@@ -51,6 +51,7 @@ auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Rendere
         auto created = desc.device.createSwapchain(rhi::Swapchain::Desc{
             .context = desc.context,
             .preferredExtent = rhi::Extent2D{ desc.window->extent() },
+            .presentMode = desc.presentMode,
         });
         if (!created)
             return makeError(ErrorCode::RHIInitializationFailed, "Failed to create the swapchain", created.error());
@@ -77,6 +78,7 @@ auto Renderer::create(const Desc& desc) -> std::expected<std::unique_ptr<Rendere
         std::move(swapchain),
         extent,
         format,
+        desc.presentMode,
         std::move(*commandPool),
         std::move(*frameContext)) };
 
@@ -94,6 +96,7 @@ Renderer::Renderer(rhi::Context& context,
     std::optional<rhi::Swapchain>&& swapchain,
     rhi::Extent2D extent,
     rhi::Format targetFormat,
+    rhi::PresentMode presentMode,
     rhi::CommandPool&& commandPool,
     std::vector<FrameContext>&& frameContext) :
     m_context{ context },
@@ -101,6 +104,7 @@ Renderer::Renderer(rhi::Context& context,
     m_swapchain{ std::move(swapchain) },
     m_extent{ extent },
     m_targetFormat{ targetFormat },
+    m_presentMode{ presentMode },
     m_commandPool{ std::move(commandPool) },
     m_frameContext{ std::move(frameContext) }
 {
@@ -111,6 +115,14 @@ Renderer::~Renderer()
     m_device.waitIdle();
     for (const auto& target : m_offscreenTargets)
         rhi::freeTexture(m_device, target);
+}
+
+auto Renderer::setPresentMode(rhi::PresentMode mode) noexcept -> void
+{
+    if (!m_swapchain || mode == m_presentMode)
+        return;
+    m_presentMode = mode;
+    m_needsResize = true;
 }
 
 auto Renderer::offscreenTarget(std::uint32_t frameIndex) const -> const rhi::Texture&
@@ -183,6 +195,7 @@ auto Renderer::resize(rhi::Extent2D newSize) -> std::expected<void, Error>
         auto swapchain = m_device.createSwapchain(rhi::Swapchain::RecreateDesc{
             .preferredExtent = newSize,
             .oldSwapchain = *m_swapchain,
+            .presentMode = m_presentMode,
         });
 
         if (!swapchain)

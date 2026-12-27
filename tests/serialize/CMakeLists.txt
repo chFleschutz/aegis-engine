@@ -7,6 +7,7 @@ aegis_add_test(
         material_template.test.cpp
         migration.test.cpp
         model.test.cpp
+        player_data.test.cpp
         save_game.test.cpp
         scene.test.cpp
         scene_instance.test.cpp

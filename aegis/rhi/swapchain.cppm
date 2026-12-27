@@ -23,6 +23,9 @@ export namespace aegis::rhi::detail
 /// @param maxImageCount Zero means the surface imposes no upper bound.
 [[nodiscard]] auto chooseImageCount(std::uint32_t preferred, std::uint32_t minImageCount,
     std::uint32_t maxImageCount) -> std::uint32_t;
+
+/// @brief The preferred present mode where the surface has it ('available'), otherwise Fifo, which every surface has.
+[[nodiscard]] auto choosePresentMode(PresentMode preferred, std::span<const PresentMode> available) -> PresentMode;
 }
 
 export namespace aegis::rhi
@@ -36,12 +39,15 @@ public:
     {
         const Context& context;
         Extent2D preferredExtent;
+        /// @brief The mode asked for; a surface without it gets Fifo (Swapchain::presentMode gives the one in use).
+        PresentMode presentMode{ PresentMode::Mailbox };
     };
 
     struct RecreateDesc
     {
         Extent2D preferredExtent;
         const Swapchain& oldSwapchain;
+        PresentMode presentMode{ PresentMode::Mailbox }; // As in Desc: not taken over from 'oldSwapchain'
     };
 
     struct AcquiredImage
@@ -64,6 +70,8 @@ public:
     [[nodiscard]] auto surface() const -> vk::SurfaceKHR { return m_surface; }
     [[nodiscard]] auto surfaceFormat() const -> Format { return m_surfaceFormat; }
     [[nodiscard]] auto extent() const -> Extent2D { return m_extent; }
+    /// @brief The mode in use: the one asked for or, where the surface lacks it, Fifo.
+    [[nodiscard]] auto presentMode() const -> PresentMode { return m_presentMode; }
     [[nodiscard]] auto currentImageIndex() const -> std::uint32_t { return m_currentImage; }
     [[nodiscard]] auto imageViews() const -> const std::vector<ImageViewHandle>& { return m_imageViews; }
 
@@ -87,7 +95,7 @@ private:
         -> std::expected<Swapchain, Error>;
 
     [[nodiscard]] static auto create(Device& device, vk::SurfaceKHR surface,
-        Extent2D preferredExtent, vk::SwapchainKHR oldSwapchain)
+        Extent2D preferredExtent, PresentMode preferredMode, vk::SwapchainKHR oldSwapchain)
         -> std::expected<Swapchain, Error>;
 
     [[nodiscard]] static auto querySurfaceCapabilities(
@@ -102,8 +110,9 @@ private:
 
     [[nodiscard]] static auto queryPresentMode(
         const vk::raii::PhysicalDevice& physicalDevice,
-        vk::SurfaceKHR surface)
-        -> std::expected<vk::PresentModeKHR, Error>;
+        vk::SurfaceKHR surface,
+        PresentMode preferred)
+        -> std::expected<PresentMode, Error>;
 
     [[nodiscard]] static auto querySwapchainFormat(
         const vk::raii::PhysicalDevice& physicalDevice,
@@ -114,7 +123,7 @@ private:
         const vk::raii::Device& device,
         Extent2D extent,
         vk::SurfaceFormatKHR surfaceFormat,
-        vk::PresentModeKHR presentMode,
+        PresentMode presentMode,
         const vk::SurfaceCapabilitiesKHR& surfaceCaps,
         vk::SurfaceKHR surface,
         vk::SwapchainKHR oldSwapchain,
@@ -145,7 +154,8 @@ private:
         std::vector<Semaphore> semaphores,
         vk::SurfaceKHR surface,
         Extent2D extent,
-        Format format);
+        Format format,
+        PresentMode presentMode);
 
     vk::raii::SwapchainKHR m_swapchain;
     std::vector<ImageViewHandle> m_imageViews;
@@ -153,6 +163,7 @@ private:
     vk::SurfaceKHR m_surface;
     Extent2D m_extent;
     Format m_surfaceFormat;
+    PresentMode m_presentMode;
     std::uint32_t m_currentImage{ 0 };
     bool m_needsRecreation{ false };
 };

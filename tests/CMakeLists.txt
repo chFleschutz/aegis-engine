@@ -484,6 +484,16 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS long
     )
 
+    # A game's flow (#1052), asked for as its scripts ask: a scene change, a restart from the scene's file, scenes that
+    # are refused or don't load, a created world's own scene change, and a quit that ends the run. Player data (#1054):
+    # saved when asked, read by the next play and by a second engine, and the defaults behind a file that doesn't read.
+    # The player's settings (#1058): saved and read the same way, and applying them headless changes only the buses'
+    # volumes (#1083), which a run without EngineStart::playerSettings, as the editor's, leaves alone. The inputs a script
+    # binds (#1059): kept in their file, read by the next run with the player's settings only, and removed by a reset.
+    # Then the Examples game's menu and level (#1060) by clicks and keys: the goal, a restart, the best time in the next
+    # engine, the settings, a rebinding and Quit.
+    aegis_add_device_test(aegis-test-flow ARGS --headless --flow LABELS long)
+
     # The movement scene's course (#1050) from recorded input, 12.5 s of simulation at frame times of 1/30, 1/60 and
     # 1/144 s: the player jumps twice over the gap, runs along the wall over the pit, slides under the beam, is launched
     # onto the upper platform and ends on the finish platform, every checkpoint passed in order, at about the same place in

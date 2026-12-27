@@ -92,7 +92,94 @@ auto readAxisBinding(const Node& node, std::string_view axis) -> Result<platform
     return platform::AxisBinding{ .source = platform::AxisPair{ *negativeSource, *positiveSource }, .scale = scale };
 }
 
-auto readInput(const Node& input) -> Result<platform::InputMap>
+// The keys of an axis binding whose value names an input
+constexpr std::array<std::string_view, 3> axisInputKeys{ "negative", "positive", "axis" };
+
+// The first input that 'node', an action's or axis's value, names and this build doesn't know; null for none. It looks
+// only where an input's name belongs, so a string elsewhere stays the wrong shape: at the items of an action's array, or
+// with 'keys' at these members of an axis's.
+auto findUnknownInput(const Node& node, std::span<const std::string_view> keys) -> const Node*
+{
+    const auto isUnknown = [](const Node* input) { return input && input->kind == Node::Kind::String && !platform::parseInputSource(input->text); };
+    if (node.kind != Node::Kind::Array)
+        return nullptr;
+    for (const auto& item : node.items)
+    {
+        if (keys.empty() && isUnknown(&item))
+            return &item;
+        for (const auto key : keys)
+        {
+            if (const auto* input = item.find(key); isUnknown(input))
+                return input;
+        }
+    }
+    return nullptr;
+}
+
+// Whether 'node', an action or axis, names an input this build doesn't know, and so goes to 'skipped' if there is one
+auto skipUnknown(const Node& node, std::span<const std::string_view> keys, std::vector<SkippedBindings>* skipped) -> bool
+{
+    const auto* unknown = skipped ? findUnknownInput(node, keys) : nullptr;
+    if (!unknown)
+        return false;
+    skipped->push_back({ .name = node.key, .reason = std::format("unknown input '{}'", unknown->text), .line = unknown->line });
+    return true;
+}
+
+// The error of writeInputBindings for a binding that readInput would refuse
+auto unwritable(std::string_view what, std::string_view why) -> std::unexpected<serialize::Error>
+{
+    return makeError(ErrorCode::InvalidValue, std::format("{}: {}", what, why));
+}
+
+auto writeSource(const platform::InputSource& source, std::string_view what) -> Result<Node>
+{
+    const auto name = platform::inputSourceName(source);
+    if (name.empty())
+        return unwritable(what, "an input without a name");
+    return Node::makeString(std::string{ name });
+}
+
+auto writeAxisBinding(const platform::AxisBinding& binding, std::string_view what) -> Result<Node>
+{
+    if (!std::isfinite(binding.scale) || binding.scale == 0.0f)
+        return unwritable(what, std::format("the scale {}, which must be a finite number other than 0", binding.scale));
+
+    auto node = Node::makeObject();
+    if (const auto* gamepadAxis = std::get_if<platform::GamepadAxis>(&binding.source))
+    {
+        auto source = writeSource(*gamepadAxis, what);
+        if (!source)
+            return source;
+        node.add("axis", std::move(*source));
+    }
+    else
+    {
+        const auto& pair = std::get<platform::AxisPair>(binding.source);
+        for (const auto& [side, input] : { std::pair{ "negative", pair.negative }, std::pair{ "positive", pair.positive } })
+        {
+            if (std::holds_alternative<platform::GamepadAxis>(input))
+                return unwritable(what, "a gamepad axis in a pair");
+            auto source = writeSource(input, what);
+            if (!source)
+                return source;
+            node.add(side, std::move(*source));
+        }
+    }
+    if (binding.scale != 1.0f)
+        node.add("scale", Node::makeNumber(std::format("{}", binding.scale))); // The shortest text that reads back the same
+    return node;
+}
+
+auto readString(const Node& node, std::string_view what) -> Result<std::string>
+{
+    if (auto kind = expectKind(node, Node::Kind::String, what); !kind)
+        return std::unexpected{ std::move(kind.error()) };
+    return node.text;
+}
+}
+
+auto readInput(const Node& input, std::vector<SkippedBindings>* skipped) -> std::expected<platform::InputMap, serialize::Error>
 {
     if (auto kind = expectKind(input, Node::Kind::Object, "'input'"); !kind)
         return std::unexpected{ std::move(kind.error()) };
@@ -106,6 +193,8 @@ auto readInput(const Node& input) -> Result<platform::InputMap>
             return std::unexpected{ std::move(kind.error()) };
         for (const auto& action : actions->items)
         {
+            if (skipUnknown(action, {}, skipped))
+                continue;
             const auto what = std::format("the action '{}'", action.key);
             if (auto kind = expectKind(action, Node::Kind::Array, what); !kind)
                 return std::unexpected{ std::move(kind.error()) };
@@ -127,6 +216,8 @@ auto readInput(const Node& input) -> Result<platform::InputMap>
             return std::unexpected{ std::move(kind.error()) };
         for (const auto& axis : axes->items)
         {
+            if (skipUnknown(axis, axisInputKeys, skipped))
+                continue;
             if (auto kind = expectKind(axis, Node::Kind::Array, std::format("the axis '{}'", axis.key)); !kind)
                 return std::unexpected{ std::move(kind.error()) };
             std::vector<platform::AxisBinding> bindings;
@@ -151,13 +242,83 @@ auto readInput(const Node& input) -> Result<platform::InputMap>
     return map;
 }
 
-auto readString(const Node& node, std::string_view what) -> Result<std::string>
+auto writeInputBindings(const platform::InputMap& bindings) -> std::expected<std::string, serialize::Error>
 {
-    if (auto kind = expectKind(node, Node::Kind::String, what); !kind)
-        return std::unexpected{ std::move(kind.error()) };
-    return node.text;
+    auto input = Node::makeObject();
+    if (const auto names = bindings.actionNames(); !names.empty())
+    {
+        auto& actions = input.add("actions", Node::makeObject());
+        for (const auto& name : names)
+        {
+            auto& action = actions.add(name, Node::makeArray());
+            for (const auto& source : *bindings.action(name))
+            {
+                auto node = writeSource(source, std::format("the action '{}'", name));
+                if (!node)
+                    return std::unexpected{ std::move(node.error()) };
+                action.push(std::move(*node));
+            }
+        }
+    }
+    if (const auto names = bindings.axisNames(); !names.empty())
+    {
+        auto& axes = input.add("axes", Node::makeObject());
+        for (const auto& name : names)
+        {
+            auto& axis = axes.add(name, Node::makeArray());
+            for (const auto& binding : *bindings.axis(name))
+            {
+                auto node = writeAxisBinding(binding, std::format("a binding of the axis '{}'", name));
+                if (!node)
+                    return std::unexpected{ std::move(node.error()) };
+                axis.push(std::move(*node));
+            }
+        }
+    }
+    const float deadZone = bindings.deadZone();
+    if (!(deadZone >= 0.0f && deadZone < 1.0f))
+        return unwritable("the dead zone", std::format("{} is not from 0 up to 1", deadZone));
+    if (deadZone != platform::InputMap::DEFAULT_DEAD_ZONE)
+        input.add("deadZone", Node::makeNumber(std::format("{}", deadZone)));
+    return serialize::writeJson(input);
 }
 
+auto layInputBindings(platform::InputMap& map, const platform::InputMap& bindings) -> std::vector<SkippedBindings>
+{
+    std::vector<SkippedBindings> skipped;
+    for (const auto& name : bindings.actionNames())
+    {
+        if (!map.setAction(name, *bindings.action(name)))
+            skipped.push_back({ .name = name, .reason = "the project has no action of this name" });
+    }
+    for (const auto& name : bindings.axisNames())
+    {
+        if (!map.setAxis(name, *bindings.axis(name)))
+            skipped.push_back({ .name = name, .reason = "the project has no axis of this name" });
+    }
+    return skipped;
+}
+
+auto changedInputBindings(const platform::InputMap& map, const platform::InputMap& project) -> platform::InputMap
+{
+    platform::InputMap changed;
+    for (const auto& name : map.actionNames())
+    {
+        const auto* own = project.action(name);
+        if (const auto& sources = *map.action(name); !own || *own != sources)
+            changed.addAction(name, sources);
+    }
+    for (const auto& name : map.axisNames())
+    {
+        const auto* own = project.axis(name);
+        if (const auto& bindings = *map.axis(name); !own || *own != bindings)
+            changed.addAxis(name, bindings);
+    }
+    return changed;
+}
+
+namespace
+{
 auto readLayerName(const Node& node, std::string_view what) -> Result<std::string_view>
 {
     if (auto kind = expectKind(node, Node::Kind::String, what); !kind)

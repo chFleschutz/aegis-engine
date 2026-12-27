@@ -12,7 +12,7 @@ auto FrameTimer::open(const std::filesystem::path& path) -> std::expected<std::u
     if (!timer->file)
         return std::unexpected{ makeError(EngineErrorCode::InvalidArguments, std::format("--frame-times: can't create '{}'", path.string())) };
     timer->rows.reserve(ROWS_SIZE);
-    timer->rows = "frame,interval_us,events_us,shell_us,assets_us,worlds_us,flush_us,prepare_us,render_us,wait_us,upload_bytes,job_us,loading\n";
+    timer->rows = "frame,interval_us,events_us,shell_us,assets_us,worlds_us,flush_us,prepare_us,render_us,limit_us,wait_us,upload_bytes,job_us,loading\n";
     return timer;
 }
 
@@ -51,10 +51,10 @@ auto FrameTimer::write(Clock::time_point end) -> void
     const auto at = [this](Mark mark) { return marks[std::to_underlying(mark)]; };
     const auto waitUs = static_cast<std::int64_t>(current.waitMs * 1000.0);
     const auto jobUs = std::chrono::duration_cast<std::chrono::microseconds>(current.jobTime - previous.jobTime).count();
-    std::format_to(std::back_inserter(rows), "{},{},{},{},{},{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end),
+    std::format_to(std::back_inserter(rows), "{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n", frame, us(at(Mark::Begin), end),
         us(at(Mark::Begin), at(Mark::Events)), us(at(Mark::Events), at(Mark::Shell)), us(at(Mark::Shell), at(Mark::Assets)),
         us(at(Mark::Assets), at(Mark::Worlds)), us(at(Mark::Worlds), at(Mark::Flush)), us(at(Mark::Flush), at(Mark::Prepare)),
-        us(at(Mark::Prepare), end), waitUs, current.uploadBytes - previous.uploadBytes, jobUs, current.loading);
+        us(at(Mark::Prepare), at(Mark::Render)), us(at(Mark::Render), end), waitUs, current.uploadBytes - previous.uploadBytes, jobUs, current.loading);
     // The file is written once the rows fill the reserved memory: every few thousand frames, never a flush
     if (rows.size() + MAX_ROW_SIZE > ROWS_SIZE)
     {

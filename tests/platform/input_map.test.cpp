@@ -104,6 +104,53 @@ TEST_SUITE("platform::InputMap")
         CHECK(map.action("Fire") == nullptr);
         CHECK_FALSE(map.empty());
     }
+
+    TEST_CASE("lists its action and axis names in the order they were added")
+    {
+        InputMap map;
+        CHECK(map.actionNames().empty());
+        CHECK(map.axisNames().empty());
+        for (const auto name : { "Sprint", "Jump", "Crouch" })
+            REQUIRE(map.addAction(name, {}));
+        REQUIRE(map.addAxis("MoveY", {}));
+        REQUIRE(map.addAxis("MoveX", {}));
+        CHECK_FALSE(map.addAction("Jump", {}));
+        CHECK(std::ranges::equal(map.actionNames(), std::vector<std::string>{ "Sprint", "Jump", "Crouch" }));
+        CHECK(std::ranges::equal(map.axisNames(), std::vector<std::string>{ "MoveY", "MoveX" }));
+    }
+
+    TEST_CASE("setAction replaces an action's whole list of inputs and refuses an unknown name")
+    {
+        InputMap map;
+        REQUIRE(map.addAction("Jump", { Key::Space, GamepadButton::A }));
+        REQUIRE(map.addAxis("MoveX", {}));
+        CHECK(map.setAction("Jump", { Key::J }));
+        CHECK(*map.action("Jump") == std::vector<InputSource>{ Key::J });
+        CHECK(map.setAction("Jump", {}));
+        CHECK(map.action("Jump")->empty());
+
+        CHECK_FALSE(map.setAction("Fire", { Key::F }));
+        CHECK_FALSE(map.setAction("MoveX", { Key::F }));
+        CHECK(map.action("Fire") == nullptr);
+        CHECK(map.action("MoveX") == nullptr);
+        CHECK(map.actionNames().size() == 1);
+    }
+
+    TEST_CASE("setAxis replaces an axis's bindings with their scales and refuses an unknown name")
+    {
+        InputMap map;
+        REQUIRE(map.addAxis("MoveY", { { .source = AxisPair{ Key::S, Key::W } } }));
+        REQUIRE(map.addAction("Jump", {}));
+        const std::vector<AxisBinding> bindings{ { .source = AxisPair{ Key::Down, Key::Up }, .scale = 0.5f }, { .source = GamepadAxis::LeftY, .scale = -1.0f } };
+        CHECK(map.setAxis("MoveY", bindings));
+        CHECK(*map.axis("MoveY") == bindings);
+
+        CHECK_FALSE(map.setAxis("MoveX", bindings));
+        CHECK_FALSE(map.setAxis("Jump", bindings));
+        CHECK(map.axis("MoveX") == nullptr);
+        CHECK(map.axis("Jump") == nullptr);
+        CHECK(map.axisNames().size() == 1);
+    }
 }
 
 TEST_SUITE("platform::InputState actions")
@@ -252,6 +299,35 @@ TEST_SUITE("platform::InputState actions")
         CHECK_FALSE(state.action("Jump").pressed());
     }
 
+    TEST_CASE("a rebound action follows its new key and no longer its old one")
+    {
+        auto state = makeState();
+        auto map = state.map();
+        REQUIRE(map.setAction("Jump", { Key::J }));
+        state.setMap(std::move(map));
+        state.beginFrame();
+        state.apply(press(Key::Space));
+        CHECK_FALSE(state.action("Jump").down());
+        CHECK_FALSE(state.action("Jump").pressed());
+
+        state.apply(press(Key::J));
+        CHECK(state.action("Jump").down());
+        CHECK(state.action("Jump").pressed());
+    }
+
+    TEST_CASE("an action rebound to a key that is already held is down without a press")
+    {
+        auto state = makeState();
+        state.beginFrame();
+        state.apply(press(Key::J)); // The menu asks for a key and gets this one
+        auto map = state.map();
+        REQUIRE(map.setAction("Jump", { Key::J }));
+        state.beginFrame();
+        state.setMap(std::move(map));
+        CHECK(state.action("Jump").down());
+        CHECK_FALSE(state.action("Jump").pressed());
+    }
+
     TEST_CASE("an unknown action is never down and warns once")
     {
         LogCapture capture;
@@ -269,6 +345,23 @@ TEST_SUITE("platform::InputState actions")
 
 TEST_SUITE("platform::InputState axes")
 {
+    TEST_CASE("a rebound axis reads its new bindings with their scale")
+    {
+        auto state = makeState();
+        auto map = state.map();
+        REQUIRE(map.setAxis("MoveX", { { .source = AxisPair{ Key::J, Key::L } }, { .source = GamepadAxis::RightX, .scale = -1.0f } }));
+        state.setMap(std::move(map));
+        state.beginFrame();
+        state.apply(press(Key::D));
+        state.apply(pad({}, { { GamepadAxis::LeftX, 1.0f } }));
+        CHECK(state.axis("MoveX") == 0.0f);
+        state.apply(pad({}, { { GamepadAxis::RightX, 1.0f } }));
+        CHECK(state.axis("MoveX") == doctest::Approx(-1.0f));
+        state.apply(pad({}));
+        state.apply(press(Key::L));
+        CHECK(state.axis("MoveX") == 1.0f);
+    }
+
     TEST_CASE("a key pair gives -1, 0 or 1")
     {
         auto state = makeState();
