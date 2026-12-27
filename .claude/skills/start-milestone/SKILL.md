@@ -41,8 +41,8 @@ after every change:
 
 **Real GPU:** <the final session's full ctest: passed | not run, why>
 
-**Try it** (checking the result by hand, from the final session)
-- #<n>: <command>; <what to do, and what you should see>
+**Try it**
+- #<n>: `<command>`: <what to do, and what to see or hear>
 ```
 
 `Closes #<n>` lines are left out: each issue is closed when it merges into the milestone branch.
@@ -166,10 +166,9 @@ When every issue is merged: sync main as in 2b, then start one last session (sam
 `use_worktree: false`, so it works in your worktree, already on the milestone branch: run
 `tools/session-start.sh` (submodules and configure), build, run the full `ctest -LE flaky` with
 device tests, write the result into the ledger's **Real GPU** line, write the ledger's **Try it**
-list, and report. **Try it** has one entry per merged issue: for a
-change a player or editor user sees, the commands to build and run it from a checkout of
-`milestone/<slug>` (target, executable, `--scene`) and what to do and look for; for an internal
-change, the test, reference image or doc that shows it. Then `gh pr ready <pr>` (the full CI with
+list, and report. **Try it** is copied from the merged PRs' **Try it** sections in merge order, each
+entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`;
+the session adds only what the issues' work shows together. Then `gh pr ready <pr>` (the full CI with
 the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
 passed` while the new jobs are pending, so wait on the list instead, in the foreground (the chain):
 `timeout 540 bash -c 'until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q
