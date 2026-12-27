@@ -291,6 +291,11 @@ using StoredComponents = std::vector<std::pair<const reflect::TypeInfo*, const w
 // The header's "types" of `root` (a file of the kind `what`): every type registered, each listed once.
 [[nodiscard]] auto readTypeTable(const reflect::Node& root, const reflect::TypeRegistry& types, std::string_view what) -> std::expected<TypeVersions, Error>;
 
+// The type of the category `category` that the key of `entry` names (a component's, a script's), with the version the
+// header gives it. Fails for a type not registered, of another category or missing from the header.
+[[nodiscard]] auto resolveType(const reflect::TypeRegistry& types, const TypeVersions& versions, const reflect::Node& entry, reflect::TypeCategory category)
+    -> std::expected<std::pair<const reflect::TypeInfo*, std::uint32_t>, Error>;
+
 // An entity of a scene file, checked against the registry. `extraKeys` are the keys its caller reads itself (a save game's
 // "member"); state fields are accepted only `withState` (readComponent).
 [[nodiscard]] auto readEntity(const reflect::Node& node, const reflect::TypeRegistry& types, const TypeVersions& versions,

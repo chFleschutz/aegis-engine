@@ -30,7 +30,8 @@ it breaks existing projects. Everything the cache or the pak holds is regenerate
 - **Prefab:** not a type; a scene used as a template.
 - **Instance:** the entities a scene produced in a world, below the entity holding the instance.
 - **Level:** not an engine type; the scene a game instantiates as a world's root.
-- **Save game:** a world snapshot through the same serializer; user data, not an asset.
+- **Save game:** a snapshot of a world and the game state through the same serializer; user data, not
+  an asset.
 
 Verbs: *load* a file into a `Scene`, *instantiate* a `Scene` into a `World`, *save* a world or
 subtree to a `.scene`, *snapshot* and *restore* save games. Avoid "map"; "layer" stays the
@@ -398,8 +399,8 @@ for renamed types and fields exist before the first file is saved.
   entity with a random ID, so its entities derive like any other. The function is pinned by a test
   with known outputs: changing it would break save games and overrides.
 - **Save games are full snapshots** of a world (entities by stable ID, components with their state
-  fields, the clock; see "Save game files"), versioned and migrated like scenes, so they survive game updates. A snapshot
-  doesn't pick up level content added by an update in places the player already saved; a missing
+  fields, the clock) with the game state (see "Save game files"), versioned and migrated like
+  scenes, so they survive game updates. A snapshot doesn't pick up level content added by an update in places the player already saved; a missing
   asset falls back to the defaults with a warning.
 
 **Scenes are prefabs.** There is no prefab type (Godot's model). An imported glTF is a scene too, so
@@ -430,9 +431,10 @@ background, stays empty, with a warning.
 {
   "type": "SaveGame",
   "id": "0000000000000000",
-  "version": 1,
-  "types": { "Ball": 1, "SceneInstance": 1, "Transform": 1 },
+  "version": 2,
+  "types": { "Ball": 1, "RunState": 1, "SceneInstance": 1, "Transform": 1 },
   "time": { "elapsedSeconds": 12.5, "frame": 750, "steps": 749, "stepRemainder": 0.004, "timeScale": 1 },
+  "gameState": { "RunState": { "level": 3, "score": 1200 } },
   "entities": [
     {
       "id": "3b0f5e2a9c1d4e77",
@@ -451,15 +453,22 @@ background, stays empty, with a warning.
 }
 ```
 
-`serialize::snapshot` captures a running world as a `SaveGame`, `writeSaveGame` and `parseSaveGame`
-turn it into this file and back, and `serialize::restore` brings it back into an empty world. Where
-save games live and how a game asks for one is the engine's (#719).
+`serialize::snapshot` captures a running world and the game state as a `SaveGame`, `writeSaveGame` and
+`parseSaveGame` turn it into this file and back, and `serialize::restore` brings it back into an empty
+world. Where save games live and how a game asks for one is the engine's (#719).
 - **Written like a scene file,** with its own type and layout version (`saveGameVersion`, upgraded
   through `saveGameMigrations`) and the same types table, so component migrations upgrade a save
   game too. The ID is zero: a save game names no asset.
 - **`time`:** the world's elapsed time, frame and fixed step counts, the time gathered towards the
   next fixed step and the time scale. A restore sets them all; unlike a scene load, the time scale
   comes back as saved.
+- **`gameState`** (since version 2): each type registered with `scripting::registerGameState`, by name,
+  with every field as a component's, state fields or not, since no scene file has the others. Player
+  data is left out: a best time must not go back with an old save game. A restore sets the fields of
+  the engine's own instances last, once the entities exist, so a restore that fails leaves the game
+  state alone. A field the file lacks gets its default; a type the file lacks stays as it is, and so
+  does all game state for a file from version 1. The game's `setupWorld` still sees the game state
+  from before the load; scripts see the loaded one from their `onCreate` on.
 - **`entities`:** every entity of the world, sorted by stable ID, as a scene file writes them but
   with their state fields. Unlike a scene file it holds the entities of scene instances, written
   whole (not as differences from their scene): each has `member`, the stable ID of its holder and
@@ -472,9 +481,9 @@ save games live and how a game asks for one is the engine's (#719).
 - **Not saved:** events and the commands scripts queued (`World::defer`); whoever snapshots picks
   the moment. Scripts get `onCreate` again after a restore, as after a scene load, so a script keeps
   in state fields what its `onCreate` must not redo.
-- **Strict like a scene file:** a type the game no longer registers fails the load; a missing asset
-  falls back with a warning. A restore into a world with entities fails (`NotEmpty`), and a failed
-  restore leaves nothing behind.
+- **Strict like a scene file:** a type or field the game no longer registers fails the load, game state
+  too, before the world is touched; a missing asset falls back with a warning. A restore into a world
+  with entities fails (`NotEmpty`), and a failed restore leaves nothing behind.
 
 ## Player data files
 

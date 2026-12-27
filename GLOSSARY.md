@@ -553,7 +553,7 @@ Turning a scene instance's entities into plain entities of the scene that holds 
 _Avoid_: break prefab, make local
 
 **Save game**:
-A file that holds a whole running world: every entity by stable ID with its state fields, the entities of scene instances included, and the world's time. User data, not an asset. *Snapshot* captures one from a world; *restore* brings it back into an empty world.
+A file that holds a whole running world: every entity by stable ID with its state fields, the entities of scene instances included, the world's time, and the game state, but never player data. User data, not an asset. *Snapshot* captures one from a world; *restore* brings it back into an empty world.
 _Avoid_: savestate, save file, checkpoint
 
 **Save slot**:

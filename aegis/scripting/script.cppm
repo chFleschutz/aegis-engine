@@ -101,9 +101,9 @@ public:
     /// @note Does nothing, with a warning, in a registry without a World.
     auto destroy(world::Entity entity) const -> void;
 
-    /// @brief Saves the world to the save slot 'slot' (checkSlotName) at the start of the next update, after the
-    ///        changes queued before it (spawn, destroy): a deferred command, through the SaveGames in the registry's
-    ///        context. The world then gets a SaveGameFinished, read in the update after.
+    /// @brief Saves the world and the game state to the save slot 'slot' (checkSlotName) at the start of the next update,
+    ///        after the changes queued before it (spawn, destroy): a deferred command, through the SaveGames in the
+    ///        registry's context. The world then gets a SaveGameFinished, read in the update after.
     /// @note A load asked for in the same update (loadGame) runs first, at the frame's safe point, and its reset throws
     ///       the queued save away: the save is answered with SaveGameFinished { ok = false, message = "dropped by a
     ///       load" } in the restored world. A bad slot name, or a world that cannot save (no World or no SaveGames in
@@ -111,9 +111,10 @@ public:
     auto saveGame(std::string_view slot) const -> void;
 
     /// @brief Replaces the world with the save game in the save slot 'slot' (checkSlotName) at the frame's next safe
-    ///        point, never during an update: every entity and script goes, this one included. The world then gets a
-    ///        SaveGameFinished, after a load in the restored world. A missing or damaged save game leaves the world as
-    ///        it is, with a SaveGameFinished that failed.
+    ///        point, never during an update: every entity and script goes, this one included. Game state (gameState)
+    ///        gets its saved values back, player data stays as it is. The world then gets a SaveGameFinished, after a
+    ///        load in the restored world. A missing or damaged save game leaves the world and the game state as they
+    ///        are, with a SaveGameFinished that failed.
     /// @note A later loadGame for the same world before the safe point replaces this one. A bad slot name, or a world
     ///       that cannot load (no World or no SaveGames in the registry's context), is answered with a
     ///       SaveGameFinished that failed in the next update.
@@ -150,8 +151,8 @@ public:
     auto quit() const -> void;
 
     /// @brief The game's one instance of T (registerGameState), which every world shares and a scene change leaves alone:
-    ///        read and write it directly. T must be registered as game state, and the world needs a GameState in its
-    ///        registry's context (the engine's worlds have it).
+    ///        read and write it directly. A save game keeps its registered fields. T must be registered as game
+    ///        state, and the world needs a GameState in its registry's context (the engine's worlds have it).
     /// @note Ask for it again where it is used instead of keeping the reference: GameState::reset replaces the instance.
     template<typename T>
     [[nodiscard]] auto gameState() const -> T&
