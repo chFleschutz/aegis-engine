@@ -59,7 +59,6 @@ Needs the owner:
     (`aegis-test --frames 600`, `tools/capture-window.ps1`) belongs here and gives the issue
     `needs-gpu`.
   - **Needs the owner** holds what takes a hand on a device, an ear, or a judgement of how it feels.
-    It gives no `needs-gpu`: the session doesn't run it.
 
   A check with both parts becomes a line in each list. Each line reads on its own: the whole command,
   the setup it needs (a file to write first, a gamepad), and what passes. Drop a list with nothing in
@@ -85,7 +84,7 @@ The full body is written before work on it starts.
 - `size/S`, `size/M` or `size/L`, as the labels define them (`gh label list --search size`);
 - `area/*` when the issue sits in one area, from `gh label list`; two issues of one area don't run in
   parallel;
-- `needs-gpu` when the verification needs a real GPU (the reference images, a windowed run or Windows
+- `needs-gpu` when a check the session runs needs a real GPU (the reference images, a windowed run or Windows
   input, which CI's lavapipe job doesn't cover and cloud sessions can't run);
 - `needs-design` for an open decision only the owner can make;
 - `idea` for an unplanned nice-to-have, which stays in the backlog (no milestone).
