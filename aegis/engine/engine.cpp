@@ -149,22 +149,29 @@ auto playerDataFile(const std::filesystem::path& folder, std::string_view name) 
     return folder / std::format("{}.json", name);
 }
 
+auto inputBindingsFile(const std::filesystem::path& folder) -> std::filesystem::path
+{
+    return folder / std::format("{}.json", scripting::inputBindingsFileName);
+}
+
+// Something that can't be looked at counts: reading it says why
+auto fileExists(const std::filesystem::path& file) -> bool
+{
+    std::error_code error;
+    return std::filesystem::status(file, error).type() != std::filesystem::file_type::not_found;
+}
+
 // The file in 'folder' the player data 'type' is read from: the one of its name, else of an earlier name; none if the
 // player has none
 auto findPlayerDataFile(const std::filesystem::path& folder, const reflect::TypeInfo& type) -> std::optional<std::filesystem::path>
 {
-    const auto exists = [](const std::filesystem::path& file) {
-        // Something that can't be looked at counts: reading it says why
-        std::error_code error;
-        return std::filesystem::status(file, error).type() != std::filesystem::file_type::not_found;
-    };
-    if (auto file = playerDataFile(folder, type.name); exists(file))
+    if (auto file = playerDataFile(folder, type.name); fileExists(file))
         return file;
     for (const auto& alias : type.aliases)
     {
-        if (!scripting::checkSlotName(alias))
-            continue; // Never named a file
-        if (auto file = playerDataFile(folder, alias); exists(file))
+        if (!scripting::checkPlayerDataName(alias))
+            continue; // Never named a file of player data
+        if (auto file = playerDataFile(folder, alias); fileExists(file))
             return file;
     }
     return std::nullopt;
@@ -403,6 +410,47 @@ auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySet
     display.presentMode = desc.presentMode.value_or(display.presentMode);
     display.frameLimit = desc.frameLimit.value_or(display.frameLimit);
     return display;
+}
+
+auto applyInputRequests(platform::InputMap& map, const platform::InputMap& project, std::span<const scripting::InputBindingRequests::Request> requests)
+    -> bool
+{
+    using Requests = scripting::InputBindingRequests;
+    // Checked as the file that would hold it, so what plays now also reads back in the next run
+    const auto replace = [&map](std::string_view what, std::string_view name, const platform::InputMap& change) {
+        const auto refuse = [&](std::string_view why) {
+            log::warn("Cannot change the bindings of the input {} '{}': {}", what, name, why);
+            return false;
+        };
+        if (const auto written = writeInputBindings(change); !written)
+            return refuse(serialize::describe(written.error()));
+        if (!layInputBindings(map, change).empty())
+            return refuse(std::format("the project has no {} of this name", what));
+        return true;
+    };
+
+    bool applied = false;
+    for (const auto& request : requests)
+    {
+        const bool done = core::match(
+            request,
+            [&](const Requests::SetAction& action) {
+                platform::InputMap change;
+                change.addAction(action.name, action.sources);
+                return replace("action", action.name, change);
+            },
+            [&](const Requests::SetAxis& axis) {
+                platform::InputMap change;
+                change.addAxis(axis.name, axis.bindings);
+                return replace("axis", axis.name, change);
+            },
+            [&](const Requests::Reset&) {
+                map = project;
+                return true;
+            });
+        applied = applied || done;
+    }
+    return applied;
 }
 
 auto headlessCursor(const platform::InputState& state, rhi::Extent2D extent) -> std::optional<math::Float2>
@@ -651,6 +699,76 @@ void Engine::runPlayerDataSaves()
     }
 }
 
+void Engine::runInputRequests()
+{
+    const auto requests = m_inputRequests.take();
+    if (requests.empty())
+        return;
+    auto map = inputState().map();
+    if (!applyInputRequests(map, m_desc.projectFile.input, requests))
+        return;
+    setInputMap(std::move(map));
+    if (m_appliesPlayerSettings)
+        saveInputBindings();
+}
+
+void Engine::runSaveRequests()
+{
+    runPlayerDataSaves();
+    runInputRequests();
+}
+
+void Engine::readInputBindings()
+{
+    const auto folder = saveFolder();
+    if (!folder)
+        return; // The launcher warned that nothing is saved
+    const auto file = inputBindingsFile(*folder);
+    if (!fileExists(file))
+        return;
+    const auto ignored = [](std::string_view why) { log::warn("The player's input bindings are ignored: {}", why); };
+    const auto text = readTextFile(file);
+    if (!text)
+        return ignored(text.error());
+    std::vector<SkippedBindings> skipped;
+    const auto bindings = serialize::parseJson(*text).and_then([&skipped](const reflect::Node& input) { return readInput(input, &skipped); });
+    if (!bindings)
+        return ignored(std::format("'{}': {}", file.string(), serialize::describe(bindings.error())));
+    auto map = m_desc.projectFile.input;
+    skipped.append_range(layInputBindings(map, *bindings));
+    for (const auto& [name, reason, line] : skipped)
+        log::warn("The player's input bindings of '{}' in '{}' are skipped: {}{}", name, file.string(), line != 0 ? std::format("line {}: ", line) : "", reason);
+    setInputMap(std::move(map));
+}
+
+void Engine::saveInputBindings()
+{
+    const auto failed = [](std::string_view why) { log::warn("Failed to save the player's input bindings: {}", why); };
+    const auto folder = saveFolder();
+    if (!folder)
+        return failed("no user data folder was found");
+    const auto file = inputBindingsFile(*folder);
+    const auto changed = changedInputBindings(inputState().map(), m_desc.projectFile.input);
+    if (changed.empty())
+    {
+        std::error_code error;
+        std::filesystem::remove(file, error);
+        if (error)
+            failed(std::format("cannot remove '{}': {}", file.string(), error.message()));
+        return;
+    }
+    if (const auto written = writeSaveFile(file, writeInputBindings(changed)); !written)
+        failed(written.error());
+}
+
+void Engine::setInputMap(platform::InputMap map)
+{
+    if (m_platform->input)
+        m_platform->input->setMap(std::move(map));
+    else
+        m_platform->headlessInput.setMap(std::move(map));
+}
+
 auto Engine::runQuitRequests(FrameContext& frame) -> std::vector<world::World*>
 {
     auto quitting = m_sceneChanges.takeQuits();
@@ -826,9 +944,11 @@ auto Engine::gameState() -> scripting::GameState&
 
 void Engine::beginPlay()
 {
-    runPlayerDataSaves(); // What the last play still asked for, as the end of a run writes it
+    runSaveRequests(); // What the last play still asked for, as the end of a run writes it
     gameState().reset();
     readPlayerData();
+    if (!m_appliesPlayerSettings)
+        setInputMap(m_desc.projectFile.input); // Else its bindings are in their file, and stay
 }
 
 auto Engine::createWorld() -> world::World&
@@ -888,6 +1008,7 @@ void Engine::setUpWorld(world::World& world)
     world.registry().setContext<scripting::SceneChanges>(m_sceneChanges);
     world.registry().setContext<scripting::PlayerDataSaves>(m_playerDataSaves);
     world.registry().setContext<scripting::PlayerSettingsRequests>(m_playerSettingsRequests);
+    world.registry().setContext<scripting::InputBindingRequests>(m_inputRequests);
     if (m_gameState) // None yet for the main world, which start() gives it
         world.registry().setContext<scripting::GameState>(*m_gameState);
     world.addSystem<audio::AudioSystem>(*m_platform->audio);
@@ -1057,6 +1178,8 @@ auto Engine::start(const EngineStart& start) -> std::expected<void, EngineError>
     // Of the types registered by now, and before the game's world setup, which may read it
     m_gameState.emplace(m_types);
     readPlayerData();
+    if (m_appliesPlayerSettings)
+        readInputBindings();
     for (auto* existing : m_worlds.all())
         existing->registry().setContext<scripting::GameState>(*m_gameState);
     if (game && game->setupWorld)
@@ -1127,7 +1250,7 @@ auto Engine::run() -> int
     // rebuilds nothing.
     if (auto created = m_presentation->buildGraph(m_lastReply.renderViews, m_lastReply.graphRevision); !created)
     {
-        runPlayerDataSaves(); // What onStartup asked for
+        runSaveRequests(); // What onStartup asked for
         log::fatal("{}", describe(created.error()));
         return exitFailure;
     }
@@ -1169,8 +1292,8 @@ auto Engine::run() -> int
         ++frames;
     }
     if (timer)
-        timer->finish();  // First: the last frame's time ends here, without the write below
-    runPlayerDataSaves(); // What the last update asked for: there is no next safe point
+        timer->finish(); // First: the last frame's time ends here, without the write below
+    runSaveRequests();   // What the last update asked for: there is no next safe point
 
     device.waitIdle();
 
@@ -1354,10 +1477,7 @@ auto Engine::Platform::create(const AppDesc& desc) -> std::expected<std::unique_
 void Engine::applyProjectFile()
 {
     const auto& file = m_desc.projectFile;
-    if (m_platform->input)
-        m_platform->input->setMap(file.input);
-    else
-        m_platform->headlessInput.setMap(file.input);
+    setInputMap(file.input);
     // The game's code can still change it, and the editor does
     if (m_platform->window && !file.name.empty())
         m_platform->window->setTitle(file.name);
@@ -1555,7 +1675,7 @@ void Engine::runShell(float deltaSeconds)
         .reply = m_reply,
     };
     // First, so the data is in its file whatever the quits, scene changes and loads end
-    runPlayerDataSaves();
+    runSaveRequests();
     if (m_playerSettingsRequests.take())
         applyPlayerSettings();
     // In this order: a world that quits gets no scene change, and a new scene forgets its world's save game load

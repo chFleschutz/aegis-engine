@@ -7,11 +7,26 @@ module aegis.scripting;
 import std;
 import aegis.assets.data;
 import aegis.core;
+import aegis.platform;
 import aegis.reflect;
 import aegis.world;
 
 namespace aegis::scripting
 {
+namespace
+{
+void requestBindings(world::Registry& registry, InputBindingRequests::Request request)
+{
+    auto* requests = registry.context<InputBindingRequests>();
+    if (!requests)
+    {
+        log::warn("Cannot change the input's bindings: the world has no engine that changes them");
+        return;
+    }
+    requests->request(std::move(request));
+}
+}
+
 auto ScriptContext::spawn(assets::AssetId scene, world::Entity parent, const Transform& transform) const -> StableId
 {
     auto* owner = m_registry.context<world::World>();
@@ -100,6 +115,21 @@ auto ScriptContext::applyPlayerSettings() const -> void
         return;
     }
     requests->request();
+}
+
+auto ScriptContext::setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::SetAction{ .name = std::string{ name }, .sources = std::move(sources) });
+}
+
+auto ScriptContext::setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::SetAxis{ .name = std::string{ name }, .bindings = std::move(bindings) });
+}
+
+auto ScriptContext::resetInputBindings() const -> void
+{
+    requestBindings(m_registry, InputBindingRequests::Reset{});
 }
 
 auto ScriptContext::loadScene(assets::AssetId scene) const -> void

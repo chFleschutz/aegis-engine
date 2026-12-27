@@ -184,8 +184,8 @@ unless the shell renders another.
                 was built for): rebuilt when the names or the revision changed, once for both, else resized when
                 an extent changed. A minimized frame stops here and keeps that reply, rebuilding nothing
 2. UI + edits   Presentation: ImGui NewFrame
-                what the worlds' scripts asked for last frame: player data saves, then the player's settings
-                (not in the editor), then quits (shell.onQuitRequested), then scene changes, then save game loads
+                what the worlds' scripts asked for last frame: player data saves, then rebindings, then the
+                player's settings (not in the editor), then quits (shell.onQuitRequested), then scene changes, then save game loads
                 shell.onFrame(frame)    <- the editor builds its UI and applies edits directly (safe point),
                                            and fills this frame's reply, which the rest of the frame reads
                 Presentation: ImGui::Render() -> draw data ready
@@ -222,6 +222,9 @@ unless the shell renders another.
   run of the game, which uses the same files), what it only changed is not. The player's settings are never applied in
   the editor, whatever a script asks: playing must not resize the editor's window, nor the
   player's volumes change its buses.
+- **Rebindings last for one play:** a script can change the input map in the editor too, but `input.json` is neither
+  read nor written, and the next Play starts with the project file's map (`Engine::beginPlay`). A file left from a
+  development run would hide a change to the project file.
 - **Scripts that change the scene:** a script's `loadScene` replaces the play world's entities with a scene file as
   last saved, and `scene()` names the open document's file, so a restart leaves out its unsaved edits. The edit world
   and the open document stay as they are. A script's `quit()` stops play.

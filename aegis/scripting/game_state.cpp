@@ -28,6 +28,9 @@ auto checkPlayerDataName(std::string_view name) -> std::expected<void, reflect::
 {
     if (const auto checked = checkSlotName(name); !checked)
         return reflect::makeError(reflect::ErrorCode::InvalidName, std::format("player data is kept in a file of its name, as a save slot is: {}", checked.error()));
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    if (std::ranges::equal(name, inputBindingsFileName, {}, lower))
+        return reflect::makeError(reflect::ErrorCode::InvalidName, std::format("player data can't be named '{}': the file '{}.json' keeps the player's input bindings", name, inputBindingsFileName));
     return {};
 }
 

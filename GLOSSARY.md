@@ -335,8 +335,12 @@ _Avoid_: action binding, key binding (the editor's shortcuts are editor actions)
 A named value from -1 to 1 a game reads instead of keys ("MoveX"), from a pair of inputs or a gamepad axis, times its binding's scale.
 
 **Input map**:
-A project's input actions and axes, `platform::InputMap`, from its project file. `InputState` reads them by name.
+A project's input actions and axes, `platform::InputMap`, from its project file, with the player's rebindings laid over them. `InputState` reads them by name.
 _Avoid_: action map, input settings
+
+**Rebinding**:
+The inputs a player gave an input action or axis in place of the project's, its whole list: a script sets them (`ScriptContext::setActionBindings`, `setAxisBindings`), and the runtime keeps those that differ from the project's in `input.json` beside the save games. In the editor one lasts for a play. Neither player data nor a player setting.
+_Avoid_: remapping, key binding (the editor's shortcuts are editor actions), custom controls
 
 **Step input**:
 What a script's `onFixedUpdate` reads as its input: what is down now, and every press, release, repeat, cursor movement, scroll and typed text since the last fixed step, so a press reaches exactly one step at any frame rate (none when a UI captured it or the time scale is 0). An `InputState` of its own that gathers the frames' inputs (`InputState::accumulate`); every other hook reads the frame's input.

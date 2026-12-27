@@ -13,7 +13,8 @@ struct KeptInFile
 /// @brief Whether 'type' is player data: game state registered with registerPlayerData, which a file keeps between runs
 [[nodiscard]] auto isPlayerData(const reflect::TypeInfo& type) -> bool;
 
-/// @brief Whether 'name' can name player data, and so its file: checkSlotName's rules
+/// @brief Whether 'name' can name player data, and so its file: checkSlotName's rules, and not the name of the file the
+///        player's input bindings are in (inputBindingsFileName), in any case: Windows and macOS see one file
 /// @return reflect::ErrorCode::InvalidName, saying why not
 [[nodiscard]] auto checkPlayerDataName(std::string_view name) -> std::expected<void, reflect::Error>;
 

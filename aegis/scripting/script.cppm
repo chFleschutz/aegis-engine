@@ -31,7 +31,8 @@ public:
 
 /// @brief Everything a script can reach: its entity, the entity's registry, the input, the world's time and its time
 ///        scale, spawning and destroying entities, finding them by ID, the world's events, save games, the game state
-///        and player data, applying the player's settings, changing the scene and ending the game
+///        and player data, applying the player's settings, changing the input's bindings, changing the scene and ending
+///        the game
 ///
 /// This is deliberately narrow. A script gets no engine, renderer or window: what it needs beyond this is handed
 /// to it through its own registered fields (the scene a spawner instantiates is an AssetRef field).
@@ -212,6 +213,25 @@ public:
     /// @note Does nothing in the editor, whose window, timing and volumes are not the player's, and headless it applies only
     ///       the volumes. In a world without PlayerSettingsRequests in its registry's context it does nothing but warn.
     auto applyPlayerSettings() const -> void;
+
+    /// @brief Replaces the inputs of the input action 'name' at the frame's next safe point, for every world:
+    ///        'sources' is its whole list, so a menu that changes one slot passes the others too
+    ///        (`input().map().action(name)`; actionNames lists the actions). A menu that asks for a key reads it with
+    ///        `input().firstPressed()`. One input may serve several actions. The runtime keeps the actions and axes that
+    ///        differ from the project's in `input.json` beside the save games, for its next run; in the editor a change
+    ///        lasts until the next play. A scene change or load asked for in the same frame doesn't drop it.
+    /// @note An unknown name, or an input without a name (platform::inputSourceName), changes nothing but logs a warning,
+    ///       and so does any call in a world without InputBindingRequests in its registry's context.
+    auto setActionBindings(std::string_view name, std::vector<platform::InputSource> sources) const -> void;
+
+    /// @brief setActionBindings() for the bindings of the input axis 'name' (`input().map().axis(name)`). Keep the 'scale'
+    ///        of a binding whose inputs change: -1 inverts a stick.
+    /// @note Refused too: a gamepad axis in a pair, and a scale that is 0 or not finite.
+    auto setAxisBindings(std::string_view name, std::vector<platform::AxisBinding> bindings) const -> void;
+
+    /// @brief Gives every input action and axis the project's bindings again at the frame's next safe point, and removes
+    ///        the player's `input.json`, which a run that keeps no bindings (the editor's) leaves alone
+    auto resetInputBindings() const -> void;
 
     /// @brief Sends 'event' to every script and system of the world: they read it during the next update
     template<world::Event T>

@@ -94,7 +94,8 @@ TEST_SUITE("scripting::registerPlayerData")
     TEST_CASE("refuses a name that can't name a file and registers nothing")
     {
         reflect::TypeRegistry types;
-        for (const auto name : { "", "../Progress", "Best time", "a.b" })
+        // "input" is the file of the player's input bindings, on Windows in any case
+        for (const auto name : { "", "../Progress", "Best time", "a.b", "input", "Input" })
         {
             CAPTURE(name);
             const auto registered = registerPlayerData<Progress>(types, name);

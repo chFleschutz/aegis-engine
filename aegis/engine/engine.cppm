@@ -97,10 +97,11 @@ struct AppDesc
     /// @brief The engine content folder the asset store reads; empty for paths::content(). Only the cook sets it
     ///        (cookMain's --content): the editor's fonts come from paths::content() whatever it says.
     std::filesystem::path engineContent;
-    /// @brief Where save games and player data go (`<slot>.save`, `<type>.json`): a shipped game's launcher puts them in
-    ///        `paths::userData(game)/saves`. Empty: `paths::saved(project)`, as development runs write, except in a
-    ///        Shipping build, which then saves nowhere (Engine::saveGame and savePlayerData fail, and player data starts
-    ///        with its defaults).
+    /// @brief Where save games, player data and the player's input bindings go (`<slot>.save`, `<type>.json`,
+    ///        `input.json`): a shipped game's launcher puts them in `paths::userData(game)/saves`. Empty:
+    ///        `paths::saved(project)`, as development runs write, except in a Shipping build, which then saves nowhere
+    ///        (Engine::saveGame and savePlayerData fail, player data starts with its defaults and the input with the
+    ///        project's bindings).
     std::filesystem::path saveFolder;
     /// @brief Opens the store the assets load from, given the folders the engine picks for 'project'
     ///        (AssetLibrary::Sources): openProjectStore in development. Required: Engine::create fails without one.
@@ -224,6 +225,13 @@ struct DisplaySettings
 /// @brief 'display' with the present mode and the frame limit 'desc' gives, if any, in place of its own: what
 ///        Engine::start applies, so --present-mode and --frame-limit win over the player's file.
 [[nodiscard]] auto withCommandLine(DisplaySettings display, const AppDesc& desc) -> DisplaySettings;
+
+/// @brief Changes 'map', the input map in effect, as scripts asked (ScriptContext::setActionBindings, setAxisBindings,
+///        resetInputBindings), one request after the other; a reset makes it 'project'. A request for a name the map
+///        lacks, or with a binding `input.json` can't hold (writeInputBindings), is left out with a warning.
+/// @return Whether any request was carried out.
+auto applyInputRequests(platform::InputMap& map, const platform::InputMap& project, std::span<const scripting::InputBindingRequests::Request> requests)
+    -> bool;
 
 /// @brief The cursor of a headless run: the headless input's ('state', what checks apply events to), taken as pixels of
 ///        the offscreen target of 'extent' (there is no window to convert screen coordinates); none until a cursor is
@@ -621,6 +629,11 @@ struct EngineStart
     ///        frame limit or bus volume the onStartup set: a game changes PlayerSettings there instead. Headless, only the
     ///        volumes apply. Off, the run's window, timing and volumes stay its host's, whatever the player's file says
     ///        (the editor, and aegis-test but for the headless --flow).
+    ///
+    ///        It is also whether the inputs the player bound outlast the run: on, `input.json` in the save folder is laid
+    ///        over the project's input map with the player data, before the world setup and onStartup, and written when a
+    ///        script changes a binding (ScriptContext::setActionBindings). Off, the file is neither read nor written, and
+    ///        a change lasts until beginPlay.
     bool playerSettings{ false };
 };
 
@@ -650,7 +663,8 @@ public:
     [[nodiscard]] auto types() -> reflect::TypeRegistry& override { return m_types; }
 
     /// @brief Starts the game, its shell and its scene, everything before the first frame, in this order: registers the
-    ///        game's types (registerGameTypes), creates the game state (gameState), sets the game's world setup
+    ///        game's types (registerGameTypes), creates the game state (gameState), with EngineStart::playerSettings lays
+    ///        the player's input bindings over the project's, sets the game's world setup
     ///        (GameModule::setupWorld), creates the shell (EngineStart::createShell), runs the game's onStartup, with
     ///        EngineStart::playerSettings applies the player's settings (withCommandLine), loads
     ///        the scene (AppDesc::scene, else EngineStart::scene, else GameModule::startupScene; none when all three
@@ -672,8 +686,9 @@ public:
     /// @brief Brings back what a new run of the game starts from: every instance of its game state is the default again
     ///        (scripting::GameState::reset). A shell calls it before it creates the world of a new play, so that world's
     ///        setup finds the defaults too; the runtime plays once and needs no call. Player data is read from its files
-    ///        again, once what scripts still asked to save is written: a change the last play didn't save is gone. After
-    ///        start(), before run() or at the safe point (Shell::onFrame).
+    ///        again, once what scripts still asked to save is written: a change the last play didn't save is gone. The
+    ///        input map is the project's again, unless the player's bindings outlast the run (EngineStart::playerSettings).
+    ///        After start(), before run() or at the safe point (Shell::onFrame).
     void beginPlay();
 
     /// @brief Writes the player data 'type' (scripting::registerPlayerData), as it is now, to its file
@@ -691,7 +706,8 @@ public:
     ///        rendered. start() must have succeeded.
     /// @return An exit code for main: exitSuccess, or exitFailure after a frame graph that fails to compile, a failed
     ///         frame, a failed screenshot or a validation error. The cause is logged.
-    /// @note The player data the last update's scripts asked to save is written before it returns, however the run ended.
+    /// @note The player data the last update's scripts asked to save, and the inputs they bound, are written before it
+    ///       returns, however the run ended.
     [[nodiscard]] auto run() -> int;
 
     /// @brief The audio every world plays through: a device when windowed, none when headless (the mix advances by
@@ -921,8 +937,8 @@ private:
 
     auto initialize() -> std::expected<void, EngineError>;
     auto createAssets() -> std::expected<void, EngineError>;
-    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (or the headless state), and its
-    ///        name to the window's title.
+    /// @brief Hands the project file's (AppDesc::projectFile) input map to the input (setInputMap), and its name to the
+    ///        window's title.
     void applyProjectFile();
     /// @brief Shows the project file's icon as the window's, from the texture asset's pixels. One that can't be read
     ///        logs a warning and leaves the platform's icon. Headless, nothing.
@@ -947,8 +963,8 @@ private:
     auto frameScene(world::World& shown, const render_passes::InstanceStore& instances, const std::vector<RenderView>& views)
         -> render_passes::FrameScene;
     /// @brief Opens the ImGui frame, runs what the worlds' scripts asked for last frame
-    ///        (runPlayerDataSaves, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell build its UI, apply its edits and reply (m_reply, from
-    ///        the defaults), and ends the frame.
+    ///        (runSaveRequests, applyPlayerSettings, runQuitRequests, runSceneRequests, runLoadRequests), lets the shell
+    ///        build its UI, apply its edits and reply (m_reply, from the defaults), and ends the frame.
     void runShell(float deltaSeconds);
     /// @brief The input the scripts read: the platform's, or headless the one checks apply events to (headlessInput).
     [[nodiscard]] auto inputState() const -> const platform::InputState&;
@@ -995,6 +1011,20 @@ private:
     ///        PlayerDataSaved in the worlds that asked and are still there. A failure is logged too, since a world that
     ///        ends or changes its scene gets no answer.
     void runPlayerDataSaves();
+    /// @brief Changes the input map as the worlds' scripts asked (applyInputRequests) and, with
+    ///        EngineStart::playerSettings, writes `input.json`.
+    void runInputRequests();
+    /// @brief runPlayerDataSaves and runInputRequests: what must reach its file before a run or a play ends.
+    void runSaveRequests();
+    /// @brief Lays the player's `input.json` over the project's input map. An action or axis the project lacks, or one that
+    ///        names an unknown input, is skipped with a warning; a file that doesn't read is ignored with one, and stays
+    ///        until the next change of a binding replaces it.
+    void readInputBindings();
+    /// @brief Writes the actions and axes that differ from the project's to `input.json`, or removes the file when none
+    ///        does. A failure is logged.
+    void saveInputBindings();
+    /// @brief The input map every world's scripts read: the platform's input's, or headless the headless one's.
+    void setInputMap(platform::InputMap map);
     /// @brief Hands each world whose scripts asked to end the game (ScriptContext::quit) to the shell
     ///        (Shell::onQuitRequested), at the safe point.
     /// @return Those worlds, only to compare with: the shell may have destroyed them.
@@ -1044,6 +1074,7 @@ private:
     scripting::SceneChanges m_sceneChanges;                                     // What scripts change scenes and quit through: every world's registry context
     scripting::PlayerDataSaves m_playerDataSaves;                               // What scripts save player data through: every world's registry context
     scripting::PlayerSettingsRequests m_playerSettingsRequests;                 // What scripts apply the player's settings through: every world's registry context
+    scripting::InputBindingRequests m_inputRequests;                            // What scripts change the input map through: every world's registry context
     std::optional<scripting::GameState> m_gameState;                            // The game's state, from start() on: every world's registry context
     core::FrameClock m_clock{ core::FrameClock::clamped(MAX_FRAME_DELTA_SEC) }; // The UI's; each world has its own
     std::function<void(world::World&)> m_worldSetup;                            // The game's systems
