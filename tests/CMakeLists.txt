@@ -484,6 +484,14 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
         LABELS long
     )
 
+    # The movement scene's course (#1050) from recorded input, 12.5 s of simulation at frame times of 1/30, 1/60 and
+    # 1/144 s: the player jumps twice over the gap, runs along the wall over the pit, slides under the beam, is launched
+    # onto the upper platform and ends on the finish platform, every checkpoint passed in order, at about the same place in
+    # each run. A run with a gamepad then walks off the start platform and respawns at the first checkpoint.
+    aegis_add_device_test(aegis-test-movement ARGS --headless --movement LABELS long)
+    # About 3200 frames, at a quarter of the gameplay test's pixels
+    set_tests_properties(aegis-test-movement PROPERTIES TIMEOUT 600)
+
     # The UI scene (#675): its canvas draws ui/test.ui's title text and button where the layout puts them, a hot reload of
     # the document rebuilds the tree, dropping a change made at run time, and switching the document field to
     # ui/test_alt.ui shows that document instead.

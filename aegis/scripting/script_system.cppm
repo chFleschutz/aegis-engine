@@ -12,6 +12,9 @@ export namespace aegis::scripting
 /// Per entity, in attach order: onCreate once (before the script's first other hook), then onFixedUpdate once per
 /// fixed step of the world (in Phase::FixedUpdate, before Update) and onUpdate every frame. onDestroy runs when the entity is destroyed and when the scene is reset, while the entity
 /// still has all its components. A script that was never created gets no onDestroy.
+/// onFixedUpdate reads the step input, which gathers the frames since the last fixed step, so a press reaches exactly
+/// one step whatever the frame rate; the other hooks read the frame's input. A frame with a time scale of 0 leaves
+/// nothing for the next step: what was pressed while the game is paused doesn't happen when it resumes.
 /// What a hook logs is about its entity: each call runs in a log::SubjectScope of the entity's StableId.
 /// Add it before the systems that read what scripts write (the TransformSystem), so a script's change
 /// shows up in the same frame.
@@ -41,9 +44,18 @@ public:
     /// @brief Creates the scripts that exist when the scene begins
     void onBegin(world::Registry& registry) override { run(registry, 0.0f, Hook::None); }
 
-    void onFixedUpdate(world::Registry& registry, float stepSeconds) override { run(registry, stepSeconds, Hook::FixedUpdate); }
+    void onFixedUpdate(world::Registry& registry, float stepSeconds) override
+    {
+        gatherInput(registry.time());
+        run(registry, stepSeconds, Hook::FixedUpdate);
+        m_stepInput.endStep();
+    }
 
-    void onUpdate(world::Registry& registry, float deltaSeconds) override { run(registry, deltaSeconds, Hook::Update); }
+    void onUpdate(world::Registry& registry, float deltaSeconds) override
+    {
+        gatherInput(registry.time());
+        run(registry, deltaSeconds, Hook::Update);
+    }
 
 private:
     /// @brief What run calls on every script after creating the ones that need it
@@ -53,6 +65,9 @@ private:
         FixedUpdate,
         Update,
     };
+
+    /// @brief Adds the frame's input to the step input, in the first call of a frame
+    void gatherInput(const world::Time& time);
 
     /// @brief Creates the scripts that need it and calls 'hook' on them all
     void run(world::Registry& registry, float seconds, Hook hook);
@@ -64,7 +79,9 @@ private:
 
     const platform::InputState& m_input;
     platform::Input* m_cursor;
-    platform::InputState m_noInput;        // What the constructor without input points at
-    std::vector<world::Entity> m_entities; // Scratch for run()
+    platform::InputState m_noInput; // What the constructor without input points at
+    platform::InputState m_stepInput;
+    std::optional<std::uint64_t> m_gatheredFrame; // The last frame m_stepInput gathered, as Time::frame counts them
+    std::vector<world::Entity> m_entities;        // Scratch for run()
 };
 }

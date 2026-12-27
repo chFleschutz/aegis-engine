@@ -115,7 +115,8 @@ struct Collider
 /// @brief Walks its entity through a playing world as a character: an upright capsule that slides along walls, climbs
 ///        steps and slopes, sticks to the floor and pushes the dynamic bodies it walks into (Jolt's CharacterVirtual).
 ///        Each fixed step the PhysicsSystem moves it by desiredVelocity and gravity and writes its location, blended by
-///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone.
+///        alpha, into the entity's Transform; it leaves the Transform's rotation and scale alone. A location a script
+///        writes there is overwritten: it puts the character elsewhere with physics::teleport.
 /// @note The entity's location is the capsule's bottom, the character's feet. The capsule stands along the up axis
 ///       (math::world::up) whatever the entity's rotation and scale, which don't change it. A Collider or RigidBody on
 ///       the same entity does nothing (the PhysicsSystem warns). Bodies, ray casts and overlaps meet the character
@@ -123,8 +124,11 @@ struct Collider
 struct CharacterController
 {
     /// @brief The capsule's radius in meters
+    /// @note Read when the character is made, as height is: a playing character changes both with
+    ///       physics::resizeCharacter, which writes them here
     float radius{ 0.3f };
-    /// @brief The capsule's whole height in meters, feet to top: more than twice the radius
+    /// @brief The capsule's whole height in meters, feet to top: more than twice the radius. A playing character changes
+    ///        it with physics::resizeCharacter.
     float height{ 1.8f };
     /// @brief The steepest slope it walks up, in degrees from level; steeper ground counts as a wall
     float maxSlope{ 50.0f };
@@ -132,17 +136,21 @@ struct CharacterController
     float stepHeight{ 0.3f };
     /// @brief The most force it pushes a dynamic body with, in newtons
     float pushStrength{ 100.0f };
+    /// @brief How much of the world's gravity acts on it, read each fixed step: 0 floats (and presses down on nothing it
+    ///        stands on), 1 falls, a negative one rises
+    float gravityFactor{ 1.0f };
     /// @brief The name of the character's collision layer (CollisionLayers, from the project file), which its inner
     ///        body is on and its movement collides by; empty is Default. An unknown name warns at begin and uses Default.
     std::string layer;
 
     /// @brief The velocity a script asks for in m/s, read each fixed step (not saved). The part across the up axis
     ///        walks. The part along it is a jump: the take-off speed while grounded, ignored in the air, where the
-    ///        character keeps its vertical speed and falls with the world's gravity. Set it every step; it stays
-    ///        until changed, so a jump that should happen once is cleared after the step.
+    ///        character keeps its vertical speed and falls with the world's gravity times gravityFactor (a jump in the
+    ///        air sets that speed with setLinearVelocity). Set it every step; it stays until changed, so a jump that
+    ///        should happen once is cleared after the step.
     math::Float3 desiredVelocity{ 0.0f };
-    /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step (the PhysicsSystem fills
-    ///        it; not saved)
+    /// @brief Whether it stands on ground no steeper than maxSlope after the last fixed step, or after a teleport or
+    ///        resize since (the PhysicsSystem fills it; not saved)
     bool grounded{ false };
 
     // State fields (saved in save games, not scene files): the PhysicsSystem writes them when a save game captures the
