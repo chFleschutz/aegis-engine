@@ -17,6 +17,7 @@ target_sources(
             FILES
                 scripting.cppm
                 game_state.cppm
+                input_bindings.cppm
                 player_data.cppm
                 player_settings.cppm
                 save_games.cppm

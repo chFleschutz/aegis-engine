@@ -72,6 +72,19 @@ A game's options menu changes `context.playerData<PlayerSettings>()` in a script
 `context.applyPlayerSettings()` and keeps it with `context.savePlayerData<PlayerSettings>()`. The editor never applies
 the settings, and a headless run only the volumes.
 
+A game's script also lets the player choose the inputs of the project's actions and axes: `input().map()` lists them
+(`actionNames`, `action`), `input().firstPressed()` gives the key or button to use, also while the menu captures the
+keyboard, and `setActionBindings` takes the action's new list from the next frame on:
+
+```cpp
+if (const auto pressed = context.input().firstPressed())
+    context.setActionBindings("Jump", { *pressed, aegis::platform::GamepadButton::A });
+```
+
+`setAxisBindings` does the same for an axis, and `resetInputBindings` brings back the project's. The game doesn't save
+them itself: the engine keeps what differs from the project in `input.json` beside `PlayerSettings.json`
+(`docs/asset-system.md`, "Input bindings file"). In the editor a change lasts for one play.
+
 On the command line `--present-mode` and `--frame-limit <fps>` win over the settings at the start. `mailbox` shows the
 newest frame at each refresh, where the display has it, and renders as fast as it can (what the editor does by
 default), `fifo` is vsync, and `immediate` shows each frame at once, with tearing (`AppDesc::presentMode`,

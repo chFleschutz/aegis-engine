@@ -488,7 +488,8 @@ if(TARGET compile_shaders AND AEGIS_SAMPLES)
     # are refused or don't load, a created world's own scene change, and a quit that ends the run. Player data (#1054):
     # saved when asked, read by the next play and by a second engine, and the defaults behind a file that doesn't read.
     # The player's settings (#1058): saved and read the same way, and applying them headless changes only the buses'
-    # volumes (#1083), which a run without EngineStart::playerSettings, as the editor's, leaves alone.
+    # volumes (#1083), which a run without EngineStart::playerSettings, as the editor's, leaves alone. The inputs a script
+    # binds (#1059): kept in their file, read by the next run with the player's settings only, and removed by a reset.
     aegis_add_device_test(aegis-test-flow ARGS --headless --flow LABELS long)
 
     # The movement scene's course (#1050) from recorded input, 12.5 s of simulation at frame times of 1/30, 1/60 and

@@ -6,6 +6,7 @@ aegis_add_test(
         engine_create.test.cpp
         frame_limit.test.cpp
         graph_build.test.cpp
+        input_requests.test.cpp
         parse_args.test.cpp
         player_settings.test.cpp
         project_file.test.cpp

@@ -11,6 +11,7 @@ import aegis.engine;
 import aegis.math;
 import aegis.paths;
 import aegis.platform;
+import aegis.project_file;
 import aegis.reflect;
 import aegis.renderer;
 import aegis.rhi;
@@ -78,6 +79,17 @@ constexpr std::int32_t lastBest{ 60 }; // Saved in the run's last update
 constexpr PlayerSettings chosenSettings{ .fullscreen = true, .vsync = false, .frameLimit = 30, .musicVolume = 0.5f };
 constexpr float chosenMusicBus{ 0.25f }; // What the Music bus gets for it: the slider's square
 
+// The actions and the axis of the sample project the flow's player binds, and to what
+constexpr std::string_view reboundAction{ "Jump" };
+constexpr std::string_view lastReboundAction{ "Shot" }; // Bound in the run's last update
+constexpr std::string_view reboundAxis{ "MoveY" };
+const std::vector<platform::InputSource> chosenInputs{ platform::Key::J, platform::GamepadButton::Y };
+const std::vector<platform::InputSource> lastChosenInputs{ platform::Key::G };
+const std::vector<platform::AxisBinding> chosenAxis{
+    { .source = platform::AxisPair{ .negative = platform::Key::K, .positive = platform::Key::I } },
+    { .source = platform::GamepadAxis::RightY, .scale = -0.5f },
+};
+
 // The flow's own save folder, so its files are never those of someone who plays the samples
 auto flowSaves() -> std::filesystem::path
 {
@@ -87,6 +99,12 @@ auto flowSaves() -> std::filesystem::path
 auto recordFile(std::string_view name = recordName) -> std::filesystem::path
 {
     return flowSaves() / std::format("{}.json", name);
+}
+
+// What the player bound
+auto bindingsFile() -> std::filesystem::path
+{
+    return recordFile(scripting::inputBindingsFileName);
 }
 
 auto saveSlotFile() -> std::filesystem::path
@@ -117,6 +135,7 @@ struct SavesGuard
         std::filesystem::remove(recordFile(), ignored);
         std::filesystem::remove(recordFile(oldRecordName), ignored);
         std::filesystem::remove(recordFile("PlayerSettings"), ignored);
+        std::filesystem::remove(bindingsFile(), ignored);
         std::filesystem::remove(saveSlotFile(), ignored);
         std::filesystem::remove(flowSaves(), ignored); // Only when nothing else is in it
     }
@@ -162,6 +181,12 @@ auto scriptContext(Engine& engine, world::World& world) -> scripting::ScriptCont
     return scripting::ScriptContext{ world.registry(), {}, *engine.headlessInput() };
 }
 
+// Whether the input every world of 'engine' reads has the bindings its project gives every action and axis
+auto hasProjectBindings(Engine& engine) -> bool
+{
+    return changedInputBindings(engine.headlessInput()->map(), engine.desc().projectFile.input).empty();
+}
+
 struct FlowRun
 {
     std::vector<std::string> errors;
@@ -186,6 +211,7 @@ public:
         keepPlayerData();
         saveGameState();
         keepPlayerSettings();
+        keepBindings();
         keepMusic();
         failToLoad();
         quitGame();
@@ -216,6 +242,7 @@ public:
             const auto script = scriptContext(frame.engine, frame.world);
             script.playerData<FlowRecord>().best = lastBest;
             script.savePlayerData<FlowRecord>();
+            script.setActionBindings(lastReboundAction, lastChosenInputs);
         }
         else if (m_next < m_steps.size() && m_run.errors.empty())
             m_steps[m_next++](frame);
@@ -557,6 +584,50 @@ private:
         });
     }
 
+    // What a script binds is what every world reads from the next safe point on, and stays in its file until a reset,
+    // which removes it. Expects the second scene and leaves it, with the chosen bindings.
+    void keepBindings()
+    {
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            check(hasProjectBindings(frame.engine), "The input doesn't start with the project's bindings");
+            script.setActionBindings(reboundAction, chosenInputs);
+            script.setAxisBindings(reboundAxis, chosenAxis);
+            check(hasProjectBindings(frame.engine) && !std::filesystem::exists(bindingsFile()), "The bindings changed before the safe point");
+        });
+        step([this](FrameContext& frame) {
+            const auto script = scriptContext(frame.engine, frame.world);
+            const auto& map = script.input().map();
+            check(*map.action(reboundAction) == chosenInputs && *map.axis(reboundAxis) == chosenAxis, "The input doesn't have the bindings a script set");
+            const auto text = readText(bindingsFile());
+            check(text.contains(reboundAction) && text.contains(reboundAxis) && !text.contains(lastReboundAction), std::format("The bindings' file doesn't have just the changed ones: {}", text));
+            auto& input = *frame.engine.headlessInput();
+            input.beginFrame();
+            input.apply(platform::KeyEvent{ .key = platform::Key::Space, .action = platform::KeyAction::Press });
+            check(!script.input().action(reboundAction).down(), "The rebound action still reads its old key");
+            input.apply(platform::KeyEvent{ .key = platform::Key::J, .action = platform::KeyAction::Press });
+            check(script.input().action(reboundAction).pressed(), "The rebound action doesn't read its new key");
+            input.apply(platform::KeyEvent{ .key = platform::Key::Space, .action = platform::KeyAction::Release });
+            input.apply(platform::KeyEvent{ .key = platform::Key::J, .action = platform::KeyAction::Release });
+            input.beginFrame();
+            frame.engine.beginPlay();
+            check(*script.input().map().action(reboundAction) == chosenInputs, "The next play of a run that keeps the player's bindings lost them");
+            script.resetInputBindings();
+        });
+        step([this](FrameContext& frame) {
+            check(hasProjectBindings(frame.engine), "The reset didn't bring back the project's bindings");
+            check(!std::filesystem::exists(bindingsFile()), "The reset left the bindings' file");
+            const auto script = scriptContext(frame.engine, frame.world);
+            script.setActionBindings(reboundAction, chosenInputs);
+            script.setAxisBindings(reboundAxis, chosenAxis);
+            script.loadScene(m_second);
+        });
+        step([this](FrameContext& frame) {
+            checkEntities(frame.world, true, "The scene change beside a binding");
+            check(*scriptContext(frame.engine, frame.world).input().map().action(reboundAction) == chosenInputs, "The scene change dropped the bindings asked for beside it");
+        });
+    }
+
     // The world's music outlasts the scene changes its scripts ask for, while it still waits for its clip and while it
     // plays, and never starts over. Expects the second scene, and leaves it without music.
     void keepMusic()
@@ -667,6 +738,66 @@ void startAgain(std::vector<std::string>& errors, bool playerSettings, const std
     check(**engine);
 }
 
+// A run without the player's settings, as the editor's, neither reads nor writes the player's bindings, and what a script
+// binds in it ends with the play
+void checkBindingsOfOnePlay(std::vector<std::string>& errors)
+{
+    startAgain(errors, false, [&errors](Engine& engine) {
+        if (!hasProjectBindings(engine))
+            errors.push_back("a run without the player's settings read the player's bindings");
+        const auto saved = readText(bindingsFile());
+        const auto script = scriptContext(engine, engine.world());
+        script.setActionBindings(reboundAction, lastChosenInputs);
+        script.quit();
+        if (engine.run() != exitSuccess)
+            errors.push_back("the run without the player's settings failed (see the log)");
+        if (*engine.headlessInput()->map().action(reboundAction) != lastChosenInputs)
+            errors.push_back("a run without the player's settings doesn't bind what a script asks for");
+        script.resetInputBindings(); // Asked for in the play's last update
+        script.setActionBindings(reboundAction, lastChosenInputs);
+        engine.beginPlay();
+        if (!hasProjectBindings(engine))
+            errors.push_back("the next play of a run without the player's settings doesn't start with the project's bindings");
+        if (saved.empty() || readText(bindingsFile()) != saved)
+            errors.push_back("a run without the player's settings changed the file of the player's bindings");
+    });
+}
+
+// Runs behind other files of the player's bindings: what the project or this build doesn't know is skipped, and a file
+// that doesn't read is ignored
+void checkBindingsFiles(std::vector<std::string>& errors)
+{
+    std::vector<std::string> warnings;
+    const auto sink = log::addSink([&warnings](const log::Message& message) {
+        if (message.level >= log::Level::Warn && message.text.contains("input bindings"))
+            warnings.emplace_back(message.text);
+    });
+    const auto startWith = [&](std::string_view text, const auto& check) {
+        std::ofstream{ bindingsFile(), std::ios::binary | std::ios::trunc } << text;
+        warnings.clear();
+        startAgain(errors, true, check);
+        if (readText(bindingsFile()) != text)
+            errors.push_back("starting a run changed the file of the player's bindings");
+    };
+
+    startWith(R"({ "actions": { "Dropped": ["J"], "Shot": ["HoloPad"], "Jump": ["J", "GamepadY"] } })", [&errors](Engine& engine) {
+        const auto& map = engine.headlessInput()->map();
+        const auto& project = engine.desc().projectFile.input;
+        if (*map.action(reboundAction) != chosenInputs || *map.action(lastReboundAction) != *project.action(lastReboundAction) || map.action("Dropped"))
+            errors.push_back("a file with an unknown action and an unknown input doesn't give just its other bindings");
+    });
+    if (warnings.size() != 2 || !warnings[0].contains("HoloPad") || !warnings[1].contains("Dropped"))
+        errors.push_back(std::format("a file with an unknown action and an unknown input gave {} warnings, expected one for each", warnings.size()));
+
+    startWith("{ oops }", [&errors](Engine& engine) {
+        if (!hasProjectBindings(engine))
+            errors.push_back("a bindings' file that doesn't read changed the input");
+    });
+    if (warnings.size() != 1 || !warnings.front().contains(bindingsFile().string()))
+        errors.push_back(std::format("a bindings' file that doesn't read gave {} warnings, expected one naming it", warnings.size()));
+    log::removeSink(sink);
+}
+
 // The next runs of the game: one finds what the first saved last, one the defaults behind a file that doesn't read
 void checkNextRuns(std::vector<std::string>& errors)
 {
@@ -684,6 +815,9 @@ void checkNextRuns(std::vector<std::string>& errors)
                 settings.fullscreen, settings.vsync, settings.frameLimit, settings.musicVolume));
         if (const auto volume = engine.audio().busVolume(audio::Bus::Music); volume != chosenMusicBus)
             errors.push_back(std::format("the second engine started with the Music bus at {}, expected {}", volume, chosenMusicBus));
+        const auto& map = engine.headlessInput()->map();
+        if (*map.action(reboundAction) != chosenInputs || *map.axis(reboundAxis) != chosenAxis || *map.action(lastReboundAction) != lastChosenInputs)
+            errors.push_back("the second engine's input doesn't have the bindings the first one saved");
     });
 
     constexpr std::string_view broken{ "{\n  \"type\": \"PlayerData\",\n  oops\n}\n" };
@@ -707,6 +841,8 @@ void checkNextRuns(std::vector<std::string>& errors)
             warnings.size(), warnings.empty() ? "" : ": ", warnings.empty() ? "" : warnings.front()));
     if (readText(recordFile()) != broken)
         errors.push_back("starting with a file that doesn't read changed the file");
+    checkBindingsOfOnePlay(errors);
+    checkBindingsFiles(errors);
 }
 }
 
@@ -751,7 +887,8 @@ auto runFlow() -> int
         return exitFailure;
     std::println("Game flow verified: a world changed its scene, started it again from its file and kept it when the scene asked for was unknown, "
                  "a created world changed its own, game state outlived scenes and worlds until the next play and came back with a save game, player data "
-                 "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
+                 "outlasted the play and the run once saved, the player's settings too and applying them without a window changed only the volumes, the inputs a script bound outlasted "
+                 "the run but not a play in the editor, the music played on across scene changes, a scene that doesn't load left its world empty, and a quit ended the run");
     return exitSuccess;
 }
 }

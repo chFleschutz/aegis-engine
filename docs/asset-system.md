@@ -60,7 +60,7 @@ my_game/
 ├─ .aegis/                        local, never committed
 │  ├─ cache/                      import cache and index; safe to delete at any time
 │  ├─ editor/                     per-user editor state (imgui.ini, cameras; see editor.md)
-│  └─ saved/                      what development runs write: save games, player data, logs, screenshots
+│  └─ saved/                      what development runs write: save games, player data, input.json, logs, screenshots
 ├─ build/                         CMake build trees and exports (build/export/<preset>/<Name>/)
 ├─ .gitignore                     /.aegis/  /build/  /CMakeUserPresets.json
 └─ .gitattributes                 * text=auto eol=lf, Git LFS patterns for binary content
@@ -514,6 +514,37 @@ writes one when a script asks (`ScriptContext::savePlayerData`).
   when a field's meaning changes, not to add one.
 - **A file that doesn't read** gives the defaults, with a warning naming the file and line. It stays
   until the next save replaces it.
+
+## Input bindings file
+
+```json
+{
+  "actions": {
+    "Jump": ["J", "GamepadA"]
+  },
+  "axes": {
+    "MoveY": [
+      {
+        "axis": "GamepadRightY",
+        "scale": -1
+      }
+    ]
+  }
+}
+```
+
+The inputs the player gave the project's actions and axes: `input.json` beside the save games, in the format of the
+project file's `input` object (`writeInputBindings`, `readInput` in `aegis.project_file`). No player data can be named
+`input`.
+- **Only what differs from the project's,** each action or axis with its whole list, so a change to the others in the
+  project file reaches the player. When nothing differs any more, or a script resets the bindings, the file is removed.
+- **Lenient by entry:** an action or axis the project no longer has, or one that names an input this build doesn't know,
+  is skipped with a warning and keeps the project's inputs; the next change writes the file without it. A file that
+  doesn't read otherwise is ignored with a warning, and stays until the next change or reset. Its
+  dead zone, if someone writes one, is ignored: that stays the project's.
+- **The runtime's alone:** it is read at the start and written at the safe point after a script changes a binding
+  (`ScriptContext::setActionBindings`, `setAxisBindings`, `resetInputBindings`), but not in the editor (`editor.md`,
+  "Worlds and play-in-editor").
 
 ## Values
 
