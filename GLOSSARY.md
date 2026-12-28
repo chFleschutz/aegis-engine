@@ -108,7 +108,7 @@ One short-lived point of a particle emitter: a position, a velocity, an age and 
 _Avoid_: sprite (what it is drawn as)
 
 **Post-process volume**:
-An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, and an enum and a color lookup table switch at half weight.
+An entity with a `PostProcessVolume`, which sets the post-processing of an area (a cave, indoors): the `PostProcess` on its entity (the defaults without one) blends over the base, the main camera's `PostProcess`, by its weight at a main view's camera. Unbounded it covers everything; otherwise it is the unit box its `GlobalTransform` places and sizes, with a weight of 1 inside and falling to 0 over its blend distance outside. Volumes blend in from the lowest priority to the highest: each float and vector field lerps, an enum switches at half weight, and a color lookup table switches where the next one contributes more (its intensity times its weight).
 _Avoid_: post-process zone, post-process area, override volume
 
 **View**:
@@ -136,7 +136,7 @@ A main view's colors changed to a look in linear HDR, after exposure and before 
 _Avoid_: color correction, LUT (the lookup table applied after tone mapping)
 
 **Color lookup table**:
-A look made in an image editor, applied to a main view's colors in display space after tone mapping: an N×N×N table of colors (N from 2 to 64) in an N²×N texture, N slices side by side, red across a slice, green down it and blue picking the slice, imported with `"srgb": false`. Each sRGB-encoded color looks up its graded color, lerped by the intensity. The engine's `neutral_lut.png` maps every color to itself, the table a look is graded from. A view has one table, its post-processing settings' (`PostProcess::colorLut`); volumes switch tables at half weight and never mix two.
+A look made in an image editor, applied to a main view's colors in display space after tone mapping: an N×N×N table of colors (N from 2 to 64) in an N²×N texture, N slices side by side, red across a slice, green down it and blue picking the slice, imported with `"srgb": false`. Each sRGB-encoded color looks up its graded color, lerped by the intensity. The engine's `neutral_lut.png` maps every color to itself, the table a look is graded from. A view has one table, its post-processing settings' (`PostProcess::colorLut`); volumes never mix two tables but show the one that contributes more, each intensity times its share of the blend (two of equal intensity switch at half weight).
 _Avoid_: LUT (alone, which may mean the BRDF lookup texture), color cube, 3D LUT (its texture is 2D)
 
 **Motion vector**:
