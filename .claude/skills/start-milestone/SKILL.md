@@ -41,8 +41,8 @@ after every change:
 
 **Real GPU:** <the final session's full ctest: passed | not run, why>
 
-**Try it** (checking the result by hand, from the final session)
-- #<n>: <command>; <what to do, and what you should see>
+**Try it**
+- #<n>: `<command>`: <what to do, and what to see or hear>
 ```
 
 `Closes #<n>` lines are left out: each issue is closed when it merges into the milestone branch.
@@ -92,12 +92,13 @@ and nothing else: a card to start, a parked issue, a pause, and the milestone PR
 
 ## 2. Each issue
 **a. Pick.** The next issue is open, unassigned, not parked, and every issue blocking it is closed
-(`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`;
-"Waits for" lines in the milestone or issue count too), and it shares no `area/*` label with an
+(`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | "\(.number) \(.state)"'`),
+and it shares no `area/*` label with an
 issue being worked in any milestone (open, assigned, no `needs-design`: `gh issue list --state open
 --limit 300 --json number,assignees,labels`). Among several, take the one that unblocks the most.
 None left: while a session of yours runs, or an issue waits only for an area another milestone is
-working, wait (d); otherwise go to step 3 if nothing is parked, else **pause**.
+working, wait (d); with no issue left open, go to step 3; otherwise **pause**, naming what holds each
+open issue (parked, or blocked by #<n> of another milestone).
 
 **b. Sync main.** If `origin/main` has commits the milestone branch lacks
 (`git rev-list --count origin/milestone/<slug>..origin/main`), merge it in your worktree: `git fetch origin
@@ -166,10 +167,10 @@ When every issue is merged: sync main as in 2b, then start one last session (sam
 `use_worktree: false`, so it works in your worktree, already on the milestone branch: run
 `tools/session-start.sh` (submodules and configure), build, run the full `ctest -LE flaky` with
 device tests, write the result into the ledger's **Real GPU** line, write the ledger's **Try it**
-list, and report. **Try it** has one entry per merged issue: for a
-change a player or editor user sees, the commands to build and run it from a checkout of
-`milestone/<slug>` (target, executable, `--scene`) and what to do and look for; for an internal
-change, the test, reference image or doc that shows it. Then `gh pr ready <pr>` (the full CI with
+list, and report. **Try it** is copied from the merged PRs' **Try it** sections in merge order, each
+entry under its issue's number and its command one that runs in a checkout of `milestone/<slug>`
+(a PR without the section gets its entry from the issue's **Verification**); the session adds only
+what the issues' work shows together. Then `gh pr ready <pr>` (the full CI with
 the lavapipe shards runs now). `gh pr checks --watch` can exit 0 at once on the draft's old `CI
 passed` while the new jobs are pending, so wait on the list instead, in the foreground (the chain):
 `timeout 540 bash -c 'until out=$(gh pr checks <pr>); grep -q lavapipe <<<"$out" && ! grep -q
