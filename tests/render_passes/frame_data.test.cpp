@@ -11,6 +11,7 @@ namespace
 {
 using aegis::render_passes::FrameScene;
 using aegis::render_passes::InstanceStore;
+using aegis::render_passes::LightingUniforms;
 using aegis::render_passes::noPointShadow;
 using aegis::render_passes::pointShadowFaces;
 using aegis::render_passes::pointShadowTile;
@@ -37,6 +38,39 @@ auto equal(const math::Float4x4& a, const math::Float4x4& b) -> bool
         }
     }
     return true;
+}
+
+// The lighting block of a view with a height fog at world Z 5
+auto fogBlock(float density, float heightFalloff, float startDistance = 0.0f) -> LightingUniforms
+{
+    LightingUniforms lighting;
+    lighting.fogDensity = density;
+    lighting.fogHeight = 5.0f;
+    lighting.fogHeightFalloff = heightFalloff;
+    lighting.fogStartDistance = startDistance;
+    return lighting;
+}
+
+// The share of a point's color the fog in front of it lets through, as fog::veil in modules/fog.slang computes it
+auto fogTransmittance(float opticalDepth) -> float
+{
+    return std::exp(-opticalDepth);
+}
+
+// The fog's density summed in steps along the ray from 'camera' to 'point', from the fog's start distance on
+auto summedFog(const LightingUniforms& lighting, const math::Float3& camera, const math::Float3& point) -> float
+{
+    constexpr int steps{ 10'000 };
+    const double length = math::length(point - camera);
+    const double step = (length - lighting.fogStartDistance) / steps;
+    double sum = 0.0;
+    for (int i = 0; i < steps; ++i)
+    {
+        const double distance = lighting.fogStartDistance + (i + 0.5) * step;
+        const double z = camera.z + (point.z - camera.z) * distance / length;
+        sum += lighting.fogDensity * std::exp(-lighting.fogHeightFalloff * (z - lighting.fogHeight)) * step;
+    }
+    return static_cast<float>(sum);
 }
 }
 
@@ -756,6 +790,78 @@ TEST_SUITE("render_passes::detail::normalDistribution")
         // 5 degrees off the peak
         const float nDotH = std::cos(math::radians(5.0f));
         CHECK(normalDistribution(nDotH, 0.1f) < normalDistribution(nDotH, 0.3f));
+    }
+}
+
+TEST_SUITE("render_passes::detail::fogOpticalDepth")
+{
+    using aegis::render_passes::detail::fogOpticalDepth;
+
+    TEST_CASE("a ray inside the fog gathers the fog's density along it")
+    {
+        const math::Float3 below{ 1.0f, 2.0f, 3.0f };
+        const math::Float3 above{ -20.0f, 30.0f, 12.0f };
+        for (const float startDistance : { 0.0f, 10.0f })
+        {
+            const auto lighting = fogBlock(0.02f, 0.2f, startDistance);
+            CHECK(fogOpticalDepth(lighting, below, above) == doctest::Approx(summedFog(lighting, below, above)).epsilon(1e-3));
+            CHECK(fogOpticalDepth(lighting, above, below) == doctest::Approx(summedFog(lighting, above, below)).epsilon(1e-3));
+        }
+    }
+
+    TEST_CASE("a level ray gathers the fog's density at its height over its length")
+    {
+        const auto lighting = fogBlock(0.02f, 0.2f, 10.0f);
+        const float density = 0.02f * std::exp(-0.2f * (7.0f - 5.0f));
+        const math::Float3 camera{ 0.0f, 0.0f, 7.0f };
+        CHECK(fogOpticalDepth(lighting, camera, { 0.0f, 50.0f, 7.0f }) == doctest::Approx(density * 40.0f));
+        // Not quite level: the general formula meets the level one.
+        CHECK(fogOpticalDepth(lighting, camera, { 0.0f, 50.0f, 7.01f }) == doctest::Approx(density * 40.0f).epsilon(1e-2));
+    }
+
+    TEST_CASE("the fog stays opaque far below its height")
+    {
+        for (const float falloff : { 0.2f, 0.7f, 10.0f })
+        {
+            CAPTURE(falloff);
+            const auto lighting = fogBlock(0.02f, falloff);
+            // Below this the exponents are clamped.
+            const float clampedZ = lighting.fogHeight - 80.0f / falloff;
+            const math::Float3 camera{ 0.0f, 0.0f, clampedZ - 2.0f };
+            // Both ends below it: a ray down, one up, and one to the sky at the far plane
+            CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 3.0f, clampedZ - 3.0f })) == 0.0f);
+            CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 3.0f, clampedZ - 1.0f })) == 0.0f);
+            CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 3.0f, clampedZ - 1000.0f })) == 0.0f);
+            // A level ray, and one that leaves it upwards
+            CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 3.0f, clampedZ - 2.0f })) == 0.0f);
+            CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 3.0f, clampedZ + 1.0f })) == 0.0f);
+        }
+    }
+
+    TEST_CASE("a depth past the largest float is opaque")
+    {
+        const float depth = fogOpticalDepth(fogBlock(10.0f, 10.0f), { 0.0f, 0.0f, -50.0f }, { 0.0f, 0.0f, -1050.0f });
+        CHECK(std::isinf(depth));
+        CHECK(fogTransmittance(depth) == 0.0f);
+    }
+
+    TEST_CASE("there is no fog far above its height")
+    {
+        // Both ends' exponents are clamped, 8 m above the fog's height and more.
+        const auto lighting = fogBlock(0.02f, 10.0f);
+        const math::Float3 camera{ 0.0f, 0.0f, 20.0f };
+        CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 100.0f, 25.0f })) == 1.0f);
+        CHECK(fogTransmittance(fogOpticalDepth(lighting, camera, { 0.0f, 100.0f, 15.0f })) == 1.0f);
+    }
+
+    TEST_CASE("a density of 0 gives no fog at any height")
+    {
+        const auto lighting = fogBlock(0.0f, 10.0f);
+        const math::Float3 inside{ 0.0f, 0.0f, 5.0f };
+        const math::Float3 farBelow{ 0.0f, 0.0f, -50.0f };
+        CHECK(fogOpticalDepth(lighting, inside, { 0.0f, 30.0f, 6.0f }) == 0.0f);
+        CHECK(fogOpticalDepth(lighting, inside, farBelow) == 0.0f);
+        CHECK(fogOpticalDepth(lighting, farBelow, { 0.0f, 30.0f, -60.0f }) == 0.0f);
     }
 }
 
