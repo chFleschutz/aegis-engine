@@ -515,10 +515,11 @@ namespace lighting
 
     /// The color 'point' leaves towards the view's camera: its emissive plus every light it reflects, the point and spot
     /// lights from its light cluster 'cluster' (clusterIndex). An unlit point's color is its emissive, as it is.
+    /// At most constants::MAX_HALF_FLOAT, so the scene color stays finite.
     public func shade(Lighting* lighting, SurfacePoint point, uint cluster) -> float3
     {
         if (point.shadingModel == ShadingModel::Unlit)
-            return max(point.emissive, 0.0);
+            return clamp(point.emissive, 0.0, constants::MAX_HALF_FLOAT);
 
         float ao = ambientOcclusion(lighting, point.ambientOcclusion);
         float3 N = normalize(point.normal);
@@ -531,6 +532,6 @@ namespace lighting
         Lo += ambientLight(lighting, N, V, point.albedo, ao, point.roughness, point.metallic, F0);
         Lo += directionalLight(lighting, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
         Lo += punctualLights(lighting, cluster, point.position, N, V, point.albedo, point.roughness, point.metallic, F0);
-        return max(Lo, 0.0);
+        return clamp(Lo, 0.0, constants::MAX_HALF_FLOAT);
     }
 }

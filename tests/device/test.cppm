@@ -318,6 +318,9 @@ public:
     // checks/meshlets.cpp
     auto verifyScaledMeshlets(bool gpuDriven) -> std::expected<void, std::string>;
 
+    // checks/lighting.cpp
+    auto verifyHighlights() -> std::expected<void, std::string>;
+
     // checks/depth_pyramid.cpp
     auto verifyDepthPyramid() -> std::expected<void, std::string>;
 

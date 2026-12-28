@@ -632,8 +632,8 @@ export namespace aegis::render_passes::detail
     return (current - previous) * 0.5f;
 }
 
-// The C++ twins of the light falloff in lighting::shade (PBR::distanceAttenuation and PBR::coneAttenuation in
-// modules/pbr.slang), so tests can pin it. Change them together.
+// The C++ twins of the light falloff and the highlight in lighting::shade (PBR::distanceAttenuation, PBR::coneAttenuation
+// and PBR::normalDistribution in modules/pbr.slang), so tests can pin them. Change them together.
 
 /// @brief modules/constants.slang's EPSILON.
 inline constexpr float lightEpsilon{ 1e-6f };
@@ -653,5 +653,20 @@ inline constexpr float lightEpsilon{ 1e-6f };
 {
     const float factor = std::clamp(math::dot(light.direction, toSurface) * light.coneScale + light.coneOffset, 0.0f, 1.0f);
     return factor * factor;
+}
+
+/// @brief PBR::MIN_DIRECT_ROUGHNESS: the smallest roughness the directional, point and spot lights shade with.
+inline constexpr float minDirectRoughness{ 0.089f };
+
+/// @brief The share of a surface's microfacets that face a light's half vector (Trowbridge-Reitz GGX), which shapes the
+///        light's highlight: 'nDotH' is the cosine between the normal and the half vector, 1 at the highlight's peak.
+///        'roughness' is the material's, clamped as PBR::computeLighting clamps it.
+[[nodiscard]] inline auto normalDistribution(float nDotH, float roughness) -> float
+{
+    const float clamped = std::max(roughness, minDirectRoughness);
+    const float alpha = clamped * clamped;
+    const float alpha2 = alpha * alpha;
+    const float denominator = (nDotH * nDotH) * (alpha2 - 1.0f) + 1.0f;
+    return alpha2 / (math::pi<float> * denominator * denominator);
 }
 }
